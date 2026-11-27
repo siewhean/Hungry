@@ -1799,3 +1799,10 @@ Use the smallest check that matches the change risk.
 - Render: search, discover, detail and navigation render tests 355/355 pass (typeahead now asks for the results page's 24-row page; "refining" keeps the last matches up while typing on).
 - `check:n-plus-one` ok, `audit:races` clean, eslint 0 errors (one new warning fixed: no Date.now in render).
 - Not measured here: phone timings and server timings (the cloud sandbox cannot reach api.usehungry.com). sh runs `bash ops/oci/hungry-prod/perf/time-catalog.sh` (read-only); the SQL was checked against stub functions on PG16.
+
+## 2026-11-28 PKG-1.2 field kit + draft promotion + live console review
+
+- `src/test/edge/ops-dishes-draft.test.ts` + `npm run check:edge-functions` + `npm run check:field-kit`: pass (batched `createSignedUrls`, keyset pagination, inline edit + idempotent claim-fenced `accepted` promotion into `public.dishes` with `operator_owned` provenance, `price_confidence`, `dietary_status`, `catalog_raw_refresh_venue`, unpriced safety, and `409` conflict guard).
+- `npm --prefix marketing/website/web-v2 run predeploy:local`: pass (Next.js production build, lint, security route contracts, route inventory, private routes QC, SEO/a11y checks).
+- `./scripts/verify-package.sh` + local CodeRabbit CLI review: pass.
+- Not run: physical Jurong West field visit and live `ingest-stall-folder.mjs --apply` against staging (sh runs during field capture).
