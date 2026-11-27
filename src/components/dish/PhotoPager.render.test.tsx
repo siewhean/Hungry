@@ -63,3 +63,20 @@ test("R4-STALL-9: a photo that fails to load is dropped; when none are left the 
   assert.ok(view.container.querySelector('[data-testid="pager-fallback"]'), "fallback renders");
   assert.equal(pagerImages(view.container).length, 0);
 });
+
+test("PKG-1.6: inline attribution stays tied to the visible inline photo when an earlier photo fails", async () => {
+  const view = await render(
+    createElement(PhotoPager, {
+      photos: ["https://cdn.hungry.sg/a.jpg", "https://cdn.hungry.sg/b.jpg"],
+      attributions: ["Photo by Diner A", "Photo by Diner B"],
+      width: 320,
+      height: 200,
+      subject: "Laksa",
+    }),
+  );
+  assert.equal(view.findByTestId("dish-hero-photo-attribution")?.textContent, "Photo by Diner A");
+  await act(async () => {
+    pagerImages(view.container)[0]?.__triggerError?.();
+  });
+  assert.equal(view.findByTestId("dish-hero-photo-attribution")?.textContent, "Photo by Diner B");
+});

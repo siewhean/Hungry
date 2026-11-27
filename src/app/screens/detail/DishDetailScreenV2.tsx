@@ -40,7 +40,7 @@ import { DishTasteCard } from "@/components/dish/DishTasteCard";
 import { PhotoPager } from "@/components/dish/PhotoPager";
 import { DetailHeroFade } from "@/components/detail/DetailHeroFade";
 import { ReportProblemLink } from "@/components/stall/ReportProblemLink";
-import { buildDishHeroPhotos } from "@/features/detail/dishPage";
+import { resolveDishHeroMedia } from "@/features/detail/dishPage";
 import {
   MIN_REVIEWS_FOR_SUMMARY,
   buildReviewSummary,
@@ -80,7 +80,7 @@ import { isOwnReview } from "@/features/review/reviewEdit";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useReviewPortfolioLabels } from "@/features/foodPortfolio/useReviewPortfolioLabels";
 import { useWeeklyRanks } from "@/features/leaderboard/boardRanks";
-import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
+import { resolveThumbnailImageUrl, sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
 import type { StallHeaderRead } from "@/lib/services/types";
 import {
   getDataRepository,
@@ -239,9 +239,17 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const [merchantProfile, setMerchantProfile] = useState<PublicMerchantProfile>();
   const [closureCheckedVenueId, setClosureCheckedVenueId] = useState<string>();
   const [dishReviews, setDishReviews] = useState<Review[]>([]);
+  const [reviewsDishId, setReviewsDishId] = useState<string>();
+  const reviewsDishIdRef = useRef<string | undefined>(undefined);
   const [reviewsStatus, setReviewsStatus] = useState<"loading" | "error" | "ready">("loading");
   const [reviewsReloadKey, setReviewsReloadKey] = useState(0);
   const [hasMoreReviews, setHasMoreReviews] = useState(false);
+  const scopedDishReviews = useMemo(
+    () => (dish && reviewsDishId === dish.id ? dishReviews : []),
+    [dish, dishReviews, reviewsDishId],
+  );
+  const scopedReviewsStatus: "loading" | "error" | "ready" =
+    dish && reviewsDishId !== dish.id && reviewsStatus === "ready" ? "loading" : reviewsStatus;
   // Own review edited or deleted: the rating, count and Tried state come from the server.
   const refreshDish = useCallback(() => setDishRefreshKey((key) => key + 1), []);
   const reviewActions = useDishReviewActions({
@@ -253,8 +261,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // Review authors get a Follow pill and, in this week's top ten, their rank.
   const reviewFollowsOn =
     FEATURE_FLAGS.followConnectionsEnabled && FEATURE_FLAGS.foodPortfolioEnabled;
-  const weeklyRanks = useWeeklyRanks(reviewFollowsOn && dishReviews.length > 0);
-  const portfolioLabels = useReviewPortfolioLabels(dishReviews.map((review) => review.id));
+  const weeklyRanks = useWeeklyRanks(reviewFollowsOn && scopedDishReviews.length > 0);
+  const portfolioLabels = useReviewPortfolioLabels(scopedDishReviews.map((review) => review.id));
   const {
     addToPortfolio,
     collectionOptions,
@@ -284,20 +292,39 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const venue: StallHeaderRead | undefined =
     hydratedVenue?.id === readVenueId ? hydratedVenue : cachedVenue;
 
-  // Dish photos only: review photos have their own rail and cards.
-  const heroPhotos = useMemo(() => (dish ? buildDishHeroPhotos(dish) : []), [dish]);
-  const heroImage = heroPhotos[0];
-  // "Photos from reviews" rail: newest reviews first, at most 12 photos.
-  const reviewPhotos = useMemo(
-    () =>
-      dishReviews
-        .flatMap((review) => review.photos ?? [])
-        .map((photo) => sanitizeCatalogImageUrl(photo))
-        .filter((photo): photo is string => Boolean(photo))
-        .slice(0, 12),
-    [dishReviews],
+  // Lead-photo priority: dish's own photos first; when empty, safety-checked public diner review
+  // photos scoped strictly to `dish.id` stand in with explicit "Photo by <diner>" attribution.
+  const heroMedia = useMemo(
+    () => (dish ? resolveDishHeroMedia(dish, scopedDishReviews) : []),
+    [dish, scopedDishReviews],
   );
-  const reviewSummary = useMemo(() => buildReviewSummary(dishReviews), [dishReviews]);
+  const heroPhotos = useMemo(() => heroMedia.map((item) => item.url), [heroMedia]);
+  const heroAttributions = useMemo(() => heroMedia.map((item) => item.attribution), [heroMedia]);
+  const heroImage = heroPhotos[0];
+  // "Photos from reviews" rail: newest reviews first, at most 12 photos (480w thumbnails in strip).
+  const reviewPhotoEntries = useMemo(() => {
+    const items: { full: string; thumb: string }[] = [];
+    for (const review of scopedDishReviews) {
+      const photos = review.photos ?? [];
+      for (let idx = 0; idx < photos.length; idx += 1) {
+        const cleanFull = sanitizeCatalogImageUrl(photos[idx]);
+        if (!cleanFull) continue;
+        const cleanThumb = resolveThumbnailImageUrl(cleanFull, review.photoThumbnails?.[idx]);
+        items.push({ full: cleanFull, thumb: cleanThumb ?? cleanFull });
+        if (items.length >= 12) return items;
+      }
+    }
+    return items;
+  }, [scopedDishReviews]);
+  const reviewPhotos = useMemo(
+    () => reviewPhotoEntries.map((entry) => entry.full),
+    [reviewPhotoEntries],
+  );
+  const reviewPhotoThumbnails = useMemo(
+    () => reviewPhotoEntries.map((entry) => entry.thumb),
+    [reviewPhotoEntries],
+  );
+  const reviewSummary = useMemo(() => buildReviewSummary(scopedDishReviews), [scopedDishReviews]);
   const cachedVenueDishes = useMemo(
     () => (dish && readsLocalData ? repository.listDishesByVenue(dish.venueId) : []),
     [dish, readsLocalData, repository],
@@ -509,7 +536,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // Both tests expose only a diner who has the block on screen: a dish with 3+ written reviews,
   // a dish where 3+ diners rated a taste axis.
   const summaryVariant = useExperimentVariant("dish_review_summary_v1", {
-    enabled: reviewsStatus === "ready" && dishReviews.length >= MIN_REVIEWS_FOR_SUMMARY,
+    enabled: scopedReviewsStatus === "ready" && scopedDishReviews.length >= MIN_REVIEWS_FOR_SUMMARY,
   });
   const dinersVariant = useExperimentVariant("dish_taste_diners_v1", {
     enabled: Boolean(dinerTaste),
@@ -573,19 +600,27 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
         active = false;
       };
     }
-    // A refresh on return keeps the list on screen until the new one lands.
-    setReviewsStatus((current) => (current === "ready" ? current : "loading"));
+    // A refresh on return for the same dish keeps the list on screen until the new one lands;
+    // navigating to a different dish enters loading and never reuses the previous dish's reviews.
+    const sameDishRefresh = reviewsDishIdRef.current === reviewDishId;
+    setReviewsStatus((current) => (current === "ready" && sameDishRefresh ? current : "loading"));
     getHungryService()
       .reviews.listRecentReviews({ dishIds: [reviewDishId], limit: DISH_REVIEW_PAGE_SIZE })
       .then((entries) => {
         if (!active) return;
+        reviewsDishIdRef.current = reviewDishId;
+        setReviewsDishId(reviewDishId);
         setDishReviews(entries.map((entry) => entry.review));
         setHasMoreReviews(entries.length >= DISH_REVIEW_PAGE_SIZE);
         setReviewsStatus("ready");
       })
       .catch((error) => {
         reportError(error, { screen: "DishDetail", action: "load_reviews" });
-        if (active) setReviewsStatus((current) => (current === "ready" ? current : "error"));
+        if (active) {
+          setReviewsStatus((current) =>
+            current === "ready" && sameDishRefresh ? current : "error",
+          );
+        }
       });
     return () => {
       active = false;
@@ -1204,6 +1239,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               {heroPhotos.length > 0 ? (
                 <PhotoPager
                   photos={heroPhotos}
+                  attributions={heroAttributions}
                   width={width}
                   height={heroHeight}
                   subject={dish.name}
@@ -1232,7 +1268,23 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   />
                 </PhotoPager>
               ) : (
-                <DishHeroPlaceholder dishName={dish.name} height={heroHeight} />
+                <DishHeroPlaceholder
+                  dishName={dish.name}
+                  height={heroHeight}
+                  onAddPhoto={
+                    showDeferredDetailControls && FEATURE_FLAGS.foodPortfolioEnabled
+                      ? () => {
+                          trackAnalyticsEvent("food_portfolio_post_tapped", {
+                            source: "dish_hero_placeholder",
+                          });
+                          navigation.navigate("Post", {
+                            dishId: dish.id,
+                            venueId: dish.venueId,
+                          });
+                        }
+                      : undefined
+                  }
+                />
               )}
             </DetailHeroFade>
 
@@ -1500,7 +1552,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
                   >
                     {moreFromStall.map((item) => {
-                      const photoUrl = sanitizeCatalogImageUrl(item.imageUrl);
+                      const photoUrl = resolveThumbnailImageUrl(item.imageUrl);
                       return (
                         <PhotoGridCard
                           key={item.id}
@@ -1562,7 +1614,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
                   >
                     {similarNearby.map((item) => {
-                      const imageUrl = sanitizeCatalogImageUrl(item.imageUrl);
+                      const imageUrl = resolveThumbnailImageUrl(item.imageUrl);
                       const away = formatAwayLabel(item.distanceMeters);
                       return (
                         <Pressable
@@ -1692,14 +1744,14 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
 
               <View style={{ gap: spacing[3] }}>
                 <AppText variant="h2">Reviews</AppText>
-                {reviewsStatus === "loading" ? (
+                {scopedReviewsStatus === "loading" ? (
                   <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                     <ActivityIndicator color={palette.orange} />
                     <AppText variant="bodySmall" tone="secondary">
                       Loading reviews...
                     </AppText>
                   </View>
-                ) : reviewsStatus === "error" ? (
+                ) : scopedReviewsStatus === "error" ? (
                   <View style={{ gap: spacing[2] }}>
                     <AppText variant="bodySmall" tone="secondary">
                       Couldn&apos;t load reviews for this dish.
@@ -1710,7 +1762,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       onPress={() => setReviewsReloadKey((key) => key + 1)}
                     />
                   </View>
-                ) : dishReviews.length > 0 ? (
+                ) : scopedDishReviews.length > 0 ? (
                   <>
                     <DishReviewSummary
                       rating={dish.rating}
@@ -1729,11 +1781,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       <ReviewPhotoStrip
                         heading="Photos from reviews"
                         photos={reviewPhotos}
+                        thumbnails={reviewPhotoThumbnails}
                         subject={`${dish.name}, from reviews`}
                         size={96}
                       />
                     ) : null}
-                    {dishReviews.slice(0, DISH_REVIEW_PREVIEW_COUNT).map((review) => (
+                    {scopedDishReviews.slice(0, DISH_REVIEW_PREVIEW_COUNT).map((review) => (
                       <DishReviewCard
                         key={review.id}
                         review={review}
@@ -1749,18 +1802,18 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         portfolioLabel={portfolioLabels.get(review.id) ?? null}
                       />
                     ))}
-                    {dishReviews.length > DISH_REVIEW_PREVIEW_COUNT || hasMoreReviews ? (
+                    {scopedDishReviews.length > DISH_REVIEW_PREVIEW_COUNT || hasMoreReviews ? (
                       <Button
                         label={
                           hasMoreReviews
                             ? "See all reviews"
-                            : `See all ${dishReviews.length} reviews`
+                            : `See all ${scopedDishReviews.length} reviews`
                         }
                         variant="secondary"
                         onPress={() => {
                           trackAnalyticsEvent("dish_reviews_opened", {
                             dish_id: dish.id,
-                            written_count: dishReviews.length,
+                            written_count: scopedDishReviews.length,
                           });
                           navigation.navigate("DishReviews", { dishId: dish.id });
                         }}

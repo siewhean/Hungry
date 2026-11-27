@@ -121,3 +121,49 @@ export function sanitizeCatalogCardImageUrl(
   }
   return sanitizeCatalogImageUrl(value, policy);
 }
+
+/**
+ * Rewrites an unsigned `.1600w.jpg` field-kit object URL to its sibling `.480w.jpg` thumbnail
+ * variant. Signed URLs (`?token=...`) bind the signature to the exact object path and are left
+ * untouched unless an explicit signed thumbnail URL is supplied separately.
+ */
+export function preferThumbnailVariantUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      !parsed.search &&
+      /\/field-kit\//i.test(parsed.pathname) &&
+      parsed.pathname.endsWith(".1600w.jpg")
+    ) {
+      parsed.pathname = parsed.pathname.replace(/\.1600w\.jpg$/, ".480w.jpg");
+      return parsed.toString();
+    }
+  } catch {
+    return trimmed;
+  }
+  return trimmed;
+}
+
+/**
+ * Resolves the compact (~480w) thumbnail URL for list, rail, and strip tiles so small surfaces
+ * do not download 1600px–2048px originals against the Supabase Free 5 GB/month egress budget:
+ *   1. Uses `explicitThumbUrl` (such as `review.photoThumbnails[i]`) when valid.
+ *   2. Rewrites unsigned field-kit `.1600w.jpg` object URLs to their sibling `.480w.jpg` variant
+ *      (signed URLs carry a path-bound token in `?token=...` and are never rewritten).
+ *   3. Falls back to the sanitized `fullUrl`.
+ */
+export function resolveThumbnailImageUrl(
+  fullUrl: string | null | undefined,
+  explicitThumbUrl?: string | null,
+): string | undefined {
+  const cleanThumb = sanitizeCatalogImageUrl(explicitThumbUrl);
+  if (cleanThumb) return cleanThumb;
+
+  const cleanFull = sanitizeCatalogImageUrl(fullUrl);
+  if (!cleanFull) return undefined;
+
+  return preferThumbnailVariantUrl(cleanFull);
+}

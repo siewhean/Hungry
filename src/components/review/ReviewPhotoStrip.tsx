@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
+import { resolveThumbnailImageUrl } from "@/lib/services/catalog/media";
 import { useHungryTheme } from "@/theme";
 import { AccessibleImage, AppText } from "../ui";
 import { ReviewPhotoViewer } from "./ReviewPhotoViewer";
 
 interface ReviewPhotoStripProps {
   photos: readonly string[];
+  /** Optional 480w thumbnails aligned with `photos`; strip tiles render thumbnails while full-screen viewer opens `photos`. */
+  thumbnails?: readonly string[];
   /** Names the photos for screen readers, e.g. the dish or the reviewer. */
   subject: string;
   size?: number;
@@ -15,19 +18,47 @@ interface ReviewPhotoStripProps {
 }
 
 /**
- * A row of a review's photos (signed URLs from the reviews service). Tapping one opens it full
- * screen, where the diner can swipe through the rest. A photo that fails to load (a dead link, a
- * bad connection) is dropped instead of left as a blank tile; with none left, the row and its
- * heading are gone.
+ * A row of a review's photos (signed URLs from the reviews service). Small strip tiles load the
+ * 480w thumbnail when available to conserve bandwidth, while tapping a tile opens the full
+ * resolution photo in `ReviewPhotoViewer`.
  */
-export function ReviewPhotoStrip({ photos, subject, size = 72, heading }: ReviewPhotoStripProps) {
+export function ReviewPhotoStrip({
+  photos,
+  thumbnails,
+  subject,
+  size = 72,
+  heading,
+}: ReviewPhotoStripProps) {
   const { palette, radii, spacing } = useHungryTheme();
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [failedUrls, setFailedUrls] = useState<ReadonlySet<string>>(() => new Set());
-  const urls = photos.filter((url) => url.trim().length > 0 && !failedUrls.has(url));
-  if (urls.length === 0) return null;
-  const dropFailedPhoto = (url: string) =>
-    setFailedUrls((current) => (current.has(url) ? current : new Set(current).add(url)));
+  const [failedFullUrls, setFailedFullUrls] = useState<ReadonlySet<string>>(() => new Set());
+  const [failedThumbUrls, setFailedThumbUrls] = useState<ReadonlySet<string>>(() => new Set());
+
+  const pairs = photos
+    .map((url, idx) => {
+      const cleanFull = url.trim();
+      const resolvedThumb = resolveThumbnailImageUrl(cleanFull, thumbnails?.[idx]);
+      const tileUrl =
+        resolvedThumb && !failedThumbUrls.has(resolvedThumb) ? resolvedThumb : cleanFull;
+      return { fullUrl: cleanFull, tileUrl };
+    })
+    .filter((pair) => pair.fullUrl.length > 0 && !failedFullUrls.has(pair.fullUrl));
+
+  if (pairs.length === 0) return null;
+
+  const fullUrls = pairs.map((pair) => pair.fullUrl);
+  const handleTileError = (pair: { fullUrl: string; tileUrl: string }) => {
+    if (pair.tileUrl !== pair.fullUrl) {
+      setFailedThumbUrls((current) =>
+        current.has(pair.tileUrl) ? current : new Set(current).add(pair.tileUrl),
+      );
+      return;
+    }
+    setFailedFullUrls((current) =>
+      current.has(pair.fullUrl) ? current : new Set(current).add(pair.fullUrl),
+    );
+  };
+
   const strip = (
     <>
       <ScrollView
@@ -35,19 +66,19 @@ export function ReviewPhotoStrip({ photos, subject, size = 72, heading }: Review
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: spacing[2] }}
       >
-        {urls.map((url, index) => (
+        {pairs.map((pair, index) => (
           <Pressable
-            key={`${url}-${index}`}
+            key={`${pair.fullUrl}-${index}`}
             accessibilityRole="button"
-            accessibilityLabel={`Photo ${index + 1} of ${urls.length}, ${subject}`}
+            accessibilityLabel={`Photo ${index + 1} of ${pairs.length}, ${subject}`}
             accessibilityHint="Opens the photo full screen"
             onPress={() => setViewerIndex(index)}
           >
             <AccessibleImage
-              source={{ uri: url }}
+              source={{ uri: pair.tileUrl }}
               contentFit="cover"
               decorative
-              onError={() => dropFailedPhoto(url)}
+              onError={() => handleTileError(pair)}
               style={{
                 backgroundColor: palette.surfaceRaised,
                 borderRadius: radii.md,
@@ -60,9 +91,14 @@ export function ReviewPhotoStrip({ photos, subject, size = 72, heading }: Review
       </ScrollView>
       {viewerIndex !== null ? (
         <ReviewPhotoViewer
-          photos={urls}
-          initialIndex={viewerIndex}
+          photos={fullUrls}
+          initialIndex={Math.min(viewerIndex, fullUrls.length - 1)}
           label={subject}
+          onPhotoError={(failedUrl) =>
+            setFailedFullUrls((current) =>
+              current.has(failedUrl) ? current : new Set(current).add(failedUrl),
+            )
+          }
           onClose={() => setViewerIndex(null)}
         />
       ) : null}

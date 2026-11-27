@@ -483,3 +483,137 @@ test("a 'More from' rail shows every sibling as a photo card, with a quiet tile 
     "a sibling with no photo keeps the same card with a quiet tile",
   );
 });
+
+// ─── Package 1.6: real dish photos, review-photo hero fallback, labelled placeholders & 480w thumbs ───
+
+test("PKG-1.6: zero-photo dish promotes public review photo with attribution; own dish photo never shows review attribution", async () => {
+  const dish = pickDish();
+  const repository = getDataRepository();
+  const original = repository.getDishById.bind(repository);
+
+  stubReviews([
+    {
+      ...review("r-photo", "user-mei", "Mei Ling"),
+      photos: ["https://cdn.hungry.sg/reviews/mei-laksa.1600w.jpg"],
+      photoThumbnails: ["https://cdn.hungry.sg/reviews/mei-laksa.480w.jpg"],
+    },
+  ]);
+
+  // 1) Zero own photos -> public review photo stands in with "Photo by Mei Ling" badge,
+  // while review strips load the 480w thumbnail URI.
+  stub(repository, "getDishById", ((id: string) => {
+    const found = original(id);
+    return found && id === dish.id ? { ...found, imageUrl: "", gallery: [] } : found;
+  }) as never);
+
+  const zeroOwnView = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dish.id, source: "home" },
+  });
+  assert.equal(zeroOwnView.findByTestId("dish-hero-placeholder"), null);
+  const badge = zeroOwnView.findByTestId("dish-hero-photo-attribution");
+  assert.ok(badge, "hero shows source attribution when review photo stands in");
+  assert.match(badge.textContent ?? "", /Photo by Mei Ling/);
+
+  const uris = Array.from(
+    zeroOwnView.container.querySelectorAll('[data-stub="expo-image.Image"]'),
+  ).map((el) => el.getAttribute("data-uri"));
+  assert.ok(
+    uris.includes("https://cdn.hungry.sg/reviews/mei-laksa.1600w.jpg"),
+    "hero renders full-res review photo",
+  );
+  assert.ok(
+    uris.includes("https://cdn.hungry.sg/reviews/mei-laksa.480w.jpg"),
+    "review strip tiles render 480w thumbnail",
+  );
+  await cleanup();
+
+  // 2) Merchant/operator dish photo present -> leads without review attribution.
+  stub(repository, "getDishById", ((id: string) => {
+    const found = original(id);
+    return found && id === dish.id
+      ? { ...found, imageUrl: "https://cdn.hungry.sg/field-kit/jw-01/laksa.1600w.jpg", gallery: [] }
+      : found;
+  }) as never);
+
+  const ownPhotoView = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dish.id, source: "home" },
+  });
+  assert.equal(ownPhotoView.findByTestId("dish-hero-photo-attribution"), null);
+});
+
+test("PKG-1.6: zero-photo dish with no review photos shows 'No photo yet' and 'Add photo' CTA", async () => {
+  stubReviews([]);
+  const dish = pickDish();
+  const repository = getDataRepository();
+  const original = repository.getDishById.bind(repository);
+  stub(repository, "getDishById", ((id: string) => {
+    const found = original(id);
+    return found && id === dish.id ? { ...found, imageUrl: "", gallery: [] } : found;
+  }) as never);
+
+  const view = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dish.id, source: "home" },
+  });
+  assert.ok(view.findByTestId("dish-hero-placeholder"));
+  assert.ok(view.findByText("No photo yet"));
+  const addPhotoButton = view.findByTestId("dish-hero-add-photo");
+  assert.ok(addPhotoButton);
+  await view.press(addPhotoButton);
+  assert.deepEqual(view.navigation.calls.find((call) => call.method === "navigate")?.args, [
+    "Post",
+    { dishId: dish.id, venueId: dish.venueId },
+  ]);
+});
+
+test("PKG-1.6: switching from dish A to photo-less dish B never leaks dish A's review photo into dish B's hero", async () => {
+  const repository = getDataRepository();
+  const [dishA, dishB] = repository.listPopularNearby();
+  assert.ok(dishA && dishB && dishA.id !== dishB.id);
+  const original = repository.getDishById.bind(repository);
+  stub(repository, "getDishById", ((id: string) => {
+    const found = original(id);
+    return found ? { ...found, imageUrl: "", gallery: [] } : found;
+  }) as never);
+
+  stub(getHungryService().reviews, "listRecentReviews", (async (params?: {
+    dishIds?: string[];
+  }) => {
+    if (params?.dishIds?.[0] === dishA.id) {
+      return [
+        {
+          review: {
+            ...review("r-a", "user-a", "Dish A Reviewer"),
+            photos: ["https://cdn.hungry.sg/reviews/dish-a-only.jpg"],
+          },
+        } as RecentReviewFeedEntry,
+      ];
+    }
+    throw new Error("reviews network failed");
+  }) as never);
+
+  const view = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dishA.id, source: "home" },
+  });
+  assert.match(
+    view.findByTestId("dish-hero-photo-attribution")?.textContent ?? "",
+    /Dish A Reviewer/,
+  );
+
+  const { createElement } = await import("react");
+  await view.rerender(
+    createElement(DishDetailScreenV2 as never, {
+      navigation: view.navigation as never,
+      route: {
+        key: "DishDetail",
+        name: "DishDetail",
+        params: { dishId: dishB.id, source: "home" },
+      } as never,
+    }),
+  );
+  assert.equal(view.findByTestId("dish-hero-photo-attribution"), null);
+  assert.ok(view.findByTestId("dish-hero-placeholder"));
+});
