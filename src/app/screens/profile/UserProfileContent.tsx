@@ -394,6 +394,22 @@ export function UserProfileContent({
     publicProfile?.isPrivate === true &&
     publicProfile.canViewContent !== true;
   const canReadContent = publicProfileStatus === "loaded" && !isSelf && !isPrivateLocked;
+  const [shareableAuthorId, setShareableAuthorId] = useState<string>();
+  useEffect(() => {
+    if (!canReadContent || !resolvedAuthorId || publicProfile?.isPrivate) return;
+    let active = true;
+    void getHungryService()
+      .reviews.getProfileEntrySummary?.(resolvedAuthorId)
+      .then((summary) => {
+        if (active) setShareableAuthorId(summary?.hasPublic ? resolvedAuthorId : undefined);
+      })
+      .catch((error: unknown) =>
+        reportError(error, { screen: "UserProfile", action: "load_entry_summary" }),
+      );
+    return () => {
+      active = false;
+    };
+  }, [canReadContent, resolvedAuthorId, publicProfile?.isPrivate]);
   const { dishIds: pinnedDishIds } = useProfileFavouriteDishes(resolvedAuthorId, canReadContent);
   // How close their taste is to yours; null (and hidden) when the server has nothing to say.
   const [tasteMatch, setTasteMatch] = useState<number | null>(null);
@@ -496,11 +512,13 @@ export function UserProfileContent({
   // A private account you do not follow shows only the follow counts. With the Food Portfolio the
   // row reads Reviews, Followers, Following; the Portfolio's own row carries Dishes, Stalls and
   // Rank. Without it, the stalls count closes the row (the visited-stalls list is never shown).
-  const stats: ProfileStat[] = isPrivateLocked
-    ? followStats
-    : FEATURE_FLAGS.foodPortfolioEnabled
-      ? [reviewsStat, ...followStats]
-      : [reviewsStat, ...followStats, { key: "stalls", label: "Stalls", value: stallsCount }];
+  const stats: ProfileStat[] = (
+    isPrivateLocked
+      ? followStats
+      : FEATURE_FLAGS.foodPortfolioEnabled
+        ? [reviewsStat, ...followStats]
+        : [reviewsStat, ...followStats, { key: "stalls", label: "Stalls", value: stallsCount }]
+  ).filter((stat) => stat.value !== 0);
 
   // A wrong or deleted id (or an account hidden from this viewer) is not a profile: no fake
   // "Hungry member" with a Follow button. A failed read keeps the name from the link, if any.
@@ -535,20 +553,24 @@ export function UserProfileContent({
       headerRight={
         resolvedAuthorId && !isSelf ? (
           <View style={{ flexDirection: "row" }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Share ${authorName}'s profile`}
-              accessibilityHint="Shares a link to this Hungry profile"
-              hitSlop={8}
-              onPress={() =>
-                void shareProfileLink(resolvedAuthorId, authorName).catch((error) =>
-                  reportError(error, { screen: "UserProfile", action: "share_profile" }),
-                )
-              }
-              style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
-            >
-              <AppSymbol name="share" size={20} color={palette.text} />
-            </Pressable>
+            {canReadContent &&
+            !publicProfile?.isPrivate &&
+            shareableAuthorId === resolvedAuthorId ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Share ${authorName}'s profile`}
+                accessibilityHint="Shares a link to this Hungry profile"
+                hitSlop={8}
+                onPress={() =>
+                  void shareProfileLink(resolvedAuthorId, authorName).catch((error) =>
+                    reportError(error, { screen: "UserProfile", action: "share_profile" }),
+                  )
+                }
+                style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
+              >
+                <AppSymbol name="share" size={20} color={palette.text} />
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`More options for ${authorName}`}

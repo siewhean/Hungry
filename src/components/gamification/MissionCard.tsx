@@ -4,7 +4,7 @@
  */
 
 import { View, StyleSheet } from "react-native";
-import { CircleCheck } from "lucide-react-native";
+import { CircleCheck } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { AppText } from "@/components/ui/AppText";

@@ -14,10 +14,12 @@ import {
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { confirmAction } from "@/lib/runtime/confirmAction";
+import { getConfiguredDataSource } from "@/lib/services/serviceProvider";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
+import { ProfileHandleEditor } from "./ProfileHandleEditor";
 import { ProfileScreenShell } from "./ProfileScreenShell";
 import type { ProfileStackParamList } from "./ProfileStack";
 
@@ -373,6 +375,9 @@ export function EditProfileScreen({ navigation }: Props) {
             errorText={nameError}
             error={Boolean(nameError)}
           />
+          {getConfiguredDataSource() === "supabase" ? (
+            <ProfileHandleEditor key={profile.id} userId={profile.id} />
+          ) : null}
           <Input
             label="Bio"
             placeholder="A line about what you love to eat"

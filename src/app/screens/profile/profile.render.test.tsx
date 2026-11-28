@@ -257,9 +257,9 @@ test("own profile shows the Passport card only with the Passport", async () => {
   assert.ok(view.findByText("Taste Fingerprint"));
   assert.ok(
     (view
-      .findByText("Hungry Passport")
-      ?.compareDocumentPosition(view.findByText("Taste Fingerprint") as Node) ?? 0) & 4,
-    "the Passport sits above the taste card",
+      .findByText("Taste Fingerprint")
+      ?.compareDocumentPosition(view.findByText("Hungry Passport") as Node) ?? 0) & 4,
+    "the Taste Card sits above the Passport",
   );
   assert.equal(view.findByText("Badges"), null, "the old Badges tile is gone");
 });

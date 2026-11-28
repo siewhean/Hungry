@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { View, ScrollView, Pressable, StyleSheet, Dimensions } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { Camera, Plus, Video } from "lucide-react-native";
+import { Camera, Plus, Video } from "@/components/ui/appSymbolIcons";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { AccessibleImage, AppText, IconButton, Dialog } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

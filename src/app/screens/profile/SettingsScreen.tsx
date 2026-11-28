@@ -222,6 +222,11 @@ export function SettingsScreen() {
   const [isSavingAiSearch, setIsSavingAiSearch] = useState(false);
   const [visibilitySheetVisible, setVisibilitySheetVisible] = useState(false);
   const [canChangePassword, setCanChangePassword] = useState(false);
+  const [accountIdentity, setAccountIdentity] = useState<{
+    profileId: string;
+    email: string;
+    providers: string[];
+  } | null>(null);
   const [deletionPending, setDeletionPending] = useState(false);
   // The optional one-tap reason from the delete dialog, kept for the event sent with the request.
   const deletionReason = useRef<DeletionReason | null>(null);
@@ -240,6 +245,27 @@ export function SettingsScreen() {
   ]
     .filter(Boolean)
     .join(" ");
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let isActive = true;
+    getHungryService()
+      .auth.getAccountIdentity()
+      .then((identity) => {
+        if (identity && isActive) setAccountIdentity({ ...identity, profileId: profile.id });
+      })
+      .catch((error: unknown) => reportError(error, { area: "settings_account_identity" }));
+    return () => {
+      isActive = false;
+    };
+  }, [isAuthenticated, profile.id]);
+
+  const signedInIdentity = accountIdentity?.profileId === profile.id ? accountIdentity : null;
+  const providerLabel = signedInIdentity?.providers
+    .map((provider) =>
+      provider === "apple" ? "Apple" : provider === "google" ? "Google" : "Email",
+    )
+    .join(", ");
 
   // Google/Apple-only accounts have no password to change, so that row stays hidden.
   useEffect(() => {
@@ -650,9 +676,14 @@ export function SettingsScreen() {
   };
 
   // Seven quick taps on Version open the hidden Developer tools; each tap still copies the version.
-  const developerToolsUnlocked = useDeveloperToolsStore((state) => state.unlocked);
+  const developerToolsUnlocked = useDeveloperToolsStore(
+    (state) => FEATURE_FLAGS.appEnv !== "production" && state.unlocked,
+  );
   const handleVersionTap = () => {
-    if (useDeveloperToolsStore.getState().registerVersionTap()) {
+    if (
+      FEATURE_FLAGS.appEnv !== "production" &&
+      useDeveloperToolsStore.getState().registerVersionTap()
+    ) {
       showToast({ message: "Developer tools unlocked.", tone: "success" });
       return;
     }
@@ -671,7 +702,7 @@ export function SettingsScreen() {
       {isAuthenticated ? (
         <SettingsProfileCard
           name={profile.displayName}
-          email={profile.email}
+          email={signedInIdentity?.email || profile.email}
           avatarUrl={profile.avatarUrl}
           onPress={() => navigation.navigate("EditProfile")}
         />
@@ -884,6 +915,9 @@ export function SettingsScreen() {
             isLast={false}
           />
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection editorial title="Your data">
         {isAuthenticated ? (
           <SettingsRow
             {...neutralRow}
@@ -915,6 +949,16 @@ export function SettingsScreen() {
 
       {isAuthenticated ? (
         <SettingsSection editorial title={t("settings.section.account")}>
+          {providerLabel ? (
+            <SettingsRow
+              {...neutralRow}
+              label="Sign-in provider"
+              type="value"
+              value={providerLabel}
+              icon={<AppSymbol name="profilePrivate" size={20} color={iconColor} />}
+              isLast={false}
+            />
+          ) : null}
           {canChangePassword ? (
             <SettingsRow
               {...neutralRow}
@@ -1001,18 +1045,20 @@ export function SettingsScreen() {
       </SettingsSection>
 
       <SettingsSection editorial title={t("settings.section.help")}>
-        <SettingsRow
-          {...neutralRow}
-          label={t("settings.row.feedback")}
-          description="Tell us what you like or what to fix."
-          icon={<AppSymbol name="feedback" size={20} color={iconColor} />}
-          type="action"
-          onPress={() => {
-            trackAnalyticsEvent("feedback_opened", { source: "settings" });
-            setFeedbackOpen(true);
-          }}
-          isLast={false}
-        />
+        {isAuthenticated ? (
+          <SettingsRow
+            {...neutralRow}
+            label={t("settings.row.feedback")}
+            description="Tell us what you like or what to fix."
+            icon={<AppSymbol name="feedback" size={20} color={iconColor} />}
+            type="action"
+            onPress={() => {
+              trackAnalyticsEvent("feedback_opened", { source: "settings" });
+              setFeedbackOpen(true);
+            }}
+            isLast={false}
+          />
+        ) : null}
         <SettingsRow
           {...neutralRow}
           label={t("settings.row.contact")}

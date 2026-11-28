@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import * as ImagePicker from "expo-image-picker";
-import { Camera, Plus, Video, X } from "lucide-react-native";
+import { Camera, Plus, Video, X } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {

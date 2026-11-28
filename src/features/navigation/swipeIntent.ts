@@ -62,11 +62,15 @@ export function adjacentTabKey<T extends string>(
  * The main tab bar from left to right. `Create` is the Post button: it opens the review card
  * from the bottom instead of a tab page.
  */
-export type MainTabKey = "Discover" | "Create" | "Review" | "Profile";
+export type MainTabKey = "Discover" | "Create" | "Saved" | "Profile";
 
-export function mainTabOrder(flags: { reviewCreationEnabled: boolean }): MainTabKey[] {
+export function mainTabOrder(flags: {
+  reviewCreationEnabled: boolean;
+  favouritesEnabled?: boolean;
+}): MainTabKey[] {
   const order: MainTabKey[] = ["Discover"];
-  if (flags.reviewCreationEnabled) order.push("Create", "Review");
+  if (flags.reviewCreationEnabled) order.push("Create");
+  if (flags.favouritesEnabled !== false) order.push("Saved");
   order.push("Profile");
   return order;
 }

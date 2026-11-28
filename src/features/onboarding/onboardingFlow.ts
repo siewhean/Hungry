@@ -12,13 +12,6 @@ export const ONBOARDING_FLOW = [
   "areas",
   "meal-times",
   "palate-intro",
-  "taste-spicy",
-  "taste-sweet",
-  "taste-salty",
-  "taste-sour",
-  "taste-rich",
-  "taste-aromatic",
-  "palate-reveal",
   "dietary",
   "dish-grid",
   "price",
@@ -30,7 +23,16 @@ export const ONBOARDING_FLOW = [
   "account",
 ] as const;
 
-export type OnboardingFlowScreen = (typeof ONBOARDING_FLOW)[number];
+type RetiredTasteScreen = `taste-${TasteKey}` | "palate-reveal";
+
+export type OnboardingFlowScreen = (typeof ONBOARDING_FLOW)[number] | RetiredTasteScreen;
+
+const RETIRED_TASTE_FLOW = [
+  ...ONBOARDING_FLOW.slice(0, 6),
+  ...TASTE_SLIDER_ORDER.map(tasteFlowScreen),
+  "palate-reveal" as const,
+  ...ONBOARDING_FLOW.slice(6),
+];
 
 export const ONBOARDING_FLOW_LENGTH = ONBOARDING_FLOW.length;
 
@@ -45,9 +47,11 @@ export function tasteFlowScreenAt(index: number): OnboardingFlowScreen {
   return tasteFlowScreen(key);
 }
 
-/** 1-based position, so "screen 7 of 22". */
+/** The current first-run step, or the original progress for archived taste screens. */
 export function flowPosition(screen: OnboardingFlowScreen): { current: number; total: number } {
-  return { current: ONBOARDING_FLOW.indexOf(screen) + 1, total: ONBOARDING_FLOW_LENGTH };
+  const current = ONBOARDING_FLOW.findIndex((item) => item === screen);
+  if (current >= 0) return { current: current + 1, total: ONBOARDING_FLOW_LENGTH };
+  return { current: RETIRED_TASTE_FLOW.indexOf(screen) + 1, total: RETIRED_TASTE_FLOW.length };
 }
 
 /** 0 to 1: how much of the single progress bar is filled on this screen. */

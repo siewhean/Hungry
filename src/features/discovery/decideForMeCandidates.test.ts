@@ -45,7 +45,7 @@ test("the map's open check uses the merchant's weekly schedule over the listed h
   assert.equal(isVenueOpenNow(venue("no-hours", "", false), TEN_PM_SGT), false);
 });
 
-test("Decide for Me puts a stall that closed hours ago after the open ones, not out of the list", () => {
+test("Decide for Me excludes a stall that closed hours ago", () => {
   const lunchOnly = venue("lunch-stall", "Mon-Sun 11am-2pm");
   const supper = venue("supper-stall", "Mon-Sun 6pm-11:30pm");
   const result = preferOpenStalls(
@@ -58,7 +58,7 @@ test("Decide for Me puts a stall that closed hours ago after the open ones, not 
   );
   assert.deepEqual(
     result.candidates.map((candidate) => candidate.id),
-    ["supper-dish", "lunch-dish"],
+    ["supper-dish"],
   );
   assert.equal(result.onlyClosed, false);
   assert.equal(result.openStateByVenueId.get(supper.id)?.status, "open");
@@ -90,12 +90,12 @@ test("MERCH-R4 a paused stall is closed now whatever its hours say, and opens ag
   );
   assert.deepEqual(
     result.candidates.map((candidate) => candidate.id),
-    ["open-dish", "paused-dish"],
-    "a paused stall comes after the open one, still listed so the screen can say Closed",
+    ["open-dish"],
+    "a paused stall cannot be recommended",
   );
 });
 
-test("Decide for Me keeps stalls with unknown hours after open ones", () => {
+test("Decide for Me does not recommend stalls with unknown hours", () => {
   const open = venue("open-stall", "Mon-Sun 6pm-11:30pm");
   const result = preferOpenStalls(
     [dish("unknown-dish", "no-hours-stall"), dish("open-dish", open.id)],
@@ -104,11 +104,18 @@ test("Decide for Me keeps stalls with unknown hours after open ones", () => {
   );
   assert.deepEqual(
     result.candidates.map((candidate) => candidate.id),
-    ["open-dish", "unknown-dish"],
+    ["open-dish"],
   );
 });
 
-test("Decide for Me lists closed stalls when nothing is open, and says so", () => {
+test("Decide reports unverified hours when no open stall is known", () => {
+  const result = preferOpenStalls([dish("unknown-dish", "unknown-stall")], new Map(), TEN_PM_SGT);
+  assert.deepEqual(result.candidates, []);
+  assert.equal(result.onlyClosed, false);
+  assert.equal(result.hasUnverifiedHours, true);
+});
+
+test("Decide for Me distinguishes verified closure from no matches", () => {
   const lunchOnly = venue("lunch-stall", "Mon-Sun 11am-2pm");
   const result = preferOpenStalls(
     [dish("lunch-dish", lunchOnly.id)],
@@ -117,7 +124,7 @@ test("Decide for Me lists closed stalls when nothing is open, and says so", () =
   );
   assert.deepEqual(
     result.candidates.map((candidate) => candidate.id),
-    ["lunch-dish"],
+    [],
   );
   assert.equal(result.onlyClosed, true);
   assert.equal(result.openStateByVenueId.get(lunchOnly.id)?.status, "closed");
@@ -208,7 +215,7 @@ test("keepScoreOrder lets near-equal picks swap but never lifts a worse pick ove
   );
 });
 
-test("when everything is closed the stall that opens soonest comes first", () => {
+test("when everything is closed neither stall is recommended", () => {
   const late = venue("late", "Mon-Sun 6am-11pm");
   const soon = venue("soon", "Mon-Sun 10:30pm-2am");
   const stalls = new Map([
@@ -224,7 +231,7 @@ test("when everything is closed the stall that opens soonest comes first", () =>
   assert.equal(result.onlyClosed, true);
   assert.deepEqual(
     result.candidates.map((item) => item.id),
-    ["first", "second"],
+    [],
   );
 });
 

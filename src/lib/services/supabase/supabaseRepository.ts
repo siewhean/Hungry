@@ -1392,6 +1392,35 @@ export async function getDishByIdViaRpc(dishId: string): Promise<DishDetail | un
   return row ? mapRpcDish(row) : undefined;
 }
 
+export async function getDishDisplayFactsViaRpc(dishId: string) {
+  const [row] = await strictCatalogRows("dish", "get_dish_display_facts", { p_dish_id: dishId });
+  if (!row) return undefined;
+  return {
+    savedCount: toNumber(row.saved_count),
+    priceCheckedAt: toString(row.price_checked_at) || undefined,
+    tasteVerified: toBool(row.taste_verified),
+  };
+}
+
+export async function getStallRefinementsViaRpc(venueId: string) {
+  const [row] = await strictCatalogRows("stall", "get_stall_refinements", { p_venue_id: venueId });
+  if (!row) return undefined;
+  const mapCards = (cards: unknown) =>
+    toRowArray(cards)
+      .map((card) => ({
+        id: toString(card.id),
+        name: toString(card.name),
+        unitNumber: toString(card.unit_number),
+      }))
+      .filter(({ id, name }) => Boolean(id && name));
+  return {
+    neighbors: mapCards(row.neighbors),
+    startHere: mapCards(row.start_here),
+    soldOutUntil: toString(row.sold_out_until) || undefined,
+    cleaningUntil: toString(row.cleaning_until) || undefined,
+  };
+}
+
 export async function getStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
   const [row] = await strictCatalogRows(
     "stall",

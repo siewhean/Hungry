@@ -25,8 +25,7 @@ test("with the slider flow on, each route leads to the next one in the plan", ()
   assert.equal(nextOnboardingRoute("ManualLocationPicker", true), "OnboardingAreas");
 });
 
-test("the routes cover the numbered screens in order, the six sliders sharing one route", () => {
+test("every first-run route has one progress step", () => {
   const screens = SLIDER_FLOW_ROUTES.map(flowScreenForRoute);
-  const expected = ONBOARDING_FLOW.filter((screen) => !/^taste-(?!spicy)/.test(screen));
-  assert.deepEqual(screens, expected);
+  assert.deepEqual(screens, ONBOARDING_FLOW);
 });

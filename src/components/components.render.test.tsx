@@ -41,7 +41,7 @@ import { FeedStateView } from "@/components/ui/FeedStateView";
 import { FloatingToast } from "@/components/ui/FloatingToast";
 import { AppBottomTabItem } from "@/components/ui/AppBottomTabItem";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { BookOpenText, PenLine } from "lucide-react-native";
+import { BookOpenText, PenLine } from "@/components/ui/appSymbolIcons";
 import { HungryLogo } from "@/components/ui/HungryLogo";
 import { InlineBanner } from "@/components/ui/InlineBanner";
 import { EdgeSwipeZones } from "@/components/ui/EdgeSwipeZones";
@@ -713,7 +713,7 @@ test("Collection album tiles open their collection and the new tile starts one",
     ),
   );
   assert.match(view.text(), /3 saved/);
-  await view.press(view.findByLabel("New collection"));
+  await view.press(view.findByLabel("New list"));
   await view.press(view.findByLabel("Open collection Supper spots, 3 saved"));
   assert.deepEqual(opened, ["new", "supper"]);
   assert.equal(collectionCountLabel(1), "1 saved");

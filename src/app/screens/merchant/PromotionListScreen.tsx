@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from "react";
 import { View, StyleSheet, Pressable } from "react-native";
-import { ArrowRight, Plus, Calendar, Target, BarChart2, X } from "lucide-react-native";
+import { ArrowRight, Plus, Calendar, Target, BarChart2, X } from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 

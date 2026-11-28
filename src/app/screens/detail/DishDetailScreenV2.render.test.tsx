@@ -483,3 +483,36 @@ test("a 'More from' rail shows every sibling as a photo card, with a quiet tile 
     "a sibling with no photo keeps the same card with a quiet tile",
   );
 });
+
+test("inline stars write one review and pass its identity to the follow-up composer", async () => {
+  stubReviews([]);
+  const submissions: Parameters<HungryService["reviews"]["submitReview"]>[0][] = [];
+  stub(getHungryService().reviews, "submitReview", async (draft) => {
+    submissions.push(draft);
+    return { portfolioPostId: null };
+  });
+  const { dish, view } = await openDish();
+  const stars = view.findByLabel("Rate 4 stars");
+  await view.press(stars);
+  assert.equal(submissions.length, 1);
+  const [{ clientReviewId }] = submissions;
+  assert.ok(clientReviewId);
+  assert.equal(submissions[0].rating, 4);
+  assert.equal(submissions[0].text, "");
+  assert.deepEqual(submissions[0].photos, []);
+
+  await view.press(view.findByText("Add words or a photo"));
+  const call = view.navigation.calls.find(({ args }) => args[0] === "ReviewStack");
+  assert.deepEqual(call?.args, [
+    "ReviewStack",
+    {
+      screen: "ReviewMain",
+      params: {
+        venueId: dish.venueId,
+        dishId: dish.id,
+        existingReviewId: clientReviewId,
+        initialRating: 4,
+      },
+    },
+  ]);
+});

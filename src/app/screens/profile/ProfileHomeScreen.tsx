@@ -172,6 +172,11 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   const publishedPostsVersion = usePublishedPostStore((state) => state.version);
   /** Own server reviews; null until the first load finishes. */
   const [ownReviews, setOwnReviews] = useState<Review[] | null>(null);
+  const [entrySummary, setEntrySummary] = useState<{
+    userId: string;
+    count: number;
+    hasPublic: boolean;
+  }>();
   const [ownReviewsFailed, setOwnReviewsFailed] = useState(false);
   /** The first page was full, so Review history holds more than the list shows. */
   const [ownReviewsReloadKey, setOwnReviewsReloadKey] = useState(0);
@@ -447,12 +452,31 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   });
   const memberSince = profile.createdAt ? formatMemberSince(profile.createdAt) : "";
   // A full first page may be cut off: then the server's counter (distinct dishes reviewed).
+  useEffect(() => {
+    if (!hasAccountProfile || !isFocused) return;
+    let active = true;
+    void getHungryService()
+      .reviews.getProfileEntrySummary?.(profile.id)
+      .then((summary) => {
+        if (active) setEntrySummary(summary && { userId: profile.id, ...summary });
+      })
+      .catch((error: unknown) =>
+        reportError(error, { screen: "ProfileHome", action: "load_entry_summary" }),
+      );
+    return () => {
+      active = false;
+    };
+  }, [hasAccountProfile, isFocused, profile.id, ownReviewsReloadKey, publishedPostsVersion]);
+
+  const summary = entrySummary?.userId === profile.id ? entrySummary : undefined;
+  const canShareProfile = summary?.hasPublic === true && profile.profileVisibility === "public";
   const ownReviewCount =
-    ownReviews === null
+    summary?.count ??
+    (ownReviews === null
       ? null
       : ownReviews.length >= OWN_REVIEWS_PAGE_SIZE
         ? Math.max(profile.stats.dishesReviewed, ownReviews.length)
-        : ownReviews.length;
+        : ownReviews.length);
 
   useEffect(() => {
     // Refetched on focus so a follow or a removed follower shows on return.
@@ -602,8 +626,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           label: "Saved",
           value: savedCount,
           accessibilityHint: "Opens your saved dishes, stalls and lists",
-          onPressIn: () => preloadRoute(navigation, "Favourites"),
-          onPress: () => navigation.navigate("Favourites"),
+          onPress: () => rootNavigation.navigate("MainTabs", { screen: "Saved" }),
         }
       : null,
     FEATURE_FLAGS.reviewCreationEnabled
@@ -639,7 +662,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           onPress: () => navigation.navigate("Following"),
         }
       : null,
-  ].filter((stat): stat is NonNullable<typeof stat> => stat !== null);
+  ].filter((stat): stat is NonNullable<typeof stat> => stat !== null && stat.value !== 0);
 
   const passportCard =
     isAuthenticated && passportEnabled ? (
@@ -913,22 +936,25 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                   onPress={() => navigation.navigate("EditProfile")}
                   style={{ alignSelf: "flex-start", minHeight: 44 }}
                 />
-                <Button
-                  label="Share profile"
-                  variant="secondary"
-                  size="sm"
-                  fullWidth={false}
-                  leftIcon={<AppSymbol name="share" size={16} color={palette.text} />}
-                  accessibilityHint="Shares a link to your Hungry profile"
-                  onPress={() => void handleShareProfile()}
-                  style={{ alignSelf: "flex-start", minHeight: 44 }}
-                />
+                {canShareProfile ? (
+                  <Button
+                    label="Share profile"
+                    variant="secondary"
+                    size="sm"
+                    fullWidth={false}
+                    leftIcon={<AppSymbol name="share" size={16} color={palette.text} />}
+                    accessibilityHint="Shares a link to your Hungry profile"
+                    onPress={() => void handleShareProfile()}
+                    style={{ alignSelf: "flex-start", minHeight: 44 }}
+                  />
+                ) : null}
               </View>
             </View>
           </View>
 
           {/* One stat row: Saved opens the one place for saved dishes, stalls and lists. */}
-          <ProfileStatRow stats={stats} testID="profile-follow-counts" />
+          {hasTasteFingerprint ? tasteCard : null}
+          {stats.length ? <ProfileStatRow stats={stats} testID="profile-follow-counts" /> : null}
           {followRequestLabel ? (
             <Pressable
               accessibilityRole="button"
@@ -1009,14 +1035,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           />
         ) : null}
 
-        {/* The palate is what this page is remembered by, so its radar sits right under the stats,
-            with the Hungry Passport just above it. */}
-        {hasTasteFingerprint ? (
-          <>
-            {passportCard}
-            {tasteCard}
-          </>
-        ) : null}
+        {hasTasteFingerprint ? passportCard : null}
 
         {/* What you ate comes first: your reviews, with the photos you posted. */}
         <View style={{ gap: spacing[4] }}>

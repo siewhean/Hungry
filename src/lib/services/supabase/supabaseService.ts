@@ -1,3 +1,4 @@
+import { recordStoreReviewDish } from "@/lib/storeReview/storeReview";
 import type {
   PostgrestError,
   Session as SupabaseAuthSession,
@@ -27,6 +28,8 @@ import {
   getCachedLegacyStallMenu,
   getStallHeaderViaRpc,
   getDishByIdViaRpc,
+  getDishDisplayFactsViaRpc,
+  getStallRefinementsViaRpc,
   getBuildingDetailViaRpc,
   getItemDetailsViaRpc,
   getInlineMerchantReads,
@@ -821,6 +824,7 @@ async function photoCheckRefusal(
 }
 
 function mapPushPreferencesRow(row: {
+  push_enabled: boolean;
   stall_updates: boolean;
   weekly_picks: boolean;
   mealtime_suggestions: boolean;
@@ -830,6 +834,7 @@ function mapPushPreferencesRow(row: {
   weekly_cap: number;
 }): PushPreferences {
   return {
+    pushEnabled: row.push_enabled,
     stallUpdates: row.stall_updates,
     weeklyPicks: row.weekly_picks,
     mealtimeSuggestions: row.mealtime_suggestions,
@@ -4044,6 +4049,21 @@ export const supabaseService: HungryService = {
       if (error) throw error;
     },
 
+    async getAccountIdentity() {
+      const client = getSupabaseClient();
+      if (!client) return null;
+      const { data, error } = await client.auth.getUser();
+      if (error) throw error;
+      if (!data.user) return null;
+      const providers = (data.user.identities ?? [])
+        .map((identity) => identity.provider)
+        .filter(
+          (provider): provider is "email" | "google" | "apple" =>
+            provider === "email" || provider === "google" || provider === "apple",
+        );
+      return { email: data.user.email ?? "", providers: [...new Set(providers)] };
+    },
+
     async canChangePassword() {
       const client = getSupabaseClient();
       if (!client) return false;
@@ -4306,6 +4326,8 @@ export const supabaseService: HungryService = {
     },
 
     getDishDetail: getDishByIdViaRpc,
+    getDishDisplayFacts: getDishDisplayFactsViaRpc,
+    getStallRefinements: getStallRefinementsViaRpc,
 
     async getDishTasteRatingSummary(dishId) {
       const client = getSupabaseClient();
@@ -4590,6 +4612,17 @@ export const supabaseService: HungryService = {
       } satisfies ReviewStats;
     },
 
+    async getProfileEntrySummary(userId) {
+      const client = requireSupabaseClient();
+      const { data, error } = await client.rpc("get_profile_entry_summary", { p_user_id: userId });
+      if (isMissingBackendObjectError(error)) return undefined;
+      if (error) throw error;
+      const row = (data as Row[] | null)?.[0];
+      return row
+        ? { count: asNumber(row.entry_count) ?? 0, hasPublic: row.has_public === true }
+        : undefined;
+    },
+
     async submitReview(draft: SubmitReviewInput) {
       const client = requireSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
@@ -4598,6 +4631,15 @@ export const supabaseService: HungryService = {
       // The id is fixed before any write so photos can upload first and a
       // retry resumes the same review instead of duplicating it.
       const reviewId = draft.clientReviewId ?? createClientReviewId();
+      const recordRatedDish = () => {
+        if (typeof draft.rating === "number" && draft.rating >= 1 && draft.rating <= 5) {
+          recordStoreReviewDish(
+            userId,
+            draft.dishId,
+            async () => (await getCurrentSupabaseUserId()) === userId,
+          );
+        }
+      };
       const reviewRow: Row = {
         id: reviewId,
         user_id: userId,
@@ -4646,7 +4688,7 @@ export const supabaseService: HungryService = {
           caption: draft.portfolio.caption,
           tags: normalizeReviewTags(draft.tags),
           tasteStamp: draft.portfolio.tasteStamp,
-          rating: draft.rating,
+          rating: draft.rating ?? 0,
         };
         try {
           const entryMedia = await buildPostMediaRows(
@@ -4710,6 +4752,7 @@ export const supabaseService: HungryService = {
           throw new Error("Your Food Portfolio can't take reviews yet. Try again later.");
         }
         await submitReviewWithoutRpc(client, userId, reviewRow, uploadedPhotos);
+        recordRatedDish();
         return { portfolioPostId: null };
       }
       if (error) {
@@ -4723,6 +4766,7 @@ export const supabaseService: HungryService = {
       const photosAdded = asNumber(result.photos_added) ?? uploadedPhotos.length;
       if (photosAdded === 0) await discardUploadedPhotos();
       if (result.post_resumed === true) await discardEntryUploads();
+      recordRatedDish();
       return { portfolioPostId: asString(result.post_id) ?? null };
     },
 
@@ -5257,6 +5301,19 @@ export const supabaseService: HungryService = {
     },
   },
 
+  feedback: {
+    async submit({ requestId, category, message }) {
+      const { data, error } = await requireSupabaseClient().rpc("submit_user_feedback", {
+        p_request_id: requestId,
+        p_category: category,
+        p_message: message,
+      });
+      if (error) throw error;
+      if (data === "sent" || data === "too_many") return data;
+      throw new Error("Feedback could not be confirmed.");
+    },
+  },
+
   push: {
     async getPreferences() {
       const client = requireSupabaseClient();
@@ -5265,7 +5322,7 @@ export const supabaseService: HungryService = {
       const { data, error } = await client
         .from("notification_preferences")
         .select(
-          "stall_updates,weekly_picks,mealtime_suggestions,social_activity,quiet_start_hour,quiet_end_hour,weekly_cap",
+          "push_enabled,stall_updates,weekly_picks,mealtime_suggestions,social_activity,quiet_start_hour,quiet_end_hour,weekly_cap",
         )
         .eq("user_id", userId)
         .maybeSingle();
@@ -5280,6 +5337,7 @@ export const supabaseService: HungryService = {
       // Only the columns being changed go in the upsert (ON CONFLICT updates just those), so
       // a switch changed on another phone is never written back with a stale value.
       const row: Record<string, unknown> = { user_id: userId };
+      if (updates.pushEnabled !== undefined) row.push_enabled = updates.pushEnabled;
       if (updates.stallUpdates !== undefined) row.stall_updates = updates.stallUpdates;
       if (updates.weeklyPicks !== undefined) row.weekly_picks = updates.weeklyPicks;
       if (updates.mealtimeSuggestions !== undefined)
@@ -5292,7 +5350,7 @@ export const supabaseService: HungryService = {
         .from("notification_preferences")
         .upsert(row, { onConflict: "user_id" })
         .select(
-          "stall_updates,weekly_picks,mealtime_suggestions,social_activity,quiet_start_hour,quiet_end_hour,weekly_cap",
+          "push_enabled,stall_updates,weekly_picks,mealtime_suggestions,social_activity,quiet_start_hour,quiet_end_hour,weekly_cap",
         )
         .single();
       if (error) throw error;
@@ -6290,6 +6348,18 @@ export const supabaseService: HungryService = {
   },
 
   leaderboard: {
+    async getVisibility() {
+      const { data, error } = await requireSupabaseClient().rpc("get_leaderboard_visibility");
+      if (error) throw error;
+      return data === true;
+    },
+    async setVisibility(visible) {
+      const { data, error } = await requireSupabaseClient().rpc("set_leaderboard_visibility", {
+        p_visible: visible,
+      });
+      if (error) throw error;
+      return data === true;
+    },
     async getLeaderboard(query) {
       const client = requireSupabaseClient();
       if (!(await getCurrentSupabaseUserId())) return [];
@@ -9364,6 +9434,31 @@ export const supabaseService: HungryService = {
   // ── Passport ────────────────────────────────────────────────────────────────
 
   passport: {
+    async recordVerifiedVisit(input) {
+      const { data, error } = await requireSupabaseClient().rpc("record_verified_passport_visit", {
+        p_user_id: input.userId,
+        p_venue_id: input.venueId,
+        p_lat: input.latitude,
+        p_lng: input.longitude,
+        p_accuracy: input.accuracy,
+        p_fixed_at: input.fixedAt,
+      });
+      if (error) throw error;
+      return typeof data === "number" ? data : 0;
+    },
+    async getLaunchZoneVisits() {
+      const { data, error } = await requireSupabaseClient().rpc("get_passport_launch_zone_visits");
+      if (error) throw error;
+      return data as Record<string, number>;
+    },
+    async claimMoments(userId, ids) {
+      const { data, error } = await requireSupabaseClient().rpc("claim_passport_moments", {
+        p_user_id: userId,
+        p_moment_ids: ids,
+      });
+      if (error) throw error;
+      return Array.isArray(data) ? (data as string[]) : [];
+    },
     async getPassportStamps() {
       const client = getSupabaseClient();
       if (!client) throw new Error("Supabase client not initialized");
@@ -9469,8 +9564,9 @@ export const supabaseService: HungryService = {
           | "new_reply"
           | "new_follower"
           | "follow_request"
-          | "board_top_ten",
-        targetType: row.target_type as "post" | "comment" | "profile",
+          | "board_top_ten"
+          | "catalog_correction_resolved",
+        targetType: row.target_type as "post" | "comment" | "profile" | "catalog_correction",
         targetId: row.target_id as string,
         readAt: row.read_at as string | undefined,
         createdAt: row.created_at as string,

@@ -20,7 +20,7 @@ import {
   Settings,
   ChevronRight,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import {
   AppSymbol,

@@ -4,7 +4,7 @@
 // Run with `node scripts/test-render.mjs src/app/screens/merchant/merchant-r5.render.test.tsx`.
 
 import assert from "node:assert/strict";
-import { Star } from "lucide-react-native";
+import { Star } from "@/components/ui/appSymbolIcons";
 import { act, createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 

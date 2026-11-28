@@ -8,7 +8,7 @@ import {
   Switch,
   Modal,
 } from "react-native";
-import { Camera, Info, MoreVertical, Plus, Search, X } from "lucide-react-native";
+import { Camera, Info, MoreVertical, Plus, Search, X } from "@/components/ui/appSymbolIcons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 

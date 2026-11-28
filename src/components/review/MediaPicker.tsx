@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, View, ScrollView } from "react-native";
-import { Video } from "lucide-react-native";
+import { Video } from "@/components/ui/appSymbolIcons";
 import * as ImagePicker from "expo-image-picker";
 
 import { useHungryTheme } from "@/theme";

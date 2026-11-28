@@ -1,6 +1,6 @@
 import { useLayoutEffect } from "react";
 import { Pressable, View } from "react-native";
-import { Bookmark, Star, Store } from "lucide-react-native";
+import { Bookmark, Star, Store } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage, AppText } from "@/components/ui";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";

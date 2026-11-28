@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { UtensilsCrossed } from "lucide-react-native";
+import { UtensilsCrossed } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AppText, Button, ExpandableSearchLauncher } from "@/components/ui";

@@ -1,3 +1,9 @@
+import { isDishIntentTransportAvailable } from "@/lib/services/waveAccountOperations";
+import {
+  flushMutationOutbox,
+  overlayPendingDishMembership,
+  useMutationOutboxStore,
+} from "./useMutationOutboxStore";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -578,8 +584,25 @@ export const useProfileStore = create<ProfileState>()(
           });
       },
       applyProfile: (profile) => {
+        const favouriteDishIds = overlayPendingDishMembership(
+          profile.id,
+          "save",
+          profile.favouriteDishIds,
+        );
+        const reviewedDishIds = overlayPendingDishMembership(
+          profile.id,
+          "tried",
+          profile.reviewedDishIds,
+        );
         set({
-          profile: withNeutralTasteProfile(ensureSupabaseCompatibleProfile(profile)),
+          profile: withNeutralTasteProfile(
+            ensureSupabaseCompatibleProfile({
+              ...profile,
+              favouriteDishIds,
+              reviewedDishIds,
+              stats: { ...profile.stats, favouritesCount: favouriteDishIds.length },
+            }),
+          ),
           tasteProfile: profile.tasteProfile ?? {
             ...NEUTRAL_TASTE_PROFILE,
             vector: profile.tasteVector,
@@ -629,16 +652,17 @@ export const useProfileStore = create<ProfileState>()(
               if (!session.isAuthenticated || session.authenticatedUserId !== targetUserId) {
                 return;
               }
+              const visibleIds = overlayPendingDishMembership(targetUserId, "save", ids);
               set((state) => {
                 if (state.profile.id !== targetUserId) return {};
                 return {
                   favouritesRehydrationFailed: false,
                   profile: withNeutralTasteProfile({
                     ...state.profile,
-                    favouriteDishIds: ids,
+                    favouriteDishIds: visibleIds,
                     stats: {
                       ...state.profile.stats,
-                      favouritesCount: ids.length,
+                      favouritesCount: visibleIds.length,
                     },
                   }),
                 };
@@ -790,6 +814,14 @@ export const useProfileStore = create<ProfileState>()(
         }
         if (getServiceProvider().mode === "mock") {
           pendingFavouriteDishToggles.delete(dishId);
+          trackFavouriteResult(!wasFavourite);
+          return { status: wasFavourite ? "removed" : "saved" };
+        }
+
+        if (ownerUserId && isStillOwner() && isDishIntentTransportAvailable()) {
+          useMutationOutboxStore.getState().enqueue(ownerUserId, "save", dishId, !wasFavourite);
+          pendingFavouriteDishToggles.delete(dishId);
+          void flushMutationOutbox(ownerUserId);
           trackFavouriteResult(!wasFavourite);
           return { status: wasFavourite ? "removed" : "saved" };
         }
@@ -1157,6 +1189,12 @@ export const useProfileStore = create<ProfileState>()(
         if (tried) get().addReviewedDish(dishId);
         else get().removeReviewedDish(dishId);
         if (!shouldSyncAuthenticatedProfile(get().profile)) return true;
+        const ownerId = getSessionStoreState().authenticatedUserId;
+        if (ownerId && ownerId === get().profile.id && isDishIntentTransportAvailable()) {
+          useMutationOutboxStore.getState().enqueue(ownerId, "tried", dishId, tried);
+          void flushMutationOutbox(ownerId);
+          return true;
+        }
         try {
           const savedIds = await getHungryService().profile.setDishTried(dishId, tried);
           set((state) => ({ profile: { ...state.profile, reviewedDishIds: savedIds } }));

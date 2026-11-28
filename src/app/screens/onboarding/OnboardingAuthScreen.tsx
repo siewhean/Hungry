@@ -587,6 +587,10 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                   )}
                 />
                 {formError ? errorBanner : null}
+                <AppText variant="bodySmall" tone="secondary">
+                  Your profile is public. People can see your reviews and lists. You can change this
+                  in Settings.
+                </AppText>
                 <Button
                   label="Create account"
                   onPress={handleSignUp}

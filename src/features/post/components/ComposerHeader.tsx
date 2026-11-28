@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View, Pressable } from "react-native";
-import { X, MoreHorizontal } from "lucide-react-native";
+import { X, MoreHorizontal } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppHeader, IconButton, Dialog } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

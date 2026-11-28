@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef } from "react";
 import { View, StyleSheet } from "react-native";
-import { Check, Edit2, RefreshCw, X } from "lucide-react-native";
+import { Check, Edit2, RefreshCw, X } from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 

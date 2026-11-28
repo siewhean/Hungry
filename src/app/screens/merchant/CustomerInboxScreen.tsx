@@ -8,7 +8,14 @@ import {
   Platform,
   RefreshControl,
 } from "react-native";
-import { MessageSquare, Star, Send, MoreVertical, CheckCircle2, X } from "lucide-react-native";
+import {
+  MessageSquare,
+  Star,
+  Send,
+  MoreVertical,
+  CheckCircle2,
+  X,
+} from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 

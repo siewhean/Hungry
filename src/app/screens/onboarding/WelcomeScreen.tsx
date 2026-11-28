@@ -15,6 +15,9 @@ import { AnalyticsConsentDialog } from "@/features/privacy/AnalyticsConsentDialo
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useRiseIn } from "@/lib/motion/uiMotion";
 import { useConsentStore } from "@/store/useConsentStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { useLocationStore } from "@/store/useLocationStore";
+import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useHungryTheme } from "@/theme";
 import { trackOnboardingStepViewed } from "./OnboardingProgress";
@@ -29,7 +32,9 @@ const VALUE_PROPS: { symbol: AppSymbolName; text: string }[] = [
 ];
 
 export function WelcomeScreen({ navigation }: Props) {
-  const { palette } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
+  const [choosingArea, setChoosingArea] = useState(false);
+  const [areaId, setAreaId] = useState("jurong-west");
   const insets = useSafeAreaInsets();
   const setReturningAccountIntent = useSessionStore((state) => state.setReturningAccountIntent);
   const { height: SCREEN_H } = useWindowDimensions();
@@ -69,6 +74,50 @@ export function WelcomeScreen({ navigation }: Props) {
     setReturningAccountIntent(true);
     getRootNavigation(navigation).navigate("AuthStack", { screen: "Login" });
   };
+
+  if (choosingArea) {
+    const chooseArea = () => {
+      const area = SORTED_SINGAPORE_AREAS.find(({ id }) => id === areaId);
+      if (!area) return;
+      useLocationStore.getState().setManualSelection(area.name, area.coordinate);
+      const answers = useOnboardingAnswersStore.getState();
+      if (!answers.usualAreaIds.includes(area.id)) answers.toggleUsualArea(area.id);
+      useSessionStore.getState().startGuestBrowsing();
+    };
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: palette.bg,
+          paddingHorizontal: spacing[4],
+          paddingTop: insets.top + spacing[4],
+          paddingBottom: insets.bottom + spacing[4],
+          gap: spacing[3],
+        }}
+      >
+        <Button label="Back" variant="ghost" onPress={() => setChoosingArea(false)} />
+        <AppText variant="h2" accessibilityRole="header">
+          Where would you like to eat?
+        </AppText>
+        <ScrollView accessibilityRole="radiogroup">
+          {SORTED_SINGAPORE_AREAS.map(({ id, name }) => (
+            <Pressable
+              key={id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: id === areaId }}
+              onPress={() => setAreaId(id)}
+              style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing[2] }}
+            >
+              <AppText tone={id === areaId ? "default" : "secondary"}>
+                {id === areaId ? `✓ ${name}` : name}
+              </AppText>
+            </Pressable>
+          ))}
+        </ScrollView>
+        <Button label="Continue" onPress={chooseArea} />
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.bg }}>
@@ -150,6 +199,9 @@ export function WelcomeScreen({ navigation }: Props) {
       {/* CTA: visible and tappable immediately. */}
       <View style={{ paddingBottom: insets.bottom + 24, paddingHorizontal: 28, paddingTop: 16 }}>
         <Button label="Get started" onPress={handleStart} variant="primary" />
+        {!isAuthenticated ? (
+          <Button label="Look around first" variant="ghost" onPress={() => setChoosingArea(true)} />
+        ) : null}
         {isAuthenticated ? null : (
           <Pressable
             onPress={handleExistingAccountSignIn}

@@ -3,7 +3,7 @@
  */
 
 import { AccessibilityInfo, Pressable, View, useWindowDimensions } from "react-native";
-import { Award, ChevronRight, Flag, Star } from "lucide-react-native";
+import { Award, ChevronRight, Flag, Star } from "@/components/ui/appSymbolIcons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -29,6 +29,8 @@ import {
 } from "@/constants/passportConfig";
 import { computeAchievements } from "@/features/achievements/achievements";
 import { useAchievementInput } from "@/features/achievements/useAchievementInput";
+import { claimPassportMoments } from "@/features/passport/serverMoments";
+import { getHungryService } from "@/lib/services/serviceProvider";
 import { buildStampHistory } from "@/features/passport/stampHistory";
 import { useWeeklyGoal, useWeeklyStreak } from "@/features/passport/useWeeklyGoal";
 import { milestoneReachedThisWeek } from "@/features/passport/weeklyGoal";
@@ -66,6 +68,14 @@ function formatContributionDate(value: string): string {
   }
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+
+const LAUNCH_ZONE_STAMP_PLACES = [
+  { slug: "jurong-west-hawker-centre", name: "Jurong West Hawker Centre" },
+  { slug: "pioneer-mall", name: "Pioneer Mall" },
+  { slug: "block-651", name: "Kimly Coffeeshop (Blk 651)" },
+] as const;
+
+const LAUNCH_ZONE_THRESHOLDS = [1, 3, 5] as const;
 
 const PASSPORT_RANKS = [
   { min: 0, title: "New Taster" },
@@ -122,6 +132,8 @@ export function PassportScreen({ navigation }: Props) {
   // The Heritage stamp whose details are open, if any.
   const [openStampCategoryId, setOpenStampCategoryId] = useState<string | null>(null);
   const stallFacts = usePassportStore((s) => s.stallFacts);
+  const [zoneVisits, setZoneVisits] = useState<Record<string, number> | null>(null);
+  const [zoneCelebration, setZoneCelebration] = useState<string | null>(null);
 
   const triedStallIds = useMemo(
     () =>
@@ -179,6 +191,45 @@ export function PassportScreen({ navigation }: Props) {
     }, [loadPassportEvents, loadPassportStamps]),
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const load = getHungryService().passport.getLaunchZoneVisits;
+      if (!boardOn || !load) return;
+      void load()
+        .then(async (counts) => {
+          if (!active) return;
+          setZoneVisits(counts);
+          const unlocked = LAUNCH_ZONE_STAMP_PLACES.flatMap(({ slug, name }) =>
+            LAUNCH_ZONE_THRESHOLDS.filter((tier) => (counts[slug] ?? 0) >= tier).map((tier) => ({
+              id: `stamp:${slug}-${tier}`,
+              name,
+              tier,
+            })),
+          );
+          if (unlocked.length === 0) return;
+          const claims = await claimPassportMoments(
+            profileId,
+            unlocked.map(({ id }) => id),
+          );
+          if (!active || !claims?.size) return;
+          const latest = unlocked
+            .slice()
+            .reverse()
+            .find(({ id }) => claims.has(id));
+          if (latest) {
+            const label = `${latest.name}: ${latest.tier} verified ${latest.tier === 1 ? "stall" : "stalls"}`;
+            setZoneCelebration(label);
+            AccessibilityInfo.announceForAccessibility(`Passport stamp earned. ${label}`);
+          }
+        })
+        .catch((error) => reportError(error, { screen: "Passport", action: "load_zone_stamps" }));
+      return () => {
+        active = false;
+      };
+    }, [boardOn, profileId]),
+  );
+
   const totalStamps = earnedStamps.length;
   const stampPreview = ALL_PASSPORT_CATEGORIES.map((category) => {
     const earned = earnedStamps.filter((stamp) => stamp.categoryId === category.id);
@@ -222,14 +273,19 @@ export function PassportScreen({ navigation }: Props) {
   useEffect(() => {
     if (!passportHydrated || !celebrateMarker?.shouldCelebrate) return;
 
-    markStampCelebrated(celebrateMarker.stampId);
-    setCelebratingStampId(celebrateMarker.stampId);
-    setUnlockedStampId(celebrateMarker.stampId);
-    AccessibilityInfo.announceForAccessibility(`Achievement stamped: ${celebrateMarker.title}`);
-    if (!reduceMotion) {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
-  }, [celebrateMarker, markStampCelebrated, passportHydrated, reduceMotion]);
+    const { stampId, title } = celebrateMarker;
+    const claimId = `stamp:${stampId}`;
+    const owner = profileId;
+    void claimPassportMoments(owner, [claimId]).then((claims) => {
+      if (!claims || useProfileStore.getState().profile.id !== owner) return;
+      markStampCelebrated(stampId);
+      if (!claims.has(claimId)) return;
+      setCelebratingStampId(stampId);
+      setUnlockedStampId(stampId);
+      AccessibilityInfo.announceForAccessibility(`Passport stamp earned: ${title}`);
+      if (!reduceMotion) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    });
+  }, [celebrateMarker, markStampCelebrated, passportHydrated, profileId, reduceMotion]);
 
   // Celebrate this week's goal once, the first time the Passport sees it met.
   useEffect(() => {
@@ -308,7 +364,7 @@ export function PassportScreen({ navigation }: Props) {
   ) : null;
 
   return (
-    <ProfileScreenShell title="Achievements">
+    <ProfileScreenShell title="Passport">
       <View style={{ gap: spacing[5] }}>
         {unlockedStamp && unlockedCategory ? (
           <View testID="passport-unlock-card" style={{ gap: spacing[2] }}>
@@ -607,6 +663,45 @@ export function PassportScreen({ navigation }: Props) {
               }
             />
           ) : null}
+        </InfoPopup>
+
+        {zoneVisits !== null ? (
+          <View style={{ gap: spacing[2] }} testID="passport-launch-zone">
+            <AppText variant="h2">Jurong West stamps</AppText>
+            <AppText variant="bodySmall" tone="secondary">
+              Mark a stall visited with location on to earn stamps at 1, 3 and 5 stalls per place.
+            </AppText>
+            {LAUNCH_ZONE_STAMP_PLACES.map(({ slug, name }) => {
+              const count = zoneVisits[slug] ?? 0;
+              const earned = LAUNCH_ZONE_THRESHOLDS.filter((tier) => count >= tier).length;
+              return (
+                <View
+                  key={slug}
+                  accessible
+                  accessibilityLabel={`${name}, ${earned} of 3 stamps earned, ${count} verified stalls`}
+                  style={{
+                    backgroundColor: palette.surface,
+                    borderRadius: componentRadii.card,
+                    gap: spacing[1],
+                    padding: spacing[3],
+                  }}
+                >
+                  <AppText variant="bodyBold">{name}</AppText>
+                  <AppText variant="bodySmall" tone="secondary">
+                    {earned}/3 stamps · {count} verified {count === 1 ? "stall" : "stalls"}
+                  </AppText>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+        <InfoPopup
+          visible={zoneCelebration !== null}
+          label="Passport stamp earned"
+          onClose={() => setZoneCelebration(null)}
+        >
+          <AppText variant="h3">Passport stamp earned</AppText>
+          <AppText variant="body">{zoneCelebration}</AppText>
         </InfoPopup>
 
         <AchievementsSection rows={achievements} />

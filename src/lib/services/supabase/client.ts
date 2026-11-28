@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { createPolicyFetch } from "@/lib/services/networkPolicy";
 import { supabaseAuthStorage } from "./authStorage";
 import { installPkceCryptoPolyfill } from "./pkceCryptoPolyfill";
 
@@ -72,6 +73,7 @@ export function getSupabaseClient(): SupabaseClient | null {
   const { createClient } =
     require("@supabase/supabase-js") as typeof import("@supabase/supabase-js");
   cachedClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { fetch: createPolicyFetch(globalThis.fetch.bind(globalThis)) },
     auth: {
       storage: supabaseAuthStorage,
       persistSession: true,

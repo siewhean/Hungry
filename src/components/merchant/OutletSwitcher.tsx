@@ -1,7 +1,7 @@
 import React, { useRef, useCallback } from "react";
 import { View, TouchableOpacity, Pressable } from "react-native";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
-import { ChevronDown, Store, CheckCircle2 } from "lucide-react-native";
+import { ChevronDown, Store, CheckCircle2 } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { AppText, BottomSheet } from "@/components/ui";

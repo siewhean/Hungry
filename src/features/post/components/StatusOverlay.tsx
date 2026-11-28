@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { Alert, Share, StyleSheet, View, ActivityIndicator } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { CheckCircle2, AlertCircle, X, Calendar, Save } from "lucide-react-native";
+import { CheckCircle2, AlertCircle, X, Calendar, Save } from "@/components/ui/appSymbolIcons";
 import { AppText, Button, IconButton } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { publishComposerPost } from "../publishing";

@@ -318,7 +318,8 @@ test("Notifications has no Follow requests switch while followers are archived",
   try {
     const view = await render(createElement(StallAlertsSettings));
     assert.equal(view.findByLabel("Follow requests"), null);
-    assert.ok(view.findByLabel("Lunch and dinner ideas"));
+    assert.ok(view.findByLabel("Mealtime ideas"));
+    assert.ok(view.findByLabel("Push notifications"));
   } finally {
     flagValues.followConnectionsEnabled = saved;
   }
@@ -367,6 +368,21 @@ test("while the phone blocks notifications, a saved alert still shows on and can
   // false proves the switch showed the saved "on" despite the block.
   assert.deepEqual(updates, [{ weeklyPicks: false }]);
   assert.equal(alerts.length, 0, "turning off never asks for permission");
+});
+
+test("Notifications saves the master opt-out without changing category preferences", async () => {
+  const push = getHungryService().push;
+  const preferences = { ...DEFAULT_PUSH_PREFERENCES, pushEnabled: true, weeklyPicks: true };
+  const updates: Record<string, unknown>[] = [];
+  stub(push, "getPreferences", async () => preferences);
+  stub(push, "updatePreferences", async (next) => {
+    updates.push(next);
+    return { ...preferences, ...next };
+  });
+  const view = await render(createElement(StallAlertsSettings));
+  await view.press(view.findByLabel("Push notifications"));
+  await view.settle();
+  assert.deepEqual(updates, [{ pushEnabled: false }]);
 });
 
 // --- SET-22 ---------------------------------------------------------------------------------

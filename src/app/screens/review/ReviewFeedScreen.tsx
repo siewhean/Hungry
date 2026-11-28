@@ -1,5 +1,5 @@
 /**
- * ReviewFeedScreen — the Reviews tab.
+ * ReviewFeedScreen — the Reviews page.
  * A grid of diners' reviews, like Instagram's explore page: newest first, filtered by the diner's
  * taste, a kind of food or an area. A review with a photo is a photo tile; one without (photos
  * are optional since 2026-11-04) is a text tile with the dish, the stars and its first words.
@@ -7,17 +7,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Keyboard, RefreshControl, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Images } from "lucide-react-native";
-import {
-  useFocusEffect,
-  useIsFocused,
-  useNavigation,
-  type CompositeNavigationProp,
-} from "@react-navigation/native";
+import { Images } from "@/components/ui/appSymbolIcons";
+import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import type { MaterialTopTabNavigationProp } from "@react-navigation/material-top-tabs";
 
-import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
+import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import type { RecentReviewFeedEntry } from "@/lib/services/types";
 import {
   AccessibleImage,
@@ -71,6 +65,7 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { openTrustedExternalUrl } from "@/lib/security/safeLinking";
 import { SUPPORT_EMAIL } from "@/constants/links";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import { ZoneFirstReviewDishes } from "@/features/review/ZoneFirstReviewDishes";
 import { ReviewFirstList } from "@/components/review/ReviewFirstList";
 import { ReviewersRail } from "@/components/review/ReviewersRail";
 import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
@@ -80,10 +75,7 @@ import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustra
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-type RootNavigation = CompositeNavigationProp<
-  MaterialTopTabNavigationProp<MainTabParamList, "Review">,
-  NativeStackNavigationProp<RootStackParamList>
->;
+type RootNavigation = NativeStackNavigationProp<RootStackParamList, "Reviews">;
 
 const REVIEW_FEED_PAGE_SIZE = 50;
 /** A focus refetch runs when the loaded page is older than this (e.g. after posting a review). */
@@ -195,12 +187,14 @@ const ReviewTile = memo(function ReviewTile({
   const hasPhoto = Boolean(tilePhoto?.trim());
   const photoCount = item.review.photos.length;
   const dateLabel = formatReviewDate(item.review.createdAt);
+  const rating = item.review.rating;
+  const hasRating = typeof rating === "number" && rating > 0;
   const holdLabel = holdAction === "manage" ? "Edit or delete" : "Report or block";
 
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={`${item.review.authorName}'s review of ${item.dishName} at ${item.venueName}, rated ${item.review.rating} of 5, ${dateLabel}`}
+      accessibilityLabel={`${item.review.authorName}'s review of ${item.dishName} at ${item.venueName}${hasRating ? `, rated ${rating} of 5` : ""}${dateLabel ? `, ${dateLabel}` : ""}`}
       accessibilityHint={
         holdAction === "manage"
           ? "Opens the review. Hold to edit or delete it"
@@ -244,12 +238,14 @@ const ReviewTile = memo(function ReviewTile({
           <AppText variant="micro" numberOfLines={2} style={{ fontWeight: "700" }}>
             {item.dishName}
           </AppText>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: 2 }}>
-            <AppSymbol name="rating" size={10} color={palette.starStroke} />
-            <AppText variant="micro" tone="secondary">
-              {item.review.rating}
-            </AppText>
-          </View>
+          {hasRating ? (
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[0.5] }}>
+              <AppSymbol name="rating" size={10} color={palette.starStroke} />
+              <AppText variant="micro" tone="secondary">
+                {rating}
+              </AppText>
+            </View>
+          ) : null}
           {item.review.text.trim() ? (
             <AppText variant="micro" tone="secondary" numberOfLines={3}>
               {item.review.text.trim()}
@@ -284,10 +280,10 @@ const ReviewTile = memo(function ReviewTile({
           >
             {item.dishName}
           </AppText>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: 2 }}>
-            <AppSymbol name="rating" size={10} color={palette.starStroke} />
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[0.5] }}>
+            {hasRating ? <AppSymbol name="rating" size={10} color={palette.starStroke} /> : null}
             <AppText variant="micro" numberOfLines={1} style={{ color: palette.white }}>
-              {`${item.review.rating}${dateLabel ? ` · ${dateLabel}` : ""}`}
+              {[hasRating ? rating : undefined, dateLabel].filter(Boolean).join(" · ")}
             </AppText>
           </View>
         </View>
@@ -606,7 +602,7 @@ export function ReviewFeedScreen() {
   const requireAccount = useRequireAccount();
   const requireAccountForReviewAction = useCallback(
     (message: string, onSignedIn?: () => void) =>
-      requireAccount(message, { name: "MainTabs", params: { screen: "Review" } }, onSignedIn),
+      requireAccount(message, { name: "Reviews" }, onSignedIn),
     [requireAccount],
   );
 
@@ -851,10 +847,19 @@ export function ReviewFeedScreen() {
   const keyExtractor = useCallback((item: ReviewFeedItem) => item.interactionId, []);
   // Before any review exists the tab lists the places the diner has been, to review first.
   const visitedForReview = useVisitedStalls(allReviews.length === 0 && !searchQuery);
+  const openComposer = useCallback(
+    (params?: { venueId?: string; dishId?: string }) => {
+      const destination = { screen: "ReviewMain" as const, ...(params ? { params } : {}) };
+      if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params: destination }))
+        return;
+      navigation.navigate("ReviewStack", destination);
+    },
+    [navigation, requireAccount],
+  );
   const handleWriteReview = useCallback(() => {
     trackAnalyticsEvent("review_empty_state_cta_pressed", {});
-    navigation.navigate("ReviewStack", { screen: "ReviewMain" });
-  }, [navigation]);
+    openComposer();
+  }, [openComposer]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top"]}>
@@ -869,7 +874,7 @@ export function ReviewFeedScreen() {
       >
         <AppHeader
           title={reviewHeaderTitle}
-          showBack={false}
+          showBack={navigation.canGoBack?.() ?? false}
           right={
             <ExpandableSearchLauncher
               accessibilityLabel="Search reviews"
@@ -1030,19 +1035,18 @@ export function ReviewFeedScreen() {
                   <EmptyState
                     title="Be the first to review a dish"
                     body="Rate your next meal, with a photo if you like. Reviews show here."
-                    ctaLabel="Write a review"
+                    ctaLabel="Add a dish"
                     onPress={handleWriteReview}
                     icon={<ReviewBubblesIllustration testID="review-feed-empty-art" />}
                   />
-                  {/* Places the diner has been: each one tap from its review. */}
+                  <ZoneFirstReviewDishes
+                    onReview={(dish) => openComposer({ dishId: dish.id, venueId: dish.venueId })}
+                  />
                   <ReviewFirstList
                     stalls={visitedForReview.status === "ready" ? visitedForReview.stalls : []}
                     onReview={(stall) => {
                       trackAnalyticsEvent("review_first_stall_tapped", {});
-                      navigation.navigate("ReviewStack", {
-                        screen: "ReviewMain",
-                        params: { venueId: stall.id },
-                      });
+                      openComposer({ venueId: stall.id });
                     }}
                   />
                 </View>

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
-import { Calendar } from "lucide-react-native";
+import { Calendar } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Input } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

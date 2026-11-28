@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createPolicyFetch, RequestTimeoutError, withNetworkTimeout } from "./networkPolicy";
+
+test("timeout aborts work that has stopped responding", async () => {
+  let signal: AbortSignal | undefined;
+  const task = withNetworkTimeout((current) => {
+    signal = current;
+    return new Promise(() => {});
+  }, 1);
+  await assert.rejects(task, RequestTimeoutError);
+  assert.equal(signal?.aborted, true);
+});
+
+test("retries a catalog read after a transient failure and never retries a write", async () => {
+  let calls = 0;
+  const networkFetch = createPolicyFetch(async () => {
+    calls += 1;
+    if (calls === 1) throw new TypeError("Network request failed");
+    return new Response("ok");
+  });
+  const result = await networkFetch("https://example.test/rest/v1/rpc/get_dish_detail", {
+    method: "POST",
+  });
+  assert.equal(await result.text(), "ok");
+  assert.equal(calls, 2);
+
+  calls = 0;
+  await assert.rejects(
+    networkFetch("https://example.test/rest/v1/rpc/submit_review", { method: "POST" }),
+  );
+  assert.equal(calls, 1);
+});

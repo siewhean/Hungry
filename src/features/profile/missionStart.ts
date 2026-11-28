@@ -33,7 +33,7 @@ export function missionStart(type: MissionType): MissionStart {
     case "helpful_vote":
       return {
         label: "Read reviews",
-        open: (nav) => nav.navigate("MainTabs", { screen: "Review" }),
+        open: (nav) => nav.navigate("Reviews"),
       };
   }
 }

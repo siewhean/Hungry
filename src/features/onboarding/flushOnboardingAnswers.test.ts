@@ -2,97 +2,99 @@ import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 
 import { getHungryService } from "@/lib/services/serviceProvider";
-import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { useOnboardingAnswersStore, type OnboardingBatch } from "@/store/useOnboardingAnswersStore";
 import { flushOnboardingAnswers } from "./flushOnboardingAnswers";
+
+const USER_ID = "11111111-1111-4111-8111-111111111111";
+const PLACE_AND_MEAL = { usualAreaIds: ["jurong-west"], mealTimes: { lunch: "12:30" } };
 
 beforeEach(() => useOnboardingAnswersStore.getState().reset());
 
-function spyOnService() {
-  const service = getHungryService();
-  const originalFeedback = service.recommendations.recordExplicitFeedback;
-  const originalPrefs = service.push.updatePreferences;
-  const feedback: { dishId?: string; feedbackType: string }[] = [];
-  const prefs: unknown[] = [];
-  service.recommendations.recordExplicitFeedback = async (input) => {
-    feedback.push({ dishId: input.dishId, feedbackType: input.feedbackType });
-    return originalFeedback(input);
-  };
-  service.push.updatePreferences = async (next) => {
-    prefs.push(next);
-    return originalPrefs(next);
-  };
-  const restore = () => {
-    service.recommendations.recordExplicitFeedback = originalFeedback;
-    service.push.updatePreferences = originalPrefs;
-  };
-  return { feedback, prefs, restore };
-}
-
-test("liked and passed dishes are sent once, then the store is empty", async () => {
-  const spy = spyOnService();
-  try {
-    const store = useOnboardingAnswersStore.getState();
-    store.recordSwipe("dish-a", true);
-    store.recordSwipe("dish-b", false);
-    await flushOnboardingAnswers(async () => false);
-    await flushOnboardingAnswers(async () => false);
-    assert.deepEqual(spy.feedback, [
-      { dishId: "dish-a", feedbackType: "dish_like" },
-      { dishId: "dish-b", feedbackType: "dismissed" },
-    ]);
-    assert.deepEqual(spy.prefs, []);
-  } finally {
-    spy.restore();
+test("60 taste signals and the profile preferences make one batch", async () => {
+  const store = useOnboardingAnswersStore.getState();
+  store.toggleUsualArea("jurong-west");
+  store.setMealTimes(PLACE_AND_MEAL.mealTimes);
+  for (let index = 0; index < 30; index += 1) {
+    store.recordSwipe("liked-" + index, true);
+    store.recordSwipe("passed-" + index, false);
   }
+  const requests: (OnboardingBatch | null)[] = [];
+  const sync = async (owner: string, batch: OnboardingBatch | null) => {
+    assert.equal(owner, USER_ID);
+    requests.push(batch);
+    return PLACE_AND_MEAL;
+  };
+  await Promise.all([
+    flushOnboardingAnswers(USER_ID, undefined, sync),
+    flushOnboardingAnswers(USER_ID, undefined, sync),
+  ]);
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.liked.length, 30);
+  assert.equal(requests[0]?.passed.length, 30);
+  assert.deepEqual(requests[0]?.usualAreaIds, PLACE_AND_MEAL.usualAreaIds);
+  assert.deepEqual(requests[0]?.mealTimes, PLACE_AND_MEAL.mealTimes);
+  assert.equal(useOnboardingAnswersStore.getState().pendingBatch, null);
 });
 
-test("the meal-picks opt-in turns the preference on only when the phone allows alerts", async () => {
-  const spy = spyOnService();
-  try {
-    useOnboardingAnswersStore.getState().setWantsMealPicks(true);
-    await flushOnboardingAnswers(async () => false);
-    assert.deepEqual(spy.prefs, []);
+test("retries replay the same batch and retain new draft signals", async () => {
+  const store = useOnboardingAnswersStore.getState();
+  store.recordSwipe("older", true);
+  const reject = async () => {
+    throw new Error("offline");
+  };
+  await flushOnboardingAnswers(USER_ID, undefined, reject);
+  const pending = useOnboardingAnswersStore.getState().pendingBatch;
+  assert.ok(pending);
+  store.recordSwipe("newer", false);
+  await flushOnboardingAnswers(USER_ID, undefined, async (_owner, batch) => {
+    assert.deepEqual(batch, pending);
+    return PLACE_AND_MEAL;
+  });
+  assert.equal(useOnboardingAnswersStore.getState().pendingBatch, null);
+  assert.deepEqual(useOnboardingAnswersStore.getState().passedDishIds, ["newer"]);
+});
 
-    useOnboardingAnswersStore.getState().setWantsMealPicks(true);
-    let asked: unknown;
-    await flushOnboardingAnswers(async (options) => {
-      asked = options;
+test("a fresh device restores saved meal times and areas without creating a batch", async () => {
+  await flushOnboardingAnswers(USER_ID, undefined, async (_owner, batch) => {
+    assert.equal(batch, null);
+    return PLACE_AND_MEAL;
+  });
+  const store = useOnboardingAnswersStore.getState();
+  assert.deepEqual(store.usualAreaIds, PLACE_AND_MEAL.usualAreaIds);
+  assert.deepEqual(store.mealTimes, PLACE_AND_MEAL.mealTimes);
+});
+
+test("pending data for a different account cannot be replayed", async () => {
+  useOnboardingAnswersStore.getState().recordSwipe("previous-account", true);
+  await flushOnboardingAnswers(USER_ID, undefined, async () => {
+    throw new Error("offline");
+  });
+  assert.ok(useOnboardingAnswersStore.getState().pendingBatch);
+  await flushOnboardingAnswers("other-user", undefined, async (_owner, batch) => {
+    assert.equal(batch, null);
+    return PLACE_AND_MEAL;
+  });
+});
+
+test("the meal-picks opt-in checks existing phone permission and updates the account", async () => {
+  const push = getHungryService().push;
+  const original = push.updatePreferences;
+  const updates: unknown[] = [];
+  push.updatePreferences = async (preferences) => {
+    updates.push(preferences);
+    return original(preferences);
+  };
+  try {
+    const register = async (options: { askPermission: boolean }) => {
+      assert.deepEqual(options, { askPermission: false });
       return true;
-    });
-    assert.deepEqual(asked, { askPermission: false });
-    assert.deepEqual(spy.prefs, [{ mealtimeSuggestions: true }]);
+    };
+    useOnboardingAnswersStore.getState().setWantsMealPicks(true);
+    await flushOnboardingAnswers(USER_ID, register, async () => PLACE_AND_MEAL);
+    assert.deepEqual(updates, [{ mealtimeSuggestions: true, pushEnabled: true }]);
+    assert.equal(useOnboardingAnswersStore.getState().wantsMealPicks, false);
   } finally {
-    spy.restore();
-  }
-});
-
-test("one failed write does not stop the others", async () => {
-  const service = getHungryService();
-  const original = service.recommendations.recordExplicitFeedback;
-  const sent: string[] = [];
-  service.recommendations.recordExplicitFeedback = async (input) => {
-    if (input.dishId === "bad") throw new Error("offline");
-    sent.push(input.dishId ?? "");
-    return original(input);
-  };
-  try {
-    const store = useOnboardingAnswersStore.getState();
-    store.recordSwipe("bad", true);
-    store.recordSwipe("good", true);
-    await flushOnboardingAnswers(async () => false);
-    assert.deepEqual(sent, ["good"]);
-  } finally {
-    service.recommendations.recordExplicitFeedback = original;
-  }
-});
-
-test("with nothing to send it does no work", async () => {
-  const spy = spyOnService();
-  try {
-    await flushOnboardingAnswers(async () => true);
-    assert.deepEqual(spy.feedback, []);
-    assert.deepEqual(spy.prefs, []);
-  } finally {
-    spy.restore();
+    push.updatePreferences = original;
   }
 });

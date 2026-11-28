@@ -1,7 +1,7 @@
 import { type ComponentType } from "react";
 import { Pressable, View } from "react-native";
 import type { SFSymbol } from "expo-symbols";
-import type { LucideProps } from "lucide-react-native";
+import type { LucideProps } from "@/components/ui/appSymbolIcons";
 
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";

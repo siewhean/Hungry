@@ -13,7 +13,7 @@ import {
   type Router,
   type TabNavigationState,
 } from "@react-navigation/native";
-import { BookOpenText, House, PenLine, User } from "lucide-react-native";
+import { Bookmark, House, PenLine, User } from "@/components/ui/appSymbolIcons";
 import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createNativeBottomTabNavigator } from "@react-navigation/bottom-tabs/unstable";
@@ -22,6 +22,7 @@ import { PostTabPage } from "@/components/review/PostTabPage";
 import { AppBottomTabItem, Skeleton } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { preloadRoute } from "@/features/navigation/prefetch";
+import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useAchievementsLoopEnabled, useNextStamp } from "@/features/passport/useNextStamp";
 import { mainTabOrder } from "@/features/navigation/swipeIntent";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -63,10 +64,10 @@ const discoverScreenLoader = createTabScreenLoader(() => {
   return DiscoverEntryScreen as TabScreenComponent;
 });
 
-const reviewScreenLoader = createTabScreenLoader(() => {
-  const { ReviewFeedScreen } =
-    require("@/app/screens/review/ReviewFeedScreen") as typeof import("@/app/screens/review/ReviewFeedScreen");
-  return ReviewFeedScreen as TabScreenComponent;
+const savedScreenLoader = createTabScreenLoader(() => {
+  const { SavedTabScreen } =
+    require("@/app/screens/profile/FavouritesScreen") as typeof import("@/app/screens/profile/FavouritesScreen");
+  return SavedTabScreen as TabScreenComponent;
 });
 
 const profileScreenLoader = createTabScreenLoader(() => {
@@ -83,13 +84,13 @@ const profileScreenLoader = createTabScreenLoader(() => {
 const mainTabScreenLoaders = [
   discoverScreenLoader,
   profileScreenLoader,
-  ...(FEATURE_FLAGS.reviewCreationEnabled ? [reviewScreenLoader] : []),
+  ...(FEATURE_FLAGS.favouritesEnabled ? [savedScreenLoader] : []),
 ];
 
 const mainTabScreenLoaderByRouteName: Partial<Record<keyof MainTabParamList, TabScreenLoader>> = {
   Home: discoverScreenLoader,
   Discover: discoverScreenLoader,
-  Review: FEATURE_FLAGS.reviewCreationEnabled ? reviewScreenLoader : discoverScreenLoader,
+  Saved: savedScreenLoader,
   Profile: profileScreenLoader,
 };
 
@@ -140,6 +141,7 @@ function TabScreenLoadingPlaceholder() {
 
 const MAIN_TAB_ORDER = mainTabOrder({
   reviewCreationEnabled: FEATURE_FLAGS.reviewCreationEnabled,
+  favouritesEnabled: FEATURE_FLAGS.favouritesEnabled,
 });
 
 /**
@@ -149,16 +151,12 @@ const MAIN_TAB_ORDER = mainTabOrder({
 function useOpenCreateReview() {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>() ?? navigation;
-  const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
-  const setReturnRoute = useSessionStore((state) => state.setReturnRoute);
+  const requireAccount = useRequireAccount();
   return useCallback(() => {
-    if (!isAuthenticated) {
-      setReturnRoute({ name: "ReviewStack", params: { screen: "ReviewMain" } });
-      rootNavigation.navigate("AuthStack", { screen: "Login" });
-      return;
-    }
-    rootNavigation.navigate("ReviewStack", { screen: "ReviewMain" });
-  }, [isAuthenticated, rootNavigation, setReturnRoute]);
+    const params = { screen: "ReviewMain" as const };
+    if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
+    rootNavigation.navigate("ReviewStack", params);
+  }, [requireAccount, rootNavigation]);
 }
 
 function createDeferredTabScreen(loader: TabScreenLoader) {
@@ -222,7 +220,7 @@ function scheduleMainTabScreensWarmup(onComplete: () => void) {
 }
 
 const DiscoverWrapper = createDeferredTabScreen(discoverScreenLoader);
-const ReviewWrapper = createDeferredTabScreen(reviewScreenLoader);
+const SavedWrapper = createDeferredTabScreen(savedScreenLoader);
 const ProfileWrapper = createDeferredTabScreen(profileScreenLoader);
 
 /** The Post page in the swipe order; its button opens the review card, like the Post button. */
@@ -236,8 +234,7 @@ function CreateWrapper() {
 }
 
 /**
- * The Home route (many flows reset to `MainTabs > Home`) and, without review creation, the
- * Review route stay registered but are hidden from the tab bar. The redirect must stay
+ * The Home route stays registered for existing resets to `MainTabs > Home`. The redirect stays
  * inert: it renders no Discover instance (that would mount extra
  * Home trees and duplicate feed requests) and only redirects
  * while focused, so tab preloading can never bounce the user off Profile.
@@ -276,7 +273,7 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
   const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>();
 
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
-  const setReturnRoute = useSessionStore((state) => state.setReturnRoute);
+  const requireAccount = useRequireAccount();
   const loopEnabled = useAchievementsLoopEnabled();
   const nextStamp = useNextStamp();
   const profileRing = loopEnabled && isAuthenticated ? nextStamp?.fraction : undefined;
@@ -299,19 +296,19 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
             icon: PenLine,
             symbol: "square.and.pencil",
             focusedSymbol: "square.and.pencil",
-            label: t("tab.post"),
+            label: t("tab.addDish"),
           },
         ]
       : []),
-    ...(FEATURE_FLAGS.reviewCreationEnabled
+    ...(FEATURE_FLAGS.favouritesEnabled
       ? [
           {
-            key: "Review",
-            route: routeByName.get("Review"),
-            icon: BookOpenText,
-            symbol: "book",
-            focusedSymbol: "book.fill",
-            label: t("tab.reviews"),
+            key: "Saved",
+            route: routeByName.get("Saved"),
+            icon: Bookmark,
+            symbol: "bookmark",
+            focusedSymbol: "bookmark.fill",
+            label: t("tab.saved"),
           },
         ]
       : []),
@@ -351,13 +348,9 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
 
         const onPress = () => {
           if (isCreateAction) {
-            if (!isAuthenticated) {
-              setReturnRoute({ name: "ReviewStack", params: { screen: "ReviewMain" } });
-              rootNavigation?.navigate("AuthStack", { screen: "Login" });
-              return;
-            }
-
-            rootNavigation?.navigate("ReviewStack", { screen: "ReviewMain" });
+            const params = { screen: "ReviewMain" as const };
+            if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
+            rootNavigation?.navigate("ReviewStack", params);
             return;
           }
 
@@ -368,12 +361,11 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
             canPreventDefault: true,
           });
           if (!isFocused && !event.defaultPrevented) {
-            // Defensive: tabs only mount with a session (mandatory sign-in).
-            if (routeName === "Profile" && !isAuthenticated) {
-              setReturnRoute(routeName);
-              rootNavigation?.navigate("AuthStack", { screen: "Login" });
+            if (
+              routeName === "Profile" &&
+              !requireAccount("Sign in to see your profile.", "Profile")
+            )
               return;
-            }
             navigation.navigate(routeName);
           }
         };
@@ -391,7 +383,7 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
         return (
           <AppBottomTabItem
             key={routeKey}
-            accessibilityLabel={isCreateAction ? "Post a review" : item.label}
+            accessibilityLabel={item.label}
             createAction={isCreateAction}
             focused={isFocused}
             icon={Icon}
@@ -432,14 +424,11 @@ function CustomSwipeTabNavigator() {
       {FEATURE_FLAGS.reviewCreationEnabled ? (
         <Tab.Screen name="Create" component={CreateWrapper} />
       ) : null}
-      {FEATURE_FLAGS.reviewCreationEnabled ? (
-        <Tab.Screen name="Review" component={ReviewWrapper} />
+      {FEATURE_FLAGS.favouritesEnabled ? (
+        <Tab.Screen name="Saved" component={SavedWrapper} />
       ) : null}
       <Tab.Screen name="Profile" component={ProfileWrapper} />
       <Tab.Screen name="Home" component={ReleaseLandingRedirect} />
-      {FEATURE_FLAGS.reviewCreationEnabled ? null : (
-        <Tab.Screen name="Review" component={ReleaseLandingRedirect} />
-      )}
     </Tab.Navigator>
   );
 }
@@ -449,15 +438,11 @@ const NativeTab = Platform.OS === "ios" ? createNativeBottomTabNavigator<MainTab
 
 /** Routes that stay registered in the custom bar for old links but are not tabs in the native bar. */
 function nativeTabAliases(): Partial<Record<string, keyof MainTabParamList>> {
-  // Review is a tab only when review creation is on; otherwise a jump to it lands on Discover.
-  return FEATURE_FLAGS.reviewCreationEnabled
-    ? { Home: "Discover" }
-    : { Home: "Discover", Review: "Discover" };
+  return { Home: "Discover" };
 }
 
 /**
- * Sends a jump to Home (many flows reset to `MainTabs > Home`) to the Discover tab, and Post and
- * Reviews to Discover when review creation is off, since the native bar lists only real tabs.
+ * Sends a jump to the legacy Home route to Discover on the native bar.
  */
 function withTabAliases<Action extends NavigationAction>(
   router: Router<TabNavigationState<MainTabParamList>, Action>,
@@ -524,14 +509,14 @@ function NativeTabNavigator() {
         <NativeTab.Screen
           name="Create"
           component={CreateWrapper}
-          options={tab("square.and.pencil", "square.and.pencil", t("tab.post"))}
+          options={tab("square.and.pencil", "square.and.pencil", t("tab.addDish"))}
         />
       ) : null}
-      {FEATURE_FLAGS.reviewCreationEnabled ? (
+      {FEATURE_FLAGS.favouritesEnabled ? (
         <NativeTab.Screen
-          name="Review"
-          component={ReviewWrapper}
-          options={tab("book", "book.fill", t("tab.reviews"))}
+          name="Saved"
+          component={SavedWrapper}
+          options={tab("bookmark", "bookmark.fill", t("tab.saved"))}
         />
       ) : null}
       <NativeTab.Screen

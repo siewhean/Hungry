@@ -1,3 +1,4 @@
+import type { PendingGuestIntent } from "@/features/auth/guestIntent";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -35,6 +36,10 @@ interface SessionState {
   hasHydrated: boolean;
   isAuthReady: boolean;
   isAuthenticated: boolean;
+  isGuestBrowsing: boolean;
+  guestEntryUrl?: string;
+  pendingGuestIntent?: PendingGuestIntent;
+  startGuestBrowsing: (entryUrl?: string) => void;
   hasCompletedOnboarding: boolean;
   hasSkippedTasteQuiz: boolean;
   /**
@@ -111,6 +116,9 @@ const initialState = {
   hasHydrated: false,
   isAuthReady: false,
   isAuthenticated: false,
+  isGuestBrowsing: false,
+  guestEntryUrl: undefined,
+  pendingGuestIntent: undefined,
   hasCompletedOnboarding: false,
   hasSkippedTasteQuiz: false,
   onboardingCompletionPending: false,
@@ -160,6 +168,11 @@ function syncProfileForAuthState(isAuthenticated: boolean, userId?: string | nul
 }
 
 function clearAccountScopedStores(): void {
+  const { useMutationOutboxStore } =
+    require("./useMutationOutboxStore") as typeof import("./useMutationOutboxStore");
+  useMutationOutboxStore.getState().clear();
+  useSessionStore.setState({ pendingGuestIntent: undefined });
+
   // The half-finished onboarding run (diet choices included) belongs to this device's last user.
   useOnboardingDraftStore.getState().clearDraft();
   useOnboardingAnswersStore.getState().reset();
@@ -554,6 +567,9 @@ export const useSessionStore = create<SessionState>()(
           returnRoute: undefined,
           sessionExpired: true,
         });
+        const { clearPendingProfileIdentity } =
+          require("@/features/profile/pendingProfileIdentity") as typeof import("@/features/profile/pendingProfileIdentity");
+        void clearPendingProfileIdentity();
         clearAccountScopedStores();
         clearAuthenticatedProfile();
         const wasInternalAccount = resetPostHogUser();
@@ -564,6 +580,7 @@ export const useSessionStore = create<SessionState>()(
           { userId: profileId },
         );
       },
+      startGuestBrowsing: (guestEntryUrl) => set({ isGuestBrowsing: true, guestEntryUrl }),
       dismissSessionExpiry: () => set({ sessionExpired: false }),
       setReturnRoute: (returnRoute) => set({ returnRoute }),
       setAuthNotice: (authNotice) => set({ authNotice }),
@@ -596,6 +613,9 @@ export const useSessionStore = create<SessionState>()(
         const { clearPendingDishSave } =
           require("@/features/auth/pendingDishSave") as typeof import("@/features/auth/pendingDishSave");
         clearPendingDishSave();
+        const { clearPendingProfileIdentity } =
+          require("@/features/profile/pendingProfileIdentity") as typeof import("@/features/profile/pendingProfileIdentity");
+        void clearPendingProfileIdentity();
         clearAccountScopedStores();
         clearAccountLocalHistory();
         clearAuthenticatedProfile();
@@ -756,6 +776,8 @@ export const useSessionStore = create<SessionState>()(
       storage: hungryPersistStorage,
       partialize: (state) => ({
         isAuthenticated: state.isAuthenticated,
+        isGuestBrowsing: state.isGuestBrowsing,
+        pendingGuestIntent: state.pendingGuestIntent,
         authenticatedUserId: state.authenticatedUserId,
         authDataSource: state.authDataSource,
         hasCompletedOnboarding: state.hasCompletedOnboarding,

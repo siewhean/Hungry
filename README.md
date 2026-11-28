@@ -105,6 +105,8 @@ To override these locally, you can use `.env.development` or modify the constant
 
 ## Project Status
 
+The local Wave 2 and 3 integration is tracked under `NOV26-WAVES-2-3` in [verification](tasks/verification.md#nov26-waves-2-3). Local database smoke checks passed. Broad regression, staging, and device acceptance are still in progress.
+
 Discover and detail loading improvements are in [app review](https://github.com/siewhean/Hungry/pull/294). The [stall RPC migration](https://github.com/siewhean/Hungry/pull/295) merged after hosted rehearsal. Its database rollout is pending. Release-device latency is pending. See `CATALOG-FIRST-PAINT-20261124` in [verification](tasks/verification.md).
 
 Stitch screen iteration (23 October 2026): eight Search, Profile, Achievements,

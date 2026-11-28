@@ -9,7 +9,7 @@ import {
   Share2,
   Store,
   UserPlus,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
@@ -306,6 +306,8 @@ function UpdatesTab({
                 />
               ) : update.kind === "submission" ? (
                 <AppSymbol name="storefront" fallback={Store} size={20} color={kindColor} />
+              ) : update.kind === "catalog_correction" ? (
+                <AppSymbol name="done" size={20} color={kindColor} />
               ) : update.kind === "board" ? (
                 <AppSymbol name="leaderboard" size={20} color={kindColor} />
               ) : update.kind === "follow_request" || update.kind === "follow" ? (

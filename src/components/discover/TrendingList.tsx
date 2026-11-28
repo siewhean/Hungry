@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
-import { ChevronRight, Utensils } from "lucide-react-native";
+import { ChevronRight, Utensils } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { HOME_PRICE_STYLE } from "@/components/discover/home/homeLayout";

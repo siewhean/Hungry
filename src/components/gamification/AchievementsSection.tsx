@@ -23,7 +23,7 @@ export function AchievementsSection({ rows }: AchievementsSectionProps) {
       <View
         style={{ alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" }}
       >
-        <AppText variant="h2">Achievements</AppText>
+        <AppText variant="h2">Milestones</AppText>
         <AppText tone="muted" variant="bodySmall">
           {unlocked} of {rows.length} started
         </AppText>

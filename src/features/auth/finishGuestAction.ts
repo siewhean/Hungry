@@ -14,14 +14,17 @@ import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 // Runs right after sign-in, before the account's favourites have loaded; the server
 // toggle deletes an existing save, so check the server's list first. Resolves false
 // when the account's saves could not be read or the save itself failed.
-export async function saveDishAfterSignIn(dish: DishDetail): Promise<boolean> {
+export async function saveDishAfterSignIn(
+  dish: DishDetail,
+  stillCurrent: () => boolean = () => true,
+): Promise<boolean> {
   const savedIds = await getHungryService()
     .profile.getFavouriteDishIds()
     .catch((error: unknown) => {
       reportError(error, { screen: "finish_guest_action", action: "read_favourites" });
       return null;
     });
-  if (!savedIds) return false;
+  if (!savedIds || !stillCurrent()) return false;
   if (savedIds.includes(dish.id)) return true;
   const profile = useProfileStore.getState();
   if (profile.profile.favouriteDishIds.includes(dish.id)) return true;
@@ -131,6 +134,7 @@ export async function followStallAfterSignIn(stallId: string) {
 export async function saveStallAfterSignIn(
   stallId: string,
   onNewlySaved?: () => void,
+  stillCurrent: () => boolean = () => true,
 ): Promise<boolean> {
   const userId = useProfileStore.getState().profile.id;
   const stalls = useStallInteractionStore.getState();
@@ -141,7 +145,7 @@ export async function saveStallAfterSignIn(
       reportError(error, { screen: "finish_guest_action", action: "load_stall_interactions" });
       return false;
     });
-  if (!loaded) return false;
+  if (!loaded || !stillCurrent()) return false;
   if (useStallInteractionStore.getState().interactions[stallId]?.isSaved) return true;
   return stalls
     .toggleSaved(userId, stallId)

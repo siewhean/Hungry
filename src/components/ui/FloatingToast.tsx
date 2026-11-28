@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 import Animated, { FadeIn, FadeInUp, FadeOut, FadeOutDown } from "react-native-reanimated";
-import { CircleCheck, CircleAlert, TriangleAlert, Info } from "lucide-react-native";
+import { CircleCheck, CircleAlert, TriangleAlert, Info } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { useUIStore } from "@/store/useUIStore";

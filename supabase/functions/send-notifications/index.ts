@@ -24,6 +24,7 @@ type JsonObject = Record<string, unknown>;
 // has a push token but never saved preferences (everything is off until turned on, except
 // follow requests).
 const DEFAULT_PREFERENCES = {
+  push_enabled: false,
   stall_updates: false,
   weekly_picks: false,
   mealtime_suggestions: false,
@@ -88,6 +89,101 @@ function isSoldOut(flags: unknown): boolean {
   );
 }
 
+// Expo receipt acceptance is not a device-delivery guarantee. Keep polling private
+// tickets independently of the send queue using the same authenticated worker.
+class NotificationPersistenceError extends Error {}
+class NotificationReceiptProviderError extends Error {}
+
+function checked(result, operation) {
+  if (result.error)
+    throw new NotificationPersistenceError(
+      `${operation}: ${result.error.message ?? "database_error"}`,
+    );
+  return result.data;
+}
+
+async function pollNotificationReceipts(client, expoAccessToken) {
+  const rows =
+    checked(await client.rpc("claim_notification_receipts", { p_limit: 1000 }), "claim_receipts") ??
+    [];
+  if (!rows.length) return 0;
+  let body;
+  try {
+    const response = await fetch("https://exp.host/--/api/v2/push/getReceipts", {
+      signal: AbortSignal.timeout(TIMEOUT_MS.push),
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...(expoAccessToken ? { Authorization: `Bearer ${expoAccessToken}` } : {}),
+      },
+      body: JSON.stringify({ ids: rows.map((row) => row.ticket_id) }),
+    });
+    if (!response.ok) throw new Error("receipt_provider_rejected");
+    body = await response.json();
+  } catch (error) {
+    throw new NotificationReceiptProviderError(
+      `receipt_provider_failed: ${error?.message ?? error}`,
+    );
+  }
+  const results = rows.map((row) => {
+    const receipt = body?.data?.[row.ticket_id];
+    return {
+      ticket_id: row.ticket_id,
+      status: receipt?.status === "ok" ? "ok" : receipt?.status === "error" ? "error" : "pending",
+      error_code: receipt?.details?.error ?? null,
+    };
+  });
+  checked(
+    await client.rpc("settle_notification_receipts", { p_results: results }),
+    "settle_receipts",
+  );
+  return results.filter((receipt) => receipt.status === "ok").length;
+}
+
+async function deliverFeedback(client) {
+  const apiKey = Deno.env.get("RESEND_API_KEY")?.trim();
+  const from = Deno.env.get("RESEND_FROM")?.trim();
+  const to = Deno.env.get("FEEDBACK_INBOX_TO")?.trim() || Deno.env.get("REPORT_DIGEST_TO")?.trim();
+  if (!apiKey || !from || !to) return 0;
+  const rows = checked(await client.rpc("claim_user_feedback", { p_limit: 10 }), "claim_feedback");
+  let accepted = 0;
+  await Promise.all(
+    (rows ?? []).map(async (row) => {
+      try {
+        const response = await fetch("https://api.resend.com/emails", {
+          signal: AbortSignal.timeout(TIMEOUT_MS.email),
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": `hungry-feedback/${row.user_id}/${row.request_id}`,
+          },
+          body: JSON.stringify({
+            from,
+            to: [to],
+            subject: `Hungry feedback · ${row.category}`,
+            text: row.message,
+          }),
+        });
+        if (!response.ok) throw new Error(`feedback_provider_${response.status}`);
+        checked(
+          await client
+            .from("user_feedback")
+            .update({ delivered_at: new Date().toISOString() })
+            .eq("user_id", row.user_id)
+            .eq("request_id", row.request_id),
+          "finalize_feedback",
+        );
+        accepted += 1;
+      } catch (error) {
+        await reportFunctionError("send-notifications", error, { stage: "feedback_delivery" });
+      }
+    }),
+  );
+  return accepted;
+}
+
 serveWithSentry("send-notifications", async (request) => {
   if (request.method !== "POST") {
     return toJson(405, { error: "method_not_allowed" });
@@ -111,16 +207,47 @@ serveWithSentry("send-notifications", async (request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
+  let delivered = 0;
+  try {
+    delivered = await pollNotificationReceipts(client, expoAccessToken);
+  } catch (error) {
+    // A provider outage leaves the claim lease retryable; it must not stop fresh sends.
+    // Database failures remain fatal because receipt state cannot be trusted.
+    if (!(error instanceof NotificationReceiptProviderError)) throw error;
+    await reportFunctionError("send-notifications", error, { phase: "receipt_poll" });
+  }
+
+  let feedbackAccepted = 0;
+  try {
+    feedbackAccepted = await deliverFeedback(client);
+  } catch (error) {
+    await reportFunctionError("send-notifications", error, { stage: "feedback_claim" });
+  }
+
   const { data: jobs, error: claimError } = await client.rpc("claim_notification_jobs", {
     p_limit: parseLimit(payload.limit),
   });
   if (claimError) {
-    return toJson(500, { error: "claim_failed", detail: claimError.message });
+    await reportFunctionError("send-notifications", claimError, { stage: "claim_jobs" });
+    return toJson(500, { error: "claim_failed" });
   }
   if (!jobs?.length) {
-    return toJson(200, { claimed: 0 });
+    return toJson(200, { claimed: 0, delivered, feedbackAccepted });
   }
 
+  const writeJobs = async (jobIds: string[], fields: JsonObject, expectedStatus?: string) => {
+    let query = client
+      .from("notification_jobs")
+      .update({ locked_at: null, ...fields })
+      .in("id", jobIds);
+    if (expectedStatus) query = query.eq("status", expectedStatus);
+    // All rows returned by one claim share its transaction timestamp. A worker
+    // whose lease was reclaimed must not dispatch or finalize the new owner's job.
+    if (expectedStatus) query = query.eq("locked_at", jobs[0].locked_at);
+    const rows = checked(await query.select("id"), "finalize_jobs");
+    if (!Array.isArray(rows) || rows.length !== jobIds.length)
+      throw new Error("finalize_jobs: affected_row_mismatch");
+  };
   const now = new Date();
   const userIds = [...new Set(jobs.map((job) => job.user_id))];
   const merchantJobs = jobs.filter((job) => job.category === MERCHANT_LOW_RATING);
@@ -137,23 +264,14 @@ serveWithSentry("send-notifications", async (request) => {
     ...new Set(merchantJobs.map((job) => job.merchant_account_id).filter(Boolean)),
   ];
 
-  const [
-    { data: prefs },
-    { data: tokens },
-    { data: dishes },
-    { data: recentSent },
-    { data: reviews },
-    { data: hiddenReviews },
-    { data: merchantPrefs },
-    { data: activeToday },
-  ] = await Promise.all([
+  const lookupResults = await Promise.all([
     client.from("notification_preferences").select("*").in("user_id", userIds),
-    client.from("user_push_tokens").select("token, user_id").in("user_id", userIds),
+    client.from("user_push_tokens").select("token, user_id, updated_at").in("user_id", userIds),
     client.from("dishes").select("id, availability_flags").in("id", dishIds),
     client
       .from("notification_jobs")
       .select("user_id")
-      .eq("status", "sent")
+      .in("status", ["sent", "accepted", "delivery_unknown"])
       .not("category", "in", `(${MERCHANT_LOW_RATING},${SOCIAL_FOLLOW_REQUEST})`)
       .gte("sent_at", new Date(now.getTime() - WEEK_MS).toISOString())
       .in("user_id", userIds),
@@ -174,6 +292,20 @@ serveWithSentry("send-notifications", async (request) => {
       .in("user_id", userIds),
   ]);
 
+  if (lookupResults.some((result) => result.error)) {
+    // Never infer preference/moderation/activity decisions from a failed read.
+    const groups = new Map<number, string[]>();
+    for (const job of jobs) {
+      const attempts = Math.max(0, job.attempts - 1);
+      groups.set(attempts, [...(groups.get(attempts) ?? []), job.id]);
+    }
+    for (const [attempts, ids] of groups)
+      await writeJobs(ids, { status: "pending", attempts }, "sending");
+    throw new Error("notification_lookup_failed");
+  }
+  const [prefs, tokens, dishes, recentSent, reviews, hiddenReviews, merchantPrefs, activeToday] =
+    lookupResults.map((result) => result.data ?? []);
+
   const activeTodayUserIds = new Set((activeToday ?? []).map((row) => row.user_id));
   const prefsByUser = new Map((prefs ?? []).map((row) => [row.user_id, row]));
   const dishesById = new Map((dishes ?? []).map((row) => [row.id, row]));
@@ -184,30 +316,25 @@ serveWithSentry("send-notifications", async (request) => {
       .filter((row) => row.low_rating_alerts === false)
       .map((row) => row.merchant_account_id),
   );
-  const tokensByUser = new Map<string, string[]>();
+  const tokensByUser = new Map<string, { token: string; user_id: string; updated_at: string }[]>();
   for (const row of tokens ?? []) {
-    tokensByUser.set(row.user_id, [...(tokensByUser.get(row.user_id) ?? []), row.token]);
+    tokensByUser.set(row.user_id, [...(tokensByUser.get(row.user_id) ?? []), row]);
   }
   const sentThisWeek = new Map<string, number>();
   for (const row of recentSent ?? []) {
     sentThisWeek.set(row.user_id, (sentThisWeek.get(row.user_id) ?? 0) + 1);
   }
 
-  const results = { sent: 0, skipped: 0, deferred: 0, failed: 0 };
-  const hour = singaporeHour(now);
-
-  const finish = async (jobId: string, fields: JsonObject) => {
-    await client
-      .from("notification_jobs")
-      .update({ locked_at: null, ...fields })
-      .eq("id", jobId);
-  };
+  const results = { accepted: 0, unknown: 0, skipped: 0, deferred: 0, failed: 0 };
 
   // Jobs that are skipped or deferred send nothing, so their status updates are grouped by
   // identical fields and written once each after the loop instead of one UPDATE per job.
   const queuedFinishes = new Map<string, { fields: JsonObject; jobIds: string[] }>();
-  // Tokens Expo reports as unregistered are removed together after the loop.
-  const deadTokensToRemove = new Set<string>();
+  const messages = [];
+  const dispatched = new Map<string, { accepted: boolean; unknown: boolean }>();
+  const eligible = [];
+  const deadTokensToRemove = [];
+  const dispatchFinishes = new Map<string, { fields: JsonObject; jobIds: string[] }>();
   const queueFinish = (jobId: string, fields: JsonObject) => {
     const key = JSON.stringify(fields);
     const group = queuedFinishes.get(key) ?? { fields, jobIds: [] };
@@ -216,6 +343,8 @@ serveWithSentry("send-notifications", async (request) => {
   };
 
   for (const job of jobs) {
+    const now = new Date();
+    const hour = singaporeHour(now);
     const pref = { ...DEFAULT_PREFERENCES, ...(prefsByUser.get(job.user_id) ?? {}) };
     const isWeeklyPicks = job.category === "weekly_picks";
     const isLowRating = job.category === MERCHANT_LOW_RATING;
@@ -225,7 +354,8 @@ serveWithSentry("send-notifications", async (request) => {
     const dish = job.dish_id ? dishesById.get(job.dish_id) : null;
     let skipReason: string | null = null;
 
-    if (isLowRating && !merchantAlertsEnabled) skipReason = "merchant_alerts_disabled";
+    if (!pref.push_enabled) skipReason = "master_push_off";
+    else if (isLowRating && !merchantAlertsEnabled) skipReason = "merchant_alerts_disabled";
     else if (
       isLowRating
         ? lowRatingOffAccounts.has(job.merchant_account_id)
@@ -262,28 +392,51 @@ serveWithSentry("send-notifications", async (request) => {
     else if (!(tokensByUser.get(job.user_id) ?? []).length) skipReason = "no_device";
 
     if (skipReason) {
-      results.skipped += 1;
       queueFinish(job.id, { status: "skipped", skip_reason: skipReason });
       continue;
     }
 
     // Merchant Centre has no quiet-hours setting, so low-rating alerts are sent right away.
     if (!isLowRating && isQuietHour(hour, pref.quiet_start_hour, pref.quiet_end_hour)) {
-      results.deferred += 1;
       queueFinish(job.id, { status: "pending", attempts: Math.max(0, job.attempts - 1) });
       continue;
     }
 
-    const userTokens = tokensByUser.get(job.user_id) ?? [];
-    const messages = userTokens.map((token) => ({
-      to: token,
-      title: job.title,
-      body: job.body,
-      channelId: ANDROID_CHANNEL_ID,
-      data: { url: job.deep_link, notificationId: job.id, category: job.category },
-    }));
+    eligible.push(job);
+    for (const registration of tokensByUser.get(job.user_id) ?? []) {
+      messages.push({ registration, job });
+    }
+    if (!isLowRating && !isFollowRequest) {
+      sentThisWeek.set(job.user_id, (sentThisWeek.get(job.user_id) ?? 0) + 1);
+    }
+  }
 
-    let delivered = false;
+  // The provider requires at most 100 messages per request, across jobs and devices.
+  // Authorize each chunk against current preferences and registrations, and checkpoint
+  // before transport to avoid resending after an uncertain result.
+  for (let offset = 0; offset < messages.length; offset += 100) {
+    const chunk = messages.slice(offset, offset + 100);
+    const authorized =
+      checked(
+        await client.rpc("prepare_notification_dispatch", {
+          p_candidates: chunk.map(({ registration, job }) => ({
+            job_id: job.id,
+            locked_at: job.locked_at,
+            token: registration.token,
+            token_updated_at: registration.updated_at,
+          })),
+        }),
+        "prepare_dispatch",
+      ) ?? [];
+    const authorizedKeys = new Set(authorized.map((row) => row.job_id + ":" + row.token));
+    const prepared = chunk.filter(({ registration, job }) =>
+      authorizedKeys.has(job.id + ":" + registration.token),
+    );
+    if (!prepared.length) continue;
+    for (const { job } of prepared) {
+      if (!dispatched.has(job.id)) dispatched.set(job.id, { accepted: false, unknown: false });
+    }
+    let tickets;
     try {
       const response = await fetch(EXPO_PUSH_URL, {
         signal: AbortSignal.timeout(TIMEOUT_MS.push),
@@ -293,50 +446,94 @@ serveWithSentry("send-notifications", async (request) => {
           "Content-Type": "application/json",
           ...(expoAccessToken ? { Authorization: `Bearer ${expoAccessToken}` } : {}),
         },
-        body: JSON.stringify(messages),
+        body: JSON.stringify(
+          prepared.map(({ registration, job }) => ({
+            to: registration.token,
+            title: job.title,
+            body: job.body,
+            channelId: ANDROID_CHANNEL_ID,
+            data: { url: job.deep_link, notificationId: job.id, category: job.category },
+          })),
+        ),
       });
-      const body = await response.json().catch(() => ({}));
-      const tickets = Array.isArray(body?.data) ? body.data : [];
-      const deadTokens: string[] = [];
-      tickets.forEach((ticket, index) => {
-        if (ticket?.status === "ok") delivered = true;
-        if (ticket?.details?.error === "DeviceNotRegistered") deadTokens.push(userTokens[index]);
-      });
-      deadTokens.forEach((token) => deadTokensToRemove.add(token));
+      if (response.status >= 500) throw new Error("push_provider_uncertain");
+      if (!response.ok) continue;
+      const body = await response.json();
+      tickets = Array.isArray(body?.data) ? body.data : [];
     } catch (error) {
-      delivered = false;
+      for (const { job } of prepared) dispatched.get(job.id).unknown = true;
       await reportFunctionError("send-notifications", error, { stage: "deliver_push" });
+      continue;
     }
+    const receipts = [];
+    for (const [index, { registration, job }] of prepared.entries()) {
+      const ticket = tickets[index];
+      const outcome = dispatched.get(job.id);
+      if (ticket?.status === "ok" && typeof ticket.id === "string" && ticket.id.length > 0) {
+        outcome.accepted = true;
+        receipts.push({
+          job_id: job.id,
+          ticket_id: ticket.id,
+          token: registration.token,
+          token_updated_at: registration.updated_at,
+        });
+      } else if (ticket?.details?.error === "DeviceNotRegistered") {
+        deadTokensToRemove.push(registration);
+      } else if (ticket?.status !== "error") {
+        outcome.unknown = true;
+      }
+    }
+    if (receipts.length)
+      checked(
+        await client.rpc("record_notification_ticket_batch", { p_tickets: receipts }),
+        "record_tickets",
+      );
+  }
 
-    if (delivered) {
-      results.sent += 1;
-      if (!isLowRating && !isFollowRequest)
-        sentThisWeek.set(job.user_id, (sentThisWeek.get(job.user_id) ?? 0) + 1);
-      await finish(job.id, { status: "sent", sent_at: new Date().toISOString() });
+  for (const job of eligible) {
+    const outcome = dispatched.get(job.id);
+    if (!outcome) {
+      queueFinish(job.id, { status: "skipped", skip_reason: "dispatch_ineligible" });
+      continue;
+    }
+    let fields: JsonObject;
+    if (outcome.unknown) {
+      fields = { status: "delivery_unknown", skip_reason: "transport_unconfirmed" };
+      results.unknown += 1;
+    } else if (outcome.accepted) {
+      fields = { status: "accepted", skip_reason: null };
+      results.accepted += 1;
     } else {
+      const exhausted = job.attempts >= MAX_ATTEMPTS;
+      fields = {
+        status: exhausted ? "failed" : "pending",
+        sent_at: null,
+        skip_reason: exhausted ? "send_failed" : null,
+      };
       results.failed += 1;
-      await finish(job.id, {
-        status: job.attempts >= MAX_ATTEMPTS ? "failed" : "pending",
-        skip_reason: job.attempts >= MAX_ATTEMPTS ? "send_failed" : null,
-      });
     }
+    const key = JSON.stringify(fields);
+    const group = dispatchFinishes.get(key) ?? { fields, jobIds: [] };
+    group.jobIds.push(job.id);
+    dispatchFinishes.set(key, group);
   }
 
-  if (deadTokensToRemove.size > 0) {
-    await client
-      .from("user_push_tokens")
-      .delete()
-      .in("token", [...deadTokensToRemove]);
-  }
-  await Promise.all(
-    // n-plus-one-ok: one UPDATE per distinct set of fields, not per job.
-    [...queuedFinishes.values()].map(({ fields, jobIds }) =>
-      client
-        .from("notification_jobs")
-        .update({ locked_at: null, ...fields })
-        .in("id", jobIds),
+  if (deadTokensToRemove.length)
+    checked(
+      await client.rpc("prune_notification_tokens", { p_tokens: deadTokensToRemove }),
+      "prune_tokens",
+    );
+  await Promise.all([
+    // n-plus-one-ok: one checked UPDATE per distinct outcome, not per job.
+    ...[...queuedFinishes.values()].map(async ({ fields, jobIds }) => {
+      await writeJobs(jobIds, fields, "sending");
+      if (fields.status === "skipped") results.skipped += jobIds.length;
+      else results.deferred += jobIds.length;
+    }),
+    ...[...dispatchFinishes.values()].map(({ fields, jobIds }) =>
+      writeJobs(jobIds, fields, "delivery_unknown"),
     ),
-  );
+  ]);
 
-  return toJson(200, { claimed: jobs.length, ...results });
+  return toJson(200, { claimed: jobs.length, delivered, feedbackAccepted, ...results });
 });

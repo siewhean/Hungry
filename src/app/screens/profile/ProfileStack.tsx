@@ -88,7 +88,9 @@ export function ProfileStack() {
         <Stack.Screen name="Collections" component={CollectionsScreen} />
         <Stack.Screen name="ReviewHistory" component={ReviewHistoryScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
-        <Stack.Screen name="DeveloperTools" component={DeveloperToolsScreen} />
+        {FEATURE_FLAGS.appEnv !== "production" ? (
+          <Stack.Screen name="DeveloperTools" component={DeveloperToolsScreen} />
+        ) : null}
         <Stack.Screen name="ReviewFlow" component={ReviewStack} />
         {FEATURE_FLAGS.collectionsEnabled ? (
           <>

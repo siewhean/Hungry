@@ -151,47 +151,33 @@ export function isVenueOpenNow(venue: VenueSummary, now: Date = new Date()): boo
 
 export interface OpenAwareCandidates {
   candidates: DishDetail[];
-  /** True when nothing is open (or unknown) and the picks are closed stalls. */
   onlyClosed: boolean;
+  hasUnverifiedHours: boolean;
   openStateByVenueId: Map<string, OpenState>;
 }
 
-/**
- * Stalls that are open now (Singapore time) first, then stalls with no hours, then the closed
- * ones soonest-opening first. Closed stalls stay in the list so a diner at 1 am can still see
- * what is around; the screen labels them Closed and "Open now" hides them.
- */
+/** Decide only recommends stalls that current listed or merchant hours confirm are open. */
 export function preferOpenStalls(
   dishes: DishDetail[],
   venueById: ReadonlyMap<string, VenueSummary | undefined>,
   now: Date = new Date(),
 ): OpenAwareCandidates {
   const openStateByVenueId = new Map<string, OpenState>();
-  const stateFor = (venueId: string): OpenState => {
-    const cached = openStateByVenueId.get(venueId);
-    if (cached) return cached;
-    const venue = venueById.get(venueId);
-    const state: OpenState = venue ? getVenueOpenStateNow(venue, now) : { status: "unknown" };
-    openStateByVenueId.set(venueId, state);
-    return state;
-  };
-  const open = dishes.filter((dish) => stateFor(dish.venueId).status === "open");
-  const unknown = dishes.filter((dish) => stateFor(dish.venueId).status === "unknown");
-  // Closed stalls come back soonest-opening first, so "everything is closed" still leads with
-  // the pick that is nearest to opening.
-  const closed = dishes
-    .filter((dish) => stateFor(dish.venueId).status === "closed")
-    .map((dish, index) => ({
-      dish,
-      index,
-      wait: minutesUntilOpening(stateFor(dish.venueId), now),
-    }))
-    .sort((a, b) => a.wait - b.wait || a.index - b.index)
-    .map(({ dish }) => dish);
-  const eligible = [...open, ...unknown];
+  let hasUnverifiedHours = false;
+  const candidates = dishes.filter((dish) => {
+    const venue = venueById.get(dish.venueId);
+    let state = openStateByVenueId.get(dish.venueId);
+    if (!state) {
+      state = venue ? getVenueOpenStateNow(venue, now) : { status: "unknown" };
+      openStateByVenueId.set(dish.venueId, state);
+    }
+    if (state.status === "unknown") hasUnverifiedHours = true;
+    return state.status === "open";
+  });
   return {
-    candidates: [...eligible, ...closed],
-    onlyClosed: eligible.length === 0 && closed.length > 0,
+    candidates,
+    onlyClosed: candidates.length === 0 && dishes.length > 0 && !hasUnverifiedHours,
+    hasUnverifiedHours,
     openStateByVenueId,
   };
 }

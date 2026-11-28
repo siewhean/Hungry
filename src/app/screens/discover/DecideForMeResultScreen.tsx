@@ -19,7 +19,7 @@ import ReAnimated, {
 } from "react-native-reanimated";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { ChevronLeft, Heart, Share2 } from "lucide-react-native";
+import { ChevronLeft, Heart, Share2 } from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -39,7 +39,6 @@ import {
   Badge,
   Button,
   Card,
-  Chip,
   ChipGroup,
   EmptyState,
   Screen,
@@ -487,7 +486,6 @@ export function DecideForMeResultScreen() {
   // The radius the shown picks were found within: wider than asked when the answers needed it.
   const shownRadius = candidatePool?.radius ?? searchRadius;
   // Closed stalls are listed after the open ones; this hides them (the "Open now" chip).
-  const [openNowOnly, setOpenNowOnly] = useState(false);
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
@@ -556,7 +554,7 @@ export function DecideForMeResultScreen() {
   const matchingCandidates = useMemo(() => {
     // Openness sets how often a pick is a dish they know versus something new, but a dish never
     // moves above one that matches more than a few points better: the order follows the match.
-    const ordered = keepScoreOrder(
+    return keepScoreOrder(
       mixByFoodHistory(answerResult.dishes, {
         history: foodHistory,
         openness,
@@ -564,37 +562,20 @@ export function DecideForMeResultScreen() {
       }),
       (candidate) => (hasTasteProfile ? decideTasteScore(tasteVector, candidate) : 0),
     );
-    // Stalls that are closed now come after the open ones (their pick says Closed), or not at all.
-    const isClosed = (candidate: DishDetail) =>
-      candidatePool?.openStateByVenueId.get(candidate.venueId)?.status === "closed";
-    return openNowOnly
-      ? ordered.filter((candidate) => !isClosed(candidate))
-      : [...ordered.filter((c) => !isClosed(c)), ...ordered.filter(isClosed)];
-  }, [
-    answerResult,
-    candidatePool,
-    foodHistory,
-    hasTasteProfile,
-    openNowOnly,
-    openness,
-    repository,
-    tasteVector,
-  ]);
+  }, [answerResult, foodHistory, hasTasteProfile, openness, repository, tasteVector]);
   const candidates = useMemo(
     () => matchingCandidates.filter((candidate) => !dismissedIds.has(candidate.id)),
     [dismissedIds, matchingCandidates],
   );
   // The stored pick only counts once this visit's pool has loaded (see the clear above).
-  const selectedDish = candidatePool ? storedPick : undefined;
+  const selectedDish = candidates.find((candidate) => candidate.id === storedPick?.id);
 
   useEffect(() => {
     // Nothing is decided until the first load finishes.
     if (!candidatePool) return;
     if (!candidates.length) {
       setResultIndex(0);
-      if (selectedDish) {
-        setDecideForMe(undefined);
-      }
+      if (storedPick) setDecideForMe(undefined);
       return;
     }
 
@@ -611,10 +592,10 @@ export function DecideForMeResultScreen() {
     if (nextDish && nextDish.id !== selectedDish?.id) {
       setDecideForMe(nextDish);
     }
-  }, [candidatePool, candidates, resultIndex, selectedDish, setDecideForMe]);
+  }, [candidatePool, candidates, resultIndex, selectedDish, setDecideForMe, storedPick]);
 
   const dish =
-    isLocationApproximate || loadFailed ? undefined : (candidates[resultIndex] ?? selectedDish);
+    isLocationApproximate || loadFailed ? undefined : (candidates[resultIndex] ?? candidates[0]);
   const dishVenueId = dish?.venueId;
   // The Supabase venue cache is partial, so fetch the stall when it is not cached.
   const cachedVenue = dishVenueId ? repository.getVenueById(dishVenueId) : undefined;
@@ -691,11 +672,7 @@ export function DecideForMeResultScreen() {
 
   // Every match was turned down with "Not for me", on this visit or before (food history hides
   // dismissed dishes too): not the same as nothing nearby.
-  // "Open now" can hide every match too: that is its own message, not "seen every match".
-  const hasNothingOpen =
-    openNowOnly && answerResult.dishes.length > 0 && matchingCandidates.length === 0;
-  const hasSeenEveryMatch =
-    answerResult.dishes.length > 0 && candidates.length === 0 && !hasNothingOpen;
+  const hasSeenEveryMatch = answerResult.dishes.length > 0 && candidates.length === 0;
   // A cold open (such as the meal-time push) waits for the server instead of saying "no match".
   const hasNoMatch =
     !isLocationApproximate &&
@@ -850,17 +827,16 @@ export function DecideForMeResultScreen() {
         {/* One line says it once: the header and the buttons carry the rest. */}
         <EmptyState
           title={
-            hasNothingOpen
-              ? `Nothing open within ${radiusKm} km`
-              : hasSeenEveryMatch
-                ? `You've seen every match within ${radiusKm} km`
-                : "No match found"
+            candidatePool?.onlyClosed
+              ? `Everything within ${radiusKm} km is closed right now`
+              : candidatePool?.hasUnverifiedHours && candidatePool.candidates.length === 0
+                ? "Couldn’t verify opening hours nearby"
+                : hasSeenEveryMatch
+                  ? `You've seen every match within ${radiusKm} km`
+                  : "No match found"
           }
           icon={<MapPinBowlIllustration testID="decide-empty-art" />}
         />
-        {hasNothingOpen ? (
-          <Button label="Show closed stalls too" onPress={() => setOpenNowOnly(false)} />
-        ) : null}
         {upcomingRadius ? (
           <Button
             label={`Expand radius to ${(upcomingRadius / 1000).toFixed(1)} km`}
@@ -903,10 +879,9 @@ export function DecideForMeResultScreen() {
   // Distance from the built-in default point is not distance from the user.
   const distanceLabel = isLocationApproximate ? undefined : formatDistance(dish.distanceMeters);
   const isSaved = profile.favouriteDishIds.includes(dish.id);
-  // Open now in Singapore time; a closed pick says when it opens.
+  // Open now in Singapore time, based on the loaded stall hours.
   const openState = candidatePool?.openStateByVenueId.get(dish.venueId);
   const openLabel = formatOpenLabel(openState);
-  const isClosedPick = openState?.status === "closed";
 
   const handleDirections = () => {
     trackAnalyticsEvent("directions_opened", {
@@ -1084,18 +1059,6 @@ export function DecideForMeResultScreen() {
             </View>
           </View>
 
-          {candidatePool?.onlyClosed ? (
-            <Card
-              accessibilityRole="alert"
-              style={{ backgroundColor: palette.bgSoft, padding: spacing[4] }}
-              testID="decide-all-closed"
-            >
-              <AppText variant="bodySmall" tone="secondary">
-                {`Everything within ${radiusKm} km is closed right now. This one opens soonest.`}
-              </AppText>
-            </Card>
-          ) : null}
-
           {showMatchPercent ? (
             <AnimatedMatchBadge percent={match} />
           ) : showLikelyTaste ? (
@@ -1156,12 +1119,6 @@ export function DecideForMeResultScreen() {
               selectedId={String(shownRadius)}
               onSelect={pickRadius}
               style={{ flexShrink: 1, gap: spacing[1] }}
-            />
-            <Chip
-              label="Open now"
-              accessibilityLabel={`Open now${openNowOnly ? ", selected" : ""}`}
-              selected={openNowOnly}
-              onPress={() => setOpenNowOnly((on) => !on)}
             />
             {isLoadingCandidates ? (
               // A wider radius is loading; the current pick stays until it arrives.
@@ -1354,23 +1311,21 @@ export function DecideForMeResultScreen() {
       >
         {/* No ordering exists yet: the main actions are getting there or asking for another pick. */}
         <View style={{ flexDirection: "row", gap: spacing[3] }}>
-          {/* A pick that is closed until later: Another pick leads, Directions waits its turn. */}
           <Button
             label="Directions"
-            variant={isClosedPick ? "secondary" : "primary"}
+            variant="primary"
             fullWidth={false}
             style={{ flex: 1, paddingHorizontal: spacing[2] }}
             labelNumberOfLines={1}
-            labelColor={isClosedPick ? undefined : palette.white}
+            labelColor={palette.white}
             onPress={handleDirections}
           />
           <Button
             label="Another pick"
-            variant={isClosedPick ? "primary" : "secondary"}
+            variant="secondary"
             fullWidth={false}
             style={{ flex: 1, paddingHorizontal: spacing[2] }}
             labelNumberOfLines={1}
-            labelColor={isClosedPick ? palette.white : undefined}
             accessibilityLabel={`Another pick instead of ${dish.name}`}
             onPress={handleTryAnother}
           />

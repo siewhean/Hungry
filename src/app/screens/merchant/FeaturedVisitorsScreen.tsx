@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { ArrowDown, ArrowUp, Pin, PinOff, RefreshCw, Users } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Pin, PinOff, RefreshCw, Users } from "@/components/ui/appSymbolIcons";
 
 import {
   AppText,

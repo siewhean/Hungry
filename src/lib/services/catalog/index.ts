@@ -62,6 +62,7 @@ export interface CatalogPage<T> {
   releaseId: string;
   /** Matches for the request, capped at CATALOG_MATCH_COUNT_CAP; absent from local data. */
   matchCount?: number;
+  halalUnconfirmedCount?: number;
   totals: {
     venues: number;
     dishes: number;
@@ -832,6 +833,7 @@ function mapPage<T>(value: unknown, mapItem: (item: unknown) => T): CatalogPage<
     nextCursor: asString(row.next_cursor),
     releaseId: asString(row.release_id) ?? "",
     matchCount: asNumber(row.match_count),
+    halalUnconfirmedCount: asNumber(row.halal_unconfirmed_count),
     totals: {
       venues: asNumber(totals.venues) ?? 0,
       dishes: asNumber(totals.dishes) ?? 0,

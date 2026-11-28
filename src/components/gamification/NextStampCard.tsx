@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Pressable, View } from "react-native";
-import { ChevronRight, Stamp } from "lucide-react-native";
+import { ChevronRight, Stamp } from "@/components/ui/appSymbolIcons";
 
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { AppText } from "@/components/ui/AppText";

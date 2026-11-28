@@ -1432,10 +1432,11 @@ export interface PrivacyConsents {
 
 /** Per-user push settings. Hours are Singapore time (0-23); quiet hours wrap past midnight. */
 export interface PushPreferences {
+  pushEnabled: boolean;
   stallUpdates: boolean;
   /** Weekly "Your new picks are ready" push. Off until the user turns it on (App Review 4.5.4). */
   weeklyPicks: boolean;
-  /** Lunch (11:30) and dinner (17:30) suggestion pushes. Off unless the user turns them on. */
+  /** Dish suggestions at saved mealtimes. Off unless the user turns them on. */
   mealtimeSuggestions: boolean;
   /** Follow-request pushes (notification_preferences.social_activity). On unless the user opts out. */
   socialActivity: boolean;
@@ -1445,6 +1446,7 @@ export interface PushPreferences {
 }
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
+  pushEnabled: false,
   stallUpdates: false,
   weeklyPicks: false,
   mealtimeSuggestions: false,

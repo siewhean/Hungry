@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect, useMemo, useRef } from "react";
 import { View, StyleSheet, Pressable } from "react-native";
-import { X } from "lucide-react-native";
+import { X } from "@/components/ui/appSymbolIcons";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 

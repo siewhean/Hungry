@@ -16,7 +16,7 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Check } from "lucide-react-native";
+import { Check } from "@/components/ui/appSymbolIcons";
 
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { AccessibleImage, Button, AppText } from "@/components/ui";

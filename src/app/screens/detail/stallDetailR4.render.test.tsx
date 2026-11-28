@@ -291,7 +291,7 @@ test("R4-STALL-1: an empty stall shows one 'Help us fill this in' card, not thre
   assert.doesNotMatch(view.text(), /No community reviews yet/);
   assert.ok(!view.findByText("Menu"), "no empty Menu heading");
   assert.ok(!view.findByText("Reviews"), "no empty Reviews heading");
-  assert.ok(view.findByText("Write the first review"));
+  assert.ok(view.findByText("Add a dish you ate here"));
   assert.ok(view.findByText("Add opening hours"));
 });
 
@@ -317,10 +317,10 @@ test("R4-STALL-1: Add opening hours opens the opening hours page", async () => {
   ]);
 });
 
-test("R4-STALL-1: Write the first review opens the composer for this stall", async () => {
+test("R4-STALL-1: Add a dish opens the composer for this stall", async () => {
   useEmptyStall();
   const view = await openStall(EMPTY_STALL);
-  await view.press(view.findByText("Write the first review"));
+  await view.press(view.findByText("Add a dish you ate here"));
   const call = view.navigation.calls.find((entry) => entry.method === "navigate");
   assert.deepEqual(call?.args, [
     "ReviewStack",

@@ -15,7 +15,15 @@ import {
   Easing,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
-import { ChevronLeft, Play, Pause, Bookmark, Search, X, Music2 } from "lucide-react-native";
+import {
+  ChevronLeft,
+  Play,
+  Pause,
+  Bookmark,
+  Search,
+  X,
+  Music2,
+} from "@/components/ui/appSymbolIcons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
 

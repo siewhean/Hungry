@@ -7,7 +7,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { Heart, X, ChevronLeft, Sparkles } from "lucide-react-native";
+import { Heart, X, ChevronLeft, Sparkles } from "@/components/ui/appSymbolIcons";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";

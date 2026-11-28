@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { Check, X } from "lucide-react-native";
+import { Check, X } from "@/components/ui/appSymbolIcons";
 
 import { AchievementBadgeArt } from "@/components/gamification/AchievementBadgeArt";
 import { AppText } from "@/components/ui/AppText";

@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Pressable, View } from "react-native";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
-import { Check, ChevronDown } from "lucide-react-native";
+import { Check, ChevronDown } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { AppText } from "./AppText";

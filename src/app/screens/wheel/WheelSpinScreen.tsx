@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { AccessibilityInfo, Animated, Easing, Pressable, View, StyleSheet } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Play, X } from "lucide-react-native";
+import { Play, X } from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
 import { LinearGradient } from "expo-linear-gradient";
 

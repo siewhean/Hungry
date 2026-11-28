@@ -72,7 +72,6 @@ import { describePublishError, isExpectedPublishError } from "@/features/review/
 import { normalizeReviewTags } from "@/features/review/reviewEdit";
 import {
   buildDishPickerRows,
-  groupPickerRows,
   pickerRowSubtitle,
   type PickerRow,
 } from "@/features/review/dishPicker";
@@ -81,8 +80,8 @@ import {
   PICKER_SEARCH_DEBOUNCE_MS,
   searchServerPickerRows,
 } from "@/features/review/dishPickerSearch";
+import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { useProfileStore } from "@/store/useProfileStore";
-import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -102,7 +101,7 @@ import type { DishDetail, TasteKey } from "@/types/domain";
 
 /** One composer: with the Food Portfolio on, writing a review is adding a dish. */
 function editorTitle(): string {
-  return FEATURE_FLAGS.foodPortfolioEnabled ? "Add a dish" : "Write a review";
+  return "Add a dish";
 }
 const FOLD_MS = 200;
 function FoldChevron({ open, color }: { open: boolean; color: string }) {
@@ -181,6 +180,10 @@ export function ReviewScreen({ navigation, route }: Props) {
   // Server results for the query that has stopped changing; null = use the cached catalog.
   const [serverRows, setServerRows] = useState<{ query: string; rows: PickerRow[] } | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [expandedReview, setExpandedReview] = useState(false);
+  const [zoneDishes, setZoneDishes] = useState<DishDetail[]>([]);
+  const recentDishIds = useProfileStore((state) => state.profile.reviewedDishIds);
+  const savedDishIds = useProfileStore((state) => state.profile.favouriteDishIds);
   const completedFieldsRef = useRef<Set<string>>(new Set());
   const scrollRef = useRef<ScrollView>(null) as RefObject<ScrollView>;
   const sectionYRef = useRef<Partial<Record<ReviewRequiredField, number>>>({});
@@ -188,6 +191,7 @@ export function ReviewScreen({ navigation, route }: Props) {
   // Derived data
   const routeDishId = route.params?.dishId || undefined;
   const routeVenueId = route.params?.venueId || undefined;
+  const { existingReviewId, initialRating, openPhoto } = route.params ?? {};
   const selectedDishId = draft.selectedDishId || routeDishId;
   const selectedDish = useMemo(() => {
     if (!selectedDishId) return undefined;
@@ -325,13 +329,58 @@ export function ReviewScreen({ navigation, route }: Props) {
       buildingCoordinates,
     });
   }, [isSearching, repository, query, pickerOrigin, buildingCoordinates]);
+  useEffect(() => {
+    if (!draftHydrated || !isAuthenticated || routeDishId || routeVenueId || draft.selectedDishId) {
+      return;
+    }
+    setIsSearching(true);
+  }, [draftHydrated, isAuthenticated, routeDishId, routeVenueId, draft.selectedDishId]);
+
+  useEffect(() => {
+    if (!isSearching || !isAuthenticated) return;
+    let active = true;
+    // The catalogue request is centered on the canonical Jurong West area.
+    void Promise.all([
+      getHungryService().discovery.listPopularNearby(1.3404, 103.7066),
+      getCatalogRawService().listLaunchZonePlaces(),
+    ])
+      .then(([dishes, places]) => {
+        const zonePlaceIds = new Set(places.map((place) => place.id));
+        if (active) setZoneDishes(dishes.filter((dish) => zonePlaceIds.has(dish.buildingId)));
+      })
+      .catch((error: unknown) =>
+        reportError(error, { screen: "ReviewScreen", action: "load_picker_nearby" }),
+      );
+    return () => {
+      active = false;
+    };
+  }, [isSearching, isAuthenticated]);
+
   const trimmedQuery = query.trim();
   const pickerRows =
     serverRows && serverRows.query === trimmedQuery ? serverRows.rows : localPickerRows;
-  const pickerSections = useMemo(
-    () => groupPickerRows(pickerRows, trimmedQuery),
-    [pickerRows, trimmedQuery],
-  );
+  const pickerSections = useMemo(() => {
+    if (trimmedQuery) return [{ title: undefined, rows: pickerRows }];
+    const groups = [
+      {
+        title: "Recent",
+        dishes: [...recentDishIds].reverse().flatMap((id) => repository.getDishById(id) ?? []),
+      },
+      { title: "Saved", dishes: savedDishIds.flatMap((id) => repository.getDishById(id) ?? []) },
+      { title: "Nearby in Jurong West", dishes: zoneDishes },
+    ];
+    const seen = new Set<string>();
+    return groups.flatMap(({ title, dishes }) => {
+      const rows: PickerRow[] = [];
+      for (const dish of dishes) {
+        if (seen.has(dish.id)) continue;
+        seen.add(dish.id);
+        rows.push({ kind: "dish", key: `dish:${dish.id}`, dish });
+        if (rows.length === 8) break;
+      }
+      return rows.length ? [{ title, rows }] : [];
+    });
+  }, [pickerRows, trimmedQuery, recentDishIds, savedDishIds, zoneDishes, repository]);
 
   const pickerListItems = useMemo<PickerListItem[]>(
     () =>
@@ -376,7 +425,7 @@ export function ReviewScreen({ navigation, route }: Props) {
   useEffect(() => {
     if (!draftHydrated) return;
     if (!routeDishId && !routeVenueId) return;
-    const routeKey = `${routeVenueId ?? ""}|${routeDishId ?? ""}`;
+    const routeKey = `${routeVenueId ?? ""}|${routeDishId ?? ""}|${existingReviewId ?? ""}|${openPhoto ?? false}`;
     if (handledRouteKeyRef.current === routeKey) return;
     handledRouteKeyRef.current = routeKey;
 
@@ -387,12 +436,21 @@ export function ReviewScreen({ navigation, route }: Props) {
     const draftMatchesRoute = routeDishId
       ? draft.selectedDishId === routeDishId
       : draft.selectedVenueId === routeVenueId;
-    if (draftMatchesRoute) return;
+    if (draftMatchesRoute && !existingReviewId && !openPhoto) return;
+    if (draftMatchesRoute && existingReviewId === useReviewDraftStore.getState().pendingReviewId) {
+      setExpandedReview(true);
+      return;
+    }
 
     const startFromRoute = () => {
       // Start from an empty draft (selectDish keeps content when no dish was
       // picked yet, so reset first).
       resetDraft();
+      if (existingReviewId) {
+        useReviewDraftStore.setState({ pendingReviewId: existingReviewId });
+        if (initialRating) setRating(initialRating);
+      }
+      if (openPhoto || existingReviewId) setExpandedReview(true);
       if (routeDishId && routeVenueForDish) {
         selectDish(routeVenueForDish, routeDishId);
         return;
@@ -426,7 +484,7 @@ export function ReviewScreen({ navigation, route }: Props) {
       ],
     );
     // Only when the route changes (or once the saved draft has loaded).
-  }, [routeVenueId, routeDishId, draftHydrated]);
+  }, [routeVenueId, routeDishId, draftHydrated, existingReviewId, initialRating, openPhoto]);
 
   // Cold legacy cache: the sync repository may not have the routed dish yet.
   useEffect(() => {
@@ -566,6 +624,7 @@ export function ReviewScreen({ navigation, route }: Props) {
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
     if (!selectedDish) {
       useUIStore.getState().showToast({ message: "Please select a dish first.", tone: "warning" });
       return;
@@ -599,7 +658,7 @@ export function ReviewScreen({ navigation, route }: Props) {
       const submitted = await getHungryService().reviews.submitReview({
         dishId: selectedDish.id,
         venueId: selectedDish.venueId,
-        rating: draft.rating,
+        rating: draft.rating || null,
         text: reviewText,
         tags: reviewTags,
         photos: draft.photos,
@@ -662,10 +721,6 @@ export function ReviewScreen({ navigation, route }: Props) {
       }
 
       useProfileStore.getState().addReviewedDish(selectedDish.id);
-      // A stall marked visited before this review earns its visit points now.
-      void useStallInteractionStore
-        .getState()
-        .awardVisitAfterReview(useProfileStore.getState().profile.id, selectedDish.venueId);
       useProfileStore.getState().addReview(selectedDish);
       useProfileStore.getState().recordReviewEntry(selectedDish.id, {
         rating: draft.rating,
@@ -696,7 +751,7 @@ export function ReviewScreen({ navigation, route }: Props) {
       if (parentNavigation?.canGoBack()) {
         parentNavigation.goBack();
       } else {
-        rootNavigation.navigate("MainTabs", { screen: "Review" });
+        rootNavigation.navigate("Reviews");
       }
     } catch (error) {
       const photosOnly = (error as { code?: string } | null)?.code === REVIEW_PHOTOS_NOT_ATTACHED;
@@ -761,7 +816,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     );
   }
 
-  const missingField = firstMissingReviewField(draft, Boolean(selectedDish));
+  const missingField = firstMissingReviewField(Boolean(selectedDish));
   const publishBlockedReason = missingField?.message;
   const optionalCount =
     draft.selectedTags.length +
@@ -776,7 +831,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     } else if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
-      rootNavigation.navigate("MainTabs", { screen: "Review" });
+      rootNavigation.navigate("Reviews");
     }
   };
 
@@ -842,7 +897,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         </Card>
       ) : (
         <Button
-          label="Select stall & dish"
+          label="Select a dish"
           variant="secondary"
           onPress={openPicker}
           leftIcon={<AppSymbol name="search" size={18} color={palette.text} />}
@@ -851,8 +906,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     </View>
   );
 
-  // Photo: optional (sh, 2026-11-04; it was required since STITCH-BUILD-03). It comes after the
-  // rating, which is required, and before the words.
+  // Photos and words are optional.
   const photoSection = (
     <View>
       <MediaPicker
@@ -871,7 +925,7 @@ export function ReviewScreen({ navigation, route }: Props) {
 
   const ratingSection = (
     <View style={{ gap: spacing[2] }} onLayout={rememberSectionY("rating")}>
-      <AppText variant="h3">Overall rating</AppText>
+      <AppText variant="h3">Stars (optional)</AppText>
       <StarRating value={draft.rating} onChange={setRating} editable showDescriptor centered />
     </View>
   );
@@ -1044,7 +1098,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         }
         headerRight={
           <Button
-            label="Publish"
+            label={expandedReview ? "Publish" : draft.rating > 0 ? "Save rating" : "I ate this"}
             size="sm"
             fullWidth={false}
             onPress={handleSubmit}
@@ -1062,10 +1116,20 @@ export function ReviewScreen({ navigation, route }: Props) {
           <View style={{ gap: spacing[6] }}>
             {dishSection}
             {ratingSection}
-            {photoSection}
-            {textSection}
+            {expandedReview ? (
+              <>
+                {photoSection}
+                {textSection}
+              </>
+            ) : (
+              <Button
+                label="Add words or a photo"
+                variant="secondary"
+                onPress={() => setExpandedReview(true)}
+              />
+            )}
             {musicSection}
-            {FEATURE_FLAGS.foodPortfolioEnabled && selectedDish ? (
+            {expandedReview && FEATURE_FLAGS.foodPortfolioEnabled && selectedDish ? (
               <ReviewPortfolioSection
                 enabled={addToPortfolio}
                 onToggle={setAddToPortfolio}
@@ -1179,7 +1243,6 @@ export function ReviewScreen({ navigation, route }: Props) {
                     accessibilityLabel="Search dishes or stalls"
                     value={query}
                     onChangeText={setQuery}
-                    autoFocus
                   />
                 </View>
               )}
@@ -1261,7 +1324,7 @@ export function ReviewScreen({ navigation, route }: Props) {
                   <AppText tone="secondary">
                     {trimmedQuery
                       ? `No dishes or stalls match "${trimmedQuery}".`
-                      : "No stalls to show yet."}
+                      : "Search to find a dish you ate."}
                   </AppText>
                 }
                 renderItem={({ item: entry }: { item: PickerListItem }) => {

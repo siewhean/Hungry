@@ -61,6 +61,7 @@ export function DishTasteCard({ dishVector, hasEstimate, palate, diners, onTakeQ
           axes={axes}
           dinerCount={diners?.raters}
           showEstimate={hasEstimate}
+          typicalTasteLabel="Verified taste"
           size={Math.min(width - spacing[4] * 4, 300)}
         />
         {palate ? (

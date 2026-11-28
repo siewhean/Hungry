@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { Check, Search } from "lucide-react-native";
+import { Check, Search } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Chip, EmptyState, Input } from "@/components/ui";
 import { selectHaptic } from "@/lib/haptics";

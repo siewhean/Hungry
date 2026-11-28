@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { ShieldCheck, Trash2 } from "lucide-react-native";
+import { ShieldCheck, Trash2 } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AppText, Button, Card } from "@/components/ui";

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { Utensils } from "lucide-react-native";
+import { Utensils } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage, AppText, Card } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";

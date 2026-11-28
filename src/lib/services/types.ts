@@ -584,7 +584,8 @@ export type AuthProvider = "email" | "google" | "apple";
 export interface SubmitReviewInput {
   dishId: string;
   venueId: string;
-  rating: number;
+  /** A quick log has no star rating. */
+  rating: number | null;
   text: string;
   tags: string[];
   photos: string[];
@@ -716,10 +717,26 @@ export interface SubmitMenuPhotoInput {
   allowAiReading?: boolean;
 }
 
+export interface DishDisplayFacts {
+  savedCount: number;
+  priceCheckedAt?: string;
+  tasteVerified: boolean;
+}
+
+export interface StallRefinements {
+  neighbors: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
+  startHere: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
+  soldOutUntil?: string;
+  cleaningUntil?: string;
+}
+
 export type CatalogCorrectionKind =
   | "closed"
   | "wrong_price"
   | "wrong_hours"
+  | "wrong_unit"
+  | "duplicate"
+  | "sold_out"
   | "wrong_dish_info"
   | "other";
 
@@ -960,7 +977,8 @@ export type PortfolioPointsKind =
   | "new_stall"
   | "first_dish_photo"
   | "rich_post"
-  | "achievement";
+  | "achievement"
+  | "verified_visit";
 
 /** One row of your Portfolio points history. */
 export interface PortfolioPointsEntry {
@@ -1111,6 +1129,7 @@ export interface HungryService {
     updatePassword(password: string): Promise<void>;
     /** True when the signed-in account has an email+password identity (not Google/Apple only). */
     canChangePassword(): Promise<boolean>;
+    getAccountIdentity(): Promise<{ email: string; providers: AuthProvider[] } | null>;
     /** Re-authenticates with the current password, then sets a new one. No recovery code involved. */
     changePassword(currentPassword: string, newPassword: string): Promise<void>;
     /**
@@ -1150,6 +1169,8 @@ export interface HungryService {
     listVenuesByBuilding(buildingId: string): Promise<VenueSummary[]>;
     getDish(id: string): Promise<DishDetail | undefined>;
     getDishDetail?(id: string): Promise<DishDetail | undefined>;
+    getDishDisplayFacts?(dishId: string): Promise<DishDisplayFacts | undefined>;
+    getStallRefinements?(venueId: string): Promise<StallRefinements | undefined>;
     /**
      * Diner taste ratings for a dish, averaged per axis (get_dish_taste_rating_summary). Only
      * axes with 3+ raters are returned; {} while no axis has enough. Throws on a failed read.
@@ -1257,6 +1278,9 @@ export interface HungryService {
     ): Promise<DishDetail["reviews"]>;
     /** Totals and the 1-5 histogram over all of your reviews; undefined on a backend without it. */
     getMyReviewStats(): Promise<ReviewStats | undefined>;
+    getProfileEntrySummary?(
+      userId: string,
+    ): Promise<{ count: number; hasPublic: boolean } | undefined>;
     submitReview(draft: SubmitReviewInput): Promise<SubmitReviewResult>;
     /** Newest-first review feed across all dishes, fetched as one paginated query. */
     listRecentReviews(options?: ListRecentReviewsOptions): Promise<RecentReviewFeedEntry[]>;
@@ -1320,6 +1344,14 @@ export interface HungryService {
     updateTasteProfile(profile: TasteProfile): Promise<void>;
     /** Best-effort log of taste quiz answers; skipped for guests. */
     recordQuizResponse(responses: Record<string, unknown>, tasteVector: TasteVector): Promise<void>;
+  };
+
+  feedback: {
+    submit(input: {
+      requestId: string;
+      category: "bug" | "idea" | "like" | "other";
+      message: string;
+    }): Promise<"sent" | "too_many">;
   };
 
   // Push notifications (opt-in)
@@ -1525,6 +1557,8 @@ export interface HungryService {
   };
 
   leaderboard: {
+    getVisibility?(): Promise<boolean>;
+    setVisibility?(visible: boolean): Promise<boolean>;
     /** A board's top rows (signed in only; empty for guests). */
     getLeaderboard(query: LeaderboardQuery): Promise<LeaderboardRow[]>;
     /** Your points, ranks and how many of today's credited posts are used. Null for guests. */
@@ -1890,6 +1924,16 @@ export interface HungryService {
 
   // Passport
   passport: {
+    recordVerifiedVisit?(input: {
+      userId: string;
+      venueId: string;
+      latitude: number;
+      longitude: number;
+      accuracy: number;
+      fixedAt: string;
+    }): Promise<number>;
+    getLaunchZoneVisits?(): Promise<Record<string, number>>;
+    claimMoments?(userId: string, ids: string[]): Promise<string[]>;
     getPassportStamps(): Promise<PassportStamp[]>;
     getPassportProgressEvents(categoryId?: string): Promise<PassportProgressEvent[]>;
     recordProgress(
@@ -1913,8 +1957,9 @@ export interface HungryService {
           | "new_reply"
           | "new_follower"
           | "follow_request"
-          | "board_top_ten";
-        targetType: "post" | "comment" | "profile";
+          | "board_top_ten"
+          | "catalog_correction_resolved";
+        targetType: "post" | "comment" | "profile" | "catalog_correction";
         targetId: string;
         /** The post a comment target belongs to, so a reply update can open it. */
         postId?: string;

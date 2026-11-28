@@ -44,7 +44,7 @@ function DinerCard({ name, felt }: { name: string; felt: number }) {
   );
 }
 
-/** Screen 6: the same laksa tastes different to two people, which is why the six sliders follow. */
+/** Show how the same dish can taste different to two people. */
 export function OnboardingPalateIntroScreen({ navigation }: Props) {
   useOnboardingScreenViewed("palate-intro");
   const { spacing } = useHungryTheme();
@@ -71,7 +71,7 @@ export function OnboardingPalateIntroScreen({ navigation }: Props) {
         <DinerCard name={TOLERANT_DINER.name} felt={laksaFeltBy(TOLERANT_DINER.level)} />
       </View>
       <AppText variant="body" tone="secondary">
-        Tell me your palate and I will show every dish at your level.
+        Your picks help us learn what tastes right to you.
       </AppText>
     </OnboardingFrame>
   );

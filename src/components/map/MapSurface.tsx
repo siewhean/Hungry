@@ -8,7 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { Utensils } from "lucide-react-native";
+import { Utensils } from "@/components/ui/appSymbolIcons";
 
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import type { BuildingType, Coordinate } from "@/types/domain";
@@ -40,6 +40,17 @@ function getMapboxGL(): MapboxModule | null {
   return cachedMapboxGL;
 }
 
+export interface MapViewportBounds {
+  minLatitude: number;
+  minLongitude: number;
+  maxLatitude: number;
+  maxLongitude: number;
+}
+
+export function hasLiveMapSurface() {
+  return Boolean(!FEATURE_FLAGS.mockMapboxEnabled && MAPBOX_ACCESS_TOKEN && getMapboxGL());
+}
+
 export interface MapSurfaceMarker {
   id: string;
   label: string;
@@ -65,7 +76,12 @@ interface MapSurfaceProps extends PropsWithChildren {
   onMarkerPress?: (markerId: string) => void;
   onMapPress?: (coordinate: Coordinate) => void;
   onZoomChange?: (zoom: number) => void;
-  onViewportChange?: (viewport: { centerCoordinate: Coordinate; zoom: number }) => void;
+  onViewportMoving?: () => void;
+  onViewportChange?: (viewport: {
+    centerCoordinate: Coordinate;
+    zoom: number;
+    bounds: MapViewportBounds;
+  }) => void;
   cameraPadding?: {
     paddingTop?: number;
     paddingBottom?: number;
@@ -509,6 +525,7 @@ export function MapSurface({
   onMarkerPress,
   onMapPress,
   onZoomChange,
+  onViewportMoving,
   onViewportChange,
   cameraPadding,
 }: MapSurfaceProps) {
@@ -580,21 +597,28 @@ export function MapSurface({
           const [longitude, latitude] = event.geometry.coordinates as [number, number];
           onMapPress?.({ latitude, longitude });
         }}
-        onRegionDidChange={(feature) => {
-          const properties = feature.properties as unknown as {
-            center?: [number, number];
-            zoomLevel?: number;
-          };
-          const zoom = properties.zoomLevel;
-          if (typeof zoom === "number") onZoomChange?.(zoom);
+        onCameraChanged={onViewportMoving ? () => onViewportMoving() : undefined}
+        onMapIdle={({ properties }) => {
+          const { center, zoom, bounds } = properties;
+          if (typeof zoom !== "number" || !Number.isFinite(zoom)) return;
+          onZoomChange?.(zoom);
+          if (!onViewportChange || !center || !bounds?.ne || !bounds.sw) return;
+          const [longitude, latitude] = center;
+          const [maxLongitude, maxLatitude] = bounds.ne;
+          const [minLongitude, minLatitude] = bounds.sw;
           if (
-            typeof zoom === "number" &&
-            Array.isArray(properties.center) &&
-            properties.center.length === 2
-          ) {
-            const [longitude, latitude] = properties.center;
-            onViewportChange?.({ centerCoordinate: { latitude, longitude }, zoom });
-          }
+            ![longitude, latitude, minLongitude, minLatitude, maxLongitude, maxLatitude].every(
+              Number.isFinite,
+            ) ||
+            minLatitude >= maxLatitude ||
+            minLongitude >= maxLongitude
+          )
+            return;
+          onViewportChange({
+            centerCoordinate: { latitude, longitude },
+            zoom,
+            bounds: { minLatitude, minLongitude, maxLatitude, maxLongitude },
+          });
         }}
       >
         <MapboxGL.Camera

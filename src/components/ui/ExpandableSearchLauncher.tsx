@@ -11,7 +11,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { Search, X } from "lucide-react-native";
+import { Search, X } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { useMovingSearchPlaceholder } from "@/features/search/useMovingSearchPlaceholder";

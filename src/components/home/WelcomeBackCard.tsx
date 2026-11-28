@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
-import { X } from "lucide-react-native";
+import { X } from "@/components/ui/appSymbolIcons";
 
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { usualAreasFor } from "@/features/discover/usualAreas";

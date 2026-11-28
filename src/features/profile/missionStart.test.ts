@@ -29,6 +29,6 @@ test("every mission type has a Start button that goes somewhere it can be done",
     ["ReviewStack", { screen: "ReviewMain" }],
     ["SearchHome"],
     ["Favourites"],
-    ["MainTabs", { screen: "Review" }],
+    ["Reviews"],
   ]);
 });

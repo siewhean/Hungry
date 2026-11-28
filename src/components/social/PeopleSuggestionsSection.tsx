@@ -75,6 +75,8 @@ export function PeopleSuggestionsSection({
   onOpen,
   title = "People with your taste",
   max = PEOPLE_SUGGESTIONS_LIMIT,
+  minimum = 1,
+  tasteMatchesOnly = false,
   onSeeAll,
 }: {
   /** People already on the screen (your follows), left out of the suggestions. */
@@ -83,6 +85,10 @@ export function PeopleSuggestionsSection({
   title?: string;
   /** Rows shown; the rest wait behind See all. */
   max?: number;
+  /** Hide the entire section when fewer suggestions are eligible. */
+  minimum?: number;
+  /** Only include diners with at least a 75% taste match. */
+  tasteMatchesOnly?: boolean;
   /** Shown when more people are suggested than `max`: opens the People screen. */
   onSeeAll?: () => void;
 }) {
@@ -97,7 +103,7 @@ export function PeopleSuggestionsSection({
     }
     let isActive = true;
     void getHungryService()
-      .social.listPeopleSuggestions(PEOPLE_SUGGESTIONS_LIMIT)
+      .social.listPeopleSuggestions(tasteMatchesOnly ? 50 : PEOPLE_SUGGESTIONS_LIMIT)
       .then((rows) => {
         if (isActive) setSuggestions(rows);
       })
@@ -107,11 +113,15 @@ export function PeopleSuggestionsSection({
     return () => {
       isActive = false;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, tasteMatchesOnly]);
 
-  const matching = suggestions.filter((suggestion) => !excludeUserIds?.has(suggestion.userId));
+  const matching = suggestions.filter(
+    (suggestion) =>
+      !excludeUserIds?.has(suggestion.userId) &&
+      (!tasteMatchesOnly || (suggestion.tasteMatch ?? 0) >= 75),
+  );
   const visible = matching.slice(0, max);
-  if (visible.length === 0) return null;
+  if (matching.length < minimum) return null;
 
   return (
     <View style={{ gap: spacing[1], paddingTop: spacing[2] }} testID="people-suggestions">

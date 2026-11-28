@@ -9,7 +9,8 @@
  */
 
 import { create } from "zustand";
-import { getDataRepository } from "@/lib/services/serviceProvider";
+import { recordVerifiedVisit } from "@/features/passport/verifiedVisit";
+import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import { useFoodCredStore } from "./useFoodCredStore";
 import {
   trackStallSaved,
@@ -43,9 +44,8 @@ interface StallInteractionState {
    * Toggle `isTried` for a stall.
    * Returns the post-toggle state and how many Food Cred points were awarded.
    *
-   * Marking a stall visited is one tap and never needs a review. Points for it need one:
-   * the server pays `stall_marked_tried` only once the diner has reviewed a dish at the
-   * stall. `skipPoints` leaves the request out when the caller knows there is no review.
+   * The server awards leaderboard points after a nearby location check. Mock mode retains
+   * the legacy demo score and `skipPoints` behavior.
    */
   markTried: (
     userId: string,
@@ -198,7 +198,9 @@ export const useStallInteractionStore = create<StallInteractionState>()((set, ge
         ).length - 1;
       // The mark is stored: count it before the points, which must never fail the mark.
       trackStallMarkedTried({ stallId, sourceScreen });
-      if (!options?.skipPoints && withinCredCutoff("stall_marked_tried", todayTriedCount)) {
+      if (getHungryService().passport.recordVerifiedVisit) {
+        pointsAwarded = await recordVerifiedVisit(stallId, userId);
+      } else if (!options?.skipPoints && withinCredCutoff("stall_marked_tried", todayTriedCount)) {
         // Report what was actually credited: the server can award 0 (daily cap, repeat).
         try {
           await useFoodCredStore.getState().awardPoints("stall_marked_tried", stallId);
@@ -216,6 +218,7 @@ export const useStallInteractionStore = create<StallInteractionState>()((set, ge
   },
 
   awardVisitAfterReview: async (userId, stallId) => {
+    if (getHungryService().passport.recordVerifiedVisit) return;
     try {
       // Reviewing from the composer, not the stall page: the visits may not be loaded yet.
       await get().loadInteractions(userId);

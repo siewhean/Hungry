@@ -9,7 +9,7 @@
  */
 import { Text, View, type TextStyle } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Star } from "lucide-react-native";
+import { Star } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { AppSymbol } from "@/components/ui/AppSymbol";

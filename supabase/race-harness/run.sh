@@ -105,6 +105,26 @@ awk '/^create or replace function public.submit_review/{p=1} p{print} p&&/^\$\$;
   | PGOPTIONS="-c check_function_bodies=off" "${PSQL[@]}" -v ON_ERROR_STOP=1 -d after >/dev/null \
   || { echo "could not load submit_review" >&2; exit 2; }
 
+# Saved reorder: the older harness has the checklist implementation in public;
+# the deployed implementation lives in app_private behind the public wrapper.
+"${PSQL[@]}" -d after -v ON_ERROR_STOP=1 -c "
+select regexp_replace(pg_get_functiondef('public.reorder_checklist_items(uuid,uuid[])'::regprocedure),
+  'public[.]reorder_checklist_items', 'app_private.reorder_checklist_items')
+" | PGOPTIONS="-c check_function_bodies=off" "${PSQL[@]}" -d after -v ON_ERROR_STOP=1 >/dev/null || exit 2
+awk '/^create or replace function public.reorder_portfolio_items/{p=1} p{print} p&&/^[$][$];/{exit}' \
+  "$HERE/../migrations/20260527103000_checklist_portfolio_passport.sql" \
+  | sed 's/function public[.]reorder_portfolio_items/function app_private.reorder_portfolio_items/' \
+  | PGOPTIONS="-c check_function_bodies=off" "${PSQL[@]}" -d after -v ON_ERROR_STOP=1 >/dev/null || exit 2
+for phase in up down up; do
+  if [ "$phase" = up ]; then
+    list_file="$HERE/../migrations/20261128120000_saved_list_reorder_locks.sql"
+  else
+    list_file="$HERE/../rollbacks/20261128120000_saved_list_reorder_locks.down.sql"
+  fi
+  PGOPTIONS="-c check_function_bodies=off" "${PSQL[@]}" -d after -v ON_ERROR_STOP=1 -f "$list_file" >/dev/null || exit 2
+done
+"${PSQL[@]}" -d after -v ON_ERROR_STOP=1 -f "$HERE/../smoke/saved_list_reorder_locks.sql" >/dev/null || exit 2
+
 U1=00000000-0000-0000-0000-000000000001
 U2=00000000-0000-0000-0000-000000000002
 U3=00000000-0000-0000-0000-000000000003
@@ -225,6 +245,17 @@ run_scenarios() {
       "select public.submit_review('{\"id\":\"88888888-0000-0000-0000-000000000001\",\"dish_id\":\"d1\",\"rating\":4}'::jsonb, '[{\"storage_path\":\"$U1/r/photo-0-b.jpg\"}]'::jsonb);"
     record T14_reviews "$(val 'select count(*) from reviews')"
     record T14_photos "$(val 'select count(*) from review_photos')"
+
+    local second_item=22222222-0000-0000-0000-000000000002
+    val "insert into checklists values ('$PORTFOLIO','$U1'); insert into checklist_items(id,checklist_id,position) values ('$ITEM','$PORTFOLIO',0),('$second_item','$PORTFOLIO',1);" >/dev/null
+    race T33 $U1 $U1 \
+      "select app_private.reorder_checklist_items('$PORTFOLIO',array['$ITEM','$second_item']::uuid[]);" \
+      "select app_private.reorder_checklist_items('$PORTFOLIO',array['$second_item','$ITEM']::uuid[]);"
+    record T33_positions "$(val "select string_agg(position::text, ',' order by id) from checklist_items where checklist_id = '$PORTFOLIO'")"
+    # These helper copies were inserted for T33. Remove them before the older
+    # migration's full-schema rollback comparison.
+    val "drop function app_private.reorder_checklist_items(uuid,uuid[]); drop function app_private.reorder_portfolio_items(uuid,uuid[],timestamp with time zone);" >/dev/null
+
   fi
 }
 
@@ -259,7 +290,9 @@ T13_errors=1
 T13_featured=3
 T14_errors=0
 T14_reviews=1
-T14_photos=1"
+T14_photos=1
+T33_errors=0
+T33_positions=1,0"
 
 DESC="T1 two saves with the same expected version (second must be rejected)
 T2 two likes at once (like_count)
@@ -536,6 +569,24 @@ lg_reset
 lb_race T32 "select app_private.close_leaderboard_week($LG_WEEK);" "insert into leaderboard_events(user_id, kind, points, created_at) values ('$U1', 'task', 7, (($LG_WEEK)::timestamp + interval '2 days') at time zone 'Asia/Singapore');" >>"$LB_OUT"
 echo "T32_empty=$(lb_val "select count(*) from league_memberships where user_id = '$U1' and week_start = $LG_WEEK")_$(lb_val "select count(*) from league_memberships where user_id = '$U1' and week_start = date_trunc('week', now() at time zone 'Asia/Singapore')::date")_$(lb_val "select count(*) from leaderboard_events where user_id = '$U1' and created_at < (($LG_WEEK) + 7)::timestamp at time zone 'Asia/Singapore'")" >>"$LB_OUT"
 
+# Two check-ins for the same stall and day must create one visit and one award.
+VISIT_MIGRATION=20261128124000_verified_passport_and_leaderboard
+lg_reset
+"${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/passport_visit.sql" >/dev/null || exit 2
+PGOPTIONS='-c check_function_bodies=off' "${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/../migrations/$VISIT_MIGRATION.sql" >/dev/null || exit 2
+"${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/../smoke/verified_passport_and_leaderboard.sql" >/dev/null || exit 2
+VISIT_SQL="select set_config('request.jwt.claim.sub', '$U1', true); select public.record_verified_passport_visit('$U1', 'race-passport-stall', 1.3404, 103.709, 10, now());"
+lb_race PASSPORT_VISIT "$VISIT_SQL" "$VISIT_SQL" >>"$LB_OUT"
+echo "PASSPORT_VISIT_awards=$(lb_val "select count(*) || '_' || sum(v.points) from app_private.verified_passport_visits v join public.leaderboard_events e on e.id = v.awarded_event_id where e.venue_id = 'race-passport-stall'")" >>"$LB_OUT"
+MOMENT_SQL="select set_config('request.jwt.claim.sub', '$U1', true); select public.claim_passport_moments('$U1', array['stamp:race-passport-1']);"
+lb_race PASSPORT_MOMENT "$MOMENT_SQL" "$MOMENT_SQL" >>"$LB_OUT"
+echo "PASSPORT_MOMENT_unlocks=$(lb_val "select count(*) from app_private.passport_moments")" >>"$LB_OUT"
+PGOPTIONS='-c check_function_bodies=off' "${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/../rollbacks/$VISIT_MIGRATION.down.sql" >/dev/null || exit 2
+[ "$(lb_val "select count(*) from public.leaderboard_events where venue_id = 'race-passport-stall'")" = 0 ] \
+  && [ "$(lb_val "select to_regclass('app_private.verified_passport_visits') is null")" = t ] \
+  || { echo "  FAIL  Passport rollback retains verified visit state"; fail=1; }
+
+
 PGOPTIONS='-c check_function_bodies=off' "${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/../rollbacks/$LG_MIGRATION.down.sql" >/dev/null 2>&1 \
   && [ "$(lb_val "select count(*) from pg_proc where proname like '%league%'")" = 0 ] \
   && [ "$(lb_val "select to_regclass('public.league_cohorts') is null")" = t ] \
@@ -583,7 +634,11 @@ T30_late=20.00_1_1_1
 T31_errors=0
 T31_closed=1_2
 T32_errors=0
-T32_empty=0_1_0"
+T32_empty=0_1_0
+PASSPORT_VISIT_errors=0
+PASSPORT_VISIT_awards=1_5.00
+PASSPORT_MOMENT_errors=0
+PASSPORT_MOMENT_unlocks=1"
 echo "--- leaderboards:"
 while IFS= read -r line; do
   key=${line%%=*}; want=$(printf '%s\n' "$LB_EXPECTED" | grep "^$key=" | cut -d= -f2-)
@@ -620,6 +675,15 @@ done <"$LB_OUT"
 "${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/../migrations/$LB_MIGRATION.sql" >/dev/null 2>&1 \
   && echo "  ok    leaderboard up migration re-applies after down" \
   || { echo "  FAIL  leaderboard up migration does not re-apply after down"; fail=1; }
+
+# The helpers share the existing cluster and use their own database.
+source "$HERE/profile_identity_checks.sh"
+if run_profile_identity_checks; then
+  echo "  ok    profile handles have one race winner, attribution is idempotent, and rollback re-applies"
+else
+  echo "  FAIL  profile handle/identity scenarios"
+  fail=1
+fi
 
 echo
 printf '%s\n' "$DESC"

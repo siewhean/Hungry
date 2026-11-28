@@ -12,11 +12,11 @@ const nav = (routeNames: string[], parent?: Nav): NonNullable<Nav> => ({
 
 // useIsInsideMainTabs reads the navigator from context and hands it to isInsideMainTabs.
 test("a screen directly in the diner tabs is inside them", () => {
-  assert.equal(isInsideMainTabs(nav(["Home", "Discover", "Review", "Profile"])), true);
+  assert.equal(isInsideMainTabs(nav(["Home", "Discover", "Saved", "Profile"])), true);
 });
 
 test("a screen in the Profile stack finds the tabs through its parent", () => {
-  const tabs = nav(["Home", "Discover", "Review", "Profile"]);
+  const tabs = nav(["Home", "Discover", "Saved", "Profile"]);
   assert.equal(isInsideMainTabs(nav(["ProfileHome", "Settings"], tabs)), true);
 });
 

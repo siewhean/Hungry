@@ -20,6 +20,10 @@ echo
 echo "This script verifies repo-local gates and then reports the remaining"
 echo "external release blockers. Use --local-only for local gate rehearsal."
 
+if [[ "${LOCAL_ONLY}" != "1" ]]; then
+  run_step "Mapbox release configuration" bash scripts/check-mapbox-release.sh
+fi
+
 run_step "1) Typecheck" npm run typecheck
 run_step "2) Test suite" npm run test
 run_step "3) Static Supabase audit" npm run audit:supabase:static

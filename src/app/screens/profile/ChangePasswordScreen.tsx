@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Pressable, View } from "react-native";
 import { useNavigation, type NavigationProp } from "@react-navigation/native";
-import { Eye, EyeOff } from "lucide-react-native";
+import { Eye, EyeOff } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Button, Card, Dialog, Input } from "@/components/ui";
 import { AUTH_EYE_BUTTON_STYLE } from "@/app/screens/auth/authEyeButton";

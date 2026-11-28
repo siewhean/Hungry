@@ -26,6 +26,7 @@ function job(overrides: Job = {}): Job {
     body: "Katong Laksa restocked",
     deep_link: "hungry://dish/dish-1",
     attempts: 1,
+    locked_at: NOON_SGT.toISOString(),
     created_at: new Date(NOON_SGT.getTime() - 60 * 60 * 1000).toISOString(),
     ...overrides,
   };
@@ -49,29 +50,44 @@ interface Scenario {
 async function run(scenario: Scenario, body: unknown = {}) {
   const supabase = new FakeSupabase();
   supabase.rpc.claim_notification_jobs = () => ({ data: scenario.jobs });
+  supabase.rpc.claim_notification_receipts = () => ({ data: [] });
+  supabase.rpc.claim_user_feedback = () => ({ data: [] });
+  supabase.rpc.prepare_notification_dispatch = (args) => ({ data: args.p_candidates });
+  supabase.rpc.record_notification_ticket_batch = () => ({ data: null });
+  supabase.rpc.prune_notification_tokens = () => ({ data: null });
   const rows: Record<string, Job[] | undefined> = {
-    notification_preferences: scenario.prefs ?? [{ user_id: "u1", stall_updates: true }],
-    user_push_tokens: scenario.tokens ?? [{ user_id: "u1", token: "ExponentPushToken[a]" }],
+    notification_preferences: (scenario.prefs ?? [{ user_id: "u1", stall_updates: true }]).map(
+      (pref) => ({ push_enabled: true, ...pref }),
+    ),
+    user_push_tokens: (scenario.tokens ?? [{ user_id: "u1", token: "ExponentPushToken[a]" }]).map(
+      (registration) => ({ updated_at: NOON_SGT.toISOString(), ...registration }),
+    ),
     dishes: scenario.dishes ?? [{ id: "dish-1", availability_flags: [] }],
     reviews: scenario.reviews,
     review_moderation_states: scenario.hiddenReviews,
     merchant_notification_preferences: scenario.merchantPrefs,
     user_activity_days: scenario.activeToday,
   };
-  supabase.tables.notification_jobs = (query: QueryCall) =>
-    query.ops.some(([op]) => op === "select")
-      ? { data: scenario.recentSent ?? [] }
-      : { data: null };
+  supabase.tables.notification_jobs = (query: QueryCall) => {
+    if (!query.ops.some(([op]) => op === "update")) return { data: scenario.recentSent ?? [] };
+    const ids = query.ops.find(([op, args]) => op === "in" && args[0] === "id")?.[1][1];
+    return { data: Array.isArray(ids) ? ids.map((id) => ({ id })) : [] };
+  };
   for (const [table, data] of Object.entries(rows))
     supabase.tables[table] = () => ({ data: data ?? [] });
 
   const pushes: { url: string; init: RequestInit; messages: { to: string }[] }[] = [];
   const fetchFake = (async (url: string, init: RequestInit) => {
-    const messages = JSON.parse(String(init.body));
+    const messages = JSON.parse(String(init.body)) as { to: string }[];
     pushes.push({ url, init, messages });
     const payload = scenario.expo
       ? scenario.expo(messages)
-      : { data: messages.map(() => ({ status: "ok" })) };
+      : {
+          data: messages.map((_, index) => ({
+            status: "ok",
+            id: `ticket-${pushes.length}-${index}`,
+          })),
+        };
     if (payload instanceof Error) throw payload;
     return new Response(JSON.stringify(payload));
   }) as unknown as typeof fetch;
@@ -117,10 +133,10 @@ test("send-notifications reports a failed claim and an empty queue", async () =>
   const failHandler = await loadEdgeFunction("send-notifications", { env: ENV, supabase: failing });
   const failed = await failHandler(post({}, TOKEN));
   assert.equal(failed.status, 500);
-  assert.deepEqual(await json(failed), { error: "claim_failed", detail: "deadlock" });
+  assert.deepEqual(await json(failed), { error: "claim_failed" });
 
   const empty = await run({ jobs: [] });
-  assert.deepEqual(empty.body, { claimed: 0 });
+  assert.deepEqual(empty.body, { claimed: 0, delivered: 0, feedbackAccepted: 0 });
 });
 
 test("send-notifications claims at most the clamped batch size", async () => {
@@ -134,7 +150,7 @@ test("send-notifications claims at most the clamped batch size", async () => {
   assert.deepEqual(seen, [100, 1, 500, 12, 100]);
 });
 
-test("send-notifications sends a push to every device and marks the job sent", async () => {
+test("send-notifications sends a push to every device and records tickets and waits for delivery receipts", async () => {
   const { body, pushes, supabase } = await run({
     jobs: [job()],
     tokens: [
@@ -143,7 +159,16 @@ test("send-notifications sends a push to every device and marks the job sent", a
     ],
     env: { EXPO_ACCESS_TOKEN: "expo-secret" },
   });
-  assert.deepEqual(body, { claimed: 1, sent: 1, skipped: 0, deferred: 0, failed: 0 });
+  assert.deepEqual(body, {
+    claimed: 1,
+    accepted: 1,
+    unknown: 0,
+    delivered: 0,
+    feedbackAccepted: 0,
+    skipped: 0,
+    deferred: 0,
+    failed: 0,
+  });
   assert.equal(pushes.length, 1);
   assert.equal(pushes[0].url, "https://exp.host/--/api/v2/push/send");
   assert.deepEqual(
@@ -162,7 +187,7 @@ test("send-notifications sends a push to every device and marks the job sent", a
     data: { url: "hungry://dish/dish-1", notificationId: "job-1", category: "stall_update" },
   });
   const [outcome] = outcomes(supabase);
-  assert.deepEqual([outcome.id, outcome.status, outcome.locked_at], ["job-1", "sent", null]);
+  assert.deepEqual([outcome.id, outcome.status, outcome.locked_at], ["job-1", "accepted", null]);
 });
 
 test("send-notifications sends no Authorization header without an Expo access token", async () => {
@@ -179,12 +204,12 @@ const SKIPS: [string, Scenario, string][] = [
   [
     "a user with no saved preferences (stall updates default off)",
     { jobs: [job()], prefs: [] },
-    "opted_out",
+    "master_push_off",
   ],
   [
     "a weekly picks push for a user with no saved preferences (weekly picks default off)",
     { jobs: [job({ category: "weekly_picks", dish_id: null })], prefs: [] },
-    "opted_out",
+    "master_push_off",
   ],
   [
     "a weekly picks push for a user who turned it off",
@@ -328,7 +353,7 @@ test("send-notifications quiet hours wrap midnight and respect each user's own w
     prefs: [{ user_id: "u1", stall_updates: true, quiet_start_hour: 1, quiet_end_hour: 5 }],
     now: NIGHT_SGT,
   });
-  assert.equal(night.body.sent, 1, "23:00 is outside a 01:00-05:00 window");
+  assert.equal(night.body.accepted, 1, "23:00 is outside a 01:00-05:00 window");
   const early = await run({ jobs: [job()], now: new Date("2026-10-21T22:00:00Z") });
   assert.equal(early.body.deferred, 1, "06:00 is still inside 22:00-08:00");
   const off = await run({
@@ -336,7 +361,7 @@ test("send-notifications quiet hours wrap midnight and respect each user's own w
     prefs: [{ user_id: "u1", stall_updates: true, quiet_start_hour: 9, quiet_end_hour: 9 }],
     now: NIGHT_SGT,
   });
-  assert.equal(off.body.sent, 1, "equal start and end means no quiet hours");
+  assert.equal(off.body.accepted, 1, "equal start and end means no quiet hours");
 });
 
 test("send-notifications sends merchant low-rating alerts at any hour and ignores the weekly cap", async () => {
@@ -353,7 +378,7 @@ test("send-notifications sends merchant low-rating alerts at any hour and ignore
     env: { MERCHANT_ALERTS_ENABLED: "true" },
     now: NIGHT_SGT,
   });
-  assert.equal(body.sent, 1);
+  assert.equal(body.accepted, 1);
 });
 
 test("send-notifications never holds back a follow request for the weekly cap, and does not count it toward the cap", async () => {
@@ -364,7 +389,7 @@ test("send-notifications never holds back a follow request for the weekly cap, a
     prefs: [{ user_id: "u1", social_activity: true, weekly_cap: 1 }],
     recentSent: [{ user_id: "u1" }, { user_id: "u1" }],
   });
-  assert.equal(body.sent, 4);
+  assert.equal(body.accepted, 4);
 });
 
 test("send-notifications counts each sent push toward the cap within one run", async () => {
@@ -374,7 +399,7 @@ test("send-notifications counts each sent push toward the cap within one run", a
     prefs: [{ user_id: "u1", stall_updates: true, weekly_cap: 2 }],
     recentSent: [],
   });
-  assert.deepEqual([body.sent, body.skipped], [2, 2]);
+  assert.deepEqual([body.accepted, body.skipped], [2, 2]);
 });
 
 test("send-notifications removes device tokens Expo reports as unregistered", async () => {
@@ -385,16 +410,17 @@ test("send-notifications removes device tokens Expo reports as unregistered", as
       { user_id: "u1", token: "ExponentPushToken[dead]" },
     ],
     expo: () => ({
-      data: [{ status: "ok" }, { status: "error", details: { error: "DeviceNotRegistered" } }],
+      data: [
+        { status: "ok", id: "live-ticket" },
+        { status: "error", details: { error: "DeviceNotRegistered" } },
+      ],
     }),
   });
-  assert.equal(body.sent, 1, "one device received it");
-  const deletion = supabase
-    .queriesOn("user_push_tokens")
-    .find((query) => query.ops.some(([op]) => op === "delete"));
-  assert.deepEqual(deletion!.ops.find(([op]) => op === "in")![1], [
-    "token",
-    ["ExponentPushToken[dead]"],
+  assert.equal(body.accepted, 1, "one device received it");
+  const pruning = supabase.callsTo("prune_notification_tokens");
+  assert.equal(pruning.length, 1);
+  assert.deepEqual(pruning[0].args.p_tokens, [
+    { user_id: "u1", token: "ExponentPushToken[dead]", updated_at: NOON_SGT.toISOString() },
   ]);
 });
 
@@ -435,11 +461,9 @@ test("send-notifications removes a dead token once even when several jobs report
     ],
     expo: () => ({ data: [{ status: "error", details: { error: "DeviceNotRegistered" } }] }),
   });
-  const deletions = supabase
-    .queriesOn("user_push_tokens")
-    .filter((query) => query.ops.some(([op]) => op === "delete"));
-  assert.equal(deletions.length, 1);
-  assert.deepEqual(deletions[0].ops.find(([op]) => op === "in")![1][1], ["ExponentPushToken[a]"]);
+  const pruning = supabase.callsTo("prune_notification_tokens");
+  assert.equal(pruning.length, 1);
+  assert.ok(JSON.stringify(pruning[0].args.p_tokens).includes("ExponentPushToken[a]"));
 });
 
 test("send-notifications retries a failed send until the third attempt, then gives up", async () => {
@@ -464,5 +488,5 @@ test("send-notifications retries a failed send until the third attempt, then giv
     jobs: [job({ attempts: 1 })],
     expo: () => new Error("network down"),
   });
-  assert.equal(network.body.failed, 1, "a thrown fetch counts as a failure, not a crash");
+  assert.equal(network.body.unknown, 1, "uncertain requests are not sent again");
 });

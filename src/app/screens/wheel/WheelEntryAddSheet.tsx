@@ -21,7 +21,16 @@ import {
   AccessibilityInfo,
   Alert,
 } from "react-native";
-import { X, Search, Compass, Heart, Plus, ShieldAlert, Sparkles, Check } from "lucide-react-native";
+import {
+  X,
+  Search,
+  Compass,
+  Heart,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+  Check,
+} from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
 
 import {

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { LocateFixed } from "lucide-react-native";
+import { LocateFixed } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AppText, Button } from "@/components/ui";

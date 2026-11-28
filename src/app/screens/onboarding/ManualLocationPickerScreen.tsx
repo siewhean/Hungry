@@ -11,7 +11,7 @@ import {
   type TextStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Building2, Check, LocateFixed, MapPin, Search, X } from "lucide-react-native";
+import { Building2, Check, LocateFixed, MapPin, Search, X } from "@/components/ui/appSymbolIcons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";

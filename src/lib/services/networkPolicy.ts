@@ -1,0 +1,110 @@
+export const READ_TIMEOUT_MS = 8_000;
+export const UPLOAD_TIMEOUT_MS = 15_000;
+
+export class RequestTimeoutError extends Error {
+  constructor() {
+    super("The connection timed out.");
+    this.name = "RequestTimeoutError";
+  }
+}
+
+export async function withNetworkTimeout<T>(
+  request: (signal: AbortSignal) => Promise<T> | PromiseLike<T>,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => request(controller.signal)),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new RequestTimeoutError());
+          controller.abort();
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function isRetryableNetworkError(error: unknown): boolean {
+  if (error instanceof RequestTimeoutError) return true;
+  const failure = error as { status?: number; code?: string; message?: string } | null;
+  return (
+    error instanceof TypeError ||
+    (typeof failure?.status === "number" && failure.status >= 500) ||
+    failure?.code === "57014" ||
+    /network request failed|failed to fetch|connection timed out|load failed/i.test(
+      failure?.message ?? "",
+    )
+  );
+}
+
+export async function readWithNetworkPolicy<T>(
+  request: (signal: AbortSignal) => Promise<T> | PromiseLike<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await withNetworkTimeout(request, READ_TIMEOUT_MS);
+    } catch (error) {
+      if (attempt >= 2 || !isRetryableNetworkError(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt + Math.random() * 100));
+    }
+  }
+}
+
+// PostgREST RPC calls use POST. Only the audited read allowlist can be retried.
+const IDEMPOTENT_CATALOG_RPCS = new Set([
+  "catalog_raw_dishes_page",
+  "catalog_raw_venues_page",
+  "catalog_raw_dish_detail",
+  "catalog_raw_venue_detail",
+  "catalog_raw_map_view",
+  "get_discovery_feed_by_location",
+  "get_dish_detail",
+  "get_stall_header",
+  "get_stall_menu_page",
+  "get_venue_detail",
+  "get_launch_zone_places",
+  "get_review_feed_page",
+  "search_dishes",
+]);
+
+export function createPolicyFetch(fetcher: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const request = typeof input === "object" && "method" in input ? input : undefined;
+    const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+    const path = new URL(url).pathname;
+    const callerSignal = init?.signal ?? request?.signal;
+    // Some service callers already manage their own cancellation or policy.
+    if (callerSignal) return fetcher(input, init);
+    const isRead =
+      method === "GET" ||
+      method === "HEAD" ||
+      (method === "POST" && IDEMPOTENT_CATALOG_RPCS.has(path.split("/rest/v1/rpc/")[1]));
+    const isUpload =
+      (method === "POST" || method === "PUT") &&
+      path.startsWith("/storage/v1/object/") &&
+      !path.startsWith("/storage/v1/object/sign/");
+    if (isUpload)
+      return withNetworkTimeout((signal) => fetcher(input, { ...init, signal }), UPLOAD_TIMEOUT_MS);
+    if (!isRead) return fetcher(input, init);
+    let lastServerFailure: Response | undefined;
+    try {
+      return await readWithNetworkPolicy(async (signal) => {
+        const response = await fetcher(input, { ...init, signal });
+        if (response.status >= 500) {
+          lastServerFailure = response;
+          throw { status: response.status };
+        }
+        return response;
+      });
+    } catch (error) {
+      if (lastServerFailure) return lastServerFailure;
+      throw error;
+    }
+  };
+}

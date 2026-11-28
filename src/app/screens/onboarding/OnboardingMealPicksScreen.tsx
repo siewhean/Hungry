@@ -1,13 +1,15 @@
+import { reportError } from "@/lib/monitoring/reportError";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { NavigationProp } from "@react-navigation/native";
 import { View } from "react-native";
-import { Bell } from "lucide-react-native";
+import { Bell } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
 import { AppText, Button, Card } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
+import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
 import {
   DEFAULT_MEAL_TIME,
   MEAL_LABELS,
@@ -46,8 +48,14 @@ export function OnboardingMealPicksScreen({ navigation }: Props) {
       navigation.navigate(nextOnboardingRoute("OnboardingMealPicks", true));
       return;
     }
-    const alreadyCompleted = useSessionStore.getState().hasCompletedOnboarding;
-    useSessionStore.getState().completeOnboarding(hasSkippedTasteQuiz);
+    const session = useSessionStore.getState();
+    const alreadyCompleted = session.hasCompletedOnboarding;
+    session.completeOnboarding(hasSkippedTasteQuiz);
+    if (session.authenticatedUserId) {
+      void flushOnboardingAnswers(session.authenticatedUserId).catch((error: unknown) =>
+        reportError(error, { screen: "OnboardingMealPicks", action: "flush_answers" }),
+      );
+    }
     if (alreadyCompleted) {
       navigation.getParent<NavigationProp<RootStackParamList>>()?.reset({
         index: 0,
@@ -83,14 +91,10 @@ export function OnboardingMealPicksScreen({ navigation }: Props) {
         </>
       }
     >
-      <MascotLine
-        pose="phone"
-        lineId="meal-picks"
-        text={`Want a nudge before ${mealName}? I will send three picks.`}
-      />
+      <MascotLine pose="phone" lineId="meal-picks" text={`Want a dish pick before ${mealName}?`} />
       <Card
         accessible
-        accessibilityLabel={`Example notification at ${formatMealTime(pushTime)}: ${mealName} ideas, three dishes picked for you`}
+        accessibilityLabel={`Example notification at ${formatMealTime(pushTime)}: ${mealName} idea, a dish picked for you`}
         style={{ borderRadius: radii.lg, padding: spacing[3] }}
       >
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
@@ -109,7 +113,7 @@ export function OnboardingMealPicksScreen({ navigation }: Props) {
           <View style={{ flex: 1 }}>
             <AppText variant="bodyBold">{`Hungry · ${formatMealTime(pushTime)}`}</AppText>
             <AppText variant="bodySmall" tone="secondary">
-              {`Three ideas for ${mealName}, picked for your taste.`}
+              {`A dish for ${mealName}, picked for your taste.`}
             </AppText>
           </View>
         </View>

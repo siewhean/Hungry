@@ -1,6 +1,14 @@
 import React, { useState } from "react";
 import { View, ScrollView, Pressable } from "react-native";
-import { Camera, CheckCircle2, ArrowLeft, Square, CheckSquare, Home, X } from "lucide-react-native";
+import {
+  Camera,
+  CheckCircle2,
+  ArrowLeft,
+  Square,
+  CheckSquare,
+  Home,
+  X,
+} from "@/components/ui/appSymbolIcons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import { useHungryTheme } from "@/theme";

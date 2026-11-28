@@ -9,6 +9,7 @@ import {
   getTrackedAnalyticsEvents,
   setAnalyticsEnabled,
 } from "@/lib/analytics";
+import { getHungryService } from "@/lib/services/serviceProvider";
 import { useFeedbackStore } from "@/store/useFeedbackStore";
 import { FEEDBACK_PLACEHOLDERS } from "@/features/feedback/feedback";
 import { cleanup, render, settle } from "@/test/render";
@@ -18,7 +19,7 @@ import { FeedbackThumbs } from "./FeedbackThumbs";
 import { HomeFeedbackCard } from "./HomeFeedbackCard";
 
 beforeEach(() => {
-  useFeedbackStore.setState({ settled: {}, lastShownAt: 0, sentAt: [] });
+  useFeedbackStore.setState({ settled: {}, lastShownAt: 0 });
   setAnalyticsEnabled(true);
   clearTrackedAnalyticsEvents();
 });
@@ -74,7 +75,9 @@ test("nothing is shown while usage analytics is off", async () => {
   assert.equal(document.body.textContent?.includes("Was this a good pick?"), false);
 });
 
-test("the feedback sheet will not send an empty note, and sends a written one", async () => {
+test("the feedback sheet sends a written note privately, even with analytics off", async (t) => {
+  const submit = t.mock.method(getHungryService().feedback, "submit", async () => "sent");
+  setAnalyticsEnabled(false);
   const view = await render(<FeedbackSheet visible onClose={() => undefined} />);
   await settle();
   const send = byLabel("Send");
@@ -85,7 +88,26 @@ test("the feedback sheet will not send an empty note, and sends a written one", 
   await view.press(byLabel("Send"));
   assert.match(document.body.textContent ?? "", /Thank you!/);
   assert.match(document.body.textContent ?? "", /We read every note/);
-  assert.equal(tracked().at(-1), "feedback_submitted");
+  assert.equal(submit.mock.callCount(), 1);
+  assert.deepEqual(tracked(), []);
+});
+
+test("a retry after an uncertain submission uses the same request id", async (t) => {
+  let callCount = 0;
+  const submit = t.mock.method(getHungryService().feedback, "submit", async () => {
+    callCount += 1;
+    if (callCount === 1) throw new Error("response lost");
+    return "sent";
+  });
+  const view = await render(<FeedbackSheet visible onClose={() => undefined} />);
+  const field = document.body.querySelector("textarea") as HTMLTextAreaElement;
+  await view.type(field, "Report a broken link");
+  await view.press(byLabel("Send"));
+  assert.match(document.body.textContent ?? "", /couldn't confirm your feedback/);
+  assert.doesNotMatch(document.body.textContent ?? "", /Thank you!/);
+  await view.press(byLabel("Send"));
+  assert.deepEqual(submit.mock.calls[0]?.arguments, submit.mock.calls[1]?.arguments);
+  assert.match(document.body.textContent ?? "", /Thank you!/);
 });
 
 test("the feedback sheet asks how to improve, lays the choices out two by two, and asks per choice", async () => {

@@ -1,7 +1,7 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { AppState, Linking, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Compass, Star, UtensilsCrossed } from "lucide-react-native";
+import { Compass, Star, UtensilsCrossed } from "@/components/ui/appSymbolIcons";
 import { useEffect, useState } from "react";
 
 import { AppText, Button, Card } from "@/components/ui";

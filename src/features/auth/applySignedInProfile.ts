@@ -1,3 +1,4 @@
+import { flushPendingProfileIdentity } from "@/features/profile/pendingProfileIdentity";
 import { NEUTRAL_TASTE_PROFILE, NEUTRAL_TASTE_VECTOR } from "@/constants/taste";
 import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
 import { flushPendingQuizResponse } from "@/features/profile/pendingQuizResponse";
@@ -249,14 +250,13 @@ export async function applySignedInProfile(
 
   // Quiz answers saved on the device before sign-in are recorded now (with quiz_version).
   void flushPendingQuizResponse().catch(() => undefined);
-  // The dishes liked in onboarding and the meal-picks opt-in are sent now that there is an account.
-  void flushOnboardingAnswers().catch(() => undefined);
 
   if (getServiceProvider().mode === "mock") {
     const profile = mergeServerProfileWithProvisional(sessionProfile, provisional);
     useProfileStore.getState().applyProfile(profile);
     if (provisional)
       useProfileStore.getState().clearProvisionalOnboardingMigration(sessionProfile.id);
+    void flushOnboardingAnswers(sessionProfile.id).catch(() => undefined);
     // After the account's profile is in place, so applying it cannot drop the save.
     void flushPendingDishSave().catch(() => undefined);
     return { status: "synced", profile };
@@ -272,6 +272,8 @@ export async function applySignedInProfile(
   void flushPendingDishSave().catch(() => undefined);
 
   if (result.status === "synced") {
+    void flushOnboardingAnswers(sessionProfile.id).catch(() => undefined);
+    void flushPendingProfileIdentity(result.profile);
     useProfileStore.getState().clearProvisionalOnboardingMigration(sessionProfile.id);
   } else {
     if (provisional && result.resolvedTasteProfile && !provisional.resolvedTasteProfile) {

@@ -3,6 +3,8 @@ import type { MessageKey } from "./en";
 export const hi: Record<MessageKey, string> = {
   "tab.home": "होम",
   "tab.post": "पोस्ट",
+  "tab.addDish": "पकवान जोड़ें",
+  "tab.saved": "सहेजे गए",
   "tab.reviews": "समीक्षाएँ",
   "tab.profile": "प्रोफ़ाइल",
   "tab.menu": "मेन्यू",

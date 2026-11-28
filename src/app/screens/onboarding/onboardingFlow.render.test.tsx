@@ -86,10 +86,10 @@ test("the meal-times screen saves the picked meals with their times", async () =
   await view.unmount();
 });
 
-test("the palate intro moves on to the sliders", async () => {
+test("the palate intro moves straight to dietary preferences", async () => {
   const view = await renderScreen(OnboardingPalateIntroScreen, { name: "OnboardingPalateIntro" });
   await view.press(view.findByText("Continue"));
-  assert.deepEqual(lastNavigate(view), ["TasteQuiz"]);
+  assert.deepEqual(lastNavigate(view), ["DietaryPreferences"]);
   await view.unmount();
 });
 
@@ -179,7 +179,7 @@ test("the results show up to three dishes, never a passed one, each with a reaso
 
 test("meal picks: Not now goes to the account step, and nothing is saved as an opt-in", async () => {
   const view = await renderScreen(OnboardingMealPicksScreen, { name: "OnboardingMealPicks" });
-  assert.match(view.text(), /Three ideas for lunch/);
+  assert.match(view.text(), /A dish for lunch/);
   await view.press(view.findByText("Not now"));
   assert.equal(useOnboardingAnswersStore.getState().wantsMealPicks, false);
   assert.deepEqual(lastNavigate(view), ["OnboardingAuth"]);
@@ -189,7 +189,7 @@ test("meal picks: Not now goes to the account step, and nothing is saved as an o
 test("meal picks: Turn on keeps the opt-in for after sign-in, and a dinner-only person sees dinner", async () => {
   useOnboardingAnswersStore.getState().setMealTimes({ dinner: "19:00" });
   const view = await renderScreen(OnboardingMealPicksScreen, { name: "OnboardingMealPicks" });
-  assert.match(view.text(), /Three ideas for dinner/);
+  assert.match(view.text(), /A dish for dinner/);
   assert.match(view.text(), /6:15 pm/);
   await view.press(view.findByText("Turn on meal picks"));
   assert.equal(useOnboardingAnswersStore.getState().wantsMealPicks, true);

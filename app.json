@@ -43,6 +43,9 @@
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/review/" },
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/portfolio/" },
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/user/" },
+            { "scheme": "https", "host": "usehungry.com", "path": "/reviews" },
+            { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/u/" },
+            { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/i/" },
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/join/" },
             { "scheme": "https", "host": "usehungry.com", "path": "/home" }
           ],

@@ -6,7 +6,12 @@ import {
   BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
-import { MessageCircle, MessageCircleMore, MoreHorizontal, X } from "lucide-react-native";
+import {
+  MessageCircle,
+  MessageCircleMore,
+  MoreHorizontal,
+  X,
+} from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, Avatar, EmptyState, Input } from "@/components/ui";

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 import { View } from "react-native";
-import { Utensils } from "lucide-react-native";
+import { Utensils } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage } from "@/components/ui";
 import { STALL_ROW_THUMBNAIL_SIZE } from "@/components/discover/home/homeLayout";

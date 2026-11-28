@@ -7,7 +7,13 @@ import {
   BottomSheetScrollView,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
-import { Copy, Image as ImageIcon, MessageCircle, Send, Share2 } from "lucide-react-native";
+import {
+  Copy,
+  Image as ImageIcon,
+  MessageCircle,
+  Send,
+  Share2,
+} from "@/components/ui/appSymbolIcons";
 
 import { ReviewShareStudioModal } from "@/components/share/ReviewShareStudio";
 import { ShareLinkCard } from "@/components/social";

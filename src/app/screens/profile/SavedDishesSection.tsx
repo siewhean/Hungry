@@ -45,7 +45,7 @@ type Props = {
   navigation: NativeStackNavigationProp<ProfileStackParamList, "Favourites">;
   saved: SavedDishesState;
   tab: Tab;
-  onTabChange: (tab: Tab) => void;
+  onTabChange?: (tab: Tab) => void;
   mode: SavedViewMode;
   onModeChange: (mode: SavedViewMode) => void;
 };
@@ -335,17 +335,19 @@ export function SavedDishesSection({
     <View style={{ gap: spacing[3] }}>
       {/* One row of controls: Want to try / Tried, then Sort as an icon. List / Map sits in the page header. */}
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], zIndex: 20 }}>
-        <SegmentedControl
-          compact
-          accessibilityLabel="Show dishes you want to try or have tried"
-          style={{ flex: 1 }}
-          value={tab}
-          onChange={onTabChange}
-          options={[
-            { value: "want", label: `Want to try (${wantCount})` },
-            { value: "tried", label: `Tried (${triedCount})` },
-          ]}
-        />
+        {onTabChange ? (
+          <SegmentedControl
+            compact
+            accessibilityLabel="Show dishes you want to try or have tried"
+            style={{ flex: 1 }}
+            value={tab}
+            onChange={onTabChange}
+            options={[
+              { value: "want", label: `Want to try (${wantCount})` },
+              { value: "tried", label: `Tried (${triedCount})` },
+            ]}
+          />
+        ) : null}
         {hasDishes && mode === "list" && tabDishes.length > 1 ? (
           <SavedSortMenu value={sort} hasLocation={origin !== undefined} onChange={chooseSort} />
         ) : null}

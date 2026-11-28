@@ -155,6 +155,7 @@
     "expo-secure-store": "~57.0.4",
     "expo-sharing": "~57.0.27",
     "expo-status-bar": "~57.0.1",
+    "expo-store-review": "~57.0.3",
     "expo-symbols": "~57.0.3",
     "expo-updates": "~57.0.29",
     "expo-video": "~57.0.5",

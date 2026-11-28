@@ -9,6 +9,9 @@ const APP_PATHS = [
   "/review/*",
   "/portfolio/*",
   "/user/*",
+  "/reviews",
+  "/u/*",
+  "/i/*",
   "/join/*",
   "/home",
 ];

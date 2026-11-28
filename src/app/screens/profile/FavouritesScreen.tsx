@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View, useWindowDimensions } from "react-native";
@@ -47,6 +48,8 @@ import {
 } from "@/features/saved/useSavedStalls";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
+import { useRequireAccount } from "@/features/auth/useRequireAccount";
+import { ZoneStarterLists } from "@/features/saved/ZoneStarterLists";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useLocationStore } from "@/store/useLocationStore";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
@@ -68,6 +71,12 @@ import {
 } from "@/components/icons/food/PlaceIllustrations";
 
 type Props = NativeStackScreenProps<ProfileStackParamList, "Favourites">;
+type PrimarySavedTab = "saved" | "tried" | "lists";
+
+export function SavedTabScreen() {
+  const navigation = useNavigation<Props["navigation"]>();
+  return <FavouritesScreen navigation={navigation} inTab />;
+}
 
 export { matchesSavedDishQuery, visibleSavedSections };
 
@@ -77,7 +86,11 @@ export { matchesSavedDishQuery, visibleSavedSections };
  * diner's own reviews. The section, the Want to try / Tried choice and the List / Map choice are
  * remembered while the app is open, and `section` in the route opens a given section.
  */
-export function FavouritesScreen({ navigation, route }: Props) {
+export function FavouritesScreen({
+  navigation,
+  route,
+  inTab = false,
+}: Pick<Props, "navigation"> & { route?: Props["route"]; inTab?: boolean }) {
   const authenticatedUserId = useSessionStore((state) => state.authenticatedUserId);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const profileId = useProfileStore((state) => state.profile.id);
@@ -90,16 +103,29 @@ export function FavouritesScreen({ navigation, route }: Props) {
   const setMode = useSavedViewStore((state) => state.setMode);
   const rootNavigation = getRootNavigation(navigation as any);
   const showToast = useUIStore((state) => state.showToast);
+  const requireAccount = useRequireAccount();
+  const [primaryTab, setPrimaryTab] = useState<PrimarySavedTab>("saved");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
   // A deep link to a section (hungry://... Lists) wins over where the diner left it.
-  const requestedSection = route.params?.section;
+  const requestedSection = route?.params?.section;
   useEffect(() => {
     if (requestedSection) setSection(requestedSection);
   }, [requestedSection, setSection]);
   const sections = visibleSavedSections(FEATURE_FLAGS.socialFeedEnabled);
-  const activeSection: SavedSection = sections.includes(section) ? section : "dishes";
+  const rememberedSection = sections.includes(section) ? section : "dishes";
+  const personalSections = sections.filter((key) => key !== "lists");
+  const activeSection: SavedSection = inTab
+    ? primaryTab === "lists"
+      ? "lists"
+      : primaryTab === "tried" && rememberedSection === "posts"
+        ? "dishes"
+        : rememberedSection === "lists"
+          ? "dishes"
+          : rememberedSection
+    : rememberedSection;
+  const dishTab = inTab ? (primaryTab === "tried" ? "tried" : "want") : tab;
 
   // Loaded here, not inside the Dishes tab, so the header count matches the cards below.
   const userKey = `${authenticatedUserId ?? "guest"}:${profileId}`;
@@ -113,7 +139,8 @@ export function FavouritesScreen({ navigation, route }: Props) {
     if (searching || activeSection === "stalls") setStallsWanted(true);
   }, [activeSection, searching]);
   const savedStalls = useSavedStalls(stallsWanted);
-  const stallTab = useSavedViewStore((state) => state.stallTab);
+  const rememberedStallTab = useSavedViewStore((state) => state.stallTab);
+  const stallTab = inTab ? (primaryTab === "tried" ? "visited" : "saved") : rememberedStallTab;
   // Visited stalls are read only once that tab is open; its count in the control comes from ids.
   const visitedStalls = useVisitedStalls(
     stallsWanted && activeSection === "stalls" && stallTab === "visited",
@@ -205,9 +232,35 @@ export function FavouritesScreen({ navigation, route }: Props) {
     }
   };
 
+  function openListsScreen(target: "PortfoliosHome" | "PortfolioCreate" | "ChecklistsHome") {
+    if (!inTab) {
+      navigation.navigate(target);
+      return;
+    }
+    const params = { screen: "Profile" as const, params: { screen: target } };
+    if (
+      target === "PortfolioCreate" &&
+      !requireAccount("Sign in to make a list.", { name: "MainTabs", params })
+    )
+      return;
+    rootNavigation.navigate("MainTabs", params);
+  }
+
+  function openList(portfolioId: string) {
+    if (!inTab) {
+      navigation.navigate("PortfolioDetail", { portfolioId });
+      return;
+    }
+    rootNavigation.navigate("MainTabs", {
+      screen: "Profile",
+      params: { screen: "PortfolioDetail", params: { portfolioId } },
+    });
+  }
+
   return (
     <ProfileScreenShell
       title="Saved"
+      showBack={!inTab}
       headerRight={
         showMapSwitch ? (
           <SavedViewSwitch
@@ -219,6 +272,18 @@ export function FavouritesScreen({ navigation, route }: Props) {
       }
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
     >
+      {inTab ? (
+        <SegmentedControl<PrimarySavedTab>
+          accessibilityLabel="Saved, Tried or Lists"
+          value={primaryTab}
+          onChange={setPrimaryTab}
+          options={[
+            { value: "saved", label: "Saved" },
+            { value: "tried", label: "Tried" },
+            { value: "lists", label: "Lists" },
+          ]}
+        />
+      ) : null}
       <SavedSearchBox value={query} onChangeText={setQuery} />
       {searching ? (
         <SavedSearchResults
@@ -234,30 +299,36 @@ export function FavouritesScreen({ navigation, route }: Props) {
             rootNavigation.navigate("DishDetail", { dishId: dish.id, source: "saved" });
           }}
           onOpenStall={(venue) => rootNavigation.navigate("StallDetail", { venueId: venue.id })}
-          onOpenList={(portfolio) =>
-            navigation.navigate("PortfolioDetail", { portfolioId: portfolio.id })
-          }
+          onOpenList={(portfolio) => openList(portfolio.id)}
           onOpenReview={(review) => {
             if (review.id) rootNavigation.navigate("ReviewDetail", { reviewId: review.id });
           }}
         />
       ) : (
         <>
-          <UnderlineTabs
-            accessibilityLabel="Saved sections"
-            fill
-            tabs={sections.map((key) => ({
-              value: key,
-              label: SAVED_SECTION_LABELS[key],
-              accessibilityLabel: `Saved ${SAVED_SECTION_LABELS[key].toLowerCase()}`,
-            }))}
-            value={activeSection}
-            onChange={chooseSection}
-          />
+          {!(inTab && primaryTab === "lists") ? (
+            <UnderlineTabs
+              accessibilityLabel={inTab ? "Dishes and stalls" : "Saved sections"}
+              fill
+              tabs={(inTab
+                ? personalSections.filter((key) => primaryTab !== "tried" || key !== "posts")
+                : sections
+              ).map((key) => ({
+                value: key,
+                label: SAVED_SECTION_LABELS[key],
+                accessibilityLabel: inTab
+                  ? SAVED_SECTION_LABELS[key]
+                  : `Saved ${SAVED_SECTION_LABELS[key].toLowerCase()}`,
+              }))}
+              value={activeSection}
+              onChange={chooseSection}
+            />
+          ) : null}
           {activeSection === "stalls" ? (
             <SavedStallsSection
               state={savedStalls}
               visited={visitedStalls}
+              fixedTab={inTab ? stallTab : undefined}
               onOpenStall={(venueId) => rootNavigation.navigate("StallDetail", { venueId })}
               preload={(venueId) => {
                 prefetchStallDetail(venueId);
@@ -269,21 +340,30 @@ export function FavouritesScreen({ navigation, route }: Props) {
               onOpenPost={(postId) => rootNavigation.navigate("ActivityPostDetail", { postId })}
             />
           ) : activeSection === "lists" ? (
-            <SavedListsSection
-              lists={ownLists}
-              failed={listsFailed}
-              onRetry={retryLists}
-              onOpenList={(portfolioId) => navigation.navigate("PortfolioDetail", { portfolioId })}
-              onCreateList={() => navigation.navigate("PortfolioCreate")}
-              onOpenSharedLists={() => navigation.navigate("PortfoliosHome")}
-              onOpenChecklists={() => navigation.navigate("ChecklistsHome")}
-            />
+            <>
+              {inTab ? (
+                <ZoneStarterLists
+                  onOpenDish={(dishId) =>
+                    rootNavigation.navigate("DishDetail", { dishId, source: "saved" })
+                  }
+                />
+              ) : null}
+              <SavedListsSection
+                lists={ownLists}
+                failed={listsFailed}
+                onRetry={retryLists}
+                onOpenList={openList}
+                onCreateList={() => openListsScreen("PortfolioCreate")}
+                onOpenSharedLists={() => openListsScreen("PortfoliosHome")}
+                onOpenChecklists={() => openListsScreen("ChecklistsHome")}
+              />
+            </>
           ) : (
             <SavedDishesSection
               navigation={navigation}
               saved={savedDishes}
-              tab={tab}
-              onTabChange={setTab}
+              tab={dishTab}
+              onTabChange={inTab ? undefined : setTab}
               mode={mode}
               onModeChange={setMode}
             />
@@ -373,33 +453,38 @@ function useSavedStallOrigin() {
 function SavedStallsSection({
   state,
   visited,
+  fixedTab,
   onOpenStall,
   preload,
 }: {
   state: SavedStallsState;
   visited: SavedStallsState;
+  fixedTab?: "saved" | "visited";
   onOpenStall: (venueId: string) => void;
   preload: (venueId: string) => void;
 }) {
   const { spacing } = useHungryTheme();
-  const stallTab = useSavedViewStore((store) => store.stallTab);
+  const rememberedTab = useSavedViewStore((store) => store.stallTab);
+  const stallTab = fixedTab ?? rememberedTab;
   const setStallTab = useSavedViewStore((store) => store.setStallTab);
   const visitedCount = useVisitedStallIds({ cachedOnly: false }).length;
   return (
     <View style={{ gap: spacing[3] }}>
-      <SegmentedControl
-        compact
-        accessibilityLabel="Show stalls you saved or have visited"
-        value={stallTab}
-        onChange={setStallTab}
-        options={[
-          {
-            value: "saved",
-            label: state.status === "ready" ? `Saved (${state.stalls.length})` : "Saved",
-          },
-          { value: "visited", label: `Visited (${visitedCount})` },
-        ]}
-      />
+      {fixedTab === undefined ? (
+        <SegmentedControl
+          compact
+          accessibilityLabel="Show stalls you saved or have visited"
+          value={stallTab}
+          onChange={setStallTab}
+          options={[
+            {
+              value: "saved",
+              label: state.status === "ready" ? `Saved (${state.stalls.length})` : "Saved",
+            },
+            { value: "visited", label: `Visited (${visitedCount})` },
+          ]}
+        />
+      ) : null}
       {stallTab === "visited" ? (
         <VisitedStallsList state={visited} onOpenStall={onOpenStall} preload={preload} />
       ) : (
@@ -725,7 +810,7 @@ function SavedListsSection({
         <Button label="Shared and followed lists" variant="secondary" onPress={onOpenSharedLists} />
       ) : null}
       {FEATURE_FLAGS.collectionsEnabled ? (
-        <Button label="Checklists" variant="secondary" onPress={onOpenChecklists} />
+        <Button label="Lists with progress" variant="secondary" onPress={onOpenChecklists} />
       ) : null}
     </View>
   );

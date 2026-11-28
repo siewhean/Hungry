@@ -125,7 +125,15 @@ export type ProfileStackParamList = {
 };
 
 export type ReviewStackParamList = {
-  ReviewMain: { venueId?: string; dishId?: string } | undefined;
+  ReviewMain:
+    | {
+        venueId?: string;
+        dishId?: string;
+        existingReviewId?: string;
+        initialRating?: number;
+        openPhoto?: boolean;
+      }
+    | undefined;
 };
 
 export type WheelStackParamList = {
@@ -138,9 +146,9 @@ export type WheelStackParamList = {
 export type MainTabParamList = {
   Home: undefined;
   Discover: undefined;
-  /** The Post page between Home and Reviews; reached by the edge swipe, never from the bar. */
+  /** The Add a dish action also has an edge-swipe page. */
   Create: undefined;
-  Review: undefined;
+  Saved: undefined;
   Profile: NavigatorScreenParams<ProfileStackParamList>;
 };
 
@@ -198,11 +206,15 @@ export type RootStackParamList = {
   };
   /** Every written review of one dish, paged, with sort and a photo filter. */
   DishReviews: { dishId: string };
+  Reviews: undefined;
+  AdaptiveTasteQuiz: undefined;
+  HandleLink: { handle: string; invite?: boolean };
   CatalogRawDetail: { kind: "dish" | "venue"; id: string; releaseId?: string };
   SearchHome: undefined;
   SearchResults:
     | {
         browseMode?: "dishes" | "stalls";
+        countrywide?: boolean;
         initialQuery?: string;
         foodTypeTag?: string;
         /** Scopes the results to one mall, hawker centre or food court (a catalog building id). */

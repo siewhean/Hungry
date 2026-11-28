@@ -1786,6 +1786,10 @@ export const hungryService: HungryService = {
       return resolve(undefined);
     },
 
+    async getAccountIdentity() {
+      return { email: "", providers: ["email"] };
+    },
+
     async canChangePassword() {
       return resolve(_isAuthenticated && _authProvider === "email");
     },
@@ -2204,7 +2208,7 @@ export const hungryService: HungryService = {
           caption: draft.portfolio.caption,
           tags: draft.tags,
           tasteStamp: draft.portfolio.tasteStamp,
-          rating: draft.rating,
+          rating: draft.rating ?? 0,
           author: draft.portfolio.author,
         });
         if (draft.portfolio.visibility === "private") {
@@ -2493,6 +2497,12 @@ export const hungryService: HungryService = {
       if (updates.analytics !== undefined) _privacyConsents.analytics = updates.analytics;
       if (updates.aiSearch !== undefined) _privacyConsents.aiSearch = updates.aiSearch;
       return resolve(undefined);
+    },
+  },
+
+  feedback: {
+    async submit() {
+      return "sent";
     },
   },
 

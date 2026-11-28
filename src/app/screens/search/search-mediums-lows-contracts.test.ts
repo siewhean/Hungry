@@ -139,7 +139,7 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   assert.match(grid, /onClearFilters=\{filterCount \? clearFilters : undefined\}/);
   assert.match(grid, /onWiden=\{radiusInPlay \?/);
   assert.match(emptyState, /label="Clear filters"/);
-  assert.match(emptyState, /label="Search all Singapore"/);
+  assert.match(emptyState, /label="Search all of Singapore"/);
   assert.match(emptyState, /Did you mean "\$\{suggestedQuery\}"\?/);
   // L8: the field can grow with the system font size, and takes at most 80 characters.
   assert.match(grid, /minHeight: 48/);
@@ -188,7 +188,8 @@ test("L6/L7: recents come from submitted queries, and a Discover chip logs only 
   const home = read("src/app/screens/search/DishSearchScreen.tsx");
   const discover = read("src/app/screens/discover/DiscoverHomeScreen.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
-  assert.match(grid, /if \(options\.remember\) rememberSearch\(committed\)/);
+  assert.match(grid, /if \(options\.remember\) setRecentSubmission\(committed\)/);
+  assert.match(grid, /resultsSettled && items\.length > 0 && !isOfflineCopy/);
   assert.match(grid, /remember: !fromDiscoverChip/);
   assert.match(discover, /source: "discover_chip"/);
   assert.doesNotMatch(discover, /rememberSearch/);

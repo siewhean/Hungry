@@ -30,7 +30,7 @@ import {
   Star,
   Store,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
@@ -40,11 +40,13 @@ import {
   ClusterStallsSheet,
   EstablishmentDropdown,
   MapSurface,
+  hasLiveMapSurface,
   establishmentChipLabel,
   getBuildingPinColor,
   getClusterPinColor,
   type ClusterStallRow,
   type MapSurfaceMarker,
+  type MapViewportBounds,
 } from "@/components/map";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import {
@@ -55,11 +57,7 @@ import {
   FeedErrorBoundary,
   PressableScale,
 } from "@/components/ui";
-import {
-  getBuildingById,
-  getNearestBuildings,
-  singaporeBuildings,
-} from "@/lib/geo/singaporeBuildings";
+import { getNearestBuildings, singaporeBuildings } from "@/lib/geo/singaporeBuildings";
 import { calculateDistanceMeters } from "@/lib/geo/distance";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import type { CatalogMapItem, CatalogRawVenueCard } from "@/lib/services/catalog";
@@ -90,9 +88,10 @@ import { getExperimentVariant } from "@/lib/experiments/experiments";
 import { sanitizeSearchQuery } from "@/lib/security/inputSanitization";
 import { useHungryTheme } from "@/theme";
 import { reportError } from "@/lib/monitoring/reportError";
-import type { VenueSummary } from "@/types/domain";
+import type { Coordinate, VenueSummary } from "@/types/domain";
 
-const DEFAULT_BUILDING_ID = "hc-maxwell";
+const JURONG_WEST_HAWKER_CENTRE = "Jurong West Hawker Centre";
+const JURONG_WEST_FALLBACK = { latitude: 1.3404, longitude: 103.7066 };
 // "Open now" reads each stall's hours (the same rule as the stall page), never the catalog's stored
 // open flag, which disagrees with the hours Discover shows (M11). It narrows the cards and pins to
 // the stalls whose hours were read and are open.
@@ -104,8 +103,6 @@ const MAP_REFETCH_DEBOUNCE_MS = 350;
 const NEAR_ME_RADIUS_METERS = 3_000;
 /** Moving the map centre further than this from the diner turns "Near me" off. */
 const NEAR_ME_PAN_TOLERANCE_METERS = 1_000;
-/** Roughly the metres in one degree of latitude; turns the viewport span into a card radius. */
-const METERS_PER_DEGREE = 111_000;
 /** A pan can return up to 500 pins; drawing each as a JS view is slow on mid-range phones. */
 const MAX_RENDERED_MARKERS = 150;
 /** "Loading places…" only shows when a read is slow; a quick pan or pinch stays quiet. */
@@ -359,24 +356,50 @@ export function HomeMapScreen() {
     [canUseNearMe, establishmentTypes],
   );
 
-  const activeBuildingRecord = useMemo(() => {
+  const [launchZoneCenter, setLaunchZoneCenter] = useState<Coordinate>();
+  useEffect(() => {
+    if (!isLocationApproximate || selectedBuilding || highlightedStallVenueId) return;
+    let active = true;
+    void catalogRawService
+      .listLaunchZonePlaces()
+      .then((places) => {
+        const centre = places.find((place) => place.name === JURONG_WEST_HAWKER_CENTRE);
+        if (active && centre?.latitude != null && centre.longitude != null) {
+          setLaunchZoneCenter({ latitude: centre.latitude, longitude: centre.longitude });
+        }
+      })
+      .catch((error) =>
+        reportError(error, { screen: "HomeMapScreen", action: "launch_zone_center" }),
+      );
+    return () => {
+      active = false;
+    };
+  }, [catalogRawService, highlightedStallVenueId, isLocationApproximate, selectedBuilding]);
+
+  const activeBuildingCoordinate = useMemo(() => {
     const nameMatch = selectedBuilding?.name
-      ? singaporeBuildings.find((b) => b.name === selectedBuilding.name)
+      ? singaporeBuildings.find((building) => building.name === selectedBuilding.name)
       : undefined;
-    // Without a chosen building, open on the building nearest the user, not Maxwell.
+    if (nameMatch) return nameMatch.coordinate;
+    if (isLocationApproximate) return launchZoneCenter ?? JURONG_WEST_FALLBACK;
     return (
-      nameMatch ??
-      getNearestBuildings(currentLocation.latitude, currentLocation.longitude, 50, 1)[0] ??
-      getBuildingById(DEFAULT_BUILDING_ID)!
+      getNearestBuildings(currentLocation.latitude, currentLocation.longitude, 50, 1)[0]
+        ?.coordinate ?? currentLocation
     );
-  }, [currentLocation, selectedBuilding]);
+  }, [currentLocation, isLocationApproximate, launchZoneCenter, selectedBuilding]);
 
   const [currentZoom, setCurrentZoom] = useState(highlightedStallVenueId ? 17.1 : 15.5);
-  // Open on the diner when their location is known; a chosen building or stall wins.
-  const opensOnBuilding = Boolean(selectedBuilding || highlightedStallVenueId);
+  const [nativeBounds, setNativeBounds] = useState<MapViewportBounds>();
   const [mapCenter, setMapCenter] = useState(
-    !opensOnBuilding && !isLocationApproximate ? currentLocation : activeBuildingRecord.coordinate,
+    isLocationApproximate || selectedBuilding || highlightedStallVenueId
+      ? activeBuildingCoordinate
+      : currentLocation,
   );
+  const opensOnBuilding = Boolean(selectedBuilding || highlightedStallVenueId);
+  useEffect(() => {
+    if (!launchZoneCenter || opensOnBuilding || !isLocationApproximate) return;
+    setMapCenter((center) => (center === JURONG_WEST_FALLBACK ? launchZoneCenter : center));
+  }, [isLocationApproximate, launchZoneCenter, opensOnBuilding]);
   // The first fix can land after the map is open (cold start): move to it once, never again, so
   // a later fix does not pull the map away from where the diner has panned.
   const hasAutoCentredRef = useRef(!isLocationApproximate);
@@ -471,8 +494,8 @@ export function HomeMapScreen() {
   useEffect(() => {
     if (centeredBuildingNameRef.current === selectedBuilding?.name) return;
     centeredBuildingNameRef.current = selectedBuilding?.name;
-    setMapCenter(activeBuildingRecord.coordinate);
-  }, [selectedBuilding?.name]);
+    setMapCenter(activeBuildingCoordinate);
+  }, [activeBuildingCoordinate, selectedBuilding?.name]);
 
   // "Near me" only holds while the map sits on the diner. Panning to another
   // district (or losing the GPS fix) switches it off so that area's pins show.
@@ -503,24 +526,42 @@ export function HomeMapScreen() {
   );
 
   useEffect(() => {
+    if (hasLiveMapSurface() && !nativeBounds) return;
     let active = true;
     const span = currentZoom >= 15 ? 0.018 : currentZoom >= 13 ? 0.08 : 0.3;
+    const bounds = nativeBounds ?? {
+      minLatitude: mapCenter.latitude - span,
+      minLongitude: mapCenter.longitude - span,
+      maxLatitude: mapCenter.latitude + span,
+      maxLongitude: mapCenter.longitude + span,
+    };
     const buildingTypes = establishmentTypes;
     const nearCoordinate = nearMeActive ? currentLocation : undefined;
     const query = mapQuery || undefined;
     // The cards read the same region as the pins, not the 24 nearest places anywhere.
     const cardRadiusMeters = nearCoordinate
       ? NEAR_ME_RADIUS_METERS
-      : Math.round(span * METERS_PER_DEGREE);
+      : Math.max(
+          50,
+          Math.ceil(
+            Math.max(
+              calculateDistanceMeters(mapCenter, {
+                latitude: bounds.minLatitude,
+                longitude: bounds.minLongitude,
+              }),
+              calculateDistanceMeters(mapCenter, {
+                latitude: bounds.maxLatitude,
+                longitude: bounds.maxLongitude,
+              }),
+            ),
+          ),
+        );
     // Debounced so a pan or pinch reads once it settles; both reads run together.
     const timer = setTimeout(() => {
       setMapLoadState("loading");
       void Promise.all([
         catalogRawService.getMapViewport({
-          minLatitude: mapCenter.latitude - span,
-          minLongitude: mapCenter.longitude - span,
-          maxLatitude: mapCenter.latitude + span,
-          maxLongitude: mapCenter.longitude + span,
+          ...bounds,
           zoom: currentZoom,
           coordinate: nearCoordinate,
           radiusMeters: nearCoordinate ? NEAR_ME_RADIUS_METERS : undefined,
@@ -549,8 +590,23 @@ export function HomeMapScreen() {
       ])
         .then(([mapPage, venuePage, dishPage]) => {
           if (!active) return;
+          if (query && (mapPage.items.length || venuePage.items.length || dishPage?.items.length)) {
+            rememberSearch(query);
+          }
           setRawMapItems(mapPage.items);
-          setRawVenueCards(venuePage.items);
+          setRawVenueCards(
+            nativeBounds
+              ? venuePage.items.filter(
+                  (venue) =>
+                    venue.latitude != null &&
+                    venue.longitude != null &&
+                    venue.latitude >= bounds.minLatitude &&
+                    venue.latitude <= bounds.maxLatitude &&
+                    venue.longitude >= bounds.minLongitude &&
+                    venue.longitude <= bounds.maxLongitude,
+                )
+              : venuePage.items,
+          );
           const matched = new Map<string, MapCardMatchedDish>();
           for (const dish of dishPage?.items ?? []) {
             if (!matched.has(dish.venueId)) {
@@ -579,7 +635,9 @@ export function HomeMapScreen() {
     mapFilters,
     mapQuery,
     mapReloadKey,
+    nativeBounds,
     nearMeActive,
+    rememberSearch,
   ]);
 
   useEffect(() => {
@@ -809,15 +867,12 @@ export function HomeMapScreen() {
 
   const submitSearch = useCallback(() => {
     const query = sanitizeSearchQuery(searchText);
-    if (query) {
-      rememberSearch(query);
-    }
     trackAnalyticsEvent("map_search_submitted", {
       has_query: Boolean(query),
       query_length: query.length,
     });
     setMapQuery(query);
-  }, [rememberSearch, searchText]);
+  }, [searchText]);
   const clearMapSearch = useCallback(() => {
     setSearchText("");
     setMapQuery("");
@@ -960,9 +1015,18 @@ export function HomeMapScreen() {
               snapToIndex(sheetIndexRef.current === 0 ? CARDS_SNAP_INDEX : 0);
             }
           }}
-          onZoomChange={setCurrentZoom}
-          onViewportChange={({ centerCoordinate, zoom }) => {
+          onViewportMoving={() => setNativeBounds(undefined)}
+          onViewportChange={({ centerCoordinate, zoom, bounds }) => {
             setCurrentZoom(zoom);
+            setNativeBounds((current) =>
+              current &&
+              Math.abs(current.minLatitude - bounds.minLatitude) < 0.00001 &&
+              Math.abs(current.minLongitude - bounds.minLongitude) < 0.00001 &&
+              Math.abs(current.maxLatitude - bounds.maxLatitude) < 0.00001 &&
+              Math.abs(current.maxLongitude - bounds.maxLongitude) < 0.00001
+                ? current
+                : bounds,
+            );
             setMapCenter((current) =>
               Math.abs(current.latitude - centerCoordinate.latitude) < 0.00001 &&
               Math.abs(current.longitude - centerCoordinate.longitude) < 0.00001
@@ -1029,6 +1093,7 @@ export function HomeMapScreen() {
                 height: BACK_BUTTON_SIZE,
                 justifyContent: "center",
                 width: BACK_BUTTON_SIZE,
+                flexShrink: 0,
                 ...shadows.floating,
               }}
             >
@@ -1052,6 +1117,7 @@ export function HomeMapScreen() {
                 flexDirection: "row",
                 gap: spacing[2],
                 height: 52,
+                minWidth: 0,
                 paddingHorizontal: spacing[3],
                 ...shadows.floating,
               }}
@@ -1072,6 +1138,7 @@ export function HomeMapScreen() {
                   fontFamily: typography.body.fontFamily,
                   fontSize: typography.body.fontSize,
                   height: 52,
+                  minWidth: 0,
                   padding: 0,
                 }}
                 value={searchText}

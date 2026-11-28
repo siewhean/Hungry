@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, View } from "react-native";
-import { MapPin } from "lucide-react-native";
+import { MapPin } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { AppText } from "../ui";

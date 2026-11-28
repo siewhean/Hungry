@@ -8,7 +8,7 @@ export function isInsideMainTabs(navigation: NavLike | undefined): boolean {
   let current = navigation;
   while (current) {
     const names = current.getState?.()?.routeNames ?? [];
-    const diner = names.includes("Discover") && names.includes("Review");
+    const diner = names.includes("Discover") && names.includes("Profile");
     const merchant = names.includes("Dashboard") && names.includes("Menu");
     if (diner || merchant) return true;
     current = current.getParent?.();

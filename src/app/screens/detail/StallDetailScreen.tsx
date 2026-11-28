@@ -15,6 +15,7 @@ import Animated, {
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
+import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useCallback, useEffect, useState, useRef, useMemo, type ReactNode } from "react";
 import { LinearGradient } from "expo-linear-gradient";
@@ -98,6 +99,7 @@ import type {
   MerchantClaimStatus,
   RecentReviewFeedEntry,
   StallHeaderRead,
+  StallRefinements,
   VenueMenuCursor,
 } from "@/lib/services/types";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -122,7 +124,6 @@ import { askChoice } from "@/store/useChoiceSheetStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { likelyMatchDishIds } from "@/features/detail/menuPalate";
 import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tasteEngine";
-import { useMissionStore } from "@/store/useMissionStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import { PopularVisitorsSection } from "@/components/stall/PopularVisitorsSection";
 import { FollowsPostedHere } from "@/components/stall/FollowsPostedHere";
@@ -130,7 +131,8 @@ import { StallInteractionBar } from "@/components/stall/StallInteractionBar";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
-import { saveStallAfterSignIn } from "@/features/auth/finishGuestAction";
+import { recordVerifiedVisit } from "@/features/passport/verifiedVisit";
+import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { reportError } from "@/lib/monitoring/reportError";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -294,6 +296,49 @@ function formatWebsiteLabel(url: string) {
     .replace(/\/$/, "");
 }
 
+function RelatedStallRail({
+  title,
+  stalls,
+  onOpen,
+}: {
+  title: string;
+  stalls: StallRefinements["neighbors"];
+  onOpen: (venueId: string) => void;
+}) {
+  const { palette, spacing } = useHungryTheme();
+  if (stalls.length === 0) return null;
+  return (
+    <View style={{ gap: spacing[2] }}>
+      <AppText variant="h2" accessibilityRole="header">
+        {title}
+      </AppText>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: spacing[2] }}
+      >
+        {stalls.map((stall) => (
+          <Pressable
+            key={stall.id}
+            accessibilityRole="button"
+            onPress={() => onOpen(stall.id)}
+            style={{ width: 152 }}
+          >
+            <Card style={{ padding: spacing[3], gap: spacing[1], flex: 1 }}>
+              <AppText variant="bodySmallBold">{stall.name}</AppText>
+              {stall.unitNumber ? (
+                <AppText variant="micro" style={{ color: palette.textSecondary }}>
+                  {stall.unitNumber}
+                </AppText>
+              ) : null}
+            </Card>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 export function StallDetailScreen({ navigation, route }: Props) {
   // The scroll offset, written on the UI thread: the photo fades and the title bar fades in
   // from it without a React render per scroll event. Loading the next batch of menu items is
@@ -428,6 +473,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const currentLocation = useLocationStore((state) => state.currentLocation);
   const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
+  const visited = useStallInteractionStore(
+    (state) => state.interactions[venueId]?.isTried === true,
+  );
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
   const followedCount = useSocialStore(
     (state) => Object.values(state.followedUserIds).filter(Boolean).length,
   );
@@ -545,6 +594,8 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const [merchantClosure, setMerchantClosure] = useState<string>();
   const [closureCheckedVenueId, setClosureCheckedVenueId] = useState<string>();
   const [openingSchedule, setOpeningSchedule] = useState<OpeningSchedule>();
+  const [refinements, setRefinements] = useState<{ venueId: string; data: StallRefinements }>();
+  const [statusClock, setStatusClock] = useState(() => Date.now());
   const [activeMenuCategory, setActiveMenuCategory] = useState(ALL_MENU_CATEGORY);
   const [activeDietaryFlags, setActiveDietaryFlags] = useState<string[]>([]);
   const [hoursExpanded, setHoursExpanded] = useState(false);
@@ -720,6 +771,43 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const similarStalls = useSimilarStalls(leadDish, similarStallsPoint, profile.dietaryPreferences);
 
   const sideLoadVenueId = venue?.id;
+  const activeRefinements =
+    refinements?.venueId === sideLoadVenueId ? refinements?.data : undefined;
+  useFocusEffect(
+    useCallback(() => {
+      if (!sideLoadVenueId || !discovery.getStallRefinements) return;
+      let active = true;
+      setStatusClock(Date.now());
+      void discovery
+        .getStallRefinements(sideLoadVenueId)
+        .then((data) => {
+          if (active && data) setRefinements({ venueId: sideLoadVenueId, data });
+        })
+        .catch((error: unknown) => {
+          if (active) reportStallError(error, "load_related_stalls_and_cues");
+        });
+      return () => {
+        active = false;
+      };
+    }, [discovery, sideLoadVenueId]),
+  );
+
+  const soldOutUntil = Date.parse(activeRefinements?.soldOutUntil ?? "");
+  const cleaningUntil = Date.parse(activeRefinements?.cleaningUntil ?? "");
+  const activeStallNotice =
+    cleaningUntil > statusClock
+      ? "Closed for cleaning"
+      : soldOutUntil > statusClock
+        ? "Diners report this stall sold out today"
+        : undefined;
+  useEffect(() => {
+    const expiresAt = [soldOutUntil, cleaningUntil]
+      .filter((expiry) => expiry > statusClock)
+      .sort((first, second) => first - second)[0];
+    if (expiresAt === undefined) return;
+    const timer = setTimeout(() => setStatusClock(Date.now()), Math.max(1, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [cleaningUntil, soldOutUntil, statusClock]);
   useEffect(() => {
     let active = true;
     setMerchantProfile(undefined);
@@ -1045,10 +1133,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
         ? resolveStallOpenInfo({
             venue,
             schedule: openingSchedule,
-            temporaryClosure: merchantClosure,
+            temporaryClosure: merchantClosure ?? activeStallNotice,
           })
         : undefined,
-    [merchantClosure, openingSchedule, venue],
+    [activeStallNotice, merchantClosure, openingSchedule, venue],
   );
 
   const requireAuthForProtectedAction = (message: string, onSignedIn?: () => void) =>
@@ -1139,11 +1227,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
   // shorter brand band with the stall's logo or initials, so a stall nobody has added to yet
   // looks like every other stall page and not like a bare form.
   const hasPhotos = heroPhotos.length > 0;
-  const heroHeight = hasPhotos ? Math.min(screenWidth, 480) : Math.min(screenWidth * 0.6, 300);
+  const heroHeight = hasPhotos ? Math.min(screenWidth, 480) : Math.min(screenWidth * 0.33, 124);
   const headerFadeHeight = heroHeight;
-  const subtitle = [buildingLocation.name, venue.unitNumber?.trim(), distanceLabel]
-    .filter(Boolean)
-    .join(" · ");
+  const unit = venue.unitNumber?.trim();
+  const unitLabel = unit && /^\d/.test(unit) ? `#${unit}` : unit;
+  const subtitle = [buildingLocation.name, distanceLabel].filter(Boolean).join(" · ");
   // The street and postcode are the only address facts the subtitle lacks (R5-STALL-6).
   const streetAddress = [
     buildingLocation.address?.trim(),
@@ -1190,18 +1278,29 @@ export function StallDetailScreen({ navigation, route }: Props) {
   // Nothing to show yet: one card that asks for it replaces the Menu and Reviews sections.
   const hoursMissing = hoursRows.length === 0 && openInfo.openState.status === "unknown";
   const stallIsEmpty =
-    showDeferredDetailControls &&
-    menuStatus === "ready" &&
-    !staleMenu &&
-    dishes.length === 0 &&
-    reviewsStatus === "ready" &&
-    communityReviews.length === 0;
+    showDeferredDetailControls && menuStatus === "ready" && !staleMenu && dishes.length === 0;
   const reviewedDishIds = profile.reviewedDishIds;
   const hasReviewedDishAtVenue = dishes.some((dish) => reviewedDishIds.includes(dish.id));
 
   // "What did you have?" is a system form sheet. Only the id travels: on web the params
   // become the URL, and the sheet reads the menu and the diner's reviews itself.
   const openVisitedSheet = () => navigation.navigate("StallVisited", { venueId: venue.id });
+
+  const checkInAgain = async () => {
+    if (isCheckingIn || !isAuthenticated) return;
+    setIsCheckingIn(true);
+    try {
+      const points = await recordVerifiedVisit(venue.id, profile.id);
+      if (useProfileStore.getState().profile.id === profile.id) {
+        showToast({
+          message: points > 0 ? `Visit verified. +${points} points.` : "No new visit points.",
+          tone: points > 0 ? "success" : "info",
+        });
+      }
+    } finally {
+      setIsCheckingIn(false);
+    }
+  };
 
   const openReportHours = () => {
     const params = { venueId: venue.id, subjectName: displayName };
@@ -1517,11 +1616,16 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     >
                       <AppText variant="h1">{displayName}</AppText>
                     </Pressable>
-                    {/* Centre · unit · distance; a tap opens Directions. */}
+                    {unitLabel ? (
+                      <AppText variant="bodyBold" tone="accent" testID="stall-prominent-unit">
+                        {unitLabel}
+                      </AppText>
+                    ) : null}
+                    {/* Centre and distance; a tap opens Directions. */}
                     {subtitle ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Directions to ${displayName}, ${subtitle}`}
+                        accessibilityLabel={`Directions to ${displayName}, ${[unitLabel, subtitle].filter(Boolean).join(", ")}`}
                         accessibilityHint="Opens the stall in Google Maps"
                         onPress={openStallMaps}
                         // The line is 26pt tall; the slop brings the target to 44pt+ (round six).
@@ -1639,7 +1743,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
               </View>
               {/* About first: the owner's words, then hours and address, above the menu. */}
               <Card style={{ gap: spacing[4], padding: spacing[4] }}>
-                {merchantProfile?.description || websiteLink ? (
+                {stallIsEmpty ? (
+                  <Button label="Directions" variant="secondary" onPress={openStallMaps} />
+                ) : null}
+                {!stallIsEmpty && (merchantProfile?.description || websiteLink) ? (
                   <View
                     style={{
                       borderBottomColor: palette.border,
@@ -1675,6 +1782,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 ) : null}
                 {/* Only the header toggles; today and the week are plain text a screen reader reads. */}
                 <View style={{ gap: spacing[1.5] }}>
+                  {stallIsEmpty ? <AppText variant="bodyBold">Opening hours</AppText> : null}
                   {hoursExpandable ? (
                     <Pressable
                       accessibilityRole="button"
@@ -1737,7 +1845,23 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     : null}
                 </View>
 
-                {/* The subtitle already says centre and unit; this only adds the street and postcode. */}
+                {showDeferredDetailControls && isAuthenticated && visited ? (
+                  <Button
+                    label="Check in again"
+                    variant="secondary"
+                    loading={isCheckingIn}
+                    onPress={() => void checkInAgain()}
+                  />
+                ) : null}
+                {stallIsEmpty && FEATURE_FLAGS.reviewCreationEnabled ? (
+                  <Button
+                    label="Add a dish you ate here"
+                    onPress={openWriteReview}
+                    testID="stall-empty-add-dish"
+                  />
+                ) : null}
+
+                {/* The header names the centre and unit; this adds the street and postcode. */}
                 {streetAddress ? (
                   <View
                     style={{
@@ -1774,13 +1898,16 @@ export function StallDetailScreen({ navigation, route }: Props) {
               {stallIsEmpty ? (
                 <View onLayout={() => menuLayout(true)}>
                   <StallHelpFillCard
-                    missing={["menu", ...(hoursMissing ? (["hours"] as const) : []), "reviews"]}
+                    missing={[
+                      "menu",
+                      ...(hoursMissing ? (["hours"] as const) : []),
+                      ...(reviewsStatus === "ready" && communityReviews.length === 0
+                        ? (["reviews"] as const)
+                        : []),
+                    ]}
                     onAddMenuPhoto={canSubmitMenuPhoto ? promptMenuPhoto : undefined}
                     isAddingMenuPhoto={isSubmittingMenuPhoto}
                     onAddHours={hoursMissing ? openReportHours : undefined}
-                    onWriteReview={
-                      FEATURE_FLAGS.reviewCreationEnabled ? openWriteReview : undefined
-                    }
                   />
                 </View>
               ) : (
@@ -2015,7 +2142,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 />
               ) : null}
               {/* Food Portfolio: post a dish from this stall (the composer asks which dish). */}
-              {showDeferredDetailControls && FEATURE_FLAGS.foodPortfolioEnabled ? (
+              {showDeferredDetailControls && FEATURE_FLAGS.foodPortfolioEnabled && !stallIsEmpty ? (
                 <Button
                   label="Add a dish here"
                   variant="secondary"
@@ -2023,14 +2150,14 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   accessibilityHint="Adds your photo of a dish from this stall to your Food Portfolio"
                   onPress={() => {
                     trackAnalyticsEvent("food_portfolio_post_tapped", { source: "stall" });
-                    navigation.navigate("Post", { venueId: venue.id });
+                    openWriteReview();
                   }}
                   testID="stall-post-dish"
                 />
               ) : null}
               {/* Reviews */}
               {/* Reading reviews does not depend on whether writing them is switched on. */}
-              {showDeferredDetailControls && !stallIsEmpty ? (
+              {showDeferredDetailControls && (!stallIsEmpty || communityReviews.length > 0) ? (
                 <View onLayout={handleReviewsSectionLayout} style={{ gap: spacing[4] }}>
                   <AppText variant="h2">Reviews</AppText>
                   {reviewsStatus === "loading" ? (
@@ -2218,6 +2345,24 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   navigation.push("StallDetail", { venueId: dish.venueId });
                 }}
               />
+              {activeRefinements ? (
+                <>
+                  <RelatedStallRail
+                    title={`Also at ${buildingLocation.name ?? "this place"}`}
+                    stalls={activeRefinements.neighbors}
+                    onOpen={(nextVenueId) =>
+                      navigation.push("StallDetail", { venueId: nextVenueId })
+                    }
+                  />
+                  <RelatedStallRail
+                    title="Start here"
+                    stalls={activeRefinements.startHere}
+                    onOpen={(nextVenueId) =>
+                      navigation.push("StallDetail", { venueId: nextVenueId })
+                    }
+                  />
+                </>
+              ) : null}
               <ReportProblemLink venueId={venue.id} subjectName={displayName} />
             </View>
           </Animated.ScrollView>
@@ -2228,31 +2373,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
               userId={profile.id}
               isAuthenticated={isAuthenticated}
               onRequireAuth={(message, action) =>
-                requireAuthForProtectedAction(
+                requireAccount(
                   message,
-                  // Finish the guest's Save once they sign in (never un-saves).
-                  action === "save"
-                    ? () =>
-                        void saveStallAfterSignIn(venue.id, () => {
-                          // Counted and confirmed like a tap on Save (STALL-X1). The guest's
-                          // id was swapped for the account's at sign-in, so read it now.
-                          const userId = useProfileStore.getState().profile.id;
-                          showToast({
-                            message: "Saved. Find it in Profile, Saved, Stalls.",
-                            tone: "success",
-                            duration: 3000,
-                          });
-                          void getHungryService().discovery.recordMerchantActionEvent({
-                            eventType: "save",
-                            venueId: venue.id,
-                            userId,
-                          });
-                          void useMissionStore
-                            .getState()
-                            .incrementProgress(userId, "save_stalls")
-                            .catch((error) => reportStallError(error, "mission_save_stalls"));
-                        })
-                    : undefined,
+                  { name: "StallDetail", params: { venueId: venue.id } },
+                  { kind: action === "save" ? "save-stall" : "try-stall", targetId: venue.id },
                 )
               }
               onSaved={() =>
@@ -2265,7 +2389,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
               onDirections={venue ? openStallMaps : undefined}
               hasReviewedDishAtVenue={hasReviewedDishAtVenue}
               onVisited={openVisitedSheet}
-              showVisited={showDeferredDetailControls && isAuthenticated}
+              showVisited={showDeferredDetailControls}
               onAddToList={
                 showDeferredDetailControls && FEATURE_FLAGS.portfoliosEnabled
                   ? () => void detailSaveActions.addToPortfolio()
@@ -2273,7 +2397,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
               }
               isAddingToList={detailSaveActions.isAddingToPortfolio}
               onReview={
-                showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
+                showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled && !stallIsEmpty
                   ? openWriteReview
                   : undefined
               }

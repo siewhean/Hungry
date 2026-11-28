@@ -3,8 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-// The app is sign-in only. These guards stay as defence in depth (a session can
-// expire mid-use), and save actions keep their sign-in prompts.
+// Guests can read public content; state changes require an account.
 const root = path.resolve(__dirname, "../../..");
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
 
@@ -12,7 +11,8 @@ test("useRequireAccount asks a guest to sign in and returns them afterwards", ()
   const hook = read("src/features/auth/useRequireAccount.ts");
   assert.match(hook, /if \(isAuthenticated\) return true;/);
   assert.match(hook, /setReturnRoute\(returnRoute\)/);
-  assert.match(hook, /openSignInPrompt\(\{ title: [^}]+\}, onSignedIn\)/);
+  assert.match(hook, /pendingGuestIntent:[\s\S]*?makeGuestIntent\(onSignedIn\)/);
+  assert.match(hook, /openSignInPrompt\(/);
 });
 
 test("one sign-in sheet opens the shared Login and finishes the guest's action once", () => {
@@ -37,7 +37,11 @@ test("one sign-in sheet opens the shared Login and finishes the guest's action o
   assert.doesNotMatch(ui.slice(ui.indexOf("partialize")), /pendingAuthAction|signInPrompt/);
 
   const dish = read("src/app/screens/detail/DishDetailScreenV2.tsx");
-  assert.match(dish, /`Sign in to save \$\{dish\.name\}`[\s\S]*?saveDishAfterSignIn\(dish\)/);
+  assert.match(dish, /kind: "save-dish", targetId: dish\.id/);
+  assert.match(dish, /kind: "try-dish", targetId: dish\.id/);
+  assert.match(sheet, /isGuestIntentReturn\(intent, navigationRef\.getCurrentRoute\(\)\)/);
+  const guest = read("src/features/auth/guestIntent.ts");
+  assert.match(guest, /saveDishAfterSignIn\(dish, isOwner\)/);
   const finish = read("src/features/auth/finishGuestAction.ts");
   // Finishing never toggles an existing save/like/follow off.
   assert.match(
@@ -62,7 +66,7 @@ test("guest-reachable follow, like and comment taps prompt sign-in first", () =>
   // The shared follow press (profile and follower lists) holds the sign-in gate.
   assert.match(
     read("src/features/profile/useFollowPress.ts"),
-    /requireAccount\(\s*`Sign in to follow \$\{name\}`[\s\S]*?followUserAfterSignIn\(userId\)[\s\S]*?toggleFollow\(userId[,)]/,
+    /requireAccount\(\s*`Sign in to follow \$\{name\}`[\s\S]*?kind: "follow-user", targetId: userId[\s\S]*?toggleFollow\(userId[,)]/,
   );
 });
 
@@ -132,9 +136,9 @@ test("a guest's taste quiz stays on the device and uploads on sign-in", () => {
   }
 });
 
-test("search and browse load only for a signed-in user; the taste signal too", () => {
+test("guests can browse search results while taste writes require an account", () => {
   const search = read("src/app/screens/search/SearchResultsScreen.tsx");
-  assert.match(search, /if \(!isAuthenticated\) return;\s*const startedAt = Date\.now\(\);/);
+  assert.doesNotMatch(search, /if \(!isAuthenticated\) return;\s*const startedAt = Date\.now\(\);/);
   assert.match(search, /if \(initialQueryRecordedRef\.current === initialSearchQuery\) return;/);
   assert.match(search, /recordTaste: isAuthenticated && !fromDiscoverChip/);
 });

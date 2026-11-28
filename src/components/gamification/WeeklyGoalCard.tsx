@@ -8,7 +8,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { PartyPopper } from "lucide-react-native";
+import { PartyPopper } from "@/components/ui/appSymbolIcons";
 
 import { AppText } from "@/components/ui";
 import { AppSymbol } from "@/components/ui/AppSymbol";

@@ -125,8 +125,8 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
     {},
   );
   const barBottomPadding = Math.max(insets.bottom, spacing[3]);
-  const { fontScale } = useWindowDimensions();
-  const ctaLines = fontScale >= LARGE_TEXT_SCALE ? 2 : 1;
+  const { fontScale, width } = useWindowDimensions();
+  const ctaLines = fontScale >= LARGE_TEXT_SCALE || width <= 320 ? 2 : 1;
   const menuOpen = openMenuId !== null;
   const ctaTextColor = highContrastCta ? palette.textOnPrimary : palette.textOnOrange;
 
@@ -213,7 +213,7 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
           <AppText
             variant="bodyBold"
             numberOfLines={ctaLines}
-            style={{ color: ctaTextColor, textAlign: "center" }}
+            style={{ color: ctaTextColor, flexShrink: 1, textAlign: "center" }}
           >
             {cta.label}
           </AppText>

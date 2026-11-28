@@ -176,6 +176,10 @@ test("the header opens the share sheet", async () => {
 
 test("without a palate the heading is 'How it tastes' and the quiz line is a button", async () => {
   stubReviews([]);
+  stub(getHungryService().discovery, "getDishDisplayFacts", async () => ({
+    savedCount: 0,
+    tasteVerified: true,
+  }));
   setPalate(false);
   const { view } = await open();
   assert.ok(view.findByText("How it tastes"));
@@ -183,36 +187,44 @@ test("without a palate the heading is 'How it tastes' and the quiz line is a but
   const quiz = view.findByLabel("Take the taste quiz");
   assert.ok(quiz, "the quiz line is a real button");
   await view.press(quiz);
-  assert.deepEqual(view.navigation.calls.find((call) => call.args[0] === "OnboardingStack")?.args, [
-    "OnboardingStack",
-    { screen: "TasteQuiz", params: { mode: "profile" } },
-  ]);
+  assert.deepEqual(
+    view.navigation.calls.find((call) => call.args[0] === "AdaptiveTasteQuiz")?.args,
+    ["AdaptiveTasteQuiz"],
+  );
 });
 
 test("with a palate the heading says 'to you'", async () => {
   stubReviews([]);
+  stub(getHungryService().discovery, "getDishDisplayFacts", async () => ({
+    savedCount: 0,
+    tasteVerified: true,
+  }));
   setPalate(true);
   const { view } = await open();
   assert.ok(view.findByText("How it tastes to you"));
 });
 
-test("diner ratings are drawn over the estimate and the legend says how many diners", async () => {
+test("diner ratings are drawn over the verified taste and the legend names both", async () => {
   stubReviews([]);
+  stub(getHungryService().discovery, "getDishDisplayFacts", async () => ({
+    savedCount: 0,
+    tasteVerified: true,
+  }));
   stub(getHungryService().discovery, "getDishTasteRatingSummary", (async () => ({
     spicy: { average: 4.5, raters: 5 },
     rich: { average: 8, raters: 3 },
   })) as never);
   const { view } = await open();
   assert.match(view.text(), /From 5 diners/);
-  assert.match(view.text(), /Typical taste \(estimate\)/);
+  assert.match(view.text(), /Verified taste/);
 });
 
-test("with no axis rated by 3 diners the chart is the estimate alone", async () => {
+test("unverified taste with no diner evidence reads as a one-line estimate", async () => {
   stubReviews([]);
   stub(getHungryService().discovery, "getDishTasteRatingSummary", (async () => ({})) as never);
   const { view } = await open();
   assert.doesNotMatch(view.text(), /From \d+ diner/);
-  assert.match(view.text(), /Typical taste \(estimate\)/);
+  assert.match(view.text(), /Taste estimate:/);
 });
 
 test("a failed taste summary keeps the estimate and is reported once", async () => {
@@ -222,7 +234,7 @@ test("a failed taste summary keeps the estimate and is reported once", async () 
   }) as never);
   const reports = await collectReports(async () => {
     const { view } = await open();
-    assert.match(view.text(), /Typical taste \(estimate\)/);
+    assert.match(view.text(), /Taste estimate:/);
   });
   assert.equal(reports.filter((report) => report.action === "load_taste_summary").length, 1);
 });

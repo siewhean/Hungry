@@ -38,6 +38,7 @@ export type ParamKey =
   | "stallVisited"
   | "story"
   | "otherUser"
+  | "publicHandle"
   | "tasteCompare"
   | "placePeople";
 
@@ -203,10 +204,23 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     expect: /Your pick/,
   },
   {
+    name: "AdaptiveTasteQuizScreen",
+    file: "src/app/screens/discover/AdaptiveTasteQuizScreen.tsx",
+    scenario: "user",
+    expect: /Taste quiz|Quiz unavailable/,
+  },
+  {
+    name: "ProfileHandleLinkScreen",
+    file: "src/app/screens/profile/ProfileHandleLinkScreen.tsx",
+    scenario: "guest",
+    expect: /This invite is unavailable|Opening invite/,
+    params: "publicHandle",
+  },
+  {
     name: "DiscoverHomeScreen",
     file: "src/app/screens/discover/DiscoverHomeScreen.tsx",
     scenario: "user",
-    expect: /Choose where you are|You are at|Picks across/,
+    expect: /Showing food in|You are at|Dishes near you/,
   },
   {
     name: "DiscoverEntryScreen",
@@ -214,7 +228,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     scenario: "user",
     // Mock mode renders DiscoverHomeScreen; the Supabase branch (live feed, offline hand-off)
     // is covered in src/app/screens/discover/DiscoverEntryScreen.render.test.tsx.
-    expect: /Choose where you are|You are at|Picks across/,
+    expect: /Showing food in|You are at|Dishes near you/,
   },
   {
     name: "HomeOfflineScreen",
@@ -425,7 +439,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "OnboardingMealPicksScreen",
     file: "src/app/screens/onboarding/OnboardingMealPicksScreen.tsx",
     scenario: "user",
-    expect: /Want a nudge before/,
+    expect: /Want a dish pick before/,
   },
   {
     name: "OnboardingMealTimesScreen",
@@ -455,13 +469,13 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "OnboardingPriceScreen",
     file: "src/app/screens/onboarding/OnboardingPriceScreen.tsx",
     scenario: "user",
-    expect: /most you.d happily pay/,
+    expect: /What would you pay for one dish/,
   },
   {
     name: "OnboardingResultsScreen",
     file: "src/app/screens/onboarding/OnboardingResultsScreen.tsx",
     scenario: "user",
-    expect: /Here is what I would eat first|Your picks will show up on Home/,
+    expect: /What I.d try in|Your picks will show up on Home/,
   },
   {
     name: "OnboardingSwipeScreen",
@@ -577,6 +591,12 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     file: "src/app/screens/profile/EditProfileScreen.tsx",
     scenario: "user",
     expect: /Edit profile/,
+  },
+  {
+    name: "SavedTabScreen",
+    file: "src/app/screens/profile/FavouritesScreen.tsx",
+    scenario: "user",
+    expect: /Saved.*Tried.*Lists/,
   },
   {
     name: "FavouritesScreen",

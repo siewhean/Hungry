@@ -19,6 +19,10 @@ import { useDetailSaveActions } from "@/features/checklistPortfolio/DetailSaveAc
 import { resolveStallOpenInfo } from "@/features/detail/stallOpenState";
 import { useDetailPaint } from "@/features/detail/useDetailPaint";
 import { catalogReadOutcome } from "@/lib/services/catalogReads";
+import { TASTE_DIMENSIONS } from "@/constants/taste";
+import { createClientReviewId } from "@/features/review/reviewDraft";
+import { dishRatingSummary } from "@/features/review/dishRatingSummary";
+import type { DishDisplayFacts } from "@/lib/services/types";
 import { dinerTasteFromSummary, type DinerTaste } from "@/features/detail/dishTasteSummary";
 import {
   formatAwayLabel,
@@ -51,7 +55,7 @@ import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { getExperimentVariant, useExperimentVariant } from "@/lib/experiments/experiments";
 import { useDishReviewActions } from "@/features/detail/useDishReviewActions";
 import { TriedFollowUp, type FeltTaste } from "@/features/detail/TriedFollowUp";
-import { formatDishUpdated } from "@/features/detail/dishFreshness";
+import { formatDishPriceChecked, formatDishUpdated } from "@/features/detail/dishFreshness";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { DishLoadingPreview } from "@/components/dish/DishLoadingPreview";
 import { DishReviewCard } from "@/components/dish/DishReviewCard";
@@ -91,13 +95,7 @@ import { useProfileStore } from "@/store/useProfileStore";
 import { useAchievementTallyStore, triedDishFacts } from "@/store/useAchievementTallyStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useSessionStore } from "@/store/useSessionStore";
-import {
-  markDishTried,
-  markDishTriedAfterSignIn,
-  saveDishAfterSignIn,
-  type DishTriedResult,
-} from "@/features/auth/finishGuestAction";
-import { rememberPendingDishSave } from "@/features/auth/pendingDishSave";
+import { markDishTried, type DishTriedResult } from "@/features/auth/finishGuestAction";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -193,7 +191,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const forgetTriedDish = useAchievementTallyStore((state) => state.forgetTriedDish);
   const setDishTried = useProfileStore((state) => state.setDishTried);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
-  const setReturnRoute = useSessionStore((state) => state.setReturnRoute);
   const requireAccount = useRequireAccount();
   const showToast = useUIStore((state) => state.showToast);
   const loadStallInteractions = useStallInteractionStore((state) => state.loadInteractions);
@@ -225,6 +222,19 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const resetReviewDraft = useReviewDraftStore((state) => state.resetDraft);
   // What diners who rated the taste say, per axis; undefined until 3+ diners rated one.
   const [dinerTaste, setDinerTaste] = useState<DinerTaste>();
+  const [displayFacts, setDisplayFacts] = useState<{ dishId: string; facts: DishDisplayFacts }>();
+  const [factsRefreshKey, setFactsRefreshKey] = useState(0);
+  const [quickRating, setQuickRating] = useState<{
+    dishId: string;
+    userId: string;
+    reviewId: string;
+    rating: number;
+  }>();
+  const quickRatingWrite = useRef<{ dishId: string; userId: string; reviewId: string } | undefined>(
+    undefined,
+  );
+  const ratingInFlight = useRef(false);
+  const [isRating, setIsRating] = useState(false);
   const [openingSchedule, setOpeningSchedule] = useState<OpeningSchedule>();
   const [merchantProfile, setMerchantProfile] = useState<PublicMerchantProfile>();
   const [closureCheckedVenueId, setClosureCheckedVenueId] = useState<string>();
@@ -472,6 +482,23 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     }
   }, [isAuthenticated, loadStallInteractions, profile.id]);
 
+  useEffect(() => {
+    if (!dish?.id || !discovery.getDishDisplayFacts) return;
+    const currentDishId = dish.id;
+    let active = true;
+    void discovery
+      .getDishDisplayFacts(currentDishId)
+      .then((facts) => {
+        if (active && facts) setDisplayFacts({ dishId: currentDishId, facts });
+      })
+      .catch((error: unknown) => {
+        if (active) reportError(error, { screen: "DishDetail", action: "load_display_facts" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [discovery, dish?.id, factsRefreshKey]);
+
   // Diner taste ratings sit on top of the catalog estimate. The read is for signed-in diners;
   // a failure keeps the estimate and is reported once.
   const tasteDishId = dish?.id;
@@ -500,9 +527,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // a dish where 3+ diners rated a taste axis.
   const summaryVariant = useExperimentVariant("dish_review_summary_v1", {
     enabled: reviewsStatus === "ready" && dishReviews.length >= MIN_REVIEWS_FOR_SUMMARY,
-  });
-  const dinersVariant = useExperimentVariant("dish_taste_diners_v1", {
-    enabled: Boolean(dinerTaste),
   });
 
   // The owner's schedule (special hours) and temporary closure decide "Open now", as on the stall page.
@@ -750,7 +774,37 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     hasDishTasteSignal(dish) && (dish.tasteConfidence ?? 1) >= MIN_DISPLAY_TASTE_CONFIDENCE;
   // A diner who has not set a taste palette still sees the standard level, never a made-up one.
   const hasPersonalPalate = !isNeutralTasteVector(profile.tasteVector);
-  const savedCount = dish.savedCount ?? 0;
+  const currentFacts = displayFacts?.dishId === dish.id ? displayFacts.facts : undefined;
+  const verifiedTaste =
+    currentFacts?.tasteVerified === true && !isNeutralTasteVector(dish.tasteVector);
+  // A partial diner summary cannot draw the remaining axes unless the catalog vector is verified.
+  const eligibleDinerTaste =
+    dinerTaste &&
+    dinerTaste.raters >= 3 &&
+    (verifiedTaste || TASTE_DIMENSIONS.every(({ key }) => dinerTaste.levels[key] !== undefined))
+      ? dinerTaste
+      : undefined;
+  const estimateTraits = dish.tasteTags
+    .map((tag) => tag.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 2);
+  const primaryEstimate = hasDishTasteSignal(dish)
+    ? [...TASTE_DIMENSIONS]
+        .sort((left, right) => dish.tasteVector[right.key] - dish.tasteVector[left.key])[0]
+        .label.toLowerCase()
+    : undefined;
+  const tasteEstimate =
+    estimateTraits.length > 0
+      ? `Taste estimate: ${estimateTraits.join(" and ")}.`
+      : primaryEstimate
+        ? `Taste estimate: mainly ${primaryEstimate}.`
+        : "Taste hasn’t been confirmed yet.";
+  const savedCount = currentFacts?.savedCount ?? dish.savedCount ?? 0;
+  const ratingSummary = dishRatingSummary(dish.rating, dish.reviewCount);
+  const priceCheckedLabel = formatDishPriceChecked(
+    discovery.getDishDisplayFacts ? currentFacts?.priceCheckedAt : dish.priceCheckedAt,
+  );
+  const updatedLabel = formatDishUpdated(dish.updatedAt);
   const savedCountLabel =
     savedCount > 0 ? `${savedCount} ${savedCount === 1 ? "person" : "people"} saved this` : null;
   // 4:3, so a typical food photo shows whole instead of a cropped strip. The no-photo
@@ -770,9 +824,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const dishPriceShown = formatPriceWithBasis(dish, "long");
   const dishPrice = dishPriceShown.text;
   // The halal status line replaces the halal chip, so halal is not shown twice.
-  const dietaryChipFlags = dish.halalStatus
-    ? dish.dietaryFlags.filter((flag) => flag !== "halal")
-    : dish.dietaryFlags;
+  const halalStatus = dish.halalStatus ?? "unknown";
+  const dietaryChipFlags = dish.dietaryFlags.filter((flag) => flag !== "halal");
   const shareReviewTarget: ReviewShareTarget = {
     kind: "dish",
     reviewId: `dish-${dish.id}`,
@@ -804,13 +857,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   };
 
   const handleSave = async () => {
-    // Backstop (the app is sign-in only): kept on the device if a sign-in has to finish it.
-    if (!isAuthenticated) rememberPendingDishSave(dish);
     if (
       !requireAccount(
         `Sign in to save ${dish.name}`,
         { name: "DishDetail", params: { dishId: dish.id } },
-        () => saveDishAfterSignIn(dish),
+        { kind: "save-dish", targetId: dish.id },
       )
     ) {
       return;
@@ -849,37 +900,86 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           : {}),
       });
     }
+    setFactsRefreshKey((key) => key + 1);
     // Removing it needs no toast: the button already changed.
   };
 
-  const handleReview = () => {
+  const currentQuickRating =
+    quickRating?.dishId === dish.id &&
+    quickRating.userId === profile.id &&
+    !dishReviews.some(
+      (review) =>
+        review.id === quickRating.reviewId && (review.text.trim() || review.photos.length > 0),
+    )
+      ? quickRating
+      : undefined;
+  const handleReview = (options?: {
+    existingReviewId?: string;
+    initialRating?: number;
+    openPhoto?: boolean;
+  }) => {
     trackAnalyticsEvent("review_cta_tapped", {
       dish_id: dish.id,
       stall_id: dish.venueId,
       source_screen: "DishDetail",
     });
-    if (!isAuthenticated) {
-      setReturnRoute({
-        name: "ReviewStack",
-        params: {
-          screen: "ReviewMain",
-          params: { venueId: dish.venueId, dishId: dish.id },
-        },
-      });
-      navigation.navigate("AuthStack", { screen: "Login" });
-      return;
-    }
-
-    navigation.navigate("ReviewStack", {
-      screen: "ReviewMain",
-      params: { venueId: dish.venueId, dishId: dish.id },
-    });
+    const params = {
+      screen: "ReviewMain" as const,
+      params: { venueId: dish.venueId, dishId: dish.id, ...options },
+    };
+    if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
+    navigation.navigate("ReviewStack", params);
   };
 
   const isDishTried = optimisticTried ?? profile.reviewedDishIds.includes(dish.id);
   const hasReviewed = dishReviews.some((review) =>
     isOwnReview(review, isAuthenticated ? profile.id : undefined),
   );
+
+  const submitQuickRating = async (rating: number) => {
+    if (ratingInFlight.current || currentQuickRating) return;
+    if (
+      !requireAccount("Sign in to rate this dish.", {
+        name: "ReviewStack",
+        params: {
+          screen: "ReviewMain",
+          params: { venueId: dish.venueId, dishId: dish.id, initialRating: rating },
+        },
+      })
+    )
+      return;
+
+    const pending = quickRatingWrite.current;
+    const reviewId =
+      pending?.dishId === dish.id && pending.userId === profile.id
+        ? pending.reviewId
+        : createClientReviewId();
+    quickRatingWrite.current = { dishId: dish.id, userId: profile.id, reviewId };
+    ratingInFlight.current = true;
+    setIsRating(true);
+    try {
+      await getHungryService().reviews.submitReview({
+        dishId: dish.id,
+        venueId: dish.venueId,
+        rating,
+        text: "",
+        tags: [],
+        photos: [],
+        wouldRecommend: rating >= 4,
+        clientReviewId: reviewId,
+      });
+      if (useProfileStore.getState().profile.id !== profile.id) return;
+      setQuickRating({ dishId: dish.id, userId: profile.id, reviewId, rating });
+      refreshDish();
+      setReviewsReloadKey((key) => key + 1);
+    } catch (error) {
+      reportError(error, { screen: "DishDetail", action: "submit_quick_rating" });
+      showToast({ message: "Couldn't save your rating. Try again.", tone: "error" });
+    } finally {
+      ratingInFlight.current = false;
+      setIsRating(false);
+    }
+  };
 
   // The "you tried it" popup's stars and taste words go into the review draft for this dish.
   // A draft for another dish is left alone so the review screen can ask what to do with it.
@@ -924,15 +1024,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       !requireAccount(
         `Sign in to mark ${dish.name} as tried`,
         { name: "DishDetail", params: { dishId: dish.id } },
-        () => {
-          holdCredPillForPopup();
-          void markDishTriedAfterSignIn(dish, triedDishFacts(dish, hasTasteSignal))
-            .then(afterTriedMarked)
-            .catch((error: unknown) => {
-              useUIStore.getState().releaseCredToast(true);
-              reportError(error, { screen: "DishDetail", action: "mark_tried_after_sign_in" });
-            });
-        },
+        { kind: "try-dish", targetId: dish.id },
       )
     ) {
       return;
@@ -1116,7 +1208,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 icon: PostDishSymbol,
                 onPress: () => {
                   trackAnalyticsEvent("food_portfolio_post_tapped", { source: "dish" });
-                  navigation.navigate("Post", { dishId: dish.id, venueId: dish.venueId });
+                  handleReview({ openPhoto: true });
                 },
                 accessibilityLabel: "Add a dish",
                 accessibilityHint: "Adds your photo of this dish to your Food Portfolio",
@@ -1237,16 +1329,28 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     {dishPrice}
                   </AppText>
                 </View>
-                {(dish.priceBasis && dishPriceShown.listed) || dish.halalStatus ? (
-                  <View
-                    testID="dish-price-halal-labels"
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
-                  >
-                    {dishPriceShown.listed ? (
-                      <PriceBasisTag basis={dish.priceBasis} form="long" />
-                    ) : null}
-                    {dish.halalStatus ? <HalalStatusTag status={dish.halalStatus} /> : null}
-                  </View>
+                <View
+                  testID="dish-price-halal-labels"
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
+                >
+                  {dishPriceShown.listed ? (
+                    <PriceBasisTag basis={dish.priceBasis} form="long" />
+                  ) : null}
+                  <HalalStatusTag status={halalStatus} />
+                </View>
+                {heroPhotos.length === 0 && FEATURE_FLAGS.reviewCreationEnabled ? (
+                  <Button
+                    label="Add photo"
+                    variant="secondary"
+                    fullWidth={false}
+                    onPress={() =>
+                      handleReview({
+                        openPhoto: true,
+                        existingReviewId: currentQuickRating?.reviewId,
+                        initialRating: currentQuickRating?.rating,
+                      })
+                    }
+                  />
                 ) : null}
                 {isDishSoldOut ? (
                   <View
@@ -1276,27 +1380,22 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     gap: spacing[3],
                   }}
                 >
-                  {dish.reviewCount > 0 ? (
+                  {ratingSummary.average !== undefined ? (
                     <View
                       accessible
                       accessibilityRole="text"
-                      accessibilityLabel={`Rated ${dish.rating.toFixed(1)} out of 5 from ${
-                        dish.reviewCount
-                      } ${dish.reviewCount === 1 ? "rating" : "ratings"}`}
+                      accessibilityLabel={`Rated ${ratingSummary.average.toFixed(1)} out of 5 from ${dish.reviewCount} ratings`}
                       style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
                     >
-                      {/* One star and the exact score: five rounded stars hid 4.4 vs 3.6. */}
                       <RatingStarSymbol color={palette.starStroke} size={17} />
-                      <AppText variant="bodySmall" style={{ fontWeight: "800" }}>
-                        {dish.rating.toFixed(1)}
-                      </AppText>
+                      <AppText variant="bodySmallBold">{ratingSummary.average.toFixed(1)}</AppText>
                       <AppText variant="bodySmall" tone="secondary">
-                        ({dish.reviewCount} {dish.reviewCount === 1 ? "rating" : "ratings"})
+                        ({dish.reviewCount} ratings)
                       </AppText>
                     </View>
                   ) : (
                     <AppText variant="bodySmall" tone="secondary">
-                      No ratings yet
+                      {ratingSummary.label ?? "No ratings yet"}
                     </AppText>
                   )}
                   {savedCountLabel ? (
@@ -1353,10 +1452,63 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     {dish.description}
                   </AppText>
                 ) : null}
-                {formatDishUpdated(dish.updatedAt) ? (
+                {priceCheckedLabel ? (
                   <AppText variant="bodySmall" tone="muted">
-                    {formatDishUpdated(dish.updatedAt)}
+                    {priceCheckedLabel}
                   </AppText>
+                ) : null}
+                {updatedLabel ? (
+                  <AppText variant="bodySmall" tone="muted">
+                    {updatedLabel}
+                  </AppText>
+                ) : null}
+                {FEATURE_FLAGS.reviewCreationEnabled && (!hasReviewed || currentQuickRating) ? (
+                  <View style={{ gap: spacing[1] }}>
+                    <AppText variant="bodyBold">Rate this dish</AppText>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                      {[1, 2, 3, 4, 5].map((rating) => (
+                        <Pressable
+                          key={rating}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Rate ${rating} ${rating === 1 ? "star" : "stars"}`}
+                          accessibilityState={{
+                            disabled: isRating || Boolean(currentQuickRating),
+                            selected: currentQuickRating?.rating === rating,
+                          }}
+                          disabled={isRating || Boolean(currentQuickRating)}
+                          onPress={() => void submitQuickRating(rating)}
+                          style={{
+                            minWidth: 44,
+                            minHeight: 44,
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <RatingStarSymbol
+                            color={
+                              rating <= (currentQuickRating?.rating ?? 0)
+                                ? palette.orange
+                                : palette.starStroke
+                            }
+                            size={23}
+                          />
+                        </Pressable>
+                      ))}
+                    </View>
+                    {currentQuickRating ? (
+                      <Button
+                        label="Add words or a photo"
+                        variant="secondary"
+                        fullWidth={false}
+                        onPress={() =>
+                          handleReview({
+                            existingReviewId: currentQuickRating.reviewId,
+                            initialRating: currentQuickRating.rating,
+                          })
+                        }
+                      />
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
 
@@ -1424,21 +1576,19 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 </View>
               ) : null}
 
-              {hasTasteSignal || dinerTaste ? (
+              {verifiedTaste || eligibleDinerTaste ? (
                 <DishTasteCard
                   dishVector={dish.tasteVector}
-                  hasEstimate={hasTasteSignal}
+                  hasEstimate={verifiedTaste}
                   palate={hasPersonalPalate ? profile.tasteVector : undefined}
-                  // With no catalog estimate the diners are all there is to draw.
-                  diners={dinersVariant === "diners" || !hasTasteSignal ? dinerTaste : undefined}
-                  onTakeQuiz={() =>
-                    navigation.navigate("OnboardingStack", {
-                      screen: "TasteQuiz",
-                      params: { mode: "profile" },
-                    })
-                  }
+                  diners={eligibleDinerTaste}
+                  onTakeQuiz={() => navigation.navigate("AdaptiveTasteQuiz")}
                 />
-              ) : null}
+              ) : (
+                <AppText variant="bodySmall" tone="secondary">
+                  {tasteEstimate}
+                </AppText>
+              )}
 
               {!venue && venueLoadFailed ? (
                 <Pressable
@@ -1755,7 +1905,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     }
                     onPress={
                       showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
-                        ? handleReview
+                        ? () => handleReview()
                         : undefined
                     }
                   />
@@ -1801,7 +1951,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 ? {
                     // dish_tried_prompt_v1 toast_cta: after a Tried mark the CTA asks to rate it.
                     label: rateItCta && !hasReviewed ? "Rate it" : "Write a review",
-                    onPress: handleReview,
+                    onPress: () => handleReview(),
                   }
                 : undefined
             }

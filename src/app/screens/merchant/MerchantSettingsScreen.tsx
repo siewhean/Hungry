@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect } from "react";
 import { View, Platform } from "react-native";
-import { ArrowLeftRight, BellRing, Shield, HelpCircle, X } from "lucide-react-native";
+import { ArrowLeftRight, BellRing, Shield, HelpCircle, X } from "@/components/ui/appSymbolIcons";
 import { CommonActions, useNavigation } from "@react-navigation/native";
 
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";

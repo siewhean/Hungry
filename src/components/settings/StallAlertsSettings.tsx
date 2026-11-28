@@ -19,6 +19,7 @@ function formatHour(hour: number) {
 }
 
 const PREFERENCE_EVENT_KEYS = {
+  pushEnabled: "push_enabled",
   stallUpdates: "stall_updates",
   weeklyPicks: "weekly_picks",
   mealtimeSuggestions: "mealtime_suggestions",
@@ -93,7 +94,7 @@ export function StallAlertsSettings() {
     if (isSaving) return;
     setIsSaving(true);
     try {
-      if (enabled && !(await registerForStallAlerts())) {
+      if (key === "pushEnabled" && enabled && !(await registerForStallAlerts())) {
         // The "Notifications are off for Hungry" row below opens the phone's settings.
         setPermissionDenied(true);
         showToast({
@@ -117,6 +118,18 @@ export function StallAlertsSettings() {
 
   return (
     <SettingsSection editorial title="Notifications">
+      <SettingsRow
+        editorial
+        iconTone="neutral"
+        label="Push notifications"
+        description="Control whether Hungry sends alerts to your devices."
+        icon={<AppSymbol name="notificationsOff" size={20} color={palette.textSecondary} />}
+        type="toggle"
+        isEnabled={preferences.pushEnabled}
+        busy={isBusy}
+        onToggle={(value) => void handleToggle("pushEnabled", value)}
+        isLast={false}
+      />
       {permissionDenied ? (
         <SettingsRow
           editorial
@@ -152,7 +165,7 @@ export function StallAlertsSettings() {
           icon={<AppSymbol name="menuChanges" size={20} color={palette.textSecondary} />}
           type="toggle"
           isEnabled={preferences.stallUpdates}
-          dimmed={permissionDenied}
+          dimmed={permissionDenied || !preferences.pushEnabled}
           busy={isBusy}
           onToggle={(value) => void handleToggle("stallUpdates", value)}
           isLast={false}
@@ -166,7 +179,7 @@ export function StallAlertsSettings() {
         icon={<AppSymbol name="weeklyPicks" size={20} color={palette.textSecondary} />}
         type="toggle"
         isEnabled={preferences.weeklyPicks}
-        dimmed={permissionDenied}
+        dimmed={permissionDenied || !preferences.pushEnabled}
         busy={isBusy}
         onToggle={(value) => void handleToggle("weeklyPicks", value)}
         isLast={false}
@@ -174,12 +187,12 @@ export function StallAlertsSettings() {
       <SettingsRow
         editorial
         iconTone="neutral"
-        label="Lunch and dinner ideas"
-        description="Three picks at 11:30am or 5:30pm, only on days you haven't opened Hungry yet."
+        label="Mealtime ideas"
+        description="An open stall and a priced dish near your usual areas at your saved mealtimes."
         icon={<AppSymbol name="mealIdeas" size={20} color={palette.textSecondary} />}
         type="toggle"
         isEnabled={preferences.mealtimeSuggestions}
-        dimmed={permissionDenied}
+        dimmed={permissionDenied || !preferences.pushEnabled}
         busy={isBusy}
         onToggle={(value) => void handleToggle("mealtimeSuggestions", value)}
         isLast={!FEATURE_FLAGS.followConnectionsEnabled}
@@ -194,7 +207,7 @@ export function StallAlertsSettings() {
           icon={<AppSymbol name="followRequests" size={20} color={palette.textSecondary} />}
           type="toggle"
           isEnabled={preferences.socialActivity}
-          dimmed={permissionDenied}
+          dimmed={permissionDenied || !preferences.pushEnabled}
           busy={isBusy}
           onToggle={(value) => void handleToggle("socialActivity", value)}
           isLast

@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect, useMemo } from "react";
 import { View } from "react-native";
-import { Camera, X } from "lucide-react-native";
+import { Camera, X } from "@/components/ui/appSymbolIcons";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 
 import { MerchantImageField } from "@/components/merchant/MerchantImageField";

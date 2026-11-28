@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, View, Pressable } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { LinearGradient } from "expo-linear-gradient";
-import { Users, ArrowRight, Compass } from "lucide-react-native";
+import { Users, ArrowRight, Compass } from "@/components/ui/appSymbolIcons";
 
 import { AppSymbol, AppText, Button, Card, Input, Screen } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";

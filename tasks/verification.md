@@ -13,6 +13,16 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### NOV26-WAVES-2-3
+
+- Verified the local GitHub main baseline at `3abb700b4`. Implementation is in the separate `codex/hungry-waves-2-3` worktree.
+- A disposable PostgreSQL 17.6 Supabase-image database applied all 15 wave migrations. Each migration smoke passed before and after the complete down/up sequence. The fixture used local Storage SQL bootstrap and an `auth.jwt()` helper. The standalone race harness passed, including concurrent list reorder. This evidence does not substitute for the hosted rehearsal artifacts.
+- The local package verifier passed 34 focused tests, TypeScript, rate limits, N+1, race patterns, and the staging-function manifest. Its migration-safety gate still requires hosted rehearsal evidence. Independent QA passed review/profile rendering and static database checks. The combined screen matrix and review/profile run passed 179 tests. The notification worker suite passed 30 tests after updating its harness to distinguish accepted tickets from delivered receipts.
+- The initial whole-suite run reported 3,267 unit passes, 83 failures and two skips, plus 1,413 render passes and 19 failures. Subsequent changes fixed selected integration failures, including the guest and review flows. A passing whole-suite rerun and coverage ratchet have not been established. The coverage run exhausted temporary storage while writing V8 data.
+- CocoaPods installed, including ExpoStoreReview. Xcode began compiling the isolated simulator build and was stopped when disk space approached exhaustion. No build from this branch was installed or launched. The [visual and VoiceOver checklist](wave-2-accessibility.md) remains pending on hardware.
+- Hosted staging was not changed. Staging and production migration connection variables are absent from this session. The seeded 25-query search benchmark, signed-device push delivery, Apple sign-in, and TestFlight are outstanding. See the [December runbook](app-store-december-runbook.md).
+
+
 ### CATALOG-FIRST-PAINT-20261124
 
 - The review branch passed a clean dependency install, TypeScript, 151 focused render tests, 70 focused source and service tests, four load harness tests, and the N+1, rate-limit and whitespace checks.

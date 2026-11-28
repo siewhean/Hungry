@@ -205,12 +205,9 @@ test("'How did it taste?' answers are saved with the draft, per dish (REV-X2)", 
   assert.deepEqual(store.getState().feltTaste.values, {});
 });
 
-test("the first missing field follows the editor order: dish, then rating; a photo is optional", () => {
-  const draft = { rating: 0 };
-  assert.equal(firstMissingReviewField(draft, false)?.field, "dish");
-  assert.equal(firstMissingReviewField(draft, true)?.field, "rating");
-  // No photo and a rating: the review can be published (sh, 2026-11-04).
-  assert.equal(firstMissingReviewField({ rating: 4 }, true), null);
+test("a quick log requires a dish and can be submitted without stars or photos", () => {
+  assert.equal(firstMissingReviewField(false)?.field, "dish");
+  assert.equal(firstMissingReviewField(true), null);
 });
 
 test("a draft with only tags or a recommend answer still counts as content (REV-13)", () => {

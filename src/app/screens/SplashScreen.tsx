@@ -26,7 +26,8 @@ import { AppText } from "@/components/ui";
 const SAFE_MAIN_TAB_RETURNS = new Set<keyof MainTabParamList>([
   "Home",
   "Discover",
-  "Review",
+  "Create",
+  "Saved",
   "Profile",
 ]);
 const SAFE_ROOT_RETURNS = new Set<keyof RootStackParamList>([
@@ -43,6 +44,9 @@ const SAFE_ROOT_RETURNS = new Set<keyof RootStackParamList>([
   "MapZoomedIn",
   "Post",
   "ReviewStack",
+  "Reviews",
+  "HandleLink",
+  "AdaptiveTasteQuiz",
   "WheelStack",
   "ActivityInbox",
   "ActivityPostDetail",
@@ -173,6 +177,11 @@ export function SplashScreen({ navigation }: Props) {
 
     const remaining = Math.max(0, motion.splashTotal - (Date.now() - mountedAt));
     const timer = setTimeout(() => {
+      if (!isAuthenticated && useSessionStore.getState().isGuestBrowsing) {
+        dismissMerchantModeRestore();
+        navigation.reset({ index: 0, routes: [{ name: "MainTabs", params: { screen: "Home" } }] });
+        return;
+      }
       // Fresh users complete local onboarding before they are offered account
       // creation/sign-in. Main app screens never mount during either step.
       if (!hasCompletedOnboarding && returningAccountIntent && !isAuthenticated) {

@@ -7,7 +7,7 @@ import {
   useWindowDimensions,
   type ViewToken,
 } from "react-native";
-import { Utensils } from "lucide-react-native";
+import { Utensils } from "@/components/ui/appSymbolIcons";
 import { useNavigation } from "@react-navigation/native";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";

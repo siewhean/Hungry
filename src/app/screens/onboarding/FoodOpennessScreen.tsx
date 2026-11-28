@@ -2,7 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Compass, Heart, Shuffle } from "lucide-react-native";
+import { Compass, Heart, Shuffle } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Button } from "@/components/ui";
 import { FOOD_OPENNESS_OPTIONS } from "@/constants/taste";

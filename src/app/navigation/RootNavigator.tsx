@@ -2,6 +2,7 @@ import * as Linking from "expo-linking";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   NavigationContainer,
+  StackActions,
   createNavigationContainerRef,
   getPathFromState,
   type Theme,
@@ -37,7 +38,13 @@ export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 type RootRouteName = keyof RootStackParamList;
 type MainTabRouteName = keyof MainTabParamList;
 
-const MAIN_TAB_ROUTES = new Set<MainTabRouteName>(["Home", "Discover", "Review", "Profile"]);
+const MAIN_TAB_ROUTES = new Set<MainTabRouteName>([
+  "Home",
+  "Discover",
+  "Create",
+  "Saved",
+  "Profile",
+]);
 
 const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "Splash",
@@ -53,6 +60,9 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "MerchantClaimExplainer",
   "DishDetail",
   "DishReviews",
+  "Reviews",
+  "AdaptiveTasteQuiz",
+  "HandleLink",
   "CatalogRawDetail",
   "SearchHome",
   "SearchResults",
@@ -95,7 +105,7 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "UserProfile",
 ]);
 
-const PROTECTED_MAIN_TAB_ROUTES = new Set<MainTabRouteName>(["Profile"]);
+const PROTECTED_MAIN_TAB_ROUTES = new Set<MainTabRouteName>(["Profile", "Saved", "Create"]);
 
 const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "MerchantTabs",
@@ -109,6 +119,7 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "UserFollowing",
   "EditProfile",
   "ChangePassword",
+  "Settings",
   "Favourites",
   "ReviewHistory",
   "ReviewStack",
@@ -131,11 +142,13 @@ function isRootRouteName(value: string): value is RootRouteName {
 
 function isReleaseRouteAvailable(routeName: RootRouteName | MainTabRouteName): boolean {
   switch (routeName) {
-    case "Review":
+    case "Create":
+    case "Reviews":
     case "ReviewHistory":
     case "ReviewStack":
       return FEATURE_FLAGS.reviewCreationEnabled;
     case "Favourites":
+    case "Saved":
       return FEATURE_FLAGS.favouritesEnabled;
     case "DiscoverMap":
     case "MapZoomedIn":
@@ -225,10 +238,6 @@ const loadMapZoomedInScreen = () =>
   (
     require("@/app/screens/discover/MapZoomedInScreen") as typeof import("@/app/screens/discover/MapZoomedInScreen")
   ).MapZoomedInScreen;
-const loadPostComposerScreen = () =>
-  (
-    require("@/app/screens/post/PostComposerScreen") as typeof import("@/app/screens/post/PostComposerScreen")
-  ).PostComposerScreen;
 const loadEditProfileScreen = () =>
   (
     require("@/app/screens/profile/EditProfileScreen") as typeof import("@/app/screens/profile/EditProfileScreen")
@@ -253,6 +262,18 @@ const loadDishDetailScreenV2 = () =>
   (
     require("@/app/screens/detail/DishDetailScreenV2") as typeof import("@/app/screens/detail/DishDetailScreenV2")
   ).DishDetailScreenV2;
+const loadReviewsScreen = () =>
+  (
+    require("@/app/screens/review/ReviewFeedScreen") as typeof import("@/app/screens/review/ReviewFeedScreen")
+  ).ReviewFeedScreen;
+const loadAdaptiveTasteQuizScreen = () =>
+  (
+    require("@/app/screens/discover/AdaptiveTasteQuizScreen") as typeof import("@/app/screens/discover/AdaptiveTasteQuizScreen")
+  ).AdaptiveTasteQuizScreen;
+const loadHandleLinkScreen = () =>
+  (
+    require("@/app/screens/profile/ProfileHandleLinkScreen") as typeof import("@/app/screens/profile/ProfileHandleLinkScreen")
+  ).ProfileHandleLinkScreen;
 const loadDishReviewsScreen = () =>
   (
     require("@/app/screens/detail/DishReviewsScreen") as typeof import("@/app/screens/detail/DishReviewsScreen")
@@ -374,10 +395,6 @@ const loadDesignGalleryScreen = () =>
 const loadMerchantTabs = () =>
   (require("@/app/navigation/MerchantTabs") as typeof import("@/app/navigation/MerchantTabs"))
     .MerchantTabs;
-const loadPostComposerScreenV2 = () =>
-  (
-    require("@/app/screens/post/PostComposerScreenV2") as typeof import("@/app/screens/post/PostComposerScreenV2")
-  ).PostComposerScreenV2;
 const loadStoryViewerScreen = () =>
   (
     require("@/app/screens/home/StoryViewerScreen") as typeof import("@/app/screens/home/StoryViewerScreen")
@@ -469,6 +486,19 @@ function CredEarnedToastHost() {
   return <CredEarnedToast />;
 }
 
+function LegacyAddDishRoute({
+  route,
+}: {
+  route: { params?: { venueId?: string; dishId?: string } };
+}) {
+  useEffect(() => {
+    if (!navigationRef.isReady() || !useSessionStore.getState().isAuthenticated) return;
+    const params = { screen: "ReviewMain", params: route.params } as const;
+    navigationRef.dispatch(StackActions.replace("ReviewStack", params));
+  }, [route.params]);
+  return null;
+}
+
 export function RootNavigator({ theme }: { theme: Theme }) {
   const isDeveloperLauncherAvailable = __DEV__ || isE2eDeveloperLauncherBuild();
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
@@ -493,6 +523,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
         return {
           isAuthReady: state.isAuthReady,
           isAuthenticated: state.isAuthenticated,
+          isGuestBrowsing: state.isGuestBrowsing,
           hasCompletedOnboarding: state.hasCompletedOnboarding,
           onboardingCompletionPending: state.onboardingCompletionPending,
           returningAccountIntent: state.returningAccountIntent,
@@ -503,7 +534,11 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       }),
       getPathFromState: withoutEmailParam(getPathFromState),
       // Tapped push notifications open their deep link through the same linking rules.
-      getInitialURL: async () => (await Linking.getInitialURL()) ?? getInitialNotificationUrl(),
+      getInitialURL: async () => {
+        const guestEntryUrl = useSessionStore.getState().guestEntryUrl;
+        if (guestEntryUrl) useSessionStore.setState({ guestEntryUrl: undefined });
+        return guestEntryUrl ?? (await Linking.getInitialURL()) ?? getInitialNotificationUrl();
+      },
       subscribe: (listener: (url: string) => void) => {
         const urlSubscription = Linking.addEventListener("url", ({ url }) => listener(url));
         const unsubscribeNotifications = subscribeToNotificationOpens(listener);
@@ -550,7 +585,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       const params = returnRoute.params as { screen?: unknown } | undefined;
       navigationRef.resetRoot({
         index: 0,
-        routes: [{ name: "MainTabs", params: { screen: getMainTabScreen(params) } }],
+        routes: [{ name: "MainTabs", params: { ...params, screen: getMainTabScreen(params) } }],
       });
     } else if (isRootRouteName(returnRoute.name) && isReleaseRouteAvailable(returnRoute.name)) {
       navigationRef.resetRoot({
@@ -669,29 +704,25 @@ export function RootNavigator({ theme }: { theme: Theme }) {
     passwordRecoveryInProgress,
   ]);
 
-  useEffect(() => {
-    if (!navigationRef.isReady()) {
-      return;
-    }
-    if (!isAuthReady) {
-      return;
-    }
-
+  const protectGuestRoute = useCallback(() => {
+    if (!navigationRef.isReady()) return;
+    const session = useSessionStore.getState();
+    if (!session.isAuthReady || session.isAuthenticated) return;
     const rootState = navigationRef.getRootState();
     const activeRoute = rootState?.routes[rootState.index];
+    if (!activeRoute || !isAuthRequiredRoute(activeRoute)) return;
+    const pending =
+      activeRoute.name === "MainTabs"
+        ? getMainTabScreen(activeRoute.params)
+        : toPendingRoute(activeRoute);
+    setReturnRoute(pending);
+    navigationRef.resetRoot({
+      index: 0,
+      routes: [{ name: "AuthStack", params: { screen: "Login" } }],
+    });
+  }, [setReturnRoute]);
 
-    if (!isAuthenticated && activeRoute && isAuthRequiredRoute(activeRoute)) {
-      const mainTabScreen =
-        activeRoute.name === "MainTabs" ? getMainTabScreen(activeRoute.params) : "Home";
-
-      setReturnRoute(activeRoute.name === "MainTabs" ? mainTabScreen : toPendingRoute(activeRoute));
-
-      navigationRef.resetRoot({
-        index: 0,
-        routes: [{ name: "AuthStack", params: { screen: "Login" } }],
-      });
-    }
-  }, [isAuthenticated, isAuthReady, setReturnRoute]);
+  useEffect(() => protectGuestRoute(), [isAuthenticated, isAuthReady, protectGuestRoute]);
 
   return (
     <>
@@ -707,6 +738,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           }
         }}
         onStateChange={(state) => {
+          protectGuestRoute();
           trackScreen(state);
           resetScrollBack();
         }}
@@ -744,7 +776,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             </>
           ) : null}
           {FEATURE_FLAGS.postCreationEnabled ? (
-            <RootStack.Screen getComponent={loadPostComposerScreen} name="Post" />
+            <RootStack.Screen component={LegacyAddDishRoute} name="Post" />
           ) : null}
           <RootStack.Screen getComponent={loadEditProfileScreen} name="EditProfile" />
           <RootStack.Screen getComponent={loadChangePasswordScreen} name="ChangePassword" />
@@ -759,6 +791,11 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           <RootStack.Screen component={UserProfileScreen} name="UserProfile" />
           <RootStack.Screen getComponent={loadDishDetailScreenV2} name="DishDetail" />
           <RootStack.Screen getComponent={loadDishReviewsScreen} name="DishReviews" />
+          <RootStack.Screen getComponent={loadAdaptiveTasteQuizScreen} name="AdaptiveTasteQuiz" />
+          <RootStack.Screen getComponent={loadHandleLinkScreen} name="HandleLink" />
+          {FEATURE_FLAGS.reviewCreationEnabled ? (
+            <RootStack.Screen getComponent={loadReviewsScreen} name="Reviews" />
+          ) : null}
           <RootStack.Screen getComponent={loadCatalogRawDetailScreen} name="CatalogRawDetail" />
           <RootStack.Screen getComponent={loadStallDetailScreen} name="StallDetail" />
           <RootStack.Screen
@@ -845,7 +882,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             <>
               <RootStack.Screen getComponent={loadDesignGalleryScreen} name="DesignGallery" />
               <RootStack.Screen
-                getComponent={loadPostComposerScreenV2}
+                component={LegacyAddDishRoute}
                 name="PostComposerV2"
                 options={{ gestureEnabled: false }}
               />

@@ -61,6 +61,7 @@ before(async () => {
     stallVisited: { venueId: dish.venueId },
     story: { initialStoryId: stories[0]?.id ?? "story-1" },
     otherUser: { authorId: "user-emma", authorName: "Emma" },
+    publicHandle: { handle: "emma", invite: true },
     tasteCompare: { userId: "user-emma", userDisplayName: "Emma" },
     placePeople: { venueId: dish.venueId, placeName: "Render test stall" },
   };

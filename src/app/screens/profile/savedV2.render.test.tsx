@@ -9,7 +9,7 @@ import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Text } from "react-native";
 
-import { FavouritesScreen } from "@/app/screens/profile/FavouritesScreen";
+import { FavouritesScreen, SavedTabScreen } from "@/app/screens/profile/FavouritesScreen";
 import {
   SavedMapView,
   SavedSearchBox,
@@ -302,6 +302,20 @@ test("search results with an error offer Retry", async () => {
 });
 
 // ─── The Saved page ──────────────────────────────────────────────────────────────────────────
+
+test("the Saved tab places Saved, Tried and Lists above the personal content", async () => {
+  saveDishes([LAKSA.id]);
+  stubCards([LAKSA]);
+  const view = await renderScreen(SavedTabScreen as never, { name: "Saved" });
+  assert.equal(view.findByLabel("Saved")?.getAttribute("aria-checked"), "true");
+  assert.equal(view.findByLabel("Tried")?.getAttribute("aria-checked"), "false");
+  await view.press(view.findByLabel("Tried"));
+  assert.equal(view.findByLabel("Tried")?.getAttribute("aria-checked"), "true");
+  assert.equal(view.findByLabel("Show dishes you want to try or have tried"), null);
+  await view.press(view.findByLabel("Lists"));
+  assert.equal(view.findByLabel("Lists")?.getAttribute("aria-checked"), "true");
+  assert.ok(view.findByText("New list"));
+});
 
 test("one title, 'Saved', and the sections are Dishes, Stalls and Lists", async () => {
   saveDishes([LAKSA.id]);

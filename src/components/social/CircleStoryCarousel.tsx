@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { ScrollView, StyleSheet, View, Pressable } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Plus, Utensils } from "lucide-react-native";
+import { Plus, Utensils } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { AccessibleImage, AppText } from "../ui";

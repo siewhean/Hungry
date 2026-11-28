@@ -10,7 +10,7 @@ import {
   ChevronRight,
   AlertCircle,
   Camera,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import { useHungryTheme } from "@/theme";

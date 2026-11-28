@@ -7,7 +7,7 @@
 
 import { View, Pressable, StyleSheet } from "react-native";
 import { useMemo } from "react";
-import { ChevronRight, Target } from "lucide-react-native";
+import { ChevronRight, Target } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { AppText } from "@/components/ui/AppText";

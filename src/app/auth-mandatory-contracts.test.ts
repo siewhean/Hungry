@@ -7,13 +7,21 @@ function read(path: string) {
   return readFileSync(resolve(process.cwd(), path), "utf8");
 }
 
-test("the signed-out app mounts only Splash, Onboarding, and Auth outside the isolated E2E launcher", () => {
+test("the shell opens public routes only for an explicit guest entry or an account", () => {
   const appBody = read("src/app/AppBody.tsx");
   const preAuth = read("src/app/navigation/PreAuthNavigator.tsx");
   const e2eRuntime = read("src/lib/runtime/e2eDeveloperLauncher.ts");
   const e2eGate = read("src/lib/runtime/e2eDeveloperLauncherGate.ts");
 
-  assert.match(appBody, /isAuthenticated \|\| isE2eDeveloperLauncherAvailable/);
+  assert.match(
+    appBody,
+    /isAuthenticated \|\| isGuestBrowsing \|\| isE2eDeveloperLauncherAvailable/,
+  );
+  assert.match(appBody, /isGuestShareUrl\(url\)/);
+  assert.match(
+    read("src/app/navigation/RootNavigator.tsx"),
+    /onStateChange=\{\(state\) => \{\s*protectGuestRoute\(\)/,
+  );
   assert.match(appBody, /<PreAuthNavigator theme=\{theme\} \/>/);
   assert.match(e2eRuntime, /isE2eDeveloperLauncherBuildFor\(extra, Platform\.OS\)/);
   assert.match(e2eGate, /platform === "web"/);

@@ -74,7 +74,12 @@ function serve(pool: DishDetail[] | (() => Promise<DishDetail[]>)) {
     const dishes = typeof pool === "function" ? await pool() : pool;
     return dishes.map((item) => ({ dish: item, score: 1 }));
   }) as typeof discovery.searchDishes;
-  discovery.getVenuesByIds = (async () => []) as typeof discovery.getVenuesByIds;
+  discovery.getVenuesByIds = (async (ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      operatingHours: "Mon-Sun 12am-12am",
+      isOpen: true,
+    }))) as unknown as typeof discovery.getVenuesByIds;
   discovery.getVenue = (async () => {
     throw new Error("no venue");
   }) as typeof discovery.getVenue;
@@ -345,8 +350,7 @@ test("MD-D7 when every stall is closed the screen says so first and does not rep
   const view = await renderResult({ surface: "push" });
   await view.settle();
   assert.match(view.text(), /Everything within 1\.0 km is closed right now/);
-  assert.match(view.text(), /Closed/);
-  assert.doesNotMatch(view.text(), /Closed · Closed/);
+  assert.equal(view.findByText("Directions"), null);
 });
 
 test("MD-D13 skipping the questions offers Answer a few questions, not Change answers", async () => {
@@ -786,27 +790,6 @@ test("R5-1 a pick with no photo shows the designed plate and a short hero", asyn
   );
 });
 
-test("R5-8 a pick that is closed until later puts Another pick first and Directions second", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  serve([dish("a", "Chicken Rice")]);
-  discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-a",
-      name: "Chicken Rice Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-  ]) as unknown as typeof discovery.getVenuesByIds;
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.ok(view.findByText("Directions"), "Directions is still offered");
-  assert.ok(view.findByLabel("Another pick instead of Chicken Rice"));
-  const src = readFileSync("src/app/screens/discover/DecideForMeResultScreen.tsx", "utf8");
-  assert.match(src, /label="Directions"\s+variant=\{isClosedPick \? "secondary" : "primary"\}/);
-  assert.match(src, /label="Another pick"\s+variant=\{isClosedPick \? "primary" : "secondary"\}/);
-});
-
 test("R5-10 the open answer is a row under the grid labelled Any is fine, not a tile", async () => {
   const navigation = createFakeNavigation();
   const view = await renderQuiz(navigation);
@@ -826,73 +809,30 @@ test("R5-5 the Decide back button is 44 pt, and distances read '120 m away'", as
   assert.match(src, /width: BACK_BUTTON_SIZE,\s+height: BACK_BUTTON_SIZE/);
 });
 
-test("closed stalls stay in the picks after the open ones, labelled Closed, and Open now hides them", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  // The closed stall matches best and is nearest, but an open stall still leads.
-  serve([dish("closed", "Closed Laksa", { distanceMeters: 50 }), dish("open", "Open Rice")]);
+test("only confirmed-open stalls can be recommended or offered as alternatives", async () => {
+  serve([
+    dish("closed", "Closed Laksa", { distanceMeters: 50 }),
+    dish("uncertain", "Uncertain Laksa", { distanceMeters: 60 }),
+    dish("open", "Open Rice"),
+  ]);
   discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-closed",
-      name: "Closed Laksa Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-    { id: "venue-open", name: "Open Rice Stall", operatingHours: "", isOpen: true },
+    { id: "venue-closed", operatingHours: "", isOpen: false },
+    { id: "venue-uncertain", operatingHours: "", isOpen: true },
+    { id: "venue-open", operatingHours: "Mon-Sun 12am-12am", isOpen: true },
   ]) as unknown as typeof discovery.getVenuesByIds;
   const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.match(view.text(), /Open Rice/, "the open stall leads");
-  assert.equal(view.findByTestId("decide-all-closed"), null);
-
-  // Open now hides the closed stall: turning down the open pick leaves nothing to offer.
-  await view.press(view.findByLabel("Open now"));
-  await view.settle();
   assert.match(view.text(), /Open Rice/);
+  assert.doesNotMatch(view.text(), /Closed Laksa|Uncertain Laksa/);
   await view.press(view.findByText("Another pick"));
-  assert.doesNotMatch(view.text(), /Closed Laksa/, "Open now hides the closed stall");
+  assert.doesNotMatch(view.text(), /Closed Laksa|Uncertain Laksa/);
 });
 
-test("the closed stall is still offered after the open one when Open now is off", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  serve([dish("closed", "Closed Laksa", { distanceMeters: 50 }), dish("open", "Open Rice")]);
-  discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-closed",
-      name: "Closed Laksa Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-    { id: "venue-open", name: "Open Rice Stall", operatingHours: "", isOpen: true },
-  ]) as unknown as typeof discovery.getVenuesByIds;
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  await view.press(view.findByText("Another pick"));
-  assert.match(view.text(), /Closed Laksa/, "the closed stall is offered after the open one");
-  assert.match(view.text(), /Closed/);
-});
-
-test("with Open now on and nothing open, the screen offers the closed stalls back", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
+test("unknown hours use a separate empty state", async () => {
   serve([dish("a", "Chicken Rice")]);
-  discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-a",
-      name: "Chicken Rice Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-  ]) as unknown as typeof discovery.getVenuesByIds;
+  discovery.getVenuesByIds = (async () => []) as typeof discovery.getVenuesByIds;
   const view = await renderResult({ surface: "push" });
-  await view.settle();
-  await view.press(view.findByLabel("Open now"));
-  await view.settle();
-  assert.match(view.text(), /Nothing open within 1\.0 km/);
-  await view.press(view.findByText("Show closed stalls too"));
-  await view.settle();
-  assert.match(view.text(), /Chicken Rice/);
+  assert.match(view.text(), /Couldn’t verify opening hours nearby/);
+  assert.doesNotMatch(view.text(), /closed right now|Chicken Rice/);
 });
 
 test("the no-match screen is a title and buttons, with no description under it", async () => {

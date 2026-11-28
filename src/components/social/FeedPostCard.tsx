@@ -18,7 +18,7 @@ import {
   MessageCircleMore,
   MoreHorizontal,
   Send,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { AppText, Avatar } from "@/components/ui";
 import { ZoomableMedia } from "@/components/social/ZoomableMedia";

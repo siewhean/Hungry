@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `NOV26-WAVES-2-3` — Local integration in progress on `codex/hungry-waves-2-3` from GitHub main. Source changes cover 2.5+2.6, 2.1, 2.2a, 2.2b, 2.3+2.4, 2.7+2.8, 2.9, 2.10, 2.11, 2.12, 3.1, 3.3, 3.5 and 3.4. Local database migration and smoke evidence is recorded in [verification](verification.md#nov26-waves-2-3). Broad regression cleanup, hosted rehearsal, the staging search benchmark, native layout and VoiceOver checks, and signed Apple acceptance remain open.
+
 - `CATALOG-FIRST-PAINT-20261124` — In review. Discover first-page recovery and progressive details are in [PR #294](https://github.com/siewhean/Hungry/pull/294). Stall RPCs and legacy pagination compatibility are in [PR #295](https://github.com/siewhean/Hungry/pull/295), merged after hosted rehearsal. Database deployment and representative release timing remain pending. See `tasks/verification.md` and `scripts/load/catalog-performance.md`.
 
 - `STALL-READS-20261124` — [PR #295](https://github.com/siewhean/Hungry/pull/295) fixes cursor precision for stall menus and their legacy continuation. Production chat removal cleared the older migration dependency. The reviewed SQL passed hosted rehearsal and returned staging to the production schema. Merged on `main` at `e7a0c97a7`. Database deployment is pending.

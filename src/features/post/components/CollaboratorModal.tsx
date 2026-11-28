@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { View, StyleSheet, Pressable, Platform } from "react-native";
-import { Search, X, Check } from "lucide-react-native";
+import { Search, X, Check } from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
 import { BottomSheetModal, BottomSheetFlatList } from "@gorhom/bottom-sheet";
 

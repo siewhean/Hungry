@@ -11,7 +11,7 @@ import {
   Clock,
   Flame,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { AppSymbol, AppText, Screen, FilterChipRail, Skeleton, EmptyState } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

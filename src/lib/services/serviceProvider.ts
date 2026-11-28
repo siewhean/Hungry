@@ -643,3 +643,6 @@ export const dataRepository = new Proxy({} as DataRepository, {
     return value;
   },
 });
+
+export { getConfiguredDataSource };
+export { getOnboardingZoneDishes } from "./supabase/onboardingPicks";

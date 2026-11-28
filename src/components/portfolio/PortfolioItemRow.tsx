@@ -9,7 +9,7 @@ import {
   Star,
   Trash2,
   Users,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { AccessibleImage, AppText, Card } from "@/components/ui";

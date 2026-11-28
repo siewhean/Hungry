@@ -27,7 +27,9 @@ export function describeOtherModeMatches(mode: BrowseMode, count: number, query:
  */
 export function SearchEmptyState({
   body,
+  onAddDish,
   onClearFilters,
+  onNearest,
   onSearch,
   onSwitchMode,
   onWiden,
@@ -37,6 +39,8 @@ export function SearchEmptyState({
   suggestedQuery,
 }: {
   body: string;
+  onAddDish?: () => void;
+  onNearest?: () => void;
   onClearFilters?: () => void;
   /** A suggested, popular or recent search was tapped. */
   onSearch: (text: string) => void;
@@ -82,9 +86,13 @@ export function SearchEmptyState({
         {onClearFilters ? (
           <Button label="Clear filters" variant="secondary" onPress={onClearFilters} />
         ) : null}
-        {onWiden ? (
-          <Button label="Search all Singapore" variant="secondary" onPress={onWiden} />
+        {onNearest ? (
+          <Button label="Nearest matches" variant="secondary" onPress={onNearest} />
         ) : null}
+        {onWiden ? (
+          <Button label="Search all of Singapore" variant="secondary" onPress={onWiden} />
+        ) : null}
+        {onAddDish ? <Button label="Add this dish" variant="ghost" onPress={onAddDish} /> : null}
       </View>
       {popularShown.length > 0 ? (
         <View accessibilityLabel="Popular searches" style={{ gap: spacing[2] }}>

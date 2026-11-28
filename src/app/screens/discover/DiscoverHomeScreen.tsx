@@ -11,16 +11,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 import {
-  ChevronDown,
-  ChevronRight,
-  Search,
-  SearchX,
-  Shuffle,
-  Flame,
-  Dices,
-  Users,
-} from "lucide-react-native";
-import {
   useIsFocused,
   useNavigation,
   useRoute,
@@ -34,6 +24,7 @@ import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navi
 import {
   AppSymbol,
   AppText,
+  Button,
   EmptyState,
   FilterChipRail,
   PressableScale,
@@ -48,7 +39,8 @@ import { ForYouCard } from "@/components/discover/ForYouCard";
 import { MenuLessStallGroup } from "@/components/discover/MenuLessStallGroup";
 import { TrendingList } from "@/components/discover/TrendingList";
 import { WhatsHerePanel } from "@/components/discover/WhatsHerePanel";
-import { UsualAreaChips } from "@/components/discover/UsualAreaChips";
+import { FreshHomeReviews, HomeLocationChips } from "@/components/discover/home/HomeLaunchSections";
+import { HOME_LAUNCH_AREA } from "@/features/discover/discoverReadArgs";
 import { usualAreasFor } from "@/features/discover/usualAreas";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -1158,7 +1150,7 @@ export function DiscoverHomeScreen({
   }, [hasDiscoverContent, isSupabaseDataSource, onLiveFeedReady]);
   // "See all" opens QuickBites, which release-01 core-only builds do not register.
   const canOpenDiscoverCollection = !FEATURE_FLAGS.release01CoreOnly;
-  // Distances measured from the built-in default point would be made up.
+  // The launch-area distance is from its anchor, so omit it when the diner has no location.
   const trendingListBites = useMemo(
     () =>
       needsDiscoverAreaChoice
@@ -1313,6 +1305,7 @@ export function DiscoverHomeScreen({
   const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
   const usualMealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
   const setManualSelection = useLocationStore((state) => state.setManualSelection);
+  const manualPlaceName = useLocationStore((state) => state.manualPlaceName);
   const usualAreas = useMemo(() => usualAreasFor(usualAreaIds), [usualAreaIds]);
   const categorySections = useMemo(() => {
     const byId = new Map(unfilteredPopularFoodStyleItems.map((item) => [item.id, item]));
@@ -1508,7 +1501,7 @@ export function DiscoverHomeScreen({
           </AppText>
         )}
       </View>
-      <AppSymbol name="chevron.right" fallback={ChevronRight} color={palette.textMuted} size={20} />
+      <AppSymbol name="chevronRight" color={palette.textMuted} size={20} />
     </PressableScale>
   );
   // Filters that leave nothing anywhere on the page get one explanation and one way out,
@@ -1777,7 +1770,7 @@ export function DiscoverHomeScreen({
     }),
     [discoverContentGap, discoverRailCardWidth, discoverRailImageHeight, screenWidth],
   );
-  // Distances measured from the built-in default point would be made up, so they stay unspoken.
+  // Omit distances when the launch area is a default instead of a location the diner picked.
   const getBiteLabel = useCallback(
     (bite: Bite) =>
       buildBiteLabel(needsDiscoverAreaChoice ? { ...bite, distanceMeters: undefined } : bite),
@@ -1825,32 +1818,18 @@ export function DiscoverHomeScreen({
     onSeeAll: openDiscoverCollection,
   };
 
-  // Popular food style buttons. With dishes to show, the compact layout moves them below the
-  // first dish section so food is on the first screen (home_above_fold_v1).
-  const hasFirstDishSection =
-    !inMallMode &&
-    (trendingCards.length > 0 ||
-      quickBiteCards.length >= (isDiscoverFiltering ? 1 : MIN_DISCOVER_RAIL_ITEMS));
-  const aboveFoldVariant = useExperimentVariant("home_above_fold_v1", {
-    enabled: isFocused && hasDiscoverContent && hasFirstDishSection,
-  });
-  // A diner with a palate sees the palate-ranked "Dishes near you" first, then the classics, then
-  // "Most reviewed"; everyone else keeps "Most reviewed" first.
-  const showNearYouRail = shouldRenderDiscoverRail(quickBiteCards.length, MIN_DISCOVER_RAIL_ITEMS);
+  // Keep the first complete food row immediately after the place and search controls.
+  const showNearYouRail = shouldRenderDiscoverRail(quickBiteCards.length);
   const personalFirst = !inMallMode && rankByTaste && showNearYouRail;
-  const classicsSlot =
-    aboveFoldVariant === "compact" && hasFirstDishSection
-      ? trendingCards.length > 0 && !personalFirst
-        ? "afterTrending"
-        : "afterNearYou"
-      : "top";
   const nearYouRail = showNearYouRail ? (
     <DiscoverBiteRail
       {...discoverRailProps}
       rail="quickBites"
-      title={needsDiscoverAreaChoice ? "Dishes across Singapore" : "Dishes near you"}
+      title={needsDiscoverAreaChoice ? `Dishes in ${HOME_LAUNCH_AREA.name}` : "Dishes near you"}
       seeAllLabel={
-        needsDiscoverAreaChoice ? "See all dishes across Singapore" : "See all dishes near you"
+        needsDiscoverAreaChoice
+          ? `See all dishes in ${HOME_LAUNCH_AREA.name}`
+          : "See all dishes near you"
       }
       cards={quickBiteEndlessCards}
       onReachEnd={moreNearby.loadMore}
@@ -1881,8 +1860,7 @@ export function DiscoverHomeScreen({
           {popularFoodTitle}
         </AppText>
         <AppSymbol
-          name="chevron.right"
-          fallback={ChevronRight}
+          name="chevronRight"
           color={themeTints.isDark ? palette.white : palette.textMuted}
           size={20}
         />
@@ -2051,8 +2029,7 @@ export function DiscoverHomeScreen({
                 {section.title}
               </AppText>
               <AppSymbol
-                name="chevron.right"
-                fallback={ChevronRight}
+                name="chevronRight"
                 color={themeTints.isDark ? palette.white : palette.textMuted}
                 size={20}
               />
@@ -2084,8 +2061,7 @@ export function DiscoverHomeScreen({
                 Malls and hawker centres nearby
               </AppText>
               <AppSymbol
-                name="chevron.right"
-                fallback={ChevronRight}
+                name="chevronRight"
                 color={themeTints.isDark ? palette.white : palette.textMuted}
                 size={20}
               />
@@ -2124,6 +2100,31 @@ export function DiscoverHomeScreen({
         ) : null}
       </>
     );
+
+  const trendingSection =
+    trendingCards.length > 0 ? (
+      <TrendingList
+        title={`Most reviewed ${trendingAreaPhrase}`}
+        bites={showInitialDiscoverSkeleton ? [] : trendingListBites}
+        initialCount={trendingCards.length}
+        onOpen={(bite) => {
+          trackAnalyticsEvent("discover_card_opened", {
+            surface: "home",
+            rail: "trending",
+            kind: "dish",
+            position: Math.max(
+              0,
+              trendingListBites.findIndex((item) => item.id === bite.id),
+            ),
+          });
+          openBiteDish(bite, "trending_bite_card");
+        }}
+        onPrefetch={(bite) => prefetchBiteCard(bite)}
+        onSeeAll={canOpenDiscoverCollection ? () => openDiscoverCollection("trending") : undefined}
+      />
+    ) : null;
+  const nearYouFirst = Boolean(nearYouRail) && (personalFirst || inMallMode || !trendingSection);
+  const firstDishSection = nearYouFirst ? nearYouRail : trendingSection;
 
   const page = (
     <Screen scroll={false} fullWidth style={{ backgroundColor: themeTints.bg }}>
@@ -2164,11 +2165,7 @@ export function DiscoverHomeScreen({
             {/* The place is tappable: search any area, mall or hawker centre to see its food. */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Change location. ${
-                needsDiscoverAreaChoice
-                  ? `Picks across ${discoverHeaderLabel}`
-                  : `${hasManualAreaPick ? "Showing food in" : "You are at"} ${discoverHeaderLabel}`
-              }`}
+              accessibilityLabel={`Change location. ${`${hasManualAreaPick || needsDiscoverAreaChoice ? "Showing food in" : "You are at"} ${discoverHeaderLabel}`}`}
               accessibilityHint="Opens a search for an area, mall or hawker centre"
               hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
               onPress={() =>
@@ -2179,14 +2176,8 @@ export function DiscoverHomeScreen({
               }
               style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
             >
-              {/* A small line over the place name, so the name itself fits beside List / Map:
-                  "Across Singapore" as one title was cut to "Across Singap..." at 390 pt. */}
               <AppText variant="bodySmall" style={{ color: themeTints.secondaryText }}>
-                {needsDiscoverAreaChoice
-                  ? "Picks across"
-                  : hasManualAreaPick
-                    ? "Showing food in"
-                    : "You are at"}
+                {hasManualAreaPick || needsDiscoverAreaChoice ? "Showing food in" : "You are at"}
               </AppText>
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
                 {/* The place slides to the new name when the diner moves or picks another area. */}
@@ -2198,77 +2189,28 @@ export function DiscoverHomeScreen({
                   containerStyle={{ flexShrink: 1 }}
                 />
                 <AppSymbol
-                  name="chevron.down"
-                  fallback={ChevronDown}
+                  name="chevronDown"
                   color={themeTints.isDark ? palette.white : palette.textMuted}
                   size={20}
                 />
               </View>
             </Pressable>
-            {/* Every signed-in diner can switch Discover to the map (when the map ships). */}
-            {FEATURE_FLAGS.mapEnabled ? (
-              <SavedViewSwitch
-                accessibilityLabel="Show Home as a list or on a map"
-                value="list"
-                onPressInMap={() => preloadRoute(navigation, "DiscoverMap")}
-                onChange={() => navigation.navigate("DiscoverMap")}
-              />
+            {isSignedIn && FEATURE_FLAGS.activityEnabled ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Activity"
+                onPress={() => navigation.navigate("ActivityInbox")}
+                style={{
+                  minHeight: 44,
+                  minWidth: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <AppSymbol name="notifications" color={themeTints.text} />
+              </Pressable>
             ) : null}
           </View>
-          {needsDiscoverAreaChoice ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Turn on location"
-              accessibilityHint="Shows stalls near you instead of picks across Singapore"
-              hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
-              onPress={() => void handleUseCurrentLocation()}
-              style={({ pressed }) => ({
-                justifyContent: "center",
-                minHeight: 44,
-                opacity: pressed ? 0.7 : 1,
-              })}
-            >
-              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                Turn on location for stalls near you
-              </AppText>
-            </Pressable>
-          ) : null}
-          {needsDiscoverAreaChoice ? (
-            <UsualAreaChips
-              areas={usualAreas}
-              onPick={(area) => {
-                trackAnalyticsEvent("home_usual_area_picked", { area_id: area.id });
-                setManualSelection(area.name, area.coordinate);
-              }}
-            />
-          ) : null}
-          {
-            needsDiscoverAreaChoice || shownCountLabel === null ? null : shownCountLabel !== "0" ? (
-              <View style={{ alignItems: "baseline", flexDirection: "row" }}>
-                {/* Only the number rolls when the count changes; it stays put while it reloads. */}
-                <NumericText
-                  value={shownCountLabel}
-                  variant="micro"
-                  style={{ color: themeTints.secondaryText }}
-                />
-                <AppText variant="micro" style={{ color: themeTints.secondaryText }}>
-                  {` stalls ${discoverAreaName ? "in this area" : "near you"}`}
-                </AppText>
-              </View>
-            ) : null /* 0 in-area venues: the page shows city-wide fallbacks, so "0 places" misleads. */
-          }
-          {hasManualAreaPick ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Use current location"
-              hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
-              onPress={() => void handleUseCurrentLocation()}
-            >
-              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                Use current location
-              </AppText>
-            </Pressable>
-          ) : null}
         </View>
 
         {/* Search Bar Entry */}
@@ -2306,13 +2248,111 @@ export function DiscoverHomeScreen({
               }}
             >
               <AppSymbol
-                name="magnifyingglass"
-                fallback={Search}
+                name="search"
                 color={themeTints.isDark ? palette.white : palette.textMuted}
                 size={19}
               />
             </View>
           </Pressable>
+        </View>
+
+        <HomeLocationChips
+          focused={isFocused}
+          reloadKey={networkReloadKey}
+          selectedArea={discoverAreaName}
+          selectedPlace={manualPlaceName ?? currentPlace?.name}
+          usualAreas={usualAreas}
+          onPick={(choice) => {
+            if (!choice.coordinate) {
+              navigation.navigate("SearchResults", {
+                browseMode: "stalls",
+                placeId: choice.id,
+                placeName: choice.name,
+              });
+              return;
+            }
+            trackAnalyticsEvent("home_area_picked", { area_id: choice.id });
+            setManualSelection(
+              choice.placeName ? HOME_LAUNCH_AREA.name : choice.name,
+              choice.coordinate,
+              choice.placeName,
+            );
+          }}
+        />
+
+        {firstDishSection}
+
+        <FreshHomeReviews
+          enabled={isFocused && !isDiscoverFiltering && !showInitialDiscoverSkeleton}
+          dishes={areaDishPool}
+          reloadKey={networkReloadKey}
+          onSeeAll={() => navigation.navigate("Reviews")}
+          onOpenDish={(dishId) => {
+            markCatalogTap("dish", dishId);
+            navigation.navigate("DishDetail", { dishId, source: "home" });
+          }}
+        />
+
+        {hasDiscoverContent && isSignedIn && hasAnyDish && !hasTasteProfile ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Start the one-minute taste quiz"
+            onPress={() => navigation.navigate("AdaptiveTasteQuiz")}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing[3],
+              backgroundColor: themeTints.cardBg,
+              borderColor: palette.border,
+              borderWidth: 1,
+              borderRadius: componentRadii.card,
+              padding: spacing[3],
+              opacity: pressed ? 0.75 : 1,
+            })}
+          >
+            <AppSymbol name="yourTaste" color={palette.orange} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="bodyBold">1-minute taste quiz</AppText>
+              <AppText variant="bodySmall" tone="secondary">
+                Help Hungry find dishes you like.
+              </AppText>
+            </View>
+            <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
+          </Pressable>
+        ) : null}
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+          <View style={{ flex: 1 }}>
+            {shownCountLabel && shownCountLabel !== "0" ? (
+              <View style={{ alignItems: "baseline", flexDirection: "row" }}>
+                <NumericText value={shownCountLabel} variant="micro" tone="secondary" />
+                <AppText variant="micro" tone="secondary">
+                  {" "}
+                  stalls in this area
+                </AppText>
+              </View>
+            ) : null}
+            {needsDiscoverAreaChoice || hasManualAreaPick ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={hasManualAreaPick ? "Use current location" : "Turn on location"}
+                onPress={() => void handleUseCurrentLocation()}
+                style={{ justifyContent: "center", minHeight: 44, alignSelf: "flex-start" }}
+              >
+                <AppText variant="micro" tone="accent">
+                  {hasManualAreaPick ? "Use current location" : "Turn on location"}
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+          {FEATURE_FLAGS.mapEnabled ? (
+            <SavedViewSwitch
+              accessibilityLabel="Show Home as a list or on a map"
+              value="list"
+              onPressInMap={() => preloadRoute(navigation, "DiscoverMap")}
+              onChange={() => navigation.navigate("DiscoverMap")}
+            />
+          ) : null}
         </View>
 
         {discoverLoadError ? (
@@ -2325,14 +2365,7 @@ export function DiscoverHomeScreen({
                   ? "Hungry is receiving too many requests. Try again in a moment."
                   : "Check your connection and try again."
             }
-            icon={
-              <AppSymbol
-                name="exclamationmark.magnifyingglass"
-                fallback={SearchX}
-                color={palette.textSecondary}
-                size={28}
-              />
-            }
+            icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
             ctaLabel="Try again"
             onPress={() => {
               void reloadDiscover();
@@ -2411,20 +2444,14 @@ export function DiscoverHomeScreen({
           <EmptyState
             title="No matching results"
             body={filteredEmptyBody}
-            icon={
-              <AppSymbol
-                name="exclamationmark.magnifyingglass"
-                fallback={SearchX}
-                color={palette.textSecondary}
-                size={28}
-              />
-            }
+            icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
             ctaLabel={filteredEmptyCtaLabel}
             onPress={clearDiscoverFilters}
           />
         ) : null}
 
-        {classicsSlot === "top" ? classicsSection : null}
+        {classicsSection}
+        {personalFirst ? trendingSection : null}
 
         {/* Decision action chips */}
         <View style={{ flexDirection: "row", gap: decisionCardGap }}>
@@ -2466,8 +2493,7 @@ export function DiscoverHomeScreen({
                 }}
               >
                 <AppSymbol
-                  name="dice"
-                  fallback={Dices}
+                  name="decideForMe"
                   color={palette.textOnOrange}
                   size={decisionCardIconGraphicSize}
                 />
@@ -2532,8 +2558,7 @@ export function DiscoverHomeScreen({
                 }}
               >
                 <AppSymbol
-                  name="person.2"
-                  fallback={Users}
+                  name="people"
                   color={themeTints.text}
                   size={decisionCardIconGraphicSize}
                 />
@@ -2586,8 +2611,7 @@ export function DiscoverHomeScreen({
                   {forYouTitle}
                 </AppText>
                 <AppSymbol
-                  name="chevron.right"
-                  fallback={ChevronRight}
+                  name="chevronRight"
                   color={themeTints.isDark ? palette.white : palette.textMuted}
                   size={20}
                 />
@@ -2631,14 +2655,7 @@ export function DiscoverHomeScreen({
               <EmptyState
                 title="No matching results"
                 body="No stalls here match your filters."
-                icon={
-                  <AppSymbol
-                    name="exclamationmark.magnifyingglass"
-                    fallback={SearchX}
-                    color={palette.textSecondary}
-                    size={28}
-                  />
-                }
+                icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
                 ctaLabel="Clear filters"
                 onPress={clearDiscoverFilters}
               />
@@ -2662,36 +2679,9 @@ export function DiscoverHomeScreen({
               />
             )}
           </>
-        ) : (
-          <>
-            {personalFirst ? nearYouRail : null}
-            {personalFirst && classicsSlot === "afterNearYou" ? classicsSection : null}
-            <TrendingList
-              title={`Most reviewed ${trendingAreaPhrase}`}
-              bites={showInitialDiscoverSkeleton ? [] : trendingListBites}
-              initialCount={trendingCards.length}
-              onOpen={(bite) => {
-                trackAnalyticsEvent("discover_card_opened", {
-                  surface: "home",
-                  rail: "trending",
-                  kind: "dish",
-                  position: Math.max(
-                    0,
-                    trendingListBites.findIndex((item) => item.id === bite.id),
-                  ),
-                });
-                openBiteDish(bite, "trending_bite_card");
-              }}
-              onPrefetch={(bite) => prefetchBiteCard(bite)}
-              onSeeAll={
-                canOpenDiscoverCollection ? () => openDiscoverCollection("trending") : undefined
-              }
-            />
-            {classicsSlot === "afterTrending" ? classicsSection : null}
-          </>
-        )}
+        ) : null}
 
-        {inMallMode && currentPlace ? (
+        {inMallMode && currentPlace && nearYouRail ? (
           // The food around the mall too, so being inside one never limits Home to its stalls.
           <>
             <TrendingList
@@ -2734,8 +2724,7 @@ export function DiscoverHomeScreen({
                     {`More near ${currentPlace.name}`}
                   </AppText>
                   <AppSymbol
-                    name="chevron.right"
-                    fallback={ChevronRight}
+                    name="chevronRight"
                     color={themeTints.isDark ? palette.white : palette.textMuted}
                     size={20}
                   />
@@ -2783,12 +2772,7 @@ export function DiscoverHomeScreen({
                       justifyContent: "center",
                     }}
                   >
-                    <AppSymbol
-                      name="flame.fill"
-                      fallback={Flame}
-                      color={palette.textOnOrange}
-                      size={22}
-                    />
+                    <AppSymbol name="streak" color={palette.textOnOrange} size={22} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <AppText variant="bodyBold" style={{ color: themeTints.text }}>
@@ -2799,8 +2783,7 @@ export function DiscoverHomeScreen({
                     </AppText>
                   </View>
                   <AppSymbol
-                    name="chevron.right"
-                    fallback={ChevronRight}
+                    name="chevronRight"
                     color={themeTints.isDark ? palette.white : palette.textMuted}
                     size={20}
                   />
@@ -2809,8 +2792,9 @@ export function DiscoverHomeScreen({
             </View>
 
             {/* Rails: each is the same memoised rail over its own collection. */}
-            {personalFirst ? null : nearYouRail}
-            {!personalFirst && classicsSlot === "afterNearYou" ? classicsSection : null}
+            {showNearYouRail && !personalFirst && !inMallMode && trendingCards.length > 0
+              ? nearYouRail
+              : null}
 
             {networkPicks.length > 0 && !isDiscoverFiltering ? (
               <NetworkPicksSection
@@ -2848,7 +2832,8 @@ export function DiscoverHomeScreen({
             peopleLinksEnabled() &&
             followedCount < HOME_PEOPLE_FOLLOW_THRESHOLD ? (
               <PeopleSuggestionsSection
-                title="People you may know"
+                tasteMatchesOnly
+                minimum={3}
                 max={3}
                 onOpen={(person) =>
                   navigation.navigate("UserProfile", {
@@ -2990,8 +2975,7 @@ export function DiscoverHomeScreen({
                         : `Stalls ${discoverAreaPhrase}`}
                     </AppText>
                     <AppSymbol
-                      name="chevron.right"
-                      fallback={ChevronRight}
+                      name="chevronRight"
                       color={themeTints.isDark ? palette.white : palette.textMuted}
                       size={20}
                     />
@@ -3046,6 +3030,34 @@ export function DiscoverHomeScreen({
           </>
         )}
         {moreSections}
+        <View
+          style={{
+            gap: spacing[2],
+            borderRadius: componentRadii.card,
+            backgroundColor: themeTints.cardBg,
+            padding: spacing[3],
+          }}
+        >
+          <AppText variant="h3" accessibilityRole="header">
+            More places to eat
+          </AppText>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+            <Button
+              label="Across Singapore"
+              fullWidth={false}
+              variant="secondary"
+              onPress={() =>
+                navigation.navigate("SearchResults", { browseMode: "dishes", countrywide: true })
+              }
+            />
+            <Button
+              label="Add a dish"
+              fullWidth={false}
+              variant="ghost"
+              onPress={() => navigation.navigate("MainTabs", { screen: "Create" })}
+            />
+          </View>
+        </View>
         {/* The feedback ask comes after the food, so the first screen is all food (round six). */}
         <HomeFeedbackCard />
       </ScrollView>

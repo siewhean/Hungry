@@ -173,6 +173,10 @@ test("the stall rail is headed 'More from this stall' with the stall name under 
 
 test("without a palate the quiz is a short button with the reason as a helper line", async () => {
   stubReviews([]);
+  stub(getHungryService().discovery, "getDishDisplayFacts", async () => ({
+    savedCount: 0,
+    tasteVerified: true,
+  }));
   setPalateless();
   const { view } = await open();
   assert.ok(view.findByLabel("Take the taste quiz"));

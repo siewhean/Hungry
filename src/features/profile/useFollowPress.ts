@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import { Alert } from "react-native";
 
-import { followUserAfterSignIn } from "@/features/auth/finishGuestAction";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { confirmHaptic } from "@/lib/haptics";
 import { useSocialStore } from "@/store/useSocialStore";
@@ -32,7 +31,7 @@ export function useFollowPress() {
             name: "UserProfile",
             params: { authorName: name, authorAvatarUrl: avatarUrl, authorId: userId },
           },
-          () => followUserAfterSignIn(userId),
+          { kind: "follow-user", targetId: userId },
         )
       ) {
         return;

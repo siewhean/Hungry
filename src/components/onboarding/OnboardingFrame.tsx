@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FlowProgressBar } from "@/components/onboarding/FlowProgressBar";
@@ -24,6 +24,8 @@ type Props = {
 /** Back arrow and the one progress bar on top, the content in the middle, buttons below. */
 export function OnboardingFrame({ screen, onBack, children, footer, scroll = true }: Props) {
   const { palette, spacing } = useHungryTheme();
+  const compact = useWindowDimensions().width < 360;
+  const horizontalPadding = compact ? spacing[2] : spacing[3];
   return (
     <SafeAreaView
       style={{ flex: 1, backgroundColor: palette.bg }}
@@ -34,9 +36,9 @@ export function OnboardingFrame({ screen, onBack, children, footer, scroll = tru
           alignItems: "center",
           flexDirection: "row",
           gap: spacing[2],
-          minHeight: 64,
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
+          minHeight: compact ? 52 : 64,
+          paddingHorizontal: horizontalPadding,
+          paddingVertical: compact ? spacing[1] : spacing[3],
         }}
       >
         <Pressable
@@ -54,13 +56,15 @@ export function OnboardingFrame({ screen, onBack, children, footer, scroll = tru
 
       {scroll ? (
         <ScrollView
-          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[3] }}
+          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: horizontalPadding }}
           keyboardShouldPersistTaps="handled"
         >
           {children}
         </ScrollView>
       ) : (
-        <View style={{ flex: 1, gap: spacing[3], paddingHorizontal: spacing[3] }}>{children}</View>
+        <View style={{ flex: 1, gap: spacing[3], paddingHorizontal: horizontalPadding }}>
+          {children}
+        </View>
       )}
 
       {footer ? (

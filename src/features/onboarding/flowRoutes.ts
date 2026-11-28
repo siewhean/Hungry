@@ -2,8 +2,7 @@ import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import type { OnboardingFlowScreen } from "./onboardingFlow";
 
 /**
- * The routes of the new first-run flow, in order. `TasteQuiz` holds the six taste sliders, so the
- * 22 numbered screens in onboardingFlow.ts fit 17 routes.
+ * The 15 routes of the default first-run flow, in progress order.
  */
 export const SLIDER_FLOW_ROUTES = [
   "OnboardingWelcome",
@@ -12,8 +11,6 @@ export const SLIDER_FLOW_ROUTES = [
   "OnboardingAreas",
   "OnboardingMealTimes",
   "OnboardingPalateIntro",
-  "TasteQuiz",
-  "OnboardingPalateReveal",
   "DietaryPreferences",
   "OnboardingDishGrid",
   "OnboardingPrice",
@@ -58,11 +55,13 @@ export function nextOnboardingRoute<From extends FlowFromRoute>(
   }
   const position = from === "ManualLocationPicker" ? "LocationPermission" : from;
   const index = SLIDER_FLOW_ROUTES.indexOf(position as SliderFlowRoute);
+  // A stale navigation event from the retired taste step still lands on Dietary.
+  if (from === "TasteQuiz") return "DietaryPreferences" as NextRoute<From>;
   const next = SLIDER_FLOW_ROUTES[Math.min(SLIDER_FLOW_ROUTES.length - 1, index + 1)]!;
   return next as NextRoute<From>;
 }
 
-/** The numbered screen a route shows first (the taste sliders count from `taste-spicy`). */
+/** The progress screen of each first-run route. */
 const SCREEN_OF_ROUTE: Record<SliderFlowRoute, OnboardingFlowScreen> = {
   OnboardingWelcome: "splash",
   OnboardingName: "name",
@@ -70,8 +69,6 @@ const SCREEN_OF_ROUTE: Record<SliderFlowRoute, OnboardingFlowScreen> = {
   OnboardingAreas: "areas",
   OnboardingMealTimes: "meal-times",
   OnboardingPalateIntro: "palate-intro",
-  TasteQuiz: "taste-spicy",
-  OnboardingPalateReveal: "palate-reveal",
   DietaryPreferences: "dietary",
   OnboardingDishGrid: "dish-grid",
   OnboardingPrice: "price",

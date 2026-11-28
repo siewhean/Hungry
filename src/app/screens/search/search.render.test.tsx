@@ -128,7 +128,7 @@ test("place-scoped results name the place and offer no radius widening (SEARCH-X
   assert.equal(requests[0]?.buildingId, "maxwell");
   assert.match(view.text(), /No stalls at Maxwell Food Centre/);
   assert.doesNotMatch(view.text(), /within 3 km/);
-  assert.equal(view.findByText("Search all Singapore"), null);
+  assert.equal(view.findByText("Search all of Singapore"), null);
   // X8: without text inside a place the order is really "Top rated".
   assert.match(view.text(), /Top rated/);
 });
@@ -137,13 +137,13 @@ test("browsing near the user still offers to widen, and the summary says within 
   stubCatalog({ listDishes: async () => page<CatalogRawDishCard>([]) });
   const view = await renderResults({ browseMode: "dishes" });
   assert.match(view.text(), /No dishes within 3 km/);
-  assert.ok(view.findByText("Search all Singapore"));
+  assert.ok(view.findByText("Search all of Singapore"));
   assert.match(view.text(), /Nearest/, "Best match without text is shown as Nearest");
   // SEARCH-16: the mode switch is a tablist of tabs; sort options are radios.
   const tabs = view.container.querySelectorAll('[role="tab"]');
   assert.deepEqual(
     Array.from(tabs).map((tab) => tab.textContent),
-    ["Dishes", "Stalls"],
+    ["Dishes", "Stalls", "Reviews"],
   );
   assert.equal(view.container.querySelectorAll('[role="radio"]').length, 4);
 });
@@ -961,33 +961,43 @@ test("parsed filters that find nothing fall back to the whole text, with a note 
   assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
 });
 
-test('SR5-1: "halal laksa under $5" with no halal tags relaxes to the dish words, never the raw text', async () => {
+test("a halal request never displays unconfirmed matches", async () => {
   const requests: CatalogPageRequest[] = [];
   stubCatalog({
     listDishes: async (request) => {
       requests.push(request);
-      const filtered = (request.dietaryFlags?.length ?? 0) > 0 || request.maxPrice !== undefined;
-      // Only a request for exactly "laksa" with no filters finds the dish.
-      return page(!filtered && request.query === "laksa" ? [dishCard("1", { name: "Laksa" })] : []);
+      return { ...page<CatalogRawDishCard>([]), halalUnconfirmedCount: 3 };
     },
+    listVenues: async () => page<CatalogRawVenueCard>([]),
     listPlaces: async () => [],
     suggest: async () => [],
   });
-  const view = await renderResults({
-    browseMode: "dishes",
-    initialQuery: "halal laksa under $5",
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "halal laksa under $5" });
+  await wait(500);
+  assert.ok(requests.every((request) => request.dietaryFlags?.includes("halal")));
+  assert.match(
+    view.findByTestId("search-halal-note")?.textContent ?? "",
+    /3 matching dishes have unconfirmed Halal status/,
+  );
+  assert.ok(view.findByTestId("search-empty-state"));
+  assert.ok(view.findByText("Nearest matches"));
+  assert.ok(view.findByText("Add this dish"));
+});
+
+test("a submitted query enters recents only after a matching page", async () => {
+  useSearchStore.setState({ recentSearches: [] });
+  stubCatalog({
+    listDishes: async (request) =>
+      page(request.query === "laksa" ? [dishCard("test", { name: "Laksa" })] : []),
+    listVenues: async () => page<CatalogRawVenueCard>([]),
+    listPlaces: async () => [],
+    suggest: async () => [],
   });
-  await wait(500);
-  await wait(500);
-  assert.equal(requests[0]?.query, "laksa");
-  assert.equal(requests.at(-1)?.query, "laksa", "the raw text 'under 5' words are never sent");
-  assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
-  assert.equal(requests.at(-1)?.maxPrice, undefined);
-  const note = view.findByTestId("search-parsed-relaxed-note");
-  assert.ok(note);
-  assert.match(note.textContent ?? "", /Nothing matched with Halal, Under S\$5/);
-  assert.match(note.textContent ?? "", /these results are for "laksa"/);
-  assert.match(view.text(), /Laksa/);
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "zzzxq" });
+  assert.deepEqual(useSearchStore.getState().recentSearches, []);
+  await view.unmount();
+  await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  assert.deepEqual(useSearchStore.getState().recentSearches, ["laksa"]);
 });
 
 test("SR5-1: when even the dish words find nothing there is no claim, just the empty state", async () => {
@@ -1412,7 +1422,7 @@ test("SEARCH-20: an expired release mid-scroll reloads page 1 on the active rele
   assert.equal(view.findByText(/Couldn't load more|Retry/), null);
 });
 
-test("SEARCH-19: Search all Singapore applies only to the scope it was tapped for", async () => {
+test("SEARCH-19: Search all of Singapore applies only to the scope it was tapped for", async () => {
   const requests: { mode: string; request: CatalogPageRequest }[] = [];
   stubCatalog({
     listDishes: async (request) => {
@@ -1426,7 +1436,7 @@ test("SEARCH-19: Search all Singapore applies only to the scope it was tapped fo
     listPlaces: async () => [],
   });
   const view = await renderResults({ browseMode: "dishes" });
-  await view.press(view.findByText("Search all Singapore"));
+  await view.press(view.findByText("Search all of Singapore"));
   await wait(100);
   await view.settle();
   assert.equal(requests.at(-1)?.request.radiusMeters, 30_000, "widened for this browse");
@@ -1440,7 +1450,7 @@ test("SEARCH-19: Search all Singapore applies only to the scope it was tapped fo
   const last = requests.at(-1);
   assert.equal(last?.mode, "stalls");
   assert.notEqual(last?.request.radiusMeters, 30_000, "a new scope starts at the normal radius");
-  assert.ok(view.findByText("Search all Singapore"), "and offers to widen again");
+  assert.ok(view.findByText("Search all of Singapore"), "and offers to widen again");
 });
 
 test("SEARCH-9: a typed query that settles sends one search_query; quick typing sends none", async () => {

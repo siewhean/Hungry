@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
-import { User } from "lucide-react-native";
+import { User } from "@/components/ui/appSymbolIcons";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { AchievementBadgeArt, medalMetal } from "@/components/gamification/AchievementBadgeArt";

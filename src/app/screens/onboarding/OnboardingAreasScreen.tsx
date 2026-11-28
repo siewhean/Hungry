@@ -18,6 +18,8 @@ type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingAreas">
 
 /** The areas offered before the person types anything. */
 const POPULAR_AREA_IDS = [
+  "jurong-west",
+  "boon-lay",
   "tampines",
   "jurong-east",
   "orchard",

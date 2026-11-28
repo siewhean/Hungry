@@ -179,10 +179,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
     setState("loading");
     setAttempt((current) => current + 1);
   }, []);
-  const goHome = useCallback(
-    () => navigation.navigate("MainTabs", { screen: "Review" }),
-    [navigation],
-  );
+  const goHome = useCallback(() => navigation.navigate("Reviews"), [navigation]);
   const refreshSafety = useCallback(() => setSafetyVersion((current) => current + 1), []);
 
   const ownReviewEditor = useOwnReviewEditor({

@@ -27,7 +27,7 @@ import {
   Trophy,
   RotateCcw,
   CheckCircle2,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { AccessibleImage, AppSymbol, AppText, Button } from "@/components/ui";

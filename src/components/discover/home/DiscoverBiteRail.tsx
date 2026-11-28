@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { PriceBasisTag } from "@/components/dish/PriceLabels";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { AppSymbol, AppText, PressableScale, RailScrollView } from "@/components/ui";

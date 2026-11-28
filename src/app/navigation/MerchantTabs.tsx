@@ -5,7 +5,7 @@ import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import type { NavigationProp } from "@react-navigation/native";
 import type { SFSymbol } from "expo-symbols";
-import { LayoutDashboard, UtensilsCrossed, BarChart3, Store } from "lucide-react-native";
+import { LayoutDashboard, UtensilsCrossed, BarChart3, Store } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FindYourStall } from "@/components/merchant/FindYourStall";

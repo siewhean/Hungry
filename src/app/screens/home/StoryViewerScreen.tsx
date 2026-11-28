@@ -21,7 +21,7 @@ import Reanimated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Heart, Share2 } from "lucide-react-native";
+import { Heart, Share2 } from "@/components/ui/appSymbolIcons";
 import { AccessibleImage, AppText, IconButton, Avatar } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";

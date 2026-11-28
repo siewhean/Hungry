@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { Modal, Pressable, ScrollView, Switch, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -166,35 +166,46 @@ function LeaderboardRowView({
   const { componentRadii, palette, spacing } = useHungryTheme();
   const score = boardScoreLabel(board, row.score);
   return (
-    <Pressable
-      testID={`leaderboard-row-${row.userId}`}
-      accessibilityRole={onPress ? "button" : "text"}
-      accessibilityLabel={`${rankLabel(row.rank)}, ${row.isMe ? "you" : row.displayName}, ${score}`}
-      disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => ({
+    <View
+      style={{
         alignItems: "center",
-        backgroundColor: row.isMe ? palette.bgSoft : pressed ? palette.bgSoft : palette.surface,
+        backgroundColor: row.isMe ? palette.bgSoft : palette.surface,
         borderRadius: componentRadii.card,
         flexDirection: "row",
-        gap: spacing[3],
-        minHeight: 56,
-        paddingHorizontal: spacing[3],
-      })}
+        paddingRight: showFollow ? spacing[3] : 0,
+      }}
     >
-      <View style={{ alignItems: "center", flexDirection: "row", gap: 2, width: 44 }}>
-        {row.rank <= 3 ? <AppSymbol name="topRank" size={14} color={palette.accentText} /> : null}
-        <AppText variant="bodyBold">{row.rank}</AppText>
-      </View>
-      <Avatar name={row.displayName} uri={row.avatarUrl} size={36} />
-      <AppText variant="bodyBold" numberOfLines={1} style={{ flex: 1 }}>
-        {row.isMe ? "You" : row.displayName}
-      </AppText>
-      <AppText variant="bodySmall" tone="secondary">
-        {score}
-      </AppText>
+      <Pressable
+        testID={`leaderboard-row-${row.userId}`}
+        accessibilityRole={onPress ? "button" : "text"}
+        accessibilityLabel={`${rankLabel(row.rank)}, ${row.isMe ? "you" : row.displayName}, ${score}`}
+        disabled={!onPress}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          alignItems: "center",
+          backgroundColor: pressed ? palette.bgSoft : "transparent",
+          borderRadius: componentRadii.card,
+          flex: 1,
+          flexDirection: "row",
+          gap: spacing[3],
+          minHeight: 56,
+          paddingHorizontal: spacing[3],
+        })}
+      >
+        <View style={{ alignItems: "center", flexDirection: "row", gap: 2, width: 44 }}>
+          {row.rank <= 3 ? <AppSymbol name="topRank" size={14} color={palette.accentText} /> : null}
+          <AppText variant="bodyBold">{row.rank}</AppText>
+        </View>
+        <Avatar name={row.displayName} uri={row.avatarUrl} size={36} />
+        <AppText variant="bodyBold" numberOfLines={1} style={{ flex: 1 }}>
+          {row.isMe ? "You" : row.displayName}
+        </AppText>
+        <AppText variant="bodySmall" tone="secondary">
+          {score}
+        </AppText>
+      </Pressable>
       {showFollow ? <RowFollowButton row={row} /> : null}
-    </Pressable>
+    </View>
   );
 }
 
@@ -308,7 +319,7 @@ export function LeaderboardScreen({ navigation }: Props) {
   const [pickedBoard, setBoard] = useState<LeaderboardBoard | null>(null);
   const board = pickedBoard ?? openingBoard;
   const [period, setPeriod] = useState<LeaderboardPeriod>("week");
-  const [scope, setScope] = useState<LeaderboardScope>("everyone");
+  const [scope, setScope] = useState<LeaderboardScope>("following");
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
   const [reloadKey, setReloadKey] = useState(0);
@@ -319,6 +330,44 @@ export function LeaderboardScreen({ navigation }: Props) {
   const [isSharingRank, setIsSharingRank] = useState(false);
   const [isShowingPoints, setIsShowingPoints] = useState(false);
   const profile = useProfileStore((state) => state.profile);
+  const [visibility, setVisibility] = useState<{ owner: string; visible: boolean } | null>(null);
+  const visibleOnBoard = visibility?.owner === profile.id ? visibility.visible : null;
+  const [savingVisibility, setSavingVisibility] = useState(false);
+  const [visibilityError, setVisibilityError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const visibility = getHungryService().leaderboard.getVisibility;
+    if (!visibility) return;
+    void visibility()
+      .then((visible) => {
+        if (active) setVisibility({ owner: profile.id, visible });
+      })
+      .catch((error) => reportError(error, { screen: "Leaderboard", action: "read_visibility" }));
+    return () => {
+      active = false;
+    };
+  }, [profile.id]);
+
+  async function changeVisibility(visible: boolean) {
+    const update = getHungryService().leaderboard.setVisibility;
+    if (!update || savingVisibility) return;
+    const owner = profile.id;
+    setSavingVisibility(true);
+    setVisibilityError(false);
+    try {
+      const updated = await update(visible);
+      if (useProfileStore.getState().profile.id !== owner) return;
+      setVisibility({ owner, visible: updated });
+      if (!updated) setRows((current) => current.filter((row) => !row.isMe));
+      setReloadKey((key) => key + 1);
+    } catch (error) {
+      reportError(error, { screen: "Leaderboard", action: "save_visibility" });
+      if (useProfileStore.getState().profile.id === owner) setVisibilityError(true);
+    } finally {
+      setSavingVisibility(false);
+    }
+  }
 
   useEffect(() => {
     let isActive = true;
@@ -344,7 +393,7 @@ export function LeaderboardScreen({ navigation }: Props) {
     return () => {
       isActive = false;
     };
-  }, [reloadKey]);
+  }, [profile.id, reloadKey]);
 
   useEffect(() => {
     let isActive = true;
@@ -367,7 +416,7 @@ export function LeaderboardScreen({ navigation }: Props) {
     return () => {
       isActive = false;
     };
-  }, [board, period, scope, reloadKey]);
+  }, [board, period, profile.id, scope, reloadKey]);
 
   const openPerson = (row: LeaderboardRow) =>
     navigation.navigate("UserProfile", {
@@ -376,9 +425,9 @@ export function LeaderboardScreen({ navigation }: Props) {
       authorAvatarUrl: row.avatarUrl,
     });
 
-  const ownRank = summaryRankFor(summary, board, period);
-  const rankCard = rankCardModel(summary);
-  const movementText = movementLabel(movement);
+  const ownRank = visibleOnBoard === false ? null : summaryRankFor(summary, board, period);
+  const rankCard = visibleOnBoard === false ? null : rankCardModel(summary);
+  const movementText = visibleOnBoard === false ? null : movementLabel(movement);
   const ownScore = board === "trending" ? null : period === "week" ? summary?.weekPoints : null;
   const cardStyle = {
     backgroundColor: palette.surface,
@@ -457,8 +506,8 @@ export function LeaderboardScreen({ navigation }: Props) {
             />
           ))}
           <Chip
-            label="Following"
-            accessibilityLabel="Only people you follow"
+            label="Friends"
+            accessibilityLabel="Friends, only people you follow"
             selected={scope === "following"}
             leftIcon={<AppSymbol name="following" size={14} color={palette.text} />}
             onPress={() =>
@@ -466,6 +515,30 @@ export function LeaderboardScreen({ navigation }: Props) {
             }
           />
         </View>
+        {visibleOnBoard !== null ? (
+          <View style={{ gap: spacing[1] }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <AppText variant="body">Show me on leaderboards</AppText>
+              <Switch
+                accessibilityLabel="Show me on leaderboards"
+                value={visibleOnBoard}
+                disabled={savingVisibility}
+                onValueChange={(visible) => void changeVisibility(visible)}
+              />
+            </View>
+            {visibilityError ? (
+              <AppText variant="bodySmall" accessibilityLiveRegion="polite">
+                Could not update visibility. Try again.
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
         {board === "active" ? (
           <View style={{ gap: spacing[1] }}>
             <SegmentedControl

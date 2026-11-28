@@ -12,7 +12,7 @@
 import { useState, useMemo } from "react";
 import { Pressable, Switch, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { ChevronDown, ChevronRight, Wifi, WifiOff, Zap } from "lucide-react-native";
+import { ChevronDown, ChevronRight, Wifi, WifiOff, Zap } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AppText, Badge, Button, Card, Screen } from "@/components/ui";
@@ -834,8 +834,8 @@ export function DeveloperLauncherScreen({ navigation }: Props) {
             />
             <DevButton
               label="Review"
-              onPressIn={() => preloadRoute(navigation, "MainTabs", { screen: "Review" })}
-              onPress={() => navigation.navigate("MainTabs", { screen: "Review" })}
+              onPressIn={() => preloadRoute(navigation, "Reviews")}
+              onPress={() => navigation.navigate("Reviews")}
             />
             <DevButton
               label="Composer"

@@ -664,3 +664,21 @@ test("STALL-LOC2 / R5-STALL-6: the subtitle opens the stall in Google Maps by na
   assert.match(query, /^Tian Tian Chicken Rice/, "searches by the stall name first");
   assert.doesNotMatch(query, /^-?\d+\.\d+,-?\d+\.\d+$/, "never a bare coordinate pair");
 });
+
+test("stall detail presents a published unit, related stalls and a verified cleaning closure", async () => {
+  override(getHungryService().discovery, "getStallRefinements", async (id) => {
+    assert.equal(id, STALL);
+    return {
+      neighbors: [{ id: "venue-neighbor", name: "Neighbouring stall", unitNumber: "#01-02" }],
+      startHere: [{ id: "venue-start", name: "Stall with a menu", unitNumber: "#01-03" }],
+      cleaningUntil: new Date(Date.now() + 60_000).toISOString(),
+    };
+  });
+  const view = await openStall();
+  assert.ok(view.container.querySelector('[data-testid="stall-prominent-unit"]'));
+  assert.ok(view.findByText(/^Also at /));
+  assert.ok(view.findByText("Start here"));
+  assert.ok(view.findByText("Neighbouring stall"));
+  assert.ok(view.findByText("Stall with a menu"));
+  assert.ok(view.findByText("Closed for cleaning"));
+});

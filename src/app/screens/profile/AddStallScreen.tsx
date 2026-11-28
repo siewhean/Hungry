@@ -3,7 +3,7 @@ import { PanResponder, Platform, Pressable, ScrollView, View } from "react-nativ
 import * as ImagePicker from "expo-image-picker";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
-import { Clock, GripVertical, ImagePlus, Plus, Store, X } from "lucide-react-native";
+import { Clock, GripVertical, ImagePlus, Plus, Store, X } from "@/components/ui/appSymbolIcons";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 
 import type { ProfileStackParamList } from "@/app/navigation/navigationTypes";

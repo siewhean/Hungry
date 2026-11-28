@@ -30,21 +30,25 @@ test("a swipe from the right edge moves to the next page, only moving left", () 
   assert.equal(classifySwipe({ ...base, startX: 384, translationX: 110 }), null);
 });
 
-test("the tab bar order follows the flags and Create sits before Reviews", () => {
+test("the tab bar order follows the flags and Create sits before Saved", () => {
   assert.deepEqual(mainTabOrder({ reviewCreationEnabled: true }), [
     "Discover",
     "Create",
-    "Review",
+    "Saved",
     "Profile",
   ]);
-  assert.deepEqual(mainTabOrder({ reviewCreationEnabled: false }), ["Discover", "Profile"]);
+  assert.deepEqual(mainTabOrder({ reviewCreationEnabled: false }), [
+    "Discover",
+    "Saved",
+    "Profile",
+  ]);
 });
 
 test("the neighbour tab is the next or previous in the bar, and none past the ends", () => {
   const order = mainTabOrder({ reviewCreationEnabled: true });
   assert.equal(adjacentTabKey(order, "Discover", "next"), "Create");
-  assert.equal(adjacentTabKey(order, "Review", "previous"), "Create");
-  assert.equal(adjacentTabKey(order, "Review", "next"), "Profile");
+  assert.equal(adjacentTabKey(order, "Saved", "previous"), "Create");
+  assert.equal(adjacentTabKey(order, "Saved", "next"), "Profile");
   assert.equal(adjacentTabKey(order, "Discover", "previous"), undefined);
   assert.equal(adjacentTabKey(order, "Profile", "next"), undefined);
 });

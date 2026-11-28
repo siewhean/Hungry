@@ -54,3 +54,10 @@ test("a draft saved by the old flow is dropped when the slider flow is on", () =
   assert.deepEqual(onboardingEntryRoute().params, { screen: "OnboardingWelcome" });
   assert.equal(useOnboardingDraftStore.getState().route, null);
 });
+
+test("a draft paused on a retired slider or palate reveal resumes on dietary preferences", () => {
+  for (const route of ["TasteQuiz", "OnboardingPalateReveal"] as const) {
+    useOnboardingDraftStore.getState().rememberRoute(route);
+    assert.equal(onboardingEntryRoute().state?.routes.at(-1)?.name, "DietaryPreferences");
+  }
+});

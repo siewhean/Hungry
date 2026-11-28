@@ -29,7 +29,7 @@ type LoadState =
   | { status: "error" }
   | { status: "ready"; dishes: DishDetail[] };
 
-/** Screen 20: the three best fits, each with the reason it was picked. */
+/** The three best fits from the launch area. */
 export function OnboardingResultsScreen({ navigation }: Props) {
   useOnboardingScreenViewed("results");
   const { palette, radii, spacing } = useHungryTheme();
@@ -39,7 +39,6 @@ export function OnboardingResultsScreen({ navigation }: Props) {
 
   useEffect(() => {
     let active = true;
-    setState({ status: "loading" });
     loadOnboardingDishPool()
       .then((pool) => {
         if (!active) return;
@@ -85,7 +84,7 @@ export function OnboardingResultsScreen({ navigation }: Props) {
         pose="celebrate"
         lineId="results"
         text={
-          dishes.length > 0 ? "Here is what I would eat first." : "Your picks will show up on Home."
+          dishes.length > 0 ? "What I’d try in Jurong West." : "Your picks will show up on Home."
         }
       />
       {state.status === "loading" ? (
@@ -106,13 +105,16 @@ export function OnboardingResultsScreen({ navigation }: Props) {
             label="Try again"
             variant="secondary"
             fullWidth={false}
-            onPress={() => setAttempt((count) => count + 1)}
+            onPress={() => {
+              setState({ status: "loading" });
+              setAttempt((count) => count + 1);
+            }}
           />
         </View>
       ) : null}
       {state.status === "ready" && dishes.length === 0 ? (
         <AppText variant="bodySmall" tone="secondary">
-          Nothing fits your diet and budget near you yet. More appear on Home as stalls add them.
+          No picks match your preferences in Jurong West yet. You can continue to Home.
         </AppText>
       ) : null}
 
@@ -137,7 +139,7 @@ export function OnboardingResultsScreen({ navigation }: Props) {
                 {detail}
               </AppText>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
-                {(reasons.length > 0 ? reasons : ["Popular near you"]).map((reason) => (
+                {(reasons.length > 0 ? reasons : ["In the launch area"]).map((reason) => (
                   <View
                     key={reason}
                     style={{

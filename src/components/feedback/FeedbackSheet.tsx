@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, View } from "react-native";
 
 import { AppText, Button, CelebrationBurst, Chip, DismissibleSheet, Input } from "@/components/ui";
@@ -11,7 +11,7 @@ import {
 } from "@/features/feedback/feedback";
 import { successHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
-import { openTrustedExternalUrl } from "@/lib/security/safeLinking";
+import { createClientReviewId } from "@/features/review/reviewDraft";
 import { useHungryTheme } from "@/theme";
 
 type Props = { visible: boolean; onClose: () => void };
@@ -24,29 +24,44 @@ export function FeedbackSheet({ visible, onClose }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
+  const [sending, setSending] = useState(false);
+  const pending = useRef(false);
+  const request = useRef<{ id: string; category: FeedbackCategory; message: string } | null>(null);
+
   const close = () => {
+    if (pending.current) return;
     onClose();
+    request.current = null;
+    setCategory("idea");
     setMessage("");
     setNotice(null);
     setSent(false);
   };
 
-  const submit = () => {
-    const result = sendFeedback(category, message);
-    if (result.status === "sent") {
-      successHaptic();
-      setSent(true);
-      setNotice(null);
-    } else if (result.status === "too_many") {
-      setNotice("That is a lot of feedback for one day. Please try again tomorrow.");
-    } else if (result.status === "use_email") {
-      // Usage analytics is off, so nothing is sent from here: the person's mail app opens instead.
-      openTrustedExternalUrl(result.mailto)
-        .then(close)
-        .catch((error: unknown) => {
-          reportError(error, { area: "feedback_email" });
-          setNotice("We could not open your mail app. Please email us from Contact us.");
-        });
+  const submit = async () => {
+    if (pending.current) return;
+    const text = message.trim();
+    if (!text) return;
+    if (request.current?.category !== category || request.current.message !== text) {
+      request.current = { id: createClientReviewId(), category, message: text };
+    }
+    pending.current = true;
+    setSending(true);
+    setNotice(null);
+    try {
+      const result = await sendFeedback(request.current.id, category, text);
+      if (result.status === "sent") {
+        successHaptic();
+        setSent(true);
+      } else if (result.status === "too_many") {
+        setNotice("That is a lot of feedback for one day. Please try again tomorrow.");
+      }
+    } catch (error) {
+      reportError(error, { area: "settings_feedback" });
+      setNotice("We couldn't confirm your feedback. Please try again.");
+    } finally {
+      pending.current = false;
+      setSending(false);
     }
   };
 
@@ -88,7 +103,9 @@ export function FeedbackSheet({ visible, onClose }: Props) {
                           key={entry.id}
                           label={entry.label}
                           selected={entry.id === category}
-                          onPress={() => setCategory(entry.id)}
+                          onPress={() => {
+                            if (!sending) setCategory(entry.id);
+                          }}
                           style={{ flex: 1 }}
                         />
                       ))}
@@ -101,13 +118,18 @@ export function FeedbackSheet({ visible, onClose }: Props) {
                 placeholder={FEEDBACK_PLACEHOLDERS[category]}
                 value={message}
                 onChangeText={setMessage}
+                editable={!sending}
                 multiline
                 maxLength={FEEDBACK_MAX_LENGTH}
                 style={{ minHeight: 110, textAlignVertical: "top" }}
                 errorText={notice ?? undefined}
                 error={Boolean(notice)}
               />
-              <Button label="Send" disabled={message.trim().length === 0} onPress={submit} />
+              <Button
+                label="Send"
+                disabled={sending || message.trim().length === 0}
+                onPress={() => void submit()}
+              />
             </>
           )}
         </View>

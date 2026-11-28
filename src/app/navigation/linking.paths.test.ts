@@ -24,6 +24,9 @@ test("shared content links open their screen over Home", () => {
   assert.deepEqual(target("venue/v1"), { name: "StallDetail", params: { venueId: "v1" } });
   assert.deepEqual(target("stall/v1"), { name: "StallDetail", params: { venueId: "v1" } });
   assert.deepEqual(target("review/r1"), { name: "ReviewDetail", params: { reviewId: "r1" } });
+  assert.deepEqual(target("reviews"), { name: "Reviews", params: undefined });
+  assert.equal(signedIn.getStateFromPath("reviews")?.routes[0]?.name, "MainTabs");
+  assert.deepEqual(target("saved"), { name: "MainTabs", params: { screen: "Saved" } });
   assert.deepEqual(target("user/u1"), { name: "UserProfile", params: { authorId: "u1" } });
   assert.deepEqual(target("portfolio/p1"), {
     name: "PortfolioPublicView",

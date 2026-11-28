@@ -13,7 +13,7 @@ import {
   type RouteProp,
 } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Dices } from "lucide-react-native";
+import { Dices } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { LocationGate } from "@/components/discover/LocationGate";
