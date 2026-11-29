@@ -1,27 +1,16 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type {
   MaterialTopTabBarProps,
   MaterialTopTabNavigationProp,
 } from "@react-navigation/material-top-tabs";
-import {
-  useFocusEffect,
-  useNavigation,
-  useRoute,
-  type NavigationAction,
-  type NavigationProp,
-  type Router,
-  type TabNavigationState,
-} from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { Bookmark, House, PenLine, User } from "@/components/ui/appSymbolIcons";
 import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { createNativeBottomTabNavigator } from "@react-navigation/bottom-tabs/unstable";
 
-import { PostTabPage } from "@/components/review/PostTabPage";
 import { AppBottomTabItem, Skeleton } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
-import { preloadRoute } from "@/features/navigation/prefetch";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useAchievementsLoopEnabled, useNextStamp } from "@/features/passport/useNextStamp";
 import { mainTabOrder } from "@/features/navigation/swipeIntent";
@@ -31,7 +20,7 @@ import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { useTranslation } from "@/lib/i18n/useTranslation";
 import { useHungryTheme } from "@/theme";
 import { createEdgeSwipeTabNavigator } from "./EdgeSwipeTabs";
-import type { MainTabParamList, RootStackParamList } from "./navigationTypes";
+import type { MainTabParamList } from "./navigationTypes";
 import { tabBarBottomPadding } from "./tabBarMetrics";
 
 const Tab = createEdgeSwipeTabNavigator<MainTabParamList>();
@@ -144,21 +133,6 @@ const MAIN_TAB_ORDER = mainTabOrder({
   favouritesEnabled: FEATURE_FLAGS.favouritesEnabled,
 });
 
-/**
- * Opens the Post card (the review composer) from the bottom, the way the Post button does. A
- * guest signs in first and lands on the composer afterwards.
- */
-function useOpenCreateReview() {
-  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
-  const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>() ?? navigation;
-  const requireAccount = useRequireAccount();
-  return useCallback(() => {
-    const params = { screen: "ReviewMain" as const };
-    if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
-    rootNavigation.navigate("ReviewStack", params);
-  }, [requireAccount, rootNavigation]);
-}
-
 function createDeferredTabScreen(loader: TabScreenLoader) {
   function DeferredTabScreen(props: object) {
     const [Component, setComponent] = useState<TabScreenComponent | null>(() => loader.getCached());
@@ -223,14 +197,10 @@ const DiscoverWrapper = createDeferredTabScreen(discoverScreenLoader);
 const SavedWrapper = createDeferredTabScreen(savedScreenLoader);
 const ProfileWrapper = createDeferredTabScreen(profileScreenLoader);
 
-/** The Post page in the swipe order; its button opens the review card, like the Post button. */
 function CreateWrapper() {
-  const openCreateReview = useOpenCreateReview();
-  return (
-    <View style={styles.tabPage}>
-      <PostTabPage onStart={openCreateReview} />
-    </View>
-  );
+  const { ReviewStack } =
+    require("@/app/screens/review/ReviewStack") as typeof import("@/app/screens/review/ReviewStack");
+  return <ReviewStack inPostTab />;
 }
 
 /**
@@ -258,7 +228,6 @@ function ReleaseLandingRedirect() {
 type TabItem = {
   key: string;
   route?: MaterialTopTabBarProps["state"]["routes"][number];
-  isCreateAction?: boolean;
   icon: typeof House;
   symbol: SFSymbol;
   focusedSymbol: SFSymbol;
@@ -270,7 +239,6 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
   const styles = createStyles();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
-  const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>();
 
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const requireAccount = useRequireAccount();
@@ -292,11 +260,11 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
       ? [
           {
             key: "Create",
-            isCreateAction: true,
+            route: routeByName.get("Create"),
             icon: PenLine,
             symbol: "square.and.pencil",
             focusedSymbol: "square.and.pencil",
-            label: t("tab.addDish"),
+            label: t("tab.post"),
           },
         ]
       : []),
@@ -320,7 +288,7 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
       focusedSymbol: "person.fill",
       label: t("tab.profile"),
     },
-  ].filter((item) => item.isCreateAction || item.route) as TabItem[];
+  ].filter((item) => item.route) as TabItem[];
 
   return (
     <View
@@ -337,24 +305,14 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
     >
       {tabItems.map((item) => {
         const route = item.route;
-        const isCreateAction = item.isCreateAction === true;
         const routeName = route?.name;
         const routeKey = route?.key ?? "create-post-action";
         const routeIndex = route ? state.routes.indexOf(route) : -1;
-        // The Post button reads as selected while the Post page is on show (reached by a swipe).
-        const isFocused = isCreateAction
-          ? state.routes[state.index]?.name === "Create"
-          : state.index === routeIndex;
+        const isFocused = state.index === routeIndex;
 
         const onPress = () => {
-          if (isCreateAction) {
-            const params = { screen: "ReviewMain" as const };
-            if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
-            rootNavigation?.navigate("ReviewStack", params);
-            return;
-          }
-
           if (!routeName) return;
+          if (routeName === "Create" && !requireAccount("Sign in to post.", "Create")) return;
           const event = navigation.emit({
             type: "tabPress",
             target: routeKey,
@@ -371,10 +329,6 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
         };
 
         const onPressIn = () => {
-          if (isCreateAction) {
-            preloadRoute(rootNavigation, "ReviewStack", { screen: "ReviewMain" });
-            return;
-          }
           scheduleMainTabRouteWarmup(routeName);
         };
 
@@ -384,7 +338,6 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
           <AppBottomTabItem
             key={routeKey}
             accessibilityLabel={item.label}
-            createAction={isCreateAction}
             focused={isFocused}
             icon={Icon}
             symbol={item.symbol}
@@ -433,107 +386,10 @@ function CustomSwipeTabNavigator() {
   );
 }
 
-// Created on iPhone only: the package's web build throws when the factory is called.
-const NativeTab = Platform.OS === "ios" ? createNativeBottomTabNavigator<MainTabParamList>() : null;
-
-/** Routes that stay registered in the custom bar for old links but are not tabs in the native bar. */
-function nativeTabAliases(): Partial<Record<string, keyof MainTabParamList>> {
-  return { Home: "Discover" };
-}
-
-/**
- * Sends a jump to the legacy Home route to Discover on the native bar.
- */
-function withTabAliases<Action extends NavigationAction>(
-  router: Router<TabNavigationState<MainTabParamList>, Action>,
-): Partial<Router<TabNavigationState<MainTabParamList>, Action>> {
-  return {
-    getStateForAction(state, action, options) {
-      const payload = (action as { payload?: { name?: string } }).payload;
-      const aliased = payload?.name ? nativeTabAliases()[payload.name] : undefined;
-      const mapped =
-        action.type === "NAVIGATE" && aliased
-          ? ({ ...action, payload: { ...payload, name: aliased } } as Action)
-          : action;
-      return router.getStateForAction(state, mapped, options);
-    },
-  };
-}
-
-/**
- * The iPhone's own tab bar. The Post tab opens the Post page, whose button starts the review
- * card; there is no edge swipe between tabs, since the system bar owns the tab change.
- */
-function NativeTabNavigator() {
-  const { palette } = useHungryTheme();
-  const { t } = useTranslation();
-  const rootNavigation = useNavigation<NavigationProp<RootStackParamList>>();
-  const tab = (symbol: SFSymbol, focusedSymbol: SFSymbol, label: string) => ({
-    tabBarLabel: label,
-    tabBarIcon: ({ focused }: { focused: boolean }) => ({
-      type: "sfSymbol" as const,
-      name: focused ? focusedSymbol : symbol,
-    }),
-  });
-
-  if (!NativeTab) return <CustomSwipeTabNavigator />;
-
-  return (
-    <NativeTab.Navigator
-      id="Tabs"
-      initialRouteName="Discover"
-      UNSTABLE_router={withTabAliases}
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: palette.orange,
-        tabBarStyle: { backgroundColor: palette.bg },
-      }}
-      screenListeners={{
-        // Warm the screen a tab opens as soon as it is pressed, like the custom bar does.
-        tabPress: (event: { target?: string }) => {
-          const routeName = event.target?.split("-")[0];
-          if (routeName === "Create") {
-            preloadRoute(rootNavigation, "ReviewStack", { screen: "ReviewMain" });
-            return;
-          }
-          scheduleMainTabRouteWarmup(routeName);
-        },
-      }}
-    >
-      <NativeTab.Screen
-        name="Discover"
-        component={DiscoverWrapper}
-        options={tab("house", "house.fill", t("tab.home"))}
-      />
-      {FEATURE_FLAGS.reviewCreationEnabled ? (
-        <NativeTab.Screen
-          name="Create"
-          component={CreateWrapper}
-          options={tab("square.and.pencil", "square.and.pencil", t("tab.addDish"))}
-        />
-      ) : null}
-      {FEATURE_FLAGS.favouritesEnabled ? (
-        <NativeTab.Screen
-          name="Saved"
-          component={SavedWrapper}
-          options={tab("bookmark", "bookmark.fill", t("tab.saved"))}
-        />
-      ) : null}
-      <NativeTab.Screen
-        name="Profile"
-        component={ProfileWrapper}
-        options={tab("person", "person.fill", t("tab.profile"))}
-      />
-    </NativeTab.Navigator>
-  );
-}
-
-/** The iPhone's system tab bar when the build turns it on; the custom bar with edge swipes elsewhere. */
+/** The same four pages support horizontal swipes on iOS and Android. */
 export function SwipeableTabNavigator() {
-  if (NativeTab && FEATURE_FLAGS.nativeTabBarEnabled) return <NativeTabNavigator />;
   return <CustomSwipeTabNavigator />;
 }
-
 const createStyles = () =>
   StyleSheet.create({
     tabBarContainer: {

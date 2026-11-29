@@ -1,5 +1,13 @@
 import { useEffect, useState, type ComponentType } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  type ViewProps,
+  useWindowDimensions,
+} from "react-native";
 import Animated, {
   ReduceMotion,
   interpolate,
@@ -17,11 +25,22 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { confirmHaptic, selectHaptic, tapHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 
+const NativeToolbar = (() => {
+  if (Platform.OS !== "ios") return undefined;
+  try {
+    const expo = require("expo-modules-core") as typeof import("expo-modules-core");
+    if (!expo.requireOptionalNativeModule("HungryDetailToolbar")) return undefined;
+    return expo.requireNativeViewManager<ViewProps>("HungryDetailToolbar");
+  } catch {
+    return undefined;
+  }
+})();
+
 type IconComponent = ComponentType<{ size?: number; color?: string; fill?: string }>;
 
 /** One choice in the menu that opens when its bar button is held. */
 /** Height of the bar above the safe area (buttons, labels, padding), so pages can leave room for it. */
-export const DETAIL_ACTION_BAR_CLEARANCE = 92;
+export const DETAIL_ACTION_BAR_CLEARANCE = 132;
 
 export type DetailHoldOption = {
   id: string;
@@ -176,11 +195,12 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
       onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
       style={{
         alignItems: "center",
-        backgroundColor: palette.surface,
+        backgroundColor: NativeToolbar ? "transparent" : palette.surface,
         borderTopColor: palette.border,
-        borderTopWidth: 1,
+        borderTopWidth: NativeToolbar ? 0 : 1,
         bottom: 0,
         flexDirection: "row",
+        justifyContent: "space-evenly",
         left: 0,
         paddingBottom: barBottomPadding,
         paddingHorizontal: spacing[4],
@@ -189,6 +209,9 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
         right: 0,
       }}
     >
+      {NativeToolbar ? (
+        <NativeToolbar pointerEvents="none" style={StyleSheet.absoluteFill} />
+      ) : null}
       {cta ? (
         <PressableScale
           accessibilityRole="button"
@@ -199,6 +222,9 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
           }}
           style={{
             alignItems: "center",
+            position: "absolute",
+            top: -(spacing[12] + spacing[1]),
+            right: spacing[4],
             backgroundColor: highContrastCta ? palette.orangeControl : palette.orange,
             borderRadius: componentRadii.button,
             flexDirection: "row",
@@ -219,7 +245,6 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
           </AppText>
         </PressableScale>
       ) : null}
-      <View style={{ flex: 1 }} />
       {actions.map((action) => {
         const Icon = action.icon;
         const color = action.active

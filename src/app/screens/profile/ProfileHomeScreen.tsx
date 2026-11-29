@@ -19,7 +19,6 @@ import { ProfileStatRow, STAT_UNAVAILABLE } from "@/components/profile/ProfileSt
 import { TasteRadar } from "@/components/profile/TasteRadar";
 import { AccessibleImage, AppSymbol, AppText, Button, EmptyState } from "@/components/ui";
 import { ShareLinkCard } from "@/components/social";
-import { MissionBanner } from "@/components/gamification/MissionBanner";
 import { PassportCard } from "@/components/gamification/PassportCard";
 import { FoodCredBadge } from "@/components/gamification/FoodCredBadge";
 import { preloadRoute } from "@/features/navigation/prefetch";
@@ -55,7 +54,6 @@ import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useFoodCredStore } from "@/store/useFoodCredStore";
 import { usePassportStore } from "@/store/usePassportStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
-import { useMissionStore } from "@/store/useMissionStore";
 import { useStallSubmissionStore } from "@/store/useStallSubmissionStore";
 import { useUIStore } from "@/store/useUIStore";
 import {
@@ -121,7 +119,6 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   const setMerchantAccount = useMerchantStore((state) => state.setAccount);
   const { loadStories } = useStoryStore();
   const loadCredProfile = useFoodCredStore((s) => s.loadCredProfile);
-  const loadMissions = useMissionStore((s) => s.loadMissions);
   const loadStallSubmissions = useStallSubmissionStore((s) => s.loadSubmissions);
   const stallSubmissions = useStallSubmissionStore((s) => s.submissions);
   const loadStallInteractions = useStallInteractionStore((s) => s.loadInteractions);
@@ -275,13 +272,11 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
 
     if (gamificationEnabled) {
       void loadCredProfile(profile.id).catch(logLoadError("FoodCred"));
-      void loadMissions(profile.id).catch(logLoadError("missions"));
     }
   }, [
     gamificationEnabled,
     hasAccountProfile,
     loadCredProfile,
-    loadMissions,
     loadStallSubmissions,
     loadStallInteractions,
     loadStories,
@@ -1282,18 +1277,16 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             </>
           )}
 
-          {isAuthenticated && gamificationEnabled ? (
-            <MissionBanner onPress={() => navigation.navigate("MissionsScreen" as any)} />
+          {stallSubmissions.length > 0 ? (
+            <Button
+              label="See my stall submissions"
+              variant="ghost"
+              size="sm"
+              fullWidth={false}
+              onPress={() => navigation.navigate("StallSubmissions")}
+              style={{ alignSelf: "flex-start", minHeight: 44 }}
+            />
           ) : null}
-          <StallContributionRow
-            submissionCount={stallSubmissions.length}
-            acceptedCount={
-              stallSubmissions.filter((submission) => submission.status === "accepted").length
-            }
-            onPressIn={() => preloadRoute(navigation, "AddStall")}
-            onPress={() => navigation.navigate("AddStall")}
-            onOpenSubmissions={() => navigation.navigate("StallSubmissions")}
-          />
         </View>
 
         <BottomSheetModal
@@ -1359,81 +1352,4 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
 function joinWithAnd(parts: string[]): string {
   if (parts.length <= 1) return parts.join("");
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-}
-
-/** A slim row, not a card of counters: the form is one tap away, what you sent is one more. */
-function StallContributionRow({
-  submissionCount,
-  acceptedCount,
-  onPressIn,
-  onPress,
-  onOpenSubmissions,
-}: {
-  submissionCount: number;
-  acceptedCount: number;
-  onPressIn?: () => void;
-  onPress: () => void;
-  onOpenSubmissions: () => void;
-}) {
-  const { componentRadii, palette, shadows, spacing } = useHungryTheme();
-  // The Scout target belongs to the Passport and FoodCred system; without it, show what happened.
-  const showScout = FEATURE_FLAGS.gamificationEnabled;
-  const nextScoutTarget = submissionCount >= 5 ? 10 : 5;
-  const subtitle =
-    submissionCount === 0
-      ? "Know a stall we're missing? Send it in for review."
-      : showScout
-        ? `${submissionCount} submitted · Scout ${Math.min(submissionCount, nextScoutTarget)}/${nextScoutTarget}`
-        : `${submissionCount} submitted · ${acceptedCount} approved`;
-
-  return (
-    <View
-      style={{
-        ...shadows.card,
-        backgroundColor: palette.surface,
-        borderRadius: componentRadii.card,
-        gap: spacing[2],
-        padding: spacing[3],
-      }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        onPressIn={onPressIn}
-        onPress={onPress}
-        accessibilityLabel="Add a stall"
-        accessibilityHint="Opens the stall contribution form"
-        style={{ alignItems: "center", flexDirection: "row", gap: spacing[3], minHeight: 48 }}
-      >
-        <View
-          style={{
-            alignItems: "center",
-            backgroundColor: palette.orangeLight,
-            borderRadius: componentRadii.iconButton,
-            height: 40,
-            justifyContent: "center",
-            width: 40,
-          }}
-        >
-          <AppSymbol name="addStall" size={20} color={palette.accentText} />
-        </View>
-        <View style={{ flex: 1, gap: spacing[0.5] }}>
-          <AppText variant="bodyBold">Add a stall</AppText>
-          <AppText variant="bodySmall" tone="muted">
-            {subtitle}
-          </AppText>
-        </View>
-        <AppSymbol name="chevronRight" size={14} color={palette.textMuted} />
-      </Pressable>
-      {submissionCount > 0 ? (
-        <Button
-          label="See my submissions"
-          variant="ghost"
-          size="sm"
-          fullWidth={false}
-          onPress={onOpenSubmissions}
-          style={{ alignSelf: "flex-start", minHeight: 44 }}
-        />
-      ) : null}
-    </View>
-  );
 }

@@ -16,8 +16,11 @@ test("signup and profile edit use the shared handle claim and inline error handl
 });
 
 test("launch sections use published places and supplemental search renders dedicated rows", () => {
-  assert.match(readRepoFile("src/components/discover/home/HomeLaunchSections.tsx"), /listLaunchZonePlaces/);
-  assert.match(readRepoFile("src/features/review/ZoneFirstReviewDishes.tsx"), /listLaunchZonePlaces|listPopularNearby/);
+  assert.match(readRepoFile("src/app/screens/discover/DiscoverHomeScreen.tsx"), /listPlaces/);
+  assert.match(
+    readRepoFile("src/features/review/ZoneFirstReviewDishes.tsx"),
+    /listLaunchZonePlaces|listPopularNearby/,
+  );
   assert.match(readRepoFile("src/features/saved/ZoneStarterLists.tsx"), /listLaunchZonePlaces/);
   const results = readRepoFile("src/features/search/SearchSupplementalResults.tsx");
   assert.match(results, /Reviews|ReviewDetail/);
@@ -27,6 +30,9 @@ test("launch sections use published places and supplemental search renders dedic
 test("server-backed Passport and onboarding delegate private operations to their repositories", () => {
   assert.match(readRepoFile("src/features/passport/serverMoments.ts"), /claimPassportMoments/);
   assert.match(readRepoFile("src/lib/services/supabase/onboardingPicks.ts"), /rpc\(/);
-  assert.match(readRepoFile("src/lib/services/waveAccountOperations.ts"), /rpc\("apply_dish_intent"/);
+  assert.match(
+    readRepoFile("src/lib/services/waveAccountOperations.ts"),
+    /rpc\("apply_dish_intent"/,
+  );
   assert.match(readRepoFile("src/lib/services/runtimeConfig.ts"), /rpc\("get_app_runtime_config"/);
 });

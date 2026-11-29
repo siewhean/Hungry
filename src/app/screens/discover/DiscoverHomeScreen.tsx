@@ -39,9 +39,8 @@ import { ForYouCard } from "@/components/discover/ForYouCard";
 import { MenuLessStallGroup } from "@/components/discover/MenuLessStallGroup";
 import { TrendingList } from "@/components/discover/TrendingList";
 import { WhatsHerePanel } from "@/components/discover/WhatsHerePanel";
-import { FreshHomeReviews, HomeLocationChips } from "@/components/discover/home/HomeLaunchSections";
+import { FreshHomeReviews } from "@/components/discover/home/HomeLaunchSections";
 import { HOME_LAUNCH_AREA } from "@/features/discover/discoverReadArgs";
-import { usualAreasFor } from "@/features/discover/usualAreas";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { HomeFeedbackCard } from "@/components/feedback/HomeFeedbackCard";
@@ -131,7 +130,8 @@ import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tast
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import { markCatalogTap } from "@/lib/monitoring/catalogPerformance";
-import { getHungryService } from "@/lib/services/serviceProvider";
+import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
+import type { CatalogPlace } from "@/lib/services/catalog";
 import type { Bite } from "@/lib/services/types";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import {
@@ -1302,11 +1302,8 @@ export function DiscoverHomeScreen({
   // for you, this hour or Late night, Popular in the area, pinned dishes, New and worth a try),
   // never a kind of food, and the malls and hawker centres around. A stall sits in one section
   // only and never repeats the main rail.
-  const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
   const usualMealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
   const setManualSelection = useLocationStore((state) => state.setManualSelection);
-  const manualPlaceName = useLocationStore((state) => state.manualPlaceName);
-  const usualAreas = useMemo(() => usualAreasFor(usualAreaIds), [usualAreaIds]);
   const categorySections = useMemo(() => {
     const byId = new Map(unfilteredPopularFoodStyleItems.map((item) => [item.id, item]));
     return buildHomeSections(allAreaStallCards, {
@@ -1373,13 +1370,45 @@ export function DiscoverHomeScreen({
     favouriteFoodStyleIds,
     unfilteredPopularFoodStyleItems,
   ]);
+  const [catalogDirectories, setCatalogDirectories] = useState<CatalogPlace[]>([]);
+  useEffect(() => {
+    setCatalogDirectories([]);
+    if (!isFocused || !isSupabaseDataSource || isOffline) return;
+    let active = true;
+    void getCatalogRawService()
+      .listPlaces({
+        coordinate: {
+          latitude: discoverLocationLatitude ?? HOME_LAUNCH_AREA.coordinate.latitude,
+          longitude: discoverLocationLongitude ?? HOME_LAUNCH_AREA.coordinate.longitude,
+        },
+        radiusMeters: 3000,
+        limit: 20,
+      })
+      .then((places) => {
+        if (active) setCatalogDirectories(places);
+      })
+      .catch((error: unknown) => {
+        if (active) reportError(error, { screen: "DiscoverHome", action: "load_food_directories" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    discoverLocationLatitude,
+    discoverLocationLongitude,
+    isFocused,
+    isOffline,
+    isSupabaseDataSource,
+    networkReloadKey,
+  ]);
+
   // Each building is named by its stalls' own address, not the area the diner is in.
   const nearbyPlaces = useMemo(() => {
     if (isDiscoverFiltering) return [];
     // A building the area list knows has its own name; otherwise the card's building is only a
     // stand-in named after the area the diner is in, which is not where the stall is.
     const knownBuildingIds = new Set(areaBuildings.map((item) => item.id));
-    return groupNearbyPlaces<PlaceBuilding>(
+    const feedPlaces = groupNearbyPlaces<PlaceBuilding>(
       unfilteredAreaStallCards.flatMap(({ building, venue, topDish }) => {
         const name =
           cleanPlaceName(venue.buildingName) ||
@@ -1399,8 +1428,22 @@ export function DiscoverHomeScreen({
           : [];
       }),
       currentPlaceId,
+      unfilteredAreaStallCards.length,
     );
-  }, [areaBuildings, currentPlaceId, isDiscoverFiltering, unfilteredAreaStallCards]);
+    if (!catalogDirectories.length) return feedPlaces;
+    const images = new Map(feedPlaces.map(({ building }) => [building.id, building]));
+    return catalogDirectories.map((place) => ({
+      building: { ...images.get(place.id), id: place.id, name: place.name },
+      stallCount: place.venueCount,
+      distanceMeters: place.distanceMeters,
+    }));
+  }, [
+    areaBuildings,
+    catalogDirectories,
+    currentPlaceId,
+    isDiscoverFiltering,
+    unfilteredAreaStallCards,
+  ]);
   const prefetchAreaStall = (
     venue: (typeof areaStallCards)[number]["venue"],
     topDish: (typeof areaStallCards)[number]["topDish"],
@@ -2058,7 +2101,7 @@ export function DiscoverHomeScreen({
                 accessibilityRole="header"
                 style={{ color: themeTints.text, flexShrink: 1 }}
               >
-                Malls and hawker centres nearby
+                Food directories near you
               </AppText>
               <AppSymbol
                 name="chevronRight"
@@ -2334,30 +2377,6 @@ export function DiscoverHomeScreen({
           </Pressable>
         </View>
 
-        <HomeLocationChips
-          focused={isFocused}
-          reloadKey={networkReloadKey}
-          selectedArea={discoverAreaName}
-          selectedPlace={manualPlaceName ?? currentPlace?.name}
-          usualAreas={usualAreas}
-          onPick={(choice) => {
-            if (!choice.coordinate) {
-              navigation.navigate("SearchResults", {
-                browseMode: "stalls",
-                placeId: choice.id,
-                placeName: choice.name,
-              });
-              return;
-            }
-            trackAnalyticsEvent("home_area_picked", { area_id: choice.id });
-            setManualSelection(
-              choice.placeName ? HOME_LAUNCH_AREA.name : choice.name,
-              choice.coordinate,
-              choice.placeName,
-            );
-          }}
-        />
-
         {discoverLoadError ? (
           <EmptyState
             title="Couldn't load Discover"
@@ -2439,8 +2458,8 @@ export function DiscoverHomeScreen({
         ) : null}
 
         {/* Sunday recap: the week's new places and the streak, only when there were some. */}
-        {hasDiscoverContent ? (
-          <WeeklyRecapCard onOpenPassport={() => navigation.navigate("PassportScreen")} />
+        {hasDiscoverContent && isSignedIn ? (
+          <WeeklyRecapCard onOpenRecap={(week) => navigation.navigate("WeeklyRecap", { week })} />
         ) : null}
 
         {isFilteredPageEmpty ? (
@@ -3041,34 +3060,6 @@ export function DiscoverHomeScreen({
           </>
         )}
         {moreSections}
-        <View
-          style={{
-            gap: spacing[2],
-            borderRadius: componentRadii.card,
-            backgroundColor: themeTints.cardBg,
-            padding: spacing[3],
-          }}
-        >
-          <AppText variant="h3" accessibilityRole="header">
-            More places to eat
-          </AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
-            <Button
-              label="Across Singapore"
-              fullWidth={false}
-              variant="secondary"
-              onPress={() =>
-                navigation.navigate("SearchResults", { browseMode: "dishes", countrywide: true })
-              }
-            />
-            <Button
-              label="Add a dish"
-              fullWidth={false}
-              variant="ghost"
-              onPress={() => navigation.navigate("MainTabs", { screen: "Create" })}
-            />
-          </View>
-        </View>
         {/* The feedback ask comes after the food, so the first screen is all food (round six). */}
         <HomeFeedbackCard />
       </ScrollView>

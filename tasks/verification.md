@@ -13,6 +13,12 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### HOME-POST-RECAP-FOLLOWUP
+
+- Added the nearby food directory rail from the location-scoped catalogue. Removed Home's location chips and More places to eat card.
+- Moved weekly missions to Passport and kept Profile's submission history link for diners with submissions. Post is a full page within the shared swipeable tab navigator. The weekly recap opens a standalone scroll page and moves to Activity when opened or dismissed.
+- TypeScript passed. The focused reruns passed 72 source tests, 310 render tests, and two Activity render tests. CocoaPods registered the UIKit toolbar module and Swift syntax parsed. The native build was stopped when available storage fell below 350 MiB. Verify the bar and tab gestures in an installed iPhone build.
+
 ### HOME-PROFILE-LAYOUT-RESTORE
 
 - Used the pre-Wave layout at `3abb700b4` as requested. Home returns the List/Map switch and location recovery to the header area and keeps decision tools above the food rails. Activity sits by the area controls, launch-zone chips follow Search, and Fresh reviews and the taste quiz follow the main food rails.

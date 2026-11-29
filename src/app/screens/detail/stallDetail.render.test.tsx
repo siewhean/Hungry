@@ -480,7 +480,7 @@ const barProps = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-test("stall_bar_cta_v1: control keeps Write a review as the orange button", async () => {
+test("the stall toolbar keeps Write a review separate from Directions", async () => {
   const flags = fakeFlags({ stall_bar_cta_v1: "control" });
   const view = await render(
     createElement(StallInteractionBar, barProps({ onDirections: () => {}, onReview: () => {} })),
@@ -488,10 +488,10 @@ test("stall_bar_cta_v1: control keeps Write a review as the orange button", asyn
   assert.ok(view.findByLabel("Write a review"));
   assert.ok(view.findByLabel("Directions to this stall"));
   assert.equal(view.findByText("Review"), null);
-  assert.equal(flags.exposures, 1);
+  assert.equal(flags.exposures, 0);
 });
 
-test("stall_bar_cta_v1: directions_cta makes Directions the orange button and Review an icon", async () => {
+test("retired Directions variant cannot move the floating review button", async () => {
   fakeFlags({ stall_bar_cta_v1: "directions_cta" });
   const directions: string[] = [];
   const view = await render(
@@ -502,7 +502,7 @@ test("stall_bar_cta_v1: directions_cta makes Directions the orange button and Re
   );
   const cta = view.findByText("Directions");
   assert.ok(cta);
-  assert.ok(view.findByText("Review"));
+  assert.ok(view.findByLabel("Write a review"));
   await view.press(cta);
   assert.deepEqual(directions, ["go"]);
 });

@@ -240,9 +240,7 @@ test("protected actions preserve return routes before auth", () => {
     parameterizedRootReturnRestore,
     /name: returnRoute\.name, params: returnRoute\.params/,
   );
-  // The middle tab button writes a review; a guest returns to the review screen after sign-in.
   assert.match(tabs, /FEATURE_FLAGS\.reviewCreationEnabled/);
-  assert.match(tabs, /const params = \{ screen: "ReviewMain" as const \}/);
-  assert.match(tabs, /rootNavigation\?\.navigate\("ReviewStack", params\)/);
-  assert.match(tabs, /name: "ReviewStack", params/);
+  assert.match(tabs, /<ReviewStack inPostTab \/>/);
+  assert.match(tabs, /requireAccount\("Sign in to post\.", "Create"\)/);
 });

@@ -15,12 +15,12 @@ test("review editor subscribes with selectors and asks for a dish on the general
   assert.doesNotMatch(review, /useReviewDraftStore\(\)/);
   assert.match(review, /const selectDish = useReviewDraftStore\(\(state\) => state\.selectDish\)/);
   assert.match(review, /<Screen\s+keyboardAvoiding\s+title=\{editorTitle\(\)\}/);
-  assert.match(review, /function editorTitle\(\): string \{\s*return "Add a dish";/);
+  assert.match(review, /function editorTitle\(\): string \{\s*return "Post";/);
   assert.doesNotMatch(review, /title="Create Post"/);
   assert.doesNotMatch(review, /dishes\[0\]/);
   assert.match(
     review,
-    /if \(!draftHydrated \|\| !isAuthenticated \|\| routeDishId \|\| routeVenueId \|\| draft\.selectedDishId\) \{\s*return;\s*}\s*setIsSearching\(true\)/,
+    /if \(\s*route\.params\?\.inPostTab\s*\|\|\s*!draftHydrated\s*\|\|\s*!isAuthenticated\s*\|\|\s*routeDishId\s*\|\|\s*routeVenueId\s*\|\|\s*draft\.selectedDishId\s*\) \{\s*return;\s*}\s*setIsSearching\(true\)/,
   );
   assert.match(review, /chooseDish\(item\.dish\.venueId, item\.dish\.id\)/);
   assert.match(review, /setPickerVenueId\(item\.venue\.id\)/);

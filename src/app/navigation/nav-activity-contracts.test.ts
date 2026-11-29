@@ -10,31 +10,24 @@ function read(relativePath: string): string {
   return withEnglishCopy(readFileSync(path.join(root, relativePath), "utf8"));
 }
 
-test("both bottom navigators show Home, Add a dish, Saved and Profile in order", () => {
+test("the swipeable navigator shows Home, Post, Saved and Profile in order", () => {
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
   const tabItem = read("src/components/ui/AppBottomTabItem.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
 
   const rootNavigator = read("src/app/navigation/RootNavigator.tsx");
-  for (const navigator of ["Tab", "NativeTab"]) {
-    const screenNames = Array.from(
-      tabs.matchAll(new RegExp(`<${navigator}\\.Screen\\s+name="([^"]+)"`, "g")),
-      ([, route]) => route,
-    );
-    assert.deepEqual(
-      screenNames,
-      navigator === "Tab"
-        ? ["Discover", "Create", "Saved", "Profile", "Home"]
-        : ["Discover", "Create", "Saved", "Profile"],
-    );
-  }
+  const screenNames = Array.from(
+    tabs.matchAll(/<Tab\.Screen\s+name="([^"]+)"/g),
+    ([, route]) => route,
+  );
+  assert.deepEqual(screenNames, ["Discover", "Create", "Saved", "Profile", "Home"]);
   assert.match(
     tabs,
     /key: "Discover",\s*route: routeByName\.get\("Discover"\),[\s\S]*?label: "Home"/,
   );
   assert.match(
     tabs,
-    /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create",[\s\S]*?label: "Add a dish"/,
+    /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create",[\s\S]*?label: "Post"/,
   );
   assert.match(tabs, /FEATURE_FLAGS\.favouritesEnabled[\s\S]*key: "Saved",[\s\S]*?label: "Saved"/);
   assert.match(tabs, /symbol: "house",\s*focusedSymbol: "house\.fill"/);
@@ -42,7 +35,7 @@ test("both bottom navigators show Home, Add a dish, Saved and Profile in order",
   assert.match(tabs, /symbol: "person",\s*focusedSymbol: "person\.fill"/);
   assert.match(tabs, /symbol=\{item\.symbol\}\s*focusedSymbol=\{item\.focusedSymbol\}/);
   assert.match(rootNavigator, /getComponent=\{loadReviewsScreen\} name="Reviews"/);
-  assert.match(tabs, /rootNavigation\?\.navigate\("ReviewStack", params\)/);
+  assert.match(tabs, /<ReviewStack inPostTab \/>/);
   assert.match(tabs, /initialRouteName="Discover"/);
   assert.doesNotMatch(tabs, /PostComposerV2/);
   assert.match(

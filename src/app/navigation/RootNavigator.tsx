@@ -97,6 +97,7 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "StoryViewer",
   "AddStory",
   "PassportScreen",
+  "WeeklyRecap",
   "MissionsScreen",
   "PortfolioPublicView",
   "AdminPortfolioFlags",
@@ -128,6 +129,7 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "MerchantClaimExplainer",
   "StallVisited",
   "PassportScreen",
+  "WeeklyRecap",
   "MissionsScreen",
   "AdminPortfolioFlags",
 ]);
@@ -415,6 +417,10 @@ const loadDeveloperLauncherScreen = () =>
     require("@/app/screens/dev/DeveloperLauncherScreen") as typeof import("@/app/screens/dev/DeveloperLauncherScreen")
   ).DeveloperLauncherScreen;
 // Gamification screens
+const loadWeeklyRecap = () =>
+  (
+    require("@/app/screens/profile/WeeklyRecapScreen") as typeof import("@/app/screens/profile/WeeklyRecapScreen")
+  ).WeeklyRecapScreen;
 const loadPassportScreen = () =>
   (
     require("@/app/screens/profile/PassportScreen") as typeof import("@/app/screens/profile/PassportScreen")
@@ -836,11 +842,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             />
           ) : null}
           {FEATURE_FLAGS.reviewCreationEnabled ? (
-            <RootStack.Screen
-              getComponent={loadReviewStack}
-              name="ReviewStack"
-              options={{ presentation: "modal" }}
-            />
+            <RootStack.Screen getComponent={loadReviewStack} name="ReviewStack" />
           ) : null}
           {FEATURE_FLAGS.hungryWheelEnabled ? (
             <RootStack.Screen getComponent={loadWheelStack} name="WheelStack" />
@@ -916,6 +918,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           {FEATURE_FLAGS.passportEnabled ? (
             <RootStack.Screen getComponent={loadPassportScreen} name="PassportScreen" />
           ) : null}
+          <RootStack.Screen getComponent={loadWeeklyRecap} name="WeeklyRecap" />
           {FEATURE_FLAGS.gamificationEnabled ? (
             <RootStack.Screen getComponent={loadMissionsScreen} name="MissionsScreen" />
           ) : null}

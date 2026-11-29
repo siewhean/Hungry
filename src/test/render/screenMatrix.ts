@@ -40,7 +40,8 @@ export type ParamKey =
   | "otherUser"
   | "publicHandle"
   | "tasteCompare"
-  | "placePeople";
+  | "placePeople"
+  | "weeklyRecap";
 
 export interface ScreenRow {
   name: string;
@@ -689,6 +690,13 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     expect: /Weekly missions/,
   },
   {
+    name: "WeeklyRecapScreen",
+    file: "src/app/screens/profile/WeeklyRecapScreen.tsx",
+    scenario: "user",
+    params: "weeklyRecap",
+    expect: /Your week in food/,
+  },
+  {
     name: "PassportScreen",
     file: "src/app/screens/profile/PassportScreen.tsx",
     scenario: "user",
@@ -792,7 +800,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "ReviewScreen",
     file: "src/app/screens/review/ReviewScreen.tsx",
     scenario: "user",
-    expect: /Add a dish|Write a review/,
+    expect: /Post|Write a review/,
   },
   {
     name: "DishSearchScreen",

@@ -18,7 +18,7 @@ import {
   TriedOffSymbol,
   TriedOnSymbol,
 } from "@/components/dish/dishSymbols";
-import { DirectionsSymbol, WriteReviewSymbol } from "@/components/stall/stallSymbols";
+import { DirectionsSymbol } from "@/components/stall/stallSymbols";
 import { confirmHaptic, tapHaptic } from "@/lib/haptics";
 
 import { useHungryTheme } from "@/theme";
@@ -27,7 +27,6 @@ import { AppText } from "@/components/ui/AppText";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useMissionStore } from "@/store/useMissionStore";
-import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 
 interface StallInteractionBarProps {
@@ -100,11 +99,6 @@ export function StallInteractionBar({
   const [isLoadingInteractions, setIsLoadingInteractions] = useState(false);
   const isMounted = useRef(true);
   const showToast = useUIStore((state) => state.showToast);
-  // stall_bar_cta_v1: only users who see a sticky bar with both Directions and Review take part.
-  const ctaVariant = useExperimentVariant("stall_bar_cta_v1", {
-    enabled: layout === "sticky" && Boolean(onDirections) && Boolean(onReview),
-  });
-
   useEffect(() => {
     isMounted.current = true;
     return () => {
@@ -212,35 +206,18 @@ export function StallInteractionBar({
 
   if (layout === "sticky") {
     const interactionLoading = !isLoaded && isLoadingInteractions;
-    // directions_cta (stall_bar_cta_v1) swaps the two: Directions is the orange button and
-    // Review is an icon. The variant is only ever set when both exist.
-    const swapped =
-      ctaVariant === "directions_cta" && onDirections && onReview
-        ? { directions: onDirections, review: onReview }
-        : null;
-    // Directions, Share and Visited are taps; holding Save offers a collection.
     const stickyActions: DetailAction[] = [
-      ...(swapped
+      ...(onDirections
         ? [
             {
-              id: "review",
-              label: "Review",
-              icon: WriteReviewSymbol,
-              onPress: swapped.review,
-              accessibilityLabel: "Write a review",
+              id: "directions",
+              label: "Directions",
+              icon: DirectionsSymbol,
+              onPress: onDirections,
+              accessibilityLabel: "Directions to this stall",
             },
           ]
-        : onDirections
-          ? [
-              {
-                id: "directions",
-                label: "Directions",
-                icon: DirectionsSymbol,
-                onPress: onDirections,
-                accessibilityLabel: "Directions to this stall",
-              },
-            ]
-          : []),
+        : []),
       ...(onShare
         ? [
             {
@@ -303,18 +280,7 @@ export function StallInteractionBar({
     return (
       <DetailActionBar
         actions={stickyActions}
-        cta={
-          swapped
-            ? {
-                label: "Directions",
-                icon: DirectionsSymbol,
-                onPress: swapped.directions,
-                accessibilityLabel: "Directions to this stall",
-              }
-            : onReview
-              ? { label: "Write a review", onPress: onReview }
-              : undefined
-        }
+        cta={onReview ? { label: "Write a review", onPress: onReview } : undefined}
         // Same call-to-action orange as the dish page's bar (5.9:1 with white text).
         highContrastCta
         testID="stall-action-bar"

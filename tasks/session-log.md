@@ -1090,3 +1090,5 @@ Split PR #294 into the app change and database PR #295. The default app build ke
 - 2026-11-28 · Integrated Wave 2 and 3 source on the isolated local branch. Fifteen PostgreSQL 17 migration smokes passed before and after rollback/reapply. Broad regressions and hosted and native verification remain open. See `NOV26-WAVES-2-3` in verification.
 - 2026-11-29 · Closed the full unit-suite regressions and reran the repaired render assertion. Built and installed Hungry on the iPhone 17 simulator and reached guest Home and Dish Detail. Catalogue errors interrupted the Save gate check. Recorded release holds and package evidence under `NOV26-WAVES-2-3`.
 - 2026-11-29 · Restored the pre-Wave Home and Profile hierarchy and recorded placement of the new sections. Independent QA and focused checks passed. See `HOME-PROFILE-LAYOUT-RESTORE` in verification.
+
+- 2026-11-29 · Implemented Home directories, recap and Activity entry, Post/swipe navigation, Profile and Passport cleanup, and detail toolbar. See `HOME-POST-RECAP-FOLLOWUP` for checks and native holds.

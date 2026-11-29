@@ -27,16 +27,15 @@ beforeEach(() => {
   });
 });
 
-test("the recap shows the week's places, opens the Passport and closes for the week", async () => {
+test("the recap shows the week's places, opens the summary and closes for the week", async () => {
   let opened = 0;
   const view = await render(
-    createElement(WeeklyRecapCard, { onOpenPassport: () => (opened += 1), now: SUNDAY }),
+    createElement(WeeklyRecapCard, { onOpenRecap: () => (opened += 1), now: SUNDAY }),
   );
   assert.ok(view.findByText("Your week in food"));
   assert.ok(view.findByText(/You tried 1 new place this week/));
   await view.press(view.findByLabel(/^Your week in food/));
   assert.equal(opened, 1);
-  await view.press(view.findByLabel("Close the week's recap"));
   assert.equal(view.findByText("Your week in food"), null);
   assert.notEqual(useWeeklyRecapStore.getState().dismissedWeek, null);
 });
@@ -44,7 +43,7 @@ test("the recap shows the week's places, opens the Passport and closes for the w
 test("no recap midweek", async () => {
   const view = await render(
     createElement(WeeklyRecapCard, {
-      onOpenPassport: () => undefined,
+      onOpenRecap: () => undefined,
       now: new Date("2026-11-12T04:00:00Z"),
     }),
   );

@@ -18,6 +18,7 @@ import { HeritageStampTile } from "@/components/gamification/HeritageStampTile";
 import { PassportStampCard } from "@/components/gamification/PassportStampCard";
 import { StampDetailPanel } from "@/components/gamification/StampDetailPanel";
 import { WeeklyGoalCard } from "@/components/gamification/WeeklyGoalCard";
+import { MissionBanner } from "@/components/gamification/MissionBanner";
 import { AppText, EmptyState, InfoPopup, NumericText } from "@/components/ui";
 import {
   ALL_PASSPORT_CATEGORIES,
@@ -47,6 +48,7 @@ import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useBoardRank } from "@/features/leaderboard/boardRanks";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
+import { useMissionStore } from "@/store/useMissionStore";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PassportScreen">;
 
@@ -120,6 +122,9 @@ export function PassportScreen({ navigation }: Props) {
   // Stamps and points meet here: the weekly board is one tap from the Passport.
   const isSignedIn = useSessionStore((state) => state.isAuthenticated);
   const profileId = useProfileStore((state) => state.profile.id);
+  const loadMissions = useMissionStore((state) => state.loadMissions);
+  const showMissions =
+    FEATURE_FLAGS.gamificationEnabled && isSignedIn && profileId !== "guest-user";
   const boardOn = FEATURE_FLAGS.foodPortfolioEnabled && isSignedIn;
   const boardRank = useBoardRank(profileId, true, boardOn);
   const boardRankText =
@@ -182,6 +187,15 @@ export function PassportScreen({ navigation }: Props) {
   useEffect(() => {
     trackPassportViewed("profile");
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!showMissions) return;
+      void loadMissions(profileId).catch((error: unknown) =>
+        reportError(error, { screen: "Passport", action: "load_missions" }),
+      );
+    }, [loadMissions, profileId, showMissions]),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -518,6 +532,9 @@ export function PassportScreen({ navigation }: Props) {
           celebrating={celebratingGoal}
           reduceMotion={reduceMotion}
         />
+        {showMissions ? (
+          <MissionBanner onPress={() => navigation.navigate("MissionsScreen")} />
+        ) : null}
 
         <Pressable
           accessibilityRole="button"

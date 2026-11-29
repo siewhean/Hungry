@@ -40,6 +40,9 @@ import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { FeedEmptyIllustration } from "@/components/icons/food/SocialIllustrations";
 
+import { useSessionStore } from "@/store/useSessionStore";
+
+import { useWeeklyRecapStore } from "@/store/useWeeklyRecapStore";
 type Props = NativeStackScreenProps<RootStackParamList, "ActivityInbox">;
 
 export function ActivityInboxScreen({ navigation }: Props) {
@@ -212,6 +215,11 @@ function UpdatesTab({
   // Mock mode has no server read to wait for.
   const isFirstLoad = !hasLoadedActivity && getServiceProvider().mode !== "mock";
 
+  const recapOwner = useSessionStore((state) => state.authenticatedUserId);
+  const recapWeek = useWeeklyRecapStore((state) =>
+    recapOwner ? state.archived[recapOwner] : undefined,
+  );
+
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -229,6 +237,13 @@ function UpdatesTab({
         paddingBottom: spacing[12],
       }}
     >
+      {recapWeek !== undefined ? (
+        <Button
+          label="Your week in food"
+          variant="secondary"
+          onPress={() => navigation.navigate("WeeklyRecap", { week: recapWeek })}
+        />
+      ) : null}
       {activityLoadFailed && rows.length > 0 ? (
         <Pressable
           accessibilityRole="button"
@@ -397,7 +412,7 @@ function UpdatesTab({
         />
       ) : null}
 
-      {rows.length === 0 && !isFirstLoad && !activityLoadFailed ? (
+      {rows.length === 0 && recapWeek === undefined && !isFirstLoad && !activityLoadFailed ? (
         <EmptyState
           title="No updates yet"
           body="Activity updates will appear here."

@@ -132,6 +132,7 @@ export type ReviewStackParamList = {
         existingReviewId?: string;
         initialRating?: number;
         openPhoto?: boolean;
+        inPostTab?: boolean;
       }
     | undefined;
 };
@@ -301,6 +302,7 @@ export type RootStackParamList = {
   AddStory: undefined;
   // Gamification
   PassportScreen: undefined;
+  WeeklyRecap: { week: number };
   MissionsScreen: undefined;
   // Shared list (root-level access); list detail screens live in ProfileStack only.
   // `follow` finishes the Save tap that sent a signed-out visitor to sign in.

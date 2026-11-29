@@ -1,93 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { AppSymbol, AppText, Chip, RailScrollView } from "@/components/ui";
-import { HOME_LAUNCH_AREA } from "@/features/discover/discoverReadArgs";
+import { AppSymbol, AppText } from "@/components/ui";
 import { reportError } from "@/lib/monitoring/reportError";
-import type { CatalogPlace } from "@/lib/services/catalog";
-import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
+import { getHungryService } from "@/lib/services/serviceProvider";
 import type { RecentReviewFeedEntry } from "@/lib/services/types";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useHungryTheme } from "@/theme";
-import type { Coordinate, DishDetail } from "@/types/domain";
-
-interface AreaChoice {
-  id: string;
-  name: string;
-  coordinate?: Coordinate;
-  placeName?: string;
-}
-
-export function HomeLocationChips({
-  focused,
-  reloadKey,
-  selectedArea,
-  selectedPlace,
-  usualAreas,
-  onPick,
-}: {
-  focused: boolean;
-  reloadKey: number;
-  selectedArea?: string;
-  selectedPlace?: string;
-  usualAreas: readonly AreaChoice[];
-  onPick: (choice: AreaChoice) => void;
-}) {
-  const { spacing } = useHungryTheme();
-  const [places, setPlaces] = useState<CatalogPlace[]>([]);
-
-  useEffect(() => {
-    if (!focused) return;
-    let active = true;
-    void Promise.resolve()
-      .then(() => getCatalogRawService().listLaunchZonePlaces())
-      .then((rows) => {
-        if (active) setPlaces(rows);
-      })
-      .catch((error: unknown) => {
-        reportError(error, { screen: "DiscoverHome", action: "load_launch_zone_places" });
-      });
-    return () => {
-      active = false;
-    };
-  }, [focused, reloadKey]);
-
-  const choices: AreaChoice[] = [
-    HOME_LAUNCH_AREA,
-    ...places.map((place) => ({
-      id: place.id,
-      name: place.name,
-      placeName: place.name,
-      coordinate:
-        place.latitude !== undefined && place.longitude !== undefined
-          ? { latitude: place.latitude, longitude: place.longitude }
-          : undefined,
-    })),
-    ...usualAreas.filter((area) => area.id !== HOME_LAUNCH_AREA.id),
-  ];
-  return (
-    <RailScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ gap: spacing[2] }}
-      testID="home-launch-zone-chips"
-    >
-      {choices.map((choice) => (
-        <Chip
-          key={choice.id}
-          label={choice.name}
-          accessibilityLabel={`Show food in ${choice.name}`}
-          selected={
-            choice.placeName
-              ? selectedPlace === choice.placeName
-              : !selectedPlace && selectedArea === choice.name
-          }
-          onPress={() => onPick(choice)}
-        />
-      ))}
-    </RailScrollView>
-  );
-}
+import type { DishDetail } from "@/types/domain";
 
 export function FreshHomeReviews({
   enabled,

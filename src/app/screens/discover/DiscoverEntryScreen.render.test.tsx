@@ -153,6 +153,7 @@ beforeEach(async () => {
   await clearCachedDiscoverFeed();
   await m.sessions.enterScenario("user");
   m.provider.setSupabaseServiceProvider();
+  m.provider.getCatalogRawService().clearCache();
   fake.rpcCalls.length = 0;
   fake.queries.length = 0;
   fake.rpc = {};
@@ -394,7 +395,8 @@ test("a stuck place retry leaves nearby dishes visible and expires at the origin
   const service = m.provider.getCatalogRawService();
   let lookups = 0;
   let resolvePlace = () => {};
-  service.listPlaces = () => {
+  service.listPlaces = (request) => {
+    if (request.radiusMeters === 3000) return Promise.resolve([]);
     lookups += 1;
     if (lookups === 1) return Promise.reject(new Error("temporary place lookup failure"));
     return new Promise((resolve) => {
@@ -1186,10 +1188,10 @@ test("H4-2: ranking never hides dishes; with the Dietary chip off a halal diner 
 
 // ---- Round four, phase 3 (home-plan.md): food above the fold, one label, one footer.
 
-test("Home reads launch-zone places, opens Reviews, and offers nationwide browse once", async () => {
+test("Home opens nearby food directories and keeps access to Reviews", async () => {
   m.provider.getCatalogRawService().clearCache();
   serveLiveFeed();
-  fake.rpc.get_launch_zone_places = () => ({
+  fake.rpc.catalog_raw_places = () => ({
     data: [
       {
         id: "smoke-jurong-centre",
@@ -1202,17 +1204,21 @@ test("Home reads launch-zone places, opens Reviews, and offers nationwide browse
     error: null,
   });
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-  assert.ok(view.findByLabel("Show food in Jurong West Hawker Centre"));
-  assert.equal(fake.callsTo("get_launch_zone_places").length, 1);
+  await view.press(view.findByLabel("See stalls at Jurong West Hawker Centre"));
+  assert.deepEqual(view.navigation.calls.at(-1)?.args, [
+    "SearchResults",
+    {
+      browseMode: "stalls",
+      placeId: "smoke-jurong-centre",
+      placeName: "Jurong West Hawker Centre",
+    },
+  ]);
+  assert.equal(view.findByTestId("home-launch-zone-chips"), null);
 
   await view.press(view.findByLabel("Fresh reviews near you. Browse reviews."));
   assert.deepEqual(view.navigation.calls.at(-1)?.args, ["Reviews"]);
 
-  await view.press(view.findByLabel("Across Singapore"));
-  assert.deepEqual(view.navigation.calls.at(-1)?.args, [
-    "SearchResults",
-    { browseMode: "dishes", countrywide: true },
-  ]);
+  assert.doesNotMatch(view.text(), /More places to eat/);
 });
 
 test("Home keeps decision tools and dishes in order, with new sections alongside them", async () => {
@@ -1228,10 +1234,10 @@ test("Home keeps decision tools and dishes in order, with new sections alongside
     text.indexOf("Decide for me") < text.indexOf("Dishes in Jurong West"),
     "Decide stays ahead of the discovery rails",
   );
-  assert.ok(view.findByTestId("home-launch-zone-chips"));
+  assert.equal(view.findByTestId("home-launch-zone-chips"), null);
   assert.ok(view.findByTestId("home-fresh-reviews-empty"));
   assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Fresh reviews near you"));
-  assert.equal(view.container.querySelectorAll('[aria-label="Across Singapore"]').length, 1);
+  assert.doesNotMatch(text, /More places to eat/);
 });
 
 test("P3-2: a diner with a palate gets Dishes near you, then the classics, then Most reviewed", async () => {
@@ -1419,7 +1425,7 @@ test("R11: Home adds personal sections, never food-type sections, and names each
   assert.ok(view.findByTestId("home-recommended"), "the section renders its stalls");
   assert.equal(view.findByLabel("See all: Noodles"), null, "no section is a kind of food");
   assert.equal(view.findByLabel("See all: Rice dishes"), null, "no section is a kind of food");
-  assert.match(text, /Malls and hawker centres nearby/);
+  assert.match(text, /Food directories near you/);
   assert.ok(view.findByTestId("nearby-places"), "the places rail renders");
   assert.ok(view.findByLabel(/^See stalls at Lau Pa Sat/), "a place is named by its building");
   assert.ok(view.findByLabel(/^See stalls at Jurong Point/), "another place has its own name");

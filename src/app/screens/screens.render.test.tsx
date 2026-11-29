@@ -64,6 +64,7 @@ before(async () => {
     otherUser: { authorId: "user-emma", authorName: "Emma" },
     publicHandle: { handle: "emma", invite: true },
     tasteCompare: { userId: "user-emma", userDisplayName: "Emma" },
+    weeklyRecap: { week: 2967 },
     placePeople: { venueId: dish.venueId, placeName: "Render test stall" },
   };
 });

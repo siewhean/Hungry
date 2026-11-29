@@ -274,7 +274,7 @@ export const EXPERIMENTS = {
   stall_bar_cta_v1: {
     variants: ["control", "directions_cta"],
     fallback: "control",
-    status: "running",
+    status: "concluded",
     surface: "stall",
     hypothesis:
       "Most stall visitors are choosing where to go. An orange Directions button, with Review as an icon, raises Directions opens without cutting reviews by more than 10%.",
