@@ -1,3 +1,5 @@
+lock table app_private.verified_building_cleaning_closures, public.catalog_corrections, public.activity_events in share row exclusive mode;
+
 create schema if not exists rollback_archive;
 revoke all on schema rollback_archive from public, anon, authenticated;
 create table if not exists rollback_archive.cleaning_closures_20261128121600 as select * from app_private.verified_building_cleaning_closures with no data;

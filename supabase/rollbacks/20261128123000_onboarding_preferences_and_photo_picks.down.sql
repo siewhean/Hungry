@@ -1,3 +1,5 @@
+lock table app_private.onboarding_feedback_batches, public.user_profiles in share row exclusive mode;
+
 create schema if not exists rollback_archive;
 revoke all on schema rollback_archive from public, anon, authenticated;
 create table if not exists rollback_archive.onboarding_batches_20261128123000 as select * from app_private.onboarding_feedback_batches with no data;

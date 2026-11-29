@@ -1,3 +1,5 @@
+lock table app_private.dish_intent_versions, app_private.app_runtime_config in share row exclusive mode;
+
 create schema if not exists rollback_archive;
 revoke all on schema rollback_archive from public, anon, authenticated;
 create table if not exists rollback_archive.dish_intent_versions_20261128132000 as select * from app_private.dish_intent_versions with no data;

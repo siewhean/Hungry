@@ -1,3 +1,5 @@
+lock table public.user_profiles, public.invite_credits in share row exclusive mode;
+
 create schema if not exists rollback_archive;
 revoke all on schema rollback_archive from public, anon, authenticated;
 create table if not exists rollback_archive.invite_credits_20261128130000 as select * from public.invite_credits with no data;
