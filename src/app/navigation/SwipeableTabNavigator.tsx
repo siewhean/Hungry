@@ -4,8 +4,13 @@ import type {
   MaterialTopTabBarProps,
   MaterialTopTabNavigationProp,
 } from "@react-navigation/material-top-tabs";
-import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
-import { Bookmark, House, PenLine, User } from "@/components/ui/appSymbolIcons";
+import {
+  useFocusEffect,
+  useNavigation,
+  useRoute,
+  type NavigationProp,
+} from "@react-navigation/native";
+import { Bookmark, House, MessageSquare, User } from "@/components/ui/appSymbolIcons";
 import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -20,7 +25,7 @@ import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { useTranslation } from "@/lib/i18n/useTranslation";
 import { useHungryTheme } from "@/theme";
 import { createEdgeSwipeTabNavigator } from "./EdgeSwipeTabs";
-import type { MainTabParamList } from "./navigationTypes";
+import type { MainTabParamList, RootStackParamList } from "./navigationTypes";
 import { tabBarBottomPadding } from "./tabBarMetrics";
 
 const Tab = createEdgeSwipeTabNavigator<MainTabParamList>();
@@ -197,10 +202,29 @@ const DiscoverWrapper = createDeferredTabScreen(discoverScreenLoader);
 const SavedWrapper = createDeferredTabScreen(savedScreenLoader);
 const ProfileWrapper = createDeferredTabScreen(profileScreenLoader);
 
-function CreateWrapper() {
-  const { ReviewStack } =
-    require("@/app/screens/review/ReviewStack") as typeof import("@/app/screens/review/ReviewStack");
-  return <ReviewStack inPostTab />;
+const reviewsScreenLoader = createTabScreenLoader(() => {
+  const { ReviewFeedScreen } =
+    require("@/app/screens/review/ReviewFeedScreen") as typeof import("@/app/screens/review/ReviewFeedScreen");
+  return function ReviewsTab() {
+    return <ReviewFeedScreen isTab />;
+  };
+});
+
+const ReviewsWrapper = createDeferredTabScreen(reviewsScreenLoader);
+
+function LegacyCreateRedirect() {
+  const navigation = useNavigation<MaterialTopTabNavigationProp<MainTabParamList>>();
+  const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAuthenticated) return;
+      navigation.jumpTo("Reviews");
+      navigation.getParent<NavigationProp<RootStackParamList>>()?.navigate("ReviewStack", {
+        screen: "ReviewMain",
+      });
+    }, [isAuthenticated, navigation]),
+  );
+  return null;
 }
 
 /**
@@ -259,12 +283,12 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
     ...(FEATURE_FLAGS.reviewCreationEnabled
       ? [
           {
-            key: "Create",
-            route: routeByName.get("Create"),
-            icon: PenLine,
-            symbol: "square.and.pencil",
-            focusedSymbol: "square.and.pencil",
-            label: t("tab.post"),
+            key: "Reviews",
+            route: routeByName.get("Reviews"),
+            icon: MessageSquare,
+            symbol: "text.bubble",
+            focusedSymbol: "text.bubble.fill",
+            label: t("tab.reviews"),
           },
         ]
       : []),
@@ -306,13 +330,12 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
       {tabItems.map((item) => {
         const route = item.route;
         const routeName = route?.name;
-        const routeKey = route?.key ?? "create-post-action";
+        const routeKey = route?.key ?? item.key;
         const routeIndex = route ? state.routes.indexOf(route) : -1;
         const isFocused = state.index === routeIndex;
 
         const onPress = () => {
           if (!routeName) return;
-          if (routeName === "Create" && !requireAccount("Sign in to post.", "Create")) return;
           const event = navigation.emit({
             type: "tabPress",
             target: routeKey,
@@ -375,13 +398,16 @@ function CustomSwipeTabNavigator() {
     >
       <Tab.Screen name="Discover" component={DiscoverWrapper} />
       {FEATURE_FLAGS.reviewCreationEnabled ? (
-        <Tab.Screen name="Create" component={CreateWrapper} />
+        <Tab.Screen name="Reviews" component={ReviewsWrapper} />
       ) : null}
       {FEATURE_FLAGS.favouritesEnabled ? (
         <Tab.Screen name="Saved" component={SavedWrapper} />
       ) : null}
       <Tab.Screen name="Profile" component={ProfileWrapper} />
       <Tab.Screen name="Home" component={ReleaseLandingRedirect} />
+      {FEATURE_FLAGS.reviewCreationEnabled ? (
+        <Tab.Screen name="Create" component={LegacyCreateRedirect} />
+      ) : null}
     </Tab.Navigator>
   );
 }

@@ -280,7 +280,7 @@ export function StallInteractionBar({
     return (
       <DetailActionBar
         actions={stickyActions}
-        cta={onReview ? { label: "Write a review", onPress: onReview } : undefined}
+        cta={onReview ? { label: "Post a review", postIcon: true, onPress: onReview } : undefined}
         // Same call-to-action orange as the dish page's bar (5.9:1 with white text).
         highContrastCta
         testID="stall-action-bar"

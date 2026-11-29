@@ -503,13 +503,13 @@ test("For your taste with no match shows its own empty state and Show all review
   assert.ok(view.findByTestId("review-tile-r1"));
 });
 
-test("the empty Reviews page invites the first review with an Add a dish button (RA-2)", async () => {
+test("the empty Reviews page invites the first review with the floating Post icon (RA-2)", async () => {
   useLiveReviews({ listRecentReviewsPage: async () => ({ entries: [], hasMore: false }) });
   const navigation = createFakeNavigation();
   const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews", navigation });
   assert.match(view.text(), /Be the first to review a dish/);
-  assert.doesNotMatch(view.text(), /pen button/);
-  await view.press(view.findByText("Add a dish"));
+  assert.equal(view.findByText("Add a dish"), null);
+  await view.press(view.findByLabel("Post a review"));
   assert.equal(reviewEvents("review_empty_state_cta_pressed").length, 1);
   assert.deepEqual(navigation.calls.at(-1), {
     method: "navigate",

@@ -144,7 +144,7 @@ test("M9/M10/M11: Add a dish, every photo, tappable reviewer", () => {
   // The tab opens the unified composer. The grid marks multi-photo reviews and the detail page
   // shows every photo and links to the reviewer.
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
-  assert.match(tabs, /key: "Create",[\s\S]*?icon: PenLine,[\s\S]*?label: "Post"/);
+  assert.match(tabs, /key: "Reviews",[\s\S]*?icon: MessageSquare,[\s\S]*?label: "Reviews"/);
   const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
   assert.match(feed, /photoCount > 1 \? \([\s\S]*?square\.on\.square/);
   const detail = read("src/app/screens/review/ReviewDetailScreen.tsx");

@@ -41,6 +41,7 @@ type MainTabRouteName = keyof MainTabParamList;
 const MAIN_TAB_ROUTES = new Set<MainTabRouteName>([
   "Home",
   "Discover",
+  "Reviews",
   "Create",
   "Saved",
   "Profile",

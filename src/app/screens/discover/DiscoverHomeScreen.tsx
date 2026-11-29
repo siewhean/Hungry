@@ -2179,7 +2179,7 @@ export function DiscoverHomeScreen({
         enabled={isFocused && !isDiscoverFiltering && !showInitialDiscoverSkeleton}
         dishes={areaDishPool}
         reloadKey={networkReloadKey}
-        onSeeAll={() => navigation.navigate("Reviews")}
+        onSeeAll={() => navigation.navigate("MainTabs", { screen: "Reviews" })}
         onOpenDish={(dishId) => {
           markCatalogTap("dish", dishId);
           navigation.navigate("DishDetail", { dishId, source: "home" });

@@ -19,6 +19,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CheckmarkSymbol } from "@/components/dish/dishSymbols";
+import { PostIconButton } from "@/components/review/PostIconButton";
 import { AppText } from "@/components/ui/AppText";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -85,6 +86,7 @@ export type DetailAction = {
 export type DetailCallToAction = {
   label: string;
   icon?: ComponentType<{ size?: number; color?: string }>;
+  postIcon?: true;
   onPress: () => void;
   accessibilityLabel?: string;
 };
@@ -212,7 +214,7 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
       {NativeToolbar ? (
         <NativeToolbar pointerEvents="none" style={StyleSheet.absoluteFill} />
       ) : null}
-      {cta ? (
+      {cta && !cta.postIcon ? (
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={cta.accessibilityLabel ?? cta.label}
@@ -333,6 +335,20 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
   return (
     <>
       {renderBar()}
+      {cta?.postIcon ? (
+        <PostIconButton
+          accessibilityLabel={cta.accessibilityLabel ?? cta.label}
+          onPress={() => {
+            tapHaptic();
+            cta.onPress();
+          }}
+          style={{
+            bottom: barBottomPadding + TARGET_SIZE + spacing[4],
+            position: "absolute",
+            right: spacing[4],
+          }}
+        />
+      ) : null}
 
       {menuOpen ? (
         <Pressable

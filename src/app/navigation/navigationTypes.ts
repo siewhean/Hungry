@@ -132,7 +132,6 @@ export type ReviewStackParamList = {
         existingReviewId?: string;
         initialRating?: number;
         openPhoto?: boolean;
-        inPostTab?: boolean;
       }
     | undefined;
 };
@@ -147,7 +146,8 @@ export type WheelStackParamList = {
 export type MainTabParamList = {
   Home: undefined;
   Discover: undefined;
-  /** The Add a dish action also has an edge-swipe page. */
+  Reviews: undefined;
+  /** Hidden redirect for saved legacy composer destinations. */
   Create: undefined;
   Saved: undefined;
   Profile: NavigatorScreenParams<ProfileStackParamList>;

@@ -20,7 +20,7 @@ test("review editor subscribes with selectors and asks for a dish on the general
   assert.doesNotMatch(review, /dishes\[0\]/);
   assert.match(
     review,
-    /if \(\s*route\.params\?\.inPostTab\s*\|\|\s*!draftHydrated\s*\|\|\s*!isAuthenticated\s*\|\|\s*routeDishId\s*\|\|\s*routeVenueId\s*\|\|\s*draft\.selectedDishId\s*\) \{\s*return;\s*}\s*setIsSearching\(true\)/,
+    /if \(\s*!draftHydrated\s*\|\|\s*!isAuthenticated\s*\|\|\s*routeDishId\s*\|\|\s*routeVenueId\s*\|\|\s*draft\.selectedDishId\s*\) \{\s*return;\s*}\s*setIsSearching\(true\)/,
   );
   assert.match(review, /chooseDish\(item\.dish\.venueId, item\.dish\.id\)/);
   assert.match(review, /setPickerVenueId\(item\.venue\.id\)/);
@@ -213,7 +213,10 @@ test("Reviews loads one paginated page with refresh, error and empty states", ()
   assert.match(feed, /<RefreshControl/);
   assert.match(feed, /title="Couldn't load reviews"[\s\S]*ctaLabel="Try again"/);
   // The composer is also reachable from the empty Reviews route.
-  assert.match(feed, /title="Be the first to review a dish"[\s\S]*?ctaLabel="Add a dish"/);
+  assert.match(
+    feed,
+    /title="Be the first to review a dish"[\s\S]*?accessibilityLabel="Post a review"/,
+  );
 });
 
 test("review medium/low fixes: sign-out clears the draft, feed pages by (created_at, id)", () => {

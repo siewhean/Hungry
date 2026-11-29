@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Modal, ScrollView, View, useWindowDimensions } from "react-native";
 
 import { StarRating, TasteRatingInput } from "@/components/review";
+import { PostIconButton } from "@/components/review/PostIconButton";
 import { AppText, Button } from "@/components/ui";
 import { TASTE_DIMENSIONS } from "@/constants/taste";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -35,7 +36,7 @@ type Props = {
    * about; without it the popup asks about all six.
    */
   tasteVector?: TasteVector;
-  /** "Write a review" in the popup: the review starts with these stars and taste levels. */
+  /** The Post action starts a review with the selected stars and taste levels. */
   onWriteReview: (rating: number, felt: FeltTaste) => void;
   /** "Not now" after picking stars or taste levels: they are kept as a review draft. */
   onKeepAnswers?: (rating: number, felt: FeltTaste) => void;
@@ -170,7 +171,11 @@ export function TriedFollowUp({
               ) : null}
             </View>
             <View style={{ gap: spacing[2] }}>
-              <Button label="Write a review" onPress={() => onWriteReview(rating, felt)} />
+              <PostIconButton
+                accessibilityLabel="Add a rating or photo"
+                onPress={() => onWriteReview(rating, felt)}
+                style={{ alignSelf: "center" }}
+              />
               <Button label="Not now" variant="ghost" onPress={dismiss} />
             </View>
           </ScrollView>

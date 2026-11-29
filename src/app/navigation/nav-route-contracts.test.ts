@@ -217,25 +217,15 @@ test("root and nested route targets avoid stale or unregistered screens", () => 
   assert.doesNotMatch(merchantSettings, /navigation\.navigate\("Profile" as never\)/);
 });
 
-test("Add a dish stays behind the review flag and resumes its composer after sign-in", () => {
+test("Reviews is swipeable and keeps legacy composer destinations available", () => {
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
-
-  // The Post page sits in the swipe order (reached by the edge swipe); the bar button still opens
-  // the review card, so the bar never navigates to it.
-  assert.match(tabs, /<Tab\.Screen name="Create"/);
-  assert.match(types, /^\s+Create: undefined;/m);
-  assert.match(tabs, /navigation\.getParent<NavigationProp<RootStackParamList>>\(\)/);
-  // The tab bar's create action writes a review now; posts open from elsewhere.
-  assert.match(tabs, /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create"/);
-  assert.doesNotMatch(tabs, /navigate\("Post"\)/);
-  assert.match(tabs, /preloadRoute\(rootNavigation, "ReviewStack", \{ screen: "ReviewMain" \}\)/);
-  assert.doesNotMatch(tabs, /PostComposerV2/);
-  assert.match(tabs, /const params = \{ screen: "ReviewMain" as const \}/);
-  assert.match(
-    tabs,
-    /requireAccount\("Sign in to add a dish\.", \{ name: "ReviewStack", params \}\)/,
-  );
+  assert.match(tabs, /<Tab\.Screen name="Reviews" component=\{ReviewsWrapper\}/);
+  assert.match(tabs, /<Tab\.Screen name="Create" component=\{LegacyCreateRedirect\}/);
+  assert.match(types, /^\s+Reviews: undefined;/m);
+  assert.match(tabs, /navigation\.jumpTo\("Reviews"\)/);
+  assert.match(tabs, /navigate\("ReviewStack", \{\s*screen: "ReviewMain"/);
+  assert.doesNotMatch(tabs, /key: "Create"/);
 });
 
 test("going offline leaves the screen in place; the offline page is the only notice", () => {

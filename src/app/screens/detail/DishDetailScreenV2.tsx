@@ -1909,16 +1909,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         : "Reviews from diners will appear here when available."
                     }
                     icon={<ReviewBubblesIllustration testID="dish-reviews-empty-art" />}
-                    ctaLabel={
-                      showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
-                        ? "Write a review"
-                        : undefined
-                    }
-                    onPress={
-                      showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
-                        ? () => handleReview()
-                        : undefined
-                    }
                   />
                 ) : (
                   <AppText variant="bodySmall" tone="secondary">
@@ -1961,7 +1951,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
                 ? {
                     // dish_tried_prompt_v1 toast_cta: after a Tried mark the CTA asks to rate it.
-                    label: rateItCta && !hasReviewed ? "Rate it" : "Write a review",
+                    label: rateItCta && !hasReviewed ? "Add a rating or photo" : "Post a review",
+                    postIcon: true,
                     onPress: () => handleReview(),
                   }
                 : undefined
@@ -1996,7 +1987,10 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 setRateItCta(true);
                 // This variant has no popup: the toast is the confirmation.
                 if (!triedToastShownRef.current)
-                  showToast({ message: triedMessageRef.current, ...triedToastStyle });
+                  showToast({
+                    message: `${triedMessageRef.current} Add a rating or photo from the Post button.`,
+                    ...triedToastStyle,
+                  });
               }}
               onClose={() => setTriedFollowUpPending(false)}
             />

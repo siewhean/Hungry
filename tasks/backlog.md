@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `REVIEWS-TAB-POST-ENTRY` — The swipeable tabs are Home, Reviews, Saved, and Profile. Portfolio stays in Profile and a floating Post icon opens the composer from Reviews, Dish, and Stall. Build 6 is the signed staging device candidate.
+
 - `HOME-POST-RECAP-FOLLOWUP` — Home directories, weekly recap and Activity entry, Post tab, Passport missions, Profile cleanup, and detail toolbar are implemented locally. Native toolbar appearance and swipe behavior on iPhone remain open. See [verification](verification.md#home-post-recap-followup).
 
 - `HOME-PROFILE-LAYOUT-RESTORE` — Restored the pre-Wave Home and Profile layout with the new sections fitted into the existing hierarchy. Focused source and render checks passed. Native visual acceptance is open. See [verification](verification.md#home-profile-layout-restore).

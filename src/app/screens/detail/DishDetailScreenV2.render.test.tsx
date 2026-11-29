@@ -201,11 +201,11 @@ test("the toast_cta variant shows no popup and the bar asks to rate it", async (
   stubTried();
   setExperimentOverride("dish_tried_prompt_v1", "toast_cta");
   const { view } = await openDish();
-  assert.ok(view.findByLabel("Write a review"));
+  assert.ok(view.findByLabel("Post a review"));
 
   await view.press(triedButton(view));
   assert.doesNotMatch(view.text(), /You tried /);
-  assert.ok(view.findByLabel("Rate it"));
+  assert.ok(view.findByLabel("Add a rating or photo"));
 });
 
 test("two Tried taps in one frame write once (DISH-20)", async () => {

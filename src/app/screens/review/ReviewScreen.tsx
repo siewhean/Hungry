@@ -29,7 +29,6 @@ import {
   AppText,
   Button,
   Card,
-  EdgeSwipeZones,
   Input,
   Screen,
   Badge,
@@ -62,7 +61,6 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic, tapHaptic } from "@/lib/haptics";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
-import { adjacentTabKey, mainTabOrder } from "@/features/navigation/swipeIntent";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import type { Bite } from "@/lib/services/types";
 import { useChoiceSheetStore } from "@/store/useChoiceSheetStore";
@@ -123,10 +121,6 @@ function FoldChevron({ open, color }: { open: boolean; color: string }) {
 }
 
 type Props = NativeStackScreenProps<ReviewStackParamList, "ReviewMain">;
-
-const POST_TAB_ORDER = mainTabOrder({
-  reviewCreationEnabled: FEATURE_FLAGS.reviewCreationEnabled,
-});
 
 type PickerListItem = { type: "header"; title: string } | { type: "row"; row: PickerRow };
 
@@ -330,25 +324,11 @@ export function ReviewScreen({ navigation, route }: Props) {
     });
   }, [isSearching, repository, query, pickerOrigin, buildingCoordinates]);
   useEffect(() => {
-    if (
-      route.params?.inPostTab ||
-      !draftHydrated ||
-      !isAuthenticated ||
-      routeDishId ||
-      routeVenueId ||
-      draft.selectedDishId
-    ) {
+    if (!draftHydrated || !isAuthenticated || routeDishId || routeVenueId || draft.selectedDishId) {
       return;
     }
     setIsSearching(true);
-  }, [
-    draftHydrated,
-    isAuthenticated,
-    routeDishId,
-    routeVenueId,
-    draft.selectedDishId,
-    route.params?.inPostTab,
-  ]);
+  }, [draftHydrated, isAuthenticated, routeDishId, routeVenueId, draft.selectedDishId]);
 
   useEffect(() => {
     if (!isSearching || !isAuthenticated) return;
@@ -522,7 +502,6 @@ export function ReviewScreen({ navigation, route }: Props) {
   const choiceSheetOpen = useChoiceSheetStore((state) => state.sheetOpen);
   const blockCardDismiss = isSearching || choiceSheetOpen;
   useEffect(() => {
-    if (route.params?.inPostTab) return;
     const cardNavigation = navigation.getParent();
     // While the card is first mounting, React Navigation refuses options from here ("Options
     // cannot be set from a placeholder screen"); the lock only matters later, so skip then.
@@ -535,7 +514,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     };
     setCardGesture(!blockCardDismiss);
     return () => setCardGesture(true);
-  }, [blockCardDismiss, navigation, route.params?.inPostTab]);
+  }, [blockCardDismiss, navigation]);
 
   // Leaving with an unpublished draft (it is kept, but the user walked away).
   useEffect(
@@ -553,11 +532,11 @@ export function ReviewScreen({ navigation, route }: Props) {
   );
 
   useEffect(() => {
-    if (!isAuthenticated && !route.params?.inPostTab) {
+    if (!isAuthenticated) {
       setReturnRoute("ReviewStack");
       rootNavigation.navigate("AuthStack", { screen: "Login" });
     }
-  }, [isAuthenticated, rootNavigation, route.params?.inPostTab, setReturnRoute]);
+  }, [isAuthenticated, rootNavigation, setReturnRoute]);
 
   useEffect(() => {
     if (!pickerVenueId) return;
@@ -762,12 +741,11 @@ export function ReviewScreen({ navigation, route }: Props) {
       resetDraft();
       // The editor is the only screen in its stack: leave the stack so the user
       // lands back where they started (usually the dish they reviewed).
-      if (route.params?.inPostTab) return;
       const parentNavigation = navigation.getParent();
       if (parentNavigation?.canGoBack()) {
         parentNavigation.goBack();
       } else {
-        rootNavigation.navigate("Reviews");
+        rootNavigation.navigate("MainTabs", { screen: "Reviews" });
       }
     } catch (error) {
       const photosOnly = (error as { code?: string } | null)?.code === REVIEW_PHOTOS_NOT_ATTACHED;
@@ -807,20 +785,6 @@ export function ReviewScreen({ navigation, route }: Props) {
 
   if (!isAuthenticated) return null;
 
-  // The Post card sits between two pages of the tab bar: a swipe in from either edge goes there.
-  const goToTab = (direction: "previous" | "next") => {
-    if (route.params?.inPostTab) return undefined;
-    const target = adjacentTabKey(POST_TAB_ORDER, "Create", direction);
-    if (!target || target === "Create") return undefined;
-    // popTo returns to the tab bar that sits under the card and picks the page; navigate would
-    // push a second tab bar on top of it.
-    return () => rootNavigation.popTo("MainTabs", { screen: target } as never);
-  };
-  const cardEdgeSwipes = {
-    onSwipeFromLeft: goToTab("previous"),
-    onSwipeFromRight: goToTab("next"),
-  };
-
   if (!draftHydrated) {
     return (
       <Screen title={editorTitle()}>
@@ -843,17 +807,13 @@ export function ReviewScreen({ navigation, route }: Props) {
 
   // Leaves the editor stack (the draft is kept), as Publish does after a success.
   const cancelEditor = () => {
-    if (route.params?.inPostTab) {
-      rootNavigation.navigate("MainTabs", { screen: "Home" });
-      return;
-    }
     const parentNavigation = navigation.getParent();
     if (parentNavigation?.canGoBack()) {
       parentNavigation.goBack();
     } else if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
-      rootNavigation.navigate("Reviews");
+      rootNavigation.navigate("MainTabs", { screen: "Reviews" });
     }
   };
 
@@ -1101,7 +1061,7 @@ export function ReviewScreen({ navigation, route }: Props) {
   ) : null;
 
   return (
-    <EdgeSwipeZones {...cardEdgeSwipes}>
+    <>
       <Screen
         keyboardAvoiding
         title={editorTitle()}
@@ -1433,6 +1393,6 @@ export function ReviewScreen({ navigation, route }: Props) {
           </View>
         </Modal>
       </Screen>
-    </EdgeSwipeZones>
+    </>
   );
 }

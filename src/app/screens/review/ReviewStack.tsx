@@ -7,11 +7,11 @@ export type { ReviewStackParamList } from "@/app/navigation/navigationTypes";
 
 const Stack = createNativeStackNavigator<ReviewStackParamList>();
 
-export function ReviewStack({ inPostTab = false }: { inPostTab?: boolean } = {}) {
+export function ReviewStack() {
   return (
     <>
       <Stack.Navigator initialRouteName="ReviewMain" screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="ReviewMain" component={ReviewScreen} initialParams={{ inPostTab }} />
+        <Stack.Screen name="ReviewMain" component={ReviewScreen} />
       </Stack.Navigator>
       {/* The Post card covers the root, so its sheets (Add a photo) must be presented from here. */}
       <ChoiceSheetHost />

@@ -1216,7 +1216,7 @@ test("Home opens nearby food directories and keeps access to Reviews", async () 
   assert.equal(view.findByTestId("home-launch-zone-chips"), null);
 
   await view.press(view.findByLabel("Fresh reviews near you. Browse reviews."));
-  assert.deepEqual(view.navigation.calls.at(-1)?.args, ["Reviews"]);
+  assert.deepEqual(view.navigation.calls.at(-1)?.args, ["MainTabs", { screen: "Reviews" }]);
 
   assert.doesNotMatch(view.text(), /More places to eat/);
 });

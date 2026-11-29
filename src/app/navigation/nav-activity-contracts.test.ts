@@ -10,7 +10,7 @@ function read(relativePath: string): string {
   return withEnglishCopy(readFileSync(path.join(root, relativePath), "utf8"));
 }
 
-test("the swipeable navigator shows Home, Post, Saved and Profile in order", () => {
+test("the swipeable navigator shows Home, Reviews, Saved and Profile in order", () => {
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
   const tabItem = read("src/components/ui/AppBottomTabItem.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
@@ -20,14 +20,14 @@ test("the swipeable navigator shows Home, Post, Saved and Profile in order", () 
     tabs.matchAll(/<Tab\.Screen\s+name="([^"]+)"/g),
     ([, route]) => route,
   );
-  assert.deepEqual(screenNames, ["Discover", "Create", "Saved", "Profile", "Home"]);
+  assert.deepEqual(screenNames, ["Discover", "Reviews", "Saved", "Profile", "Home", "Create"]);
   assert.match(
     tabs,
     /key: "Discover",\s*route: routeByName\.get\("Discover"\),[\s\S]*?label: "Home"/,
   );
   assert.match(
     tabs,
-    /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create",[\s\S]*?label: "Post"/,
+    /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Reviews",[\s\S]*?label: "Reviews"/,
   );
   assert.match(tabs, /FEATURE_FLAGS\.favouritesEnabled[\s\S]*key: "Saved",[\s\S]*?label: "Saved"/);
   assert.match(tabs, /symbol: "house",\s*focusedSymbol: "house\.fill"/);
@@ -35,7 +35,7 @@ test("the swipeable navigator shows Home, Post, Saved and Profile in order", () 
   assert.match(tabs, /symbol: "person",\s*focusedSymbol: "person\.fill"/);
   assert.match(tabs, /symbol=\{item\.symbol\}\s*focusedSymbol=\{item\.focusedSymbol\}/);
   assert.match(rootNavigator, /getComponent=\{loadReviewsScreen\} name="Reviews"/);
-  assert.match(tabs, /<ReviewStack inPostTab \/>/);
+  assert.match(tabs, /<ReviewFeedScreen isTab \/>/);
   assert.match(tabs, /initialRouteName="Discover"/);
   assert.doesNotMatch(tabs, /PostComposerV2/);
   assert.match(

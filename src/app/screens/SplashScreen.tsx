@@ -26,6 +26,7 @@ import { AppText } from "@/components/ui";
 const SAFE_MAIN_TAB_RETURNS = new Set<keyof MainTabParamList>([
   "Home",
   "Discover",
+  "Reviews",
   "Create",
   "Saved",
   "Profile",

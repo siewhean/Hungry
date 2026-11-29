@@ -6,7 +6,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Keyboard, RefreshControl, View, useWindowDimensions } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Images } from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -72,6 +72,8 @@ import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
 import { useVisitedStalls } from "@/features/saved/useSavedStalls";
 import { formatTimeAgo } from "@/lib/date/formatTimeAgo";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
+import { PostIconButton } from "@/components/review/PostIconButton";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -310,9 +312,12 @@ const ReviewTile = memo(function ReviewTile({
 
 // ─── ReviewFeedScreen ─────────────────────────────────────────────────────────
 
-export function ReviewFeedScreen() {
+export function ReviewFeedScreen({ isTab = false }: { isTab?: boolean } = {}) {
   const navigation = useNavigation<RootNavigation>();
   const { palette, spacing, semanticSpacing } = useHungryTheme();
+  const insets = useSafeAreaInsets();
+  const showPost = FEATURE_FLAGS.reviewCreationEnabled;
+  const postBottom = isTab ? spacing[4] : Math.max(spacing[4], insets.bottom);
   const { width: screenWidth } = useWindowDimensions();
   const repository = getDataRepository();
   const serviceProviderMode = getServiceProvider().mode;
@@ -857,9 +862,11 @@ export function ReviewFeedScreen() {
     [navigation, requireAccount],
   );
   const handleWriteReview = useCallback(() => {
-    trackAnalyticsEvent("review_empty_state_cta_pressed", {});
+    if (allReviews.length === 0 && !searchQuery) {
+      trackAnalyticsEvent("review_empty_state_cta_pressed", {});
+    }
     openComposer();
-  }, [openComposer]);
+  }, [allReviews.length, openComposer, searchQuery]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top"]}>
@@ -874,7 +881,7 @@ export function ReviewFeedScreen() {
       >
         <AppHeader
           title={reviewHeaderTitle}
-          showBack={navigation.canGoBack?.() ?? false}
+          showBack={!isTab && (navigation.canGoBack?.() ?? false)}
           right={
             <ExpandableSearchLauncher
               accessibilityLabel="Search reviews"
@@ -959,7 +966,7 @@ export function ReviewFeedScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               gap: GRID_GAP,
-              paddingBottom: spacing[4],
+              paddingBottom: showPost ? postBottom + 48 + spacing[2] : spacing[4],
               paddingTop: spacing[2],
             }}
             extraData={showTileLabels}
@@ -1035,8 +1042,6 @@ export function ReviewFeedScreen() {
                   <EmptyState
                     title="Be the first to review a dish"
                     body="Rate your next meal, with a photo if you like. Reviews show here."
-                    ctaLabel="Add a dish"
-                    onPress={handleWriteReview}
                     icon={<ReviewBubblesIllustration testID="review-feed-empty-art" />}
                   />
                   <ZoneFirstReviewDishes
@@ -1055,6 +1060,17 @@ export function ReviewFeedScreen() {
           />
         </SwipeSections>
       )}
+      {showPost ? (
+        <PostIconButton
+          accessibilityLabel="Post a review"
+          onPress={handleWriteReview}
+          style={{
+            position: "absolute",
+            right: semanticSpacing.screenEdge,
+            bottom: postBottom,
+          }}
+        />
+      ) : null}
       {ownReviewEditor.dialog}
     </SafeAreaView>
   );

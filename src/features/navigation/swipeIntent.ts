@@ -58,18 +58,15 @@ export function adjacentTabKey<T extends string>(
   return order[index + (direction === "next" ? 1 : -1)];
 }
 
-/**
- * The main tab bar from left to right. `Create` is the Post button: it opens the review card
- * from the bottom instead of a tab page.
- */
-export type MainTabKey = "Discover" | "Create" | "Saved" | "Profile";
+/** The swipeable tabs in visual order. */
+export type MainTabKey = "Discover" | "Reviews" | "Saved" | "Profile";
 
 export function mainTabOrder(flags: {
   reviewCreationEnabled: boolean;
   favouritesEnabled?: boolean;
 }): MainTabKey[] {
   const order: MainTabKey[] = ["Discover"];
-  if (flags.reviewCreationEnabled) order.push("Create");
+  if (flags.reviewCreationEnabled) order.push("Reviews");
   if (flags.favouritesEnabled !== false) order.push("Saved");
   order.push("Profile");
   return order;

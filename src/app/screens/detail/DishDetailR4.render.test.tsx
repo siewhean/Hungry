@@ -146,8 +146,9 @@ test("Share is in the header and Like is gone: the bar holds only Tried and Save
   assert.ok(bar);
   assert.equal(bar.querySelector(`[aria-label="Share ${dish.name}"]`), null, "no Share in the bar");
   assert.equal(bar.querySelector('[aria-label="Share"]'), null);
-  // Tried, Save, Add a dish (Food Portfolio) and the call to action.
-  assert.equal(bar.querySelectorAll('[role="button"], [role="checkbox"]').length, 4);
+  // Tried, Save, and Add a dish are in the toolbar. Post floats above it.
+  assert.equal(bar.querySelectorAll('[role="button"], [role="checkbox"]').length, 3);
+  assert.ok(view.findByLabel("Post a review"));
   assert.ok(bar.querySelector('[aria-label="Add a dish"]'), "Add a dish sits in the bar");
 });
 
@@ -156,7 +157,7 @@ test("the Tried caption is the same short word before and after the mark", async
   const { view } = await open();
   const bar = view.findByTestId("dish-action-bar");
   assert.ok(bar);
-  assert.match(bar.textContent ?? "", /Write a review/);
+  assert.ok(view.findByLabel("Post a review"));
   assert.doesNotMatch(bar.textContent ?? "", /Mark tried/);
   assert.match(bar.textContent ?? "", /Tried/);
 });
@@ -403,8 +404,11 @@ test("with the toast_cta variant, marking Tried shows one toast and no popup", a
   const { view } = await open();
   await view.press(view.findByLabel("Tried"));
   assert.doesNotMatch(view.text(), /You tried /);
-  assert.equal(useUIStore.getState().toast?.message, "Marked as tried.");
-  assert.ok(view.findByLabel("Rate it"));
+  assert.equal(
+    useUIStore.getState().toast?.message,
+    "Marked as tried. Add a rating or photo from the Post button.",
+  );
+  assert.ok(view.findByLabel("Add a rating or photo"));
 });
 
 test("a diner who already reviewed the dish gets the toast and no popup", async () => {
@@ -586,7 +590,7 @@ test("the popup asks the six taste levels the review editor uses, not word chips
   assert.deepEqual(feltTaste, { dishId: dish.id, values: { spicy: 7.5, rich: 2.5 } });
 });
 
-test("'Write a review' from the popup carries the taste levels into the review", async () => {
+test("the Post action from the popup carries the taste levels into the review", async () => {
   stubReviews([]);
   stubTried();
   setExperimentOverride("dish_tried_prompt_v1", "control");
@@ -595,11 +599,7 @@ test("'Write a review' from the popup carries the taste levels into the review",
   await view.press(view.findByLabel("Tried"));
   await view.press(view.findByTestId("star-5"));
   await view.press(view.findByLabel("Sour: Very"));
-  // The bar has a "Write a review" too; this one is inside the popup.
-  const popupButton = Array.from(
-    view.findByTestId("tried-prompt-scroll")?.querySelectorAll<HTMLElement>("*") ?? [],
-  ).find((element) => element.textContent === "Write a review" && element.children.length === 0);
-  await view.press(popupButton ?? null);
+  await view.press(view.findByLabel("Add a rating or photo"));
   const { feltTaste, draft } = useReviewDraftStore.getState();
   assert.equal(draft.rating, 5);
   assert.deepEqual(feltTaste.values, { sour: 10 });

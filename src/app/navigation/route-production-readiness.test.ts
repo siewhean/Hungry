@@ -241,6 +241,6 @@ test("protected actions preserve return routes before auth", () => {
     /name: returnRoute\.name, params: returnRoute\.params/,
   );
   assert.match(tabs, /FEATURE_FLAGS\.reviewCreationEnabled/);
-  assert.match(tabs, /<ReviewStack inPostTab \/>/);
-  assert.match(tabs, /requireAccount\("Sign in to post\.", "Create"\)/);
+  assert.match(tabs, /<ReviewFeedScreen isTab \/>/);
+  assert.match(tabs, /name="Create" component=\{LegacyCreateRedirect\}/);
 });

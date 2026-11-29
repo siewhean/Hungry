@@ -390,16 +390,14 @@ test("STALL-12: See more reviews follows the server's hasMore, even when rows we
   assert.ok(view.findByText("See more reviews"));
 });
 
-test("STALL-X6 / R5-STALL-1: an empty Reviews section points at the one Write a review button, in the bar", async () => {
+test("STALL-X6 / R5-STALL-1: an empty Reviews section keeps one floating Post action", async () => {
   override(getHungryService().reviews, "listRecentReviewsPage", async () => ({
     entries: [],
     hasMore: false,
   }));
   const view = await openStall();
   assert.match(view.text(), /No community reviews yet/);
-  const ctas = Array.from(view.container.querySelectorAll('[role="button"]')).filter(
-    (node) => node.textContent?.trim() === "Write a review",
-  );
+  const ctas = view.container.querySelectorAll('[role="button"][aria-label="Post a review"]');
   // The bottom bar's button is the page's only filled one: the empty state does not add a second.
   assert.equal(ctas.length, 1);
   assert.match(view.text(), /Be the first to review this stall/);
@@ -485,7 +483,7 @@ test("the stall toolbar keeps Write a review separate from Directions", async ()
   const view = await render(
     createElement(StallInteractionBar, barProps({ onDirections: () => {}, onReview: () => {} })),
   );
-  assert.ok(view.findByLabel("Write a review"));
+  assert.ok(view.findByLabel("Post a review"));
   assert.ok(view.findByLabel("Directions to this stall"));
   assert.equal(view.findByText("Review"), null);
   assert.equal(flags.exposures, 0);
@@ -502,7 +500,7 @@ test("retired Directions variant cannot move the floating review button", async 
   );
   const cta = view.findByText("Directions");
   assert.ok(cta);
-  assert.ok(view.findByLabel("Write a review"));
+  assert.ok(view.findByLabel("Post a review"));
   await view.press(cta);
   assert.deepEqual(directions, ["go"]);
 });
@@ -510,7 +508,7 @@ test("retired Directions variant cannot move the floating review button", async 
 test("stall_bar_cta_v1: a bar without Directions never exposes the user", async () => {
   const flags = fakeFlags({ stall_bar_cta_v1: "directions_cta" });
   const view = await render(createElement(StallInteractionBar, barProps({ onReview: () => {} })));
-  assert.ok(view.findByLabel("Write a review"));
+  assert.ok(view.findByLabel("Post a review"));
   assert.equal(flags.exposures, 0);
 });
 
