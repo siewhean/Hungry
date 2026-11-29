@@ -34,7 +34,11 @@ begin
         (7, 'dishes', $old$    left join name_hit_venues nh on nh.venue_id = c.venue_id
     left join public.dishes d on v_halal_filter and d.id = c.id$old$, $new$    left join name_hit_venues nh on nh.venue_id = c.venue_id$new$),
         (8, 'dishes', $old$    select c.*,
-      (c.dietary_flags @> array['halal']::text[] or d.dietary_status->'flags'->>'halal' = 'yes') is true as search_halal_confirmed,
+      case d.dietary_status->'flags'->>'halal'
+        when 'yes' then true
+        when 'no' then false
+        else c.dietary_flags @> array['halal']::text[]
+      end is true as search_halal_confirmed,
       (c.dietary_flags @> array['halal']::text[] or d.dietary_status->'flags'->>'halal' in ('yes', 'no')) is not true as search_halal_unknown,
       coalesce(st_distance$old$, $new$    select c.*, coalesce(st_distance$new$),
         (9, 'dishes', $old$      and c.dietary_flags @> array_remove(coalesce(p_dietary_flags, '{}'), 'halal')$old$, $new$      and (cardinality(coalesce(p_dietary_flags, '{}')) = 0 or c.dietary_flags @> p_dietary_flags)$new$),

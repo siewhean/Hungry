@@ -20,12 +20,23 @@ insert into public.catalog_raw_dish_cards (
 values
   ('00000000-0000-0231-a000-0000000000d2', 'search-halal', 'search-west', 'search-building-w', 'Curry Laksa', 'Jasmine Rice', 'Laksa', 5.00, array['halal'], 'verified',
    st_setsrid(st_makepoint(103.6974, 1.3376), 4326)::geography),
+  ('00000000-0000-0231-a000-0000000000d2', 'search-not-halal', 'search-west', 'search-building-w', 'Fish Laksa', 'Jasmine Rice', 'Laksa', 5.00, array['halal'], 'verified',
+   st_setsrid(st_makepoint(103.6974, 1.3376), 4326)::geography),
   ('00000000-0000-0231-a000-0000000000d2', 'search-unknown', 'search-west', 'search-building-w', 'Prawn Laksa', 'Jasmine Rice', 'Laksa', 5.00, array[]::text[], 'verified',
    st_setsrid(st_makepoint(103.6974, 1.3376), 4326)::geography),
   ('00000000-0000-0231-a000-0000000000d2', 'search-too-pricey', 'search-west', 'search-building-w', 'Lobster Laksa', 'Jasmine Rice', 'Laksa', 15.00, array[]::text[], 'verified',
    st_setsrid(st_makepoint(103.6974, 1.3376), 4326)::geography),
   ('00000000-0000-0231-a000-0000000000d2', 'search-too-far', 'search-east', 'search-building-e', 'Prawn Laksa', 'Jasmine Rice', 'Laksa', 5.00, array[]::text[], 'verified',
    st_setsrid(st_makepoint(103.9400, 1.3550), 4326)::geography);
+
+-- A newer explicit status must override a stale tag in the published snapshot.
+insert into public.buildings (id, name, building_type, latitude, longitude)
+values ('search-building-w', 'Search smoke building', 'hawker_centre', 1.3376, 103.6974);
+insert into public.venues (id, building_id, name, floor)
+values ('search-west', 'search-building-w', 'Search smoke venue', '1');
+insert into public.dishes (id, venue_id, building_id, name, price, dietary_status)
+values ('search-not-halal', 'search-west', 'search-building-w', 'Fish Laksa', 5.00,
+  '{"flags":{"halal":"no"}}');
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0231-a000-000000000002', true);
 set local role authenticated;
