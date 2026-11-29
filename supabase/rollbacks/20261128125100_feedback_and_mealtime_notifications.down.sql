@@ -1,9 +1,12 @@
+lock table public.user_feedback in share row exclusive mode;
+
 -- expect-row-loss: public.user_feedback
--- Preserve unexpired email work and receipt state in a private archive before reversing.
+-- Preserve feedback and email work in a private archive before reversing.
 create schema if not exists rollback_archive;
 revoke all on schema rollback_archive from public, anon, authenticated;
 create table if not exists rollback_archive.user_feedback_20261128125100
-  (like public.user_feedback including all);
+  (like public.user_feedback including all,
+   foreign key (user_id) references auth.users(id) on delete cascade);
 revoke all on table rollback_archive.user_feedback_20261128125100 from public, anon, authenticated;
 insert into rollback_archive.user_feedback_20261128125100
   select * from public.user_feedback on conflict (user_id, request_id) do update

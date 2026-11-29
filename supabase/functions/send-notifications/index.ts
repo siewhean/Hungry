@@ -483,11 +483,17 @@ serveWithSentry("send-notifications", async (request) => {
         outcome.unknown = true;
       }
     }
-    if (receipts.length)
-      checked(
-        await client.rpc("record_notification_ticket_batch", { p_tickets: receipts }),
-        "record_tickets",
-      );
+    if (receipts.length) {
+      try {
+        checked(
+          await client.rpc("record_notification_ticket_batch", { p_tickets: receipts }),
+          "record_tickets",
+        );
+      } catch (error) {
+        for (const { job_id } of receipts) dispatched.get(job_id).unknown = true;
+        await reportFunctionError("send-notifications", error, { stage: "record_tickets" });
+      }
+    }
   }
 
   for (const job of eligible) {
@@ -518,11 +524,6 @@ serveWithSentry("send-notifications", async (request) => {
     dispatchFinishes.set(key, group);
   }
 
-  if (deadTokensToRemove.length)
-    checked(
-      await client.rpc("prune_notification_tokens", { p_tokens: deadTokensToRemove }),
-      "prune_tokens",
-    );
   await Promise.all([
     // n-plus-one-ok: one checked UPDATE per distinct outcome, not per job.
     ...[...queuedFinishes.values()].map(async ({ fields, jobIds }) => {
@@ -534,6 +535,23 @@ serveWithSentry("send-notifications", async (request) => {
       writeJobs(jobIds, fields, "delivery_unknown"),
     ),
   ]);
+
+  if (deadTokensToRemove.length) {
+    try {
+      const unique = new Map(
+        deadTokensToRemove.map((token) => [
+          JSON.stringify([token.user_id, token.token, token.updated_at]),
+          token,
+        ]),
+      );
+      checked(
+        await client.rpc("prune_notification_tokens", { p_tokens: [...unique.values()] }),
+        "prune_tokens",
+      );
+    } catch (error) {
+      await reportFunctionError("send-notifications", error, { stage: "prune_tokens" });
+    }
+  }
 
   return toJson(200, { claimed: jobs.length, delivered, feedbackAccepted, ...results });
 });

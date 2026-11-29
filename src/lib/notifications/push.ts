@@ -10,7 +10,7 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
-import * as Notifications from "expo-notifications";
+import type { NotificationResponse } from "expo-notifications";
 
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -18,21 +18,31 @@ import { isPushUnsupportedByBuild, resolveNotificationPermission } from "./notif
 
 export const STALL_UPDATES_CHANNEL_ID = "stall-updates";
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-  }),
-});
+let notifications: typeof import("expo-notifications") | undefined;
+
+function getDeviceNotifications() {
+  if (!Device.isDevice) return undefined;
+  if (notifications) return notifications;
+  const nativeModule = require("expo-notifications") as typeof import("expo-notifications");
+  nativeModule.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    }),
+  });
+  notifications = nativeModule;
+  return notifications;
+}
 
 /**
  * Asks for permission and registers this device's Expo push token. Returns false if declined.
  * With `askPermission: false` it registers only when permission is already granted.
  */
 export async function registerForStallAlerts({ askPermission = true } = {}): Promise<boolean> {
-  if (!Device.isDevice) return false;
+  const Notifications = getDeviceNotifications();
+  if (!Notifications) return false;
 
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(STALL_UPDATES_CHANNEL_ID, {
@@ -69,6 +79,8 @@ export async function registerForStallAlerts({ askPermission = true } = {}): Pro
 export async function getNotificationPermissionState(): Promise<
   "granted" | "denied" | "undetermined"
 > {
+  const Notifications = getDeviceNotifications();
+  if (!Notifications) return "undetermined";
   const permissions = await Notifications.getPermissionsAsync();
   if (permissions.granted) return "granted";
   return permissions.status === "denied" ? "denied" : "undetermined";
@@ -76,7 +88,7 @@ export async function getNotificationPermissionState(): Promise<
 
 const handledNotificationIds = new Set<string>();
 
-function getOpenedUrl(response: Notifications.NotificationResponse): string | null {
+function getOpenedUrl(response: NotificationResponse): string | null {
   const data = response.notification.request.content.data ?? {};
   const url = typeof data.url === "string" ? data.url : null;
   const notificationId = typeof data.notificationId === "string" ? data.notificationId : null;
@@ -96,15 +108,17 @@ function getOpenedUrl(response: Notifications.NotificationResponse): string | nu
 
 /** Linking `getInitialURL` addition: the notification that cold-started the app, if any. */
 export function getInitialNotificationUrl(): string | null {
-  const response = Notifications.getLastNotificationResponse();
+  const response = getDeviceNotifications()?.getLastNotificationResponse();
   return response ? getOpenedUrl(response) : null;
 }
 
 /** Linking `subscribe` addition: notifications tapped while the app is running. */
 export function subscribeToNotificationOpens(listener: (url: string) => void) {
-  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    const url = getOpenedUrl(response);
-    if (url) listener(url);
-  });
-  return () => subscription.remove();
+  const subscription = getDeviceNotifications()?.addNotificationResponseReceivedListener(
+    (response) => {
+      const url = getOpenedUrl(response);
+      if (url) listener(url);
+    },
+  );
+  return () => subscription?.remove();
 }

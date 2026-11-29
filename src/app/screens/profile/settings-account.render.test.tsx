@@ -349,6 +349,8 @@ test("Notifications has a Follow requests switch that saves social_activity when
 });
 
 test("while the phone blocks notifications, a saved alert still shows on and can be turned off", async () => {
+  const device = require("expo-device") as { isDevice: boolean };
+  stub(device, "isDevice", true);
   const notifications = require("expo-notifications") as {
     getPermissionsAsync: () => Promise<{ granted: boolean; status: string }>;
   };

@@ -49,7 +49,8 @@ returns setof public.notification_receipts language plpgsql set search_path = ''
 begin
   -- Use the same job-before-receipt lock order as settlement.
   perform j.id from public.notification_jobs j
-    where j.status in ('accepted','delivery_unknown') and exists(select 1 from public.notification_receipts r
+    where j.status in ('accepted','delivery_unknown') and j.skip_reason is distinct from 'receipt_expired'
+      and exists(select 1 from public.notification_receipts r
       where r.job_id=j.id and (r.status='expired' or (r.status='pending' and r.created_at < now()-interval '23 hours')))
     order by j.id for update;
   -- Expire locally even if Expo is unavailable; never retain an unpollable
@@ -59,7 +60,8 @@ begin
   update public.notification_jobs j set status=case when exists(
       select 1 from public.notification_receipts r where r.job_id=j.id and r.status='ok') then 'sent' else 'delivery_unknown' end,
     skip_reason='receipt_expired',locked_at=null
-    where j.status in ('accepted','delivery_unknown') and exists(select 1 from public.notification_receipts r where r.job_id=j.id and r.status='expired')
+    where j.status in ('accepted','delivery_unknown') and j.skip_reason is distinct from 'receipt_expired'
+      and exists(select 1 from public.notification_receipts r where r.job_id=j.id and r.status='expired')
       and not exists(select 1 from public.notification_receipts r where r.job_id=j.id and r.status='pending');
   return query update public.notification_receipts r set next_check_at = now() + interval '10 minutes'
   where ticket_id in (
@@ -135,10 +137,37 @@ revoke all on function public.invoke_notification_worker() from public,anon,auth
 
 alter table public.notification_preferences add column push_enabled boolean not null default false;
 
--- Existing registered devices imply a previously granted permission. Preserve their
--- existing category selections while requiring an explicit master opt-in for new users.
+-- Keep the push experience for people who already registered a device. Rows created
+-- solely for the backfill can be removed on downgrade if the diner has not edited them.
+create table app_private.notification_preferences_backfill_20261128125000 (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  inserted_row jsonb not null
+);
+alter table app_private.notification_preferences_backfill_20261128125000 enable row level security;
+revoke all on table app_private.notification_preferences_backfill_20261128125000 from public, anon, authenticated;
+
 update public.notification_preferences p set push_enabled = true
 where exists (select 1 from public.user_push_tokens t where t.user_id = p.user_id);
+
+with inserted as (
+  insert into public.notification_preferences(user_id, push_enabled)
+  select distinct user_id, true from public.user_push_tokens
+  on conflict (user_id) do nothing
+  returning *
+)
+insert into app_private.notification_preferences_backfill_20261128125000(user_id, inserted_row)
+select n.user_id, to_jsonb(n) from inserted n;
+
+-- A re-upgrade honours the last explicit master setting even if a legacy token remains.
+do $$
+begin
+  if to_regclass('rollback_archive.notification_master_preferences_20261128125000') is not null then
+    update public.notification_preferences p
+    set push_enabled = saved.push_enabled
+    from rollback_archive.notification_master_preferences_20261128125000 saved
+    where p.user_id = saved.user_id;
+  end if;
+end $$;
 
 -- Queue entry points share this guard, including merchant and social pushes.
 create or replace function app_private.notification_require_master_opt_in()
