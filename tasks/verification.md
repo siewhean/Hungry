@@ -13,6 +13,12 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### RECAP-NATIVE-RAILS
+
+- The visual recap uses catalogue images for the left-hand dishes and visits and Passport artwork for the right-hand achievements. Large text reflows to one column. Catalogue readers repair valid UTF-8 sequences that were imported as Windows-1252 text. The Home feed regression checks the reported Jalapeño example.
+- Wheel Home, Lobby, and Spin use fixed layouts. The lobby pages long option lists and the add-option picker retains its own scroll. The iOS tabs use one native tab bar, with horizontal edge swipes switching its active tab. Search chip rails reach the edges and both recent-search rows move.
+- TypeScript, 129 combined render tests, 52 focused tab contracts, and 14 catalogue tests passed. Independent QA confirmed the signed staging build and Hermes hash match `549e7290e`. Build 7 installed and launched on the physical iPhone. Visible layout, gestures, and VoiceOver on the physical device were outside the launch check.
+
 ### HOME-POST-RECAP-FOLLOWUP
 
 - Added the nearby food directory rail from the location-scoped catalogue. Removed Home's location chips and More places to eat card.
