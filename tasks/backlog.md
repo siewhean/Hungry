@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `HOME-PROFILE-LAYOUT-RESTORE` — Restored the pre-Wave Home and Profile layout with the new sections fitted into the existing hierarchy. Focused source and render checks passed. Native visual acceptance is open. See [verification](verification.md#home-profile-layout-restore).
+
 - `NOV26-WAVES-2-3` — Local integration and smoke evidence are on `codex/hungry-waves-2-3` from GitHub main. See [package checks and holds](verification.md#nov26-waves-2-3) for 2.5+2.6, 2.1, 2.2a, 2.2b, 2.3+2.4, 2.7+2.8, 2.9, 2.10, 2.11, 2.12, 3.1, 3.3, 3.5 and 3.4. Coverage, hosted rehearsal and benchmarks, native layout and VoiceOver checks, and signed Apple acceptance remain open.
 
 - `CATALOG-FIRST-PAINT-20261124` — In review. Discover first-page recovery and progressive details are in [PR #294](https://github.com/siewhean/Hungry/pull/294). Stall RPCs and legacy pagination compatibility are in [PR #295](https://github.com/siewhean/Hungry/pull/295), merged after hosted rehearsal. Database deployment and representative release timing remain pending. See `tasks/verification.md` and `scripts/load/catalog-performance.md`.

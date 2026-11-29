@@ -1215,7 +1215,7 @@ test("Home reads launch-zone places, opens Reviews, and offers nationwide browse
   ]);
 });
 
-test("H4-14: with dishes to show, the classics sit below the first dish section", async () => {
+test("Home keeps decision tools and dishes in order, with new sections alongside them", async () => {
   serveLiveFeed();
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
@@ -1225,11 +1225,12 @@ test("H4-14: with dishes to show, the classics sit below the first dish section"
     "dishes come first",
   );
   assert.ok(
-    text.indexOf("Dishes in Jurong West") < text.indexOf("Decide for me"),
-    "Decide follows the food",
+    text.indexOf("Decide for me") < text.indexOf("Dishes in Jurong West"),
+    "Decide stays ahead of the discovery rails",
   );
   assert.ok(view.findByTestId("home-launch-zone-chips"));
   assert.ok(view.findByTestId("home-fresh-reviews-empty"));
+  assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Fresh reviews near you"));
   assert.equal(view.container.querySelectorAll('[aria-label="Across Singapore"]').length, 1);
 });
 

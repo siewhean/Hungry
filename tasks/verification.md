@@ -13,6 +13,12 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### HOME-PROFILE-LAYOUT-RESTORE
+
+- Used the pre-Wave layout at `3abb700b4` as requested. Home returns the List/Map switch and location recovery to the header area and keeps decision tools above the food rails. Activity sits by the area controls, launch-zone chips follow Search, and Fresh reviews and the taste quiz follow the main food rails.
+- Profile returns to identity and stats first, with Passport and Taste Card together. Diner entry counts, zero-stat hiding, Saved navigation, and share eligibility retain the Wave behavior.
+- Independent QA passed the scoped review. TypeScript and all 228 combined render tests passed, including the 320pt and 390pt light and dark render matrix. All 20 focused Profile source checks passed. Native visual acceptance remains open.
+
 ### NOV26-WAVES-2-3
 
 - Verified the local GitHub main baseline at `3abb700b4`. Implementation is in the separate `codex/hungry-waves-2-3` worktree.
@@ -25,7 +31,7 @@ Use the smallest check that matches the change risk.
 | Package | Local evidence or outstanding acceptance |
 | --- | --- |
 | 2.5 and 2.6 | Linking, tab routing, review filters, rating rules and list reorder checks. Native accessibility remains open. |
-| 2.1 | Home ordering and launch-area render checks. Verify first full dish row on native at 390pt. |
+| 2.1 | Home ordering and launch-area render checks. The subsequent layout restoration takes precedence for food rail placement. Native capture remains open. |
 | 2.2a | Singapore area, station, unit, Halal and recovery tests. Hosted baseline and 25-query comparison remain open. |
 | 2.2b | Viewport, open-stall decision and token gates. Native Map interaction and widths remain open. |
 | 2.3 and 2.4 | Dish, Stall and report render checks and SQL smoke. Verify approved media, hours and cleaning data and compatibility RPC latency. |

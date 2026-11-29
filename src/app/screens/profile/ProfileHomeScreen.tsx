@@ -953,7 +953,6 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           </View>
 
           {/* One stat row: Saved opens the one place for saved dishes, stalls and lists. */}
-          {tasteCard}
           {stats.length ? <ProfileStatRow stats={stats} testID="profile-follow-counts" /> : null}
           {followRequestLabel ? (
             <Pressable
@@ -1035,7 +1034,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           />
         ) : null}
 
-        {hasTasteFingerprint ? passportCard : null}
+        {hasTasteFingerprint ? (
+          <>
+            {passportCard}
+            {tasteCard}
+          </>
+        ) : null}
 
         {/* What you ate comes first: your reviews, with the photos you posted. */}
         <View style={{ gap: spacing[4] }}>
@@ -1271,7 +1275,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
         </View>
 
         <View style={{ gap: spacing[4] }}>
-          {hasTasteFingerprint ? null : passportCard}
+          {hasTasteFingerprint ? null : (
+            <>
+              {passportCard}
+              {tasteCard}
+            </>
+          )}
 
           {isAuthenticated && gamificationEnabled ? (
             <MissionBanner onPress={() => navigation.navigate("MissionsScreen" as any)} />
