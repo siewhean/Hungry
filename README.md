@@ -105,7 +105,7 @@ To override these locally, you can use `.env.development` or modify the constant
 
 ## Project Status
 
-The local Wave 2 and 3 integration is tracked under `NOV26-WAVES-2-3` in [verification](tasks/verification.md#nov26-waves-2-3). Local database smoke checks passed. Broad regression, staging, and device acceptance are still in progress.
+The local Wave 2 and 3 integration is tracked under `NOV26-WAVES-2-3` in [verification](tasks/verification.md#nov26-waves-2-3). The database smoke checks and full unit suite passed, and an iPhone simulator reached guest Home and Dish Detail. Hosted staging, native accessibility, and signed-device acceptance remain open.
 
 Discover and detail loading improvements are in [app review](https://github.com/siewhean/Hungry/pull/294). The [stall RPC migration](https://github.com/siewhean/Hungry/pull/295) merged after hosted rehearsal. Its database rollout is pending. Release-device latency is pending. See `CATALOG-FIRST-PAINT-20261124` in [verification](tasks/verification.md).
 

@@ -1088,3 +1088,4 @@ Split PR #294 into the app change and database PR #295. The default app build ke
 - 2026-11-27 search_dishes text arms: migration 20261127140000_search_dishes_text_arms (tag trigram indexes, dish-name read narrowed once 250 substring matches exist, same candidate set); local 300k-dish copy identical on 10 queries, ~14x faster on "chicken rice". Needs staging rehearsal before merge.
 
 - 2026-11-28 · Integrated Wave 2 and 3 source on the isolated local branch. Fifteen PostgreSQL 17 migration smokes passed before and after rollback/reapply. Broad regressions and hosted and native verification remain open. See `NOV26-WAVES-2-3` in verification.
+- 2026-11-29 · Closed the full unit-suite regressions and reran the repaired render assertion. Built and installed Hungry on the iPhone 17 simulator and reached guest Home and Dish Detail. Catalogue errors interrupted the Save gate check. Recorded release holds and package evidence under `NOV26-WAVES-2-3`.

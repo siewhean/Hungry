@@ -16,11 +16,28 @@ Use the smallest check that matches the change risk.
 ### NOV26-WAVES-2-3
 
 - Verified the local GitHub main baseline at `3abb700b4`. Implementation is in the separate `codex/hungry-waves-2-3` worktree.
-- A disposable PostgreSQL 17.6 Supabase-image database applied all 15 wave migrations. Each migration smoke passed before and after the complete down/up sequence. The fixture used local Storage SQL bootstrap and an `auth.jwt()` helper. The standalone race harness passed, including concurrent list reorder. This evidence does not substitute for the hosted rehearsal artifacts.
-- The local package verifier passed 34 focused tests, TypeScript, rate limits, N+1, race patterns, and the staging-function manifest. Its migration-safety gate still requires hosted rehearsal evidence. Independent QA passed review/profile rendering and static database checks. The combined screen matrix and review/profile run passed 179 tests. The notification worker suite passed 30 tests after updating its harness to distinguish accepted tickets from delivered receipts.
-- The initial whole-suite run reported 3,267 unit passes, 83 failures and two skips, plus 1,413 render passes and 19 failures. Subsequent changes fixed selected integration failures, including the guest and review flows. A passing whole-suite rerun and coverage ratchet have not been established. The coverage run exhausted temporary storage while writing V8 data.
-- CocoaPods installed, including ExpoStoreReview. Xcode began compiling the isolated simulator build and was stopped when disk space approached exhaustion. No build from this branch was installed or launched. The [visual and VoiceOver checklist](wave-2-accessibility.md) remains pending on hardware.
-- Hosted staging was not changed. Staging and production migration connection variables are absent from this session. The seeded 25-query search benchmark, signed-device push delivery, Apple sign-in, and TestFlight are outstanding. See the [December runbook](app-store-december-runbook.md).
+- A disposable PostgreSQL 17.6 Supabase-image database applied all 15 wave migrations and passed each smoke before and after rollback and reapply. The fixture used local Storage SQL bootstrap and an `auth.jwt()` helper. Concurrent list reorder, case-variant handle claims, visit awards, celebration claims, and outbox ordering were checked on disposable databases. The latest notification-only rollback revisions passed focused smoke and rollback checks with native PostgreSQL 18.
+- Node 22.22.1 ran the full unit suite with 3,360 passes and two skips. The full render run had 1,440 passes and one failure. The repaired Settings contract passed in the 88-test Settings and Home rerun. The search, narrow-screen matrix and profile rerun passed 141 tests. The notification worker suite passed 30 tests and distinguishes Expo tickets from delivered receipts. The coverage ratchet remains open after V8 ran out of temporary storage.
+- The package verifier passed its 15 focused tests, TypeScript, rate limits, N+1, race patterns, and the staging-function manifest. Its migration-safety gate still requires hosted rehearsal evidence. Changed TypeScript files passed ESLint with zero errors and 32 warnings. CodeRabbit reviewed the source and Supabase directories separately after the whole-branch review exceeded its file limit. Independent QA reviewed database, terminal and simulator evidence and identified guest ownership and coverage issues addressed in follow-up. The final independent rerun ended at the agent usage limit.
+- Xcode built and installed the Debug app on an iPhone 17 simulator. It showed Welcome, guest area and price selection, guest Home with the four tabs, and Dish Detail. The first Metro run logged an absent runtime-config RPC and an unsigned notifications keychain error. The refreshed bundle passed startup without those errors. Later catalogue errors interrupted the Save sheet check. This was a 402pt simulator smoke. The native width and theme matrix and the [VoiceOver checklist](wave-2-accessibility.md) remain open.
+- Hosted staging was left intact. The rehearsal lacks the approved staging and production database connection inputs. Search latency and 25 expected queries, compatibility stall latency, auth-to-offline replay on a seeded device, the signed-device push test, Apple sign-in, and TestFlight remain open. See the [December runbook](app-store-december-runbook.md).
+
+| Package | Local evidence or outstanding acceptance |
+| --- | --- |
+| 2.5 and 2.6 | Linking, tab routing, review filters, rating rules and list reorder checks. Native accessibility remains open. |
+| 2.1 | Home ordering and launch-area render checks. Verify first full dish row on native at 390pt. |
+| 2.2a | Singapore area, station, unit, Halal and recovery tests. Hosted baseline and 25-query comparison remain open. |
+| 2.2b | Viewport, open-stall decision and token gates. Native Map interaction and widths remain open. |
+| 2.3 and 2.4 | Dish, Stall and report render checks and SQL smoke. Verify approved media, hours and cleaning data and compatibility RPC latency. |
+| 2.7 and 2.8 | Composer levels, profile entry counts, public share gating, and review/profile render checks. Public-profile Taste Card acceptance is open. |
+| 2.9 | Onboarding and swipe batch checks. Account sync on a signed build remains open. |
+| 2.10 | Visit award and celebration races. Visit proof uses reported GPS and device accuracy. |
+| 2.11 | Preferences and receipt tests, focused SQL smoke and rollback. Signed APNs and delivery remain open. |
+| 2.12 | Symbol rule, web render matrix and accessibility checklist. Native captures and VoiceOver remain open. |
+| 3.1 | Public-link and typed action checks, and guest simulator smoke. Verify resumed mutations on seeded staging. |
+| 3.3 | Handle format, invite and case-variant claim tests. Verify installed platform links. |
+| 3.5 | Outbox ordering, offline account isolation and version policy tests. Confirm staging replay on the device. |
+| 3.4 | Metadata draft, six editable screenshot templates and native review-prompt tests. Apple account checks remain open. |
 
 
 ### CATALOG-FIRST-PAINT-20261124
