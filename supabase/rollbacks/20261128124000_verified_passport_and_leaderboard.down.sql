@@ -1,3 +1,4 @@
+lock table app_private.verified_passport_visits, app_private.passport_moments, app_private.leaderboard_opt_outs in share row exclusive mode;
 create schema if not exists rollback_archive;
 revoke all on schema rollback_archive from public, anon, authenticated;
 create table if not exists rollback_archive.passport_visits_20261128124000 as select * from app_private.verified_passport_visits with no data;
@@ -393,4 +394,9 @@ delete from public.leaderboard_events where id in (
 );
 drop table app_private.verified_passport_visits;
 drop table app_private.passport_moments;
+insert into public.leaderboard_exclusions (user_id, reason)
+select user_id, 'personal opt-out retained by Passport rollback'
+from app_private.leaderboard_opt_outs
+on conflict (user_id) do nothing;
+
 drop table app_private.leaderboard_opt_outs;

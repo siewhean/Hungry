@@ -32,6 +32,15 @@ create table app_private.leaderboard_opt_outs (
 alter table app_private.leaderboard_opt_outs enable row level security;
 revoke all on app_private.leaderboard_opt_outs from public, anon, authenticated;
 
+-- Restore personal opt-outs retained by the down migration without modifying
+-- administrative exclusions.
+insert into app_private.leaderboard_opt_outs (user_id)
+select user_id from public.leaderboard_exclusions
+where reason = 'personal opt-out retained by Passport rollback'
+on conflict do nothing;
+delete from public.leaderboard_exclusions
+where reason = 'personal opt-out retained by Passport rollback';
+
 create function app_private.leaderboard_opted_out(p_user_id uuid)
 returns boolean
 language sql
