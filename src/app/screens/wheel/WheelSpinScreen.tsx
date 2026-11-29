@@ -14,8 +14,17 @@
  *   totalRotation = 5 * 360 + (360 - winnerAngle)  // 5 full spins + correction
  */
 
-import { useEffect, useMemo, useRef } from "react";
-import { AccessibilityInfo, Animated, Easing, Pressable, View, StyleSheet } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Pressable,
+  View,
+  StyleSheet,
+  useWindowDimensions,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Play, X } from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
@@ -23,7 +32,7 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { AppSymbol, AppText, Badge, Button, Card } from "@/components/ui";
 import { MemberAvatarRow } from "@/components/wheel/MemberAvatarRow";
-import { WheelSvg, getWheelSliceColors } from "@/components/wheel/WheelSvg";
+import { WheelSvg } from "@/components/wheel/WheelSvg";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { getSpinWinnerIndex, selectActiveWheelEntries, useWheelStore } from "@/store/useWheelStore";
@@ -35,7 +44,8 @@ type Props = NativeStackScreenProps<WheelStackParamList, "WheelSpin">;
 // Without parties (production) the wheel is solo and always classic.
 const PARTY_ENABLED = FEATURE_FLAGS.wheelPartyEnabled;
 
-const WHEEL_SIZE = 300;
+const MAX_WHEEL_SIZE = 300;
+const POINTER_SIZE = 44;
 /** Minimum gap between segment-crossing haptics, so a fast spin isn't one long buzz. */
 const HAPTIC_MIN_INTERVAL_MS = 90;
 /** With Reduce Motion on, the wheel settles in one short turn instead of a 4s spin. */
@@ -43,6 +53,17 @@ const REDUCED_MOTION_SPIN_MS = 400;
 
 export function WheelSpinScreen({ navigation }: Props) {
   const { motion, palette, radii, spacing, zIndex, shadows } = useHungryTheme();
+  const { width, height } = useWindowDimensions();
+  const [wheelArea, setWheelArea] = useState<{ width: number; height: number }>();
+  const ringInset = spacing[2] + 2;
+  const pointerOverhang = POINTER_SIZE - spacing[4];
+  const wheelSize = Math.floor(
+    Math.min(
+      MAX_WHEEL_SIZE,
+      (wheelArea?.width ?? width) - 2 * (spacing[3] + ringInset),
+      (wheelArea?.height ?? height * 0.5) - pointerOverhang - 2 * ringInset,
+    ),
+  );
 
   const party = useWheelStore((s) => s.party);
   const members = useWheelStore((s) => s.members);
@@ -204,7 +225,7 @@ export function WheelSpinScreen({ navigation }: Props) {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: palette.bg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}>
       <LinearGradient colors={[palette.bg, palette.bgSoft]} style={StyleSheet.absoluteFill} />
 
       {/* Decorative background pattern (subtle circles) */}
@@ -249,7 +270,7 @@ export function WheelSpinScreen({ navigation }: Props) {
       {/* Member row */}
       <View
         style={{
-          paddingTop: spacing[12],
+          paddingTop: spacing[2],
           paddingHorizontal: spacing[3],
           paddingBottom: spacing[4],
         }}
@@ -273,63 +294,73 @@ export function WheelSpinScreen({ navigation }: Props) {
         >
           <AppSymbol name="xmark" fallback={X} size={20} color={palette.text} />
         </Pressable>
-        <MemberAvatarRow members={members} />
+        {PARTY_ENABLED ? <MemberAvatarRow members={members} maxVisible={5} /> : null}
       </View>
 
       {/* Wheel area */}
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        {/* Pointer - Improved with Gradient/Shadow */}
-        <View
-          style={{
-            alignItems: "center",
-            zIndex: zIndex.overlay,
-            marginBottom: -spacing[4],
-          }}
-        >
-          <LinearGradient
-            colors={[palette.orange, palette.orangeDark]}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              alignItems: "center",
-              justifyContent: "center",
-              ...shadows.floating,
-              borderWidth: 3,
-              borderColor: palette.white,
-            }}
-          >
+      <View
+        style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
+        onLayout={(event) => {
+          const { width: areaWidth, height: areaHeight } = event.nativeEvent.layout;
+          setWheelArea({ width: areaWidth, height: areaHeight });
+        }}
+      >
+        {wheelSize > spacing[8] ? (
+          <>
+            {/* Pointer - Improved with Gradient/Shadow */}
             <View
               style={{
-                width: 0,
-                height: 0,
-                borderLeftWidth: 10,
-                borderRightWidth: 10,
-                borderTopWidth: 12,
-                borderLeftColor: "transparent",
-                borderRightColor: "transparent",
-                borderTopColor: palette.white,
-                marginTop: 2,
+                alignItems: "center",
+                zIndex: zIndex.overlay,
+                marginBottom: -spacing[4],
               }}
-            />
-          </LinearGradient>
-        </View>
+            >
+              <LinearGradient
+                colors={[palette.orange, palette.orangeDark]}
+                style={{
+                  width: POINTER_SIZE,
+                  height: POINTER_SIZE,
+                  borderRadius: radii.pill,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  ...shadows.floating,
+                  borderWidth: 3,
+                  borderColor: palette.white,
+                }}
+              >
+                <View
+                  style={{
+                    width: 0,
+                    height: 0,
+                    borderLeftWidth: 10,
+                    borderRightWidth: 10,
+                    borderTopWidth: 12,
+                    borderLeftColor: "transparent",
+                    borderRightColor: "transparent",
+                    borderTopColor: palette.white,
+                    marginTop: 2,
+                  }}
+                />
+              </LinearGradient>
+            </View>
 
-        {/* Spinning wheel with outer ring */}
-        <View
-          style={{
-            padding: 8,
-            borderRadius: (WHEEL_SIZE + 16) / 2,
-            backgroundColor: palette.bgSoft,
-            borderWidth: 2,
-            borderColor: palette.border,
-            ...shadows.card,
-          }}
-        >
-          <Animated.View style={{ transform: [{ rotate: rotation }] }}>
-            <WheelSvg entries={entries} size={WHEEL_SIZE} />
-          </Animated.View>
-        </View>
+            {/* Spinning wheel with outer ring */}
+            <View
+              style={{
+                padding: spacing[2],
+                borderRadius: wheelSize / 2 + ringInset,
+                backgroundColor: palette.bgSoft,
+                borderWidth: 2,
+                borderColor: palette.border,
+                ...shadows.card,
+              }}
+            >
+              <Animated.View style={{ transform: [{ rotate: rotation }] }}>
+                <WheelSvg entries={entries} size={wheelSize} />
+              </Animated.View>
+            </View>
+          </>
+        ) : null}
       </View>
 
       {/* Mode badge + entry count */}
@@ -340,7 +371,7 @@ export function WheelSpinScreen({ navigation }: Props) {
           alignItems: "center",
           gap: spacing[2],
           paddingHorizontal: spacing[3],
-          paddingBottom: spacing[6],
+          paddingBottom: spacing[2],
         }}
       >
         {PARTY_ENABLED || party.spinMode !== "classic" ? (
@@ -356,44 +387,11 @@ export function WheelSpinScreen({ navigation }: Props) {
         </AppText>
       </View>
 
-      {/* Slice labels are cut short on a busy wheel, so the full names are listed here. */}
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          justifyContent: "center",
-          gap: spacing[2],
-          paddingHorizontal: spacing[3],
-          paddingBottom: spacing[3],
-        }}
-      >
-        {activeEntries.map((entry, index) => (
-          <View
-            key={entry.id}
-            style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
-          >
-            <View
-              style={{
-                backgroundColor: getWheelSliceColors(palette, index, activeEntries.length).fill,
-                borderColor: palette.orange,
-                borderRadius: 5,
-                borderWidth: 1,
-                height: 10,
-                width: 10,
-              }}
-            />
-            <AppText variant="micro" tone="secondary">
-              {entry.label}
-            </AppText>
-          </View>
-        ))}
-      </View>
-
       {/* Controls */}
       <View
         style={{
           paddingHorizontal: spacing[3],
-          paddingBottom: spacing[12],
+          paddingBottom: spacing[2],
           alignItems: "center",
         }}
       >
@@ -450,6 +448,6 @@ export function WheelSpinScreen({ navigation }: Props) {
           </Card>
         )}
       </View>
-    </View>
+    </SafeAreaView>
   );
 }

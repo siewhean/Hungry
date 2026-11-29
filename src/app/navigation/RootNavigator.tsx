@@ -578,6 +578,23 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       return;
     }
 
+    if (
+      FEATURE_FLAGS.reviewCreationEnabled &&
+      (returnRoute === "Create" ||
+        (typeof returnRoute === "object" &&
+          returnRoute?.name === "MainTabs" &&
+          returnRoute.params?.screen === "Create"))
+    ) {
+      navigationRef.resetRoot({
+        index: 1,
+        routes: [
+          { name: "MainTabs", params: { screen: "Reviews" } },
+          { name: "ReviewStack", params: { screen: "ReviewMain" } },
+        ],
+      });
+      return;
+    }
+
     if (typeof returnRoute === "string") {
       if (isMainTabRouteName(returnRoute) && isReleaseRouteAvailable(returnRoute)) {
         navigationRef.resetRoot({

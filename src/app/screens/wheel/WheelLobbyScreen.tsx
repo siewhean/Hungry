@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, View, StyleSheet } from "react-native";
+import { ActivityIndicator, Pressable, useWindowDimensions, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Copy, List, Trash2, Users, Plus } from "@/components/ui/appSymbolIcons";
 import * as Clipboard from "expo-clipboard";
@@ -26,9 +26,11 @@ type Props = NativeStackScreenProps<WheelStackParamList, "WheelLobby">;
 
 // Without parties (production) the lobby is a solo wheel: no invite code or member list.
 const PARTY_ENABLED = FEATURE_FLAGS.wheelPartyEnabled;
+const MIN_CONTROL_HEIGHT = 44;
 
 export function WheelLobbyScreen({ navigation }: Props) {
-  const { componentRadii, palette, spacing, radii, shadows } = useHungryTheme();
+  const { componentRadii, palette, spacing, radii, shadows, typography } = useHungryTheme();
+  const { fontScale } = useWindowDimensions();
   const party = useWheelStore((s) => s.party);
   const members = useWheelStore((s) => s.members);
   const entries = useWheelStore((s) => s.entries);
@@ -48,6 +50,8 @@ export function WheelLobbyScreen({ navigation }: Props) {
   });
 
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [optionAreaHeight, setOptionAreaHeight] = useState(0);
+  const [optionPage, setOptionPage] = useState(0);
   const [copied, setCopied] = useState(false);
   // MD-W2: a new wheel starts with the nearest open stalls instead of an empty list.
   const [prefilling, setPrefilling] = useState(false);
@@ -106,6 +110,18 @@ export function WheelLobbyScreen({ navigation }: Props) {
   }, [partyId, isHostMember, isApproximate, prefillReady, prefillVariant]);
 
   const activeEntries = useMemo(() => selectActiveWheelEntries(entries), [entries]);
+  const rowTextHeight = (typography.bodyBold.lineHeight + typography.micro.lineHeight) * fontScale;
+  const rowHeight = Math.ceil(Math.max(MIN_CONTROL_HEIGHT, rowTextHeight) + 2 * spacing[1] + 1);
+  const pagerHeight = Math.max(
+    MIN_CONTROL_HEIGHT,
+    typography.bodySmallBold.lineHeight * fontScale + 2 * spacing[1],
+  );
+  const needsPaging = activeEntries.length * rowHeight > (optionAreaHeight || 4 * rowHeight);
+  const pageSize = optionAreaHeight
+    ? Math.max(1, Math.floor((optionAreaHeight - (needsPaging ? pagerHeight : 0)) / rowHeight))
+    : 4;
+  const pageCount = Math.max(1, Math.ceil(activeEntries.length / pageSize));
+  const pageIndex = Math.min(optionPage, pageCount - 1);
 
   if (!party) {
     // Restored or deep-linked without a live party: offer a way back instead of a blank screen.
@@ -158,7 +174,8 @@ export function WheelLobbyScreen({ navigation }: Props) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          paddingVertical: spacing[3],
+          height: rowHeight,
+          paddingVertical: spacing[1],
           paddingHorizontal: spacing[3],
           borderBottomWidth: 1,
           borderBottomColor: palette.border,
@@ -176,9 +193,11 @@ export function WheelLobbyScreen({ navigation }: Props) {
           }}
         />
         <View style={{ flex: 1 }}>
-          <AppText variant="bodyBold">{item.label}</AppText>
+          <AppText variant="bodyBold" numberOfLines={1}>
+            {item.label}
+          </AppText>
           {opensAtByVenue[item.venueId] ? (
-            <AppText variant="micro" tone="secondary">
+            <AppText variant="micro" tone="secondary" numberOfLines={1}>
               {`Closed now · ${opensAtByVenue[item.venueId]}`}
             </AppText>
           ) : null}
@@ -210,6 +229,7 @@ export function WheelLobbyScreen({ navigation }: Props) {
       <Screen
         title={PARTY_ENABLED ? "Party lobby" : "Hungry Wheel"}
         subtitle={PARTY_ENABLED ? "Invite friends and decide together" : undefined}
+        headerGap={spacing[3]}
         scroll={false}
         footer={
           <View style={{ gap: spacing[3] }}>
@@ -270,7 +290,7 @@ export function WheelLobbyScreen({ navigation }: Props) {
         {PARTY_ENABLED ? (
           <>
             {/* Animated Ticket-style Code Card */}
-            <View style={{ marginBottom: spacing[6] }}>
+            <View style={{ marginBottom: spacing[3] }}>
               <LinearGradient
                 colors={[palette.orange, palette.orangeDark]}
                 start={{ x: 0, y: 0 }}
@@ -334,7 +354,7 @@ export function WheelLobbyScreen({ navigation }: Props) {
             </View>
 
             {/* Member section with better icons */}
-            <View style={{ marginBottom: spacing[6] }}>
+            <View style={{ marginBottom: spacing[3] }}>
               <View
                 style={{
                   flexDirection: "row",
@@ -354,7 +374,7 @@ export function WheelLobbyScreen({ navigation }: Props) {
                   borderColor: "transparent",
                 }}
               >
-                <MemberAvatarRow members={members} />
+                <MemberAvatarRow members={members} maxVisible={4} />
               </Card>
             </View>
           </>
@@ -399,63 +419,93 @@ export function WheelLobbyScreen({ navigation }: Props) {
               borderColor: palette.border,
             }}
           >
-            <FlatList
-              data={activeEntries}
-              keyExtractor={(item) => item.id}
-              renderItem={renderEntry}
-              contentContainerStyle={{ flexGrow: 1 }}
-              ListHeaderComponent={
-                prefilledCount > 0 ? (
+            {activeEntries.length > 0 ? (
+              <>
+                {prefilledCount > 0 ? (
                   <AppText
                     variant="bodySmall"
                     tone="secondary"
-                    style={{ padding: spacing[3], paddingBottom: 0 }}
+                    numberOfLines={3}
+                    style={{ paddingHorizontal: spacing[3], paddingTop: spacing[2] }}
                   >
                     {prefillNote}
                   </AppText>
-                ) : null
-              }
-              ListEmptyComponent={
-                prefilling ? (
-                  <View
-                    accessible
-                    accessibilityLabel="Finding open stalls near you"
-                    accessibilityLiveRegion="polite"
-                    style={{ alignItems: "center", gap: spacing[3], padding: spacing[8] }}
-                  >
-                    <ActivityIndicator color={palette.orange} />
-                    <AppText tone="secondary">Finding open stalls near you…</AppText>
-                  </View>
-                ) : (
-                  // Tapping the empty card opens the same sheet as "Add option".
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Add an option to the wheel"
-                    onPress={() => setAddSheetOpen(true)}
-                    style={{ flex: 1 }}
-                  >
-                    <EmptyState
-                      title="The wheel is empty"
-                      body={
-                        prefillFoundNone
-                          ? "No stalls near you are open right now. Add a few spots yourself."
-                          : PARTY_ENABLED
-                            ? "Add some spots to start the party."
-                            : "Add some spots, then spin to decide."
-                      }
-                      icon={
-                        <AppSymbol
-                          name="plus"
-                          fallback={Plus}
-                          size={36}
-                          color={palette.textMuted}
-                        />
-                      }
-                    />
-                  </Pressable>
-                )
-              }
-            />
+                ) : null}
+                <View
+                  style={{ flex: 1 }}
+                  onLayout={(event) => setOptionAreaHeight(event.nativeEvent.layout.height)}
+                >
+                  {activeEntries
+                    .slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
+                    .map((item, offset) => (
+                      <View key={item.id}>
+                        {renderEntry({ item, index: pageIndex * pageSize + offset })}
+                      </View>
+                    ))}
+                  {pageCount > 1 ? (
+                    <View
+                      style={{ flexDirection: "row", alignItems: "center", minHeight: pagerHeight }}
+                    >
+                      <Button
+                        label="Previous"
+                        accessibilityLabel="Previous wheel options"
+                        variant="ghost"
+                        size="sm"
+                        fullWidth={false}
+                        disabled={pageIndex === 0}
+                        onPress={() => setOptionPage(pageIndex - 1)}
+                        style={{ flex: 1, minHeight: MIN_CONTROL_HEIGHT }}
+                      />
+                      <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
+                        {pageIndex + 1} / {pageCount}
+                      </AppText>
+                      <Button
+                        label="Next"
+                        accessibilityLabel="Next wheel options"
+                        variant="ghost"
+                        size="sm"
+                        fullWidth={false}
+                        disabled={pageIndex === pageCount - 1}
+                        onPress={() => setOptionPage(pageIndex + 1)}
+                        style={{ flex: 1, minHeight: MIN_CONTROL_HEIGHT }}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              </>
+            ) : prefilling ? (
+              <View
+                accessible
+                accessibilityLabel="Finding open stalls near you"
+                accessibilityLiveRegion="polite"
+                style={{ alignItems: "center", gap: spacing[3], padding: spacing[8] }}
+              >
+                <ActivityIndicator color={palette.orange} />
+                <AppText tone="secondary">Finding open stalls near you…</AppText>
+              </View>
+            ) : (
+              // Tapping the empty card opens the same sheet as "Add option".
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add an option to the wheel"
+                onPress={() => setAddSheetOpen(true)}
+                style={{ flex: 1 }}
+              >
+                <EmptyState
+                  title="The wheel is empty"
+                  body={
+                    prefillFoundNone
+                      ? "No stalls near you are open right now. Add a few spots yourself."
+                      : PARTY_ENABLED
+                        ? "Add some spots to start the party."
+                        : "Add some spots, then spin to decide."
+                  }
+                  icon={
+                    <AppSymbol name="plus" fallback={Plus} size={36} color={palette.textMuted} />
+                  }
+                />
+              </Pressable>
+            )}
           </Card>
         </View>
       </Screen>

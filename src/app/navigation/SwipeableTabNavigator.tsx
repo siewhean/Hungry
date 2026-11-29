@@ -1,24 +1,29 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import type {
   MaterialTopTabBarProps,
   MaterialTopTabNavigationProp,
 } from "@react-navigation/material-top-tabs";
 import {
+  TabActions,
   useFocusEffect,
   useNavigation,
   useRoute,
   type NavigationProp,
+  type NavigationAction,
+  type Router,
+  type TabNavigationState,
 } from "@react-navigation/native";
 import { Bookmark, House, MessageSquare, User } from "@/components/ui/appSymbolIcons";
 import type { SFSymbol } from "expo-symbols";
+import { createNativeBottomTabNavigator } from "@react-navigation/bottom-tabs/unstable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppBottomTabItem, Skeleton } from "@/components/ui";
+import { AppBottomTabItem, EdgeSwipeZones, Skeleton } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useAchievementsLoopEnabled, useNextStamp } from "@/features/passport/useNextStamp";
-import { mainTabOrder } from "@/features/navigation/swipeIntent";
+import { adjacentTabKey, mainTabOrder, type MainTabKey } from "@/features/navigation/swipeIntent";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useSessionStore } from "@/store/useSessionStore";
 import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
@@ -412,10 +417,100 @@ function CustomSwipeTabNavigator() {
   );
 }
 
-/** The same four pages support horizontal swipes on iOS and Android. */
+// Native bottom tabs are available only in the iOS shell.
+const NativeTab = Platform.OS === "ios" ? createNativeBottomTabNavigator<MainTabParamList>() : null;
+
+function withNativeTabAliases<Action extends NavigationAction>(
+  router: Router<TabNavigationState<MainTabParamList>, Action>,
+): Partial<Router<TabNavigationState<MainTabParamList>, Action>> {
+  return {
+    getStateForAction(state, action, options) {
+      const payload = (action as { payload?: { name?: string } }).payload;
+      const name = payload?.name;
+      const alias = name === "Home" ? "Discover" : undefined;
+      const mapped =
+        (action.type === "NAVIGATE" || action.type === "JUMP_TO") && alias
+          ? ({ ...action, payload: { ...payload, name: alias } } as Action)
+          : action;
+      return router.getStateForAction(state, mapped, options);
+    },
+  };
+}
+
+function NativeTabNavigator() {
+  const { palette } = useHungryTheme();
+  const { t } = useTranslation();
+  const tab = (symbol: SFSymbol, focusedSymbol: SFSymbol, label: string) => ({
+    tabBarLabel: label,
+    tabBarIcon: ({ focused }: { focused: boolean }) => ({
+      type: "sfSymbol" as const,
+      name: focused ? focusedSymbol : symbol,
+    }),
+  });
+
+  if (!NativeTab) return <CustomSwipeTabNavigator />;
+
+  return (
+    <NativeTab.Navigator
+      id="Tabs"
+      initialRouteName="Discover"
+      UNSTABLE_router={withNativeTabAliases}
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: palette.orange,
+        tabBarStyle: { backgroundColor: palette.bg },
+      }}
+      screenLayout={({ children, navigation, route }) => {
+        const previous = adjacentTabKey(MAIN_TAB_ORDER, route.name as MainTabKey, "previous");
+        const next = adjacentTabKey(MAIN_TAB_ORDER, route.name as MainTabKey, "next");
+        return (
+          <EdgeSwipeZones
+            onSwipeFromLeft={
+              previous ? () => navigation.dispatch(TabActions.jumpTo(previous)) : undefined
+            }
+            onSwipeFromRight={next ? () => navigation.dispatch(TabActions.jumpTo(next)) : undefined}
+          >
+            {children}
+          </EdgeSwipeZones>
+        );
+      }}
+      screenListeners={{
+        tabPress: (event) => scheduleMainTabRouteWarmup(event.target?.split("-")[0]),
+      }}
+    >
+      <NativeTab.Screen
+        name="Discover"
+        component={DiscoverWrapper}
+        options={tab("house", "house.fill", t("tab.home"))}
+      />
+      {FEATURE_FLAGS.reviewCreationEnabled ? (
+        <NativeTab.Screen
+          name="Reviews"
+          component={ReviewsWrapper}
+          options={tab("text.bubble", "text.bubble.fill", t("tab.reviews"))}
+        />
+      ) : null}
+      {FEATURE_FLAGS.favouritesEnabled ? (
+        <NativeTab.Screen
+          name="Saved"
+          component={SavedWrapper}
+          options={tab("bookmark", "bookmark.fill", t("tab.saved"))}
+        />
+      ) : null}
+      <NativeTab.Screen
+        name="Profile"
+        component={ProfileWrapper}
+        options={tab("person", "person.fill", t("tab.profile"))}
+      />
+    </NativeTab.Navigator>
+  );
+}
+
 export function SwipeableTabNavigator() {
+  if (NativeTab && FEATURE_FLAGS.nativeTabBarEnabled) return <NativeTabNavigator />;
   return <CustomSwipeTabNavigator />;
 }
+
 const createStyles = () =>
   StyleSheet.create({
     tabBarContainer: {

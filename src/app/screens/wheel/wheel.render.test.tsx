@@ -205,6 +205,26 @@ test("the lobby is titled Hungry Wheel (party: Party lobby) with a plain Spin bu
   assert.ok(view.findByText("Spin"));
 });
 
+test("the fixed Wheel lobby pages through options while keeping Spin and Add option available", async () => {
+  useLocationStore.setState({ permission: "denied", currentLocation: undefined });
+  const party = await startWheel();
+  const wheel = useWheelStore.getState();
+  for (const id of ["one", "two", "three", "four", "five"]) {
+    wheel.addEntry(id, "b", `Stall ${id}`, "");
+  }
+  const view = await renderLobby(party);
+  assert.ok(view.findByLabel("Remove Stall one from the wheel"));
+  assert.equal(view.findByLabel("Remove Stall five from the wheel"), null);
+
+  await view.press(view.findByLabel("Next wheel options"));
+  assert.ok(view.findByLabel("Remove Stall five from the wheel"));
+  assert.ok(view.findByLabel("Spin"));
+  assert.ok(view.findByLabel("Add option"));
+
+  await view.press(view.findByLabel("Previous wheel options"));
+  assert.ok(view.findByLabel("Remove Stall one from the wheel"));
+});
+
 test("MD-W2 the add sheet stays open after an add and counts what is on the wheel", async () => {
   await startWheel();
   let closed = 0;

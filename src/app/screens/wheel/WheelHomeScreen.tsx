@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, View, Pressable } from "react-native";
+import { ActivityIndicator, View, Pressable, useWindowDimensions } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { LinearGradient } from "expo-linear-gradient";
 import { Users, ArrowRight, Compass } from "@/components/ui/appSymbolIcons";
@@ -19,6 +19,8 @@ const PARTY_ENABLED = FEATURE_FLAGS.wheelPartyEnabled;
 
 export function WheelHomeScreen({ navigation, route }: Props) {
   const { colorScheme, componentRadii, palette, spacing, radii, shadows } = useHungryTheme();
+  const { height, fontScale } = useWindowDimensions();
+  const compact = height < 740 || fontScale > 1.15;
   const createParty = useWheelStore((s) => s.createParty);
   const joinParty = useWheelStore((s) => s.joinParty);
 
@@ -114,26 +116,39 @@ export function WheelHomeScreen({ navigation, route }: Props) {
   }
 
   return (
-    <Screen title="Hungry Wheel">
-      <View style={{ gap: spacing[6] }}>
+    <Screen title="Hungry Wheel" scroll={false} headerGap={spacing[3]}>
+      <View style={{ gap: compact ? spacing[2] : spacing[4] }}>
         {/* Intro Illustration/Icon Section */}
-        <View style={{ alignItems: "center", paddingVertical: spacing[4], gap: spacing[2] }}>
+        <View
+          style={{
+            alignItems: "center",
+            justifyContent: "center",
+            flexDirection: compact ? "row" : "column",
+            paddingVertical: compact ? spacing[1] : spacing[3],
+            gap: spacing[2],
+          }}
+        >
           <View
             style={{
-              width: 80,
-              height: 80,
-              borderRadius: 40,
+              width: compact ? 44 : 64,
+              height: compact ? 44 : 64,
+              borderRadius: radii.pill,
               backgroundColor: palette.orangeLight,
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <AppSymbol name="safari" fallback={Compass} size={44} color={palette.orange} />
+            <AppSymbol
+              name="safari"
+              fallback={Compass}
+              size={compact ? 24 : 36}
+              color={palette.orange}
+            />
           </View>
           <AppText
             variant="bodySmall"
             tone="secondary"
-            style={{ textAlign: "center", maxWidth: "80%" }}
+            style={compact ? { flex: 1 } : { textAlign: "center", maxWidth: "80%" }}
           >
             The ultimate tie-breaker for groups who can&apos;t decide where to eat.
           </AppText>
@@ -172,7 +187,7 @@ export function WheelHomeScreen({ navigation, route }: Props) {
             end={{ x: 1, y: 1 }}
             style={{
               borderRadius: componentRadii.button,
-              padding: spacing[5],
+              padding: compact ? spacing[3] : spacing[4],
               ...shadows.floating,
             }}
           >
@@ -243,8 +258,15 @@ export function WheelHomeScreen({ navigation, route }: Props) {
             </View>
 
             {/* Join Party */}
-            <Card style={{ borderStyle: "dashed", borderWidth: 1.5, borderColor: palette.border }}>
-              <View style={{ gap: spacing[4] }}>
+            <Card
+              style={{
+                borderStyle: "dashed",
+                borderWidth: 1.5,
+                borderColor: palette.border,
+                padding: compact ? spacing[2] : spacing[4],
+              }}
+            >
+              <View style={{ gap: compact ? spacing[2] : spacing[3] }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
                   <AppSymbol
                     name="person.2.fill"
@@ -255,7 +277,7 @@ export function WheelHomeScreen({ navigation, route }: Props) {
                   <AppText variant="h3">Join your friends</AppText>
                 </View>
 
-                <View style={{ gap: spacing[3] }}>
+                <View style={{ gap: compact ? spacing[2] : spacing[3] }}>
                   <Input
                     label="Party code"
                     placeholder="e.g. MAKAN7"

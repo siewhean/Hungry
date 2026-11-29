@@ -778,6 +778,38 @@ test("Search home: one Near me entry, a Halal chip without a check mark, 44 pt r
   assert.equal(remove?.style.height, "44px");
 });
 
+test("Search rails extend beyond page gutters and both recent rows remain actionable", async () => {
+  useSearchStore.setState({ recentSearches: ["laksa", "satay", "prata", "chicken rice"] });
+  stubCatalog({
+    suggest: async () => [{ kind: "food_type", label: "Laksa" }],
+    listDishes: async () => page<CatalogRawDishCard>([]),
+  });
+  const view = await renderHome();
+  const rows = [
+    ...view.container.querySelectorAll<HTMLElement>('[data-testid="recent-searches-row"]'),
+  ];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent ?? "", /laksa.*prata/);
+  assert.match(rows[1].textContent ?? "", /satay.*chicken rice/);
+  const rails = [
+    ...rows,
+    view.findByTestId("search-quick-filters-rail"),
+    view.findByTestId("search-hawker-classics-rail"),
+  ];
+  for (const rail of rails) {
+    assert.ok(rail);
+    assert.equal(getComputedStyle(rail).marginLeft, "-16px");
+    assert.equal(getComputedStyle(rail).marginRight, "-16px");
+  }
+  await view.press(view.findByLabel("Remove satay from recent searches"));
+  assert.equal(view.findByLabel("Search satay again"), null);
+  await view.press(view.findByLabel("Search chicken rice again"));
+  const [route, params] = view.navigation.calls.at(-1)?.args ?? [];
+  assert.equal(route, "SearchResults");
+  assert.equal((params as { initialQuery?: string })?.initialQuery, "chicken rice");
+  assert.equal((params as { source?: string })?.source, "search_recent");
+});
+
 test("ParsedQueryChips: diet and price words become filters and removable chips (SR4-2)", async () => {
   const requests: CatalogPageRequest[] = [];
   stubCatalog({
@@ -788,6 +820,10 @@ test("ParsedQueryChips: diet and price words become filters and removable chips 
     listPlaces: async () => [],
   });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "halal laksa under $5" });
+  const filterRail = view.findByTestId("search-results-filter-rail");
+  assert.ok(filterRail);
+  assert.equal(getComputedStyle(filterRail).marginLeft, "-16px");
+  assert.equal(getComputedStyle(filterRail).marginRight, "-16px");
   await wait(400);
   const first = requests.at(-1);
   assert.equal(first?.query, "laksa", "the filter words are not searched for");

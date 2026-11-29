@@ -1,3 +1,4 @@
+import { repairCatalogueText } from "@/lib/services/catalogText";
 import { canReadPublicCatalogAsGuest } from "@/lib/services/catalogReads";
 import { toPriceBasis } from "@/features/detail/priceBasis";
 import type { PriceBasis } from "@/types/domain";
@@ -559,11 +560,11 @@ function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Cat
     id: asString(row.id) ?? "",
     venueId: asString(row.venue_id) ?? "",
     buildingId: asString(row.building_id) ?? "",
-    name: asString(row.name) ?? "Unnamed dish",
-    venueName: asString(row.venue_name) ?? "Unknown venue",
-    buildingName: asString(row.building_name),
+    name: repairCatalogueText(asString(row.name)) ?? "Unnamed dish",
+    venueName: repairCatalogueText(asString(row.venue_name)) ?? "Unknown venue",
+    buildingName: repairCatalogueText(asString(row.building_name)),
     buildingType: asString(row.building_type),
-    description: asString(row.description),
+    description: repairCatalogueText(asString(row.description)),
     price: asNumber(row.price),
     priceRange: asString(row.price_range),
     ...(toPriceBasis(row.price_basis) ? { priceBasis: toPriceBasis(row.price_basis) } : {}),
@@ -596,8 +597,8 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
   return {
     id: asString(row.id) ?? "",
     buildingId: asString(row.building_id) ?? "",
-    name: asString(row.name) ?? "Unnamed venue",
-    buildingName: asString(row.building_name),
+    name: repairCatalogueText(asString(row.name)) ?? "Unnamed venue",
+    buildingName: repairCatalogueText(asString(row.building_name)),
     buildingType: asString(row.building_type),
     unitNumber: asString(row.unit_number),
     floor: asString(row.floor),
@@ -617,7 +618,7 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
     matchedDish: asString(matched.id)
       ? {
           id: asString(matched.id) ?? "",
-          name: asString(matched.name) ?? "Unnamed dish",
+          name: repairCatalogueText(asString(matched.name)) ?? "Unnamed dish",
           imageUrl: sanitizeCatalogCardImageUrl(asString(matched.image_url), sourceRpc, {
             rightsStatus: "unverified",
           }),
@@ -628,7 +629,7 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
     representativeDish: asString(representative.id)
       ? {
           id: asString(representative.id) ?? "",
-          name: asString(representative.name) ?? "Unnamed dish",
+          name: repairCatalogueText(asString(representative.name)) ?? "Unnamed dish",
           imageUrl: sanitizeCatalogCardImageUrl(asString(representative.image_url), sourceRpc, {
             rightsStatus: representativeRightsStatus,
             approvedForDisplay: asBoolean(representative.media_approved_for_display),
@@ -677,7 +678,7 @@ function mapSuggestions(value: unknown): CatalogSuggestion[] {
 function mapPlace(value: unknown): CatalogPlace[] {
   const row = asRecord(value);
   const id = asString(row.id);
-  const name = asString(row.name);
+  const name = repairCatalogueText(asString(row.name));
   if (!id || !name) return [];
   return [
     {

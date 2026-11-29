@@ -1,3 +1,4 @@
+import { repairCatalogueText } from "@/lib/services/catalogText";
 import { recordStoreReviewDish } from "@/lib/storeReview/storeReview";
 import type {
   PostgrestError,
@@ -551,14 +552,14 @@ async function mapUserStallSubmission(
   return {
     id: String(row.id ?? ""),
     userId: String(row.user_id ?? ""),
-    stallName: asString(row.stall_name) ?? "",
+    stallName: repairCatalogueText(asString(row.stall_name)) ?? "",
     imageUrl,
     galleryImageUrls: mapSubmissionGalleryUrls(row.gallery_images, imageUrl, presigned),
     imageStorageBucket: bucket,
     imageStoragePath: path,
     imageMimeType: asString(row.image_mime_type),
     sourceUrl: asString(row.source_url),
-    buildingName: asString(row.building_name),
+    buildingName: repairCatalogueText(asString(row.building_name)),
     area: asString(row.area),
     address: asString(row.address),
     postalCode: asString(row.postal_code),
@@ -1597,9 +1598,9 @@ async function mapReviewFeedRpcPage(
               : undefined,
         },
         dishId,
-        dishName: asString(row.dish_name) ?? "Dish",
+        dishName: repairCatalogueText(asString(row.dish_name)) ?? "Dish",
         venueId,
-        venueName: asString(row.venue_name) ?? "",
+        venueName: repairCatalogueText(asString(row.venue_name)) ?? "",
       },
     ];
   });
@@ -2180,7 +2181,8 @@ async function fetchPublishedPostBites(
         authorName: asString(authorRow?.display_name) ?? "Hungry User",
         authorAvatar: asString(authorRow?.avatar_url),
         dishId,
-        dishName: asString(dishRow?.name) ?? asString(dishMeta.name) ?? "Unknown dish",
+        dishName:
+          repairCatalogueText(asString(dishRow?.name) ?? asString(dishMeta.name)) ?? "Unknown dish",
         venueId,
         venueName: asString(venueRow?.name) ?? asString(venueMeta.name) ?? "Unknown venue",
         unitNumber: asString(venueRow?.unit_number) ?? asString(venueMeta.unitNumber) ?? "",
@@ -2228,16 +2230,21 @@ async function mapFeedRpcRowToBite(client: SupabaseClient, row: Row): Promise<Bi
     authorName: asString(row.author_display_name) ?? "Hungry User",
     authorAvatar: asString(row.author_avatar_url),
     dishId: asString(row.dish_id) ?? asString(dishMeta.id) ?? "",
-    dishName: asString(row.dish_name) ?? asString(dishMeta.name) ?? "Unknown dish",
+    dishName:
+      repairCatalogueText(asString(row.dish_name)) ??
+      repairCatalogueText(asString(dishMeta.name)) ??
+      "Unknown dish",
     venueId: asString(row.venue_id) ?? asString(venueMeta.id) ?? "",
-    venueName: asString(row.venue_name) ?? asString(venueMeta.name) ?? "Unknown venue",
+    venueName:
+      repairCatalogueText(asString(row.venue_name)) ?? asString(venueMeta.name) ?? "Unknown venue",
     unitNumber: asString(row.venue_unit_number) ?? asString(venueMeta.unitNumber) ?? "",
     buildingId:
       asString(row.building_id) ??
       asString(row.venue_building_id) ??
       asString(venueMeta.buildingId) ??
       "",
-    buildingName: asString(row.building_name) ?? asString(venueMeta.buildingName) ?? "",
+    buildingName:
+      repairCatalogueText(asString(row.building_name)) ?? asString(venueMeta.buildingName) ?? "",
     photoUrl,
     mediaUrls: mediaUrls.length > 0 ? mediaUrls : photoUrl ? [photoUrl] : [],
     mediaType,
@@ -3420,7 +3427,7 @@ function mapPopularVisitorPin(row: Row): PopularVisitorPin {
     authorLocation: asString(row.author_location),
     reviewText: asString(row.review_text) ?? "",
     rating: asNumber(row.rating) ?? 0,
-    dishName: asString(row.dish_name),
+    dishName: repairCatalogueText(asString(row.dish_name)),
     visitedAt: asString(row.visited_at) ?? asString(row.created_at) ?? new Date().toISOString(),
     pinnedAt: asString(row.pinned_at) ?? new Date().toISOString(),
     sortOrder: asNumber(row.sort_order) ?? 0,
@@ -4298,8 +4305,8 @@ export const supabaseService: HungryService = {
       return rows.map((row) => ({
         dishId: typeof row.dish_id === "string" ? row.dish_id : undefined,
         stallId: typeof row.stall_id === "string" ? row.stall_id : undefined,
-        name: typeof row.name === "string" ? row.name : undefined,
-        stallName: typeof row.stall_name === "string" ? row.stall_name : undefined,
+        name: repairCatalogueText(asString(row.name)),
+        stallName: repairCatalogueText(asString(row.stall_name)),
         price: row.price === null || row.price === undefined ? undefined : Number(row.price),
         imageUrl: typeof row.image_url === "string" ? row.image_url : undefined,
       }));
@@ -6324,9 +6331,9 @@ export const supabaseService: HungryService = {
         return [
           {
             venueId,
-            venueName: asString(row.venue_name) ?? "Stall",
+            venueName: repairCatalogueText(asString(row.venue_name)) ?? "Stall",
             buildingId: asString(row.building_id),
-            buildingName: asString(row.building_name),
+            buildingName: repairCatalogueText(asString(row.building_name)),
             dishCount: asNumber(row.dish_count) ?? 0,
             lastPostedAt: asString(row.last_posted_at),
           },
@@ -6566,8 +6573,8 @@ export const supabaseService: HungryService = {
         caption: asString(row.caption),
         authorId: asString(row.author_id),
         authorName: asString(row.author_display_name),
-        dishName: asString(row.dish_name),
-        venueName: asString(row.venue_name),
+        dishName: repairCatalogueText(asString(row.dish_name)),
+        venueName: repairCatalogueText(asString(row.venue_name)),
         hiddenAt: asString(row.hidden_at) ?? new Date().toISOString(),
       }));
     },
@@ -9191,8 +9198,8 @@ export const supabaseService: HungryService = {
       return (Array.isArray(data) ? (data as Row[]) : []).map((row) => ({
         dishId: typeof row.dish_id === "string" ? row.dish_id : undefined,
         stallId: typeof row.stall_id === "string" ? row.stall_id : undefined,
-        name: typeof row.name === "string" ? row.name : undefined,
-        stallName: typeof row.stall_name === "string" ? row.stall_name : undefined,
+        name: repairCatalogueText(asString(row.name)),
+        stallName: repairCatalogueText(asString(row.stall_name)),
         price: row.price === null || row.price === undefined ? undefined : Number(row.price),
         imageUrl: typeof row.image_url === "string" ? row.image_url : undefined,
       }));

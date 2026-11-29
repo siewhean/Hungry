@@ -21,6 +21,17 @@ test("the swipeable navigator shows Home, Reviews, Saved and Profile in order", 
     ([, route]) => route,
   );
   assert.deepEqual(screenNames, ["Discover", "Reviews", "Saved", "Profile", "Home", "Create"]);
+  const nativeScreenNames = Array.from(
+    tabs.matchAll(/<NativeTab\.Screen\s+name="([^"]+)"/g),
+    ([, route]) => route,
+  );
+  assert.deepEqual(nativeScreenNames, ["Discover", "Reviews", "Saved", "Profile"]);
+  assert.match(tabs, /Platform\.OS === "ios" \? createNativeBottomTabNavigator/);
+  assert.match(tabs, /screenLayout=\{[\s\S]*?<EdgeSwipeZones/);
+  assert.match(tabs, /navigation\.dispatch\(TabActions\.jumpTo\(previous\)\)/);
+  assert.match(tabs, /navigation\.dispatch\(TabActions\.jumpTo\(next\)\)/);
+  assert.match(rootNavigator, /returnRoute === "Create"[\s\S]*?name: "ReviewStack"/);
+
   assert.match(
     tabs,
     /key: "Discover",\s*route: routeByName\.get\("Discover"\),[\s\S]*?label: "Home"/,

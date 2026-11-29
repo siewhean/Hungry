@@ -31,14 +31,14 @@ test("the first Discover page returns actionable text and price before optional 
         venue_id: VENUE_ID,
         venue_name: "Fixture stall",
         top_dish_id: DISH_ID,
-        top_dish_name: "Fixture dish",
+        top_dish_name: "JalapeÃ±o Bombers (4 pcs)",
         top_dish_price: 5,
       },
     ],
   });
 
   const feed = await service.listDiscoveryFeedByLocation({ limit: 10, deferEnrichment: true });
-  assert.equal(feed?.results[0]?.dish.name, "Fixture dish");
+  assert.equal(feed?.results[0]?.dish.name, "Jalapeño Bombers (4 pcs)");
   assert.equal(feed?.results[0]?.dish.price, 5);
   assert.equal(feed?.needsEnrichment, true);
   assert.equal(fake.queries.length, 0);

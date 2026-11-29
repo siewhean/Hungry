@@ -7,7 +7,6 @@ import {
   Keyboard,
   Platform,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   TextInput,
@@ -32,6 +31,7 @@ import {
   EmptyState,
   IconButton,
   PressableScale,
+  RailScrollView,
   Screen,
   Skeleton,
   SwipeSections,
@@ -1545,10 +1545,16 @@ function RawCatalogBrowseGrid({
       />
       {/* One rail: the Dishes and Stalls segment, the filters read from the text, the chosen filters,
           and the location chip. */}
-      <ScrollView
+      <RailScrollView
         horizontal
+        testID="search-results-filter-rail"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ alignItems: "center", gap: spacing[2] }}
+        style={{ marginHorizontal: -spacing[4] }}
+        contentContainerStyle={{
+          alignItems: "center",
+          gap: spacing[2],
+          paddingHorizontal: spacing[4],
+        }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
@@ -1606,7 +1612,7 @@ function RawCatalogBrowseGrid({
             </AppText>
           </PressableScale>
         ) : null}
-      </ScrollView>
+      </RailScrollView>
       <ResultsNotes notes={notes} />
       {openNowFailed ? (
         <AppText tone="secondary" variant="micro">

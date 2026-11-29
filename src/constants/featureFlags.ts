@@ -120,13 +120,10 @@ export function resolveFeatureFlags(
     storiesEnabled: nonProductionSurfaceEnabled,
     merchantClaimCtaEnabled: nonProductionSurfaceEnabled,
     merchantCentreEnabled: nonProductionSurfaceEnabled,
-    // The iPhone's own tab bar for Home, Post, Reviews and Profile (owner decision 2026-11-26).
-    // On in development and staging builds first; production opts in with
-    // EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR=1 once it has been checked on a phone. `=0` goes back to
-    // the custom bar with edge swipes everywhere. Android and web always use the custom bar.
+    // iOS uses the system tab bar with edge swipes. Android and web keep the custom tab bar.
     nativeTabBarEnabled: surface(
       "EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR",
-      nonProductionSurfaceEnabled,
+      true,
       process.env.EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR,
     ),
     prototypeRoutesEnabled,

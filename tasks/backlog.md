@@ -6,7 +6,9 @@
 
 ## Current Focus
 
-- `REVIEWS-TAB-POST-ENTRY` — The swipeable tabs are Home, Reviews, Saved, and Profile. Portfolio stays in Profile and a floating Post icon opens the composer from Reviews, Dish, and Stall. Build 6 is the signed staging device candidate.
+- `RECAP-NATIVE-RAILS` — Visual weekly recap, catalogue text repair, Wheel sizing, native iOS tabs, and full-width Search rails. Device verification follows the integrated checks.
+
+- `REVIEWS-TAB-POST-ENTRY` — Home, Reviews, Saved, and Profile replace the Post tab. Portfolio stays in Profile and a floating Post icon opens the composer from Reviews, Dish, and Stall. Signed staging build 6 was installed and launched on the physical iPhone.
 
 - `HOME-POST-RECAP-FOLLOWUP` — Home directories, weekly recap and Activity entry, Post tab, Passport missions, Profile cleanup, and detail toolbar are implemented locally. Native toolbar appearance and swipe behavior on iPhone remain open. See [verification](verification.md#home-post-recap-followup).
 

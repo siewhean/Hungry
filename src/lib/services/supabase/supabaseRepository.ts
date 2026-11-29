@@ -1,3 +1,4 @@
+import { repairCatalogueText } from "@/lib/services/catalogText";
 import { toHalalStatus, toPriceBasis } from "@/features/detail/priceBasis";
 import { runRecommendationPipeline } from "@/lib/ai/tasteEngine";
 import { getDistanceMetersFromBuildingId } from "@/lib/geo/distance";
@@ -256,7 +257,7 @@ const CACHED_POST_LIMIT = 100;
 function mapBuilding(row: Row): BuildingSummary {
   return {
     id: toString(row.id),
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     type: (toString(row.building_type) as BuildingSummary["type"]) || "hawker_centre",
     coordinate: {
       latitude: toNumber(row.latitude),
@@ -275,7 +276,7 @@ function mapVenue(row: Row): VenueSummary {
   return {
     id: toString(row.id),
     buildingId: toString(row.building_id),
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     unitNumber: toString(row.unit_number),
     floor: toString(row.floor),
     isOpen: toBool(row.is_open, false),
@@ -287,7 +288,7 @@ function mapVenue(row: Row): VenueSummary {
     planningArea: toString(row.planning_area) || undefined,
     imageUrl: catalogDisplayImageUrl(row) || undefined,
     logoUrl: toString(row.logo_url) || undefined,
-    buildingName: toString(row.building_name) || undefined,
+    buildingName: repairCatalogueText(toString(row.building_name)) || undefined,
     address: toString(row.address) || undefined,
     postalCode: toString(row.postal_code) || undefined,
     openingSchedule: toVenueOpeningSchedule(row.opening_schedule),
@@ -304,7 +305,7 @@ function mapDish(row: Row, venue?: VenueSummary, presentation?: DishPresentation
     venueName: venue?.name ?? "",
     unitNumber: venue?.unitNumber ?? "",
     floor: venue?.floor ?? "",
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     foodTypeTag: toString(row.food_type) || undefined,
     ...(row.course ? { course: toString(row.course) } : {}),
     ...(toStringArray(row.cuisine_tags).length
@@ -332,7 +333,7 @@ function mapDish(row: Row, venue?: VenueSummary, presentation?: DishPresentation
     tasteConfidence: presentation?.tasteConfidence,
     dietaryFlags: presentation?.dietaryFlags ?? [],
     gallery: gallery.length > 0 ? gallery : imageUrl ? [imageUrl] : [],
-    description: toString(row.description) || undefined,
+    description: repairCatalogueText(toString(row.description)) || undefined,
     mustOrder: toBool(row.must_order),
     availabilityFlags: toStringArray(row.availability_flags),
     reviews: [],
@@ -437,7 +438,7 @@ function mapRpcVenue(row: Row): VenueSummary {
   return {
     id: toString(row.venue_id),
     buildingId: toString(row.building_id),
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     unitNumber: toString(row.unit_number),
     floor: toString(row.floor),
     isOpen: toBool(row.is_open, false),
@@ -478,7 +479,7 @@ function mapDiscoveryFeedVenue(row: Row): VenueSummary {
   return {
     id: toString(row.venue_id),
     buildingId: toString(row.building_id),
-    name: toString(row.venue_name, toString(row.name)),
+    name: repairCatalogueText(toString(row.venue_name, toString(row.name))),
     unitNumber: toString(row.unit_number),
     floor: toString(row.floor),
     isOpen: toBool(row.is_open, false),
@@ -492,7 +493,7 @@ function mapDiscoveryFeedVenue(row: Row): VenueSummary {
     planningArea: toString(row.planning_area) || undefined,
     imageUrl: toString(row.venue_image_url) || toString(row.building_image_url) || undefined,
     logoUrl: toString(row.venue_logo_url, toString(row.logo_url)) || undefined,
-    buildingName: toString(row.building_name) || undefined,
+    buildingName: repairCatalogueText(toString(row.building_name)) || undefined,
     distanceMeters: row.distance_meters == null ? undefined : toNumber(row.distance_meters),
     // Home reads a stall without a menu by its cuisine (homeSections, stallTaste).
     ...(toStringArray(row.cuisine_tags).length
@@ -507,7 +508,7 @@ function mapDiscoveryFeedDish(
   taste?: Pick<DishPresentation, "tasteVector" | "tasteConfidence">,
 ): DishDetail | undefined {
   const dishId = toString(row.top_dish_id);
-  const dishName = toString(row.top_dish_name);
+  const dishName = repairCatalogueText(toString(row.top_dish_name));
   if (!dishId || !dishName) return undefined;
   const gallery = [
     toString(row.top_dish_image),
@@ -572,7 +573,7 @@ function mapWeeklyMission(row: Row): WeeklyMission {
   return {
     id: toString(row.id),
     title: toString(row.title),
-    description: toString(row.description),
+    description: repairCatalogueText(toString(row.description)),
     missionType: toString(row.mission_type) as MissionType,
     requirementCount: toNumber(row.requirement_count),
     rewardType: toString(row.reward_type) as WeeklyMission["rewardType"],
@@ -599,7 +600,7 @@ function mapBuildingDetail(row: Row): BuildingDetail {
     address: toString(row.address),
     postalCode: toString(row.postal_code),
     operatingHours: toString(row.operating_hours),
-    description: toString(row.description) || undefined,
+    description: repairCatalogueText(toString(row.description)) || undefined,
     famousDishes: toStringArray(row.famous_dishes),
     totalStalls: toNumber(row.total_stalls, building.venueCount),
     openStalls: toNumber(row.open_stalls),
@@ -995,7 +996,7 @@ function isStallMenuRows(value: unknown, venueId: string): value is Row[] {
       (row) =>
         isCatalogRow(row) &&
         row.venue_id === venueId &&
-        Boolean(toString(row.dish_id).trim() && toString(row.name).trim()),
+        Boolean(toString(row.dish_id).trim() && repairCatalogueText(toString(row.name)).trim()),
     )
   );
 }
@@ -1433,7 +1434,10 @@ export async function getStallHeaderViaRpc(venueId: string): Promise<VenueSummar
 
 function validateStallHeaderRows(rows: Row[], venueId: string): void {
   const [row] = rows;
-  if (rows.length > 1 || (row && (row.venue_id !== venueId || !toString(row.name).trim()))) {
+  if (
+    rows.length > 1 ||
+    (row && (row.venue_id !== venueId || !repairCatalogueText(toString(row.name)).trim()))
+  ) {
     throw new CatalogReadError("The stall response did not match this stall.", "contract");
   }
 }

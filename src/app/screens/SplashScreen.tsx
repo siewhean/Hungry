@@ -16,6 +16,7 @@ import Constants from "expo-constants";
 import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
 import { onboardingEntryRoute } from "@/app/navigation/onboardingEntry";
 import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { HUNGRY_LOGO_ICON, HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useMerchantStore } from "@/store/useMerchantStore";
@@ -229,6 +230,23 @@ export function SplashScreen({ navigation }: Props) {
         navigation.reset({
           index: 0,
           routes: [{ name: "MerchantTabs", params: { screen: "Dashboard" } }],
+        });
+        return;
+      }
+
+      if (
+        FEATURE_FLAGS.reviewCreationEnabled &&
+        (pending === "Create" ||
+          (typeof pending === "object" &&
+            pending?.name === "MainTabs" &&
+            pending.params?.screen === "Create"))
+      ) {
+        navigation.reset({
+          index: 1,
+          routes: [
+            { name: "MainTabs", params: { screen: "Reviews" } },
+            { name: "ReviewStack", params: { screen: "ReviewMain" } },
+          ],
         });
         return;
       }

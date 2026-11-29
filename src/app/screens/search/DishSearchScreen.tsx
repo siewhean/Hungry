@@ -4,7 +4,6 @@ import {
   Easing,
   Keyboard,
   Pressable,
-  ScrollView,
   TextInput,
   View,
   type ViewStyle,
@@ -22,6 +21,7 @@ import {
   Input,
   LoopingRow,
   PressableScale,
+  RailScrollView,
   Screen,
   Skeleton,
   type AppSymbolName,
@@ -93,7 +93,10 @@ const DISH_SEARCH_PLACEHOLDER_PHRASES = [
 
 export function DishSearchScreen() {
   const navigation = useNavigation<RootNavigation>();
-  const { componentRadii, motion, palette, radii, shadows, spacing } = useHungryTheme();
+  const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
+    useHungryTheme();
+  const fullWidthRailStyle = { marginHorizontal: -semanticSpacing.screenEdge };
+  const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
   const reduceMotion = useReduceMotion();
   const recentSearches = useSearchStore((state) => state.recentSearches);
   const clearSearchHistory = useSearchStore((state) => state.clearSearchHistory);
@@ -435,10 +438,12 @@ export function DishSearchScreen() {
           />
         ) : null}
         {!trimmedSearchText ? (
-          <ScrollView
+          <RailScrollView
             horizontal
+            testID="search-quick-filters-rail"
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: spacing[2] }}
+            style={fullWidthRailStyle}
+            contentContainerStyle={railContentStyle}
           >
             {[
               {
@@ -482,7 +487,7 @@ export function DishSearchScreen() {
                 </AppText>
               </PressableScale>
             ))}
-          </ScrollView>
+          </RailScrollView>
         ) : null}
         {showSuggestions ? (
           <View accessibilityLabel="Search suggestions" style={{ gap: spacing[3] }}>
@@ -677,15 +682,18 @@ export function DishSearchScreen() {
                 </AppText>
               </Pressable>
             </View>
-            {/* Two rows that drift sideways on their own, so a long history stays in reach. */}
+            {/* Opposite directions stagger the chips without overlapping their touch targets. */}
             {[0, 1]
               .map((row) => recentSearches.filter((_, index) => index % 2 === row))
               .filter((queries) => queries.length > 0)
-              .map((queries) => (
+              .map((queries, row) => (
                 <LoopingRow
-                  key={queries[0]}
+                  key={row}
+                  direction={row === 0 ? "left" : "right"}
                   gap={spacing[2]}
+                  horizontalPadding={semanticSpacing.screenEdge}
                   reduceMotion={reduceMotion}
+                  style={fullWidthRailStyle}
                   testID="recent-searches-row"
                 >
                   {queries.map((query) => (
@@ -749,10 +757,12 @@ export function DishSearchScreen() {
                 Quick find
               </AppText>
             </View>
-            <ScrollView
+            <RailScrollView
               horizontal
+              testID="search-hawker-classics-rail"
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: spacing[2] }}
+              style={fullWidthRailStyle}
+              contentContainerStyle={railContentStyle}
             >
               {popularFoodTypes.slice(0, 6).map((item) => (
                 <PressableScale
@@ -785,7 +795,7 @@ export function DishSearchScreen() {
                   <AppText variant="bodyBold">{item.label}</AppText>
                 </PressableScale>
               ))}
-            </ScrollView>
+            </RailScrollView>
           </View>
         ) : null}
         {!trimmedSearchText && featuredDishes.length > 0 ? (
