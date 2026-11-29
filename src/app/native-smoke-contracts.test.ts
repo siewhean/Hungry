@@ -71,7 +71,7 @@ test("native interaction smoke covers discovery search, chips, and browse search
   assert.match(flow, /eraseText/);
   assert.match(flow, /tapOn: "Halal"/);
   assert.match(quickBites, /accessibilityLabel="Go back"/);
-  assert.match(searchResults, /accessibilityLabel=\{`Search \$\{mode\}`\}/);
+  assert.match(searchResults, /accessibilityLabel=\{`Search \$\{segment\}`\}/);
   assert.match(searchResults, /testID="browse-results-search-input"/);
 });
 

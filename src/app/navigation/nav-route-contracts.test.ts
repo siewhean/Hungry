@@ -217,7 +217,7 @@ test("root and nested route targets avoid stale or unregistered screens", () => 
   assert.doesNotMatch(merchantSettings, /navigation\.navigate\("Profile" as never\)/);
 });
 
-test("synthetic post action stays behind the Release 0.1 post flag", () => {
+test("Add a dish stays behind the review flag and resumes its composer after sign-in", () => {
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
 
@@ -231,7 +231,11 @@ test("synthetic post action stays behind the Release 0.1 post flag", () => {
   assert.doesNotMatch(tabs, /navigate\("Post"\)/);
   assert.match(tabs, /preloadRoute\(rootNavigation, "ReviewStack", \{ screen: "ReviewMain" \}\)/);
   assert.doesNotMatch(tabs, /PostComposerV2/);
-  assert.match(tabs, /rootNavigation\?\.navigate\("AuthStack", \{ screen: "Login" \}\)/);
+  assert.match(tabs, /const params = \{ screen: "ReviewMain" as const \}/);
+  assert.match(
+    tabs,
+    /requireAccount\("Sign in to add a dish\.", \{ name: "ReviewStack", params \}\)/,
+  );
 });
 
 test("going offline leaves the screen in place; the offline page is the only notice", () => {

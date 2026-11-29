@@ -61,8 +61,13 @@ export type DishTriedResult = { saved: boolean; pointsAwarded: number; stallMark
 export async function markDishTried(
   dish: { id: string; venueId: string },
   facts: TriedDishFacts,
+  stillCurrent: () => boolean = () => true,
 ): Promise<DishTriedResult> {
-  if (!(await useProfileStore.getState().setDishTried(dish.id, true))) {
+  if (
+    !stillCurrent() ||
+    !(await useProfileStore.getState().setDishTried(dish.id, true)) ||
+    !stillCurrent()
+  ) {
     return { saved: false, pointsAwarded: 0, stallMarkFailed: false };
   }
   const userId = useProfileStore.getState().profile.id;
@@ -73,6 +78,7 @@ export async function markDishTried(
   await stalls.loadInteractions(userId).catch((error: unknown) => {
     reportError(error, { screen: "DishDetail", action: "load_stall_interactions" });
   });
+  if (!stillCurrent()) return { saved: false, pointsAwarded: 0, stallMarkFailed: false };
   if (useStallInteractionStore.getState().getInteraction(dish.venueId)?.isTried) {
     return { saved: true, pointsAwarded: 0, stallMarkFailed: false };
   }

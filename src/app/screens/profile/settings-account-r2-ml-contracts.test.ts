@@ -154,23 +154,22 @@ test("change password has autofill hints, a reveal toggle and a forgot link (L10
 
 // --- Guests (M8, L15) --------------------------------------------------------------------
 
-test("guests can open Settings and see only guest-safe rows (M8, L15)", () => {
+test("guest routing protects Settings and account-only links", () => {
   const root = read("src/app/navigation/RootNavigator.tsx");
   const protectedBlock = root.slice(
     root.indexOf("const PROTECTED_ROOT_ROUTES"),
     root.indexOf("]);", root.indexOf("const PROTECTED_ROOT_ROUTES")),
   );
-  assert.doesNotMatch(protectedBlock, /"Settings"/);
+  assert.match(protectedBlock, /"Settings"/);
   assert.match(protectedBlock, /"BlockedAndHidden"/);
   const linking = read("src/app/navigation/linking.ts");
-  assert.doesNotMatch(
-    linking.slice(linking.indexOf("PROTECTED_DEEP_LINK_ROUTES"), linking.indexOf("]);")),
-    /"Settings"/,
-  );
+  const start = linking.indexOf("const PUBLIC_GUEST_LINK_ROUTES");
+  assert.notEqual(start, -1);
+  assert.doesNotMatch(linking.slice(start, linking.indexOf("]);", start)), /"Settings"/);
 
   const screen = settings();
   assert.match(screen, /\{isAuthenticated \? \(\s*<PendingDeletionBanner/);
-  // The app is sign-in only (PreAuthNavigator), so the guest sign-in row is gone.
+  assert.match(screen, /\{isAuthenticated \? \(\s*<SettingsProfileCard/);
   assert.doesNotMatch(screen, /label="Sign in or create an account"/);
   // Account-only rows sit inside isAuthenticated branches.
   for (const accountOnly of [
@@ -322,7 +321,14 @@ test("notification switches show the saved value, dimmed, while the OS blocks no
   assert.match(alerts, /Notifications are off for Hungry/);
   // A saved alert stays visible so it can be turned off; the "off" row explains the block.
   assert.doesNotMatch(alerts, /&& !permissionDenied/);
-  assert.equal(alerts.match(/dimmed=\{permissionDenied\}/g)?.length, 4);
+  assert.equal(
+    alerts.match(/dimmed=\{permissionDenied \|\| !preferences\.pushEnabled\}/g)?.length,
+    4,
+  );
+  assert.match(
+    alerts,
+    /label="Push notifications"[\s\S]{0,400}isEnabled=\{preferences\.pushEnabled\}/,
+  );
   assert.match(read("src/lib/notifications/push.ts"), /getPermissionsAsync\(\)/);
 });
 

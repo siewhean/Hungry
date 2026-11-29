@@ -574,7 +574,7 @@ test("R5: the AI features switch saves before it moves", async () => {
   assert.ok(reports.some((report) => report.area === "settings_ai_search_consent"));
 });
 
-test("R5: turning an alert on while the phone blocks notifications explains it in the interface, not an alert", async () => {
+test("R5: turning the master push switch on while the phone blocks notifications explains it in the interface, not an alert", async () => {
   const notifications = require("expo-notifications") as {
     getPermissionsAsync: () => Promise<{ granted: boolean; status: string }>;
     requestPermissionsAsync: () => Promise<{ granted: boolean; status: string }>;
@@ -594,7 +594,7 @@ test("R5: turning an alert on while the phone blocks notifications explains it i
   const view = await render(createElement(StallAlertsSettings));
   assert.doesNotMatch(view.text(), /Notifications are off for Hungry/);
 
-  await view.press(view.findByLabel("Weekly picks"));
+  await view.press(view.findByLabel("Push notifications"));
   await view.settle();
   assert.match(view.text(), /Notifications are off for Hungry/);
   assert.match(useUIStore.getState().toast?.message ?? "", /Allow notifications for Hungry/);

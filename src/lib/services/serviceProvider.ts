@@ -10,7 +10,11 @@ import {
   type catalogRawService,
 } from "@/lib/services/catalog";
 import { getConfiguredDataSource, setConfiguredDataSource } from "@/lib/services/supabase/client";
-import { catalogRequestScope, requireCurrentCatalogScope } from "@/lib/services/catalogReads";
+import {
+  canReadPublicCatalogAsGuest,
+  catalogRequestScope,
+  requireCurrentCatalogScope,
+} from "@/lib/services/catalogReads";
 import type { DataRepository, HungryService } from "@/lib/services/types";
 import type { TasteVector } from "@/types/domain";
 import type { CatalogRawService } from "@/lib/services/catalog";
@@ -76,6 +80,7 @@ async function runAuthenticatedCatalogFallback<T>(
   primary: () => Promise<T>,
   fallback: () => Promise<T>,
 ): Promise<T> {
+  if (canReadPublicCatalogAsGuest()) return primary();
   requireAuthenticatedCatalogFallbackSession();
   try {
     // A successful empty result is authoritative. Fallback is used only for
@@ -428,7 +433,7 @@ async function runPagedCatalogRead<T>(
     return fallback();
   }
   if (request.cursor) {
-    requireAuthenticatedCatalogFallbackSession();
+    if (!canReadPublicCatalogAsGuest()) requireAuthenticatedCatalogFallbackSession();
     try {
       return requireCatalogRelease(await primary());
     } catch (error) {

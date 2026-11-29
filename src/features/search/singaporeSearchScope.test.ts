@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { SINGAPORE_MRT_STATIONS } from "@/lib/geo/singaporeMrtStations.generated";
+
 import { applySingaporeSearchScope, parseSingaporeSearchScope } from "./singaporeSearchScope";
 
 test("canonical Singapore areas use their own coordinates and radius", () => {
@@ -21,6 +23,10 @@ test("MRT searches use the official station anchor, including stations outside t
   assert.equal(mrt.unitNumber, "#01-07A");
   assert.equal(mrt.location?.name, "Pioneer MRT");
   assert.equal(mrt.location?.radiusMeters, 1200);
+  assert.deepEqual(
+    [mrt.location?.coordinate.latitude, mrt.location?.coordinate.longitude],
+    [...SINGAPORE_MRT_STATIONS.pioneer],
+  );
   assert.equal(parseSingaporeSearchScope("Bedok North MRT").location?.name, "Bedok North MRT");
   assert.equal(parseSingaporeSearchScope("Sentosa MRT").location, undefined);
 });

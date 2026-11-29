@@ -9,19 +9,28 @@ function read(relativePath: string): string {
   return readFileSync(path.join(root, relativePath), "utf8");
 }
 
-test("review editor subscribes with selectors and never picks a dish for the user", () => {
+test("review editor subscribes with selectors and asks for a dish on the general entry path", () => {
   const review = read("src/app/screens/review/ReviewScreen.tsx");
 
   assert.doesNotMatch(review, /useReviewDraftStore\(\)/);
   assert.match(review, /const selectDish = useReviewDraftStore\(\(state\) => state\.selectDish\)/);
-  // One composer: "Add a dish" with the Food Portfolio on, "Write a review" without it.
-  assert.match(review, /<Screen title=\{editorTitle\(\)\}/);
-  assert.match(review, /foodPortfolioEnabled \? "Add a dish" : "Write a review"/);
+  assert.match(review, /<Screen\s+keyboardAvoiding\s+title=\{editorTitle\(\)\}/);
+  assert.match(review, /function editorTitle\(\): string \{\s*return "Add a dish";/);
   assert.doesNotMatch(review, /title="Create Post"/);
   assert.doesNotMatch(review, /dishes\[0\]/);
+  assert.match(
+    review,
+    /if \(!draftHydrated \|\| !isAuthenticated \|\| routeDishId \|\| routeVenueId \|\| draft\.selectedDishId\) \{\s*return;\s*}\s*setIsSearching\(true\)/,
+  );
+  assert.match(review, /chooseDish\(item\.dish\.venueId, item\.dish\.id\)/);
   assert.match(review, /setPickerVenueId\(item\.venue\.id\)/);
   assert.match(review, /chooseDish\(pickerVenue\.id, item\.id\)/);
   assert.match(review, /selectDish\(venueId, dishId\)/);
+  // The scoped exception is a stall deep link with exactly one dish.
+  assert.match(
+    review,
+    /if \(!pickerVenueId \|\| autoPickVenueRef\.current !== pickerVenueId\) return;[\s\S]*?if \(pickerDishes\.length !== 1\) return;\s*selectDish\(pickerVenueId, pickerDishes\[0\]\.id\)/,
+  );
   // Cold legacy cache falls back to the async service.
   assert.match(review, /\.discovery\.getDish\(selectedDishId\)/);
 });
@@ -76,10 +85,10 @@ test("recommend is unanswered by default and derived from the rating when skippe
   assert.doesNotMatch(review, /label="Skip"/);
 });
 
-test("review editor: dish first, helper text, modal picker, route wins over a stale draft", () => {
+test("review editor: dish required, stars optional, modal picker and protected draft", async () => {
   const review = read("src/app/screens/review/ReviewScreen.tsx");
   const order = [
-    // Required parts first (dish, rating), then the optional photo (sh, 2026-11-04), then text.
+    // Choose the dish and offer stars before the expanded photo and text fields.
     "{dishSection}",
     "{ratingSection}",
     "{photoSection}",
@@ -88,8 +97,24 @@ test("review editor: dish first, helper text, modal picker, route wins over a st
   assert.match(review, /title="Photo \(optional\)"/);
   const positions = order.map((marker) => review.indexOf(marker));
   assert.ok(positions.every((position, index) => position > (positions[index - 1] ?? -1)));
-  // The blocked-publish copy lives in firstMissingReviewField and scrolls to the field.
-  assert.match(read("src/features/review/reviewDraft.ts"), /"Add a star rating to publish\."/);
+  const { firstMissingReviewField } = await import("../../../features/review/reviewDraft");
+  assert.deepEqual(firstMissingReviewField(false), {
+    field: "dish",
+    message: "Choose a dish to review.",
+  });
+  assert.equal(firstMissingReviewField(true), null);
+  assert.match(
+    review,
+    /showFullReview \? "Publish" : draft\.rating > 0 \? "Save rating" : "I ate this"/,
+  );
+  assert.match(
+    review,
+    /label="Add words or a photo"[\s\S]*?onPress=\{\(\) => setExpandedReview\(true\)\}/,
+  );
+  assert.match(review, /rating: draft\.rating \|\| null/);
+  for (const section of ["Recent", "Saved", "Nearby in Jurong West"]) {
+    assert.ok(review.includes(`title: "${section}"`), section);
+  }
   assert.match(review, /onPress=\{\(\) => scrollToSection\(missingField\.field\)\}/);
   assert.match(review, /\{draft\.text\.length\}\/\{REVIEW_TEXT_MAX_LENGTH\}/);
   assert.match(review, /<Modal\s+visible=\{isSearching\}/);
@@ -180,15 +205,15 @@ test("prototype-only review features stay out of production", () => {
   assert.doesNotMatch(stallDetail, /reviewRepliesEnabled|activeReplyReviewId|submitReviewReply/);
 });
 
-test("review tab loads one paginated page with refresh, error and empty states", () => {
+test("Reviews loads one paginated page with refresh, error and empty states", () => {
   const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
 
   assert.match(feed, /reviews\.listRecentReviewsPage\(\{\s*limit: REVIEW_FEED_PAGE_SIZE/);
   assert.doesNotMatch(feed, /getReviewsForDish/);
   assert.match(feed, /<RefreshControl/);
   assert.match(feed, /title="Couldn't load reviews"[\s\S]*ctaLabel="Try again"/);
-  // Writing a review starts from the centre tab button, not the feed.
-  assert.match(feed, /title="Be the first to review a dish"/);
+  // The composer is also reachable from the empty Reviews route.
+  assert.match(feed, /title="Be the first to review a dish"[\s\S]*?ctaLabel="Add a dish"/);
 });
 
 test("review medium/low fixes: sign-out clears the draft, feed pages by (created_at, id)", () => {

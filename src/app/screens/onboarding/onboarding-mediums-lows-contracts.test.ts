@@ -85,10 +85,16 @@ test("M5 and L3: the result fallback respects every dietary flag, and says so wh
     3,
     "every path builds the grid the same way",
   );
-  // The server picks (and the new flow's shared dish pool) are built by the same function.
-  assert.ok(
-    read("src/app/screens/onboarding/tastePicks.ts").match(/buildResultPicks\(/g)?.length === 3,
-    "the server picks use it too",
+  // The release pool filters approved launch-zone picks and does not broaden beyond that set.
+  const tastePicks = read("src/app/screens/onboarding/tastePicks.ts");
+  const livePool = tastePicks.slice(
+    tastePicks.indexOf('mode !== "mock"'),
+    tastePicks.indexOf("const ranked = await loadTastePicks(count);"),
+  );
+  assert.match(livePool, /getOnboardingZoneDishes\(\)/);
+  assert.match(
+    livePool,
+    /buildResultPicks\(\{[\s\S]*popular: \[\][\s\S]*dietaryFlags: dietaryPreferences[\s\S]*maxDishBudget/,
   );
   assert.match(source, /noDietaryPicksMessage\(/);
 

@@ -918,6 +918,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     initialRating?: number;
     openPhoto?: boolean;
   }) => {
+    if (FEATURE_FLAGS.release01CoreOnly || !FEATURE_FLAGS.reviewCreationEnabled) return;
     trackAnalyticsEvent("review_cta_tapped", {
       dish_id: dish.id,
       stall_id: dish.venueId,
@@ -925,7 +926,13 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     });
     const params = {
       screen: "ReviewMain" as const,
-      params: { venueId: dish.venueId, dishId: dish.id, ...options },
+      params: {
+        venueId: dish.venueId,
+        dishId: dish.id,
+        existingReviewId: currentQuickRating?.reviewId,
+        initialRating: currentQuickRating?.rating,
+        ...options,
+      },
     };
     if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
     navigation.navigate("ReviewStack", params);
@@ -937,7 +944,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   );
 
   const submitQuickRating = async (rating: number) => {
-    if (ratingInFlight.current || currentQuickRating) return;
+    if (FEATURE_FLAGS.release01CoreOnly || ratingInFlight.current || currentQuickRating) return;
     if (
       !requireAccount("Sign in to rate this dish.", {
         name: "ReviewStack",
@@ -1338,7 +1345,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   ) : null}
                   <HalalStatusTag status={halalStatus} />
                 </View>
-                {heroPhotos.length === 0 && FEATURE_FLAGS.reviewCreationEnabled ? (
+                {heroPhotos.length === 0 &&
+                showDeferredDetailControls &&
+                FEATURE_FLAGS.reviewCreationEnabled ? (
                   <Button
                     label="Add photo"
                     variant="secondary"
@@ -1462,7 +1471,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     {updatedLabel}
                   </AppText>
                 ) : null}
-                {FEATURE_FLAGS.reviewCreationEnabled && (!hasReviewed || currentQuickRating) ? (
+                {showDeferredDetailControls &&
+                FEATURE_FLAGS.reviewCreationEnabled &&
+                (!hasReviewed || currentQuickRating) ? (
                   <View style={{ gap: spacing[1] }}>
                     <AppText variant="bodyBold">Rate this dish</AppText>
                     <View style={{ flexDirection: "row", flexWrap: "wrap" }}>

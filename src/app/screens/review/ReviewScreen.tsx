@@ -816,6 +816,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     );
   }
 
+  const showFullReview = expandedReview || draft.photos.length > 0 || draft.text.trim().length > 0;
   const missingField = firstMissingReviewField(Boolean(selectedDish));
   const publishBlockedReason = missingField?.message;
   const optionalCount =
@@ -1098,7 +1099,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         }
         headerRight={
           <Button
-            label={expandedReview ? "Publish" : draft.rating > 0 ? "Save rating" : "I ate this"}
+            label={showFullReview ? "Publish" : draft.rating > 0 ? "Save rating" : "I ate this"}
             size="sm"
             fullWidth={false}
             onPress={handleSubmit}
@@ -1116,7 +1117,7 @@ export function ReviewScreen({ navigation, route }: Props) {
           <View style={{ gap: spacing[6] }}>
             {dishSection}
             {ratingSection}
-            {expandedReview ? (
+            {showFullReview ? (
               <>
                 {photoSection}
                 {textSection}
@@ -1129,7 +1130,7 @@ export function ReviewScreen({ navigation, route }: Props) {
               />
             )}
             {musicSection}
-            {expandedReview && FEATURE_FLAGS.foodPortfolioEnabled && selectedDish ? (
+            {showFullReview && FEATURE_FLAGS.foodPortfolioEnabled && selectedDish ? (
               <ReviewPortfolioSection
                 enabled={addToPortfolio}
                 onToggle={setAddToPortfolio}

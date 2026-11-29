@@ -10,26 +10,39 @@ function read(relativePath: string): string {
   return withEnglishCopy(readFileSync(path.join(root, relativePath), "utf8"));
 }
 
-test("Release 0.1 bottom navigation gates social, post, and review actions", () => {
+test("both bottom navigators show Home, Add a dish, Saved and Profile in order", () => {
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
   const tabItem = read("src/components/ui/AppBottomTabItem.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
 
-  assert.match(tabs, /import \{ BookOpenText, House, PenLine, User \}/);
-  // Discover is the home page (labelled Home) and the round middle button writes a review.
+  const rootNavigator = read("src/app/navigation/RootNavigator.tsx");
+  for (const navigator of ["Tab", "NativeTab"]) {
+    const screenNames = Array.from(
+      tabs.matchAll(new RegExp(`<${navigator}\\.Screen\\s+name="([^"]+)"`, "g")),
+      ([, route]) => route,
+    );
+    assert.deepEqual(
+      screenNames,
+      navigator === "Tab"
+        ? ["Discover", "Create", "Saved", "Profile", "Home"]
+        : ["Discover", "Create", "Saved", "Profile"],
+    );
+  }
   assert.match(
     tabs,
-    /key: "Discover",\s*route: routeByName\.get\("Discover"\),\s*icon: House,[\s\S]*?label: "Home"[\s\S]*FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create",\s*isCreateAction: true,\s*icon: PenLine,[\s\S]*?label: "Post"[\s\S]*key: "Review"[\s\S]*key: "Profile"/,
+    /key: "Discover",\s*route: routeByName\.get\("Discover"\),[\s\S]*?label: "Home"/,
   );
-  // iOS draws SF Symbols in the tab bar, outline at rest and filled while selected.
+  assert.match(
+    tabs,
+    /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create",[\s\S]*?label: "Add a dish"/,
+  );
+  assert.match(tabs, /FEATURE_FLAGS\.favouritesEnabled[\s\S]*key: "Saved",[\s\S]*?label: "Saved"/);
   assert.match(tabs, /symbol: "house",\s*focusedSymbol: "house\.fill"/);
-  assert.match(tabs, /symbol: "book",\s*focusedSymbol: "book\.fill"/);
+  assert.match(tabs, /symbol: "bookmark",\s*focusedSymbol: "bookmark\.fill"/);
   assert.match(tabs, /symbol: "person",\s*focusedSymbol: "person\.fill"/);
   assert.match(tabs, /symbol=\{item\.symbol\}\s*focusedSymbol=\{item\.focusedSymbol\}/);
-  assert.match(
-    tabs,
-    /isCreateAction[\s\S]*rootNavigation\?\.navigate\("ReviewStack", \{ screen: "ReviewMain" \}\)/,
-  );
+  assert.match(rootNavigator, /getComponent=\{loadReviewsScreen\} name="Reviews"/);
+  assert.match(tabs, /rootNavigation\?\.navigate\("ReviewStack", params\)/);
   assert.match(tabs, /initialRouteName="Discover"/);
   assert.doesNotMatch(tabs, /PostComposerV2/);
   assert.match(
@@ -68,7 +81,8 @@ test("Release 0.1 bottom navigation gates social, post, and review actions", () 
   // The Post page sits in the swipe order (reached by the edge swipe); the bar button still opens
   // the review card, so the bar never navigates to it.
   assert.match(tabs, /<Tab\.Screen name="Create"/);
-  assert.doesNotMatch(types, /Rate: undefined/);
+  assert.doesNotMatch(types, /Rate: undefined|Review: undefined/);
+  assert.match(types, /^\s+Saved: undefined;/m);
   assert.match(types, /^\s+Create: undefined;/m);
 });
 

@@ -31,7 +31,8 @@ export async function getOnboardingZoneDishes(): Promise<DishDetail[]> {
   if (error) throw error;
   if (!Array.isArray(data)) throw new Error("The food directory did not return onboarding picks.");
 
-  return data.flatMap((row: ZoneDish) => {
+  return data.flatMap((row: ZoneDish | null) => {
+    if (!row || typeof row.image_url !== "string") return [];
     const imageUrl = sanitizeCatalogImageUrl(row.image_url);
     if (!imageUrl || !row.id || !row.name || !row.venue_id || !row.building_id) return [];
     const { latitude, longitude } = row;

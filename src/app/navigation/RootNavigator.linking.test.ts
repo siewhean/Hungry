@@ -15,7 +15,7 @@ import {
   withoutEmailParam,
 } from "@/app/navigation/linking";
 
-test("linking exposes authenticated dish, venue, post and order entry points", () => {
+test("linking exposes dish, venue, Saved, and Reviews while preserving legacy paths", () => {
   const linking = createRootLinking("exp://127.0.0.1:8081/--/");
   const screens = linking.config.screens as Record<string, unknown>;
   const authStack = screens.AuthStack as { screens: Record<string, string> };
@@ -33,10 +33,13 @@ test("linking exposes authenticated dish, venue, post and order entry points", (
   // The composer is named for what it does; /order still works as an alias.
   assert.equal(screens.Post, "post");
   assert.equal(screens.ReviewDetail, "review/:reviewId");
+  assert.equal(screens.Reviews, "reviews");
   assert.equal(screens.ActivityInbox, FEATURE_FLAGS.activityEnabled ? "activity" : undefined);
   assert.equal(screens.FollowRequests, "follow-requests");
   assert.equal(screens.MerchantTabs, undefined);
-  assert.deepEqual(screens.MainTabs, { screens: { Home: "home" } });
+  assert.deepEqual(screens.MainTabs, {
+    screens: { Home: "home", ...(FEATURE_FLAGS.favouritesEnabled ? { Saved: "saved" } : {}) },
+  });
 });
 
 test("with the Food Portfolio on, /following and /leaderboard open their screens", () => {

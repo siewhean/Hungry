@@ -4,14 +4,16 @@ import test from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("dish page: Order on under the stall card, rating only after Tried, no flavour tags", () => {
+test("dish page: Order on under the stall card, inline stars, and an evidence-based taste display", () => {
   const dish = read("src/app/screens/detail/DishDetailScreenV2.tsx");
   const stallCard = dish.indexOf("stall details`}");
   const orderOn = dish.search(/Order on\s*<\/AppText>/);
   const radar = dish.indexOf("<DishTasteCard");
   assert.ok(stallCard > 0 && orderOn > stallCard && radar > orderOn);
-  // No rating before the dish is tried; marking it tried opens an optional rate + taste popup.
-  assert.doesNotMatch(dish, /Rate this dish/);
+  // Inline scoring writes through the composer’s review service. Tried keeps its optional popup.
+  assert.match(dish, /Rate this dish/);
+  assert.match(dish, /onPress=\{\(\) => void submitQuickRating\(rating\)\}/);
+  assert.match(dish, /await getHungryService\(\)\.reviews\.submitReview\(/);
   // The popup lives in TriedFollowUp (dish_tried_prompt_v1), mounted only after a Tried mark.
   const followUp = read("src/features/detail/TriedFollowUp.tsx");
   assert.match(dish, /"Marked as tried\."[\s\S]*?setTriedFollowUpPending\(true\)/);
@@ -23,7 +25,8 @@ test("dish page: Order on under the stall card, rating only after Tried, no flav
     dish,
     /icon: isDishTried \? TriedOnSymbol : TriedOffSymbol,\s+active: isDishTried,\s+mutedWhenInactive: true/,
   );
-  assert.doesNotMatch(dish, /dish\.tasteTags/);
+  assert.match(dish, /Taste estimate:/);
+  assert.match(dish, /verifiedTaste \|\| eligibleDinerTaste/);
   assert.match(dish, /<DietaryFlagChips flags=\{dietaryChipFlags\}/);
   // The review's stars sit under the author; the like and the "..." share the card's actions.
   const reviewCard = read("src/components/dish/DishReviewCard.tsx");

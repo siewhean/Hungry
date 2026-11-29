@@ -154,22 +154,6 @@ export const EXPERIMENTS = {
     minSamplePerArm: 12500,
   },
   /**
-   * The taste chart with what diners rated drawn over the catalog estimate (diners) or the
-   * estimate alone (control). Exposure fires only on a dish where 3+ diners rated an axis.
-   * Draft until the PostHog flag exists; the fallback shows diner ratings.
-   */
-  dish_taste_diners_v1: {
-    variants: ["control", "diners"],
-    fallback: "diners",
-    status: "draft",
-    surface: "dish",
-    hypothesis:
-      "Seeing what real diners rated, not a catalog guess, makes the taste chart trusted, so more diners mark the dish Tried and write a review.",
-    primaryMetric: "dish_marked_tried",
-    guardrailMetrics: ["review_submitted", "dish_favourited"],
-    minSamplePerArm: 12500,
-  },
-  /**
    * The last onboarding step for a signed-out user. Exposure fires on the result screen
    * (the CTA is visible from first render); the account screen reads the frozen variant
    * without exposing again. On a fresh install flags may load while the user is on the
@@ -655,23 +639,6 @@ export const EXPERIMENTS = {
       "Folding menu-less stalls under the stalls that have menus raises the share of stall opens that reach a menu.",
     primaryMetric: "stall_viewed",
     guardrailMetrics: ["discover_card_opened", "home_cold_start_group_opened"],
-    minSamplePerArm: 1600,
-  },
-  /**
-   * Where the Hawker classics tiles sit on Home: below the first dish section ("compact", so a
-   * dish is on the first screen) or above it ("control"). Read in DiscoverHomeScreen only while
-   * Home is focused with content and a dish section to put them under, so a cold-start Home
-   * (no dishes) never counts. Draft until launch: the fallback is the compact layout.
-   */
-  home_above_fold_v1: {
-    variants: ["control", "compact"],
-    fallback: "compact",
-    status: "draft",
-    surface: "home",
-    hypothesis:
-      "Putting dishes above the classics tiles raises the share of Home visits that open a dish or stall within 60 seconds.",
-    primaryMetric: "discover_card_opened",
-    guardrailMetrics: ["discover_search_opened", "decide_for_me_triggered"],
     minSamplePerArm: 1600,
   },
   /**

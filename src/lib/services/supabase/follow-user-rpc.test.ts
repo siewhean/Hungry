@@ -30,7 +30,14 @@ test("supabase follows use the RPCs; mock matches the contract", () => {
   const mock = read("src/lib/services/mock/mockService.ts");
   const types = read("src/lib/services/types.ts");
 
-  assert.match(types, /followUser\(userId: string\): Promise<"approved" \| "pending">/);
+  assert.match(
+    types,
+    /followUser\(userId: string, ownerId\?: string\): Promise<"approved" \| "pending">/,
+  );
+  assert.match(supabase, /await getSupabaseClientForOwner\(ownerId\)/);
+  const client = read("src/lib/services/supabase/client.ts");
+  assert.match(client, /data\.session\?\.user\.id !== ownerId/);
+  assert.match(client, /accessToken: async \(\) => token/);
   assert.match(types, /getFollowCounts\(\s*userId: string,\s*\)/);
   assert.match(supabase, /client\.rpc\("follow_user", \{ p_target_user_id: userId \}\)/);
   assert.doesNotMatch(supabase, /followee_id: userId, status: "approved"/);

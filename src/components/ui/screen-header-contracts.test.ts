@@ -83,7 +83,7 @@ test("Screen header contract: live Discover, Review, and New Post headers use Ap
     reviews.match(/function ReviewSearchQuerySummary[\s\S]*?\n}\n\n\/\//)?.[0] ?? "";
   assert.match(
     discover,
-    /\$\{hasManualAreaPick \? "Showing food in" : "You are at"\} \$\{discoverHeaderLabel\}/,
+    /\$\{hasManualAreaPick \|\| needsDiscoverAreaChoice \? "Showing food in" : "You are at"\} \$\{discoverHeaderLabel\}/,
   );
   assert.doesNotMatch(discover, /<AppHeader[\s\S]*title="Discover"/);
   assert.match(
@@ -156,7 +156,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /onPress=\{openSearchHome\}/);
   assert.doesNotMatch(discover, /const \[isSearchExpanded, setIsSearchExpanded\]/);
   assert.doesNotMatch(discover, /searchRevealProgress|revealSearch|hideSearch/);
-  assert.match(discover, /SearchX/);
+  assert.match(discover, /<AppSymbol\s+name="searchEmpty"/);
   // One page-level empty state with a way out, not an empty block per section.
   assert.doesNotMatch(discover, /FilteredResultsEmptyState/);
   assert.match(discover, /ctaLabel=\{filteredEmptyCtaLabel\}/);
@@ -534,7 +534,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /Dishes, stalls, or hawker centres…/);
   assert.match(discover, /useMovingSearchPlaceholder/);
   assert.match(discover, /\{movingSearchPlaceholder\}/);
-  assert.doesNotMatch(discover, /flexWrap: "wrap"/);
+  assert.match(discover, /<FilterChipRail\s+options=\{sortedChips\}/);
   assert.match(
     discover,
     /<Screen scroll=\{false\} fullWidth style=\{\{ backgroundColor: themeTints\.bg \}\}>/,
@@ -606,7 +606,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(
     discover,
-    /name="dice"\s*fallback=\{Dices\}\s*color=\{palette\.textOnOrange\}\s*size=\{decisionCardIconGraphicSize\}/,
+    /name="decideForMe"\s*color=\{palette\.textOnOrange\}\s*size=\{decisionCardIconGraphicSize\}/,
   );
   // Cards grow with large text instead of clipping at a fixed 72.
   assert.match(discover, /minHeight: 56,[\s\S]*flex: 1/);
@@ -623,7 +623,10 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   const discoverReadArgs = read("src/features/discover/discoverReadArgs.ts");
   const liveDiscoverFeed = read("src/features/discover/useLiveDiscoverFeed.ts");
   assert.match(discoverReadArgs, /const DISCOVER_AREA_RADIUS_METERS = 3000/);
-  assert.match(discoverReadArgs, /const DISCOVER_ISLAND_RADIUS_METERS = 30_000/);
+  assert.match(
+    discoverReadArgs,
+    /const HOME_LAUNCH_AREA = usualAreasFor\(\["jurong-west"\]\)\[0\]/,
+  );
   assert.match(
     discover,
     /const isSupabaseDataSource = getServiceProvider\(\)\.mode === "supabase"/,
@@ -644,7 +647,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   // A new area's incomplete feed cannot inherit the previously displayed total.
   assert.match(discover, /const shownCountLabel = discoverAreaCountLabel;/);
-  assert.match(discover, /shownCountLabel === null \? null : shownCountLabel !== "0" \? \(/);
+  assert.match(discover, /shownCountLabel && shownCountLabel !== "0" \? \(/);
   assert.match(discover, /<NumericText\s+value=\{shownCountLabel\}/);
   assert.doesNotMatch(discover, /<NumericText\s+value="–"/);
   assert.match(

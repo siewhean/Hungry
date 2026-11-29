@@ -141,6 +141,7 @@ test("the editor is Add a dish: the entry is on by default and a photo is still 
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   await view.settle();
   assert.ok(view.findByText("Add a dish"));
+  await view.press(view.findByText("Add words or a photo"));
   assert.ok(view.findByText("Who can see it"), "on by default");
   // A photo stays optional (sh, 2026-11-04): without one only the review goes out.
   assert.match(view.text(), /Without one, only the review is posted/);

@@ -282,8 +282,9 @@ test("favourite hydration reads the user_favourite_dishes join table", () => {
   );
   assert.match(service, /return fetchFavouriteDishIdsForUser\(client, userId\)/);
   assert.match(profileStore, /\.profile\.getFavouriteDishIds\(\)/);
-  assert.match(profileStore, /favouriteDishIds: ids/);
-  assert.match(profileStore, /favouritesCount: ids\.length/);
+  assert.match(profileStore, /overlayPendingDishMembership\(targetUserId, "save", ids\)/);
+  assert.match(profileStore, /favouriteDishIds: visibleIds/);
+  assert.match(profileStore, /favouritesCount: visibleIds\.length/);
 });
 
 test("Supabase review reads hydrate review_photos and public profile names and avatars", () => {

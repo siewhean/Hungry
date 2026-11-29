@@ -953,7 +953,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           </View>
 
           {/* One stat row: Saved opens the one place for saved dishes, stalls and lists. */}
-          {hasTasteFingerprint ? tasteCard : null}
+          {tasteCard}
           {stats.length ? <ProfileStatRow stats={stats} testID="profile-follow-counts" /> : null}
           {followRequestLabel ? (
             <Pressable
@@ -1271,12 +1271,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
         </View>
 
         <View style={{ gap: spacing[4] }}>
-          {hasTasteFingerprint ? null : (
-            <>
-              {passportCard}
-              {tasteCard}
-            </>
-          )}
+          {hasTasteFingerprint ? null : passportCard}
 
           {isAuthenticated && gamificationEnabled ? (
             <MissionBanner onPress={() => navigation.navigate("MissionsScreen" as any)} />

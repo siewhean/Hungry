@@ -1424,7 +1424,7 @@ export interface HungryService {
 
     // Follows
     /** "pending" when the target's account is private and must approve the request. */
-    followUser(userId: string): Promise<"approved" | "pending">;
+    followUser(userId: string, ownerId?: string): Promise<"approved" | "pending">;
     unfollowUser(userId: string): Promise<void>;
     /** One page of approved followers; `limit` defaults to 100 (max 500). */
     listFollowers(

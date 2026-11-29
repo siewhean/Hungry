@@ -69,7 +69,7 @@ test("the E2E-only launcher cannot be enabled by a released build", () => {
     rootNavigator,
     [
       /const isDeveloperLauncherAvailable = __DEV__ \|\| isE2eDeveloperLauncherBuild\(\)/,
-      /initialRouteName=\{isDeveloperLauncherAvailable \? "DeveloperLauncher" : "Splash"\}/,
+      /initialRouteName=\{\s*isDeveloperLauncherAvailable && !isGuestBrowsing \? "DeveloperLauncher" : "Splash"\s*\}/,
     ],
     "E2E launcher root route",
   );
@@ -99,7 +99,7 @@ test("the E2E-only launcher cannot be enabled by a released build", () => {
   );
   assertSourceIncludes(
     appBody,
-    [/isAuthenticated \|\| isE2eDeveloperLauncherAvailable/],
+    [/isAuthenticated \|\| isGuestBrowsing \|\| isE2eDeveloperLauncherAvailable/],
     "E2E app shell gate",
   );
 });

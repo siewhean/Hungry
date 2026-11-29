@@ -345,7 +345,10 @@ test("the results header is one search row; modes, chips and the count scroll wi
   assert.equal(view.findByTestId("search-filters-badge")?.textContent, "1");
   // The mode tabs, the selected chip and the count are in the list header, not the sticky row.
   const tabs = Array.from(view.container.querySelectorAll('[role="tab"]'));
-  assert.equal(tabs.length, 2);
+  assert.deepEqual(
+    tabs.map((tab) => tab.textContent),
+    ["Dishes", "Stalls", "Reviews"],
+  );
   assert.ok(tabs.every((tab) => !row.contains(tab)));
   const selected = view.findByLabel("Remove Halal filter");
   assert.ok(selected && !row.contains(selected));
@@ -427,7 +430,7 @@ test("one note shows at a time and dismissing it brings up the next; location is
   assert.equal(view.findByLabel("Notes about these results"), null);
 });
 
-test("Dishes and Stalls are top tabs and the parsed filters stay in the chip rail (SR5-5)", async () => {
+test("Dishes, Stalls and Reviews are top tabs and the parsed filters stay in the chip rail (SR5-5)", async () => {
   stubCatalog({ listDishes: async () => page([dishCard("1")]), listPlaces: async () => [] });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "halal laksa" });
   await wait(400);
@@ -436,7 +439,7 @@ test("Dishes and Stalls are top tabs and the parsed filters stay in the chip rai
   assert.ok(chips && tablist);
   assert.ok(!tablist.contains(chips), "filter chips are not inside the tab bar");
   const tabs = [...tablist.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
-  assert.deepEqual(tabs, ["Dishes", "Stalls"]);
+  assert.deepEqual(tabs, ["Dishes", "Stalls", "Reviews"]);
 });
 
 test("the too-short hint is a live region (SR4-29)", async () => {

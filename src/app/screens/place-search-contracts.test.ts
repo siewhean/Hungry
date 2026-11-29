@@ -75,12 +75,12 @@ test("Discover names the mall the phone is inside and lists its stalls first", (
   assert.match(liveFeed, /listDiscoveryFeedByLocation\(\{[\s\S]*?buildingId: currentPlaceId,/);
   assert.match(discover, /preferBuildingId: currentPlaceId/);
   assert.match(discover, /Number\(isInCurrentPlace\(b\)\) - Number\(isInCurrentPlace\(a\)\)/);
-  // Only a manual area pick drives either feed request by area name; the header only changes label.
+  // Named-area reads use an explicit pick or the launch fallback, not a picked building.
   const readArgs = read("src/features/discover/discoverReadArgs.ts");
   const firstPage = read("src/features/discover/warmHomeFeed.ts");
   assert.match(
     readArgs,
-    /areaName: location\.manualPlaceName \? undefined : location\.manualLocation/,
+    /areaName: location\.manualPlaceName\s*\? undefined\s*:\s*\(location\.manualLocation \?\? \(needsAreaChoice \? HOME_LAUNCH_AREA\.name : undefined\)\)/,
   );
   for (const source of [firstPage, liveFeed]) {
     assert.match(source, /listDiscoveryFeedByLocation\(\{\s*areaName: args\.areaName,/);

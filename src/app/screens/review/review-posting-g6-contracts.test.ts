@@ -140,11 +140,11 @@ test("M3: authors are told when their review is hidden or removed, with a way to
   assert.match(service, /get_my_review_moderation_states/);
 });
 
-test("M9/M10/M11: write button, every photo, tappable reviewer", () => {
-  // Round 6: writing starts from the centre tab button; the grid marks multi-photo reviews
-  // and each review's page shows every photo and links to the reviewer.
+test("M9/M10/M11: Add a dish, every photo, tappable reviewer", () => {
+  // The tab opens the unified composer. The grid marks multi-photo reviews and the detail page
+  // shows every photo and links to the reviewer.
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
-  assert.match(tabs, /isCreateAction: true,\s*icon: PenLine,[\s\S]*?label: "Post"/);
+  assert.match(tabs, /isCreateAction: true,\s*icon: PenLine,[\s\S]*?label: "Add a dish"/);
   const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
   assert.match(feed, /photoCount > 1 \? \([\s\S]*?square\.on\.square/);
   const detail = read("src/app/screens/review/ReviewDetailScreen.tsx");

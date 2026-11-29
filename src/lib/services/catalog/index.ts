@@ -1,6 +1,11 @@
+import { canReadPublicCatalogAsGuest } from "@/lib/services/catalogReads";
 import { toPriceBasis } from "@/features/detail/priceBasis";
 import type { PriceBasis } from "@/types/domain";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/services/supabase/client";
+import {
+  getGuestSupabaseClient,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from "@/lib/services/supabase/client";
 import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import {
   sanitizeCatalogCardImageUrl,
@@ -770,8 +775,29 @@ async function requireAuthenticatedClient() {
   return client;
 }
 
+const PUBLIC_CATALOG_RPCS = new Set([
+  "catalog_raw_dishes_page",
+  "catalog_raw_venues_page",
+  "catalog_raw_venue_menu_page",
+  "catalog_raw_dish_detail",
+  "catalog_raw_venue_detail",
+  "catalog_raw_map_view",
+  "catalog_suggest",
+  "catalog_raw_places",
+  "get_launch_zone_places",
+]);
+
+async function requireCatalogClient(name: string) {
+  if (PUBLIC_CATALOG_RPCS.has(name) && canReadPublicCatalogAsGuest()) {
+    const client = getGuestSupabaseClient();
+    if (!client) throw new CatalogConfigurationError();
+    return client;
+  }
+  return requireAuthenticatedClient();
+}
+
 async function callRawRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const client = await requireAuthenticatedClient();
+  const client = await requireCatalogClient(name);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -905,8 +931,8 @@ export const catalogRawService = {
    * works as `buildingId` on the page reads.
    */
   async listLaunchZonePlaces(): Promise<CatalogPlace[]> {
-    // The session is checked first so a copy cached before sign-out is not served to a signed-out caller.
-    await requireAuthenticatedClient();
+    // Only an account or an explicit guest session may read a cached response.
+    await requireCatalogClient("get_launch_zone_places");
     const key = catalogRequestKey("launch-zone-places", {});
     return readPage(key, PLACES_TTL_MS, null, async () => {
       const rows = await callRawRpc<unknown>("get_launch_zone_places", {});

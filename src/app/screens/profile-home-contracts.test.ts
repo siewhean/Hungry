@@ -42,7 +42,10 @@ test("profile home contract: profile stats use dynamic profile and social store 
   // One flat stat row: Saved, Reviews, Followers, Following (no per-stat icons).
   assert.match(source, /<ProfileStatRow stats=\{stats\} testID="profile-follow-counts" \/>/);
   assert.match(source, /key: "reviews",[\s\S]*?onPress: handleReviewsCardPress/);
-  assert.match(source, /key: "saved",[\s\S]*?navigation\.navigate\("Favourites"\)/);
+  assert.match(
+    source,
+    /key: "saved",[\s\S]*?rootNavigation\.navigate\("MainTabs", \{ screen: "Saved" \}\)/,
+  );
   assert.match(source, /<AppText variant="h1" style=\{\{ color: palette\.orange \}\}>/);
   assert.match(
     source,
@@ -250,5 +253,8 @@ test("profile home contract: account reads wait for a real profile id, not the g
   );
   // Posts, reviews and follow requests all send profile.id to the server as a uuid.
   // ...as do the stall-submission, follow-count and gamification loads.
-  assert.equal(source.match(/!hasAccountProfile/g)?.length, 5);
+  assert.match(
+    source,
+    /if \(!hasAccountProfile \|\| !isFocused\) return;[\s\S]*?getProfileEntrySummary/,
+  );
 });

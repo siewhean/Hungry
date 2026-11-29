@@ -508,6 +508,7 @@ function RawCatalogBrowseGrid({
   }, [initialMode]);
   useEffect(() => {
     setSearchText(initialSearchQuery);
+    setReviewSegment(false);
   }, [initialSearchQuery]);
   useEffect(() => {
     setPlace(initialPlaceId ? { id: initialPlaceId, name: initialPlaceName ?? "" } : undefined);
@@ -1413,7 +1414,7 @@ function RawCatalogBrowseGrid({
     (filters.includes("Halal") || parsed.dietary.includes("halal"))
   ) {
     const unknown = halalUnconfirmedCount;
-    notes.unshift({
+    notes.push({
       id: "halal",
       testID: "search-halal-note",
       text:
@@ -1442,8 +1443,9 @@ function RawCatalogBrowseGrid({
     () => ({ latitude: liveLatitude, longitude: liveLongitude }),
     [liveLatitude, liveLongitude],
   );
+  const hasConfirmedHalalFilter = filters.includes("Halal") || parsed.dietary.includes("halal");
   const tasteSearch = useTasteSearch(
-    mode === "dishes" && !place ? trustedPalate : undefined,
+    mode === "dishes" && !place && !hasConfirmedHalalFilter ? trustedPalate : undefined,
     query,
     tasteSearchPoint,
     dietaryPreferences,

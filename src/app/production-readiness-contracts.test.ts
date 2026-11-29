@@ -71,10 +71,11 @@ test("root navigation keeps production-disabled routes behind feature flags", ()
   );
 });
 
-test("deep links never open app content while signed out", () => {
+test("signed-out shared catalogue links open while order still asks for sign-in", () => {
   const linking = createRootLinking("exp://127.0.0.1:8081/--/", () => ({
     isAuthReady: true,
     isAuthenticated: false,
+    isGuestBrowsing: true,
     hasCompletedOnboarding: true,
   }));
   const screens = linking.config.screens as Record<string, unknown>;
@@ -83,10 +84,9 @@ test("deep links never open app content while signed out", () => {
   // Shared list links are registered (portfolios ship in production)...
   assert.equal(screens.PortfolioPublicView, "portfolio/:portfolioId");
   assert.deepEqual(linking.getStateFromPath("merchant"), undefined);
-  // Mandatory sign-in: shared lists, stalls and order links all require an account.
   const signedOutLogin = { name: "AuthStack", params: { screen: "Login" } };
   assert.deepEqual(linking.getStateFromPath("portfolio/example")?.routes?.[0], signedOutLogin);
-  assert.deepEqual(linking.getStateFromPath("stall/v1")?.routes?.[0], signedOutLogin);
+  assert.equal(linking.getStateFromPath("stall/v1")?.routes?.at(-1)?.name, "StallDetail");
   assert.deepEqual(linking.getStateFromPath("order")?.routes?.[0], signedOutLogin);
 });
 

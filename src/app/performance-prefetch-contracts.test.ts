@@ -13,14 +13,15 @@ test("root navigation keeps heavy routes lazy-loaded", () => {
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
 
   assert.doesNotMatch(rootNavigator, /import \{ HomeMapScreen \}/);
-  assert.doesNotMatch(rootNavigator, /import \{ PostComposerScreenV2 \}/);
+  assert.doesNotMatch(rootNavigator, /import \{ (?:ReviewStack|ReviewFeedScreen) \}/);
   assert.doesNotMatch(rootNavigator, /import \{ MerchantTabs \}/);
   assert.doesNotMatch(rootNavigator, /import \{ DeveloperLauncherScreen \}/);
   assert.match(rootNavigator, /getComponent=\{loadHomeMapScreen\}/);
   assert.match(rootNavigator, /FEATURE_FLAGS\.merchantCentreEnabled \? \(/);
   assert.match(rootNavigator, /getComponent=\{loadMerchantTabs\}/);
   assert.match(rootNavigator, /FEATURE_FLAGS\.prototypeRoutesEnabled \? \(/);
-  assert.match(rootNavigator, /getComponent=\{loadPostComposerScreenV2\}/);
+  assert.match(rootNavigator, /getComponent=\{loadReviewStack\}/);
+  assert.match(rootNavigator, /getComponent=\{loadReviewsScreen\} name="Reviews"/);
   assert.match(rootNavigator, /getComponent=\{loadDeveloperLauncherScreen\}/);
   assert.doesNotMatch(rootNavigator, /QuickReview/);
   assert.match(rootNavigator, /ReviewSuccessModalHost/);
@@ -30,7 +31,8 @@ test("root navigation keeps heavy routes lazy-loaded", () => {
   assert.match(rootNavigator, /require\("@\/components\/gamification\/CredEarnedToast"\)/);
 
   assert.doesNotMatch(tabs, /import \{ DiscoverHomeScreen \}/);
-  assert.doesNotMatch(tabs, /import \{ ReviewFeedScreen \}/);
+  assert.doesNotMatch(tabs, /import \{ SavedTabScreen \}/);
+  assert.match(tabs, /createDeferredTabScreen\(savedScreenLoader\)/);
   assert.doesNotMatch(tabs, /import \{ ProfileStack \}/);
   assert.match(tabs, /mountAllPages=\{tabPreloadEnabled\}/);
   assert.match(

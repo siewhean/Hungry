@@ -1187,6 +1187,7 @@ test("H4-2: ranking never hides dishes; with the Dietary chip off a halal diner 
 // ---- Round four, phase 3 (home-plan.md): food above the fold, one label, one footer.
 
 test("Home reads launch-zone places, opens Reviews, and offers nationwide browse once", async () => {
+  m.provider.getCatalogRawService().clearCache();
   serveLiveFeed();
   fake.rpc.get_launch_zone_places = () => ({
     data: [
@@ -1277,8 +1278,7 @@ test("P3-1: with location on the rail says Dishes near you; with it off, Jurong 
   assert.doesNotMatch(off.text(), /Dishes near you/);
 });
 
-test("the first dish row precedes classics even when the retired experiment returns control", async () => {
-  m.experiments.setExperimentOverride("home_above_fold_v1", "control");
+test("the first dish row precedes classics", async () => {
   serveLiveFeed(BIG_FEED_ROWS);
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();

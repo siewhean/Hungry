@@ -2,7 +2,7 @@
 // the food swap picture. Run with `npm run test:render`.
 
 import assert from "node:assert/strict";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Text } from "react-native";
 
@@ -29,9 +29,13 @@ afterEach(async () => {
   useUIStore.setState({ reducedMotionEnabled: false });
 });
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const wait = async (ms: number) => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+};
 
-test("FlowProgressBar says which of the 22 screens this is", async () => {
+test("FlowProgressBar preserves standalone archived quiz progress", async () => {
   const view = await render(createElement(FlowProgressBar, { screen: "taste-spicy" }));
   assert.ok(view.findByLabel("Screen 7 of 22"));
   await view.unmount();
@@ -137,20 +141,33 @@ test("Mascot draws the placeholder bowl while there is no pose art, and MascotLi
   await line.unmount();
 });
 
-test("OnboardingFrame shows the progress bar and content, and Back and the footer work", async () => {
-  let backs = 0;
-  const view = await render(
-    <OnboardingFrame screen="areas" onBack={() => (backs += 1)} footer={<Text>Footer</Text>}>
-      <Text>Body</Text>
-    </OnboardingFrame>,
-  );
-  assert.ok(view.findByLabel("Screen 4 of 22"));
-  assert.match(view.text(), /Body/);
-  assert.match(view.text(), /Footer/);
-  await view.press(view.findByLabel("Back"));
-  assert.equal(backs, 1);
-  await view.unmount();
-});
+for (const width of [320, 390]) {
+  test(`OnboardingFrame keeps progress, Back and the footer reachable at ${width}px`, async () => {
+    const previousWidth = window.innerWidth;
+    window.innerWidth = width;
+    window.dispatchEvent(new window.Event("resize"));
+    let backs = 0;
+    try {
+      const view = await render(
+        <OnboardingFrame screen="areas" onBack={() => (backs += 1)} footer={<Text>Footer</Text>}>
+          <Text>Body</Text>
+        </OnboardingFrame>,
+      );
+      try {
+        assert.ok(view.findByLabel("Screen 4 of 15"));
+        assert.match(view.text(), /Body/);
+        assert.match(view.text(), /Footer/);
+        await view.press(view.findByLabel("Back"));
+        assert.equal(backs, 1);
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      window.innerWidth = previousWidth;
+      window.dispatchEvent(new window.Event("resize"));
+    }
+  });
+}
 
 test("useOnboardingScreenViewed reports the numbered screen once when it mounts", async () => {
   clearTrackedAnalyticsEvents();

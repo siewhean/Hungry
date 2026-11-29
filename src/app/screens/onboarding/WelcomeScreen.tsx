@@ -17,6 +17,7 @@ import { useRiseIn } from "@/lib/motion/uiMotion";
 import { useConsentStore } from "@/store/useConsentStore";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useLocationStore } from "@/store/useLocationStore";
+import { useProfileStore } from "@/store/useProfileStore";
 import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useHungryTheme } from "@/theme";
@@ -35,6 +36,7 @@ export function WelcomeScreen({ navigation }: Props) {
   const { palette, spacing } = useHungryTheme();
   const [choosingArea, setChoosingArea] = useState(false);
   const [areaId, setAreaId] = useState("jurong-west");
+  const [budget, setBudget] = useState<number>();
   const insets = useSafeAreaInsets();
   const setReturningAccountIntent = useSessionStore((state) => state.setReturningAccountIntent);
   const { height: SCREEN_H } = useWindowDimensions();
@@ -80,6 +82,7 @@ export function WelcomeScreen({ navigation }: Props) {
       const area = SORTED_SINGAPORE_AREAS.find(({ id }) => id === areaId);
       if (!area) return;
       useLocationStore.getState().setManualSelection(area.name, area.coordinate);
+      useProfileStore.getState().setMaxDishBudget(budget, { surface: "onboarding" });
       const answers = useOnboardingAnswersStore.getState();
       if (!answers.usualAreaIds.includes(area.id)) answers.toggleUsualArea(area.id);
       useSessionStore.getState().startGuestBrowsing();
@@ -114,6 +117,23 @@ export function WelcomeScreen({ navigation }: Props) {
             </Pressable>
           ))}
         </ScrollView>
+        <AppText variant="bodyBold">Price per dish</AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+          {[
+            { label: "Any price", value: undefined },
+            { label: "Up to S$5", value: 5 },
+          ].map(({ label, value }) => (
+            <Pressable
+              key={label}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: budget === value }}
+              onPress={() => setBudget(value)}
+              style={{ minHeight: 44, paddingHorizontal: spacing[2], justifyContent: "center" }}
+            >
+              <AppText tone={budget === value ? "accent" : "secondary"}>{label}</AppText>
+            </Pressable>
+          ))}
+        </View>
         <Button label="Continue" onPress={chooseArea} />
       </View>
     );

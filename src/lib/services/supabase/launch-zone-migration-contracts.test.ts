@@ -9,9 +9,7 @@ const read = (file: string) => readFileSync(file, "utf8");
 const migration = read("supabase/migrations/20261116130000_launch_zone.sql");
 const rollback = read("supabase/rollbacks/20261116130000_launch_zone.down.sql");
 const smoke = read("supabase/smoke/launch_zone.sql");
-const allowlist = JSON.parse(read("supabase/rate-limit-allowlist.json")) as {
-  userRpcs: Record<string, string>;
-};
+const guestMigration = read("supabase/migrations/20261128131000_guest_launch_zone.sql");
 
 test("the migration is rehearsable: smoke header, no transaction control, a matching smoke", () => {
   assert.match(migration, /^-- smoke: supabase\/smoke\/launch_zone\.sql/m);
@@ -60,7 +58,7 @@ test("updated_at triggers are switched off for the move and back on, and the run
   assert.match(migration, /-- race-ok:/);
 });
 
-test("the zone list is for signed-in callers only, and the report is closed to the app", () => {
+test("guest zone summaries are rate-limited and the operations report stays private", () => {
   assert.match(
     migration,
     /revoke all on function public\.get_launch_zone_places\(\) from public, anon;/,
@@ -79,7 +77,11 @@ test("the zone list is for signed-in callers only, and the report is closed to t
     /revoke all on function app_private\.apply_launch_zone\(\) from public, anon, authenticated;/,
   );
   assert.match(migration, /alter table public\.launch_zone_places enable row level security;/);
-  assert.ok(allowlist.userRpcs.get_launch_zone_places, "rate-limit allowlist entry with a reason");
+  assert.match(
+    guestMigration,
+    /grant execute on function public\.get_launch_zone_places\(\) to anon;/,
+  );
+  assert.match(guestMigration, /'rpc\/get_launch_zone_places', 30, 60/);
 });
 
 test("the catalog cards take the new names at once, for live and unexpired releases only", () => {

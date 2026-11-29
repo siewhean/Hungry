@@ -100,3 +100,19 @@ test("a copy cached before sign-out is not served to a signed-out caller", async
     auth.userId = signedInAs;
   }
 });
+
+test("an explicit guest can read the public launch-zone RPC without an account", async () => {
+  const { useSessionStore } = await import("@/store/useSessionStore");
+  const previous = useSessionStore.getState();
+  const signedInAs = auth.userId;
+  auth.userId = null;
+  fake.rpc.get_launch_zone_places = () => ({ data: ROWS, error: null });
+  useSessionStore.setState({ isAuthReady: true, isGuestBrowsing: true, isAuthenticated: false });
+  try {
+    assert.equal((await service.listLaunchZonePlaces()).length, 3);
+    assert.equal(fake.callsTo("get_launch_zone_places").length, 1);
+  } finally {
+    auth.userId = signedInAs;
+    useSessionStore.setState(previous);
+  }
+});

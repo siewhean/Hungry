@@ -101,3 +101,11 @@ export function requireCurrentCatalogScope(scope: string): void {
     throw new CatalogReadError("The account changed during the request.", "cancelled");
   }
 }
+
+/** Catalogue reads may use anon only once the guest entry has been selected. */
+export function canReadPublicCatalogAsGuest(): boolean {
+  const { useSessionStore } =
+    require("@/store/useSessionStore") as typeof import("@/store/useSessionStore");
+  const session = useSessionStore.getState();
+  return session.isAuthReady && session.isGuestBrowsing && !session.isAuthenticated;
+}

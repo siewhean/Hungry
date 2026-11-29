@@ -14,6 +14,7 @@ const SUPABASE_ANON_KEY =
   "";
 let configuredDataSourceOverride: HungryDataSource | null = null;
 let cachedClient: SupabaseClient | null | undefined;
+let guestClient: SupabaseClient | undefined;
 
 export function getAppEnvironment(): HungryAppEnvironment {
   const explicit = process.env.EXPO_PUBLIC_APP_ENV?.trim().toLowerCase();
@@ -83,4 +84,36 @@ export function getSupabaseClient(): SupabaseClient | null {
     },
   });
   return cachedClient;
+}
+
+export function getGuestSupabaseClient(): SupabaseClient | null {
+  if (!isSupabaseConfigured()) return null;
+  if (guestClient) return guestClient;
+  const { createClient } =
+    require("@supabase/supabase-js") as typeof import("@supabase/supabase-js");
+  guestClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { fetch: createPolicyFetch(globalThis.fetch.bind(globalThis)) },
+    auth: {
+      storageKey: "hungry-guest-public-api",
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+  return guestClient;
+}
+
+/** Bind a deferred write to the session that authorized it. */
+export async function getSupabaseClientForOwner(ownerId: string): Promise<SupabaseClient | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  const { data, error } = await client.auth.getSession();
+  if (error || data.session?.user.id !== ownerId) return null;
+  const token = data.session.access_token;
+  const { createClient } =
+    require("@supabase/supabase-js") as typeof import("@supabase/supabase-js");
+  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    accessToken: async () => token,
+    global: { fetch: createPolicyFetch(globalThis.fetch.bind(globalThis)) },
+  });
 }

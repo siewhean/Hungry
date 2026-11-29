@@ -2327,8 +2327,7 @@ export function DiscoverHomeScreen({
               <View style={{ alignItems: "baseline", flexDirection: "row" }}>
                 <NumericText value={shownCountLabel} variant="micro" tone="secondary" />
                 <AppText variant="micro" tone="secondary">
-                  {" "}
-                  stalls in this area
+                  {` stalls ${discoverAreaName ? "in this area" : "near you"}`}
                 </AppText>
               </View>
             ) : null}

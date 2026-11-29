@@ -29,30 +29,27 @@ test("Discover follows the phone's location and offers to turn it on when it is 
   // No OS permission prompt on mount; only the "Use current location" press asks.
   assert.doesNotMatch(screen, /useEffect\(\(\) => \{[^}]*grantLocation\(/);
   assert.match(screen, /const handleUseCurrentLocation = useCallback\(async \(\) => \{/);
-  // Owner decision (2026-10-29): no area picker. The area follows the phone; with location
-  // off the header says "Singapore", the feed reads island-wide, and a banner offers
-  // "Turn on location".
-  assert.match(screen, /needsDiscoverAreaChoice\s*\?\s*"Singapore"/);
+  // Home follows a real fix. When there is no fix or manual pick, use the launch area.
   const readArgs = readRepoFile("src/features/discover/discoverReadArgs.ts");
   assert.match(screen, /getDiscoverReadArgs\(\{/);
-  assert.match(readArgs, /const needsAreaChoice = isApproximate && !location\.manualLocation/);
   assert.match(
     readArgs,
-    /radiusMeters: needsAreaChoice \? DISCOVER_ISLAND_RADIUS_METERS : DISCOVER_AREA_RADIUS_METERS/,
+    /const needsAreaChoice = effective\.isApproximate && !location\.manualLocation/,
   );
+  assert.match(readArgs, /needsAreaChoice \? HOME_LAUNCH_AREA\.coordinate/);
+  assert.match(readArgs, /radiusMeters: DISCOVER_AREA_RADIUS_METERS/);
   assert.match(
     screen,
     /getNearestSingaporeArea\(discoverLocationLatitude, discoverLocationLongitude\)/,
   );
-  assert.match(screen, /: "You are at"\}\s*<\/AppText>/);
-  // Picking another area changes the wording to "Showing food in".
-  assert.match(screen, /hasManualAreaPick \? "Showing food in" : "You are at"/);
-  // Round five: with location off it is picks across Singapore, not "You are at Singapore".
-  // Round six: "Picks across" is the small line, so "Singapore" fits beside List / Map.
-  assert.match(screen, /\? "Picks across"/);
-  assert.match(screen, /Turn on location for stalls near you/);
-  assert.doesNotMatch(screen, /Location is off, so these are picks across Singapore/);
-  assert.match(screen, /accessibilityLabel="Turn on location"/);
+  assert.match(
+    screen,
+    /hasManualAreaPick \|\| needsDiscoverAreaChoice \? "Showing food in" : "You are at"/,
+  );
+  assert.match(
+    screen,
+    /accessibilityLabel=\{hasManualAreaPick \? "Use current location" : "Turn on location"\}/,
+  );
   // Round five: the place name in the header opens the area picker so the diner can browse another area.
   assert.match(screen, /Change location\./);
   assert.match(screen, /ManualLocationPicker/);
@@ -214,15 +211,26 @@ test("Area picker returns already-onboarded users without re-completing onboardi
   assert.doesNotMatch(picker, /completeOnboarding/);
 });
 
-test("Home map recentres only when the chosen building changes", () => {
+test("Home map preserves manual pans when the effective coordinates refresh", () => {
   const map = readRepoFile("src/app/screens/discover/HomeMapScreen.tsx");
 
   assert.match(map, /centeredBuildingNameRef\.current === selectedBuilding\?\.name\) return;/);
-  assert.match(map, /\}, \[selectedBuilding\?\.name\]\);/);
-  assert.doesNotMatch(
+  assert.match(
     map,
-    /\}, \[activeBuildingRecord\.coordinate\.latitude, activeBuildingRecord\.coordinate\.longitude\]\);/,
+    /centeredBuildingNameRef\.current = selectedBuilding\?\.name;\s*setMapCenter\(activeBuildingCoordinate\)/,
   );
+});
+
+test("Live Home Map reads native idle bounds and invalidates requests as the camera moves", () => {
+  const map = readRepoFile("src/app/screens/discover/HomeMapScreen.tsx");
+  const surface = readRepoFile("src/components/map/MapSurface.tsx");
+
+  assert.match(surface, /onMapIdle=\{[\s\S]+?bounds\.ne[\s\S]+?bounds\.sw/);
+  assert.match(map, /if \(hasLiveMapSurface\(\) && !nativeBounds\) return;/);
+  assert.match(map, /getMapViewport\(\{\s*\.\.\.bounds,/);
+  assert.match(map, /onViewportMoving=\{\(\) => setNativeBounds\(undefined\)\}/);
+  assert.match(map, /if \(!active\) return;\s*(?:if \(query|setRawMapItems)/);
+  assert.match(map, /Jurong West Hawker Centre/);
 });
 
 test("Map is open to every diner from a List/Map toggle on Discover, guests included", () => {

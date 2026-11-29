@@ -5,6 +5,7 @@ import test, { afterEach, beforeEach } from "node:test";
 
 import { useDiscoverFeed } from "@/features/discover/useDiscoverFeed";
 import { useDiscoverFilters } from "@/features/discover/useDiscoverFilters";
+import { useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -178,6 +179,14 @@ test("the chips drop what does not suit the diner: spice they avoid, a vegetaria
 });
 
 test("useDiscoverFeed names the place and builds the stall and dish lists", async () => {
+  // The local demo fixtures live near Maxwell. A genuine fix should read that area.
+  useLocationStore.setState({
+    permission: "granted",
+    currentLocation: { latitude: 1.2814, longitude: 103.8458 },
+    manualLocation: undefined,
+    manualCoordinate: undefined,
+    manualPlaceName: undefined,
+  });
   let latest: ReturnType<typeof useDiscoverFeed> | undefined;
   function Probe() {
     latest = useDiscoverFeed();

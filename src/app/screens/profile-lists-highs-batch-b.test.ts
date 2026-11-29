@@ -102,12 +102,12 @@ test("H25: follow list reads throw and the screen shows an error with Retry", ()
   assert.match(connections, /label="Retry"/);
 });
 
-test("H27: passport celebration is marked at start and persisted per user", () => {
+test("H27: Passport claims a celebration by owner before displaying it", () => {
   const screen = read("src/app/screens/profile/PassportScreen.tsx");
   const store = read("src/store/usePassportStore.ts");
   assert.match(
     screen,
-    /markStampCelebrated\(celebrateMarker\.stampId\);\s*setCelebratingStampId\(celebrateMarker\.stampId\);/,
+    /claimPassportMoments\(owner, \[claimId\]\)[\s\S]*markStampCelebrated\(stampId\);\s*if \(!claims\.has\(claimId\)\) return;\s*setCelebratingStampId\(stampId\);/,
   );
   assert.doesNotMatch(screen, /celebratingStampId === celebrateMarker\.stampId/);
   assert.match(store, /name: "passport-celebrations-v1"/);

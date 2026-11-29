@@ -119,7 +119,7 @@ test("floorplan screens are removed while floorplans stay hard-off", () => {
   assert.doesNotMatch(developerLauncher, /BuildingDrillDown/);
 });
 
-test("signed-out app entry requires an account (no guest mode)", () => {
+test("signed-out app entry allows guest browsing and protects account tabs", () => {
   const rootNavigator = read("src/app/navigation/RootNavigator.tsx");
   const splash = read("src/app/screens/SplashScreen.tsx");
   const developerLauncher = read("src/app/screens/dev/DeveloperLauncherScreen.tsx");
@@ -146,10 +146,10 @@ test("signed-out app entry requires an account (no guest mode)", () => {
 
   assert.match(
     rootNavigator,
-    /const PROTECTED_MAIN_TAB_ROUTES = new Set<MainTabRouteName>\(\["Profile"\]\)/,
+    /const PROTECTED_MAIN_TAB_ROUTES = new Set<MainTabRouteName>\(\["Profile", "Saved", "Create"\]\)/,
   );
-  // Mandatory sign-in: new users go to onboarding (which ends at the account step),
-  // returning signed-out users go to Login; MainTabs opens only with a session.
+  assert.match(rootNavigator, /state\?\.routes\[state\.index \?\? 0\]\?\.name/);
+  assert.match(splash, /!isAuthenticated && useSessionStore\.getState\(\)\.isGuestBrowsing/);
   assert.match(splash, /if \(!isAuthenticated\) \{[\s\S]*name: "AuthStack"[\s\S]*screen: "Login"/);
   assert.match(
     splash,
@@ -192,8 +192,6 @@ test("protected actions preserve return routes before auth", () => {
 
   for (const protectedRoute of [
     "MerchantTabs",
-    "Post",
-    "PostComposerV2",
     "ActivityInbox",
     "EditProfile",
     "Favourites",
@@ -205,8 +203,7 @@ test("protected actions preserve return routes before auth", () => {
   ]) {
     assert.match(protectedRoutes, new RegExp(`"${protectedRoute}"`));
   }
-  // Guests can open Settings (theme, accessibility, legal links); account rows hide for them.
-  assert.doesNotMatch(protectedRoutes, /"Settings"/);
+  assert.match(protectedRoutes, /"Settings"/);
   // Shared post links open for visitors; the screen gates like/save itself.
   assert.doesNotMatch(protectedRoutes, /"ActivityPostDetail"/);
 
@@ -245,9 +242,7 @@ test("protected actions preserve return routes before auth", () => {
   );
   // The middle tab button writes a review; a guest returns to the review screen after sign-in.
   assert.match(tabs, /FEATURE_FLAGS\.reviewCreationEnabled/);
-  assert.match(tabs, /rootNavigation\?\.navigate\("ReviewStack", \{ screen: "ReviewMain" \}\)/);
-  assert.match(
-    tabs,
-    /setReturnRoute\(\{ name: "ReviewStack", params: \{ screen: "ReviewMain" \} \}\)/,
-  );
+  assert.match(tabs, /const params = \{ screen: "ReviewMain" as const \}/);
+  assert.match(tabs, /rootNavigation\?\.navigate\("ReviewStack", params\)/);
+  assert.match(tabs, /name: "ReviewStack", params/);
 });

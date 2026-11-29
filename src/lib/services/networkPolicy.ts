@@ -68,6 +68,7 @@ const IDEMPOTENT_CATALOG_RPCS = new Set([
   "get_stall_menu_page",
   "get_venue_detail",
   "get_launch_zone_places",
+  "get_onboarding_zone_dishes",
   "get_review_feed_page",
   "search_dishes",
 ]);
@@ -95,7 +96,23 @@ export function createPolicyFetch(fetcher: typeof fetch): typeof fetch {
     let lastServerFailure: Response | undefined;
     try {
       return await readWithNetworkPolicy(async (signal) => {
-        const response = await fetcher(input, { ...init, signal });
+        let response = await fetcher(input, { ...init, signal });
+        // PostgREST results are bounded by the server's page limits. Consume the
+        // body inside the deadline even on browsers that resolve fetch at headers.
+        // Leave storage reads streaming so large files are not buffered here.
+        if (
+          path.startsWith("/rest/v1/") &&
+          method !== "HEAD" &&
+          response.status !== 204 &&
+          response.status !== 205 &&
+          response.status !== 304
+        ) {
+          response = new Response(await response.arrayBuffer(), {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          });
+        }
         if (response.status >= 500) {
           lastServerFailure = response;
           throw { status: response.status };

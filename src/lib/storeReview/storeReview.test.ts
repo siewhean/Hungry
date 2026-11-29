@@ -34,3 +34,38 @@ test("invokes the native review request once after three distinct confirmed dish
   await create()("diner", "dish-5", stillOwner);
   assert.equal(requests, 1);
 });
+
+test("waits for a native review API and keeps the request scoped to the current account", async () => {
+  let stored: string | null = null;
+  let canPresent = false;
+  let available = false;
+  let requests = 0;
+  const record = createStoreReviewRecorder({
+    read: async () => stored,
+    write: async (value) => {
+      stored = value;
+    },
+    loadNativeReview: () => ({
+      isAvailableAsync: async () => available,
+      requestReview: async () => {
+        requests += 1;
+      },
+    }),
+    canPresent: () => canPresent,
+    onError: (error) => {
+      throw error;
+    },
+  });
+  const stillOwner = () => true;
+  await record("diner", "dish-1", stillOwner);
+  await record("diner", "dish-2", stillOwner);
+  await record("diner", "dish-3", stillOwner);
+  canPresent = true;
+  await record("diner", "dish-3", stillOwner);
+  assert.equal(requests, 0);
+  available = true;
+  await record("diner", "dish-3", () => false);
+  assert.equal(requests, 0);
+  await record("diner", "dish-3", stillOwner);
+  assert.equal(requests, 1);
+});

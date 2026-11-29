@@ -167,7 +167,14 @@ function isReleaseRouteAvailable(routeName: RootRouteName | MainTabRouteName): b
   }
 }
 
-function getMainTabScreen(params: unknown): MainTabRouteName {
+type MainTabsRouteState = {
+  params?: unknown;
+  state?: { index?: number; routes: readonly { name: string }[] };
+};
+
+function getMainTabScreen({ params, state }: MainTabsRouteState): MainTabRouteName {
+  const selectedTab = state?.routes[state.index ?? 0]?.name;
+  if (selectedTab && isMainTabRouteName(selectedTab)) return selectedTab;
   if (params && typeof params === "object" && "screen" in params) {
     const screen = (params as { screen?: unknown }).screen;
     if (typeof screen === "string" && isMainTabRouteName(screen)) {
@@ -199,13 +206,13 @@ function getActiveReturnRoute() {
   ) {
     return undefined;
   }
-  if (activeRoute.name === "MainTabs") return getMainTabScreen(activeRoute.params);
+  if (activeRoute.name === "MainTabs") return getMainTabScreen(activeRoute);
   return toPendingRoute(activeRoute);
 }
 
-function isAuthRequiredRoute(route: { name: string; params?: unknown }): boolean {
+function isAuthRequiredRoute(route: MainTabsRouteState & { name: string }): boolean {
   if (route.name === "MainTabs") {
-    return PROTECTED_MAIN_TAB_ROUTES.has(getMainTabScreen(route.params));
+    return PROTECTED_MAIN_TAB_ROUTES.has(getMainTabScreen(route));
   }
   return PROTECTED_ROOT_ROUTES.has(route.name as RootRouteName);
 }
@@ -501,6 +508,7 @@ function LegacyAddDishRoute({
 
 export function RootNavigator({ theme }: { theme: Theme }) {
   const isDeveloperLauncherAvailable = __DEV__ || isE2eDeveloperLauncherBuild();
+  const isGuestBrowsing = useSessionStore((state) => state.isGuestBrowsing);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const isAuthReady = useSessionStore((state) => state.isAuthReady);
   const hasCompletedOnboarding = useSessionStore((state) => state.hasCompletedOnboarding);
@@ -585,7 +593,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       const params = returnRoute.params as { screen?: unknown } | undefined;
       navigationRef.resetRoot({
         index: 0,
-        routes: [{ name: "MainTabs", params: { ...params, screen: getMainTabScreen(params) } }],
+        routes: [{ name: "MainTabs", params: { ...params, screen: getMainTabScreen({ params }) } }],
       });
     } else if (isRootRouteName(returnRoute.name) && isReleaseRouteAvailable(returnRoute.name)) {
       navigationRef.resetRoot({
@@ -712,9 +720,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
     const activeRoute = rootState?.routes[rootState.index];
     if (!activeRoute || !isAuthRequiredRoute(activeRoute)) return;
     const pending =
-      activeRoute.name === "MainTabs"
-        ? getMainTabScreen(activeRoute.params)
-        : toPendingRoute(activeRoute);
+      activeRoute.name === "MainTabs" ? getMainTabScreen(activeRoute) : toPendingRoute(activeRoute);
     setReturnRoute(pending);
     navigationRef.resetRoot({
       index: 0,
@@ -745,7 +751,9 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       >
         <RootStack.Navigator
           id="Root"
-          initialRouteName={isDeveloperLauncherAvailable ? "DeveloperLauncher" : "Splash"}
+          initialRouteName={
+            isDeveloperLauncherAvailable && !isGuestBrowsing ? "DeveloperLauncher" : "Splash"
+          }
           screenOptions={{ headerShown: false }}
         >
           {isDeveloperLauncherAvailable ? (

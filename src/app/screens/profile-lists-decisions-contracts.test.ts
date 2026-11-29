@@ -102,15 +102,23 @@ test("20: bio is capped at 150 characters in the database, the editor and the mo
   await hungryService.profile.updateProfile({ bio: "" });
 });
 
-test("21: Saved is the one door, with Dishes, Stalls and Lists inside it", () => {
+test("21: Profile opens the Saved tab, which includes Tried and Lists", () => {
   assert.match(read("src/app/screens/profile/ProfileStack.tsx"), /name="ListsHome"/);
   const home = read("src/app/screens/profile/ProfileHomeScreen.tsx");
   // Saved is the one entry point on Profile; there is no Lists or Collections door beside it.
-  assert.match(home, /key: "saved",[\s\S]*?navigation\.navigate\("Favourites"\)/);
+  assert.match(
+    home,
+    /key: "saved",[\s\S]*?rootNavigation\.navigate\("MainTabs", \{ screen: "Saved" \}\)/,
+  );
   assert.doesNotMatch(home, /label="Lists"|label="Collections"/);
   const saved = read("src/app/screens/profile/FavouritesScreen.tsx");
   // The Lists section is part of Saved and offers shared lists, not a second Saved page.
-  assert.match(saved, /navigation\.navigate\("PortfoliosHome"\)/);
+  assert.match(
+    saved,
+    /value: "saved", label: "Saved"[\s\S]*value: "tried", label: "Tried"[\s\S]*value: "lists", label: "Lists"/,
+  );
+  assert.match(saved, /<ZoneStarterLists/);
+  assert.match(saved, /openListsScreen\("PortfoliosHome"\)/);
   assert.doesNotMatch(saved, /label="Search all saved"|label="All lists"/);
   assert.doesNotMatch(saved, /navigate\("Collections"\)/);
   const lists = read("src/app/screens/profile/ListsHomeScreen.tsx");

@@ -52,7 +52,11 @@ import {
   searchVenuesByLocationViaRpc,
   supabaseRepository,
 } from "@/lib/services/supabase/supabaseRepository";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/services/supabase/client";
+import {
+  getSupabaseClient,
+  getSupabaseClientForOwner,
+  isSupabaseConfigured,
+} from "@/lib/services/supabase/client";
 import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import {
   mapNetworkStallPicks,
@@ -5807,10 +5811,11 @@ export const supabaseService: HungryService = {
       });
     },
 
-    async followUser(userId: string) {
-      const client = requireSupabaseClient();
-      const currentUserId = await getCurrentSupabaseUserId();
-      if (!currentUserId) throw new Error("You must be signed in to follow users.");
+    async followUser(userId: string, ownerId?: string) {
+      const client = ownerId ? await getSupabaseClientForOwner(ownerId) : requireSupabaseClient();
+      if (!client || (!ownerId && !(await getCurrentSupabaseUserId()))) {
+        throw new Error("You must be signed in to follow users.");
+      }
       // follow_user writes "approved" for public accounts and "pending" for private ones;
       // a direct insert can only be "pending" under the follows RLS policy.
       const { data, error } = await client.rpc("follow_user", { p_target_user_id: userId });

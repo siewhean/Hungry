@@ -1,9 +1,10 @@
 import { getHungryService } from "@/lib/services/serviceProvider";
+import { triedDishFacts } from "@/store/useAchievementTallyStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
-import { saveDishAfterSignIn, saveStallAfterSignIn } from "./finishGuestAction";
+import { markDishTried, saveDishAfterSignIn, saveStallAfterSignIn } from "./finishGuestAction";
 
 export type GuestIntent = {
   kind: "save-dish" | "save-stall" | "try-dish" | "try-stall" | "follow-user";
@@ -55,8 +56,11 @@ export async function runGuestIntent(intent: GuestIntent, userId: string): Promi
     }
     case "save-stall":
       return saveStallAfterSignIn(intent.targetId, undefined, isOwner);
-    case "try-dish":
-      return useProfileStore.getState().setDishTried(intent.targetId, true);
+    case "try-dish": {
+      const dish = await service.discovery.getDish(intent.targetId);
+      if (!dish || !isOwner()) return false;
+      return (await markDishTried(dish, triedDishFacts(dish, false), isOwner)).saved;
+    }
     case "try-stall": {
       const stalls = useStallInteractionStore.getState();
       await stalls.loadInteractions(userId);
@@ -68,7 +72,7 @@ export async function runGuestIntent(intent: GuestIntent, userId: string): Promi
     }
     case "follow-user": {
       if (intent.targetId === userId) return false;
-      const relationship = await service.social.followUser(intent.targetId);
+      const relationship = await service.social.followUser(intent.targetId, userId);
       if (!isOwner()) return false;
       const social = useSocialStore.getState();
       social.setFollowedUserId(intent.targetId, relationship === "approved");
