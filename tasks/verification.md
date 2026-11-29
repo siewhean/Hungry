@@ -29,7 +29,7 @@ Use the smallest check that matches the change risk.
 | 2.2a | Singapore area, station, unit, Halal and recovery tests. Hosted baseline and 25-query comparison remain open. |
 | 2.2b | Viewport, open-stall decision and token gates. Native Map interaction and widths remain open. |
 | 2.3 and 2.4 | Dish, Stall and report render checks and SQL smoke. Verify approved media, hours and cleaning data and compatibility RPC latency. |
-| 2.7 and 2.8 | Composer levels, profile entry counts, public share gating, and review/profile render checks. Public-profile Taste Card acceptance is open. |
+| 2.7 and 2.8 | Composer levels, profile entry counts, the fresh-account Taste Card, public share gating, and review/profile render checks. Public-profile link acceptance remains open. |
 | 2.9 | Onboarding and swipe batch checks. Account sync on a signed build remains open. |
 | 2.10 | Visit award and celebration races. Visit proof uses reported GPS and device accuracy. |
 | 2.11 | Preferences and receipt tests, focused SQL smoke and rollback. Signed APNs and delivery remain open. |
