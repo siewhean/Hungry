@@ -196,12 +196,12 @@ test("TriedFollowUp: a Tried mark shows the control popup (dish_tried_prompt_v1)
   assert.ok(getTrackedAnalyticsEvents().some((event) => event.event === "tried_prompt_dismissed"));
 });
 
-test("the toast_cta variant shows no popup and the bar asks to rate it", async () => {
+test("the toast_cta variant shows no popup and the Reviews section asks for a rating", async () => {
   stubReviews([]);
   stubTried();
   setExperimentOverride("dish_tried_prompt_v1", "toast_cta");
   const { view } = await openDish();
-  assert.ok(view.findByLabel("Post a review"));
+  assert.ok(view.findByTestId("dish-inline-review"));
 
   await view.press(triedButton(view));
   assert.doesNotMatch(view.text(), /You tried /);

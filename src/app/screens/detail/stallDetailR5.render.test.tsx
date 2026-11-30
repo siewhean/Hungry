@@ -55,7 +55,7 @@ test("R5-STALL-11: the menu count only shows when the list is filtered or cut of
   assert.doesNotMatch(view.text(), /Showing \d+ of \d+/, "everything is shown: no count");
 });
 
-test("R5-STALL-1: the page's only filled button is the bar's Write a review (source contract)", () => {
+test("R5-STALL-1: review writing stays inline with secondary presentation", () => {
   const help = readRepoFile("src/components/stall/StallHelpFillCard.tsx");
   for (const button of help.match(/<Button[\s\S]*?\/>/g) ?? []) {
     assert.match(button, /variant="secondary"/, "every button in the help card is secondary");
@@ -66,6 +66,7 @@ test("R5-STALL-1: the page's only filled button is the bar's Write a review (sou
     /ctaLabel=\{promotion\.targetDishId/,
     "a promotion is a tappable card",
   );
+  assert.match(stall, /label="Write a review"[\s\S]{0,140}variant="secondary"/);
   assert.match(stall, /Own this stall\? Claim it/, "claiming is a quiet text row");
   assert.doesNotMatch(stall, /label=\{[\s\S]{0,200}Claim this stall/, "not a Button");
 });

@@ -2160,6 +2160,14 @@ export function StallDetailScreen({ navigation, route }: Props) {
               {showDeferredDetailControls && (!stallIsEmpty || communityReviews.length > 0) ? (
                 <View onLayout={handleReviewsSectionLayout} style={{ gap: spacing[4] }}>
                   <AppText variant="h2">Reviews</AppText>
+                  {FEATURE_FLAGS.reviewCreationEnabled && !stallIsEmpty ? (
+                    <Button
+                      label="Write a review"
+                      onPress={openWriteReview}
+                      variant="secondary"
+                      testID="stall-inline-review"
+                    />
+                  ) : null}
                   {reviewsStatus === "loading" ? (
                     <Skeleton width="100%" height={72} borderRadius={radii.lg} />
                   ) : reviewsStatus === "error" ? (
@@ -2269,7 +2277,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   testID="stall-people-here"
                 />
               ) : null}
-              {/* A quiet row, not a button: the bar's "Write a review" is the page's only filled button. */}
+              {/* Keep the ownership action a quiet text row. */}
               {showDeferredDetailControls && FEATURE_FLAGS.merchantClaimCtaEnabled ? (
                 <View
                   style={{
@@ -2396,11 +2404,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   : undefined
               }
               isAddingToList={detailSaveActions.isAddingToPortfolio}
-              onReview={
-                showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled && !stallIsEmpty
-                  ? openWriteReview
-                  : undefined
-              }
             />
           ) : null}
 

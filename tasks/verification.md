@@ -13,6 +13,11 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### DETAIL-GLASS-PILL
+
+- Removed the floating Post control from Dish and Stall. Existing actions sit in a compact trailing pill with safe-area spacing and narrow-width hold menus. Review writing stays available inline on the two pages, and the Reviews feed retains its floating Post icon.
+- The native material uses UIKit Liquid Glass on iOS 26 and newer, system blur on earlier iOS releases, and a solid surface with Reduce Transparency. TypeScript, 26 source contracts, 168 integrated render tests, and UIKit API checks passed. Independent QA passed 99 focused render tests. Installation and visual checks on an iPhone remain open.
+
 ### RECAP-NATIVE-RAILS
 
 - The visual recap uses catalogue images for the left-hand dishes and visits and Passport artwork for the right-hand achievements. Large text reflows to one column. Catalogue readers repair valid UTF-8 sequences that were imported as Windows-1252 text. The Home feed regression checks the reported Jalapeño example.

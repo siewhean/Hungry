@@ -146,9 +146,9 @@ test("Share is in the header and Like is gone: the bar holds only Tried and Save
   assert.ok(bar);
   assert.equal(bar.querySelector(`[aria-label="Share ${dish.name}"]`), null, "no Share in the bar");
   assert.equal(bar.querySelector('[aria-label="Share"]'), null);
-  // Tried, Save, and Add a dish are in the toolbar. Post floats above it.
+  // Tried, Save, and Add a dish are in the toolbar. Review writing lives inline.
   assert.equal(bar.querySelectorAll('[role="button"], [role="checkbox"]').length, 3);
-  assert.ok(view.findByLabel("Post a review"));
+  assert.ok(view.findByTestId("dish-inline-review"));
   assert.ok(bar.querySelector('[aria-label="Add a dish"]'), "Add a dish sits in the bar");
 });
 
@@ -157,7 +157,7 @@ test("the Tried caption is the same short word before and after the mark", async
   const { view } = await open();
   const bar = view.findByTestId("dish-action-bar");
   assert.ok(bar);
-  assert.ok(view.findByLabel("Post a review"));
+  assert.ok(view.findByTestId("dish-inline-review"));
   assert.doesNotMatch(bar.textContent ?? "", /Mark tried/);
   assert.match(bar.textContent ?? "", /Tried/);
 });
@@ -406,7 +406,7 @@ test("with the toast_cta variant, marking Tried shows one toast and no popup", a
   assert.doesNotMatch(view.text(), /You tried /);
   assert.equal(
     useUIStore.getState().toast?.message,
-    "Marked as tried. Add a rating or photo from the Post button.",
+    "Marked as tried. Add a rating or photo in Reviews.",
   );
   assert.ok(view.findByLabel("Add a rating or photo"));
 });

@@ -6,4 +6,4 @@ Use the [Passport](iterations-11940609752387078506/achievements/index.html) head
 
 Use the [Reviews screen](iterations-11940609752387078506/reviews/index.html) as the second tab. Home, Reviews, Saved, and Profile support swipes in that order. Keep Portfolio in Profile. The floating Post icon opens the [review composer](../figma-v2/quick-review.html) from Reviews.
 
-On [Dish](iterations-11940609752387078506/dish-page/index.html) and [Stall](iterations-11940609752387078506/stall-page/index.html), place the same floating Post icon above the safe-area toolbar. Prefill the dish or stall when opening the composer. Keep the action icons, labels, state, and hold menus over the iOS toolbar material. Give each icon-only Post action a spoken label that describes its purpose.
+On [Dish](iterations-11940609752387078506/dish-page/index.html) and [Stall](iterations-11940609752387078506/stall-page/index.html), group the existing bottom actions inside a compact Liquid Glass pill at the right edge of the safe area. Preserve the controls’ spoken labels, toggled states, and hold menus. Use translucent material on earlier iOS versions. The floating Post icon lives on Reviews.

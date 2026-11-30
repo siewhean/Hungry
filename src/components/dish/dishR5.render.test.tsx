@@ -222,7 +222,6 @@ test("the bar's buttons and the floating back button use the shared 0.97 press, 
       null,
       createElement(DetailActionBar, {
         actions: [{ id: "save", label: "Save", icon: Icon, onPress: () => undefined }],
-        cta: { label: "Write a review", onPress: () => undefined },
         testID: "bar",
       }),
       createElement(FloatingBackButton, { onPress: () => undefined, icon: BackSymbol }),
@@ -233,19 +232,17 @@ test("the bar's buttons and the floating back button use the shared 0.97 press, 
   assert.doesNotMatch(view.html(), /scale\(0\.9\)|scale\(0\.92\)/);
 });
 
-test("the high-contrast call to action uses the darker control orange with white text", async () => {
-  const bar = (highContrastCta: boolean) =>
+test("the detail toolbar shows only its own actions", async () => {
+  const view = await render(
     createElement(DetailActionBar, {
-      actions: [],
-      cta: { label: "Write a review", onPress: () => undefined },
-      highContrastCta,
+      actions: [{ id: "save", label: "Save", icon: Icon, onPress: () => undefined }],
       testID: "bar",
-    });
-  const view = await render(bar(false));
-  const brand = view.findByLabel("Write a review")?.outerHTML ?? "";
-  await view.rerender(bar(true));
-  const control = view.findByLabel("Write a review")?.outerHTML ?? "";
-  assert.notEqual(brand, control, "the fill changes");
+    }),
+  );
+  assert.ok(view.findByLabel("Save"));
+  assert.equal(view.findByLabel("Write a review"), null);
+  await view.rerender(createElement(DetailActionBar, { actions: [], testID: "bar" }));
+  assert.equal(view.findByTestId("bar"), null);
 });
 
 async function holdDown(view: Awaited<ReturnType<typeof render>>, target: HTMLElement | null) {

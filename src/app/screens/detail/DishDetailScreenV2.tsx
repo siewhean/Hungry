@@ -1122,15 +1122,13 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     if (tried !== isDishTried) void handleTryFood();
   };
 
-  // Bottom bar: Review on the left; Tried and Save on the right. Holding either opens its own
-  // menu (tried / not tried, collections). Share is in the header, so the bar's button stays
-  // wide enough to read at 320pt.
+  // Tried and Save keep their hold menus in the toolbar. Reviews live in the page.
   const barActions: DetailAction[] = showDeferredDetailControls
     ? [
         {
           id: "tried",
           label: isDishTried ? "Tried" : "Mark tried",
-          // The same short caption in both states keeps the call to action from truncating.
+          // Keep the caption stable as the Tried state changes.
           caption: "Tried",
           // Not tried: a plain grey circle. Tried: an orange tick.
           icon: isDishTried ? TriedOnSymbol : TriedOffSymbol,
@@ -1825,6 +1823,14 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
 
               <View style={{ gap: spacing[3] }}>
                 <AppText variant="h2">Reviews</AppText>
+                {showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled ? (
+                  <Button
+                    label={rateItCta && !hasReviewed ? "Add a rating or photo" : "Write a review"}
+                    onPress={() => handleReview()}
+                    variant="secondary"
+                    testID="dish-inline-review"
+                  />
+                ) : null}
                 {reviewsStatus === "loading" ? (
                   <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                     <ActivityIndicator color={palette.orange} />
@@ -1945,21 +1951,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             </View>
           </Animated.ScrollView>
 
-          <DetailActionBar
-            actions={barActions}
-            cta={
-              showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
-                ? {
-                    // dish_tried_prompt_v1 toast_cta: after a Tried mark the CTA asks to rate it.
-                    label: rateItCta && !hasReviewed ? "Add a rating or photo" : "Post a review",
-                    postIcon: true,
-                    onPress: () => handleReview(),
-                  }
-                : undefined
-            }
-            highContrastCta
-            testID="dish-action-bar"
-          />
+          <DetailActionBar actions={barActions} testID="dish-action-bar" />
 
           {showDeferredDetailControls ? (
             <ReviewShareSheet
@@ -1988,7 +1980,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 // This variant has no popup: the toast is the confirmation.
                 if (!triedToastShownRef.current)
                   showToast({
-                    message: `${triedMessageRef.current} Add a rating or photo from the Post button.`,
+                    message: `${triedMessageRef.current} Add a rating or photo in Reviews.`,
                     ...triedToastStyle,
                   });
               }}

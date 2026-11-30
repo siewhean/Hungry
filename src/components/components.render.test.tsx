@@ -546,10 +546,9 @@ test("DetailActionBar opens a held button's own menu, dims the page, and keeps t
         },
         { id: "like", label: "Like", icon: () => null, onPress: () => pressed.push("like") },
       ],
-      cta: { label: "Write a review", onPress: () => pressed.push("review") },
     }),
   );
-  assert.match(view.text(), /Write a review/);
+  assert.equal(view.findByLabel("Write a review"), null);
   // No three-dots menu, and nothing extra shows until a button is held.
   assert.equal(view.findByLabel("More actions"), null);
   assert.doesNotMatch(view.text(), /Not tried/);
@@ -562,11 +561,10 @@ test("DetailActionBar opens a held button's own menu, dims the page, and keeps t
   assert.match(view.text(), /Have you tried it\?/);
   assert.ok(view.findByLabel("Close menu"));
   await view.press(view.findByLabel("Not tried"));
-  await view.press(view.findByLabel("Write a review"));
   assert.ok(pressed.includes("like"));
   assert.deepEqual(
     pressed.filter((entry) => entry !== "like"),
-    ["no", "review"],
+    ["no"],
   );
 
   // DISH-8: once closed, the fading menu is hidden from screen readers and its rows do nothing.

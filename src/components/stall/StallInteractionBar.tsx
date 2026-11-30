@@ -57,8 +57,6 @@ interface StallInteractionBarProps {
   hideSave?: boolean;
   onShare?: () => void;
   onDirections?: () => void;
-  /** Sticky layout only: the orange "Write a review" button. */
-  onReview?: () => void;
   /** Sticky layout only: offer "Mark visited" in the hold menu. */
   showVisited?: boolean;
 }
@@ -77,7 +75,6 @@ export function StallInteractionBar({
   hideSave = false,
   onShare,
   onDirections,
-  onReview,
   showVisited = true,
 }: StallInteractionBarProps) {
   const { componentRadii, palette, spacing, typography } = useHungryTheme();
@@ -277,15 +274,7 @@ export function StallInteractionBar({
           : {}),
       },
     ];
-    return (
-      <DetailActionBar
-        actions={stickyActions}
-        cta={onReview ? { label: "Post a review", postIcon: true, onPress: onReview } : undefined}
-        // Same call-to-action orange as the dish page's bar (5.9:1 with white text).
-        highContrastCta
-        testID="stall-action-bar"
-      />
-    );
+    return <DetailActionBar actions={stickyActions} testID="stall-action-bar" />;
   }
 
   const actions: {

@@ -390,16 +390,16 @@ test("STALL-12: See more reviews follows the server's hasMore, even when rows we
   assert.ok(view.findByText("See more reviews"));
 });
 
-test("STALL-X6 / R5-STALL-1: an empty Reviews section keeps one floating Post action", async () => {
+test("STALL-X6 / R5-STALL-1: an empty Reviews section keeps one inline review action", async () => {
   override(getHungryService().reviews, "listRecentReviewsPage", async () => ({
     entries: [],
     hasMore: false,
   }));
   const view = await openStall();
   assert.match(view.text(), /No community reviews yet/);
-  const ctas = view.container.querySelectorAll('[role="button"][aria-label="Post a review"]');
-  // The bottom bar's button is the page's only filled one: the empty state does not add a second.
+  const ctas = view.container.querySelectorAll('[role="button"][aria-label="Write a review"]');
   assert.equal(ctas.length, 1);
+  assert.ok(view.findByTestId("stall-inline-review"));
   assert.match(view.text(), /Be the first to review this stall/);
 });
 
@@ -478,37 +478,34 @@ const barProps = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-test("the stall toolbar keeps Write a review separate from Directions", async () => {
+test("the stall toolbar keeps Directions and excludes review writing", async () => {
   const flags = fakeFlags({ stall_bar_cta_v1: "control" });
   const view = await render(
-    createElement(StallInteractionBar, barProps({ onDirections: () => {}, onReview: () => {} })),
+    createElement(StallInteractionBar, barProps({ onDirections: () => {} })),
   );
-  assert.ok(view.findByLabel("Post a review"));
+  assert.equal(view.findByLabel("Write a review"), null);
   assert.ok(view.findByLabel("Directions to this stall"));
   assert.equal(view.findByText("Review"), null);
   assert.equal(flags.exposures, 0);
 });
 
-test("retired Directions variant cannot move the floating review button", async () => {
+test("retired Directions variant leaves the toolbar directions action usable", async () => {
   fakeFlags({ stall_bar_cta_v1: "directions_cta" });
   const directions: string[] = [];
   const view = await render(
-    createElement(
-      StallInteractionBar,
-      barProps({ onDirections: () => directions.push("go"), onReview: () => {} }),
-    ),
+    createElement(StallInteractionBar, barProps({ onDirections: () => directions.push("go") })),
   );
   const cta = view.findByText("Directions");
   assert.ok(cta);
-  assert.ok(view.findByLabel("Post a review"));
+  assert.equal(view.findByLabel("Write a review"), null);
   await view.press(cta);
   assert.deepEqual(directions, ["go"]);
 });
 
 test("stall_bar_cta_v1: a bar without Directions never exposes the user", async () => {
   const flags = fakeFlags({ stall_bar_cta_v1: "directions_cta" });
-  const view = await render(createElement(StallInteractionBar, barProps({ onReview: () => {} })));
-  assert.ok(view.findByLabel("Post a review"));
+  const view = await render(createElement(StallInteractionBar, barProps({})));
+  assert.equal(view.findByLabel("Write a review"), null);
   assert.equal(flags.exposures, 0);
 });
 

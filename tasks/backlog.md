@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `DETAIL-GLASS-PILL` — Dish and Stall use a compact, trailing glass action pill. Floating Post remains on Reviews. Native visual verification is pending. See [verification](verification.md#detail-glass-pill).
+
 - `RECAP-NATIVE-RAILS` — Visual weekly recap, catalogue text repair, Wheel sizing, native iOS tabs, and full-width Search rails shipped to the physical iPhone in signed staging build 7. Installed version and launch verified. On-device layout and gestures remain open.
 
 - `REVIEWS-TAB-POST-ENTRY` — Home, Reviews, Saved, and Profile replace the Post tab. Portfolio stays in Profile and a floating Post icon opens the composer from Reviews, Dish, and Stall. Signed staging build 6 was installed and launched on the physical iPhone.
