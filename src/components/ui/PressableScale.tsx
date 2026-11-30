@@ -14,6 +14,8 @@ import Animated, {
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 
+import { useRailPress } from "./railPress";
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export const PRESS_SCALE = 0.97;
@@ -26,8 +28,26 @@ type Props = Omit<PressableProps, "style"> & {
 };
 
 /** A card or tile that shrinks to 0.97 under the finger. With Reduce Motion on it does not move. */
-export function PressableScale({ style, onPressIn, onPressOut, disabled, ...props }: Props) {
+export function PressableScale({
+  style,
+  onPressIn,
+  onPressOut,
+  disabled,
+  onPress,
+  onLongPress,
+  onTouchStart,
+  onTouchMove,
+  onTouchCancel,
+  ...props
+}: Props) {
   const reduceMotion = useReduceMotion();
+  const railPress = useRailPress({
+    onPress,
+    onLongPress,
+    onTouchStart,
+    onTouchMove,
+    onTouchCancel,
+  });
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
@@ -39,6 +59,7 @@ export function PressableScale({ style, onPressIn, onPressOut, disabled, ...prop
   return (
     <AnimatedPressable
       {...props}
+      {...railPress}
       disabled={disabled}
       onPressIn={(event: GestureResponderEvent) => {
         animateTo(PRESS_SCALE);

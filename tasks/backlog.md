@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `TAB-MOTION-AND-FIRST-PAINT` — Added native edge-drag transitions, raised the Reviews Post button, reduced initial Reviews work, and prevented rail drags from opening cards. Device gesture and latency checks remain open. See [verification](verification.md#tab-motion-and-first-paint).
+
 - `DETAIL-GLASS-PILL` — Dish and Stall use a compact, trailing glass action pill. Floating Post remains on Reviews. Native visual verification is pending. See [verification](verification.md#detail-glass-pill).
 
 - `RECAP-NATIVE-RAILS` — Visual weekly recap, catalogue text repair, Wheel sizing, native iOS tabs, and full-width Search rails shipped to the physical iPhone in signed staging build 7. Installed version and launch verified. On-device layout and gestures remain open.

@@ -13,6 +13,12 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### TAB-MOTION-AND-FIRST-PAINT
+
+- The native iOS tab bar remains stationary during the edge drag. The active page tracks the drag, cancelled gestures spring back, and the destination enters from the swipe direction. UIKit mounts the destination at release. Reduce Motion disables the animated handoff.
+- Reviews uses a 56pt Post button with separate clearance for the native bar. The first Reviews and review Search request is capped at 18 rows. Compatibility lookups run independent reads together; matching reviews, dish, stall, search, and count requests coalesce within an account. The Home area count starts while the initial feed is visible. Ordinary rails stop momentum before delivering presses, and rail cards reject dragged or cancelled touches.
+- TypeScript, 74 focused source and service tests, and 177 render tests passed. The staging RPC returned HTTP 200 at both 18 and 50 requested rows. Identical payload sizes and varying response times did not establish an end-to-end speedup. Native gestures and representative signed-in phone timings remain open. The independent QA agent reached its usage limit.
+
 ### DETAIL-GLASS-PILL
 
 - Removed the floating Post control from Dish and Stall. Existing actions sit in a compact trailing pill with safe-area spacing and narrow-width hold menus. Review writing stays available inline on the two pages, and the Reviews feed retains its floating Post icon.

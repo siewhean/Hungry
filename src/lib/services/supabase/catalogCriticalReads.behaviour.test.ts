@@ -375,3 +375,31 @@ test("legacy aliases surface access revocation and do not reuse another account'
     useSessionStore.setState(previous);
   }
 });
+
+test("overlapping dish, stall and search requests share one RPC each", async () => {
+  fake.rpc.get_dish_detail = async () => ({
+    data: [{ dish_id: DISH_ID, venue_id: VENUE_ID, name: "Fixture dish" }],
+  });
+  fake.rpc.get_stall_header = async () => ({
+    data: [{ venue_id: VENUE_ID, name: "Fixture stall" }],
+  });
+  fake.rpc.search_venues_by_location = async () => ({ data: [] });
+  const search = { query: "laksa" };
+  const [dish, sameDish, stall, sameStall, results, sameResults] = await Promise.all([
+    service.getDishDetail!(DISH_ID),
+    service.getDishDetail!(DISH_ID),
+    service.getStallHeader!(VENUE_ID),
+    service.getStallHeader!(VENUE_ID),
+    service.searchVenuesByLocation(search),
+    service.searchVenuesByLocation(search),
+  ]);
+
+  assert.equal(dish?.id, DISH_ID);
+  assert.deepEqual(dish, sameDish);
+  assert.equal(stall?.id, VENUE_ID);
+  assert.deepEqual(stall, sameStall);
+  assert.deepEqual(results, sameResults);
+  for (const name of ["get_dish_detail", "get_stall_header", "search_venues_by_location"]) {
+    assert.equal(fake.callsTo(name).length, 1, name);
+  }
+});

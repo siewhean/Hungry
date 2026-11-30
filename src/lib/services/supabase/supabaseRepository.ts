@@ -975,14 +975,22 @@ async function rpcRows(functionName: string, args: Row): Promise<Row[] | undefin
   if (!isSupabaseConfigured()) return undefined;
   const client = getSupabaseClient();
   if (!client) return undefined;
-  const { data, error } = await client.rpc(functionName, args);
-  if (error || !Array.isArray(data)) {
-    if (error && !isExpectedDiscoveryRpcError(error)) {
-      console.warn(`Supabase discovery RPC ${functionName} failed`, error.message);
-    }
-    return undefined;
-  }
-  return data as unknown as Row[];
+  const scope = catalogRequestScope();
+  return shareInFlight(
+    client,
+    `lookup:${scope}:${functionName}:${JSON.stringify(args)}`,
+    async () => {
+      const { data, error } = await client.rpc(functionName, args);
+      requireCurrentCatalogScope(scope);
+      if (error || !Array.isArray(data)) {
+        if (error && !isExpectedDiscoveryRpcError(error)) {
+          console.warn(`Supabase discovery RPC ${functionName} failed`, error.message);
+        }
+        return undefined;
+      }
+      return data as unknown as Row[];
+    },
+  );
 }
 
 function isCatalogRow(value: unknown): value is Row {
@@ -1085,7 +1093,7 @@ export async function countVenuesInAreaViaRpc(
 ): Promise<number | undefined> {
   return shareInFlight(
     getSupabaseClient(),
-    `count:${JSON.stringify([lat, lng, radiusMeters, areaName?.trim()])}`,
+    `count:${catalogRequestScope()}:${JSON.stringify([lat, lng, radiusMeters, areaName?.trim()])}`,
     () => readVenueCountInArea(lat, lng, radiusMeters, areaName),
   );
 }
@@ -1186,10 +1194,14 @@ export async function searchDishesViaRpc(
     ...(filters.stapleKeywords?.length ? { p_staple_keywords: filters.stapleKeywords } : {}),
   });
   if (!rows) return undefined;
-  return rows.map((row) => ({
-    dish: mapRpcDish(row),
-    score: toNumber(row.rank_score, similarityScoreFallback(mapRpcDish(row), tasteProfile)),
-  }));
+  return rows.map((row) => {
+    const dish = mapRpcDish(row);
+    const rank = toNumber(row.rank_score, NaN);
+    return {
+      dish,
+      score: Number.isFinite(rank) ? rank : similarityScoreFallback(dish, tasteProfile),
+    };
+  });
 }
 
 // Loaded on first use: Sentry is a native module that plain service tests never need.
@@ -1379,18 +1391,21 @@ export async function searchVenuesByLocationViaRpc(
  */
 export async function getDishByIdViaRpc(dishId: string): Promise<DishDetail | undefined> {
   if (!isSupabaseConfigured()) return undefined;
-  const [row] = await strictCatalogRows(
-    "dish",
-    "get_dish_detail",
-    { p_dish_id: dishId },
-    (rows) => {
-      const [dish] = rows;
-      if (rows.length > 1 || (dish && (dish.dish_id !== dishId || !toString(dish.name).trim()))) {
-        throw new CatalogReadError("The dish response did not match this dish.", "contract");
-      }
-    },
-  );
-  return row ? mapRpcDish(row) : undefined;
+  const scope = catalogRequestScope();
+  return shareInFlight(getSupabaseClient(), `dish-detail:${scope}:${dishId}`, async () => {
+    const [row] = await strictCatalogRows(
+      "dish",
+      "get_dish_detail",
+      { p_dish_id: dishId },
+      (rows) => {
+        const [dish] = rows;
+        if (rows.length > 1 || (dish && (dish.dish_id !== dishId || !toString(dish.name).trim()))) {
+          throw new CatalogReadError("The dish response did not match this dish.", "contract");
+        }
+      },
+    );
+    return row ? mapRpcDish(row) : undefined;
+  });
 }
 
 export async function getDishDisplayFactsViaRpc(dishId: string) {
@@ -1423,13 +1438,16 @@ export async function getStallRefinementsViaRpc(venueId: string) {
 }
 
 export async function getStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
-  const [row] = await strictCatalogRows(
-    "stall",
-    "get_stall_header",
-    { p_venue_id: venueId },
-    (rows) => validateStallHeaderRows(rows, venueId),
-  );
-  return row ? mapRpcVenue(row) : undefined;
+  const scope = catalogRequestScope();
+  return shareInFlight(getSupabaseClient(), `stall-header:${scope}:${venueId}`, async () => {
+    const [row] = await strictCatalogRows(
+      "stall",
+      "get_stall_header",
+      { p_venue_id: venueId },
+      (rows) => validateStallHeaderRows(rows, venueId),
+    );
+    return row ? mapRpcVenue(row) : undefined;
+  });
 }
 
 function validateStallHeaderRows(rows: Row[], venueId: string): void {

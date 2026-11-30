@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import type {
   MaterialTopTabBarProps,
@@ -8,7 +8,6 @@ import {
   TabActions,
   useFocusEffect,
   useNavigation,
-  useRoute,
   type NavigationProp,
   type NavigationAction,
   type Router,
@@ -19,17 +18,18 @@ import type { SFSymbol } from "expo-symbols";
 import { createNativeBottomTabNavigator } from "@react-navigation/bottom-tabs/unstable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppBottomTabItem, EdgeSwipeZones, Skeleton } from "@/components/ui";
+import { AppBottomTabItem, Skeleton } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useAchievementsLoopEnabled, useNextStamp } from "@/features/passport/useNextStamp";
-import { adjacentTabKey, mainTabOrder, type MainTabKey } from "@/features/navigation/swipeIntent";
+import { mainTabOrder } from "@/features/navigation/swipeIntent";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useSessionStore } from "@/store/useSessionStore";
 import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { useTranslation } from "@/lib/i18n/useTranslation";
 import { useHungryTheme } from "@/theme";
 import { createEdgeSwipeTabNavigator } from "./EdgeSwipeTabs";
+import { NativeTabSwipeScene, type NativeTabSwipeHandoff } from "./NativeTabSwipeScene";
 import type { MainTabParamList, RootStackParamList } from "./navigationTypes";
 import { tabBarBottomPadding } from "./tabBarMetrics";
 
@@ -80,8 +80,22 @@ const profileScreenLoader = createTabScreenLoader(() => {
   return ProfileStack as TabScreenComponent;
 });
 
+const reviewsScreenLoader = createTabScreenLoader(() => {
+  const { ReviewFeedScreen } =
+    require("@/app/screens/review/ReviewFeedScreen") as typeof import("@/app/screens/review/ReviewFeedScreen");
+  return function ReviewsTab() {
+    return (
+      <ReviewFeedScreen
+        isTab
+        nativeTab={Platform.OS === "ios" && FEATURE_FLAGS.nativeTabBarEnabled}
+      />
+    );
+  };
+});
+
 const mainTabScreenLoaders = [
   discoverScreenLoader,
+  ...(FEATURE_FLAGS.reviewCreationEnabled ? [reviewsScreenLoader] : []),
   profileScreenLoader,
   ...(FEATURE_FLAGS.favouritesEnabled ? [savedScreenLoader] : []),
 ];
@@ -89,6 +103,7 @@ const mainTabScreenLoaders = [
 const mainTabScreenLoaderByRouteName: Partial<Record<keyof MainTabParamList, TabScreenLoader>> = {
   Home: discoverScreenLoader,
   Discover: discoverScreenLoader,
+  Reviews: reviewsScreenLoader,
   Saved: savedScreenLoader,
   Profile: profileScreenLoader,
 };
@@ -146,7 +161,6 @@ const MAIN_TAB_ORDER = mainTabOrder({
 function createDeferredTabScreen(loader: TabScreenLoader) {
   function DeferredTabScreen(props: object) {
     const [Component, setComponent] = useState<TabScreenComponent | null>(() => loader.getCached());
-    const route = useRoute();
 
     useEffect(() => {
       if (Component) return undefined;
@@ -206,14 +220,6 @@ function scheduleMainTabScreensWarmup(onComplete: () => void) {
 const DiscoverWrapper = createDeferredTabScreen(discoverScreenLoader);
 const SavedWrapper = createDeferredTabScreen(savedScreenLoader);
 const ProfileWrapper = createDeferredTabScreen(profileScreenLoader);
-
-const reviewsScreenLoader = createTabScreenLoader(() => {
-  const { ReviewFeedScreen } =
-    require("@/app/screens/review/ReviewFeedScreen") as typeof import("@/app/screens/review/ReviewFeedScreen");
-  return function ReviewsTab() {
-    return <ReviewFeedScreen isTab />;
-  };
-});
 
 const ReviewsWrapper = createDeferredTabScreen(reviewsScreenLoader);
 
@@ -439,6 +445,8 @@ function withNativeTabAliases<Action extends NavigationAction>(
 
 function NativeTabNavigator() {
   const { palette } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
+  const handoff = useRef<NativeTabSwipeHandoff>(null);
   const { t } = useTranslation();
   const tab = (symbol: SFSymbol, focusedSymbol: SFSymbol, label: string) => ({
     tabBarLabel: label,
@@ -460,22 +468,26 @@ function NativeTabNavigator() {
         tabBarActiveTintColor: palette.orange,
         tabBarStyle: { backgroundColor: palette.bg },
       }}
-      screenLayout={({ children, navigation, route }) => {
-        const previous = adjacentTabKey(MAIN_TAB_ORDER, route.name as MainTabKey, "previous");
-        const next = adjacentTabKey(MAIN_TAB_ORDER, route.name as MainTabKey, "next");
-        return (
-          <EdgeSwipeZones
-            onSwipeFromLeft={
-              previous ? () => navigation.dispatch(TabActions.jumpTo(previous)) : undefined
-            }
-            onSwipeFromRight={next ? () => navigation.dispatch(TabActions.jumpTo(next)) : undefined}
-          >
-            {children}
-          </EdgeSwipeZones>
-        );
-      }}
+      screenLayout={({ children, navigation, route }) => (
+        <NativeTabSwipeScene
+          tabKey={route.name}
+          order={MAIN_TAB_ORDER}
+          handoff={handoff}
+          reduceMotion={reduceMotion}
+          backgroundColor={palette.bg}
+          jumpTo={(key) => {
+            warmMainTabRoute(key);
+            navigation.dispatch(TabActions.jumpTo(key));
+          }}
+        >
+          {children}
+        </NativeTabSwipeScene>
+      )}
       screenListeners={{
-        tabPress: (event) => scheduleMainTabRouteWarmup(event.target?.split("-")[0]),
+        tabPress: (event) => {
+          handoff.current = null;
+          scheduleMainTabRouteWarmup(event.target?.split("-")[0]);
+        },
       }}
     >
       <NativeTab.Screen

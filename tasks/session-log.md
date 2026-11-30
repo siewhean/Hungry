@@ -1096,3 +1096,5 @@ Split PR #294 into the app change and database PR #295. The default app build ke
 - 2026-11-29 · Installed signed staging build 6 with Reviews and contextual Post, then build 7 with the visual recap, catalogue encoding repair, fixed Wheel, native iOS tabs, and Search rails. Both launches were verified on the physical iPhone.
 
 - 2026-11-30 · Replaced the Dish and Stall bottom bars with a compact trailing glass pill and removed their floating Post controls. See `DETAIL-GLASS-PILL` in verification.
+
+- 2026-11-30 · Added the native tab swipe handoff, raised the Reviews Post button, reduced first-load review work, and guarded card taps in horizontal rails. See `TAB-MOTION-AND-FIRST-PAINT`.

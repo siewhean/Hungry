@@ -87,6 +87,7 @@ let tasteRows: Record<string, unknown>[] = [];
 function serveLiveFeed(rows: Record<string, unknown>[] = FEED_ROWS) {
   fake.rpc.get_discovery_feed_by_location = () => ({ data: rows, error: null });
   fake.rpc.count_venues_in_area = () => ({ data: rows.length, error: null });
+  fake.rpc.count_venues_in_planning_area = () => ({ data: rows.length, error: null });
   fake.rpc.get_venue_closures = () => ({ data: [], error: null });
   fake.rpc.get_item_details = (args) => ({
     data: ((args.p_dish_ids as string[]) ?? []).map((id) => ({

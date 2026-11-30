@@ -6,10 +6,11 @@ import { useHungryTheme } from "@/theme";
 interface Props {
   accessibilityLabel: string;
   onPress: () => void;
+  size?: 48 | 56;
   style?: StyleProp<ViewStyle>;
 }
 
-export function PostIconButton({ accessibilityLabel, onPress, style }: Props) {
+export function PostIconButton({ accessibilityLabel, onPress, size = 48, style }: Props) {
   const { palette, radii, shadows } = useHungryTheme();
 
   return (
@@ -23,14 +24,14 @@ export function PostIconButton({ accessibilityLabel, onPress, style }: Props) {
           alignItems: "center",
           backgroundColor: palette.orangeControl,
           borderRadius: radii.pill,
-          height: 48,
+          height: size,
           justifyContent: "center",
-          width: 48,
+          width: size,
         },
         style,
       ]}
     >
-      <AppSymbol name="compose" size={22} color={palette.textOnPrimary} />
+      <AppSymbol name="compose" size={size === 56 ? 25 : 22} color={palette.textOnPrimary} />
     </PressableScale>
   );
 }

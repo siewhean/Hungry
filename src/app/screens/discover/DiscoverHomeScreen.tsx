@@ -279,7 +279,8 @@ export function DiscoverHomeScreen({
     discoverArgs,
     isSupabaseDataSource &&
       supabaseDiscoveryFeed !== null &&
-      ((isFeedFull && !isDiscoverFeedPartial) || isDiscoverFeedFirstPageOnly),
+      !supabaseDiscoveryFeed.isFallback &&
+      (isFeedFull || isDiscoverFeedPartial || isDiscoverFeedFirstPageOnly),
   );
   const {
     deferredDiscoverChipIds,
@@ -1200,10 +1201,9 @@ export function DiscoverHomeScreen({
   const discoverAreaCountLabel = isSupabaseDataSource
     ? getDiscoverAreaCountLabel({
         isFallback: Boolean(supabaseDiscoveryFeed?.isFallback),
-        // The first few stalls alone are not the area's count: wait for the full feed.
-        isFeedLoaded:
-          supabaseDiscoveryFeed !== null && (!isDiscoverFeedPartial || isDiscoverFeedFirstPageOnly),
-        isFirstPageOnly: isDiscoverFeedFirstPageOnly,
+        // A partial feed supplies only a lower bound until the exact count arrives.
+        isFeedLoaded: supabaseDiscoveryFeed !== null,
+        isFirstPageOnly: isDiscoverFeedPartial || isDiscoverFeedFirstPageOnly,
         feedVenueCount: supabaseFeedVenues.length,
         feedLimit: DISCOVER_FEED_LIMIT,
         rpcCount: areaVenueCount,

@@ -277,16 +277,16 @@ test("Reviews grid: an empty live grid and mock mode never expose the experiment
   assert.deepEqual(flags.exposures, []);
 });
 
-test("Reviews grid asks for every review, photo or not (photos optional, sh 2026-11-04)", async () => {
+test("Reviews first paint requests 18 reviews including text-only entries", async () => {
   const seen: unknown[] = [];
   useLiveReviews({
     listRecentReviewsPage: async (options) => {
-      seen.push(options?.withPhotos);
+      seen.push({ limit: options?.limit, withPhotos: options?.withPhotos });
       return { entries: [entry("r1", "user-emma")], hasMore: false };
     },
   });
   await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
-  assert.deepEqual(seen, [undefined]);
+  assert.deepEqual(seen, [{ limit: 18, withPhotos: undefined }]);
 });
 
 test("Reviews grid: a review without a photo is a text tile with the dish, stars and words", async () => {
@@ -515,6 +515,22 @@ test("the empty Reviews page invites the first review with the floating Post ico
     method: "navigate",
     args: ["ReviewStack", { screen: "ReviewMain" }],
   });
+});
+
+test("the Reviews Post button is larger and clears the native tab bar", async () => {
+  useLiveReviews({ listRecentReviewsPage: async () => ({ entries: [], hasMore: false }) });
+  const view = await render(
+    createElement<{ isTab?: boolean; nativeTab?: boolean }>(ReviewFeedScreen, {
+      isTab: true,
+      nativeTab: true,
+    }),
+  );
+  const post = view.findByLabel("Post a review");
+  assert.ok(post);
+  const style = window.getComputedStyle(post);
+  assert.equal(style.width, "56px");
+  assert.equal(style.height, "56px");
+  assert.ok(parseFloat(style.bottom) > 62, "clears the native tab height");
 });
 
 test("each taste is one labelled radio group with five radios (REV-16)", async () => {

@@ -7,6 +7,7 @@ import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVis
 import type { ForYouPick } from "@/features/discover/mallMode";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
+import { useRailPress } from "@/components/ui/railPress";
 
 interface ForYouCardProps {
   pick: ForYouPick;
@@ -31,6 +32,7 @@ export function ForYouCard({
   measureCatalogPaint,
 }: ForYouCardProps) {
   const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const railPress = useRailPress({ onPress });
   const { dish } = pick;
   const paint = useCatalogHomeCardVisibility(Boolean(measureCatalogPaint) && dish.price > 0);
   const imageUrl = dish.imageUrl;
@@ -54,7 +56,7 @@ export function ForYouCard({
       accessibilityLabel={`${dish.name} at ${dish.venueName}${
         pick.matchPercent !== undefined ? `, ${pick.matchPercent} percent match` : ""
       }`}
-      onPress={onPress}
+      {...railPress}
       onPressIn={onPressIn}
       style={{
         backgroundColor: palette.surface,

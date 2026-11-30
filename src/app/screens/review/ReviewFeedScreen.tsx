@@ -79,6 +79,7 @@ import { FEATURE_FLAGS } from "@/constants/featureFlags";
 
 type RootNavigation = NativeStackNavigationProp<RootStackParamList, "Reviews">;
 
+const REVIEW_FEED_FIRST_PAGE_SIZE = 18;
 const REVIEW_FEED_PAGE_SIZE = 50;
 /** A focus refetch runs when the loaded page is older than this (e.g. after posting a review). */
 const REVIEW_FEED_STALE_MS = 15_000;
@@ -312,12 +313,20 @@ const ReviewTile = memo(function ReviewTile({
 
 // ─── ReviewFeedScreen ─────────────────────────────────────────────────────────
 
-export function ReviewFeedScreen({ isTab = false }: { isTab?: boolean } = {}) {
+export function ReviewFeedScreen({
+  isTab = false,
+  nativeTab = false,
+}: { isTab?: boolean; nativeTab?: boolean } = {}) {
   const navigation = useNavigation<RootNavigation>();
-  const { palette, spacing, semanticSpacing } = useHungryTheme();
+  const { componentSizes, palette, spacing, semanticSpacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const showPost = FEATURE_FLAGS.reviewCreationEnabled;
-  const postBottom = isTab ? spacing[4] : Math.max(spacing[4], insets.bottom);
+  const postSize = 56;
+  const postBottom = nativeTab
+    ? componentSizes.bottomTabBar + insets.bottom + spacing[2]
+    : isTab
+      ? spacing[5]
+      : Math.max(spacing[5], insets.bottom + spacing[2]);
   const { width: screenWidth } = useWindowDimensions();
   const repository = getDataRepository();
   const serviceProviderMode = getServiceProvider().mode;
@@ -399,7 +408,7 @@ export function ReviewFeedScreen({ isTab = false }: { isTab?: boolean } = {}) {
       const loadId = ++serviceLoadIdRef.current;
       try {
         const page = await getHungryService().reviews.listRecentReviewsPage({
-          limit: REVIEW_FEED_PAGE_SIZE,
+          limit: mode === "replace" ? REVIEW_FEED_FIRST_PAGE_SIZE : REVIEW_FEED_PAGE_SIZE,
           ...(mode === "append" ? { before: cursor?.before, beforeId: cursor?.beforeId } : {}),
           ...(mode === "prepend" && newestCreatedAtRef.current
             ? { after: newestCreatedAtRef.current }
@@ -503,7 +512,7 @@ export function ReviewFeedScreen({ isTab = false }: { isTab?: boolean } = {}) {
     getHungryService()
       .reviews.searchReviewsPage({
         query: activeQuery,
-        limit: REVIEW_FEED_PAGE_SIZE,
+        limit: REVIEW_FEED_FIRST_PAGE_SIZE,
       })
       .then((page) => {
         if (loadId !== searchLoadIdRef.current) return;
@@ -966,7 +975,7 @@ export function ReviewFeedScreen({ isTab = false }: { isTab?: boolean } = {}) {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               gap: GRID_GAP,
-              paddingBottom: showPost ? postBottom + 48 + spacing[2] : spacing[4],
+              paddingBottom: showPost ? postBottom + postSize + spacing[2] : spacing[4],
               paddingTop: spacing[2],
             }}
             extraData={showTileLabels}
@@ -1063,6 +1072,7 @@ export function ReviewFeedScreen({ isTab = false }: { isTab?: boolean } = {}) {
       {showPost ? (
         <PostIconButton
           accessibilityLabel="Post a review"
+          size={postSize}
           onPress={handleWriteReview}
           style={{
             position: "absolute",

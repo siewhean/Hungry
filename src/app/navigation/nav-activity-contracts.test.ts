@@ -27,9 +27,13 @@ test("the swipeable navigator shows Home, Reviews, Saved and Profile in order", 
   );
   assert.deepEqual(nativeScreenNames, ["Discover", "Reviews", "Saved", "Profile"]);
   assert.match(tabs, /Platform\.OS === "ios" \? createNativeBottomTabNavigator/);
-  assert.match(tabs, /screenLayout=\{[\s\S]*?<EdgeSwipeZones/);
-  assert.match(tabs, /navigation\.dispatch\(TabActions\.jumpTo\(previous\)\)/);
-  assert.match(tabs, /navigation\.dispatch\(TabActions\.jumpTo\(next\)\)/);
+  assert.match(tabs, /screenLayout=\{[\s\S]*?<NativeTabSwipeScene/);
+  assert.match(tabs, /navigation\.dispatch\(TabActions\.jumpTo\(key\)\)/);
+  const swipeScene = read("src/app/navigation/NativeTabSwipeScene.tsx");
+  assert.match(swipeScene, /edgeDragDirection/);
+  assert.match(swipeScene, /edgeSettleIndex/);
+  assert.match(swipeScene, /onPanResponderTerminate: settleBack/);
+  assert.match(swipeScene, /translateX: offset/);
   assert.match(rootNavigator, /returnRoute === "Create"[\s\S]*?name: "ReviewStack"/);
 
   assert.match(
@@ -46,7 +50,7 @@ test("the swipeable navigator shows Home, Reviews, Saved and Profile in order", 
   assert.match(tabs, /symbol: "person",\s*focusedSymbol: "person\.fill"/);
   assert.match(tabs, /symbol=\{item\.symbol\}\s*focusedSymbol=\{item\.focusedSymbol\}/);
   assert.match(rootNavigator, /getComponent=\{loadReviewsScreen\} name="Reviews"/);
-  assert.match(tabs, /<ReviewFeedScreen isTab \/>/);
+  assert.match(tabs, /<ReviewFeedScreen\s+isTab[\s\S]*?nativeTab=/);
   assert.match(tabs, /initialRouteName="Discover"/);
   assert.doesNotMatch(tabs, /PostComposerV2/);
   assert.match(

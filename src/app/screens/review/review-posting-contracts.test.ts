@@ -208,7 +208,10 @@ test("prototype-only review features stay out of production", () => {
 test("Reviews loads one paginated page with refresh, error and empty states", () => {
   const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
 
-  assert.match(feed, /reviews\.listRecentReviewsPage\(\{\s*limit: REVIEW_FEED_PAGE_SIZE/);
+  assert.match(
+    feed,
+    /reviews\.listRecentReviewsPage\(\{\s*limit: mode === "replace" \? REVIEW_FEED_FIRST_PAGE_SIZE : REVIEW_FEED_PAGE_SIZE/,
+  );
   assert.doesNotMatch(feed, /getReviewsForDish/);
   assert.match(feed, /<RefreshControl/);
   assert.match(feed, /title="Couldn't load reviews"[\s\S]*ctaLabel="Try again"/);

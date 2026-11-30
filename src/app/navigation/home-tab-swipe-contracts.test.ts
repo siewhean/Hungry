@@ -35,11 +35,7 @@ test("the edge pager drags the row with the finger and never animates a bar chan
   assert.match(view, /nav\.jumpTo\(s\.routes\[target\]\.name\)/);
 });
 
-// Swiping on through the Post card (Home, Post, Reviews, Profile) has to pick the page under it.
-test("a swipe from the Post card returns to the tab bar under it and picks the page", () => {
+test("the standalone Post composer does not join tab swipes", () => {
   const post = fs.readFileSync("src/app/screens/review/ReviewScreen.tsx", "utf8");
-  assert.match(post, /rootNavigation\.popTo\("MainTabs", \{ screen: target \}/);
-  assert.doesNotMatch(post, /rootNavigation\.navigate\("MainTabs", \{ screen: target/);
-  assert.match(post, /onSwipeFromLeft: goToTab\("previous"\)/);
-  assert.match(post, /onSwipeFromRight: goToTab\("next"\)/);
+  assert.doesNotMatch(post, /EdgeSwipeZones|onSwipeFromLeft|onSwipeFromRight/);
 });

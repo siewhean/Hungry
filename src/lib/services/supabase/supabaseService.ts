@@ -1233,7 +1233,8 @@ export async function mapSupabaseReviewRows(
   const namesByUserId = new Map<string, string>();
   const avatarsByUserId = new Map<string, string>();
 
-  if (options.includePhotos !== false && reviewIds.length > 0) {
+  const loadPhotos = async () => {
+    if (options.includePhotos === false || reviewIds.length === 0) return;
     const { data: photoRows } = await client
       .from("review_photos")
       .select("review_id,url,storage_bucket,storage_path,sort_order")
@@ -1263,9 +1264,10 @@ export async function mapSupabaseReviewRows(
         photosByReviewId.set(reviewId, [...(photosByReviewId.get(reviewId) ?? []), displayUrl]);
       }
     }
-  }
+  };
 
-  if (userIds.length > 0) {
+  const loadAuthors = async () => {
+    if (userIds.length === 0) return;
     const { data: profileRows } = await client
       .from("public_profiles")
       .select("id,display_name,avatar_url")
@@ -1281,7 +1283,9 @@ export async function mapSupabaseReviewRows(
         if (avatarUrl) avatarsByUserId.set(userId, avatarUrl);
       });
     }
-  }
+  };
+
+  await Promise.all([loadPhotos(), loadAuthors()]);
 
   return rows.map((row) => {
     const id = asString(row.id) ?? `${Date.now()}`;
@@ -1384,23 +1388,20 @@ async function buildRecentReviewEntries(
       ].filter((id): id is string => !!id),
     ),
   );
+  const [venueResult, viewerId, mappedReviews] = await Promise.all([
+    venueIds.length > 0
+      ? client.from("venues").select("id,name").in("id", venueIds)
+      : Promise.resolve({ data: [] }),
+    getCurrentSupabaseUserId(),
+    mapSupabaseReviewRows(client, rows, { includePhotos: true }),
+  ]);
   const venueNameById = new Map<string, string>();
-  if (venueIds.length > 0) {
-    const { data: venueRows } = await client.from("venues").select("id,name").in("id", venueIds);
-    for (const venueRow of (Array.isArray(venueRows) ? venueRows : []) as Row[]) {
-      const id = asString(venueRow.id);
-      const name = asString(venueRow.name);
-      if (id && name) venueNameById.set(id, name);
-    }
+  for (const venueRow of (Array.isArray(venueResult.data) ? venueResult.data : []) as Row[]) {
+    const id = asString(venueRow.id);
+    const name = repairCatalogueText(asString(venueRow.name));
+    if (id && name) venueNameById.set(id, name);
   }
-
-  // Dish and stall pages show review photos too, so every read signs them.
-  const viewerId = await getCurrentSupabaseUserId();
-  const reviews = await attachOwnReviewModeration(
-    client,
-    await mapSupabaseReviewRows(client, rows, { includePhotos: true }),
-    viewerId,
-  );
+  const reviews = await attachOwnReviewModeration(client, mappedReviews, viewerId);
   // The viewer's own helpful votes on this page (RLS returns only their rows).
   const helpfulReviewIds = new Set<string>();
   if (viewerId) {
@@ -1625,8 +1626,7 @@ async function fetchRecentReviewsPage(
   const client = requireSupabaseClient();
   const limit = Math.min(Math.max(Math.floor(options?.limit ?? 50), 1), 100);
   if (options?.dishIds && options.dishIds.length === 0) return { entries: [], hasMore: false };
-  // One call returns the page with dish, stall, author, photo paths and the viewer's own state.
-  const { data, error } = await client.rpc("get_review_feed_page", {
+  const args = {
     p_limit: limit,
     p_before: options?.before,
     p_before_id: options?.before ? options.beforeId : undefined,
@@ -1634,11 +1634,21 @@ async function fetchRecentReviewsPage(
     p_venue_id: options?.venueId,
     p_dish_ids: options?.dishIds,
     p_with_photos: options?.withPhotos ?? false,
+  };
+  const scope = catalogRequestScope();
+  return shareInFlight(client, `reviews-page:${scope}:${JSON.stringify(args)}`, async () => {
+    // One call returns the page with dish, stall, author, photo paths and the viewer's own state.
+    const { data, error } = await client.rpc("get_review_feed_page", args);
+    requireCurrentCatalogScope(scope);
+    // A backend that has not shipped the function yet is read table by table, as before.
+    const useCompatibilityRead = isMissingBackendObjectError(error);
+    if (error && !useCompatibilityRead) throw error;
+    const page = useCompatibilityRead
+      ? await fetchRecentReviewsPageWithoutRpc(options)
+      : await mapReviewFeedRpcPage(client, data, { withPhotos: options?.withPhotos });
+    requireCurrentCatalogScope(scope);
+    return page;
   });
-  // A backend that has not shipped the function yet is read table by table, as before.
-  if (isMissingBackendObjectError(error)) return fetchRecentReviewsPageWithoutRpc(options);
-  if (error) throw error;
-  return mapReviewFeedRpcPage(client, data, { withPhotos: options?.withPhotos });
 }
 
 async function fetchRecentReviewsPageWithoutRpc(
@@ -5886,16 +5896,19 @@ export const supabaseService: HungryService = {
 
     async getFollowCounts(userId: string) {
       const client = requireSupabaseClient();
-      const { data, error } = await client.rpc("get_follow_counts", { p_user_id: userId });
-      // A failed read (offline, rate cap) is an error for the caller to show and report;
-      // null means only that the server has no row.
-      if (error) throw error;
-      if (!Array.isArray(data) || data.length === 0) return null;
-      const row = data[0] as Row;
-      return {
-        followersCount: asNumber(row.followers_count) ?? 0,
-        followingCount: asNumber(row.following_count) ?? 0,
-      };
+      const scope = catalogRequestScope();
+      return shareInFlight(client, `follow-counts:${scope}:${userId}`, async () => {
+        const { data, error } = await client.rpc("get_follow_counts", { p_user_id: userId });
+        requireCurrentCatalogScope(scope);
+        // A failed read is an error for the caller; null means that the server has no row.
+        if (error) throw error;
+        if (!Array.isArray(data) || data.length === 0) return null;
+        const row = data[0] as Row;
+        return {
+          followersCount: asNumber(row.followers_count) ?? 0,
+          followingCount: asNumber(row.following_count) ?? 0,
+        };
+      });
     },
 
     async getProfileRelationship(userId: string) {
