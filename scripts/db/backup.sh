@@ -26,7 +26,12 @@ for s in public app_private auth storage supabase_migrations; do
 done
 
 say "dumping data ($ENV_NAME, $DB_REF)"
-pg_dump "$DB_URL" -Fc --no-owner -f "$OUT/data.dump" "${SCHEMA_ARGS[@]}"
+# The pooler sometimes drops a long dump ("SSL ... unexpected eof"); try again a few times before giving up.
+for attempt in 1 2 3 4; do
+  pg_dump "$DB_URL" -Fc --no-owner -f "$OUT/data.dump" "${SCHEMA_ARGS[@]}" && break
+  [ "$attempt" -lt 4 ] || die "data dump failed 4 times; nothing was changed. Close any leftover COPY sessions and retry."
+  say "data dump attempt $attempt failed; retrying in 15 seconds"; sleep 15
+done
 pg_dump "$DB_URL" --schema-only --no-owner -f "$OUT/schema.sql" -n public $(psql_db -At -c "select '-n app_private' where exists (select 1 from pg_namespace where nspname = 'app_private')")
 psql_db -1 -X -At -F $'\t' -f "$DB_DIR/sql/rowstats.sql" -c "select tbl, n, h from pg_temp.hungry_rowstats(true) order by 1" >"$OUT/rowstats.tsv"
 pg_restore --list "$OUT/data.dump" >"$OUT/toc.txt"
