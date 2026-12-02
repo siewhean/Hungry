@@ -12,12 +12,13 @@ const ALLOWLIST = {
   // zod <4.6.6: fixed only in zod 4; eslint-plugin-react-hooks and @expo/cli require zod 3.
   // Build and lint tooling only; it is not in the app bundle and never validates user input.
   "GHSA-mrhx-c7xc-m3w5": "zod",
-  // glob >=9 <=14.0.1: AbortSignal bypass. expo-updates and @expo/* pin glob 13 (SDK 58 too) and no
-  // caller passes a `signal`; build tooling only, not in the app bundle or Edge Functions.
-  "GHSA-3g3m-2fjr-6pw4": { name: "glob", expires: "2026-12-31" },
   // minimatch <11.0.1: globparts amplification. No patched release in the 3/5/9/10 lines that eslint,
   // exceljs and Expo tooling use; patterns there come from repo config, not untrusted input.
   "GHSA-g3hv-75wg-m249": { name: "minimatch", expires: "2026-12-31" },
+  // minimatch 10.x (<11.0.8 range): escape() output differs from the literal input. @expo/fingerprint and
+  // typescript-estree pin ^10, and 10.x has no patched release; the fix is only in 11.x. Build and lint
+  // tooling only, not in the app bundle or Edge Functions.
+  "GHSA-c859-jr93-m5j4": { name: "minimatch", expires: "2026-12-31" },
 };
 const today = new Date().toISOString().slice(0, 10);
 const entryName = (entry) => (typeof entry === "string" ? entry : entry.name);
