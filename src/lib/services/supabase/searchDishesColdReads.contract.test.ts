@@ -11,7 +11,10 @@ const smoke = read("supabase/smoke/search_dishes_cold_reads.sql");
 const shipped = read("supabase/migrations/20261127140000_search_dishes_text_arms.sql");
 
 test("near-match name reads use a GiST index that only they can pick", () => {
-  assert.match(up, /create index idx_dishes_name_gist_trgm on public\.dishes\s+using gist \(\(name \|\| ''\) gist_trgm_ops\)/);
+  assert.match(
+    up,
+    /create index idx_dishes_name_gist_trgm on public\.dishes\s+using gist \(\(name \|\| ''\) gist_trgm_ops\)/,
+  );
   assert.match(down, /drop index public\.idx_dishes_name_gist_trgm/);
   // Both helpers filter on the index expression; the GIN index on name stays for the ILIKE read.
   assert.equal((up.match(/where \(d\.name \|\| ''\) % q/g) ?? []).length, 2);
@@ -21,7 +24,10 @@ test("near-match name reads use a GiST index that only they can pick", () => {
 });
 
 test("the stall half of the tag arm reads the partial index, not one primary-key probe per dish", () => {
-  assert.match(up, /create function app_private\.search_dish_tag_rows\(q text\)\s+returns table \(id text, rating_avg numeric\)/);
+  assert.match(
+    up,
+    /create function app_private\.search_dish_tag_rows\(q text\)\s+returns table \(id text, rating_avg numeric\)/,
+  );
   assert.match(up, /join public\.dishes d on d\.venue_id = v\.id/);
   assert.match(up, /cross join lateral app_private\.search_dish_tag_rows\(params\.query\) r/);
   assert.match(up, /order by r\.rating_avg desc, r\.id/);
