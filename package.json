@@ -203,7 +203,7 @@
   },
   "overrides": {
     "expo": "$expo",
-    "ws": "8.21.0",
+    "ws": "8.23.1",
     "esbuild": "0.28.1",
     "js-yaml": "4.3.2",
     "postcss": "8.5.30",
