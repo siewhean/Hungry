@@ -1,0 +1,14 @@
+{
+  "version": "20261202100000",
+  "name": "20261202100000_search_dishes_cold_reads",
+  "result": "pass",
+  "rehearsed_at": "2026-12-02T17:07:53Z",
+  "staging_ref": "uuylnktiipkmcweyqnpd",
+  "prod_schema_matched": true,
+  "git_sha": "79b8c9922bffd960321e98ad49a505d53159847a",
+  "up_sha256": "323354e119c8894f549b42a014fd16120050e8a74e211303e6917668ba87634f",
+  "down_sha256": "366d5052b1fd4ff2db58efa5d5adb2e909c87d76216209193d8d25812a97c52b",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/search_dishes_cold_reads.sql"]
+}
