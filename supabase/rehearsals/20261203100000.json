@@ -1,0 +1,14 @@
+{
+  "version": "20261203100000",
+  "name": "20261203100000_dish_search_table",
+  "result": "pass",
+  "rehearsed_at": "2026-12-04T13:57:19Z",
+  "staging_ref": "uuylnktiipkmcweyqnpd",
+  "prod_schema_matched": true,
+  "git_sha": "08eddd1d573fc308edd0691d0c52d7bf0b20a696",
+  "up_sha256": "10e3ed770326814fb567ae721076970b4d2e058b4bb093de402767dc244d4c67",
+  "down_sha256": "913f3b948ab7420e017d61e9943dbf48a000e2c2c01ee9d315a94327ff09bc6f",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/dish_search_table.sql"]
+}
