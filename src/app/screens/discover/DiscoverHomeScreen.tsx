@@ -178,6 +178,7 @@ import {
 import {
   DISCOVER_TEXT_LINK_HIT_SLOP,
   FOOD_STYLE_RAIL_INSET,
+  railSnapProps,
   type DiscoverRailLayout,
 } from "@/components/discover/home/homeLayout";
 import {
@@ -1995,6 +1996,7 @@ export function DiscoverHomeScreen({
       resetKey={isDiscoverFiltering ? "filtered" : "all"}
       style={edgeToEdgeHorizontalScrollStyle}
       contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
+      {...railSnapProps(stallRailCardWidth, spacing[3])}
       renderItem={({ building, venue, topDish }, stallIndex) => (
         <StallRailCard
           key={venue.id}
@@ -2145,6 +2147,7 @@ export function DiscoverHomeScreen({
               showsHorizontalScrollIndicator={false}
               style={edgeToEdgeHorizontalScrollStyle}
               contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
+              {...railSnapProps(stallRailCardWidth, spacing[3])}
             >
               {nearbyPlaces.map(({ building, stallCount, distanceMeters }) => (
                 <StallRailCard
