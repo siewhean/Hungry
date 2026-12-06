@@ -3,10 +3,12 @@
 // nothing public except through the Cloudflare Tunnel, ports 80/443 untouched, no secret in git.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
-import yaml from "js-yaml";
+// js-yaml ships no type declarations here; load it untyped.
+const yaml = createRequire(path.join(process.cwd(), "package.json"))("js-yaml") as { load(source: string): unknown };
 
 const DIR = path.join(process.cwd(), "ops", "oci", "hungry-prod");
 const read = (name: string) => fs.readFileSync(path.join(DIR, name), "utf8");
