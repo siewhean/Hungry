@@ -10,15 +10,20 @@ vector, pg_trgm, supabase_vault. The `supabase/postgres:17` image has them.
 
 ## Before you start (VM)
 
-1. **Resize the VM first if you can.** Today it is 2 OCPU and 10 GB, with about 4.3 GB free. The default
-   limits below add up to about 4.2 GB, so the staging stack must be stopped while prod runs. Always Free
-   Ampere allows up to 4 OCPU and 24 GB in total (check the OCI console); resizing reboots the VM,
-   including matchday, for a minute or two. After a resize, raise the `DB_*` values in `.env`.
+1. **Memory is the limit.** Always Free Ampere is 2 OCPU and 12 GB in total per tenancy (Oracle's
+   Always Free page, checked 2026-12-06), and this VM is already 2 OCPU / 10 GB, so there is no free
+   upgrade beyond 12 GB. About 4.3 GB is free today. The default limits below add up to about 4.2 GB, so
+   stop the staging stack while prod runs, and find what else uses memory on the VM
+   (`ps aux --sort=-%mem | head`). A bigger shape is a paid change; decide that after the Stage 2
+   rehearsal shows how much the database really needs. Always Free instances can also be reclaimed when
+   idle (CPU, network and memory all under 20% for 7 days); a busy prod stack avoids that.
 2. Disk: 34 GB free of 83 GB. Prod is 1.5 GB of database, 57 MB of storage. Plan 20 GB for the
    database, WAL and one dump.
-3. Cloudflare: `usehungry.com` (or `api.usehungry.com`) must be on Cloudflare DNS to use a named
-   tunnel. Create tunnel `hungry-prod`, public hostname `api.usehungry.com` to `http://kong:8000`,
-   and copy the tunnel token.
+3. Cloudflare: a named tunnel needs the hostname's domain on Cloudflare DNS. `usehungry.com` is on
+   Namecheap's DNS today (nameservers dns1/dns2.registrar-servers.com), so either move its DNS to
+   Cloudflare (import and compare every record first: the website on Vercel and the `mail.` Resend
+   records) or use a separate domain for the API. Create tunnel `hungry-prod`, public hostname to
+   `http://kong:8000`, and copy the tunnel token.
 
 ## Steps (sh, on the VM)
 
