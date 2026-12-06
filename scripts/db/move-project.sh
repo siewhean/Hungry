@@ -121,6 +121,11 @@ cmd_verify() {
   local keep='^(public|app_private)\.|^auth\.(users|identities)	'
   # spatial_ref_sys belongs to PostGIS: each project fills it itself.
   grep -E "$keep" "$a" | grep -v '^public\.spatial_ref_sys	' >"$a.k"; grep -E "$keep" "$b" | grep -v '^public\.spatial_ref_sys	' >"$b.k"
+  # Tables only the new project has (migrations hosted prod has not shipped yet, e.g. a search table that
+  # the triggers-off copy leaves empty) are listed, not compared.
+  local only_new; only_new="$(comm -13 <(cut -f1 "$a.k" | sort) <(cut -f1 "$b.k" | sort) | tr '\n' ' ')"
+  [ -z "$only_new" ] || say "only in the new project (not compared, left empty by the copy): $only_new"
+  awk -F'\t' 'NR==FNR { keep[$1]=1; next } keep[$1]' "$a.k" "$b.k" >"$b.k2" && mv "$b.k2" "$b.k"
   if diff -q <(grep -v '^public\.venues	' "$a.k") <(grep -v '^public\.venues	' "$b.k") >/dev/null; then
     local va vb; va="$(grep '^public\.venues	' "$a.k" | cut -f2)"; vb="$(grep '^public\.venues	' "$b.k" | cut -f2)"
     [ "$va" = "$vb" ] || die "public.venues row count differs: old $va, new $vb"
