@@ -114,8 +114,9 @@ cmd_rewrite_urls() {
 cmd_verify() {
   local a b
   a="$(mktemp)"; b="$(mktemp)"
-  src -At -F $'\t' -f "$DB_DIR/sql/rowstats.sql" -c "select tbl, n, h from pg_temp.hungry_rowstats(true) order by 1" >"$a"
-  dst -At -F $'\t' -f "$DB_DIR/sql/rowstats.sql" -c "select tbl, n, h from pg_temp.hungry_rowstats(true) order by 1" >"$b"
+  # A plain SELECT (no helper function) so it also works when hosted prod is in read-only mode.
+  src -At -F $'\t' -f "$DB_DIR/sql/rowstats_select.sql" >"$a"
+  dst -At -F $'\t' -f "$DB_DIR/sql/rowstats_select.sql" >"$b"
   # Only what was copied. venues differs in hash by design (logo URLs were rewritten); its count must match.
   local keep='^(public|app_private)\.|^auth\.(users|identities)	'
   # spatial_ref_sys belongs to PostGIS: each project fills it itself.
