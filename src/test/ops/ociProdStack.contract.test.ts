@@ -8,7 +8,9 @@ import path from "node:path";
 import test from "node:test";
 
 // js-yaml ships no type declarations here; load it untyped.
-const yaml = createRequire(path.join(process.cwd(), "package.json"))("js-yaml") as { load(source: string): unknown };
+const yaml = createRequire(path.join(process.cwd(), "package.json"))("js-yaml") as {
+  load(source: string): unknown;
+};
 
 const DIR = path.join(process.cwd(), "ops", "oci", "hungry-prod");
 const read = (name: string) => fs.readFileSync(path.join(DIR, name), "utf8");
@@ -20,7 +22,10 @@ type Service = {
   environment?: Record<string, unknown>;
   env_file?: string[];
 };
-const compose = yaml.load(read("docker-compose.yml")) as { name: string; services: Record<string, Service> };
+const compose = yaml.load(read("docker-compose.yml")) as {
+  name: string;
+  services: Record<string, Service>;
+};
 const services = Object.entries(compose.services);
 
 test("prod compose runs the services prod needs and nothing else", () => {
@@ -47,7 +52,11 @@ test("only the database and kong publish a port, both on 127.0.0.1, never 80 or 
     for (const port of svc.ports ?? []) {
       assert.ok(["db", "kong"].includes(name), `${name} must not publish ports`);
       assert.match(port, /^127\.0\.0\.1:\d+:\d+$/, `${name}: ${port} must bind 127.0.0.1`);
-      assert.doesNotMatch(port, /^127\.0\.0\.1:(80|443):/, `${name} must not use host port 80 or 443`);
+      assert.doesNotMatch(
+        port,
+        /^127\.0\.0\.1:(80|443):/,
+        `${name} must not use host port 80 or 443`,
+      );
     }
   }
 });
@@ -67,7 +76,11 @@ test("no secret value is written in the compose file", () => {
   for (const [name, svc] of services) {
     for (const [key, value] of Object.entries(svc.environment ?? {})) {
       if (!secretKey.test(key)) continue;
-      assert.match(String(value), /^\$\{[A-Z_]+(:-[^}]*)?\}$/, `${name}.${key} must come from .env`);
+      assert.match(
+        String(value),
+        /^\$\{[A-Z_]+(:-[^}]*)?\}$/,
+        `${name}.${key} must come from .env`,
+      );
     }
   }
 });
@@ -100,17 +113,37 @@ test("kong routes auth, rest, storage and functions, and leaves emailed links op
   const kong = yaml.load(rendered) as {
     services: { name: string; routes: { paths: string[] }[]; plugins: { name: string }[] }[];
   };
-  const byPath = new Map(kong.services.flatMap((s) => s.routes.flatMap((r) => r.paths.map((p) => [p, s] as const))));
-  for (const p of ["/auth/v1/", "/rest/v1/", "/storage/v1/", "/functions/v1/", "/auth/v1/verify", "/auth/v1/callback", "/auth/v1/authorize"]) {
+  const byPath = new Map(
+    kong.services.flatMap((s) => s.routes.flatMap((r) => r.paths.map((p) => [p, s] as const))),
+  );
+  for (const p of [
+    "/auth/v1/",
+    "/rest/v1/",
+    "/storage/v1/",
+    "/functions/v1/",
+    "/auth/v1/verify",
+    "/auth/v1/callback",
+    "/auth/v1/authorize",
+  ]) {
     assert.ok(byPath.has(p), `kong has no route for ${p}`);
   }
   for (const p of ["/auth/v1/verify", "/auth/v1/callback", "/auth/v1/authorize"]) {
-    assert.ok(!byPath.get(p)!.plugins.some((pl) => pl.name === "key-auth"), `${p} must not need an apikey`);
+    assert.ok(
+      !byPath.get(p)!.plugins.some((pl) => pl.name === "key-auth"),
+      `${p} must not need an apikey`,
+    );
   }
   for (const p of ["/auth/v1/", "/rest/v1/"]) {
-    assert.ok(byPath.get(p)!.plugins.some((pl) => pl.name === "key-auth"), `${p} needs key-auth`);
+    assert.ok(
+      byPath.get(p)!.plugins.some((pl) => pl.name === "key-auth"),
+      `${p} needs key-auth`,
+    );
   }
-  assert.doesNotMatch(read("kong.yml.template"), /eyJ[A-Za-z0-9_-]{20,}/, "no real key in the template");
+  assert.doesNotMatch(
+    read("kong.yml.template"),
+    /eyJ[A-Za-z0-9_-]{20,}/,
+    "no real key in the template",
+  );
 });
 
 test("env examples hold no secret values and setup.sh locks the files down", () => {
@@ -118,14 +151,22 @@ test("env examples hold no secret values and setup.sh locks the files down", () 
     for (const line of read(file).split("\n")) {
       if (/^\s*#|^\s*$/.test(line)) continue;
       const [key, value = ""] = line.split(/=(.*)/s);
-      if (/(PASSWORD|SECRET|TOKEN|_KEY|DSN|KEY)$/.test(key)) assert.equal(value.trim(), "", `${file}: ${key} must be empty`);
+      if (/(PASSWORD|SECRET|TOKEN|_KEY|DSN|KEY)$/.test(key))
+        assert.equal(value.trim(), "", `${file}: ${key} must be empty`);
     }
   }
   const setup = read("setup.sh");
   assert.match(setup, /chmod 600 \.env/);
   assert.match(setup, /set -euo pipefail/);
-  const commands = setup.split("\n").filter((l) => !/^\s*(echo|#)/.test(l)).join("\n");
-  assert.doesNotMatch(commands, /docker compose (up|down|rm)|docker (stop|rm|kill)/, "setup.sh must not start or stop containers");
+  const commands = setup
+    .split("\n")
+    .filter((l) => !/^\s*(echo|#)/.test(l))
+    .join("\n");
+  assert.doesNotMatch(
+    commands,
+    /docker compose (up|down|rm)|docker (stop|rm|kill)/,
+    "setup.sh must not start or stop containers",
+  );
 });
 
 test("every Edge Function secret in the code has a slot in .env.functions.example", () => {
@@ -135,17 +176,32 @@ test("every Edge Function secret in the code has a slot in .env.functions.exampl
       .map((l) => l.split("=")[0])
       .filter(Boolean),
   );
-  const injected = new Set(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SB_EXECUTION_ID", "SB_REGION", "SEND_EMAIL_HOOK_SECRET"]);
+  const injected = new Set([
+    "SUPABASE_URL",
+    "SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SB_EXECUTION_ID",
+    "SB_REGION",
+    "SEND_EMAIL_HOOK_SECRET",
+  ]);
   const fnDir = path.join(process.cwd(), "supabase", "functions");
   const used = new Set<string>();
   const walk = (dir: string) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
-      else if (p.endsWith(".ts")) for (const m of fs.readFileSync(p, "utf8").matchAll(/Deno\.env\.get\(\s*["']([A-Z0-9_]+)["']/g)) used.add(m[1]);
+      else if (p.endsWith(".ts"))
+        for (const m of fs
+          .readFileSync(p, "utf8")
+          .matchAll(/Deno\.env\.get\(\s*["']([A-Z0-9_]+)["']/g))
+          used.add(m[1]);
     }
   };
   walk(fnDir);
   const missing = [...used].filter((n) => !slots.has(n) && !injected.has(n));
-  assert.deepEqual(missing, [], `add these to ops/oci/hungry-prod/.env.functions.example: ${missing.join(", ")}`);
+  assert.deepEqual(
+    missing,
+    [],
+    `add these to ops/oci/hungry-prod/.env.functions.example: ${missing.join(", ")}`,
+  );
 });
