@@ -64,7 +64,34 @@ docker compose ps               # wait for db "healthy"
 - **Tooling.** `scripts/db/common.sh` (PROD_REF, pooler URL parsing), ship.sh, rehearse.sh and the
   nightly-backup workflow still target hosted Supabase. Stage 2 changes them.
 
-## Backups
+## Stage 2: backups and the restore rehearsal
 
-Not set up by this PR. Stage 2 adds a nightly encrypted `pg_dump` copied off the VM (OCI Object
-Storage and a second copy), and a monthly restore drill with `scripts/db/restore-drill.sh`.
+Nothing below touches hosted prod except reads, and nothing is cut over.
+
+**Nightly backup (on the VM).** Needs `age` and, optionally, `rclone` on the VM.
+```bash
+sudo dnf install -y age            # or download the age release for arm64
+mkdir -p /opt/hungry-prod/backup && cp backup/nightly.sh /opt/hungry-prod/backup/
+# crontab -e   (02:40 Singapore = 18:40 UTC)
+40 18 * * * BACKUP_AGE_PUBLIC_KEY=age1... BACKUP_RCLONE_REMOTE=oci:hungry-backups /opt/hungry-prod/backup/nightly.sh >>/var/log/hungry-backup.log 2>&1
+```
+Use the same age public key as the GitHub nightly backup. The private key never goes on the VM.
+`BACKUP_RCLONE_REMOTE` is an off-VM copy (OCI Object Storage Always Free); without it the script warns.
+
+**Restore rehearsal (from sh's Mac).** The SSH tunnel keeps Postgres closed to the internet.
+```bash
+ssh -N -L 54323:127.0.0.1:54323 <vm> &
+export SRC_DB_URL=postgresql://postgres.frluxwpqqyomiqmjzavd@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres
+read -rs "SRC_PGPASSWORD?Hosted prod password: "; export SRC_PGPASSWORD
+export DST_DB_URL=postgresql://postgres@127.0.0.1:54323/postgres
+read -rs "DST_PGPASSWORD?VM database password: "; export DST_PGPASSWORD   # POSTGRES_PASSWORD in the VM's .env
+export SRC_API_URL=https://frluxwpqqyomiqmjzavd.supabase.co DST_API_URL=https://api.usehungry.com
+scripts/db/move-project.sh bootstrap       # all migrations into the empty VM database
+scripts/db/move-project.sh data            # rows: public, app_private, auth.users, auth.identities
+scripts/db/move-project.sh rewrite-urls    # old project URL -> api.usehungry.com in every text/json column
+scripts/db/move-project.sh verify          # row counts and hashes match hosted prod
+scripts/db/move-project.sh secrets         # Vault secrets; prints ACCOUNT_DELETION_WORKER_TOKEN and REPORT_DIGEST_TOKEN
+```
+Put the two printed tokens into `.env.functions` on the VM. Then `storage` (needs both service_role keys),
+the functions folders, and the smoke SQL. Stop `hungry-staging` first so the VM has memory to spare.
+Auth sessions are not copied: everyone signs in again at cutover.

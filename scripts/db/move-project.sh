@@ -6,7 +6,8 @@
 #   scripts/db/move-project.sh data        copy rows: public, app_private, auth.users, auth.identities
 #   scripts/db/move-project.sh storage     copy every storage file (needs both service_role keys)
 #   scripts/db/move-project.sh verify-storage   compare storage object counts per bucket, old vs new
-#   scripts/db/move-project.sh secrets     create the account-deletion Vault secrets on the new project
+#   scripts/db/move-project.sh secrets     create the Vault secrets (account deletion, report digest) on the new project
+#   scripts/db/move-project.sh rewrite-urls  replace the old project's API URL with the new one in every text/json column
 #   scripts/db/move-project.sh verify      compare row counts and hashes, old vs new
 #
 # Environment (never committed; URLs carry no password):
@@ -14,6 +15,8 @@
 #   DST_DB_URL DST_PGPASSWORD      the new project (pooler URL)
 #   SRC_API_URL SRC_SERVICE_KEY    https://<old ref>.supabase.co and its legacy service_role key  (storage)
 #   DST_API_URL DST_SERVICE_KEY    https://<new ref>.supabase.co and its legacy service_role key  (storage, secrets)
+#   DST_FUNCTIONS_URL              optional; where the new project's Edge Functions answer to the database
+#                                  (default $DST_API_URL/functions/v1; on the OCI VM http://functions:9000 also works)
 # Not copied: auth sessions (everyone signs in again), Edge Function secrets, Auth dashboard settings,
 # the Send Email hook and Vault secret values. See supabase/manual/safe-migration-runbook.md (Moving region).
 set -euo pipefail
@@ -89,10 +92,23 @@ verify_storage() {
 
 cmd_secrets() {
   [ -n "${DST_API_URL:-}" ] || die "DST_API_URL is not set"
-  local token; token="$(openssl rand -hex 32)"
-  dst -q -c "select vault.create_secret('${DST_API_URL%/}/functions/v1/process-account-deletions', 'account_deletion_worker_url'); select vault.create_secret('$token', 'account_deletion_worker_token');" >/dev/null
-  say "Vault secrets created on $DST_REF. Set this as the Edge Function secret (shown once):"
-  echo "ACCOUNT_DELETION_WORKER_TOKEN=$token"
+  local fn="${DST_FUNCTIONS_URL:-${DST_API_URL%/}/functions/v1}" deletion_token digest_token
+  fn="${fn%/}"
+  deletion_token="$(openssl rand -hex 32)"
+  digest_token="$(openssl rand -hex 32)"
+  dst -q -c "select vault.create_secret('$fn/process-account-deletions', 'account_deletion_worker_url'); select vault.create_secret('$deletion_token', 'account_deletion_worker_token'); select vault.create_secret('$fn/report-digest', 'report_digest_url'); select vault.create_secret('$digest_token', 'report_digest_token');" >/dev/null
+  say "Vault secrets created on $DST_REF. Set these as Edge Function secrets (shown once):"
+  echo "ACCOUNT_DELETION_WORKER_TOKEN=$deletion_token"
+  echo "REPORT_DIGEST_TOKEN=$digest_token"
+}
+
+# Any column that stores a full link to the old project (storage URLs) must point at the new one.
+# Looks at every text, varchar, json and jsonb column of every table in public and app_private, so a
+# column nobody remembered is still found. Idempotent: a second run changes 0 rows.
+cmd_rewrite_urls() {
+  for v in SRC_API_URL DST_API_URL; do [ -n "${!v:-}" ] || die "$v is not set"; done
+  say "rewriting ${SRC_API_URL%/} -> ${DST_API_URL%/} in $DST_REF"
+  dst -1 -v old="${SRC_API_URL%/}" -v new="${DST_API_URL%/}" -f "$DB_DIR/sql/rewrite_urls.sql"
 }
 
 cmd_verify() {
@@ -120,7 +136,8 @@ case "${1:-}" in
   data) cmd_data ;;
   storage) cmd_storage ;;
   secrets) cmd_secrets ;;
+  rewrite-urls) cmd_rewrite_urls ;;
   verify-storage) verify_storage ;;
   verify) cmd_verify ;;
-  *) die "usage: move-project.sh bootstrap|data|storage|verify-storage|secrets|verify" ;;
+  *) die "usage: move-project.sh bootstrap|data|storage|verify-storage|secrets|rewrite-urls|verify" ;;
 esac
