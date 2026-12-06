@@ -1,0 +1,218 @@
+# Hungry prod on the Oracle (OCI) Always Free Ampere VM: self-hosted Supabase.
+# Runbook: ./README.md. Plan: Claude Doc "Plan: move Hungry's database to Oracle Cloud".
+#
+# Rules this file enforces (src/test/ops/ociProdStack.contract.test.ts checks them):
+#   - every service has a memory limit (the VM is shared with matchday-*; never touch those);
+#   - nothing is published on 0.0.0.0 and ports 80/443 are never used (matchday owns them);
+#   - the database and the API gateway listen on 127.0.0.1 only. The public door is the
+#     named Cloudflare Tunnel; Postgres is reached from a Mac through `ssh -L`;
+#   - no secret is written here. Secrets live in .env and .env.functions (chmod 600, never committed).
+name: hungry-prod
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  db:
+    <<: *restart
+    # Prod on hosted Supabase runs PostgreSQL 17.11 + PostGIS 3.3.7. A dump from 17 does not
+    # restore into 15, so this is the 17 image (the staging stack on the VM is 15 and stays separate).
+    image: supabase/postgres:17.6.1.136
+    container_name: hungry-prod-db
+    mem_limit: ${DB_MEMORY_LIMIT:-2g}
+    ports:
+      - "127.0.0.1:54323:5432"
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_PORT: 5432
+      PGPORT: 5432
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      PGDATABASE: postgres
+      JWT_EXP: ${JWT_EXPIRY:-3600}
+    volumes:
+      - ./volumes/db/data:/var/lib/postgresql/data
+      - ./db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+      - ./db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro
+      - db-config:/etc/postgresql-custom
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - shared_buffers=${DB_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${DB_EFFECTIVE_CACHE_SIZE:-1GB}
+      - -c
+      - maintenance_work_mem=${DB_MAINTENANCE_WORK_MEM:-256MB}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  auth:
+    <<: *restart
+    image: supabase/gotrue:v2.199.0
+    container_name: hungry-prod-auth
+    mem_limit: ${AUTH_MEMORY_LIMIT:-256m}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${API_EXTERNAL_URL}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      # App deep links, same list as supabase/config.toml.
+      GOTRUE_SITE_URL: hungry://auth/confirm
+      GOTRUE_URI_ALLOW_LIST: hungry://auth/confirm,hungry://auth/email-change,hungry://auth/reset,hungry://auth/oauth,hungry://auth/callback
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: ${JWT_EXPIRY:-3600}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      # Email: codes are sent by the send-email Edge Function (Send Email hook), like hosted prod.
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_OTP_LENGTH: 8
+      GOTRUE_MAILER_OTP_EXP: 3600
+      GOTRUE_SMTP_MAX_FREQUENCY: 60s
+      GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
+      GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: "true"
+      GOTRUE_HOOK_SEND_EMAIL_ENABLED: "true"
+      GOTRUE_HOOK_SEND_EMAIL_URI: http://functions:9000/send-email
+      GOTRUE_HOOK_SEND_EMAIL_SECRETS: ${SEND_EMAIL_HOOK_SECRET}
+      # Password rules, MFA off: same as supabase/config.toml.
+      GOTRUE_PASSWORD_MIN_LENGTH: 10
+      GOTRUE_PASSWORD_HIBP_ENABLED: "true"
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: "false"
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: "false"
+      # Rate limits: same numbers as supabase/config.toml [auth.rate_limit].
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: 200
+      GOTRUE_RATE_LIMIT_VERIFY: 30
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: 150
+      GOTRUE_RATE_LIMIT_ANONYMOUS_USERS: 30
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: ${AUTH_ANONYMOUS_ENABLED:-false}
+      # Google sign-in (iPhone). Leave GOOGLE_CLIENT_ID empty to switch it off.
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${AUTH_GOOGLE_ENABLED:-false}
+      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GOOGLE_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: ${API_EXTERNAL_URL}/auth/v1/callback
+
+  rest:
+    <<: *restart
+    image: postgrest/postgrest:v14.18
+    container_name: hungry-prod-rest
+    mem_limit: ${REST_MEMORY_LIMIT:-384m}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,storage,graphql_public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+      PGRST_APP_SETTINGS_JWT_SECRET: ${JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY:-3600}
+
+  storage:
+    <<: *restart
+    image: supabase/storage-api:v1.98.7
+    container_name: hungry-prod-storage
+    mem_limit: ${STORAGE_MEMORY_LIMIT:-384m}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_KEY: ${SERVICE_ROLE_KEY}
+      AUTH_JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      STORAGE_PUBLIC_URL: ${API_EXTERNAL_URL}
+      REQUEST_ALLOW_X_FORWARDED_PATH: "true"
+      FILE_SIZE_LIMIT: 52428800
+      UPLOAD_SIGNED_URL_EXPIRATION_TIME: 7200
+      STORAGE_BACKEND: file
+      GLOBAL_S3_BUCKET: stub
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: hungry-prod
+      REGION: ap-singapore
+      # No imgproxy: the app reads stored files as they are (confirm in the Stage 2 rehearsal).
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes:
+      - ./volumes/storage:/var/lib/storage
+
+  functions:
+    <<: *restart
+    image: supabase/edge-runtime:v1.79.2
+    container_name: hungry-prod-functions
+    mem_limit: ${FUNCTIONS_MEMORY_LIMIT:-768m}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Function secrets (RESEND_API_KEY, SENTRY_DSN, worker tokens ...) live in their own file so
+    # the database password never reaches function code.
+    env_file:
+      - .env.functions
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      SUPABASE_URL: http://kong:8000
+      SUPABASE_PUBLIC_URL: ${API_EXTERNAL_URL}
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      SUPABASE_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      # The router has one global switch. Seven functions are verify_jwt = false in
+      # supabase/config.toml and four need a user JWT, so this stays false until the router
+      # gets a per-function list (README, "Known gaps").
+      VERIFY_JWT: "false"
+    volumes:
+      - ./volumes/functions:/home/deno/functions
+      - deno-cache:/root/.cache/deno
+    command:
+      - start
+      - --user-worker-request-idle-timeout
+      - "150000"
+      - --main-service
+      - /home/deno/functions/main
+
+  kong:
+    <<: *restart
+    image: kong:2.8.1
+    container_name: hungry-prod-kong
+    mem_limit: ${KONG_MEMORY_LIMIT:-256m}
+    depends_on:
+      - auth
+      - rest
+      - storage
+      - functions
+    ports:
+      - "127.0.0.1:54322:8000"
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /var/lib/kong/kong.yml
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_PLUGINS: request-transformer,cors,key-auth,acl
+    volumes:
+      - ./kong.yml:/var/lib/kong/kong.yml:ro
+
+  # The public door. The tunnel and its hostname (api.usehungry.com -> http://kong:8000) are
+  # created in the Cloudflare dashboard; this container only needs the tunnel token.
+  cloudflared:
+    <<: *restart
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    container_name: hungry-prod-cloudflared
+    mem_limit: ${CLOUDFLARED_MEMORY_LIMIT:-128m}
+    depends_on:
+      - kong
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+
+volumes:
+  db-config:
+  deno-cache:
