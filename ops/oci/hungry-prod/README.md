@@ -48,6 +48,13 @@ docker compose ps               # wait for db "healthy"
 5. Reach the database from your Mac without opening a port:
    `ssh -L 54323:127.0.0.1:54323 <vm>` then `psql "postgresql://postgres@127.0.0.1:54323/postgres"`.
 
+## Rebuilding an empty database (rehearsal only)
+
+Start `db`, wait for healthy, then start `auth` **before** `storage`, `rest` and Kong, and
+check `select to_regprocedure('auth.jwt()')` is not null before running any bootstrap. The image's
+init SQL needs `db/webhooks.sql` (98) ahead of `db/roles.sql` (99); without it the init stops
+part-way, passwords are not set and auth cannot finish its migrations.
+
 ## Known gaps (fixed in Stage 2, the restore rehearsal)
 
 - **Per-function JWT checks.** The router has one `VERIFY_JWT` switch. Seven functions are

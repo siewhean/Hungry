@@ -41,6 +41,16 @@ test("prod compose runs the services prod needs and nothing else", () => {
   ]);
 });
 
+test("the database runs the init SQL in an order that creates every role before roles.sql uses it", () => {
+  const db = compose.services.db as { volumes?: string[] };
+  const mounts = (db.volumes ?? []).filter((v) => v.includes("/init-scripts/"));
+  const names = mounts.map((v) => path.basename(v.split(":")[1] ?? ""));
+  assert.deepEqual(names, ["98-webhooks.sql", "99-roles.sql", "99-jwt.sql"]);
+  // webhooks.sql is what creates supabase_functions_admin; roles.sql alters its password.
+  assert.match(read("db/webhooks.sql"), /CREATE USER supabase_functions_admin/);
+  assert.match(read("db/roles.sql"), /ALTER USER supabase_functions_admin/);
+});
+
 test("every container has a memory limit so matchday cannot be starved", () => {
   for (const [name, svc] of services) {
     assert.ok(svc.mem_limit, `${name} has no mem_limit`);
