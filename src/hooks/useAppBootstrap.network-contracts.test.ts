@@ -42,3 +42,12 @@ test("Supabase legacy cache warm-up is opt-in and never blocks app-shell readine
   assert.match(source, /runAfterIdle\(\(\) => \{[\s\S]*refreshSupabaseRepositoryCache\(\)/);
   assert.doesNotMatch(source, /refreshSupabaseRepositoryCache\(\)[\s\S]{0,240}\.finally\(/);
 });
+
+test("the saved location is never refreshed in the background", () => {
+  // No live watch, and no re-read on launch or on returning to the foreground.
+  assert.doesNotMatch(source, /startLocationWatch|stopLocationWatch/);
+  assert.doesNotMatch(source, /refreshLocation\(\)/);
+  // The only automatic read is the very first fix, when none has ever been saved.
+  assert.match(source, /if \(state\.lastLocationFixAt !== undefined\) return;/);
+  assert.match(source, /state\.refreshLocation\(\{ force: true \}\)/);
+});

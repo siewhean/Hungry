@@ -192,46 +192,20 @@ export function useAppBootstrap() {
   }, []);
 
   useEffect(() => {
-    // Re-read GPS on every launch and on each return to the foreground once the
-    // last fix is stale; the store skips it unless permission is granted.
-    const refreshLocation = () => {
-      void useLocationStore.getState().refreshLocation();
+    // The saved location is never refreshed in the background, so Home does not shift under the
+    // diner. A fix is read only when none has ever been saved; every other update is the diner's
+    // own action ("Use my location", picking an area, Settings).
+    const readFirstFix = () => {
+      const state = useLocationStore.getState();
+      if (state.lastLocationFixAt !== undefined) return;
+      void state.refreshLocation({ force: true });
     };
-    const refreshLocationOnLaunch = () => {
-      void useLocationStore.getState().refreshLocation({ force: true });
-    };
-    // The persisted permission must be restored before the launch check.
-    let unsubscribeHydration: (() => void) | undefined;
+    // The persisted permission must be restored before the check.
     if (useLocationStore.persist.hasHydrated()) {
-      refreshLocationOnLaunch();
-    } else {
-      unsubscribeHydration = useLocationStore.persist.onFinishHydration(refreshLocationOnLaunch);
+      readFirstFix();
+      return undefined;
     }
-    // While the app is open and the phone's own location is in use, follow it as the diner moves.
-    const syncLocationWatch = () => {
-      const locationState = useLocationStore.getState();
-      if (
-        AppState.currentState === "active" &&
-        locationState.permission === "granted" &&
-        !locationState.manualCoordinate
-      ) {
-        void locationState.startLocationWatch();
-      } else {
-        locationState.stopLocationWatch();
-      }
-    };
-    syncLocationWatch();
-    const unsubscribeLocationStore = useLocationStore.subscribe(syncLocationWatch);
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") refreshLocation();
-      syncLocationWatch();
-    });
-    return () => {
-      unsubscribeHydration?.();
-      unsubscribeLocationStore();
-      useLocationStore.getState().stopLocationWatch();
-      subscription.remove();
-    };
+    return useLocationStore.persist.onFinishHydration(readFirstFix);
   }, []);
 
   useEffect(() => {
