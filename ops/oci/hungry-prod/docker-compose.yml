@@ -167,10 +167,9 @@ services:
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
       SUPABASE_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      # The router has one global switch. Seven functions are verify_jwt = false in
-      # supabase/config.toml and four need a user JWT, so this stays false until the router
-      # gets a per-function list (README, "Known gaps").
-      VERIFY_JWT: "false"
+      # On: the router (functions-sync.sh builds it) checks the JWT of every function except the seven
+      # with verify_jwt = false in supabase/config.toml, which check their own worker tokens.
+      VERIFY_JWT: "true"
     volumes:
       - ./volumes/functions:/home/deno/functions
       - deno-cache:/root/.cache/deno

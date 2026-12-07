@@ -41,7 +41,8 @@ docker compose config -q && docker compose up -d db
 docker compose ps               # wait for db "healthy"
 ```
 
-4. Edge Functions: copy the 11 folders from `supabase/functions` (plus `_shared`) into
+4. Edge Functions (use `functions-sync.sh`; pause the 13 cron jobs on the VM first with
+   `update cron.job set active = false`, so the VM does not act on copied data before cutover): copy the 11 folders from `supabase/functions` (plus `_shared`) into
    `volumes/functions/`, and copy Supabase's router from
    `docker/volumes/functions/main` of the supabase/supabase repo into `volumes/functions/main`
    (same tag as the `edge-runtime` image). Then `docker compose up -d`.
@@ -57,10 +58,9 @@ part-way, passwords are not set and auth cannot finish its migrations.
 
 ## Known gaps (fixed in Stage 2, the restore rehearsal)
 
-- **Per-function JWT checks.** The router has one `VERIFY_JWT` switch. Seven functions are
-  `verify_jwt = false` in `supabase/config.toml`; `check-photo-safety`, `ingest-menu-photo`,
-  `mood-search` and `ops-dishes-draft` need a user token. Until the router gets a list, the stack
-  runs with the switch off, so those four must check the user themselves. Confirm before cutover.
+- **Per-function JWT checks.** Done: `functions-sync.sh` builds Supabase's router with the seven
+  `verify_jwt = false` functions (from `supabase/config.toml`) exempt, and compose sets `VERIFY_JWT: "true"`.
+  Check one function that needs a user token (it must answer 401 without one) before cutover.
 - **Rate-limit client IP.** Requests arrive through Cloudflare and Kong; check that GoTrue sees the
   caller's IP (otherwise all users share one limit).
 - **Cron and Vault.** Vault URLs for the 13 cron jobs must point at the new functions

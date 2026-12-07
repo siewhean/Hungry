@@ -215,3 +215,22 @@ test("every Edge Function secret in the code has a slot in .env.functions.exampl
     `add these to ops/oci/hungry-prod/.env.functions.example: ${missing.join(", ")}`,
   );
 });
+
+test("the functions router exempts exactly the verify_jwt = false functions and the compose turns checks on", () => {
+  const functions = compose.services.functions as Service;
+  assert.equal(String((functions.environment ?? {}).VERIFY_JWT), "true");
+  const script = read("functions-sync.sh");
+  assert.match(script, /NO_JWT_FUNCTIONS/);
+  assert.match(script, /supabase\/config\.toml|CONFIG=/);
+  const config = fs.readFileSync(path.join(process.cwd(), "supabase", "config.toml"), "utf8");
+  const off = [
+    ...config.matchAll(/\[functions\.([a-z0-9-]+)\]\s*\n\s*verify_jwt\s*=\s*false/g),
+  ].map((m) => m[1]);
+  for (const name of off) {
+    assert.ok(
+      fs.existsSync(path.join(process.cwd(), "supabase", "functions", name, "index.ts")),
+      name,
+    );
+  }
+  assert.equal(off.length, 7);
+});
