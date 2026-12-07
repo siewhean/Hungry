@@ -57,7 +57,7 @@ SSH=(ssh -i "$VM_KEY" -o IdentitiesOnly=yes "$VM")
 DEST=/opt/hungry-prod/volumes/functions
 # tar over ssh: no rsync needed on the VM. The new tree is built beside the old one and swapped in.
 "${SSH[@]}" "rm -rf $DEST.new && mkdir -p $DEST.new"
-COPYFILE_DISABLE=1 tar -C "$ROOT/supabase/functions" --exclude='main' --exclude='*.test.ts' --exclude='deno.lock' -czf - . | "${SSH[@]}" "tar -xzf - -C $DEST.new"
-COPYFILE_DISABLE=1 tar -C "$TMP/main" -czf - . | "${SSH[@]}" "mkdir -p $DEST.new/main && tar -xzf - -C $DEST.new/main"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$ROOT/supabase/functions" --exclude='main' --exclude='*.test.ts' --exclude='deno.lock' -czf - . | "${SSH[@]}" "tar -xzf - -C $DEST.new"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$TMP/main" -czf - . | "${SSH[@]}" "mkdir -p $DEST.new/main && tar -xzf - -C $DEST.new/main"
 "${SSH[@]}" "rm -rf $DEST.old && { [ ! -d $DEST ] || mv $DEST $DEST.old; } && mv $DEST.new $DEST && ls $DEST"
 echo "copied. On the VM: cd /opt/hungry-prod && docker compose up -d --no-deps functions"
