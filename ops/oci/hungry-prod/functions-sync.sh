@@ -53,9 +53,11 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 build_router "$TMP/main"
-RSH="ssh -i '$VM_KEY' -o IdentitiesOnly=yes"
-ssh -i "$VM_KEY" -o IdentitiesOnly=yes "$VM" "mkdir -p /opt/hungry-prod/volumes/functions/main"
-# Functions and _shared; tests and the platform-only main folder stay out.
-rsync -az --delete --exclude 'main' --exclude '*.test.ts' --exclude 'deno.lock' -e "$RSH" "$ROOT/supabase/functions/" "$VM:/opt/hungry-prod/volumes/functions/"
-rsync -az --delete -e "$RSH" "$TMP/main/" "$VM:/opt/hungry-prod/volumes/functions/main/"
+SSH=(ssh -i "$VM_KEY" -o IdentitiesOnly=yes "$VM")
+DEST=/opt/hungry-prod/volumes/functions
+# tar over ssh: no rsync needed on the VM. The new tree is built beside the old one and swapped in.
+"${SSH[@]}" "rm -rf $DEST.new && mkdir -p $DEST.new"
+COPYFILE_DISABLE=1 tar -C "$ROOT/supabase/functions" --exclude='main' --exclude='*.test.ts' --exclude='deno.lock' -czf - . | "${SSH[@]}" "tar -xzf - -C $DEST.new"
+COPYFILE_DISABLE=1 tar -C "$TMP/main" -czf - . | "${SSH[@]}" "mkdir -p $DEST.new/main && tar -xzf - -C $DEST.new/main"
+"${SSH[@]}" "rm -rf $DEST.old && { [ ! -d $DEST ] || mv $DEST $DEST.old; } && mv $DEST.new $DEST && ls $DEST"
 echo "copied. On the VM: cd /opt/hungry-prod && docker compose up -d --no-deps functions"
