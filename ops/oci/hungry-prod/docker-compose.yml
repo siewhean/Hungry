@@ -58,6 +58,10 @@ services:
     image: supabase/gotrue:v2.199.0
     container_name: hungry-prod-auth
     mem_limit: ${AUTH_MEMORY_LIMIT:-256m}
+    # The VM's default resolver cannot resolve api.usehungry.com (the hook URL).
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     depends_on:
       db:
         condition: service_healthy
@@ -85,7 +89,9 @@ services:
       GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
       GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: "true"
       GOTRUE_HOOK_SEND_EMAIL_ENABLED: "true"
-      GOTRUE_HOOK_SEND_EMAIL_URI: http://functions:9000/send-email
+      # GoTrue only allows http hook URLs for localhost, so call the public https address
+      # (kong leaves /functions/v1 open; the function checks the signed hook itself).
+      GOTRUE_HOOK_SEND_EMAIL_URI: https://api.usehungry.com/functions/v1/send-email
       GOTRUE_HOOK_SEND_EMAIL_SECRETS: ${SEND_EMAIL_HOOK_SECRET}
       # Password rules, MFA off: same as supabase/config.toml.
       GOTRUE_PASSWORD_MIN_LENGTH: 10
