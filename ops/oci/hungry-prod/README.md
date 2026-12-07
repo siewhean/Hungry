@@ -42,7 +42,7 @@ docker compose ps               # wait for db "healthy"
 ```
 
 4. Edge Functions (use `functions-sync.sh`; pause the 13 cron jobs on the VM first with
-   `update cron.job set active = false`, so the VM does not act on copied data before cutover): copy the 11 folders from `supabase/functions` (plus `_shared`) into
+   `select cron.alter_job(jobid, active := false) from cron.job`, so the VM does not act on copied data before cutover): copy the 11 folders from `supabase/functions` (plus `_shared`) into
    `volumes/functions/`, and copy Supabase's router from
    `docker/volumes/functions/main` of the supabase/supabase repo into `volumes/functions/main`
    (same tag as the `edge-runtime` image). Then `docker compose up -d`.
