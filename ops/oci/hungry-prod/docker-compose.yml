@@ -159,6 +159,10 @@ services:
     image: supabase/edge-runtime:v1.79.2
     container_name: hungry-prod-functions
     mem_limit: ${FUNCTIONS_MEMORY_LIMIT:-768m}
+    # The VM's default resolver cannot resolve api.usehungry.com (SUPABASE_URL).
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     depends_on:
       db:
         condition: service_healthy
@@ -168,7 +172,9 @@ services:
       - .env.functions
     environment:
       JWT_SECRET: ${JWT_SECRET}
-      SUPABASE_URL: http://kong:8000
+      # Public https address: send-email builds the emailed confirm link from it and refuses http,
+      # and hosted prod uses its public URL here too. Calls go out through the tunnel.
+      SUPABASE_URL: ${API_EXTERNAL_URL}
       SUPABASE_PUBLIC_URL: ${API_EXTERNAL_URL}
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
