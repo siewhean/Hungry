@@ -5,7 +5,9 @@
 #   ANON_KEY  the VM's public anon key (required; public by design, every app copy carries it)
 # It swaps the old hosted-prod URL and anon key (read from .env.production) in .env.production and
 # eas.json. That covers the `production` and `development` build profiles, which both used hosted prod.
-# Staging profiles (preview, internal-alpha) keep their own URL and are not touched.
+# INCLUDE_STAGING=1 also moves the staging profiles (preview, internal-alpha, and .env.staging if
+# present) to the same stack. Use it while the VM is the only working backend: those builds then see
+# the prod data and prod accounts.
 set -euo pipefail
 
 NEW_URL="${NEW_URL:-https://api.usehungry.com}"
@@ -29,4 +31,19 @@ for path in (".env.production", "eas.json"):
     open(path, "w").write(text)
     print(f"{path}: {n} replacement(s)")
 PY
-git --no-pager diff --stat -- .env.production eas.json
+if [ "${INCLUDE_STAGING:-0}" = "1" ]; then
+NEW_URL="$NEW_URL" ANON_KEY="$ANON_KEY" python3 - <<'PY'
+import json, os
+new_url, new_key = os.environ["NEW_URL"], os.environ["ANON_KEY"]
+env = json.load(open("eas.json"))["build"]["preview"]["env"]
+old_url, old_key = env["EXPO_PUBLIC_SUPABASE_URL"], env["EXPO_PUBLIC_SUPABASE_ANON_KEY"]
+for path in ("eas.json", ".env.staging"):
+    if not os.path.exists(path):
+        continue
+    text = open(path).read()
+    n = text.count(old_url) + text.count(old_key)
+    open(path, "w").write(text.replace(old_url, new_url).replace(old_key, new_key))
+    print(f"{path}: {n} staging replacement(s)")
+PY
+fi
+git --no-pager diff --stat -- .env.production .env.staging eas.json
