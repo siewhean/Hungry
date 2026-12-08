@@ -34,6 +34,7 @@ import {
   EyeOff,
   FileText,
   Flame,
+  Footprints,
   Volume2,
   Folder,
   Gift,
@@ -79,6 +80,7 @@ import {
   ThumbsDown,
   ThumbsUp,
   Trash2,
+  Undo2,
   User,
   UserPlus,
   UserX,
@@ -265,6 +267,11 @@ const APP_SYMBOLS = {
   notHalal: { ios: "xmark.circle", lucide: CircleX },
   halalUnknown: { ios: "questionmark.circle", lucide: CircleHelp },
   checkedDate: { ios: "calendar", lucide: Calendar },
+  // Decide for me deck
+  /** Bring back the last card swiped away. */
+  undo: { ios: "arrow.uturn.backward", lucide: Undo2 },
+  /** Walking time to a stall. */
+  walk: { ios: "figure.walk", lucide: Footprints },
 } as const satisfies Record<string, { ios: SFSymbolName; lucide: LucideIcon; filled?: boolean }> &
   Record<ReviewTasteTagSymbol, unknown>;
 

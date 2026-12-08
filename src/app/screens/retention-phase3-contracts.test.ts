@@ -55,23 +55,28 @@ test("dishes show when they were last updated and never a stock photo", () => {
     read("src/lib/services/supabase/supabaseRepository.ts"),
     /updatedAt: toString\(row\.updated_at\) \|\| undefined/,
   );
-  for (const path of [
-    "src/app/screens/discover/DecideForMeResultScreen.tsx",
-    "src/app/screens/detail/DishDetailScreenV2.tsx",
-  ]) {
-    const source = read(path);
-    assert.match(source, /formatDishUpdated\(/, path);
-    assert.match(source, /<NoDishPhoto/, path);
-  }
+  const detail = read("src/app/screens/detail/DishDetailScreenV2.tsx");
+  assert.match(detail, /formatDishUpdated\(/);
+  assert.match(detail, /<NoDishPhoto/);
+  // The Decide deck draws its own no-photo card: an orange plate with the stall's logo chip.
+  const decideCard = read("src/components/decide/DecideCard.tsx");
+  assert.match(decideCard, /if \(!dish\.imageUrl\) return plate;/);
+  assert.match(decideCard, /fallback=\{plate\}/);
+  assert.match(decideCard, /<StallLogoMark/);
 });
 
-test("Decide For Me offers backup picks and a Not for me swap", () => {
+test("Decide For Me is a swipe deck: Not today, I'd eat this and Undo", () => {
   const source = read("src/app/screens/discover/DecideForMeResultScreen.tsx");
-  assert.match(source, /label="Another pick"/);
-  assert.match(source, /type: "dismissed"/);
-  assert.match(source, /Other picks/);
-  assert.match(source, /getOtherPicks\(candidates, resultIndex\)/);
-  assert.match(source, /buildAlternativeReason\(pick, dish, pickMatch\)/);
+  assert.match(source, /type: direction === "right" \? "dish_like" : "dismissed"/);
+  assert.match(
+    source,
+    /const result = swipeDeck\(current, direction, decideFoodTypeKey\(dish\)\);/,
+  );
+  assert.match(source, /undoDeck\(deckRef\.current\)/);
+  const stack = read("src/components/decide/DecideCardStack.tsx");
+  assert.match(stack, /label="Not today"/);
+  assert.match(stack, /label="I'd eat this"/);
+  assert.match(stack, /label="Undo"/);
 });
 
 test("dish pages can add to a list in production", () => {

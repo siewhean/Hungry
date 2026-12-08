@@ -108,9 +108,12 @@ test("L13: pressing the Map toggle does not preload the Mapbox screen", () => {
   );
 });
 
-test("M18: the Decide price uses the accessible accent colour", () => {
-  const decide = readRepoFile("src/app/screens/discover/DecideForMeResultScreen.tsx");
-  assert.match(decide, /style=\{\{ color: palette\.accentText \}\}>\s*\{formatDishPrice\(dish\)\}/);
+test("M18: Decide prices use the Nunito price type, white on the dark deck", () => {
+  const card = readRepoFile("src/components/decide/DecideCard.tsx");
+  assert.match(card, /variant=\{price \? "price" : "bodySmallBold"\}/);
+  assert.match(card, /style=\{\{ color: palette\.textOnDark \}\}/);
+  const match = readRepoFile("src/components/decide/DecideMatchView.tsx");
+  assert.match(match, /<AppText variant="price" style=\{\{ color: palette\.textOnDark \}\}>/);
 });
 
 test("L7/L12: catalog detail shows address and hours once, Crave never claims 'seen it all' empty", () => {

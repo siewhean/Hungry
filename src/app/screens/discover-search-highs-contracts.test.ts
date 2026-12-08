@@ -72,7 +72,11 @@ test("Decide for me picks and logs once, on the result screen, at the effective 
   // discover/decide.render.test.tsx).
   assert.doesNotMatch(result, /buttonId: "decide_for_me"/);
   assert.match(result, /recordImpression\("decide", \[dish\.id\]\)/);
-  assert.match(result, /isLocationApproximate \? undefined : formatDistance/);
+  // The default point is not where the diner is: no area is named from it.
+  assert.match(
+    result,
+    /isLocationApproximate\s*\? undefined\s*: getNearestSingaporeAreaWithin\(locationLatitude, locationLongitude\)/,
+  );
 });
 
 test("Discover rails no longer claim prep times or curation they do not have", () => {

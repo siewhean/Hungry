@@ -516,7 +516,7 @@ export const EXPERIMENTS = {
     primaryMetric: "profile_shared",
     guardrailMetrics: ["dish_favourited", "profile_viewed", "profile_item_opened"],
   },
-  /** Decide for Me quiz length; read in DecideForMeQuizScreen, which only Discover's Decide button opens. */
+  /** Decide for Me quiz length; read in DecideForMeQuizScreen, which nothing opens since Decide went straight to the swipe deck (old links only). */
   decide_quiz_v1: {
     variants: ["control", "two_questions"],
     fallback: "control",
@@ -544,7 +544,7 @@ export const EXPERIMENTS = {
     hypothesis:
       "A first search within 1 km instead of 500 m cuts no-match results and left-out quiz answers without making the pick too far to walk to.",
     primaryMetric: "decide_for_me_result_shown",
-    guardrailMetrics: ["directions_opened", "decide_for_me_no_match", "decide_reroll"],
+    guardrailMetrics: ["directions_opened", "decide_for_me_no_match", "decide_swipe"],
     minSamplePerArm: 1500,
   },
   /**

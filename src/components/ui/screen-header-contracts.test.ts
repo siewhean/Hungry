@@ -609,7 +609,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(
     discover,
-    /const handleDecideForMe = \(\) => \{[\s\S]*navigation\.navigate\("DecideForMeQuiz"\)/,
+    /const handleDecideForMe = \(\) => \{[\s\S]*navigation\.navigate\("DecideForMeResult", \{ surface: "discover" \}\)/,
   );
   assert.match(
     discover,
