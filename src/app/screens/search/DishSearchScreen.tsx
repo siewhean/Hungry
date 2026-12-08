@@ -38,6 +38,14 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { formatBrowseDistance } from "@/features/search/browseGrid";
 import { ResultsNotes } from "@/features/search/ResultsNotes";
 import { useTypeaheadMatches } from "@/features/search/useTypeaheadMatches";
+import { recallSuggestions } from "@/features/search/suggestionMemory";
+import { prefetchOpeningResults } from "@/features/search/resultsPrefetch";
+import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
+import { roundCoordinate } from "@/features/search/browseGrid";
+import {
+  POPULAR_SUGGESTIONS_KEY,
+  useSuggestionMemoryStore,
+} from "@/store/useSuggestionMemoryStore";
 import {
   CATALOG_SUGGEST_MIN_CHARS,
   type CatalogRawDishCard,
@@ -76,7 +84,8 @@ const SUGGESTION_KIND_LABELS: Record<CatalogSuggestion["kind"], string> = {
   place: "Mall, hawker centre or food court",
   stall: "Stall",
 };
-const SUGGEST_DEBOUNCE_MS = 200;
+/** Short: most texts are answered on the phone first (suggestionMemory), this only refreshes. */
+const SUGGEST_DEBOUNCE_MS = 150;
 
 /** Food types open dish results; stalls and places open stall results. */
 function suggestionMode(suggestion: CatalogSuggestion): BrowseMode {
@@ -113,7 +122,12 @@ export function DishSearchScreen() {
     query: string;
     items: CatalogSuggestion[];
   }>({ query: "", items: [] });
-  const [popularFoodTypes, setPopularFoodTypes] = useState<CatalogSuggestion[]>([]);
+  // Shown at once from the last visit's copy, then refreshed.
+  const [popularFoodTypes, setPopularFoodTypes] = useState<CatalogSuggestion[]>(
+    () => useSuggestionMemoryStore.getState().answers[POPULAR_SUGGESTIONS_KEY]?.items ?? [],
+  );
+  const rememberSuggestions = useSuggestionMemoryStore((state) => state.remember);
+  const rememberedAnswers = useSuggestionMemoryStore((state) => state.answers);
   const permission = useLocationStore((state) => state.permission);
   const currentLocation = useLocationStore((state) => state.currentLocation);
   const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
@@ -133,9 +147,17 @@ export function DishSearchScreen() {
     reportError(error, { surface: "search_home", load });
   }, []);
   const showSuggestions = trimmedSearchText.length >= CATALOG_SUGGEST_MIN_CHARS;
-  const suggestions = suggestionResult.query === trimmedSearchText ? suggestionResult.items : [];
-  const suggestionsLoading = showSuggestions && suggestionResult.query !== trimmedSearchText;
-  const matches = useTypeaheadMatches(trimmedSearchText, showSuggestions);
+  // Answers are aged from when Search opened (render stays pure).
+  const [openedAt] = useState(() => Date.now());
+  // Answered on the phone while the server's answer is on its way (or instead of it).
+  const recalled = showSuggestions
+    ? recallSuggestions(rememberedAnswers, trimmedSearchText, openedAt)
+    : undefined;
+  const suggestions =
+    suggestionResult.query === trimmedSearchText ? suggestionResult.items : (recalled?.items ?? []);
+  const suggestionsLoading =
+    showSuggestions && suggestionResult.query !== trimmedSearchText && !recalled?.complete;
+  const matches = useTypeaheadMatches(trimmedSearchText, showSuggestions, selectedCategory);
 
   // Popular food types fill the empty state; suggestions follow the text as it is typed.
   useEffect(() => {
@@ -143,13 +165,14 @@ export function DishSearchScreen() {
     getCatalogRawService()
       .suggest("")
       .then((items) => {
+        rememberSuggestions(POPULAR_SUGGESTIONS_KEY, items);
         if (active) setPopularFoodTypes(items);
       })
       .catch((error) => reportLoadError("popular_food_types", error));
     return () => {
       active = false;
     };
-  }, [reportLoadError]);
+  }, [rememberSuggestions, reportLoadError]);
 
   // The arm is peeked (no exposure) to choose what to fetch; exposure waits until the
   // section is on screen. Both arms end with a list, so eligibility never depends on the arm.
@@ -244,13 +267,16 @@ export function DishSearchScreen() {
     enabled: featuredEligible,
   });
 
+  const recalledComplete = Boolean(recalled?.complete);
   useEffect(() => {
-    if (!showSuggestions) return;
+    // A complete answer on the phone is what the server would say: no request.
+    if (!showSuggestions || recalledComplete) return;
     let active = true;
     const timer = setTimeout(() => {
       getCatalogRawService()
         .suggest(trimmedSearchText)
         .then((items) => {
+          rememberSuggestions(trimmedSearchText, items);
           if (active) setSuggestionResult({ query: trimmedSearchText, items });
         })
         .catch((error) => {
@@ -263,7 +289,7 @@ export function DishSearchScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [reportLoadError, showSuggestions, trimmedSearchText]);
+  }, [recalledComplete, rememberSuggestions, reportLoadError, showSuggestions, trimmedSearchText]);
 
   useEffect(() => {
     // A fade only: sliding the page in while the keyboard opens moves the field under the thumb.
@@ -311,6 +337,27 @@ export function DishSearchScreen() {
       return;
     }
     openResults(suggestion.label, "search_suggestion", suggestionMode(suggestion));
+  };
+
+  // Press-in starts what the next screen will read, so it opens with it (or with it on its way).
+  const pressInCoordinate = {
+    latitude: roundCoordinate(featuredCoordinate.latitude),
+    longitude: roundCoordinate(featuredCoordinate.longitude),
+  };
+  const prefetchResultsFor = (text: string, mode: BrowseMode = "dishes") =>
+    prefetchOpeningResults({
+      text,
+      category: selectedCategory,
+      coordinate: pressInCoordinate,
+      mode,
+    });
+  const prefetchSuggestion = (suggestion: CatalogSuggestion) => {
+    if (suggestion.kind === "place") return;
+    if (suggestion.kind === "stall" && suggestion.venueId) {
+      prefetchStallPage(suggestion.venueId);
+      return;
+    }
+    prefetchResultsFor(suggestion.label, suggestionMode(suggestion));
   };
 
   const openMatchedDish = (dish: CatalogRawDishCard, position: number) => {
@@ -490,6 +537,7 @@ export function DishSearchScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Search for ${trimmedSearchText}`}
               onPress={() => openResults(searchText, "search_typed")}
+              onPressIn={() => prefetchResultsFor(searchText)}
               style={({ pressed }) => rowStyle(pressed)}
             >
               <AppSymbol name="search" color={palette.orangeText} size={18} />
@@ -521,6 +569,7 @@ export function DishSearchScreen() {
                           : `Search ${suggestion.label}, ${SUGGESTION_KIND_LABELS[suggestion.kind]}`
                       }
                       onPress={() => openSuggestion(suggestion, "typeahead")}
+                      onPressIn={() => prefetchSuggestion(suggestion)}
                       style={({ pressed }) => rowStyle(pressed)}
                     >
                       <AppSymbol name={iconName} color={palette.textMuted} size={18} />
@@ -552,8 +601,12 @@ export function DishSearchScreen() {
                   {`No matches for “${trimmedSearchText}”. Check the spelling or try a shorter word.`}
                 </AppText>
               ) : null
-            ) : matches.status === "ready" ? (
-              <View accessibilityLabel="Matching dishes and stalls" style={{ gap: spacing[2] }}>
+            ) : matches.status === "ready" || matches.status === "refining" ? (
+              <View
+                accessibilityLabel="Matching dishes and stalls"
+                accessibilityState={{ busy: matches.status === "refining" }}
+                style={{ gap: spacing[2], opacity: matches.status === "refining" ? 0.6 : 1 }}
+              >
                 {matches.dishes.length > 0 ? (
                   <AppText accessibilityRole="header" variant="h3">
                     Dishes
@@ -566,6 +619,7 @@ export function DishSearchScreen() {
                     fallbackSymbol="dish"
                     imageUrl={dish.imageUrl}
                     onPress={() => openMatchedDish(dish, position)}
+                    onPressIn={() => prefetchDishPage(dish.id, dish.venueId)}
                     subtitle={`${dish.venueName}${dish.price != null ? ` · S$${dish.price.toFixed(2)}` : ""}`}
                     title={dish.name}
                   />
@@ -587,6 +641,7 @@ export function DishSearchScreen() {
                     imageUrl={stall.logoUrl ?? stall.imageUrl}
                     imageFit="contain"
                     onPress={() => openMatchedStall(stall, position)}
+                    onPressIn={() => prefetchStallPage(stall.id)}
                     subtitle={stall.buildingName ?? "Singapore"}
                     title={stall.name}
                   />
@@ -709,6 +764,7 @@ export function DishSearchScreen() {
                           setSearchText(query);
                           openResults(query, "search_recent");
                         }}
+                        onPressIn={() => prefetchResultsFor(query)}
                         style={{
                           alignItems: "center",
                           flexDirection: "row",
@@ -760,6 +816,7 @@ export function DishSearchScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`Search ${item.label}`}
                   onPress={() => openSuggestion(item, "popular")}
+                  onPressIn={() => prefetchSuggestion(item)}
                   style={[
                     shadows.card,
                     {
@@ -947,6 +1004,7 @@ function TypeaheadRow({
   imageFit = "cover",
   imageUrl,
   onPress,
+  onPressIn,
   subtitle,
   title,
 }: {
@@ -956,6 +1014,7 @@ function TypeaheadRow({
   imageFit?: "cover" | "contain";
   imageUrl?: string;
   onPress: () => void;
+  onPressIn?: () => void;
   subtitle: string;
   title: string;
 }) {
@@ -979,6 +1038,7 @@ function TypeaheadRow({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
+      onPressIn={onPressIn}
       style={({ pressed }) => ({ ...rowStyleFor(palette, spacing, pressed), minHeight: 56 })}
     >
       {imageUrl ? (

@@ -12,6 +12,16 @@ function isSearchHistoryAllowed() {
   return useUIStore.getState().allowSearchHistory;
 }
 
+/** Typed texts are kept with their suggestions too; they go when history is cleared. */
+function clearSuggestionMemory() {
+  // Required lazily: the suggestion store reads the catalogue types, which this store must not load early.
+  (
+    require("./useSuggestionMemoryStore") as typeof import("./useSuggestionMemoryStore")
+  ).useSuggestionMemoryStore
+    .getState()
+    .clear();
+}
+
 function normalizeSearchQuery(query: string) {
   return sanitizeSearchQuery(query);
 }
@@ -54,8 +64,14 @@ export const useSearchStore = create<SearchState>()(
             (value) => value.toLowerCase() !== query.toLowerCase(),
           ),
         })),
-      clearSearchHistory: () => set({ recentSearches: [] }),
-      clearSearchState: () => set({ recentSearches: [] }),
+      clearSearchHistory: () => {
+        clearSuggestionMemory();
+        set({ recentSearches: [] });
+      },
+      clearSearchState: () => {
+        clearSuggestionMemory();
+        set({ recentSearches: [] });
+      },
     }),
     {
       name: "hungry-search-v1",

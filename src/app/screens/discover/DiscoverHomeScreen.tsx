@@ -141,6 +141,7 @@ import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tast
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import { markCatalogTap } from "@/lib/monitoring/catalogPerformance";
+import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { Bite } from "@/lib/services/types";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
@@ -1467,6 +1468,8 @@ export function DiscoverHomeScreen({
     if (topDish?.id) {
       prefetchDishDetail(topDish.id, repository);
     }
+    // Called on press-in only: start the stall page's own reads.
+    prefetchStallPage(venue.id);
   };
   // `position` is the stall's place in its list, for the card-opened event.
   const openAreaStall = (venue: (typeof areaStallCards)[number]["venue"], position: number) => {
@@ -1667,6 +1670,8 @@ export function DiscoverHomeScreen({
       prefetchDishDetail(bite.dishId, repository);
       prefetchStallDetail(bite.venueId, repository);
       preloadRoute(navigation, "DishDetail", { dishId: bite.dishId });
+      // A press also starts the dish page's own read (once, within the press budget).
+      prefetchDishPage(bite.dishId, bite.venueId);
     },
     [navigation, repository],
   );
@@ -1763,7 +1768,8 @@ export function DiscoverHomeScreen({
     );
   }, [unfilteredEditorChoiceCards, unfilteredQuickBiteCards, unfilteredTrendingCards]);
 
-  const prefetchStallShowcaseCard = useCallback(
+  // Press-in (not the idle warm-up below): also start the page's own reads.
+  const warmStallShowcaseCard = useCallback(
     (card: DiscoverStallShowcaseCard) => {
       prefetchStallDetail(card.venue.id, repository);
       prefetchDishDetail(card.heroDish.id, repository);
@@ -1778,6 +1784,15 @@ export function DiscoverHomeScreen({
       }
     },
     [isUserMode, navigation, repository],
+  );
+
+  /** A press on a showcase card also starts the stall page's own reads. */
+  const prefetchStallShowcaseCard = useCallback(
+    (card: DiscoverStallShowcaseCard) => {
+      warmStallShowcaseCard(card);
+      prefetchStallPage(card.venue.id);
+    },
+    [warmStallShowcaseCard],
   );
 
   const openStallShowcaseCard = useCallback(
@@ -1809,7 +1824,7 @@ export function DiscoverHomeScreen({
   useEffect(() => {
     const cancelPrefetch = scheduleIdleWork(
       () => {
-        stallShowcaseCards.slice(0, 2).forEach(prefetchStallShowcaseCard);
+        stallShowcaseCards.slice(0, 2).forEach(warmStallShowcaseCard);
       },
       { timeout: 700, fallbackDelayMs: 160 },
     );
@@ -1817,7 +1832,7 @@ export function DiscoverHomeScreen({
     return () => {
       cancelPrefetch();
     };
-  }, [prefetchStallShowcaseCard, stallShowcaseCards]);
+  }, [warmStallShowcaseCard, stallShowcaseCards]);
 
   const discoverRailLayout = useMemo<DiscoverRailLayout>(
     () => ({
@@ -2659,7 +2674,10 @@ export function DiscoverHomeScreen({
                       pick={pick}
                       measureCatalogPaint={index < 3}
                       width={mallCardWidth}
-                      onPressIn={() => prefetchDishDetail(pick.dish.id, repository)}
+                      onPressIn={() => {
+                        prefetchDishDetail(pick.dish.id, repository);
+                        prefetchDishPage(pick.dish.id, pick.dish.venueId);
+                      }}
                       onPress={() => {
                         markCatalogTap("dish", pick.dish.id);
                         navigation.navigate("DishDetail", {
@@ -2736,7 +2754,7 @@ export function DiscoverHomeScreen({
                 });
                 openBiteDish(bite, "trending_bite_card");
               }}
-              onPrefetch={(bite) => prefetchBiteCard(bite)}
+              onPrefetch={prefetchBiteCard}
               onSeeAll={
                 canOpenDiscoverCollection ? () => openDiscoverCollection("trending") : undefined
               }
@@ -2764,7 +2782,7 @@ export function DiscoverHomeScreen({
                 });
                 openBiteDish(bite, "trending_bite_card");
               }}
-              onPrefetch={(bite) => prefetchBiteCard(bite)}
+              onPrefetch={prefetchBiteCard}
               onSeeAll={
                 canOpenDiscoverCollection ? () => openDiscoverCollection("trending") : undefined
               }
