@@ -43,6 +43,11 @@ import {
   getServiceProvider,
 } from "@/lib/services/serviceProvider";
 import { useDelayedLoadingSkeleton } from "@/hooks/useDelayedLoadingSkeleton";
+import {
+  loadReviewFeedFirstPage,
+  readRememberedReviewFeed,
+  REVIEW_FEED_PAGE_SIZE,
+} from "@/features/review/reviewFeedCache";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useStallHistoryStore } from "@/store/useStallHistoryStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
@@ -85,7 +90,6 @@ type RootNavigation = CompositeNavigationProp<
   NativeStackNavigationProp<RootStackParamList>
 >;
 
-const REVIEW_FEED_PAGE_SIZE = 50;
 /** A focus refetch runs when the loaded page is older than this (e.g. after posting a review). */
 const REVIEW_FEED_STALE_MS = 15_000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -314,6 +318,22 @@ const ReviewTile = memo(function ReviewTile({
 
 // ─── ReviewFeedScreen ─────────────────────────────────────────────────────────
 
+function toFeedItem(
+  repository: ReturnType<typeof getDataRepository>,
+  entry: RecentReviewFeedEntry,
+): ReviewFeedItem {
+  return {
+    review: entry.review,
+    dish: repository.getDishById(entry.dishId),
+    dishId: entry.dishId,
+    dishName: entry.dishName,
+    venueName: entry.venueName,
+    venueId: entry.venueId,
+    // Keyed by the review id only: never embed the review text in an id.
+    interactionId: makeReviewInteractionId(entry.dishId, entry.review.id, 0),
+  };
+}
+
 export function ReviewFeedScreen() {
   const navigation = useNavigation<RootNavigation>();
   const { palette, spacing, semanticSpacing } = useHungryTheme();
@@ -328,14 +348,26 @@ export function ReviewFeedScreen() {
 
   const [chipId, setChipId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(null);
+  // The last first page this account saw fills the grid at once; the load on first focus then
+  // replaces it with the server's answer.
+  const rememberedFeed = useMemo(
+    () => (serviceProviderMode === "mock" ? undefined : readRememberedReviewFeed(viewerId)),
+    // Read once, when the tab mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(() =>
+    rememberedFeed ? rememberedFeed.entries.map((entry) => toFeedItem(repository, entry)) : null,
+  );
   const [serviceLoadFailed, setServiceLoadFailed] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [searchState, setSearchState] = useState<ReviewSearchState | null>(null);
   const searchLoadIdRef = useRef(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(false);
+  const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(
+    rememberedFeed?.hasMore ?? false,
+  );
   // Bumped when saved blocks load or a report/block succeeds, so the feed re-filters.
   const [safetyFilterVersion, setSafetyFilterVersion] = useState(0);
   const bumpSafetyFilter = useCallback(() => setSafetyFilterVersion((current) => current + 1), []);
@@ -345,9 +377,13 @@ export function ReviewFeedScreen() {
   hasLoadedItemsRef.current = (serviceReviewItems?.length ?? 0) > 0;
   const lastServiceLoadAtRef = useRef(0);
   /** Where the next older page starts: the last raw row of the last page, not the last shown. */
-  const feedCursorRef = useRef<{ before: string; beforeId: string } | undefined>(undefined);
+  const feedCursorRef = useRef<{ before: string; beforeId: string } | undefined>(
+    rememberedFeed?.nextCursor,
+  );
   /** Newest created_at loaded, so a refocus asks only for newer reviews. */
-  const newestCreatedAtRef = useRef<string | undefined>(undefined);
+  const newestCreatedAtRef = useRef<string | undefined>(
+    rememberedFeed?.entries[0]?.review.createdAt,
+  );
   const searchBarWidth = screenWidth - spacing[8];
   const tileSize = (screenWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
   const headerActionSize = spacing[8] + spacing[2.5];
@@ -374,16 +410,7 @@ export function ReviewFeedScreen() {
   }, [bumpSafetyFilter]);
 
   const toServiceFeedItem = useCallback(
-    (entry: RecentReviewFeedEntry): ReviewFeedItem => ({
-      review: entry.review,
-      dish: repository.getDishById(entry.dishId),
-      dishId: entry.dishId,
-      dishName: entry.dishName,
-      venueName: entry.venueName,
-      venueId: entry.venueId,
-      // Keyed by the review id only: never embed the review text in an id.
-      interactionId: makeReviewInteractionId(entry.dishId, entry.review.id, 0),
-    }),
+    (entry: RecentReviewFeedEntry): ReviewFeedItem => toFeedItem(repository, entry),
     [repository],
   );
 
@@ -397,13 +424,19 @@ export function ReviewFeedScreen() {
     ) => {
       const loadId = ++serviceLoadIdRef.current;
       try {
-        const page = await getHungryService().reviews.listRecentReviewsPage({
-          limit: REVIEW_FEED_PAGE_SIZE,
-          ...(mode === "append" ? { before: cursor?.before, beforeId: cursor?.beforeId } : {}),
-          ...(mode === "prepend" && newestCreatedAtRef.current
-            ? { after: newestCreatedAtRef.current }
-            : {}),
-        });
+        // The newest page is shared with Splash's warm-up and remembered for the next launch.
+        const page =
+          mode === "replace"
+            ? await loadReviewFeedFirstPage(viewerId)
+            : await getHungryService().reviews.listRecentReviewsPage({
+                limit: REVIEW_FEED_PAGE_SIZE,
+                ...(mode === "append"
+                  ? { before: cursor?.before, beforeId: cursor?.beforeId }
+                  : {}),
+                ...(mode === "prepend" && newestCreatedAtRef.current
+                  ? { after: newestCreatedAtRef.current }
+                  : {}),
+              });
         if (loadId !== serviceLoadIdRef.current) return;
         lastServiceLoadAtRef.current = Date.now();
         const items = page.entries.map(toServiceFeedItem);
@@ -444,7 +477,7 @@ export function ReviewFeedScreen() {
         setServiceLoadFailed(true);
       }
     },
-    [showToast, toServiceFeedItem],
+    [showToast, toServiceFeedItem, viewerId],
   );
 
   // Loads on first focus. Coming back with a stale page adds only the newer reviews on top,
