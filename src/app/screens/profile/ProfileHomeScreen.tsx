@@ -32,6 +32,8 @@ import {
 import { formatMemberSince } from "@/features/profile/relativeDate";
 import { pluralLabel } from "@/features/profile/plural";
 import { useProfileFavouriteDishes } from "@/features/profile/useProfileFavouriteDishes";
+import { useRememberedState } from "@/features/profile/useRememberedState";
+import { readCacheKey } from "@/store/useReadCacheStore";
 import { useReviewDishDetails } from "@/features/profile/useReviewDishDetails";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
@@ -132,17 +134,21 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   // The posts feed is archived: no Posts tab and no post reads without it.
   const socialFeedEnabled = FEATURE_FLAGS.socialFeedEnabled;
   /** Your approved follower/following counts; null until loaded, "unavailable" after a failed read. */
-  const [followCounts, setFollowCounts] = useState<
+  // The last answers this account saw fill the page on the first frame; each read below then
+  // refreshes them in the background.
+  const [followCounts, setFollowCounts, rememberFollowCounts] = useRememberedState<
     | {
         followersCount: number;
         followingCount: number;
       }
     | "unavailable"
-    | null
-  >(null);
+  >(hasAccountProfile ? readCacheKey(profile.id, `follow-counts:${profile.id}`) : null);
   const shareSheetRef = useRef<BottomSheetModal>(null);
   /** Incoming pending follow requests; null until loaded. */
-  const [followRequestCount, setFollowRequestCount] = useState<number | null>(null);
+  const [followRequestCount, setFollowRequestCount, rememberFollowRequestCount] =
+    useRememberedState<number>(
+      hasAccountProfile ? readCacheKey(profile.id, "follow-request-count") : null,
+    );
   const triedStallIds = useMemo(
     () =>
       Object.values(stallInteractions)
@@ -171,7 +177,9 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   // Bumped when the user deletes a post, so the grid drops it on return.
   const publishedPostsVersion = usePublishedPostStore((state) => state.version);
   /** Own server reviews; null until the first load finishes. */
-  const [ownReviews, setOwnReviews] = useState<Review[] | null>(null);
+  const [ownReviews, setOwnReviews, rememberOwnReviews] = useRememberedState<Review[]>(
+    hasAccountProfile ? readCacheKey(profile.id, "own-reviews") : null,
+  );
   const [ownReviewsFailed, setOwnReviewsFailed] = useState(false);
   /** The first page was full, so Review history holds more than the list shows. */
   const [ownReviewsReloadKey, setOwnReviewsReloadKey] = useState(0);
@@ -388,6 +396,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
         if (!isActive) return;
         ownReviewsLoadedRef.current = { at: Date.now(), key: loadKey };
         setOwnReviews(rows);
+        rememberOwnReviews(rows);
       })
       .catch((error) => {
         reportError(error, { screen: "ProfileHome", action: "load_own_reviews" });
@@ -463,7 +472,9 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       .social.getFollowCounts(profile.id)
       .then((counts) => {
         // No row is not "loading" either: the tiles must never shimmer forever.
-        if (isActive) setFollowCounts(counts ?? "unavailable");
+        if (!isActive) return;
+        setFollowCounts(counts ?? "unavailable");
+        if (counts) rememberFollowCounts(counts);
       })
       .catch((error) => {
         reportError(error, { screen: "ProfileHome", action: "load_follow_counts" });
@@ -484,7 +495,9 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     void getHungryService()
       .social.getFollowRequestCount()
       .then((count) => {
-        if (isActive) setFollowRequestCount(count);
+        if (!isActive) return;
+        setFollowRequestCount(count);
+        rememberFollowRequestCount(count);
       })
       .catch((error) => {
         reportError(error, { screen: "ProfileHome", action: "load_follow_request_count" });

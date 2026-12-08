@@ -16,9 +16,12 @@ import Constants from "expo-constants";
 import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
 import { onboardingEntryRoute } from "@/app/navigation/onboardingEntry";
 import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { warmReviewFeed } from "@/features/review/reviewFeedCache";
+import { getServiceProvider } from "@/lib/services/serviceProvider";
 import { HUNGRY_LOGO_ICON, HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useMerchantStore } from "@/store/useMerchantStore";
+import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useHungryTheme, type HungryTheme } from "@/theme";
 import { AppText } from "@/components/ui";
@@ -158,8 +161,18 @@ export function SplashScreen({ navigation }: Props) {
   }, [isAuthReady]);
 
   useEffect(() => {
-    if (opensHome) void warmHomeFeed();
-  }, [opensHome]);
+    if (!opensHome) return;
+    void warmHomeFeed();
+    // The Reviews tab opens on the same first page: start it while the splash shows.
+    // A restored session whose profile has not loaded yet has no account id to key it by.
+    const viewerId = useProfileStore.getState().profile.id;
+    if (
+      getServiceProvider().mode === "supabase" &&
+      (!isAuthenticated || viewerId !== "guest-user")
+    ) {
+      void warmReviewFeed(viewerId);
+    }
+  }, [isAuthenticated, opensHome]);
 
   // Leave as soon as auth/bootstrap is ready, keeping only a short minimum.
   useEffect(() => {

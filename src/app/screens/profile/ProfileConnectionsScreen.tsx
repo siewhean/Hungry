@@ -33,6 +33,13 @@ import { useTasteMatches } from "@/features/social/useTasteMatches";
 import { reportError } from "@/lib/monitoring/reportError";
 import { confirmAction } from "@/lib/runtime/confirmAction";
 import { getHungryService } from "@/lib/services/serviceProvider";
+import { useRememberedState } from "@/features/profile/useRememberedState";
+import {
+  forgetCachedRead,
+  peekCachedRead,
+  readCacheKey,
+  rememberCachedRead,
+} from "@/store/useReadCacheStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -83,6 +90,14 @@ const CONNECTIONS_PAGE_SIZE = 100;
 /** People-search results shown under your Following list. */
 const FIND_PEOPLE_LIMIT = 20;
 const FIND_PEOPLE_DEBOUNCE_MS = 350;
+
+type RememberedConnections = { people: UserProfileItem[]; rowCount: number };
+
+function rememberedConnections(key: string): RememberedConnections | undefined {
+  const value = peekCachedRead<RememberedConnections>(key)?.value;
+  if (!value || !Array.isArray(value.people) || value.people.length === 0) return undefined;
+  return value;
+}
 
 function toPersonItems(users: { userId: string; displayName: string; avatarUrl?: string }[]) {
   return users
@@ -254,10 +269,10 @@ function ProfileConnectionsScreen({ navigation }: Props) {
       : undefined;
   const [venueFilter, setVenueFilter] = useState(feedVenue?.venueId ? feedVenue : undefined);
   const [sort, setSort] = useState<PeopleSort>("match");
-  const [followCounts, setFollowCounts] = useState<{
+  const [followCounts, setFollowCounts, rememberFollowCounts] = useRememberedState<{
     followersCount: number;
     followingCount: number;
-  } | null>(null);
+  }>(isAuthenticated ? readCacheKey(profile.id, `follow-counts:${targetUserId}`) : null);
   const [requestCount, setRequestCount] = useState(0);
   const weeklyRanks = useWeeklyRanks(FEATURE_FLAGS.foodPortfolioEnabled && isAuthenticated);
 
@@ -271,7 +286,9 @@ function ProfileConnectionsScreen({ navigation }: Props) {
     void getHungryService()
       .social.getFollowCounts(targetUserId)
       .then((counts) => {
-        if (isActive) setFollowCounts(counts);
+        if (!isActive) return;
+        setFollowCounts(counts);
+        if (counts) rememberFollowCounts(counts);
       })
       .catch((error) => {
         reportError(error, { screen: "ProfileConnections", action: "load_follow_counts" });
@@ -289,14 +306,29 @@ function ProfileConnectionsScreen({ navigation }: Props) {
     return () => {
       isActive = false;
     };
-  }, [isAuthenticated, isOwnProfile, targetUserId]);
+  }, [isAuthenticated, isOwnProfile, rememberFollowCounts, setFollowCounts, targetUserId]);
   // Lists come only from the server for the profile being viewed; local follow state
   // only drives each row's Follow button.
-  const [people, setPeople] = useState<UserProfileItem[]>([]);
-  const [isLoadingConnections, setIsLoadingConnections] = useState(true);
+  // The last list this account saw for the person and tab shows at once while the server answers.
+  const connectionsKey = isAuthenticated
+    ? readCacheKey(
+        profile.id,
+        `connections:${targetUserId}:${isFollowingTab ? "following" : "followers"}`,
+      )
+    : null;
+  const firstRemembered = useMemo(
+    () => (connectionsKey ? rememberedConnections(connectionsKey) : undefined),
+    // Read once, when the screen opens; tab switches read their own key in the load effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [people, setPeople] = useState<UserProfileItem[]>(firstRemembered?.people ?? []);
+  const [isLoadingConnections, setIsLoadingConnections] = useState(!firstRemembered);
   // Server rows fetched so far (offset for the next page) and whether another page may exist.
-  const [loadedRowCount, setLoadedRowCount] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
+  const [loadedRowCount, setLoadedRowCount] = useState(firstRemembered?.rowCount ?? 0);
+  const [hasMore, setHasMore] = useState(
+    firstRemembered ? firstRemembered.rowCount === CONNECTIONS_PAGE_SIZE : false,
+  );
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   // Private account (viewer not an approved follower) or blocked pair: the lists are hidden.
   const [listsHidden, setListsHidden] = useState(false);
@@ -338,11 +370,18 @@ function ProfileConnectionsScreen({ navigation }: Props) {
     let isActive = true;
     listGeneration.current += 1;
     const service = getHungryService().social;
-    setIsLoadingConnections(true);
+    // A remembered list stays on screen while the fresh one loads; without one, show the spinner.
+    const remembered = connectionsKey ? rememberedConnections(connectionsKey) : undefined;
+    const showsRemembered = Boolean(remembered);
+    setIsLoadingConnections(!remembered);
     setListsHidden(false);
     setLoadFailed(false);
-    setHasMore(false);
-    setLoadedRowCount(0);
+    setPeople(remembered?.people ?? []);
+    setHasMore(remembered ? remembered.rowCount === CONNECTIONS_PAGE_SIZE : false);
+    setLoadedRowCount(remembered?.rowCount ?? 0);
+    if (remembered && isFollowingTab && isOwnProfile) {
+      markFollowedUserIds(remembered.people.map((person) => person.userId));
+    }
 
     void Promise.all([
       loadPage(0),
@@ -360,10 +399,20 @@ function ProfileConnectionsScreen({ navigation }: Props) {
         setPeople(mergePeople([], nextPeople));
         setLoadedRowCount(rowCount);
         setHasMore(rowCount === CONNECTIONS_PAGE_SIZE);
+        if (connectionsKey) {
+          // An empty or hidden list is forgotten so a later visit never shows people who left it.
+          if (canView && nextPeople.length > 0) {
+            rememberCachedRead(connectionsKey, { people: nextPeople, rowCount });
+          } else {
+            forgetCachedRead(connectionsKey);
+          }
+        }
       })
       .catch((error) => {
         reportError(error, { screen: "ProfileConnections", action: "load_connections" });
         if (!isActive) return;
+        // A failed refresh keeps the remembered list; the error state is only for an empty one.
+        if (showsRemembered) return;
         setPeople([]);
         setLoadFailed(true);
       })
@@ -375,7 +424,15 @@ function ProfileConnectionsScreen({ navigation }: Props) {
     return () => {
       isActive = false;
     };
-  }, [isOwnProfile, loadPage, reloadKey, targetUserId]);
+  }, [
+    connectionsKey,
+    isFollowingTab,
+    isOwnProfile,
+    loadPage,
+    markFollowedUserIds,
+    reloadKey,
+    targetUserId,
+  ]);
 
   const loadMore = useCallback(() => {
     if (isLoadingConnections || isLoadingMore || !hasMore || loadFailed) return;
