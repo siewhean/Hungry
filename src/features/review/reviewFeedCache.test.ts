@@ -6,7 +6,6 @@ import {
   resetServiceProvider,
   setServiceProvider,
 } from "@/lib/services/serviceProvider";
-import { resetSharedReads } from "@/lib/services/supabase/shareInFlight";
 import type { RecentReviewFeedEntry, RecentReviewFeedPage } from "@/lib/services/types";
 import { clearCachedReads } from "@/store/useReadCacheStore";
 import {
@@ -14,12 +13,13 @@ import {
   readRememberedReviewFeed,
   REVIEW_FEED_REMEMBERED_ENTRIES,
   rememberReviewFeed,
+  resetPendingReviewFeedLoads,
   warmReviewFeed,
 } from "./reviewFeedCache";
 
 beforeEach(() => {
   clearCachedReads();
-  resetSharedReads();
+  resetPendingReviewFeedLoads();
 });
 afterEach(() => resetServiceProvider());
 

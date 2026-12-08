@@ -1,5 +1,4 @@
 import { getHungryService } from "@/lib/services/serviceProvider";
-import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import type { RecentReviewFeedPage } from "@/lib/services/types";
 import { peekCachedRead, readCacheKey, rememberCachedRead } from "@/store/useReadCacheStore";
 
@@ -40,19 +39,36 @@ export function rememberReviewFeed(
   } satisfies Pick<RecentReviewFeedPage, "entries" | "hasMore">);
 }
 
+const pendingFirstPages = new Map<string, Promise<RecentReviewFeedPage>>();
+
+/** Forget requests still on their way. Tests call this so one test's hung read is not joined by the next. */
+export function resetPendingReviewFeedLoads(): void {
+  pendingFirstPages.clear();
+}
+
 /**
  * The newest page of reviews. Splash starts it and the tab joins it, so a diner who opens the tab
  * seconds after launch does not send the request twice. A good answer is remembered for next time.
+ * The request is shared only while it is on its way: once it ends, the next call is a new request.
  */
 export function loadReviewFeedFirstPage(
   viewerId: string | null | undefined,
 ): Promise<RecentReviewFeedPage> {
+  const key = viewerId ?? "guest";
+  const pending = pendingFirstPages.get(key);
+  if (pending) return pending;
   const service = getHungryService();
-  return shareInFlight(service, `reviews-feed:${viewerId ?? "guest"}`, async () => {
-    const page = await service.reviews.listRecentReviewsPage({ limit: REVIEW_FEED_PAGE_SIZE });
-    rememberReviewFeed(viewerId, page);
-    return page;
-  });
+  const request = service.reviews
+    .listRecentReviewsPage({ limit: REVIEW_FEED_PAGE_SIZE })
+    .then((page) => {
+      rememberReviewFeed(viewerId, page);
+      return page;
+    })
+    .finally(() => {
+      if (pendingFirstPages.get(key) === request) pendingFirstPages.delete(key);
+    });
+  pendingFirstPages.set(key, request);
+  return request;
 }
 
 /** Called while the splash shows. Never throws: the tab owns the error and the retry. */
