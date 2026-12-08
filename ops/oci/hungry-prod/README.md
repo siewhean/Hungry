@@ -25,6 +25,14 @@ vector, pg_trgm, supabase_vault. The `supabase/postgres:17` image has them.
    records) or use a separate domain for the API. Create tunnel `hungry-prod`, public hostname to
    `http://kong:8000`, and copy the tunnel token.
 
+## Google sign-in (from the Mac)
+
+GoTrue on the VM starts with Google off. To turn it on: in Google Cloud Console, open the Web application OAuth
+client the app uses and add `https://api.usehungry.com/auth/v1/callback` to its Authorised redirect URIs, then run
+`VM=opc@129.146.6.204 VM_KEY="$HOME/.ssh/<key>" ops/oci/hungry-prod/google-signin.sh`. It asks for the client ID and
+secret (secret hidden), sets `AUTH_GOOGLE_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` in `.env`, recreates
+only the auth container and checks GoTrue reports Google as on. The iPhone app needs no new build for this.
+
 ## Steps (sh, on the VM)
 
 ```bash

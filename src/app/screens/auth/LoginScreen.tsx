@@ -254,7 +254,7 @@ export function LoginScreen({ navigation, route }: Props) {
                     <Input
                       autoCapitalize="none"
                       autoCorrect={false}
-                      keyboardType="email-address"
+                      keyboardType="default"
                       textContentType="emailAddress"
                       autoComplete="email"
                       returnKeyType="next"
