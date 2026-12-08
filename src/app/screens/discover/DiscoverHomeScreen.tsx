@@ -51,6 +51,7 @@ import { WhatsHerePanel } from "@/components/discover/WhatsHerePanel";
 import { UsualAreaChips } from "@/components/discover/UsualAreaChips";
 import { usualAreasFor } from "@/features/discover/usualAreas";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { useHomeVarietyStore } from "@/store/useHomeVarietyStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { HomeFeedbackCard } from "@/components/feedback/HomeFeedbackCard";
 import { WelcomeBackCard } from "@/components/home/WelcomeBackCard";
@@ -85,6 +86,7 @@ import {
   tasteOrderBites,
 } from "@/features/discover/homeRanking";
 import { boostNetworkBites } from "@/features/discover/networkPicks";
+import { varyOrder } from "@/features/discover/homeVariety";
 import { useNetworkStallPicks } from "@/features/discover/useNetworkStallPicks";
 import { NetworkPicksSection } from "@/components/discover/home/NetworkPicksSection";
 import { WeeklyBoardCard } from "@/components/discover/home/WeeklyBoardCard";
@@ -176,6 +178,7 @@ import {
 import {
   DISCOVER_TEXT_LINK_HIT_SLOP,
   FOOD_STYLE_RAIL_INSET,
+  railSnapProps,
   type DiscoverRailLayout,
 } from "@/components/discover/home/homeLayout";
 import {
@@ -627,9 +630,23 @@ export function DiscoverHomeScreen({
     isUserMode && isSignedIn && FEATURE_FLAGS.followConnectionsEnabled,
     networkReloadKey,
   );
-  const tasteOrdered = useMemo(
+  const rankedTasteOrdered = useMemo(
     () => boostNetworkBites(palateOrdered.bites, palateOrdered.reasons, networkPicks),
     [networkPicks, palateOrdered],
+  );
+  // Each visit deals the same ranked dishes a little differently, and what was shown last time
+  // moves down, so Home is not the same every time (homeVariety.ts). The seed holds all visit.
+  const varietySeed = useHomeVarietyStore((state) => state.seed);
+  const varietyAvoidIds = useHomeVarietyStore((state) => state.avoidIds);
+  const varietyAvoid = useMemo(() => new Set(varietyAvoidIds), [varietyAvoidIds]);
+  const varyBites = useCallback(
+    (bites: readonly Bite[]) =>
+      varyOrder(bites, (bite) => bite.dishId, { seed: varietySeed, avoid: varietyAvoid }),
+    [varietyAvoid, varietySeed],
+  );
+  const tasteOrdered = useMemo(
+    () => ({ bites: varyBites(rankedTasteOrdered.bites), reasons: rankedTasteOrdered.reasons }),
+    [rankedTasteOrdered, varyBites],
   );
   // A dish shows in the first rail (top to bottom) it qualifies for, not in all of them.
   const [pickedTrendingCards, quickBiteCards, editorChoiceCards, budgetCards, lateNightCards] =
@@ -638,34 +655,48 @@ export function DiscoverHomeScreen({
         pickRailsWithoutRepeats(
           [
             {
-              bites: isDiscoverFiltering
-                ? filterDiscoverBites(discoverBiteCollections.trending)
-                : discoverBiteCollections.trending,
+              bites: varyBites(
+                isDiscoverFiltering
+                  ? filterDiscoverBites(discoverBiteCollections.trending)
+                  : discoverBiteCollections.trending,
+              ),
               max: TRENDING_LIST_ROWS,
             },
             { bites: tasteOrdered.bites, max: 6, keepWhenThin: true },
             {
-              bites: isDiscoverFiltering
-                ? filterDiscoverBites(discoverBiteCollections.editorChoice)
-                : discoverBiteCollections.editorChoice,
+              bites: varyBites(
+                isDiscoverFiltering
+                  ? filterDiscoverBites(discoverBiteCollections.editorChoice)
+                  : discoverBiteCollections.editorChoice,
+              ),
               max: 6,
             },
             {
-              bites: isDiscoverFiltering
-                ? filterDiscoverBites(discoverBiteCollections.budget)
-                : discoverBiteCollections.budget,
+              bites: varyBites(
+                isDiscoverFiltering
+                  ? filterDiscoverBites(discoverBiteCollections.budget)
+                  : discoverBiteCollections.budget,
+              ),
               max: 6,
             },
             {
-              bites: isDiscoverFiltering
-                ? filterDiscoverBites(discoverBiteCollections.lateNight)
-                : discoverBiteCollections.lateNight,
+              bites: varyBites(
+                isDiscoverFiltering
+                  ? filterDiscoverBites(discoverBiteCollections.lateNight)
+                  : discoverBiteCollections.lateNight,
+              ),
               max: 5,
             },
           ],
           isDiscoverFiltering ? 1 : MIN_DISCOVER_RAIL_ITEMS,
         ),
-      [discoverBiteCollections, filterDiscoverBites, isDiscoverFiltering, tasteOrdered.bites],
+      [
+        discoverBiteCollections,
+        filterDiscoverBites,
+        isDiscoverFiltering,
+        tasteOrdered.bites,
+        varyBites,
+      ],
     );
   // The main rail keeps its dishes when it is thin, so "Most reviewed" yields the ones both would
   // show; with fewer than a rail's worth left it is hidden rather than repeat the first rail.
@@ -680,6 +711,26 @@ export function DiscoverHomeScreen({
         : pickedTrendingCards,
     [isDiscoverFiltering, pickedTrendingCards, quickBiteCards],
   );
+  // A coming-back diner after a long gap gets a new deal; leaving Home starts the gap's clock.
+  useEffect(() => {
+    if (!isFocused) return undefined;
+    useHomeVarietyStore.getState().beginVisit();
+    return () => useHomeVarietyStore.getState().endVisit();
+  }, [isFocused]);
+  // What is on the rails now is remembered, so next visit it moves down and other dishes lead.
+  const shownDishIdsKey = [
+    ...trendingCards,
+    ...quickBiteCards,
+    ...editorChoiceCards,
+    ...budgetCards,
+    ...lateNightCards,
+  ]
+    .map((bite) => bite.dishId)
+    .join("\u001f");
+  useEffect(() => {
+    if (!isFocused || !shownDishIdsKey) return;
+    useHomeVarietyStore.getState().recordShown(shownDishIdsKey.split("\u001f"));
+  }, [isFocused, shownDishIdsKey]);
   // Live builds read the names of saved and reviewed dishes in one batched call (at most 200).
   const familiarDishIdsKey = [
     ...new Set([...profile.favouriteDishIds, ...profile.reviewedDishIds]),
@@ -1945,6 +1996,7 @@ export function DiscoverHomeScreen({
       resetKey={isDiscoverFiltering ? "filtered" : "all"}
       style={edgeToEdgeHorizontalScrollStyle}
       contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
+      {...railSnapProps(stallRailCardWidth, spacing[3])}
       renderItem={({ building, venue, topDish }, stallIndex) => (
         <StallRailCard
           key={venue.id}
@@ -2095,6 +2147,7 @@ export function DiscoverHomeScreen({
               showsHorizontalScrollIndicator={false}
               style={edgeToEdgeHorizontalScrollStyle}
               contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
+              {...railSnapProps(stallRailCardWidth, spacing[3])}
             >
               {nearbyPlaces.map(({ building, stallCount, distanceMeters }) => (
                 <StallRailCard
@@ -2143,6 +2196,7 @@ export function DiscoverHomeScreen({
             colors={[palette.orange]}
             onRefresh={() => {
               Haptics.selectionAsync();
+              useHomeVarietyStore.getState().reshuffle();
               setNetworkReloadKey((key) => key + 1);
               void reloadDiscover();
             }}
