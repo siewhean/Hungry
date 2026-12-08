@@ -84,14 +84,14 @@ export function MoreLikeThisRail({
                 <AccessibleImage
                   source={{ uri: imageUrl }}
                   contentFit="cover"
-                  style={{ width: "100%", height: TILE_WIDTH * 0.62 }}
+                  style={{ width: "100%", height: TILE_WIDTH * 0.9 }}
                   decorative
                 />
               ) : hasPhotos ? (
                 <View
                   style={{
                     backgroundColor: palette.bgSoft,
-                    height: TILE_WIDTH * 0.62,
+                    height: TILE_WIDTH * 0.9,
                     width: "100%",
                   }}
                 />

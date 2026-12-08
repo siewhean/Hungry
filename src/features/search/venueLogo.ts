@@ -33,10 +33,15 @@ export function getBrandfetchLogoUrl(name?: string | null) {
   return `https://cdn.brandfetch.io/${domain}?c=${clientId}`;
 }
 
+function isStoredLogoHost(hostname: string) {
+  return hostname.endsWith(".r2.dev");
+}
+
 function isStoredLogo(value?: string) {
   if (!value) return false;
   try {
-    return new URL(value).pathname.startsWith(STORAGE_OBJECT_PATH);
+    const url = new URL(value);
+    return url.pathname.startsWith(STORAGE_OBJECT_PATH) || isStoredLogoHost(url.hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -55,7 +60,9 @@ export function getVenueLogoDomain(logoUrl?: string) {
   try {
     const url = new URL(normalized);
     // Our own stored copy says nothing about the brand's domain, so it gets no favicon fallback.
-    if (url.pathname.startsWith(STORAGE_OBJECT_PATH)) return undefined;
+    if (url.pathname.startsWith(STORAGE_OBJECT_PATH) || isStoredLogoHost(url.hostname.toLowerCase())) {
+      return undefined;
+    }
     if (url.hostname === CLEARBIT_LOGO_HOST) {
       return url.pathname.replace(/^\/+/, "").split("/")[0]?.toLowerCase() || undefined;
     }

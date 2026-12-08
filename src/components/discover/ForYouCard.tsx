@@ -69,7 +69,7 @@ export function ForYouCard({
       testID="for-you-card"
     >
       {imageUrl ? (
-        <View style={{ height: width ? 150 : 190 }}>
+        <View style={{ height: width ? Math.round(width * 0.92) : 230 }}>
           <AccessibleImage
             key={imageUrl}
             source={{ uri: imageUrl }}

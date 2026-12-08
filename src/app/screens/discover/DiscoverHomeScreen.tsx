@@ -335,8 +335,8 @@ export function DiscoverHomeScreen({
   const discoverContentGap = spacing[2];
   const decisionCardGap = discoverContentGap;
   const decisionCardInnerGap = spacing[2];
-  const discoverRailCardWidth = screenWidth * 0.55;
-  const discoverRailImageHeight = 130;
+  const discoverRailCardWidth = Math.round(Math.min(screenWidth * 0.43, 184));
+  const discoverRailImageHeight = discoverRailCardWidth;
   const decisionCardWidth = (screenWidth - semanticSpacing.screenEdge * 2 - decisionCardGap) / 2;
   const decisionCardPadding = spacing[2];
   const decisionCardIconSize = 36;
@@ -1945,8 +1945,8 @@ export function DiscoverHomeScreen({
 
   // Stall cards scroll sideways in a row, one row per section: a picture of the food (or the
   // stall's logo) over the name, rating, opening line and location.
-  const mallCardWidth = Math.min(screenWidth * 0.78, 320);
-  const stallRailCardWidth = Math.min(screenWidth * 0.62, 260);
+  const mallCardWidth = Math.round(Math.min(screenWidth * 0.62, 248));
+  const stallRailCardWidth = Math.round(Math.min(screenWidth * 0.52, 212));
   // "Not for me" on a recommended stall: hidden from Home's sections for 30 days.
   const openStallOptions = async (venue: (typeof areaStallCards)[number]["venue"]) => {
     const choice = await askChoice({

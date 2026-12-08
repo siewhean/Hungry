@@ -28,7 +28,7 @@ export function useStallShowcaseMetrics({
   const headingReserveHeight = typography.h2.lineHeight + spacing[3];
   const showcaseViewportHeight = Math.max(0, pageHeight - headingReserveHeight);
   const availableRowHeight = (showcaseViewportHeight - rowGap * 2) / 3;
-  const maxTallCardHeight = columnCardWidth * 1.1;
+  const maxTallCardHeight = columnCardWidth * 1.32;
   const tallCardHeight = Math.max(0, Math.floor(Math.min(availableRowHeight, maxTallCardHeight)));
   // Dish name (up to two lines), then the stall and price on one line.
   const compactCardDetailsHeight =

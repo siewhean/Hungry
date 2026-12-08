@@ -5,7 +5,7 @@ import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/component
 import { useHungryTheme } from "@/theme";
 
 /** Height of the picture band at the top of a stall card. */
-export const STALL_RAIL_IMAGE_HEIGHT = 156;
+export const STALL_RAIL_IMAGE_HEIGHT = 180;
 
 interface StallRailCardProps {
   name: string;
@@ -22,6 +22,7 @@ interface StallRailCardProps {
   /** A last line: "Be the first to review" (accent) or "Menu coming soon". */
   note?: { text: string; accent?: boolean };
   width: number;
+  imageHeight?: number;
   /** Closed stalls are dimmed, not hidden. */
   dimmed?: boolean;
   accessibilityLabel: string;
@@ -48,6 +49,7 @@ export function StallRailCard({
   locationLabel,
   note,
   width,
+  imageHeight,
   dimmed = false,
   accessibilityLabel,
   onPress,
@@ -55,6 +57,7 @@ export function StallRailCard({
   onOptions,
 }: StallRailCardProps) {
   const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
+  const resolvedImageHeight = imageHeight ?? Math.round(width * 0.9);
   return (
     <PressableScale
       accessibilityRole="button"
@@ -90,7 +93,7 @@ export function StallRailCard({
         style={{
           alignItems: "center",
           backgroundColor: palette.bgSoft,
-          height: STALL_RAIL_IMAGE_HEIGHT,
+          height: resolvedImageHeight,
           justifyContent: "center",
         }}
       >
@@ -98,7 +101,7 @@ export function StallRailCard({
           <>
             <AccessibleImage
               source={{ uri: imageUrl }}
-              style={{ height: STALL_RAIL_IMAGE_HEIGHT, width: "100%" }}
+              style={{ height: resolvedImageHeight, width: "100%" }}
               contentFit="cover"
               cachePolicy="memory-disk"
               transition={120}
