@@ -1,0 +1,16 @@
+# Cloudflare Worker that keeps catalog search answers in Cloudflare's Singapore cache for 60 s.
+# Deploy from sh's Mac (README.md). ANON_KEY is passed at deploy time with --var, not stored here.
+name = "hungry-catalog-edge-cache"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+# Only these three reads run through the Worker; every other API path goes straight to the VM.
+routes = [
+  { pattern = "api.usehungry.com/rest/v1/rpc/catalog_suggest", zone_name = "usehungry.com" },
+  { pattern = "api.usehungry.com/rest/v1/rpc/catalog_raw_dishes_page", zone_name = "usehungry.com" },
+  { pattern = "api.usehungry.com/rest/v1/rpc/catalog_raw_venues_page", zone_name = "usehungry.com" },
+]
+
+[observability]
+enabled = true

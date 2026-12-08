@@ -254,3 +254,24 @@ test("the catalog timing script only reads: everything runs in a transaction tha
   assert.match(script, /EXPO_PUBLIC_SUPABASE_ANON_KEY/);
   assert.doesNotMatch(script, /eyJ[A-Za-z0-9_-]{20,}/);
 });
+
+test("the catalog warm-up only reads, as the anon role, and logs failures", () => {
+  const sql = read("perf/warm-catalog.sql");
+  assert.match(sql, /^begin;$/m);
+  assert.match(sql, /^rollback;\s*$/m);
+  assert.doesNotMatch(sql, /^commit;/im);
+  assert.doesNotMatch(sql, /\b(insert into|update|delete from|truncate|alter|drop|create)\s/i);
+  assert.match(sql, /set local role anon;/);
+  assert.match(sql, /statement_timeout/);
+  // The same reads Search makes, so their index pages stay in memory.
+  for (const rpc of ["catalog_suggest", "catalog_raw_dishes_page", "catalog_raw_venues_page"]) {
+    assert.match(sql, new RegExp(`public\\.${rpc}\\(`));
+  }
+  const script = read("perf/warm-catalog.sh");
+  assert.match(script, /set -euo pipefail/);
+  assert.match(script, /docker exec -i "\$DB_CONTAINER" psql/);
+  assert.match(script, /FAILED[\s\S]*exit 1/);
+  assert.match(script, /MAX_LOG_BYTES/);
+  const readme = read("README.md");
+  assert.match(readme, /\*\/5 \* \* \* \* .*perf\/warm-catalog\.sh/);
+});

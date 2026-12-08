@@ -102,3 +102,23 @@ scripts/db/move-project.sh secrets         # Vault secrets; prints ACCOUNT_DELET
 Put the two printed tokens into `.env.functions` on the VM. Then `storage` (needs both service_role keys),
 the functions folders, and the smoke SQL. Stop `hungry-staging` first so the VM has memory to spare.
 Auth sessions are not copied: everyone signs in again at cutover.
+
+## Keep search data warm
+
+`perf/warm-catalog.sh` runs the reads Search makes (suggestions, dish and stall results for
+common and popular foods) every 5 minutes, so their pages stay in the database's memory. It is
+read-only (the SQL rolls back), runs as the anon role straight in the database (it never counts
+against a diner's request caps), and takes a few seconds of CPU. Measured before it: the first
+"ch" suggestion after a quiet spell took 2.5 s, warm 84 ms.
+```bash
+mkdir -p /opt/hungry-prod/perf /opt/hungry-prod/logs
+cp perf/warm-catalog.sh perf/warm-catalog.sql /opt/hungry-prod/perf/
+/opt/hungry-prod/perf/warm-catalog.sh && tail -1 /opt/hungry-prod/logs/warm-catalog.log
+# crontab -e   (add this line)
+*/5 * * * * /opt/hungry-prod/perf/warm-catalog.sh >/dev/null 2>&1
+```
+Each run adds one line to `/opt/hungry-prod/logs/warm-catalog.log` (`ok ... reads in N ms` or
+`FAILED ...`). To stop it, remove the crontab line.
+
+Search answers are also cached for 60 s in Cloudflare's Singapore edge by the Worker in
+`ops/cloudflare/catalog-edge-cache` (see its README).
