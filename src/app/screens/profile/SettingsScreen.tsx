@@ -724,6 +724,18 @@ export function SettingsScreen() {
         </SettingsSection>
       ) : null}
 
+      <SettingsSection editorial title="Hungry+">
+        <SettingsRow
+          {...neutralRow}
+          label="Hungry+ Membership"
+          description="Widgets, Hungry Squads, adaptive taste decks, and daily Tingkat crates."
+          icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
+          type="navigation"
+          onPress={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}
+          isLast
+        />
+      </SettingsSection>
+
       {/* Always open: it does not fold, and it sits above Notifications. */}
       <SettingsSection editorial title={t("settings.section.taste")}>
         <SettingsRow

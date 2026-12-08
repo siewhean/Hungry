@@ -9,6 +9,11 @@ config.resolver.extraNodeModules = {
   "@": path.resolve(__dirname, "src"),
 };
 
+config.resolver.assetExts = [
+  ...(config.resolver.assetExts || []),
+  "riv",
+];
+
 config.transformer.babelTransformerPath = path.join(
   __dirname,
   "scripts/metro-babel-transformer.cjs",

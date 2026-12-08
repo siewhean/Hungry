@@ -296,6 +296,7 @@ export type RootStackParamList = {
   EditProfile: undefined;
   ChangePassword: undefined;
   DesignGallery: undefined;
+  HungryPlusPaywall: { source?: string } | undefined;
   // V2 Prototypes
   PostComposerV2: { venueId?: string; dishId?: string } | undefined;
   StoryViewer: { initialStoryId: string };

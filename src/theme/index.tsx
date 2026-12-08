@@ -12,13 +12,9 @@ import {
   Nunito_500Medium,
   Nunito_600SemiBold,
   Nunito_700Bold,
+  Nunito_800ExtraBold,
 } from "@expo-google-fonts/nunito";
 import { useFonts as useMonoFonts, DMMono_400Regular } from "@expo-google-fonts/dm-mono";
-import {
-  useFonts as useFrauncesFonts,
-  Fraunces_700Bold,
-  Fraunces_900Black,
-} from "@expo-google-fonts/fraunces";
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useIncreaseContrast } from "@/hooks/useIncreaseContrast";
@@ -145,13 +141,10 @@ export function HungryThemeProvider({ children }: PropsWithChildren) {
     Nunito_500Medium,
     Nunito_600SemiBold,
     Nunito_700Bold,
+    Nunito_800ExtraBold,
   });
   const [monoLoaded] = useMonoFonts({
     DMMono_400Regular,
-  });
-  const [frauncesLoaded] = useFrauncesFonts({
-    Fraunces_700Bold,
-    Fraunces_900Black,
   });
 
   const theme = useMemo<Theme>(() => {
@@ -189,19 +182,10 @@ export function HungryThemeProvider({ children }: PropsWithChildren) {
       componentCornerCurve,
       contrastRatios,
       opacity,
-      fontsLoaded: nunitoLoaded && monoLoaded && frauncesLoaded,
+      fontsLoaded: nunitoLoaded && monoLoaded,
       reducedMotion,
     }),
-    [
-      colorScheme,
-      theme,
-      palette,
-      themedShadows,
-      nunitoLoaded,
-      monoLoaded,
-      frauncesLoaded,
-      reducedMotion,
-    ],
+    [colorScheme, theme, palette, themedShadows, nunitoLoaded, monoLoaded, reducedMotion],
   );
 
   return (

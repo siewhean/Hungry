@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" fill="#14100D"/>
+  <line x1="508" y1="0" x2="508" y2="1024" stroke="#FFFFFF" stroke-opacity="0.12" stroke-dasharray="8 8"/>
+  <line x1="0" y1="538" x2="1024" y2="538" stroke="#FFFFFF" stroke-opacity="0.12" stroke-dasharray="8 8"/>
+
+  <!-- Smooth-rimmed classic rooster bowl envelope (NO U-notch!) -->
+  <ellipse cx="508" cy="596" rx="322" ry="214" fill="none" stroke="#4DA6FF" stroke-width="3" stroke-dasharray="10 6"/>
+  <path d="M 224 624 Q 508 696 792 624" fill="none" stroke="#38BDF8" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <text x="508" y="694" fill="#38BDF8" font-family="sans-serif" font-size="13" text-anchor="middle">SMOOTH CONTINUOUS CERAMIC BOWL RIM (Center Y = 674, NO notch)</text>
+  <line x1="160" y1="810" x2="856" y2="810" stroke="#4DA6FF" stroke-width="2" stroke-dasharray="6 4"/>
+
+  <!-- Open inverted-U face dome (centered at X=508, Arch top Y=446 -> Rim Y=674) -->
+  <path d="M 326 654 L 326 550 A 182 104 0 0 1 690 550 L 690 654 Q 508 688 326 654 Z" fill="#2EE59D" fill-opacity="0.18" stroke="#2EE59D" stroke-width="3" stroke-dasharray="6 4"/>
+  <text x="508" y="534" fill="#2EE59D" font-family="sans-serif" font-size="17" font-weight="bold" text-anchor="middle">CENTERED OPEN-ARCH FACE DOME</text>
+  <text x="508" y="556" fill="#2EE59D" font-family="sans-serif" font-size="13" text-anchor="middle">Center X=508 · Includes 29px burnt-sienna overhang AO</text>
+
+  <!-- Plump Rim-Grip Paws -->
+  <ellipse cx="356" cy="668" rx="54" ry="58" transform="rotate(-34 356 668)" fill="#FF4D8D" fill-opacity="0.25" stroke="#FF4D8D" stroke-width="3"/>
+  <circle cx="356" cy="668" r="6" fill="#FF4D8D"/>
+  <text x="356" y="746" fill="#FF4D8D" font-family="sans-serif" font-size="13" text-anchor="middle">L PAW (356, 668)</text>
+
+  <ellipse cx="718" cy="634" rx="54" ry="58" transform="rotate(28 718 634)" fill="#FF4D8D" fill-opacity="0.25" stroke="#FF4D8D" stroke-width="3"/>
+  <circle cx="718" cy="634" r="6" fill="#FF4D8D"/>
+  <text x="718" y="712" fill="#FF4D8D" font-family="sans-serif" font-size="13" text-anchor="middle">R PAW (718, 634)</text>
+
+  <!-- Short Rounded Feet Zone (Both Naked & Costumed match bottom Y=846..848!) -->
+  <rect x="366" y="794" width="284" height="68" rx="22" fill="#FFD166" fill-opacity="0.18" stroke="#FFD166" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <text x="508" y="876" fill="#FFD166" font-family="sans-serif" font-size="14" font-weight="bold" text-anchor="middle">SHORT STUBBY FEET ZONE (Y: 804 to 866 — Matches Base &amp; Costumed!)</text>
+
+  <!-- Costumed 3 Marks Zone -->
+  <rect x="770" y="230" width="136" height="156" rx="18" fill="#C084FC" fill-opacity="0.18" stroke="#C084FC" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="838" y="218" fill="#C084FC" font-family="sans-serif" font-size="13" text-anchor="middle">COSTUMED 3 MARKS</text>
+
+  <text x="508" y="54" fill="#FFF8F2" font-family="sans-serif" font-size="24" font-weight="bold" text-anchor="middle">MUNCHY V8 — SMOOTH BOWL + SHORT LEGS ALIGNMENT GUIDE</text>
+  <text x="508" y="82" fill="#FFF8F2" fill-opacity="0.65" font-family="sans-serif" font-size="14" text-anchor="middle">Classic smooth-rimmed ceramic bowl · Short chubby feet (0.128 ratio) · 3-layer AO shadows</text>
+</svg>

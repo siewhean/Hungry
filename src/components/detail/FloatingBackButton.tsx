@@ -55,7 +55,12 @@ export function FloatingBackButton({
         style={[
           StyleSheet.absoluteFill,
           shadows.card,
-          { backgroundColor: palette.surface, borderRadius: radii.pill },
+          {
+            backgroundColor: palette.detailHeaderSurface,
+            borderColor: palette.detailHeaderBorder,
+            borderRadius: radii.pill,
+            borderWidth: StyleSheet.hairlineWidth,
+          },
           chipStyle,
         ]}
       />

@@ -3,6 +3,7 @@ import { PriceWithBasis } from "@/components/dish/PriceLabels";
 import { useMemo } from "react";
 
 import { AccessibleImage, AppText } from "@/components/ui";
+import { PressableScale } from "@/components/ui/PressableScale";
 import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { formatPriceWithBasis } from "@/features/detail/priceBasis";
@@ -139,36 +140,40 @@ export function StallMenuDishCard({
   onPress,
   likelyMatch = false,
   width,
-  isLeftColumn,
+  isLeftColumn: _isLeftColumn,
 }: MenuDishProps & {
   width: number;
-  /** The left tile draws the hairline between the two columns. */
+  /** Kept for compatibility; modern cards use clean spacing gutters instead of shared hairlines. */
   isLeftColumn: boolean;
 }) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { componentCornerCurve, palette, radii, shadows, spacing } = useHungryTheme();
   // One still photo per tile: no per-tile timers or measuring, and a swipe never fights the tap.
   const photo = useMemo(() => getStallDishPhotos(dish)[0], [dish]);
   const featured = isStallsPick(dish.availabilityFlags);
+  const photoHeight = Math.round(width * 0.72);
   const imageStyle = {
     width: "100%" as const,
-    height: width * 0.7,
+    height: photoHeight,
   };
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={menuDishAccessibilityLabel(dish, likelyMatch)}
       accessibilityHint="Opens this dish detail page"
       onPress={() => onPress(dish)}
-      // Square-cornered tiles that meet in the middle and run edge to edge.
-      style={{
-        width,
-        backgroundColor: palette.surface,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderColor: palette.border,
-        borderRightWidth: isLeftColumn ? StyleSheet.hairlineWidth : 0,
-        overflow: "hidden",
-      }}
+      style={[
+        {
+          width,
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: radii.lg,
+          borderWidth: StyleSheet.hairlineWidth,
+          overflow: "hidden",
+        },
+        componentCornerCurve,
+        shadows.card,
+      ]}
     >
       <View>
         {photo ? (
@@ -188,7 +193,7 @@ export function StallMenuDishCard({
             style={{
               left: spacing[2],
               position: "absolute",
-              top: width * 0.7 - spacing[2] - 22,
+              top: spacing[2],
             }}
           >
             {featured ? <StallPickLabel onPhoto /> : <MustOrderChip />}
@@ -196,17 +201,22 @@ export function StallMenuDishCard({
         ) : null}
         <View style={{ gap: spacing[1], padding: spacing[3] }}>
           {likelyMatch ? <LikelyMatchLabel /> : null}
-          <AppText variant="bodyBold" numberOfLines={2}>
+          <AppText variant="bodySmallBold" numberOfLines={2}>
             {dish.name}
           </AppText>
           {dish.description?.trim() ? (
-            <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+            <AppText variant="micro" tone="secondary" numberOfLines={1}>
               {dish.description}
             </AppText>
           ) : null}
           {/* Price on the left, rating on the right of the same row. */}
           <View
-            style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "space-between",
+              marginTop: spacing[0.5],
+            }}
           >
             {isSoldOut(dish.availabilityFlags) ? (
               <AppText variant="bodySmallBold" style={{ color: palette.error }}>
@@ -219,7 +229,7 @@ export function StallMenuDishCard({
           </View>
         </View>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 

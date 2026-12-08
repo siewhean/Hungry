@@ -94,6 +94,7 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "EditProfile",
   "ChangePassword",
   "DesignGallery",
+  "HungryPlusPaywall",
   "PostComposerV2",
   "StoryViewer",
   "AddStory",
@@ -402,6 +403,10 @@ const loadDesignGalleryScreen = () =>
   (
     require("@/app/screens/dev/DesignGalleryScreen") as typeof import("@/app/screens/dev/DesignGalleryScreen")
   ).DesignGalleryScreen;
+const loadHungryPlusPaywallScreen = () =>
+  (
+    require("@/app/screens/paywall/HungryPlusPaywallRouteScreen") as typeof import("@/app/screens/paywall/HungryPlusPaywallRouteScreen")
+  ).HungryPlusPaywallRouteScreen;
 const loadMerchantTabs = () =>
   (require("@/app/navigation/MerchantTabs") as typeof import("@/app/navigation/MerchantTabs"))
     .MerchantTabs;
@@ -903,6 +908,14 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           <RootStack.Screen getComponent={loadDecideForMeResultScreen} name="DecideForMeResult" />
           <RootStack.Screen getComponent={loadOfflineStateScreen} name="Offline" />
           <RootStack.Screen getComponent={loadNotFoundScreen} name="NotFound" />
+          <RootStack.Screen
+            getComponent={loadHungryPlusPaywallScreen}
+            name="HungryPlusPaywall"
+            options={{
+              presentation: "modal",
+              animation: "slide_from_bottom",
+            }}
+          />
           {!FEATURE_FLAGS.release01CoreOnly ? (
             <RootStack.Screen getComponent={loadQuickBitesScreen} name="QuickBites" />
           ) : null}

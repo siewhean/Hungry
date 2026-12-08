@@ -380,17 +380,42 @@ const scaleTypography = <T extends { fontSize: number; lineHeight: number }>(var
 });
 
 const baseTypography = {
-  display: { fontSize: 34, lineHeight: 40, fontFamily: "Fraunces_700Bold" },
+  display: {
+    fontSize: 34,
+    lineHeight: 40,
+    fontFamily: "Nunito_800ExtraBold",
+    letterSpacing: -0.6,
+  },
   displayBold: {
     fontSize: 42,
     lineHeight: 48,
-    fontFamily: "Fraunces_900Black",
+    fontFamily: "Nunito_800ExtraBold",
     letterSpacing: -1,
   },
-  displaySm: { fontSize: 28, lineHeight: 34, fontFamily: "Fraunces_700Bold" },
-  h1: { fontSize: 26, lineHeight: 32, fontFamily: "Nunito_700Bold" },
-  h2: { fontSize: 22, lineHeight: 28, fontFamily: "Nunito_600SemiBold" },
-  h3: { fontSize: 19, lineHeight: 24, fontFamily: "Nunito_600SemiBold" },
+  displaySm: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontFamily: "Nunito_800ExtraBold",
+    letterSpacing: -0.4,
+  },
+  h1: {
+    fontSize: 26,
+    lineHeight: 32,
+    fontFamily: "Nunito_700Bold",
+    letterSpacing: -0.4,
+  },
+  h2: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontFamily: "Nunito_700Bold",
+    letterSpacing: -0.25,
+  },
+  h3: {
+    fontSize: 19,
+    lineHeight: 24,
+    fontFamily: "Nunito_600SemiBold",
+    letterSpacing: -0.15,
+  },
   bodyLarge: { fontSize: 18, lineHeight: 26, fontFamily: "Nunito_400Regular" },
   body: { fontSize: 16, lineHeight: 24, fontFamily: "Nunito_400Regular" },
   bodyBold: { fontSize: 16, lineHeight: 24, fontFamily: "Nunito_700Bold" },
@@ -400,7 +425,7 @@ const baseTypography = {
     fontSize: 12,
     lineHeight: 16,
     fontFamily: "Nunito_500Medium",
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
   },
   price: {
     fontSize: 14,

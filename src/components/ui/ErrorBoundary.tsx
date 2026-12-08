@@ -58,8 +58,8 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         <Text
           accessibilityRole="header"
           style={{
+            fontFamily: "Nunito_700Bold",
             fontSize: 22,
-            fontWeight: "600",
             marginBottom: 8,
             textAlign: "center",
             color: "#1A2E44",
@@ -67,7 +67,15 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         >
           Something went wrong
         </Text>
-        <Text style={{ fontSize: 16, textAlign: "center", color: "#41566F", marginBottom: 24 }}>
+        <Text
+          style={{
+            fontFamily: "Nunito_400Regular",
+            fontSize: 16,
+            textAlign: "center",
+            color: "#41566F",
+            marginBottom: 24,
+          }}
+        >
           The app hit an unexpected error. Restart the app to try again.
         </Text>
         <Pressable
@@ -83,7 +91,9 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
             paddingHorizontal: 28,
           })}
         >
-          <Text style={{ color: "#FFFFFF", fontSize: 16, fontWeight: "600" }}>Restart</Text>
+          <Text style={{ color: "#FFFFFF", fontFamily: "Nunito_600SemiBold", fontSize: 16 }}>
+            Restart
+          </Text>
         </Pressable>
       </View>
     );

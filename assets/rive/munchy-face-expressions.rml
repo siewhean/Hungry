@@ -1,0 +1,496 @@
+<Rive version="1" kind="fragment">
+    <Artboard width="1024" height="1024" name="munchy-face-expressions" id="0:1">
+        <Node name="emotion_fx_group">
+            <Node opacity="0" name="fx_question">
+                <Shape x="742" y="418" name="circle">
+                    <Ellipse originX="0.5" originY="0.5" width="28" height="28" name="Path"/>
+                    <Fill name="Fill">
+                        <LinearGradient startX="-8.40002" startY="-14" endX="9.79999" endY="14" name="Gradient">
+                            <GradientStop colorValue="FFFFE062" position="0"/>
+                            <GradientStop colorValue="FFFFAE24" position="0.45"/>
+                            <GradientStop colorValue="FFEC7A0A" position="0.88"/>
+                            <GradientStop colorValue="FFD26004" position="1"/>
+                        </LinearGradient>
+                    </Fill>
+                </Shape>
+                <Shape x="741" y="340.488" name="path">
+                    <PointsPath name="Path">
+                        <CubicDetachedVertex x="-29" y="-12.4883" outRotation="-1.5708" outDistance="32"/>
+                        <CubicAsymmetricVertex x="29" y="-14.4883" rotation="1.5708" inDistance="32" outDistance="21"/>
+                        <CubicDetachedVertex x="1" y="37.5117" inRotation="-1.5708" inDistance="24"/>
+                    </PointsPath>
+                    <Stroke thickness="24" cap="round" name="Stroke">
+                        <LinearGradient startX="-17.4" startY="-37.5117" endX="20.3" endY="37.5117" name="Gradient">
+                            <GradientStop colorValue="FFFFE062" position="0"/>
+                            <GradientStop colorValue="FFFFAE24" position="0.45"/>
+                            <GradientStop colorValue="FFEC7A0A" position="0.88"/>
+                            <GradientStop colorValue="FFD26004" position="1"/>
+                        </LinearGradient>
+                    </Stroke>
+                </Shape>
+            </Node>
+            <Node name="fx_dashes">
+                <Shape x="769.063" y="434.887" name="fx_mark_3">
+                    <PointsPath isClosed="true" name="Path">
+                        <CubicDetachedVertex x="-20.7628" y="17.4127" inRotation="2.95095" inDistance="5.80518" outRotation="0.0343008" outDistance="13.608"/>
+                        <CubicDetachedVertex x="19.5372" y="16.1127" inRotation="3.04143" inDistance="13.3335" outRotation="-0.19321" outDistance="9.37444"/>
+                        <CubicMirroredVertex x="32.9373" y="-3.88727" rotation="-1.76401" distance="9.37444"/>
+                        <CubicDetachedVertex x="12.9373" y="-17.2873" inRotation="-0.193213" inDistance="9.37445" outRotation="2.85158" outDistance="13.2883"/>
+                        <CubicDetachedVertex x="-24.7628" y="-3.18726" inRotation="-0.424194" inDistance="13.6059" outRotation="2.95096" outDistance="5.80518"/>
+                        <CubicMirroredVertex x="-33.0627" y="9.11273" rotation="1.38016" distance="5.80518"/>
+                    </PointsPath>
+                    <Fill name="Fill">
+                        <LinearGradient startX="-19.9537" startY="-17.6062" endX="23.2794" endY="17.6062" name="Gradient">
+                            <GradientStop colorValue="FFFFE062" position="0"/>
+                            <GradientStop colorValue="FFFFAE24" position="0.45"/>
+                            <GradientStop colorValue="FFEC7A0A" position="0.88"/>
+                            <GradientStop colorValue="FFD26004" position="1"/>
+                        </LinearGradient>
+                    </Fill>
+                </Shape>
+                <Shape x="749.862" y="382.758" name="fx_mark_2">
+                    <PointsPath isClosed="true" name="Path">
+                        <CubicDetachedVertex x="-14.9619" y="28.3415" inRotation="2.42427" inDistance="6.237" outRotation="-0.516695" outDistance="16.8688"/>
+                        <CubicDetachedVertex x="27.2381" y="1.24152" inRotation="2.51574" inDistance="16.6159" outRotation="-0.716065" outDistance="10.2069"/>
+                        <CubicMirroredVertex x="29.1381" y="-24.7585" rotation="-2.28686" distance="10.2069"/>
+                        <CubicDetachedVertex x="3.13812" y="-26.6585" inRotation="-0.708626" inDistance="10.1415" outRotation="2.33637" outDistance="16.6438"/>
+                        <CubicDetachedVertex x="-29.7619" y="11.3415" inRotation="-0.908369" inDistance="16.9097" outRotation="2.42427" outDistance="6.23695"/>
+                        <CubicMirroredVertex x="-30.8619" y="27.2415" rotation="0.853479" distance="6.23698"/>
+                    </PointsPath>
+                    <Fill name="Fill">
+                        <LinearGradient startX="-20.1835" startY="-31.1187" endX="23.5474" endY="31.1187" name="Gradient">
+                            <GradientStop colorValue="FFFFE062" position="0"/>
+                            <GradientStop colorValue="FFFFAE24" position="0.45"/>
+                            <GradientStop colorValue="FFEC7A0A" position="0.88"/>
+                            <GradientStop colorValue="FFD26004" position="1"/>
+                        </LinearGradient>
+                    </Fill>
+                </Shape>
+                <Shape x="704.49" y="348.71" name="fx_mark_1">
+                    <PointsPath isClosed="true" name="Path">
+                        <CubicDetachedVertex x="-4.29047" y="33.4905" inRotation="1.99222" inDistance="6.3561" outRotation="-0.978876" outDistance="18.8784"/>
+                        <CubicDetachedVertex x="24.7095" y="-14.6095" inRotation="2.06328" inDistance="18.6118" outRotation="-1.15157" outDistance="10.0722"/>
+                        <CubicMirroredVertex x="15.5095" y="-38.7095" rotation="-2.72236" distance="10.0723"/>
+                        <CubicDetachedVertex x="-8.59045" y="-29.5095" inRotation="-1.15157" inDistance="10.0722" outRotation="1.92202" outDistance="18.6023"/>
+                        <CubicDetachedVertex x="-25.2905" y="24.0905" inRotation="-1.31725" inDistance="18.87" outRotation="1.99222" outDistance="6.35613"/>
+                        <CubicMirroredVertex x="-19.4905" y="39.2905" rotation="0.421421" distance="6.35609"/>
+                    </PointsPath>
+                    <Fill name="Fill">
+                        <LinearGradient startX="-15.7795" startY="-40.2992" endX="18.4095" endY="40.2992" name="Gradient">
+                            <GradientStop colorValue="FFFFE062" position="0"/>
+                            <GradientStop colorValue="FFFFAE24" position="0.45"/>
+                            <GradientStop colorValue="FFEC7A0A" position="0.88"/>
+                            <GradientStop colorValue="FFD26004" position="1"/>
+                        </LinearGradient>
+                    </Fill>
+                </Shape>
+            </Node>
+        </Node>
+        <Node name="face_group">
+            <Node opacity="0" name="expr_winking">
+                <Node name="wink_mouth">
+                    <Node x="-55.1876" y="53.2589" rotation="-0.0959931" name="Transform">
+                        <Shape x="526.8" y="601.1" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="69.6" height="51.8" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-1.39203" startY="-9.32404" endX="45.936" endY="-9.32404" name="Gradient">
+                                    <GradientStop colorValue="FFFF7660" position="0"/>
+                                    <GradientStop colorValue="FFF65B46" position="0.6"/>
+                                    <GradientStop colorValue="FFEE4436" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                            <ClippingShape sourceId="0:2" name="Clip"/>
+                        </Shape>
+                    </Node>
+                    <Shape x="524.666" y="581.251" name="path">
+                        <PointsPath isClosed="true" name="Path">
+                            <CubicDetachedVertex x="-39.5664" y="-22.451" inRotation="1.58457" inDistance="36.3034" outRotation="0.244978" outDistance="25.9755"/>
+                            <CubicDetachedVertex x="37.1336" y="-34.151" inRotation="2.6543" inDistance="26.4824" outRotation="1.35489" outDistance="39.2104"/>
+                            <CubicDetachedVertex x="6.33362" y="33.949" inRotation="-0.0949526" inDistance="25.314" outRotation="3.04452" outDistance="26.8263"/>
+                        </PointsPath>
+                        <Fill name="Fill">
+                            <LinearGradient startX="-39.5757" startY="-34.151" endX="-39.5757" endY="34.151" name="Gradient">
+                                <GradientStop colorValue="FF560E06" position="0"/>
+                                <GradientStop colorValue="FF841A0B" position="0.55"/>
+                                <GradientStop colorValue="FF9A1E12" position="1"/>
+                            </LinearGradient>
+                        </Fill>
+                    </Shape>
+                </Node>
+                <Shape x="582.5" y="514" name="wink_eye_right">
+                    <PointsPath name="Path">
+                        <StraightVertex x="18.5" y="-16"/>
+                        <StraightVertex x="-21.5" y="5"/>
+                        <StraightVertex x="21.5" y="16"/>
+                    </PointsPath>
+                    <Stroke thickness="12" cap="round" join="round" name="Stroke">
+                        <SolidColor colorValue="FF3E1609" name="Color"/>
+                    </Stroke>
+                </Shape>
+                <Node name="wink_eye_left">
+                    <Node x="-81.84" y="86.5648" rotation="-0.174533" name="Transform">
+                        <Shape x="453.8" y="511" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="12.6" height="14.4" name="Path"/>
+                            <Fill name="Fill">
+                                <SolidColor colorValue="FFFFFFFF" name="Color"/>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                    <Node x="-85.5139" y="86.5713" rotation="-0.174533" name="Transform">
+                        <Shape x="452" y="532" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="43.2" height="71.6" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-5.18399" startY="-15.752" endX="24.192" endY="-15.752" name="Gradient">
+                                    <GradientStop colorValue="FF682A12" position="0"/>
+                                    <GradientStop colorValue="FF45190A" position="0.48"/>
+                                    <GradientStop colorValue="FF260D05" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+            </Node>
+            <Node opacity="0" name="expr_thinking">
+                <Shape x="526" y="575.538" name="thinking_mouth">
+                    <PointsPath name="Path">
+                        <CubicDetachedVertex x="-15" y="2.46155" outRotation="-0.489956" outDistance="11.3333"/>
+                        <CubicDetachedVertex x="15" y="-0.538452" inRotation="-2.81984" inDistance="10.5409"/>
+                    </PointsPath>
+                    <Stroke thickness="10" cap="round" name="Stroke">
+                        <SolidColor colorValue="FF3E1609" name="Color"/>
+                    </Stroke>
+                </Shape>
+                <Node name="thinking_eye_right">
+                    <Shape x="592" y="493.5" name="ellipse">
+                        <Ellipse originX="0.5" originY="0.5" width="11.2" height="12.8" name="Path"/>
+                        <Fill name="Fill">
+                            <SolidColor colorValue="FFFFFFFF" name="Color"/>
+                        </Fill>
+                    </Shape>
+                    <Node x="-79.5103" y="110.193" rotation="-0.174533" name="Transform">
+                        <Shape x="590" y="509.5" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="37.6" height="65.4" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-4.51202" startY="-14.388" endX="21.056" endY="-14.388" name="Gradient">
+                                    <GradientStop colorValue="FF682A12" position="0"/>
+                                    <GradientStop colorValue="FF45190A" position="0.48"/>
+                                    <GradientStop colorValue="FF260D05" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+                <Node name="thinking_eye_left">
+                    <Shape x="464" y="508" name="ellipse">
+                        <Ellipse originX="0.5" originY="0.5" width="12" height="13.6" name="Path"/>
+                        <Fill name="Fill">
+                            <SolidColor colorValue="FFFFFFFF" name="Color"/>
+                        </Fill>
+                    </Shape>
+                    <Node x="-68.45" y="69.1192" rotation="-0.139626" name="Transform">
+                        <Shape x="460" y="524" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="41.2" height="66.6" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-4.944" startY="-14.652" endX="23.072" endY="-14.652" name="Gradient">
+                                    <GradientStop colorValue="FF682A12" position="0"/>
+                                    <GradientStop colorValue="FF45190A" position="0.48"/>
+                                    <GradientStop colorValue="FF260D05" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+            </Node>
+            <Node opacity="0" name="expr_surprised">
+                <Node name="surprised_mouth">
+                    <Node x="-59.522" y="58.2524" rotation="-0.10472" name="Transform">
+                        <Shape x="526" y="597" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="24" height="18" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-0.47998" startY="-3.23999" endX="15.84" endY="-3.23999" name="Gradient">
+                                    <GradientStop colorValue="FFFF7660" position="0"/>
+                                    <GradientStop colorValue="FFF65B46" position="0.6"/>
+                                    <GradientStop colorValue="FFEE4436" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                    <Node x="-57.9596" y="58.0657" rotation="-0.10472" name="Transform">
+                        <Shape x="525" y="582" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="44" height="54" name="Path"/>
+                            <Fill name="Fill">
+                                <LinearGradient startX="-22" startY="-27" endX="-22" endY="27" name="Gradient">
+                                    <GradientStop colorValue="FF560E06" position="0"/>
+                                    <GradientStop colorValue="FF841A0B" position="0.55"/>
+                                    <GradientStop colorValue="FF9A1E12" position="1"/>
+                                </LinearGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+                <Node name="surprised_eye_right">
+                    <Node x="-93.0836" y="137.06" rotation="-0.218166" name="Transform">
+                        <Shape x="579.2" y="493.5" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="13.4" height="15.2" name="Path"/>
+                            <Fill name="Fill">
+                                <SolidColor colorValue="FFFFFFFF" name="Color"/>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                    <Node x="-97.5624" y="138.164" rotation="-0.218166" name="Transform">
+                        <Shape x="582" y="514.5" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="42.6" height="75.4" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-5.112" startY="-16.588" endX="23.856" endY="-16.588" name="Gradient">
+                                    <GradientStop colorValue="FF682A12" position="0"/>
+                                    <GradientStop colorValue="FF45190A" position="0.48"/>
+                                    <GradientStop colorValue="FF260D05" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+                <Node name="surprised_eye_left">
+                    <Node x="-81.319" y="86.5192" rotation="-0.174533" name="Transform">
+                        <Shape x="453.8" y="508" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="14.2" height="16" name="Path"/>
+                            <Fill name="Fill">
+                                <SolidColor colorValue="FFFFFFFF" name="Color"/>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                    <Node x="-84.993" y="86.5257" rotation="-0.174533" name="Transform">
+                        <Shape x="452" y="529" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="46.2" height="76.6" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-5.54401" startY="-16.852" endX="25.872" endY="-16.852" name="Gradient">
+                                    <GradientStop colorValue="FF682A12" position="0"/>
+                                    <GradientStop colorValue="FF45190A" position="0.48"/>
+                                    <GradientStop colorValue="FF260D05" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+            </Node>
+            <Node opacity="0" name="expr_yummy">
+                <Shape x="545.34" y="595.746" name="yummy_tongue">
+                    <PointsPath isClosed="true" name="Path">
+                        <CubicDetachedVertex x="-10.3404" y="-17.7456" outRotation="-0.321751" outDistance="18.9737"/>
+                        <CubicDetachedVertex x="16.6596" y="11.2544" inRotation="-1.21781" inDistance="20.2485" outRotation="2.06075" outDistance="17"/>
+                        <CubicDetachedVertex x="-18.3404" y="-1.74561" inRotation="1.32582" inDistance="20.6155"/>
+                    </PointsPath>
+                    <Fill name="Fill">
+                        <RadialGradient startX="-0.733643" startY="-6.8493" endX="24.2093" endY="-6.8493" name="Gradient">
+                            <GradientStop colorValue="FFFF7660" position="0"/>
+                            <GradientStop colorValue="FFF65B46" position="0.6"/>
+                            <GradientStop colorValue="FFEE4436" position="1"/>
+                        </RadialGradient>
+                    </Fill>
+                    <Stroke thickness="3" name="Stroke">
+                        <SolidColor colorValue="FF74190A" name="Color"/>
+                    </Stroke>
+                </Shape>
+                <Shape x="525" y="572.618" name="yummy_smile">
+                    <PointsPath name="Path">
+                        <CubicDetachedVertex x="-38" y="-2.61768" outRotation="0.66829" outDistance="32.2766"/>
+                        <CubicDetachedVertex x="38" y="-10.6177" inRotation="2.35619" inDistance="35.8267"/>
+                    </PointsPath>
+                    <Stroke thickness="10.5" cap="round" name="Stroke">
+                        <SolidColor colorValue="FF3E1609" name="Color"/>
+                    </Stroke>
+                </Shape>
+                <Shape x="582" y="520.857" name="yummy_eye_right">
+                    <PointsPath name="Path">
+                        <CubicDetachedVertex x="-23" y="-0.857117" outRotation="0.643501" outDistance="20"/>
+                        <CubicDetachedVertex x="23" y="-6.85712" inRotation="2.31274" inDistance="21.7051"/>
+                    </PointsPath>
+                    <Stroke thickness="11" cap="round" name="Stroke">
+                        <SolidColor colorValue="FF3E1609" name="Color"/>
+                    </Stroke>
+                </Shape>
+                <Shape x="453" y="534.857" name="yummy_eye_left">
+                    <PointsPath name="Path">
+                        <CubicDetachedVertex x="-24" y="-0.857056" outRotation="0.643501" outDistance="20"/>
+                        <CubicDetachedVertex x="24" y="-6.85706" inRotation="2.35619" inDistance="22.6274"/>
+                    </PointsPath>
+                    <Stroke thickness="11" cap="round" name="Stroke">
+                        <SolidColor colorValue="FF3E1609" name="Color"/>
+                    </Stroke>
+                </Shape>
+            </Node>
+            <Node opacity="0" name="expr_excited">
+                <Node name="excited_mouth">
+                    <Node x="-55.3021" y="53.274" rotation="-0.0959931" name="Transform">
+                        <Shape x="526.9" y="602.3" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="74.8" height="54.8" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-1.49597" startY="-9.86401" endX="49.368" endY="-9.86401" name="Gradient">
+                                    <GradientStop colorValue="FFFF7660" position="0"/>
+                                    <GradientStop colorValue="FFF65B46" position="0.6"/>
+                                    <GradientStop colorValue="FFEE4436" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                            <ClippingShape sourceId="0:3" name="Clip"/>
+                        </Shape>
+                    </Node>
+                    <Shape x="524.616" y="581.304" name="path">
+                        <PointsPath isClosed="true" name="Path">
+                            <CubicDetachedVertex x="-42.5157" y="-23.5036" inRotation="1.5865" inDistance="38.2047" outRotation="0.235405" outDistance="27.8686"/>
+                            <CubicDetachedVertex x="39.8843" y="-36.1036" inRotation="2.65908" inDistance="28.4479" outRotation="1.34925" outDistance="41.4122"/>
+                            <CubicDetachedVertex x="6.68433" y="35.8964" inRotation="-0.0956494" inDistance="27.2245" outRotation="3.04779" outDistance="28.8267"/>
+                        </PointsPath>
+                        <Fill name="Fill">
+                            <LinearGradient startX="-42.5281" startY="-36.1036" endX="-42.5281" endY="36.1035" name="Gradient">
+                                <GradientStop colorValue="FF560E06" position="0"/>
+                                <GradientStop colorValue="FF841A0B" position="0.55"/>
+                                <GradientStop colorValue="FF9A1E12" position="1"/>
+                            </LinearGradient>
+                        </Fill>
+                    </Shape>
+                </Node>
+                <Shape x="582.5" y="513.5" name="excited_eye_right">
+                    <PointsPath name="Path">
+                        <StraightVertex x="18.5" y="-17.5"/>
+                        <StraightVertex x="-21.5" y="5.5"/>
+                        <StraightVertex x="21.5" y="17.5"/>
+                    </PointsPath>
+                    <Stroke thickness="12" cap="round" join="round" name="Stroke">
+                        <SolidColor colorValue="FF3E1609" name="Color"/>
+                    </Stroke>
+                </Shape>
+                <Shape x="450" y="533" name="excited_eye_left">
+                    <PointsPath name="Path">
+                        <StraightVertex x="-21" y="-19"/>
+                        <StraightVertex x="21" y="-3"/>
+                        <StraightVertex x="-15" y="19"/>
+                    </PointsPath>
+                    <Stroke thickness="12" cap="round" join="round" name="Stroke">
+                        <SolidColor colorValue="FF3E1609" name="Color"/>
+                    </Stroke>
+                </Shape>
+            </Node>
+            <Node name="expr_happy">
+                <Node name="happy_mouth">
+                    <Node x="-55.1876" y="53.2589" rotation="-0.0959931" name="Transform">
+                        <Shape x="526.8" y="601.1" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="69.6" height="51.8" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-1.39203" startY="-9.32404" endX="45.936" endY="-9.32404" name="Gradient">
+                                    <GradientStop colorValue="FFFF7660" position="0"/>
+                                    <GradientStop colorValue="FFF65B46" position="0.6"/>
+                                    <GradientStop colorValue="FFEE4436" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                            <ClippingShape sourceId="0:2" name="Clip"/>
+                        </Shape>
+                    </Node>
+                    <Shape x="524.666" y="581.251" name="path">
+                        <PointsPath isClosed="true" name="Path">
+                            <CubicDetachedVertex x="-39.5664" y="-22.451" inRotation="1.58457" inDistance="36.3034" outRotation="0.244978" outDistance="25.9755"/>
+                            <CubicDetachedVertex x="37.1336" y="-34.151" inRotation="2.6543" inDistance="26.4824" outRotation="1.35489" outDistance="39.2104"/>
+                            <CubicDetachedVertex x="6.33362" y="33.949" inRotation="-0.0949526" inDistance="25.314" outRotation="3.04452" outDistance="26.8263"/>
+                        </PointsPath>
+                        <Fill name="Fill">
+                            <LinearGradient startX="-39.5757" startY="-34.151" endX="-39.5757" endY="34.151" name="Gradient">
+                                <GradientStop colorValue="FF560E06" position="0"/>
+                                <GradientStop colorValue="FF841A0B" position="0.55"/>
+                                <GradientStop colorValue="FF9A1E12" position="1"/>
+                            </LinearGradient>
+                        </Fill>
+                    </Shape>
+                </Node>
+                <Node name="happy_eye_right">
+                    <Node x="-93.7329" y="137.131" rotation="-0.218166" name="Transform">
+                        <Shape x="579.2" y="496.5" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="11.8" height="13.6" name="Path"/>
+                            <Fill name="Fill">
+                                <SolidColor colorValue="FFFFFFFF" name="Color"/>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                    <Node x="-98.2118" y="138.235" rotation="-0.218166" name="Transform">
+                        <Shape x="582" y="517.5" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="39.6" height="70.4" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-4.75201" startY="-15.488" endX="22.176" endY="-15.488" name="Gradient">
+                                    <GradientStop colorValue="FF682A12" position="0"/>
+                                    <GradientStop colorValue="FF45190A" position="0.48"/>
+                                    <GradientStop colorValue="FF260D05" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+                <Node name="happy_eye_left">
+                    <Node x="-81.84" y="86.5648" rotation="-0.174533" name="Transform">
+                        <Shape x="453.8" y="511" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="12.6" height="14.4" name="Path"/>
+                            <Fill name="Fill">
+                                <SolidColor colorValue="FFFFFFFF" name="Color"/>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                    <Node x="-85.5139" y="86.5713" rotation="-0.174533" name="Transform">
+                        <Shape x="452" y="532" name="ellipse">
+                            <Ellipse originX="0.5" originY="0.5" width="43.2" height="71.6" name="Path"/>
+                            <Fill name="Fill">
+                                <RadialGradient startX="-5.18399" startY="-15.752" endX="24.192" endY="-15.752" name="Gradient">
+                                    <GradientStop colorValue="FF682A12" position="0"/>
+                                    <GradientStop colorValue="FF45190A" position="0.48"/>
+                                    <GradientStop colorValue="FF260D05" position="1"/>
+                                </RadialGradient>
+                            </Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+            </Node>
+            <Node name="cheeks_group">
+                <Node x="-55.1564" y="69.5533" rotation="-0.10472" name="Transform">
+                    <Shape x="636" y="561" name="cheek_right">
+                        <Ellipse originX="0.5" originY="0.5" width="49" height="38" name="Path"/>
+                        <Fill name="Fill">
+                            <RadialGradient startX="-3.91998" startY="-4.56" endX="25.48" endY="-4.56" name="Gradient">
+                                <GradientStop colorValue="F2FD7828" position="0"/>
+                                <GradientStop colorValue="E6F5681C" position="0.76"/>
+                                <GradientStop colorValue="73E85A16" position="0.94"/>
+                                <GradientStop colorValue="00DE5212" position="1"/>
+                            </RadialGradient>
+                        </Fill>
+                    </Shape>
+                </Node>
+                <Node x="-67.7785" y="52.831" rotation="-0.122173" name="Transform">
+                    <Shape x="398" y="580.5" name="cheek_left">
+                        <Ellipse originX="0.5" originY="0.5" width="63" height="35.6" name="Path"/>
+                        <Fill name="Fill">
+                            <RadialGradient startX="-3.14999" startY="-4.27197" endX="34.65" endY="-4.27197" name="Gradient">
+                                <GradientStop colorValue="F2FC7224" position="0"/>
+                                <GradientStop colorValue="E6F46218" position="0.76"/>
+                                <GradientStop colorValue="73E65614" position="0.94"/>
+                                <GradientStop colorValue="00DC4E10" position="1"/>
+                            </RadialGradient>
+                        </Fill>
+                    </Shape>
+                </Node>
+            </Node>
+        </Node>
+        <Node x="-55.1876" y="53.2589" rotation="-0.0959931" name="clip-clip_happy_mouth" id="0:2">
+            <Shape x="524.666" y="581.251" name="path">
+                <PointsPath isClosed="true" name="Path">
+                    <CubicDetachedVertex x="-39.5664" y="-22.451" inRotation="1.58457" inDistance="36.3034" outRotation="0.244978" outDistance="25.9755"/>
+                    <CubicDetachedVertex x="37.1336" y="-34.151" inRotation="2.6543" inDistance="26.4824" outRotation="1.35489" outDistance="39.2104"/>
+                    <CubicDetachedVertex x="6.33362" y="33.949" inRotation="-0.0949526" inDistance="25.314" outRotation="3.04452" outDistance="26.8263"/>
+                </PointsPath>
+            </Shape>
+        </Node>
+        <Node x="-55.3021" y="53.274" rotation="-0.0959931" name="clip-clip_excited_mouth" id="0:3">
+            <Shape x="524.616" y="581.304" name="path">
+                <PointsPath isClosed="true" name="Path">
+                    <CubicDetachedVertex x="-42.5157" y="-23.5036" inRotation="1.5865" inDistance="38.2047" outRotation="0.235405" outDistance="27.8686"/>
+                    <CubicDetachedVertex x="39.8843" y="-36.1036" inRotation="2.65908" inDistance="28.4479" outRotation="1.34925" outDistance="41.4122"/>
+                    <CubicDetachedVertex x="6.68433" y="35.8964" inRotation="-0.0956494" inDistance="27.2245" outRotation="3.04779" outDistance="28.8267"/>
+                </PointsPath>
+            </Shape>
+        </Node>
+    </Artboard>
+</Rive>

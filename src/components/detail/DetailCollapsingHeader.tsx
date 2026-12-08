@@ -1,5 +1,5 @@
 import { useState, type ComponentType } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Animated, {
   Extrapolation,
   interpolate,
@@ -13,6 +13,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "@/components/ui/AppText";
 import { useHungryTheme } from "@/theme";
 import { FloatingBackButton } from "./FloatingBackButton";
+
+const OptionalBlurView = (() => {
+  if (Platform.OS !== "ios") return undefined;
+  try {
+    return (require("expo-blur") as typeof import("expo-blur")).BlurView;
+  } catch {
+    return undefined;
+  }
+})();
 
 type Props = {
   /** The page's vertical scroll offset (the same value DetailHeroFade reads), written on the UI thread. */
@@ -58,7 +67,7 @@ export function DetailCollapsingHeader({
   chromeTestID = "detail-top-chrome",
   testID = "detail-collapsing-header",
 }: Props) {
-  const { palette, spacing } = useHungryTheme();
+  const { colorScheme, palette, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const start = Math.max(1, heroHeight * 0.6);
   const end = Math.max(start + 1, heroHeight);
@@ -112,14 +121,22 @@ export function DetailCollapsingHeader({
         style={[
           {
             ...StyleSheet.absoluteFill,
-            backgroundColor: palette.surface,
-            borderBottomColor: palette.border,
+            backgroundColor: OptionalBlurView ? palette.detailHeaderSurface : palette.surface,
+            borderBottomColor: palette.detailHeaderBorder,
             borderBottomWidth: StyleSheet.hairlineWidth,
             justifyContent: "flex-end",
+            overflow: "hidden",
           },
           barStyle,
         ]}
       >
+        {OptionalBlurView ? (
+          <OptionalBlurView
+            intensity={42}
+            tint={colorScheme === "dark" ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         <View
           style={{
             alignItems: "center",

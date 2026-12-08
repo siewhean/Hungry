@@ -32,8 +32,8 @@ const WEB_ADDRESS = "usehungry.com";
 const WORDMARK_RATIO = 2000 / 627;
 
 const FONT = {
-  display: "Fraunces_900Black",
-  displayBold: "Fraunces_700Bold",
+  display: "Nunito_800ExtraBold",
+  displayBold: "Nunito_700Bold",
   body: "Nunito_400Regular",
   bodySemi: "Nunito_600SemiBold",
   bodyBold: "Nunito_700Bold",

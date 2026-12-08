@@ -224,6 +224,8 @@ PODS:
     - ExpoModulesCore
   - ExpoAudio (57.0.5):
     - ExpoModulesCore
+  - ExpoBlur (57.0.3):
+    - ExpoModulesCore
   - ExpoClipboard (57.0.2):
     - ExpoModulesCore
   - ExpoCrypto (57.0.4):
@@ -386,6 +388,37 @@ PODS:
     - MapboxCommon (= 24.23.1)
     - MapboxCoreMaps (= 11.23.1)
     - Turf (= 4.0.0)
+  - NitroModules (0.37.2):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-callinvoker
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
+  - PurchasesHybridCommon (20.16.0):
+    - RevenueCat (= 5.105.0)
   - RCT-Folly (2024.11.18.00):
     - boost
     - DoubleConversion
@@ -3170,6 +3203,7 @@ PODS:
     - React-perflogger (= 0.86.3)
     - React-utils (= 0.86.3)
     - SocketRocket
+  - RevenueCat (5.105.0)
   - RNCAsyncStorage (2.2.0):
     - boost
     - DoubleConversion
@@ -3286,6 +3320,9 @@ PODS:
     - SocketRocket
     - Turf
     - Yoga
+  - RNPurchases (11.1.1):
+    - PurchasesHybridCommon (= 20.16.0)
+    - React-Core
   - RNReanimated (4.5.1):
     - boost
     - DoubleConversion
@@ -3407,6 +3444,35 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - RNWorklets
+    - SocketRocket
+    - Yoga
+  - RNRive (0.5.20):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - NitroModules
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
   - RNScreens (4.26.2):
@@ -3676,6 +3742,7 @@ DEPENDENCIES:
   - expo-dev-menu-interface (from `../node_modules/expo-dev-menu-interface/ios`)
   - ExpoAsset (from `../node_modules/expo-asset/ios`)
   - ExpoAudio (from `../node_modules/expo-audio/ios`)
+  - ExpoBlur (from `../node_modules/expo-blur/ios`)
   - ExpoClipboard (from `../node_modules/expo-clipboard/ios`)
   - ExpoCrypto (from `../node_modules/expo-crypto/ios`)
   - ExpoDevice (from `../node_modules/expo-device/ios`)
@@ -3711,6 +3778,7 @@ DEPENDENCIES:
   - glog (from `../node_modules/react-native/third-party-podspecs/glog.podspec`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
   - HungryDetailToolbar (from `../modules/detail-toolbar/ios`)
+  - NitroModules (from `../node_modules/react-native-nitro-modules`)
   - RCT-Folly (from `../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)
   - RCTDeprecation (from `../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)
   - RCTRequired (from `../node_modules/react-native/Libraries/Required`)
@@ -3794,7 +3862,9 @@ DEPENDENCIES:
   - "RNDateTimePicker (from `../node_modules/@react-native-community/datetimepicker`)"
   - RNGestureHandler (from `../node_modules/react-native-gesture-handler`)
   - "rnmapbox-maps (from `../node_modules/@rnmapbox/maps`)"
+  - RNPurchases (from `../node_modules/react-native-purchases`)
   - RNReanimated (from `../node_modules/react-native-reanimated`)
+  - "RNRive (from `../node_modules/@rive-app/react-native`)"
   - RNScreens (from `../node_modules/react-native-screens`)
   - "RNSentry (from `../node_modules/@sentry/react-native`)"
   - RNSVG (from `../node_modules/react-native-svg`)
@@ -3810,7 +3880,9 @@ SPEC REPOS:
     - MapboxCommon
     - MapboxCoreMaps
     - MapboxMaps
+    - PurchasesHybridCommon
     - ReachabilitySwift
+    - RevenueCat
     - SDWebImage
     - SDWebImageAVIFCoder
     - SDWebImageSVGCoder
@@ -3849,6 +3921,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/expo-asset/ios"
   ExpoAudio:
     :path: "../node_modules/expo-audio/ios"
+  ExpoBlur:
+    :path: "../node_modules/expo-blur/ios"
   ExpoClipboard:
     :path: "../node_modules/expo-clipboard/ios"
   ExpoCrypto:
@@ -3920,6 +3994,8 @@ EXTERNAL SOURCES:
     :tag: hermes-v250829098.0.17
   HungryDetailToolbar:
     :path: "../modules/detail-toolbar/ios"
+  NitroModules:
+    :path: "../node_modules/react-native-nitro-modules"
   RCT-Folly:
     :podspec: "../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec"
   RCTDeprecation:
@@ -4084,8 +4160,12 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-gesture-handler"
   rnmapbox-maps:
     :path: "../node_modules/@rnmapbox/maps"
+  RNPurchases:
+    :path: "../node_modules/react-native-purchases"
   RNReanimated:
     :path: "../node_modules/react-native-reanimated"
+  RNRive:
+    :path: "../node_modules/@rive-app/react-native"
   RNScreens:
     :path: "../node_modules/react-native-screens"
   RNSentry:
@@ -4112,6 +4192,7 @@ SPEC CHECKSUMS:
   expo-dev-menu-interface: 7a59e803916fbfd1b96c75ff91ea8dddac7e722f
   ExpoAsset: 3850e1c49906b04d12a8db94a20e4e501ec3ee37
   ExpoAudio: edc9230b788be6f65238a53907d5c176b57a7ce0
+  ExpoBlur: 975b78b65b3c8f475c44bd8f8b53948146b1ff9b
   ExpoClipboard: 15b8cc88075d7c50af165ed8fca0a76915903bba
   ExpoCrypto: 20c5dfad9f2c0b7831591fb75397d0c248cf7f8b
   ExpoDevice: 5c638e530304a51992263ab5c1cab726f992b9dc
@@ -4130,7 +4211,7 @@ SPEC CHECKSUMS:
   ExpoModulesCore: bef18967b955242bdd7c3b3a6df0eee0c245c71e
   ExpoModulesJSI: ded9f4c72f35fc9400ad85506a94acdd87b2b23b
   ExpoModulesWorklets: a3021e8f3b01c5f9b989ce625782cd296eaaf68f
-  ExpoModulesWorkletsAdapter: 7dc596eb787cd06ffd614727d557d111e3da2f5f
+  ExpoModulesWorkletsAdapter: 718164ff618f6245d9b18479dd46af9210eadc6d
   ExpoNotifications: 8106b5866ca36164db9f2b9ffb4930312f1ae014
   ExpoSecureStore: ff1fd5e073957417ba8f9dec0bebcbd55a60e747
   ExpoSharing: 921727745dc3ac445fdd04b00f4829b0a5c9adeb
@@ -4145,7 +4226,7 @@ SPEC CHECKSUMS:
   FBLazyVector: 94a9e5b949d0f65bbc1a741f8a7c72499da32567
   fmt: 530618a01105dae0fa3a2f27c81ae11fa8f67eac
   glog: 9c7bd858f1402a8e680d1637276210773c093b76
-  hermes-engine: f1d3c32639b8a1bdc01772744c7e98615de7cf54
+  hermes-engine: 63c5db7d529c36335fada6582fd293ae2a105d77
   HungryDetailToolbar: f9675a5886df6ee9406b960fc8e25b9dd7854780
   libavif: 5f8e715bea24debec477006f21ef9e95432e254d
   libdav1d: 23581a4d8ec811ff171ed5e2e05cd27bad64c39f
@@ -4153,6 +4234,8 @@ SPEC CHECKSUMS:
   MapboxCommon: d006256c4643860a7b3046af45d1671569b6c5ac
   MapboxCoreMaps: de1a4461d0ab5d65d907f06e8d82fdbe06bb3213
   MapboxMaps: 22340ae0e0d47b2e4761019b1d6c569ab04e088d
+  NitroModules: 9c17e23c7aa47cdef9c754cd4ad4f5308c15ca4a
+  PurchasesHybridCommon: 075582e8010a8d8caec854a9ed5ca5d1e219ca48
   RCT-Folly: 36c4f904fb6cd0219dcb76b94e9502d2a72fab0b
   RCTDeprecation: 5268fe9d45036e52deb765d242297f1011e17333
   RCTRequired: 4ecfd325edd95cbbdc202163fb9cb2ba54ac3c9f
@@ -4230,17 +4313,20 @@ SPEC CHECKSUMS:
   React-viewtransitionnativemodule: d7094aaaa5791d607056a7820f0d0e61c16b8299
   React-webperformancenativemodule: a3202b5c0a20494e78948257ef0fbe3da945204d
   ReactAppDependencyProvider: bb350d1333fd459c1aabe782088419a9b8894d3a
-  ReactCodegen: faa74f472423f2706baa078b8c74fe7a4d537bf7
+  ReactCodegen: eb24f5293509e3615799e2d24ec0ae1d08ecffd9
   ReactCommon: baa1c8481d96f80b0abe0545b3b5ba749661df32
+  RevenueCat: 8ba4e85d968fd7deee495be1ca0919c6da7841d3
   RNCAsyncStorage: 29f0230e1a25f36c20b05f65e2eb8958d6526e82
   RNDateTimePicker: 73ffdd45f0ce1d00ff981031679a05206e619fdc
   RNGestureHandler: 83e66307c200b98c746bd03113c4403da5c9b486
   rnmapbox-maps: a4a45982a4ba957d9cfd24722e0eb8147c6ae2c4
-  RNReanimated: 8eb9ae7c158f8e478ab2beeeb5e97f99cbbe8fd6
+  RNPurchases: d0d4c28e00d6d461131fdfad6b52e11bfcb3d9e5
+  RNReanimated: ab314192bf73cf8b4cc6567f2e2f9c90e9bb80e8
+  RNRive: 1124b994ec7499f4ca874a41db0efdc2f782755b
   RNScreens: 40460e1c9a818613c7004427f953005971f314fc
   RNSentry: 2511157b1e29381d4b1aee195e3ede5e685e8862
   RNSVG: c6acd5c597d26625214295105756c5e488f5ae4c
-  RNWorklets: 44260e19dee79bda6820908c61aa0682e8337c42
+  RNWorklets: 57279243f09ce1f3a4fc9cea2ce9b8e379688f30
   SDWebImage: e9fc87c1aab89a8ab1bbd74eba378c6f53be8abf
   SDWebImageAVIFCoder: afe194a084e851f70228e4be35ef651df0fc5c57
   SDWebImageSVGCoder: 15a300a97ec1c8ac958f009c02220ac0402e936c
