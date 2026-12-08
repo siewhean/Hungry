@@ -113,6 +113,7 @@ jobs:
         run: |
           npm run test:migration-safety
           npm run test:nightly-backup
+          npm run test:oci-backup
           npm run audit:supabase:migration-safety
 
       - name: Edge Function static check
