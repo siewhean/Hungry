@@ -234,3 +234,23 @@ test("the functions router exempts exactly the verify_jwt = false functions and 
   }
   assert.equal(off.length, 7);
 });
+
+test("PostgREST keeps its database connections warm instead of closing them after 30 s idle", () => {
+  const env = (compose.services.rest as Service).environment ?? {};
+  // The first call on a new connection costs seconds; idle connections must outlive quiet spells.
+  const seconds = (value: unknown) => Number(String(value).replace(/^\$\{[A-Z_]+:-(\d+)\}$/, "$1"));
+  assert.ok(seconds(env.PGRST_DB_POOL_MAX_IDLETIME) >= 3600, "idle time under an hour");
+  assert.ok(seconds(env.PGRST_DB_POOL_MAX_LIFETIME) >= 3600, "lifetime under an hour");
+});
+
+test("the catalog timing script only reads: everything runs in a transaction that rolls back", () => {
+  const sql = read("perf/catalog-timing.sql");
+  assert.match(sql, /^begin;$/m);
+  assert.match(sql, /^rollback;\s*$/m);
+  assert.doesNotMatch(sql, /^commit;/im);
+  assert.doesNotMatch(sql, /\b(insert into|update|delete from)\s+(public|app_private|auth)\./i);
+  const script = read("perf/time-catalog.sh");
+  // The anon key is read from the checkout, never typed into the script.
+  assert.match(script, /EXPO_PUBLIC_SUPABASE_ANON_KEY/);
+  assert.doesNotMatch(script, /eyJ[A-Za-z0-9_-]{20,}/);
+});

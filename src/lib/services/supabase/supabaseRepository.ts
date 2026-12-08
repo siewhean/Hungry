@@ -1376,7 +1376,11 @@ export async function searchVenuesByLocationViaRpc(
  * Undefined means "no such dish". Throws when the configured RPC itself failed,
  * so a network error is never shown as "this dish was removed".
  */
-export async function getDishByIdViaRpc(dishId: string): Promise<DishDetail | undefined> {
+export function getDishByIdViaRpc(dishId: string): Promise<DishDetail | undefined> {
+  return takePrefetchedRead<DishDetail | undefined>(`dish:${dishId}`) ?? readDishByIdViaRpc(dishId);
+}
+
+async function readDishByIdViaRpc(dishId: string): Promise<DishDetail | undefined> {
   if (!isSupabaseConfigured()) return undefined;
   const [row] = await strictCatalogRows(
     "dish",
@@ -1392,7 +1396,14 @@ export async function getDishByIdViaRpc(dishId: string): Promise<DishDetail | un
   return row ? mapRpcDish(row) : undefined;
 }
 
-export async function getStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
+export function getStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
+  return (
+    takePrefetchedRead<VenueSummary | undefined>(`stall-header:${venueId}`) ??
+    readStallHeaderViaRpc(venueId)
+  );
+}
+
+async function readStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
   const [row] = await strictCatalogRows(
     "stall",
     "get_stall_header",
@@ -1409,10 +1420,17 @@ function validateStallHeaderRows(rows: Row[], venueId: string): void {
   }
 }
 
-export async function listStallMenuPageViaRpc(
-  venueId: string,
-  cursor?: string,
-): Promise<{ dishes: DishDetail[]; nextCursor?: string }> {
+type StallMenuPage = { dishes: DishDetail[]; nextCursor?: string };
+
+export function listStallMenuPageViaRpc(venueId: string, cursor?: string): Promise<StallMenuPage> {
+  // Only the first page is ever warmed ahead; later pages follow the diner's scroll.
+  const prefetched = cursor
+    ? undefined
+    : takePrefetchedRead<StallMenuPage>(`stall-menu:${venueId}`);
+  return prefetched ?? readStallMenuPageViaRpc(venueId, cursor);
+}
+
+async function readStallMenuPageViaRpc(venueId: string, cursor?: string): Promise<StallMenuPage> {
   const [page] = await strictCatalogRows(
     "stall",
     "get_stall_menu_page",
@@ -1562,6 +1580,66 @@ export function getCachedLegacyStallMenu(
 /** Forgets the reused get_venue_detail result, so the next read of that stall is fresh. */
 export function invalidateVenueDetail(venueId: string): void {
   venueDetailRequests.delete(venueId);
+  prefetchedReads.delete(`stall-header:${venueId}`);
+  prefetchedReads.delete(`stall-menu:${venueId}`);
+}
+
+/*
+ * Stall and dish pages, read ahead on press-in.
+ *
+ * A finger is on the glass 100-300 ms before the tap ends, and the page then slides in for about
+ * 350 ms. Starting the page's reads at press-in (like TikTok preloading the next video) puts both
+ * of those inside the wait: on a normal connection the page opens with its header and first menu
+ * page already there. Each read ahead is handed to the next screen read of the same thing, once,
+ * within PREFETCH_HANDOFF_MS; it is never a cache, so a later open always reads fresh. A different
+ * account (catalogRequestScope) never takes another's read.
+ */
+const PREFETCH_HANDOFF_MS = 20_000;
+const PREFETCH_MAX_ENTRIES = 12;
+const prefetchedReads = new Map<string, { at: number; scope: string; read: Promise<unknown> }>();
+
+function takePrefetchedRead<T>(key: string): Promise<T> | undefined {
+  const entry = prefetchedReads.get(key);
+  if (!entry) return undefined;
+  prefetchedReads.delete(key);
+  if (Date.now() - entry.at > PREFETCH_HANDOFF_MS || entry.scope !== catalogRequestScope()) {
+    return undefined;
+  }
+  return entry.read as Promise<T>;
+}
+
+function startPrefetchedRead(key: string, read: () => Promise<unknown>): void {
+  const current = prefetchedReads.get(key);
+  if (current && Date.now() - current.at <= PREFETCH_HANDOFF_MS) return;
+  const promise = read();
+  // The screen sees a failure when it takes the read; nothing is reported twice or left unhandled.
+  promise.catch(() => undefined);
+  prefetchedReads.delete(key);
+  prefetchedReads.set(key, { at: Date.now(), scope: catalogRequestScope(), read: promise });
+  while (prefetchedReads.size > PREFETCH_MAX_ENTRIES) {
+    prefetchedReads.delete(prefetchedReads.keys().next().value as string);
+  }
+}
+
+/** Starts the stall page's two reads (header and first menu page) ahead of the tap. */
+export function prefetchStallPageViaRpc(venueId: string): void {
+  if (!venueId || !isSupabaseConfigured()) return;
+  startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
+  startPrefetchedRead(`stall-menu:${venueId}`, () => readStallMenuPageViaRpc(venueId));
+}
+
+/** Starts the dish page's read, and its stall's header when the card knows the stall. */
+export function prefetchDishPageViaRpc(dishId: string, venueId?: string): void {
+  if (!dishId || !isSupabaseConfigured()) return;
+  startPrefetchedRead(`dish:${dishId}`, () => readDishByIdViaRpc(dishId));
+  if (venueId) {
+    startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
+  }
+}
+
+/** Tests: forget every read made ahead. */
+export function resetPrefetchedReads(): void {
+  prefetchedReads.clear();
 }
 
 /**

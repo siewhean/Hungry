@@ -250,6 +250,8 @@ const RPC_TIMEOUT_MS = 15_000;
 const pageCache = new Map<string, CacheEntry<unknown>>();
 const lastGoodPages = new Map<string, { savedAt: number; value: unknown }>();
 const detailCache = new Map<string, CacheEntry<unknown>>();
+/** Typeahead answers have their own cache, so typing never pushes a results page out of pageCache. */
+const suggestCache = new Map<string, CacheEntry<unknown>>();
 
 export class CatalogAccessError extends Error {
   readonly kind: CatalogErrorKind;
@@ -843,6 +845,7 @@ export const catalogRawService = {
   clearCache() {
     pageCache.clear();
     detailCache.clear();
+    suggestCache.clear();
     lastGoodPages.clear();
   },
 
@@ -874,10 +877,13 @@ export const catalogRawService = {
       p_limit: CATALOG_SUGGEST_LIMIT,
     };
     const key = catalogRequestKey("suggest", { p_prefix: args.p_prefix?.toLowerCase() ?? null });
-    const cached = readCache<CatalogSuggestion[]>(pageCache, key);
+    const cached = readCache<CatalogSuggestion[]>(suggestCache, key);
     if (cached) return cached;
-    const items = mapSuggestions(await callRawRpc("catalog_suggest", args));
-    return writeCache(pageCache, key, items, PAGE_TTL_MS);
+    // A press-in, a fast typist and the screen can ask for the same text at once: one request.
+    return shareInFlight(getSupabaseClient(), key, async () => {
+      const items = mapSuggestions(await callRawRpc("catalog_suggest", args));
+      return writeCache(suggestCache, key, items, PAGE_TTL_MS);
+    });
   },
 
   /** Malls, hawker centres and food courts by name and/or position. */

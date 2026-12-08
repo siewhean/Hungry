@@ -1791,3 +1791,11 @@ Use the smallest check that matches the change risk.
 - `./scripts/verify-package.sh src/store/useSessionStore.auth-account-flows.test.ts`: PASS (`9/9` auth tests, `typecheck` clean, `check:rate-limits` `10/10`, `check:n-plus-one` clean, `audit:races` clean, `check:staging-functions` `11/11` after `fileURLToPath` fix, `audit:supabase:migration-safety` clean, `git diff --check` clean).
 - `node --test scripts/__tests__/verify_package.test.mjs scripts/seed/staging-test-activity.test.mjs`: `14/14` pass.
 - `npm --prefix marketing/website/web-v2 run waitlist:e2e`: PASS (foodie + merchant signups stored, welcome email dispatched once, repeat signups idempotent without re-sending email, non-JSON/invalid/missing-business rejected). Website copy left untouched per owner decision.
+
+## 2026-12-08 Instant search suggestions + read-ahead (thread "Make search and pages load instantly")
+
+- `npm run typecheck`: clean.
+- Unit (node --test): new suggestionMemory, useSuggestionMemoryStore, resultsPrefetch, detailPrefetch tests plus catalog, search, discover, store, ops contract suites: 598 pass after updating one source contract (clearSearchHistory also clears kept suggestions).
+- Render: search, discover, detail and navigation render tests 355/355 pass (typeahead now asks for the results page's 24-row page; "refining" keeps the last matches up while typing on).
+- `check:n-plus-one` ok, `audit:races` clean, eslint 0 errors (one new warning fixed: no Date.now in render).
+- Not measured here: phone timings and server timings (the cloud sandbox cannot reach api.usehungry.com). sh runs `bash ops/oci/hungry-prod/perf/time-catalog.sh` (read-only); the SQL was checked against stub functions on PG16.

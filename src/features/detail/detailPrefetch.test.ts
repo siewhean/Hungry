@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test, { before, beforeEach } from "node:test";
+
+import { installFakeSupabase } from "@/test/supabase/appClient";
+
+const { fake } = installFakeSupabase();
+const VENUE_ID = "stall-venue";
+const DISH_ID = "stall-dish";
+let repository: typeof import("@/lib/services/supabase/supabaseRepository");
+let detailPrefetch: typeof import("./detailPrefetch");
+
+before(async () => {
+  repository = await import("@/lib/services/supabase/supabaseRepository");
+  detailPrefetch = await import("./detailPrefetch");
+});
+
+beforeEach(() => {
+  fake.rpcCalls.length = 0;
+  fake.rpc = {};
+  repository.resetPrefetchedReads();
+  detailPrefetch.resetPressBudget();
+  fake.rpc.get_stall_header = () => ({ data: [{ venue_id: VENUE_ID, name: "Stall" }] });
+  fake.rpc.get_stall_menu_page = () => ({
+    data: [
+      {
+        dishes: [{ venue_id: VENUE_ID, dish_id: DISH_ID, name: "Dish", price: 5 }],
+        next_cursor: null,
+      },
+    ],
+  });
+  fake.rpc.get_dish_detail = () => ({
+    data: [{ dish_id: DISH_ID, venue_id: VENUE_ID, name: "Dish", price: 5 }],
+  });
+});
+
+test("a press-in starts the stall page's two reads, and the page takes them instead of asking again", async () => {
+  repository.prefetchStallPageViaRpc(VENUE_ID);
+  repository.prefetchStallPageViaRpc(VENUE_ID); // a second press-in does not read twice
+  assert.equal(fake.callsTo("get_stall_header").length, 1);
+  assert.equal(fake.callsTo("get_stall_menu_page").length, 1);
+
+  assert.equal((await repository.getStallHeaderViaRpc(VENUE_ID))?.id, VENUE_ID);
+  assert.equal((await repository.listStallMenuPageViaRpc(VENUE_ID)).dishes[0]?.id, DISH_ID);
+  assert.equal(fake.rpcCalls.length, 2, "the page used the reads already made");
+
+  // Handed over once: opening the stall again later reads fresh.
+  await repository.getStallHeaderViaRpc(VENUE_ID);
+  assert.equal(fake.callsTo("get_stall_header").length, 2);
+});
+
+test("a press-in on a dish reads the dish and its stall's header; later menu pages are never prefetched", async () => {
+  repository.prefetchDishPageViaRpc(DISH_ID, VENUE_ID);
+  assert.equal(fake.callsTo("get_dish_detail").length, 1);
+  assert.equal(fake.callsTo("get_stall_header").length, 1);
+  assert.equal((await repository.getDishByIdViaRpc(DISH_ID))?.id, DISH_ID);
+  assert.equal((await repository.getStallHeaderViaRpc(VENUE_ID))?.id, VENUE_ID);
+  assert.equal(fake.rpcCalls.length, 2);
+
+  repository.prefetchStallPageViaRpc(VENUE_ID);
+  await repository.listStallMenuPageViaRpc(VENUE_ID, "next-page-cursor");
+  assert.equal(fake.callsTo("get_stall_menu_page").length, 2, "a cursor page is its own read");
+});
+
+test("a failed read ahead reaches the page as the same failure, and is not reused", async () => {
+  fake.rpc.get_stall_header = () => ({ error: { code: "57014", message: "statement timeout" } });
+  repository.prefetchStallPageViaRpc(VENUE_ID);
+  await assert.rejects(repository.getStallHeaderViaRpc(VENUE_ID));
+  fake.rpc.get_stall_header = () => ({ data: [{ venue_id: VENUE_ID, name: "Stall" }] });
+  assert.equal((await repository.getStallHeaderViaRpc(VENUE_ID))?.id, VENUE_ID);
+});
+
+test("a merchant edit drops a stall's read ahead, so the page shows the edit", async () => {
+  repository.prefetchStallPageViaRpc(VENUE_ID);
+  repository.invalidateVenueDetail(VENUE_ID);
+  await repository.getStallHeaderViaRpc(VENUE_ID);
+  assert.equal(fake.callsTo("get_stall_header").length, 2);
+});
+
+test("press-ins share a budget, so scrolling over many cards cannot flood the server", () => {
+  const start = 1_000_000;
+  for (let i = 0; i < detailPrefetch.PRESS_BUDGET; i += 1) {
+    assert.equal(detailPrefetch.takePressBudget(start + i), true);
+  }
+  assert.equal(detailPrefetch.takePressBudget(start + 100), false);
+  assert.equal(detailPrefetch.takePressBudget(start + detailPrefetch.PRESS_WINDOW_MS + 10), true);
+});
+
+test("builds that do not read the live catalogue never read ahead", () => {
+  // Tests run on the mock data source.
+  detailPrefetch.prefetchStallPage(VENUE_ID);
+  detailPrefetch.prefetchDishPage(DISH_ID, VENUE_ID);
+  assert.equal(fake.rpcCalls.length, 0);
+});

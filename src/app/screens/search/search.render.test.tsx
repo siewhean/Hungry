@@ -675,9 +675,10 @@ test("Search home types ahead: Search “xyz” first, then the top dishes and s
   assert.equal(view.findByLabel("Finding matches"), null);
   assert.deepEqual(
     requests.map((entry) => [entry.kind, entry.request.query, entry.request.limit]),
+    // The results page's own first page (24), so pressing Search opens it from the cache.
     [
-      ["dishes", "laksa", 3],
-      ["stalls", "laksa", 2],
+      ["dishes", "laksa", 24],
+      ["stalls", "laksa", 24],
     ],
   );
   // "Search “laksa”" is the first row of the panel.

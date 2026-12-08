@@ -126,6 +126,13 @@ services:
       PGRST_DB_USE_LEGACY_GUCS: "false"
       PGRST_APP_SETTINGS_JWT_SECRET: ${JWT_SECRET}
       PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY:-3600}
+      # Keep database connections open. PostgREST closes a connection after 30 s idle by default,
+      # and the first call on a new connection costs about 2.5 s (the backend loads PostGIS and
+      # plans the big catalog functions again; measured on hosted prod 2026-11-03). With few diners,
+      # most searches landed on a fresh connection. 10 idle connections cost about 100 MB.
+      PGRST_DB_POOL: ${REST_DB_POOL:-10}
+      PGRST_DB_POOL_MAX_IDLETIME: ${REST_DB_POOL_MAX_IDLETIME:-86400}
+      PGRST_DB_POOL_MAX_LIFETIME: ${REST_DB_POOL_MAX_LIFETIME:-86400}
 
   storage:
     <<: *restart

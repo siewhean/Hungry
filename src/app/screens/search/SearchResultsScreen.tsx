@@ -112,6 +112,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { PeopleSearchResults } from "@/components/social/PeopleSearchResults";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
+import { prefetchDishPage, prefetchStallPage } from "@/features/detail/detailPrefetch";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
@@ -179,6 +180,7 @@ const RawCatalogCard = memo(function RawCatalogCard({
   itemWidth,
   mode,
   onOpen,
+  onPressCard,
   onToggleSave,
   saved,
 }: {
@@ -187,6 +189,8 @@ const RawCatalogCard = memo(function RawCatalogCard({
   itemWidth: number;
   mode: BrowseMode;
   onOpen: (item: BrowseItem, index: number) => void;
+  /** Press-in: starts the page's reads before the tap ends. */
+  onPressCard?: (item: BrowseItem) => void;
   /** Dish cards only: saves the dish to Want to try. Absent when saving is switched off. */
   onToggleSave?: (dish: CatalogRawDishCard) => void;
   saved: boolean;
@@ -249,6 +253,7 @@ const RawCatalogCard = memo(function RawCatalogCard({
           </View>
         }
         onPress={() => onOpen(item, index)}
+        onPressIn={onPressCard ? () => onPressCard(item) : undefined}
         ratingLabel={rating}
         subtitle={stall ? stallCardDetail(stall) : undefined}
         // The heart sits over the chip row on the right.
@@ -1167,6 +1172,16 @@ function RawCatalogBrowseGrid({
     [navigation, recordTasteInteraction],
   );
 
+  // Press-in on a card reads its page ahead (live catalogue only; the offline copy opens its own page).
+  const handlePressCard = useCallback((item: BrowseItem) => {
+    if (releaseIdRef.current?.startsWith("excel-fallback")) return;
+    if (modeRef.current === "dishes") {
+      prefetchDishPage(item.id, (item as CatalogRawDishCard).venueId);
+    } else {
+      prefetchStallPage(item.id);
+    }
+  }, []);
+
   // The heart on a dish card: one optimistic toggle in the profile store (a single upsert on the
   // server, which ignores a second tap while the first is pending).
   const savedDishIds = useMemo(() => new Set(favouriteDishIds), [favouriteDishIds]);
@@ -1201,11 +1216,12 @@ function RawCatalogBrowseGrid({
         itemWidth={itemWidth}
         mode={mode}
         onOpen={handleOpen}
+        onPressCard={handlePressCard}
         onToggleSave={FEATURE_FLAGS.favouritesEnabled ? handleToggleSave : undefined}
         saved={savedDishIds.has(item.id)}
       />
     ),
-    [handleOpen, handleToggleSave, itemWidth, mode, savedDishIds],
+    [handleOpen, handlePressCard, handleToggleSave, itemWidth, mode, savedDishIds],
   );
 
   const openNowActive = openNowOnly;
