@@ -260,7 +260,14 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   // The showcase is a plain grid in the page scroll: no nested scroller, parallax or scroll lock.
   assert.doesNotMatch(discover, /Animated\.ScrollView/);
-  assert.doesNotMatch(discover, /snapToInterval/);
+  // (Sideways rows of equal cards do snap, via railSnapProps; the showcase grid must not.)
+  assert.doesNotMatch(
+    readFileSync(
+      path.join(process.cwd(), "src/components/discover/home/VerticalStallShowcaseSection.tsx"),
+      "utf8",
+    ),
+    /snapToInterval|railSnapProps/,
+  );
   assert.doesNotMatch(discover, /scrollY\.interpolate/);
   assert.doesNotMatch(discover, /isStallShowcaseGestureActive/);
   assert.doesNotMatch(discover, /onTopBoundaryPull|updateParentScrollLock|handleDiscoverScrollEnd/);

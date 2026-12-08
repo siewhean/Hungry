@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Pressable, ScrollView, View, type StyleProp, type ViewStyle } from "react-native";
 
+import { railSnapProps } from "@/components/discover/home/homeLayout";
 import { StallRailCard } from "@/components/discover/home/StallRailCard";
 import { AppSymbol, AppText } from "@/components/ui";
 import { useItemDetailsState } from "@/features/checklistPortfolio/useItemLabels";
@@ -81,6 +82,7 @@ export function NetworkPicksSection({
         showsHorizontalScrollIndicator={false}
         style={scrollStyle}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
+        {...railSnapProps(cardWidth, spacing[3])}
       >
         {cards.map(({ pick, name, imageUrl, logoUrl }, index) => {
           const reason = networkPickReason(pick);

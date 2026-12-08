@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
+import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
 import { AppSymbol, AppText, Button, PressableScale, type AppSymbolName } from "@/components/ui";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
-import { reportError } from "@/lib/monitoring/reportError";
 
 export const HOME_OFFLINE_COPY = {
   offline: {
@@ -23,7 +24,7 @@ export const HOME_OFFLINE_COPY = {
 } as const;
 
 type Props = {
-  /** Tries the live Home again (Try again, pull to refresh, or the connection coming back). */
+  /** Tries the live Home again (Try again, or the connection coming back). */
   onRetry: () => unknown;
   /** True while a Try again is loading the live Home; the button shows it is working. */
   retrying?: boolean;
@@ -108,16 +109,16 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /**
  * The Home a diner sees when the live Home can't load: no connection, or the server is too slow.
- * It says which, offers Try again and pull to refresh, retries by itself when the phone comes
- * back online, and keeps saved dishes in reach.
+ * It says which, puts Try again right under the message, retries by itself when the phone comes
+ * back online, and keeps saved dishes in reach. The page is one fixed screen: it never scrolls,
+ * and it keeps clear of the floating tab bar so the button is always tappable.
  */
 export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
-  const { palette, semanticSpacing, spacing } = useHungryTheme();
+  const { componentSizes, palette, semanticSpacing, spacing } = useHungryTheme();
   const isOffline = useUIStore((state) => state.isOffline);
   const savedDishCount = useProfileStore((state) => state.profile.favouriteDishIds.length);
-  const [refreshing, setRefreshing] = useState(false);
 
   // The phone coming back online tries the live Home again without a tap.
   const wasOffline = useRef(isOffline);
@@ -127,90 +128,74 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
   }, [isOffline, onRetry]);
 
   const copy = isOffline ? HOME_OFFLINE_COPY.offline : HOME_OFFLINE_COPY.unreachable;
+  // The iPhone's tab bar floats over the page, so the page keeps the bar's height free itself.
+  const tabBarOverlap =
+    Platform.OS === "ios" && FEATURE_FLAGS.nativeTabBarEnabled
+      ? componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[2])
+      : 0;
 
   return (
     <View
-      style={{ backgroundColor: palette.bg, flex: 1, paddingTop: insets.top }}
+      style={{
+        backgroundColor: palette.bg,
+        flex: 1,
+        paddingBottom: Math.max(tabBarOverlap, spacing[6]),
+        paddingHorizontal: semanticSpacing.screenEdge,
+        paddingTop: insets.top + spacing[6],
+      }}
       testID="home-offline-root"
     >
-      <ScrollView
-        contentContainerStyle={{
-          flexGrow: 1,
-          gap: spacing[6],
-          paddingBottom: Math.max(insets.bottom, spacing[6]),
-          paddingHorizontal: semanticSpacing.screenEdge,
-          paddingTop: spacing[6],
-        }}
-        refreshControl={
-          <RefreshControl
-            onRefresh={() => {
-              setRefreshing(true);
-              // The spinner stops once the retry settles, whether or not the feed came back.
-              void Promise.resolve()
-                .then(onRetry)
-                .catch((error: unknown) =>
-                  reportError(error, { screen: "HomeOffline", action: "retry" }),
-                )
-                .finally(() => setRefreshing(false));
-            }}
-            refreshing={refreshing}
-            tintColor={palette.orange}
-          />
-        }
-        showsVerticalScrollIndicator={false}
+      <View
+        style={{ flex: 1, gap: spacing[6], justifyContent: "center" }}
         testID="home-offline-screen"
       >
-        <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
-          <View accessibilityRole="alert" style={{ alignItems: "center", gap: spacing[3] }}>
-            <View
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.bgSoft,
-                borderRadius: 36,
-                height: 72,
-                justifyContent: "center",
-                width: 72,
-              }}
-            >
-              <AppSymbol
-                color={palette.orange}
-                name={isOffline ? "offline" : "problem"}
-                size={32}
-                weight="medium"
-              />
-            </View>
-            <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h2">
-              {copy.title}
-            </AppText>
-            <AppText style={{ maxWidth: 320, textAlign: "center" }} tone="secondary" variant="body">
-              {copy.body}
-            </AppText>
+        <View accessibilityRole="alert" style={{ alignItems: "center", gap: spacing[3] }}>
+          <View
+            style={{
+              alignItems: "center",
+              backgroundColor: palette.bgSoft,
+              borderRadius: 36,
+              height: 72,
+              justifyContent: "center",
+              width: 72,
+            }}
+          >
+            <AppSymbol
+              color={palette.orange}
+              name={isOffline ? "offline" : "problem"}
+              size={32}
+              weight="medium"
+            />
           </View>
+          <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h2">
+            {copy.title}
+          </AppText>
+          <AppText style={{ maxWidth: 320, textAlign: "center" }} tone="secondary" variant="body">
+            {copy.body}
+          </AppText>
         </View>
-        <View style={{ gap: spacing[4] }}>
-          {savedDishCount > 0 ? (
-            <Section title="Saved on this phone">
-              <ListRow
-                accessibilityLabel={`Your saved dishes, ${savedDishCount} saved`}
-                icon="saved"
-                onPress={() => navigation.navigate("Favourites", { section: "dishes" })}
-                subtitle={`${savedDishCount} ${savedDishCount === 1 ? "dish" : "dishes"}`}
-                title="Your saved dishes"
-              />
-            </Section>
-          ) : null}
-          <Button
-            label={retrying ? "Trying again" : "Try again"}
-            loading={retrying}
-            leftIcon={
-              <AppSymbol color={palette.textOnOrange} name="retry" size={16} weight="semibold" />
-            }
-            onPress={onRetry}
-            style={{ alignSelf: "stretch" }}
-            testID="home-offline-retry"
-          />
-        </View>
-      </ScrollView>
+        <Button
+          label={retrying ? "Trying again" : "Try again"}
+          loading={retrying}
+          leftIcon={
+            <AppSymbol color={palette.textOnOrange} name="retry" size={16} weight="semibold" />
+          }
+          onPress={onRetry}
+          style={{ alignSelf: "stretch" }}
+          testID="home-offline-retry"
+        />
+        {savedDishCount > 0 ? (
+          <Section title="Saved on this phone">
+            <ListRow
+              accessibilityLabel={`Your saved dishes, ${savedDishCount} saved`}
+              icon="saved"
+              onPress={() => navigation.navigate("Favourites", { section: "dishes" })}
+              subtitle={`${savedDishCount} ${savedDishCount === 1 ? "dish" : "dishes"}`}
+              title="Your saved dishes"
+            />
+          </Section>
+        ) : null}
+      </View>
     </View>
   );
 }
