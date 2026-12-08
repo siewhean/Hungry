@@ -9,6 +9,7 @@ import { Text } from "react-native";
 
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
+import { clearCachedReads } from "@/store/useReadCacheStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { cleanup, render } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
@@ -36,6 +37,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeEach(async () => {
   await enterScenario("user");
+  clearCachedReads();
 });
 afterEach(async () => {
   await cleanup();
@@ -246,4 +248,48 @@ test("useListCovers leaves covers empty when the photo read fails", async () => 
   const view = await render(createElement(Probe));
   await view.settle();
   assert.equal(view.text(), "covers:0");
+});
+
+test("useSavedStalls shows the last list on the first frame, then refreshes it", async () => {
+  stallInteractions(3);
+  stub(getHungryService().discovery, "getVenuesByIds", async (ids: string[]) =>
+    ids.map((id) => ({ id, name: `Stall ${id}` }) as VenueSummary),
+  );
+  const Probe = () => {
+    const state = useSavedStalls(true);
+    return createElement(Text, null, `${state.status}:${state.stalls.map((s) => s.id).join(",")}`);
+  };
+  const first = await render(createElement(Probe));
+  await first.settle();
+  const before = first.text();
+  assert.match(before, /^ready:s\d/);
+  await cleanup();
+
+  // A new visit: the store has not loaded yet, but the last list is already there.
+  useStallInteractionStore.setState({ interactions: {}, isLoaded: false });
+  stub(useStallInteractionStore.getState(), "loadInteractions", () => new Promise(() => {}));
+  const second = await render(createElement(Probe));
+  assert.equal(second.text(), before, "first frame is the remembered list, not a spinner");
+});
+
+test("useSavedStalls keeps the remembered list when the refresh fails", async () => {
+  stallInteractions(2);
+  stub(getHungryService().discovery, "getVenuesByIds", async (ids: string[]) =>
+    ids.map((id) => ({ id, name: `Stall ${id}` }) as VenueSummary),
+  );
+  const Probe = () => {
+    const state = useSavedStalls(true);
+    return createElement(Text, null, `${state.status}:${state.stalls.length}`);
+  };
+  const first = await render(createElement(Probe));
+  await first.settle();
+  assert.equal(first.text(), "ready:2");
+  await cleanup();
+
+  stub(getHungryService().discovery, "getVenuesByIds", async () => {
+    throw new Error("offline");
+  });
+  const second = await render(createElement(Probe));
+  await second.settle();
+  assert.equal(second.text(), "ready:2", "a failed refresh does not blank or error the page");
 });
