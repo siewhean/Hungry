@@ -75,7 +75,7 @@ import {
 import { DietaryFlagChips } from "@/components/dish/DietaryFlagChips";
 import { HalalStatusTag, PriceBasisTag } from "@/components/dish/PriceLabels";
 import { formatPriceWithBasis } from "@/features/detail/priceBasis";
-import { ReviewPhotoStrip } from "@/components/review";
+import { RatingSummary, ReviewPhotoStrip } from "@/components/review";
 import { isOwnReview } from "@/features/review/reviewEdit";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useReviewPortfolioLabels } from "@/features/foodPortfolio/useReviewPortfolioLabels";
@@ -1326,29 +1326,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     gap: spacing[3],
                   }}
                 >
-                  {dish.reviewCount > 0 ? (
-                    <View
-                      accessible
-                      accessibilityRole="text"
-                      accessibilityLabel={`Rated ${dish.rating.toFixed(1)} out of 5 from ${
-                        dish.reviewCount
-                      } ${dish.reviewCount === 1 ? "rating" : "ratings"}`}
-                      style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
-                    >
-                      {/* One star and the exact score: five rounded stars hid 4.4 vs 3.6. */}
-                      <RatingStarSymbol color={palette.starStroke} size={17} />
-                      <AppText variant="bodySmall" style={{ fontWeight: "800" }}>
-                        {dish.rating.toFixed(1)}
-                      </AppText>
-                      <AppText variant="bodySmall" tone="secondary">
-                        ({dish.reviewCount} {dish.reviewCount === 1 ? "rating" : "ratings"})
-                      </AppText>
-                    </View>
-                  ) : (
-                    <AppText variant="bodySmall" tone="secondary">
-                      No ratings yet
-                    </AppText>
-                  )}
+                  <RatingSummary rating={dish.rating} count={dish.reviewCount} />
                   {savedCountLabel ? (
                     <View
                       accessible

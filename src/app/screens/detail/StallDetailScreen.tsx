@@ -34,7 +34,7 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { PhotoPager } from "@/components/dish/PhotoPager";
-import { RatingStarSymbol, ShareSymbol } from "@/components/dish/dishSymbols";
+import { ShareSymbol } from "@/components/dish/dishSymbols";
 import {
   ChevronDownSymbol,
   ChevronRightSymbol,
@@ -55,6 +55,7 @@ import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import {
   CaptionPreview,
   OwnReviewActions,
+  RatingSummary,
   ReviewPhotoStrip,
   ReviewReaderActions,
 } from "@/components/review";
@@ -1553,7 +1554,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   {ratingSummary ? (
                     <PressableScale
                       accessibilityRole="button"
-                      accessibilityLabel={`${ratingSummary.rating.toFixed(1)} stars from ${ratingSummary.reviewCount} dish ${ratingSummary.reviewCount === 1 ? "rating" : "ratings"}`}
+                      accessibilityLabel={`Rated ${ratingSummary.rating.toFixed(1)} out of 5 from ${ratingSummary.reviewCount} dish ${ratingSummary.reviewCount === 1 ? "rating" : "ratings"}`}
                       accessibilityHint={
                         showDeferredDetailControls ? "Scrolls to the reviews" : undefined
                       }
@@ -1562,22 +1563,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
                       hitSlop={{ bottom: 6, top: 6 }}
                       style={{
                         alignItems: "center",
-                        backgroundColor: palette.bgSoft,
-                        borderRadius: radii.pill,
                         flexDirection: "row",
-                        gap: spacing[1],
-                        paddingHorizontal: spacing[3],
                         paddingVertical: spacing[1],
                       }}
                     >
-                      <RatingStarSymbol size={14} color={palette.starFill} />
-                      <AppText variant="bodySmallBold">
-                        {ratingSummary.rating.toFixed(1)}{" "}
-                        <AppText variant="bodySmall" tone="secondary">
-                          · {ratingSummary.reviewCount} dish{" "}
-                          {ratingSummary.reviewCount === 1 ? "rating" : "ratings"}
-                        </AppText>
-                      </AppText>
+                      <RatingSummary
+                        rating={ratingSummary.rating}
+                        count={ratingSummary.reviewCount}
+                        noun="dish rating"
+                      />
                     </PressableScale>
                   ) : null}
                   {savedCountLabel ? (
