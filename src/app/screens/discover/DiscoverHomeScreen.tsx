@@ -1594,10 +1594,9 @@ export function DiscoverHomeScreen({
       location_granted: locationPermission === "granted",
       radius_m: decideInitialRadiusMeters(),
     });
-    // The quiz asks a few questions (each can be left to the app), then the result screen
-    // picks the dish with the same effective location as this feed.
+    // Straight to the swipe deck, picked with the same effective location as this feed.
     setDecideForMe(undefined);
-    navigation.navigate("DecideForMeQuiz");
+    navigation.navigate("DecideForMeResult", { surface: "discover" });
   };
 
   const handleFoodStylePress = useCallback(

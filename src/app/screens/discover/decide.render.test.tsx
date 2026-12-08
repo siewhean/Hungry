@@ -2,7 +2,6 @@
 // Run with `node scripts/test-render.mjs src/app/screens/discover/decide.render.test.tsx`.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { afterEach, beforeEach } from "node:test";
 import { act } from "react";
 import { AccessibilityInfo } from "react-native";
@@ -21,6 +20,7 @@ import {
 import { WheelResultModal } from "@/app/screens/wheel/WheelResultModal";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import { useDiscoveryStore } from "@/store/useDiscoveryStore";
+import { useUIStore } from "@/store/useUIStore";
 import { useWheelStore } from "@/store/useWheelStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -92,11 +92,14 @@ beforeEach(async () => {
   }));
   useSessionStore.setState({ hasSkippedTasteQuiz: true });
   useDiscoveryStore.getState().setDecideForMe(undefined);
+  // Swipes commit at once under Reduce Motion; one test below covers the animated path.
+  useUIStore.setState({ reducedMotionEnabled: true, toast: null });
   clearTrackedAnalyticsEvents();
 });
 
 afterEach(async () => {
   await cleanup();
+  useUIStore.setState({ reducedMotionEnabled: false });
   Object.assign(discovery, originals);
   setExperimentFlagSource(undefined);
   resetExperimentSession();
@@ -105,37 +108,189 @@ afterEach(async () => {
 const renderResult = (params?: object, navigation = createFakeNavigation()) =>
   renderScreen(DecideForMeResultScreen as never, { name: "DecideForMeResult", params, navigation });
 
-test("a guest without a taste profile sees Popular nearby, and the app's pick is not logged as a click", async () => {
+test("a guest without a taste profile sees Popular near you, and the app's pick is not logged as a click", async () => {
   serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
   const view = await renderResult({ surface: "push" });
   assert.match(view.text(), /Chicken Rice/);
-  assert.match(view.text(), /Popular nearby/);
-  assert.doesNotMatch(view.text(), /taste match|dialled in/);
+  assert.match(view.text(), /Popular near you/);
+  assert.doesNotMatch(view.text(), /taste match|You like/);
   assert.equal(useProfileStore.getState().tasteInteractionEvents.length, 0);
   assert.deepEqual(useProfileStore.getState().profile.tasteVector, NEUTRAL);
+  assert.deepEqual(
+    events("decide_for_me_result_shown").map((record) => record.properties.dish_id),
+    ["a"],
+  );
 });
 
-test("Not for me does not refetch the pool, and never offers a turned-down dish again", async () => {
+test("the deck is titled by the Singapore meal time, with no quiz chips, radius chips or list", async () => {
+  serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
+  const view = await renderResult({ surface: "push" });
+  assert.match(view.text(), /^(Breakfast|Lunch|Tea time|Dinner|Supper)Picked for you near/);
+  assert.match(view.text(), /Swipe right on what you would eat/);
+  assert.equal(view.container.querySelectorAll('[aria-label^="Search within"]').length, 0);
+  assert.doesNotMatch(view.text(), /Other picks|Change answers|Palate match|Why this dish/);
+  assert.ok(view.findByLabel("Go back"));
+  // The top card says what, where and why, with exactly price, walk and open/halal tags.
+  assert.ok(
+    view.findByLabel(
+      /^Chicken Rice at Chicken Rice Stall\. Popular near you\. S\$5\.00\. 2 min walk$/,
+    ),
+  );
+  assert.ok(view.findByLabel("Not today"));
+  assert.ok(view.findByLabel("I'd eat this"));
+  assert.ok(view.findByLabel("Undo"));
+});
+
+test("a card with no photo is the orange plate, never a stock photo", async () => {
+  serve([dish("a", "Chicken Rice")]);
+  const view = await renderResult({ surface: "push" });
+  assert.ok(view.findByTestId("decide-no-photo"));
+  assert.ok(
+    view.findByLabel("Chicken Rice Stall stall logo unavailable"),
+    "initials without a logo",
+  );
+  assert.equal(view.container.querySelectorAll("img").length, 0);
+});
+
+test("Not today teaches dismissed once, does not refetch, and never offers a turned-down dish again", async () => {
   serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
   const view = await renderResult({ surface: "push" });
   assert.equal(searchCalls.length, 1);
   assert.equal(searchCalls[0].limit, 50, "Decide asks for the full pool");
 
-  await view.press(view.findByText("Another pick"));
+  await view.press(view.findByLabel("Not today"));
   assert.match(view.text(), /Laksa/);
+  assert.match(view.text(), /Every swipe tunes the next cards/);
   assert.equal(searchCalls.length, 1, "the taste signal does not reload the pool");
-  assert.equal(useProfileStore.getState().tasteInteractionEvents.length, 1);
-  assert.doesNotMatch(view.text(), /taste match/, "a dismissal does not make a profile");
+  const recorded = useProfileStore.getState().tasteInteractionEvents;
+  assert.deepEqual(
+    recorded.map((event) => [event.type, event.surface, event.dishId]),
+    [["dismissed", "decide", "a"]],
+  );
+  assert.deepEqual(events("decide_swipe")[0].properties, {
+    direction: "left",
+    dish_id: "a",
+    position: 0,
+    surface: "push",
+  });
 
-  // The second dismissal empties the pool: the radius widens, the same two dishes come back and
-  // stay hidden, so the screen says so instead of looping A, B, A.
-  await view.press(view.findByText("Another pick"));
-  assert.equal(searchCalls.length, 2);
-  assert.equal(searchCalls[1].radius, 2000);
-  assert.match(view.text(), /You've seen every match within 2\.0 km/);
-  assert.doesNotMatch(view.text(), /That's every match|That's everything nearby/, "said once");
+  // The last card goes too: the deck looks one ring further out each time, the same two dishes
+  // come back and stay hidden, and at the widest ring the screen says so instead of looping.
+  await view.press(view.findByLabel("Not today"));
+  await view.settle();
+  assert.deepEqual(
+    searchCalls.map((call) => call.radius),
+    [1000, 2000, 4000],
+  );
+  assert.equal(events("decide_for_me_radius_expanded").length, 2);
+  assert.match(view.text(), /You've seen every pick within 4\.0 km/);
   assert.equal(view.findByText("Chicken Rice"), null);
   assert.equal(events("decide_for_me_no_match").length, 0, "seen everything is not no-match");
+});
+
+test("Undo brings the card back and a re-swipe the same way sends no second signal", async () => {
+  serve([dish("a", "Chicken Rice"), dish("b", "Laksa"), dish("c", "Fish Soup")]);
+  const view = await renderResult({ surface: "push" });
+  assert.equal(view.findByLabel("Undo")?.getAttribute("aria-disabled"), "true");
+  await view.press(view.findByLabel("Not today"));
+  assert.match(view.text(), /Laksa/);
+  await view.press(view.findByLabel("Undo"));
+  assert.match(view.text(), /Chicken Rice/);
+  assert.equal(events("decide_undo").length, 1);
+  assert.equal(events("decide_undo")[0].properties.dish_id, "a");
+  await view.press(view.findByLabel("Not today"));
+  assert.equal(
+    useProfileStore.getState().tasteInteractionEvents.filter((event) => event.dishId === "a")
+      .length,
+    1,
+    "the dismissal is recorded once",
+  );
+  assert.deepEqual(
+    events("decide_swipe").map((record) => record.properties.position),
+    [0, 0],
+  );
+});
+
+test("a swipe right teaches dish_like and opens the match with the stalls that sell it", async () => {
+  serve([
+    dish("a", "Chicken Rice", { venueName: "Tian Tian", distanceMeters: 160, price: 5 }),
+    dish("b", "Chicken rice (large)", { venueName: "Ah Tai", distanceMeters: 240, price: 6 }),
+    dish("c", "Laksa", { venueName: "Sungei Road", distanceMeters: 900 }),
+    dish("d", "Chicken Rice", { venueName: "Far Stall", distanceMeters: 800, price: 4 }),
+    dish("e", "Chicken Rice", { venueName: "Too Far", distanceMeters: 950, price: 4 }),
+  ]);
+  const navigation = createFakeNavigation();
+  const view = await renderResult({ surface: "push" }, navigation);
+  assert.match(view.text(), /Chicken Rice/);
+  await view.press(view.findByLabel("I'd eat this"));
+
+  assert.ok(view.findByTestId("decide-match"));
+  assert.match(view.text(), /IT'S A MATCH/);
+  assert.match(view.text(), /Eat it at3 nearby/);
+  const rows = [...view.container.querySelectorAll('[role="radio"]')].map(
+    (row) => row.getAttribute("aria-label") ?? "",
+  );
+  assert.equal(rows.length, 3);
+  assert.match(rows[0], /^Tian Tian/, "the swiped stall comes first");
+  assert.match(rows[1], /^Ah Tai/, "then the nearest others");
+  assert.ok(view.findByText("Directions · 2 min walk"));
+  assert.deepEqual(
+    useProfileStore.getState().tasteInteractionEvents.map((event) => [event.type, event.dishId]),
+    [["dish_like", "a"]],
+  );
+  assert.equal(events("decide_match_opened")[0].properties.dish_id, "a");
+
+  // Picking another stall points Directions and the menu link at it.
+  await view.press(view.findByLabel(/^Ah Tai/));
+  assert.ok(view.findByText("Directions · 3 min walk"));
+  await view.press(view.findByText("Directions · 3 min walk"));
+  assert.equal(events("directions_opened")[0].properties.stall_id, "venue-b");
+  assert.equal(events("decide_directions_tapped")[0].properties.dish_id, "b");
+  await view.press(view.findByText("See Ah Tai's menu"));
+  assert.deepEqual(navigation.calls.at(-1), {
+    method: "navigate",
+    args: ["StallDetail", { venueId: "venue-b" }],
+  });
+
+  // Keep swiping goes back to the deck with the next card.
+  await view.press(view.findByText("Keep swiping"));
+  assert.equal(view.findByTestId("decide-match"), null);
+  assert.ok(view.findByTestId("decide-top-card"));
+});
+
+test("a guest saving from the match view gets the sign-in sheet, not a silent save", async () => {
+  serve([dish("a", "Chicken Rice")]);
+  const view = await renderResult({ surface: "push" });
+  await view.press(view.findByLabel("I'd eat this"));
+  await view.press(view.findByLabel("Save Chicken Rice"));
+  assert.deepEqual(useProfileStore.getState().profile.favouriteDishIds, []);
+});
+
+test("three left swipes on one food type push it back for the session, with a toast", async () => {
+  serve([
+    dish("l1", "Curry Laksa", { foodTypeTag: "Laksa" }),
+    dish("l2", "Katong Laksa", { foodTypeTag: "Laksa" }),
+    dish("l3", "Assam Laksa", { foodTypeTag: "Laksa" }),
+    dish("l4", "Laksa Goreng", { foodTypeTag: "Laksa" }),
+    dish("r1", "Chicken Rice", { foodTypeTag: "Rice" }),
+  ]);
+  const view = await renderResult({ surface: "push" });
+  for (let index = 0; index < 3; index += 1) {
+    await view.press(view.findByLabel("Not today"));
+  }
+  assert.match(useUIStore.getState().toast?.message ?? "", /^Got it, fewer laksa (today|tonight)$/);
+  assert.ok(view.findByLabel(/^Chicken Rice at/), "the other food type comes first now");
+});
+
+test("the card animates away before the next one when Reduce Motion is off", async () => {
+  useUIStore.setState({ reducedMotionEnabled: false });
+  serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
+  const view = await renderResult({ surface: "push" });
+  await view.press(view.findByLabel("Not today"));
+  assert.ok(view.findByLabel(/^Chicken Rice at/), "still flying off");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 260)));
+  await view.settle();
+  assert.ok(view.findByLabel(/^Laksa at/));
 });
 
 test("a failed load says so and retries, instead of claiming no match", async () => {
@@ -183,108 +338,25 @@ test("a dish with no price says Price not listed, never S$0.00", async () => {
   assert.equal(view.findByLabel(/S\$0\.00/), null);
 });
 
-test("quiz answers are sent to the search, shown as chips, and a dropped answer is called out", async () => {
-  serve([dish("a", "Chicken Rice", { price: 4 }), dish("b", "Fish Soup", { price: 6 })]);
-  const navigation = createFakeNavigation();
-  const answers = { cuisine: "japanese-korean", price: "under5" };
-  const view = await renderResult({ surface: "discover", answers }, navigation);
-  assert.equal(searchCalls[0].maxPrice, 5);
-  assert.match(view.text(), /Chicken Rice/);
-  assert.match(view.text(), /Japanese or Korean \(left out\)/);
-  assert.match(view.text(), /Under S\$5/);
-  assert.match(view.text(), /fits Japanese or Korean as well as your other answers/);
-
-  await view.press(view.findByText("Change answers"));
-  assert.deepEqual(navigation.calls.at(-1), {
-    method: "replace",
-    args: ["DecideForMeQuiz", { answers }],
-  });
+test("decide_initial_radius_v1: the control arm starts at 0.5 km, the shipped arm at 1 km", async () => {
+  setExperimentOverride("decide_initial_radius_v1", "control");
+  try {
+    serve([dish("a", "Chicken Rice")]);
+    const view = await renderResult({ surface: "push" });
+    assert.equal(searchCalls[0].radius, 500);
+    assert.match(view.text(), /Chicken Rice/);
+  } finally {
+    setExperimentOverride("decide_initial_radius_v1", null);
+  }
 });
 
-test("the price answer is dropped only after wider radii also hold nothing under it", async () => {
-  serve(async () =>
-    searchCalls.at(-1)?.maxPrice ? [] : [dish("a", "Wagyu Ramen", { price: 18 })],
-  );
-  const view = await renderResult({ surface: "discover", answers: { price: "under5" } });
-  assert.deepEqual(
-    searchCalls.map((call) => [call.radius, call.maxPrice]),
-    [
-      [1000, 5],
-      [2000, 5],
-      [4000, 5],
-      [1000, undefined],
-    ],
-  );
-  assert.match(view.text(), /Wagyu Ramen/);
-  assert.match(view.text(), /Under S\$5 \(left out\)/);
-});
-
-test("MD-D4 cuisine and staple answers go to the server, and a wider radius is tried before an answer is dropped", async () => {
-  serve(async () =>
-    searchCalls.at(-1)?.radius === 2000
-      ? [dish("a", "Wanton Mee", { foodTypeTag: "Noodles", cuisineTags: ["Chinese"] })]
-      : [],
-  );
-  const view = await renderResult({
-    surface: "discover",
-    answers: { cuisine: "chinese", staple: "noodles" },
-  });
-  assert.deepEqual(
-    searchCalls.map((call) => call.radius),
-    [1000, 2000],
-  );
-  assert.ok(searchCalls[0].cuisineKeywords?.includes("chinese"));
-  assert.ok(searchCalls[0].stapleKeywords?.includes("noodle"));
-  assert.match(view.text(), /Wanton Mee/);
-  assert.doesNotMatch(view.text(), /left out/, "a match one step out keeps every answer");
-  assert.ok(view.container.querySelector('[aria-label="Your answers: Chinese, Noodles"]'));
-});
-
-test("MD-D4 when no radius fits, answers are dropped staple first, cuisine next", async () => {
-  serve(async () => {
-    const last = searchCalls.at(-1);
-    return last?.stapleKeywords || last?.cuisineKeywords
-      ? []
-      : [dish("a", "Chicken Rice", { foodTypeTag: "Rice Dishes" })];
-  });
-  const view = await renderResult({
-    surface: "discover",
-    answers: { cuisine: "malay", staple: "soup" },
-  });
-  const shape = searchCalls.map((call) => [
-    call.radius,
-    Boolean(call.cuisineKeywords),
-    Boolean(call.stapleKeywords),
-  ]);
-  assert.deepEqual(shape.slice(-2), [
-    [1000, true, false],
-    [1000, false, false],
-  ]);
-  assert.match(view.text(), /Chicken Rice/);
-  assert.match(view.text(), /Malay \(left out\)/);
-  assert.match(view.text(), /Soup \(left out\)/);
-});
-
-test("MD-D12 the radius starts at 1 km and the chips pick another one", async () => {
+test("MD-D3 with no location the result screen asks for it instead of the area picker", async () => {
+  useLocationStore.setState({ permission: "unknown", manualCoordinate: undefined });
   serve([dish("a", "Chicken Rice")]);
   const view = await renderResult({ surface: "push" });
-  assert.equal(searchCalls[0].radius, 1000);
-  const chips = view.container.querySelectorAll('[aria-label^="Search within"]');
-  assert.equal(chips.length, 4);
-  assert.ok(
-    view.container.querySelector('[aria-label="Search within 1 kilometres, selected"]'),
-    "the radius in use is announced as selected",
-  );
-  await view.press(view.container.querySelector('[aria-label="Search within 4 kilometres"]'));
-  assert.equal(searchCalls.at(-1)?.radius, 4000);
-  assert.ok(view.container.querySelector('[aria-label="Search within 4 kilometres, selected"]'));
-  assert.equal(events("decide_for_me_radius_picked").length, 1);
-  // Picking the radius already shown looks again rather than doing nothing.
-  const before = searchCalls.length;
-  await view.press(
-    view.container.querySelector('[aria-label="Search within 4 kilometres, selected"]'),
-  );
-  assert.equal(searchCalls.length, before + 1);
+  assert.ok(view.findByTestId("location-gate"));
+  assert.equal(view.findByText("Choose your area"), null);
+  assert.equal(searchCalls.length, 0, "nothing is searched without a location");
 });
 
 test("MD-B10 opening hours are read once per stall for the visit, not again for every radius", async () => {
@@ -301,177 +373,64 @@ test("MD-B10 opening hours are read once per stall for the visit, not again for 
   }) as unknown as typeof discovery.getVenuesByIds;
   const view = await renderResult({ surface: "push" });
   assert.equal(asked.length, 1);
-  await view.press(view.container.querySelector('[aria-label="Search within 4 kilometres"]'));
+  await view.press(view.findByLabel("Not today"));
+  await view.press(view.findByLabel("Not today"));
+  await view.settle();
+  assert.ok(searchCalls.length > 1, "a wider ring was searched");
   assert.equal(asked.length, 1, "the same two stalls are not read again");
 });
 
-test("MD-D8 Other picks name the stall and say why they are offered", async () => {
-  serve([
-    dish("a", "Laksa", { distanceMeters: 100, price: 6 }),
-    dish("b", "Chicken Rice", { venueName: "Tian Tian", distanceMeters: 300, price: 4 }),
-    dish("c", "Chicken Rice", {
-      venueName: "Ah Tai",
-      distanceMeters: 250,
-      price: 7,
-      rating: 4.9,
-    }),
-  ]);
-  const view = await renderResult({ surface: "push" });
-  // The best rated stall leads; the backups name their stalls and what they beat it on.
-  assert.match(view.text(), /Tian Tian · S\$4\.00 · 300 m away/);
-  assert.match(view.text(), /Laksa Stall · S\$6\.00 · 100 m away/);
-  assert.match(view.text(), /Closer · Cheaper/);
-});
-
-test("MD-D11 Directions is offered, and opens the stall's Google Maps search, when the stall read fails", async () => {
-  serve([dish("a", "Chicken Rice", { venueName: "Tian Tian" })]);
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.ok(view.findByText("Directions"));
-});
-
-test("MD-D7 when every stall is closed the screen says so first and does not repeat Closed", async () => {
+test("closed stalls come after the open ones, and say when they open", async () => {
   const today = getSingaporeDay();
   const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  serve([dish("a", "Chicken Rice")]);
+  // The closed stall is nearest, but the open stall still leads.
+  serve([dish("closed", "Closed Laksa", { distanceMeters: 50 }), dish("open", "Open Rice")]);
   discovery.getVenuesByIds = (async () => [
     {
-      id: "venue-a",
-      name: "Chicken Rice Stall",
+      id: "venue-closed",
+      name: "Closed Laksa Stall",
       operatingHours: `${otherDay} 10am-11am`,
       isOpen: false,
     },
+    { id: "venue-open", name: "Open Rice Stall", operatingHours: "", isOpen: true },
   ]) as unknown as typeof discovery.getVenuesByIds;
   const view = await renderResult({ surface: "push" });
   await view.settle();
-  assert.match(view.text(), /Everything within 1\.0 km is closed right now/);
-  assert.match(view.text(), /Closed/);
-  assert.doesNotMatch(view.text(), /Closed · Closed/);
+  assert.ok(view.findByLabel(/^Open Rice at/), "the open stall leads");
+  await view.press(view.findByLabel("Not today"));
+  assert.ok(view.findByLabel(/^Closed Laksa at Closed Laksa Stall\..*(Opens|Closed)/));
 });
 
-test("MD-D13 skipping the questions offers Answer a few questions, not Change answers", async () => {
-  serve([dish("a", "Chicken Rice")]);
-  const navigation = createFakeNavigation();
-  const view = await renderResult({ surface: "discover", answers: {} }, navigation);
-  await view.settle();
-  assert.equal(view.findByText("Change answers"), null);
-  await view.press(view.findByText("Answer a few questions"));
-  assert.equal(navigation.calls.at(-1)?.method, "replace");
-});
-
-test("MD-D1 the headline match sits between the lowest and highest Palate match bar", async () => {
-  useSessionStore.setState({ hasSkippedTasteQuiz: false });
-  const user = { sweet: 6, spicy: 6, sour: 6, salty: 6, rich: 6, aromatic: 6 };
-  useProfileStore.setState((state) => ({ profile: { ...state.profile, tasteVector: user } }));
-  serve([
-    dish("a", "Chicken Rice", {
-      tasteVector: { sweet: 9, spicy: 9, sour: 8, salty: 7, rich: 9, aromatic: 8 },
-    }),
-  ]);
+test("the no-match screen is a title and a way to look further", async () => {
+  serve([]);
   const view = await renderResult({ surface: "push" });
   await view.settle();
-  const headline = Number(/(\d+)% taste match/.exec(view.text())?.[1]);
-  const bars = [...view.text().matchAll(/(?:Sweet|Spicy|Sour|Salty|Rich|Aroma\w*)(\d+)%/g)].map(
-    (match) => Number(match[1]),
+  assert.match(view.text(), /No match found/);
+  assert.equal(events("decide_for_me_no_match").length, 1);
+  await view.press(view.findByText("Look within 2.0 km"));
+  assert.equal(searchCalls.at(-1)?.radius, 2000);
+});
+
+test("a full page of picks asks for the next page, so one mall cannot fill the pool", async () => {
+  const mall = Array.from({ length: 50 }, (_, index) =>
+    dish(`mall-${index}`, `Mall Dish ${index}`, { buildingId: "mall", distanceMeters: 10 }),
   );
-  assert.equal(bars.length, 6, view.text());
-  assert.ok(
-    headline <= Math.max(...bars) && headline >= Math.min(...bars),
-    `${headline} vs ${bars}`,
-  );
-});
-
-test("MD-D5 the dish name and stall come before the badges, chips and explanation", async () => {
-  serve([dish("a", "Chicken Rice", { venueName: "Tian Tian" })]);
-  const view = await renderResult({ surface: "discover", answers: { price: "under5" } });
-  const text = view.text();
-  const nameAt = text.indexOf("Chicken Rice");
-  assert.ok(nameAt >= 0);
-  for (const later of ["Popular nearby", "Under S$5", "Within", "Why this dish?"]) {
-    assert.ok(text.indexOf(later) > nameAt, `${later} comes after the dish name`);
-  }
-});
-
-test("MD-D6 Another pick sits in the dock next to Directions and asks for the next dish", async () => {
-  serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
-  const view = await renderResult({ surface: "push" });
-  const dock = view.findByLabel("Another pick instead of Chicken Rice")!.parentElement!;
-  assert.ok(dock.textContent?.includes("Directions"), "same row as Directions");
-  await view.press(view.findByText("Another pick"));
-  assert.match(view.text(), /Laksa/);
-});
-
-test("decide_initial_radius_v1: the control arm starts at 0.5 km, the shipped arm at 1 km", async () => {
-  setExperimentOverride("decide_initial_radius_v1", "control");
-  try {
-    serve([dish("a", "Chicken Rice")]);
-    const view = await renderResult({ surface: "push" });
-    assert.equal(searchCalls[0].radius, 500);
-    assert.ok(
-      view.container.querySelector('[aria-label="Search within 0.5 kilometres, selected"]'),
-    );
-  } finally {
-    setExperimentOverride("decide_initial_radius_v1", null);
-  }
-});
-
-test("MD-A1 Another pick and an Other pick are each counted", async () => {
-  serve([dish("a", "Chicken Rice"), dish("b", "Laksa"), dish("c", "Fish Soup")]);
-  const view = await renderResult({ surface: "push" });
-  await view.press(view.findByText("Another pick"));
-  assert.deepEqual(
-    events("decide_reroll").map((record) => record.properties),
-    [{ surface: "push", seen: 1 }],
-  );
-  await view.press(view.findByLabel(/^Pick /));
-  assert.equal(events("decide_other_pick").length, 1);
-  assert.equal(events("decide_other_pick")[0].properties.position, 0);
-});
-
-test("MD-D9 picking an Other pick or Another pick scrolls back to the top", async () => {
-  const scrolls: unknown[] = [];
-  const original = HTMLElement.prototype.scroll;
-  HTMLElement.prototype.scroll = function (arg?: unknown) {
-    scrolls.push(arg);
-  } as typeof HTMLElement.prototype.scroll;
-  try {
-    serve([dish("a", "Chicken Rice"), dish("b", "Laksa"), dish("c", "Fish Soup")]);
-    const view = await renderResult({ surface: "push" });
-    await view.press(view.findByLabel(/^Pick Laksa|^Pick Fish Soup/));
-    assert.ok(scrolls.length >= 1, "scrolled after an Other pick");
-    const before = scrolls.length;
-    await view.press(view.findByText("Another pick"));
-    assert.ok(scrolls.length > before, "scrolled after Another pick");
-  } finally {
-    HTMLElement.prototype.scroll = original;
-  }
-});
-
-test("MD-D10 the end state offers Change answers and Start over", async () => {
-  serve([dish("a", "Chicken Rice")]);
-  const navigation = createFakeNavigation();
-  const view = await renderResult(
-    { surface: "discover", answers: { price: "under5" } },
-    navigation,
-  );
-  await view.press(view.findByText("Another pick"));
-  await view.settle();
-  assert.match(view.text(), /You've seen every match within/);
-  assert.ok(view.findByText("Change answers"), "Change answers is offered");
-  await view.press(view.findByText("Start over"));
-  assert.deepEqual(navigation.calls.at(-1), {
-    method: "replace",
-    args: ["DecideForMeQuiz", {}],
-  });
-});
-
-test("MD-D3 with no location the result screen asks for it instead of the area picker", async () => {
-  useLocationStore.setState({ permission: "unknown", manualCoordinate: undefined });
-  serve([dish("a", "Chicken Rice")]);
-  const view = await renderResult({ surface: "push" });
-  assert.ok(view.findByTestId("location-gate"));
-  assert.equal(view.findByText("Choose your area"), null);
-  assert.equal(searchCalls.length, 0, "nothing is searched without a location");
+  const around = dish("around", "Hawker Prawn Mee", { buildingId: "hawker", distanceMeters: 700 });
+  searchCalls = [];
+  discovery.searchDishes = (async (filters: SearchFilters) => {
+    searchCalls.push(filters);
+    return filters.cursor
+      ? [{ dish: around, score: 0.5 }]
+      : mall.map((item, index) => ({ dish: item, score: 1 - index / 100 }));
+  }) as typeof discovery.searchDishes;
+  discovery.getVenuesByIds = (async () => []) as typeof discovery.getVenuesByIds;
+  discovery.getVenue = (async () => {
+    throw new Error("no venue");
+  }) as typeof discovery.getVenue;
+  await renderResult({ surface: "push" });
+  assert.equal(searchCalls.length, 2);
+  assert.equal(searchCalls[0].cursor, undefined);
+  assert.deepEqual(searchCalls[1].cursor, { score: 1 - 49 / 100, dishId: "mall-49" });
 });
 
 // ---- Quiz ----
@@ -765,48 +724,6 @@ test("MAP-V5: flags that load after the quiz opens keep the four questions and e
   });
 });
 
-test("R5-9 the page is called Your pick, and the end state says it once", async () => {
-  serve([dish("a", "Chicken Rice")]);
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.match(view.text(), /Your pick/);
-  assert.doesNotMatch(view.text(), /Recommended/);
-});
-
-test("R5-1 a pick with no photo shows the designed plate and a short hero", async () => {
-  serve([dish("a", "Chicken Rice")]);
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.ok(view.findByLabel("Chicken Rice, no photo yet"));
-  const src = readFileSync("src/app/screens/discover/DecideForMeResultScreen.tsx", "utf8");
-  assert.match(src, /NO_PHOTO_HERO_HEIGHT = 120/);
-  assert.match(
-    src,
-    /dish\?\.imageUrl\s*\? screenWidth \* HERO_HEIGHT_RATIO\s*: insets\.top \+ NO_PHOTO_HERO_HEIGHT/,
-  );
-});
-
-test("R5-8 a pick that is closed until later puts Another pick first and Directions second", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  serve([dish("a", "Chicken Rice")]);
-  discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-a",
-      name: "Chicken Rice Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-  ]) as unknown as typeof discovery.getVenuesByIds;
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.ok(view.findByText("Directions"), "Directions is still offered");
-  assert.ok(view.findByLabel("Another pick instead of Chicken Rice"));
-  const src = readFileSync("src/app/screens/discover/DecideForMeResultScreen.tsx", "utf8");
-  assert.match(src, /label="Directions"\s+variant=\{isClosedPick \? "secondary" : "primary"\}/);
-  assert.match(src, /label="Another pick"\s+variant=\{isClosedPick \? "primary" : "secondary"\}/);
-});
-
 test("R5-10 the open answer is a row under the grid labelled Any is fine, not a tile", async () => {
   const navigation = createFakeNavigation();
   const view = await renderQuiz(navigation);
@@ -814,113 +731,4 @@ test("R5-10 the open answer is a row under the grid labelled Any is fine, not a 
   assert.equal(view.findByLabel("Decide for me"), null, "no Decide for me tile in the grid");
   await view.press(view.findByLabel("Any is fine"));
   assert.match(view.text(), /QUESTION 2 OF 4/);
-});
-
-test("R5-5 the Decide back button is 44 pt, and distances read '120 m away'", async () => {
-  serve([dish("a", "Chicken Rice")]);
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.match(view.text(), /120 m away/);
-  const src = readFileSync("src/app/screens/discover/DecideForMeResultScreen.tsx", "utf8");
-  assert.match(src, /const BACK_BUTTON_SIZE = 44;/);
-  assert.match(src, /width: BACK_BUTTON_SIZE,\s+height: BACK_BUTTON_SIZE/);
-});
-
-test("closed stalls stay in the picks after the open ones, labelled Closed, and Open now hides them", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  // The closed stall matches best and is nearest, but an open stall still leads.
-  serve([dish("closed", "Closed Laksa", { distanceMeters: 50 }), dish("open", "Open Rice")]);
-  discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-closed",
-      name: "Closed Laksa Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-    { id: "venue-open", name: "Open Rice Stall", operatingHours: "", isOpen: true },
-  ]) as unknown as typeof discovery.getVenuesByIds;
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.match(view.text(), /Open Rice/, "the open stall leads");
-  assert.equal(view.findByTestId("decide-all-closed"), null);
-
-  // Open now hides the closed stall: turning down the open pick leaves nothing to offer.
-  await view.press(view.findByLabel("Open now"));
-  await view.settle();
-  assert.match(view.text(), /Open Rice/);
-  await view.press(view.findByText("Another pick"));
-  assert.doesNotMatch(view.text(), /Closed Laksa/, "Open now hides the closed stall");
-});
-
-test("the closed stall is still offered after the open one when Open now is off", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  serve([dish("closed", "Closed Laksa", { distanceMeters: 50 }), dish("open", "Open Rice")]);
-  discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-closed",
-      name: "Closed Laksa Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-    { id: "venue-open", name: "Open Rice Stall", operatingHours: "", isOpen: true },
-  ]) as unknown as typeof discovery.getVenuesByIds;
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  await view.press(view.findByText("Another pick"));
-  assert.match(view.text(), /Closed Laksa/, "the closed stall is offered after the open one");
-  assert.match(view.text(), /Closed/);
-});
-
-test("with Open now on and nothing open, the screen offers the closed stalls back", async () => {
-  const today = getSingaporeDay();
-  const otherDay = DAY_ORDER[(DAY_ORDER.indexOf(today) + 3) % 7];
-  serve([dish("a", "Chicken Rice")]);
-  discovery.getVenuesByIds = (async () => [
-    {
-      id: "venue-a",
-      name: "Chicken Rice Stall",
-      operatingHours: `${otherDay} 10am-11am`,
-      isOpen: false,
-    },
-  ]) as unknown as typeof discovery.getVenuesByIds;
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  await view.press(view.findByLabel("Open now"));
-  await view.settle();
-  assert.match(view.text(), /Nothing open within 1\.0 km/);
-  await view.press(view.findByText("Show closed stalls too"));
-  await view.settle();
-  assert.match(view.text(), /Chicken Rice/);
-});
-
-test("the no-match screen is a title and buttons, with no description under it", async () => {
-  serve([]);
-  const view = await renderResult({ surface: "push" });
-  await view.settle();
-  assert.match(view.text(), /No match found/);
-  assert.doesNotMatch(view.text(), /No dish fits your current filters/);
-});
-
-test("a full page of picks asks for the next page, so one mall cannot fill the pool", async () => {
-  const mall = Array.from({ length: 50 }, (_, index) =>
-    dish(`mall-${index}`, `Mall Dish ${index}`, { buildingId: "mall", distanceMeters: 10 }),
-  );
-  const around = dish("around", "Hawker Prawn Mee", { buildingId: "hawker", distanceMeters: 700 });
-  searchCalls = [];
-  discovery.searchDishes = (async (filters: SearchFilters) => {
-    searchCalls.push(filters);
-    return filters.cursor
-      ? [{ dish: around, score: 0.5 }]
-      : mall.map((item, index) => ({ dish: item, score: 1 - index / 100 }));
-  }) as typeof discovery.searchDishes;
-  discovery.getVenuesByIds = (async () => []) as typeof discovery.getVenuesByIds;
-  discovery.getVenue = (async () => {
-    throw new Error("no venue");
-  }) as typeof discovery.getVenue;
-  await renderResult({ surface: "push" });
-  assert.equal(searchCalls.length, 2);
-  assert.equal(searchCalls[0].cursor, undefined);
-  assert.deepEqual(searchCalls[1].cursor, { score: 1 - 49 / 100, dishId: "mall-49" });
 });
