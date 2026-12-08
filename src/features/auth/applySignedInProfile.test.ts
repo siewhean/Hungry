@@ -58,6 +58,8 @@ function successfulOperations(
   }> = {},
 ) {
   return {
+    // One try per write: the retry pauses are covered by their own tests below.
+    retryDelaysMs: [] as number[],
     awaitProfile: overrides.awaitProfile ?? (async () => serverProfile),
     updateTasteProfile: overrides.updateTasteProfile ?? (async () => undefined),
     updateDietaryPreferences: overrides.updateDietaryPreferences ?? (async () => undefined),
@@ -330,4 +332,34 @@ test("an onboarding budget answer fills an account with no budget and replaces a
   // Single-choice answers take the new answer on re-onboarding.
   applySignedInProfile(accountProfile({ maxDishBudget: 12 }));
   assert.equal(useProfileStore.getState().profile.maxDishBudget, 6);
+});
+
+test("a write that fails once is tried again and the sign-in ends synced", async () => {
+  let tasteTries = 0;
+  const result = await runProvisionalOnboardingMigration(serverProfile, provisional, {
+    ...successfulOperations(),
+    retryDelaysMs: [0, 0],
+    updateTasteProfile: async () => {
+      tasteTries += 1;
+      if (tasteTries < 3) throw new Error("tunnel hiccup");
+    },
+  });
+
+  assert.equal(result.status, "synced");
+  assert.equal(tasteTries, 3);
+});
+
+test("a write that fails every try still ends in the retry-queued warning", async () => {
+  let tries = 0;
+  const result = await runProvisionalOnboardingMigration(serverProfile, provisional, {
+    ...successfulOperations(),
+    retryDelaysMs: [0, 0],
+    updateDietaryPreferences: async () => {
+      tries += 1;
+      throw new Error("still down");
+    },
+  });
+
+  assert.equal(result.status, "partial_retry_queued");
+  assert.equal(tries, 3);
 });

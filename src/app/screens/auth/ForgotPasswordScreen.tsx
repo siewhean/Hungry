@@ -231,7 +231,7 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
               rules={{ validate: validateEmail }}
               render={({ field: { onChange, onBlur, value } }) => (
                 <Input
-                  keyboardType="email-address"
+                  keyboardType="default"
                   autoCapitalize="none"
                   autoCorrect={false}
                   textContentType="emailAddress"

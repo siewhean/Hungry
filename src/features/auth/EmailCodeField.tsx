@@ -137,7 +137,7 @@ export function EmailCodeField({
         placeholder={`${EMAIL_CODE_LENGTH}-digit code`}
         value={code}
         onChangeText={handleChange}
-        keyboardType="number-pad"
+        keyboardType="default"
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
         autoFocus={autoFocus}
