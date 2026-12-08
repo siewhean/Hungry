@@ -40,7 +40,7 @@ import { ResultsNotes } from "@/features/search/ResultsNotes";
 import { useTypeaheadMatches } from "@/features/search/useTypeaheadMatches";
 import { recallSuggestions } from "@/features/search/suggestionMemory";
 import { prefetchOpeningResults } from "@/features/search/resultsPrefetch";
-import { prefetchDishPage, prefetchStallPage } from "@/features/detail/detailPrefetch";
+import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
 import { roundCoordinate } from "@/features/search/browseGrid";
 import {
   POPULAR_SUGGESTIONS_KEY,

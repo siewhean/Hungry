@@ -112,7 +112,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { PeopleSearchResults } from "@/components/social/PeopleSearchResults";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
-import { prefetchDishPage, prefetchStallPage } from "@/features/detail/detailPrefetch";
+import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
