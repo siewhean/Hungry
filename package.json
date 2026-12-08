@@ -42,6 +42,7 @@
     "audit:supabase:migration-safety": "node scripts/check-migration-safety.mjs",
     "test:migration-safety": "node --test scripts/__tests__/check_migration_safety.test.mjs",
     "test:nightly-backup": "node --test scripts/__tests__/nightly_backup.test.mjs",
+    "test:oci-backup": "node --test scripts/__tests__/oci_backup.test.mjs",
     "audit:supabase:advisor-security": "node scripts/supabase-advisor-security-classifier.mjs",
     "audit:supabase:advisor-security:non-password": "node scripts/supabase-advisor-security-classifier.mjs --fail-on-external --ignore-leaked-password",
     "audit:supabase:advisor-support-snapshot": "node scripts/supabase-advisor-support-snapshot.mjs",
@@ -210,7 +211,8 @@
     "@xmldom/xmldom": "0.8.15",
     "uuid": "14.0.0",
     "joi": "17.13.9",
-    "node-forge": "1.4.3"
+    "node-forge": "1.4.3",
+    "unzipper": "0.12.5"
   },
   "lint-staged": {
     "src/**/*.{ts,tsx}": [
