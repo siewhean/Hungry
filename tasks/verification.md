@@ -1799,3 +1799,10 @@ Use the smallest check that matches the change risk.
 - Render: search, discover, detail and navigation render tests 355/355 pass (typeahead now asks for the results page's 24-row page; "refining" keeps the last matches up while typing on).
 - `check:n-plus-one` ok, `audit:races` clean, eslint 0 errors (one new warning fixed: no Date.now in render).
 - Not measured here: phone timings and server timings (the cloud sandbox cannot reach api.usehungry.com). sh runs `bash ops/oci/hungry-prod/perf/time-catalog.sh` (read-only); the SQL was checked against stub functions on PG16.
+
+## 2026-12-09 PKG-1.7 Free-tier budget reclamation + launch-zone promote + offline zone cache
+
+- `npm run check:zone-promote`: pass (`reclaim-free-tier-budget.sh` and `promote-launch-zone.sh` syntax, project-ref guards, backup-before-write order, quoted file payload, outside-DO psql option passing, separate-command `VACUUM`, optional-table existence guards, active-release + gallery restoration, `dish_taste_vectors` promotion, `dish_images` ID reconciliation, and merchant exclusion across dishes/images/taste-vectors/dietary links).
+- `authenticatedFallback.test.ts` + `launchZoneOfflineCache.test.ts` + `bestEffortCatalogFallback.test.ts` + `launchZonePlaces.behaviour.test.ts` + `test-coverage-guard-contracts.test.ts` + `ci-supply-chain.test.ts`: pass (item-level hydration validation, expired/LRU eviction, pending-page buffering before places arrive, pre-read generation fencing, no synthetic release ID leaked to detail RPCs).
+- `npm run typecheck`, ESLint, Prettier, `npm run check:n-plus-one`, `npm run audit:races`, `npm run audit:supabase:migration-safety`, and CodeRabbit review: pass.
+- Not run: `reclaim-free-tier-budget.sh prod --apply` and `promote-launch-zone.sh --apply` against live prod/staging (sh runs on Mac with DB credentials).
