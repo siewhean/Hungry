@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildDishHeroPhotos, withoutRemovedReview } from "@/features/detail/dishPage";
+import {
+  buildDishHeroPhotos,
+  resolveDishHeroMedia,
+  withoutRemovedReview,
+} from "@/features/detail/dishPage";
 import type { DishDetail, Review } from "@/types/domain";
 
 const dish = (imageUrl: string, gallery: string[] = []) =>
@@ -37,4 +41,76 @@ test("blocking an author drops all their reviews; a report drops only that one (
     withoutRemovedReview(reviews, "r3", new Set()).map((review) => review.id),
     ["r1", "r2", "r4"],
   );
+});
+
+test("PKG-1.6: merchant/operator dish photos always lead and never mix with diner review photos", () => {
+  const publicReviews = [
+    {
+      id: "r1",
+      authorName: "Mei Ling",
+      photos: ["https://cdn.hungry.sg/reviews/r1.jpg"],
+    },
+  ] as unknown as Review[];
+
+  const media = resolveDishHeroMedia(
+    dish("https://cdn.hungry.sg/merchant/hero.1600w.jpg", [
+      "https://cdn.hungry.sg/merchant/side.1600w.jpg",
+    ]),
+    publicReviews,
+  );
+  assert.deepEqual(media, [
+    { url: "https://cdn.hungry.sg/merchant/hero.1600w.jpg", source: "dish" },
+    { url: "https://cdn.hungry.sg/merchant/side.1600w.jpg", source: "dish" },
+  ]);
+});
+
+test("PKG-1.6: zero-photo dish promotes safety-checked public review photos with attribution, excluding hidden/removed/private/blocked", () => {
+  const publicReviews = [
+    {
+      id: "r-hidden",
+      authorName: "Hidden Reviewer",
+      moderationState: "hidden",
+      photos: ["https://cdn.hungry.sg/reviews/hidden.jpg"],
+    },
+    {
+      id: "r-removed",
+      authorName: "Removed Reviewer",
+      moderationState: "removed",
+      photos: ["https://cdn.hungry.sg/reviews/removed.jpg"],
+    },
+    {
+      id: "r-private",
+      authorName: "Private Reviewer",
+      visibility: "private",
+      photos: ["https://cdn.hungry.sg/reviews/private.jpg"],
+    },
+    {
+      id: "r-ok-1",
+      authorName: "Mei Ling",
+      photos: [
+        "https://images.unsplash.com/photo-blocked",
+        "https://cdn.hungry.sg/reviews/laksa-1.jpg",
+        "https://cdn.hungry.sg/reviews/laksa-1.jpg",
+      ],
+    },
+    {
+      id: "r-ok-anon",
+      authorName: "   ",
+      photos: ["https://cdn.hungry.sg/reviews/laksa-2.jpg"],
+    },
+  ] as unknown as Review[];
+
+  const media = resolveDishHeroMedia(dish("", []), publicReviews);
+  assert.deepEqual(media, [
+    {
+      url: "https://cdn.hungry.sg/reviews/laksa-1.jpg",
+      source: "review",
+      attribution: "Photo by Mei Ling",
+    },
+    {
+      url: "https://cdn.hungry.sg/reviews/laksa-2.jpg",
+      source: "review",
+      attribution: "Diner review photo",
+    },
+  ]);
 });

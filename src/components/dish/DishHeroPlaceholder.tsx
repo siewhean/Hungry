@@ -2,21 +2,26 @@ import { View } from "react-native";
 import type { ColorValue } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
+import { AppText, PressableScale } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
-import { NoPhotoSymbol } from "./dishSymbols";
+import { NoPhotoSymbol, PostDishSymbol } from "./dishSymbols";
 
 type Props = {
   dishName: string;
   height: number;
+  /** Optional action so diners can contribute the first real photo of a zero-photo dish. */
+  onAddPhoto?: () => void;
 };
 
 /**
  * The dish page's hero when there is no photo to show: none were listed, or every one failed to
  * load (a dead link, a bad connection). It fills the hero's height so the page never opens on a
- * blank block, and carries the same fade into the page as a photo does.
+ * blank block, marks the tile clearly as having no photo yet, and carries the same fade into the
+ * page as a photo does.
  */
-export function DishHeroPlaceholder({ dishName, height }: Props) {
-  const { palette, spacing } = useHungryTheme();
+export function DishHeroPlaceholder({ dishName, height, onAddPhoto }: Props) {
+  const { palette, radii, spacing } = useHungryTheme();
+  const compact = height <= 180;
   const colors: readonly [ColorValue, ColorValue, ColorValue] = [
     palette.detailHeroGradientStart,
     palette.detailHeroGradientMid,
@@ -32,13 +37,19 @@ export function DishHeroPlaceholder({ dishName, height }: Props) {
           alignItems: "center",
           backgroundColor: palette.surfaceRaised,
           flex: 1,
+          gap: spacing[1],
           justifyContent: "center",
-          padding: spacing[6],
+          padding: compact ? spacing[3] : spacing[6],
+          paddingBottom: compact && onAddPhoto ? spacing[8] : compact ? spacing[3] : spacing[6],
         }}
       >
-        <NoPhotoSymbol color={palette.orange} size={48} />
+        <NoPhotoSymbol color={palette.orange} size={compact ? 26 : 44} />
+        <AppText variant="micro" tone="secondary">
+          No photo yet
+        </AppText>
       </View>
       <LinearGradient
+        pointerEvents="none"
         colors={colors}
         locations={[0, 0.58, 1]}
         style={{
@@ -49,6 +60,39 @@ export function DishHeroPlaceholder({ dishName, height }: Props) {
           right: 0,
         }}
       />
+      {onAddPhoto ? (
+        <View
+          style={{
+            bottom: spacing[2],
+            position: "absolute",
+            right: spacing[4],
+          }}
+        >
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={`Add a photo of ${dishName}`}
+            onPress={onAddPhoto}
+            testID="dish-hero-add-photo"
+            style={{
+              alignItems: "center",
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              borderRadius: radii.pill,
+              borderWidth: 1,
+              flexDirection: "row",
+              gap: spacing[1],
+              minHeight: 36,
+              paddingHorizontal: spacing[3],
+              paddingVertical: spacing[1],
+            }}
+          >
+            <PostDishSymbol color={palette.orange} size={14} />
+            <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
+              Add photo
+            </AppText>
+          </PressableScale>
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -16,6 +16,8 @@ import { CloseSymbol } from "./dishSymbols";
 
 interface PhotoPagerProps {
   photos: readonly string[];
+  /** Optional per-photo source attribution labels (e.g. `"Photo by Mei Ling"`), aligned with `photos`. */
+  attributions?: readonly (string | undefined)[];
   width: number;
   height: number;
   /** Names the photos for screen readers, e.g. "Kopi Stall". */
@@ -49,6 +51,7 @@ export function clampPhotoIndex(index: number, count: number) {
  */
 export function PhotoPager({
   photos,
+  attributions,
   width,
   height,
   subject,
@@ -67,13 +70,18 @@ export function PhotoPager({
   // Photos that failed to load (a dead link, a bad connection) are dropped, not left as a blank page.
   const [failedUrls, setFailedUrls] = useState<ReadonlySet<string>>(() => new Set());
   const viewerScrollRef = useRef<ScrollView>(null);
-  const urls = photos.filter((url) => url.trim().length > 0 && !failedUrls.has(url));
+  const entries = photos
+    .map((url, idx) => ({ url, attribution: attributions?.[idx]?.trim() || undefined }))
+    .filter((entry) => entry.url.trim().length > 0 && !failedUrls.has(entry.url));
   const dropFailedPhoto = (url: string) =>
     setFailedUrls((current) => (current.has(url) ? current : new Set(current).add(url)));
-  if (urls.length === 0) return <>{fallback ?? null}</>;
-  const count = urls.length;
+  if (entries.length === 0) return <>{fallback ?? null}</>;
+  const count = entries.length;
   // Photos can shrink after a swipe (a blocked author's photos drop out): no "4 / 3".
   const index = clampPhotoIndex(storedIndex, count);
+  const activeAttribution = entries[index]?.attribution;
+  const activeViewerAttribution =
+    viewerIndex !== null ? entries[clampPhotoIndex(viewerIndex, count)]?.attribution : undefined;
 
   return (
     // The tint shows while a photo loads, instead of a white block.
@@ -85,7 +93,7 @@ export function PhotoPager({
         onMomentumScrollEnd={(event) => setIndex(pageIndex(event, width))}
         scrollEnabled={count > 1}
       >
-        {urls.map((url, position) => (
+        {entries.map(({ url }, position) => (
           <Pressable
             key={`${url}-${position}`}
             accessibilityRole="imagebutton"
@@ -115,6 +123,28 @@ export function PhotoPager({
       >
         {children}
       </View>
+      {activeAttribution ? (
+        <View
+          accessible
+          accessibilityLabel={activeAttribution}
+          pointerEvents="none"
+          testID="dish-hero-photo-attribution"
+          style={{
+            backgroundColor: palette.detailImageBadgeSurface,
+            borderRadius: radii.pill,
+            bottom: countBottomOffset ?? spacing[3],
+            left: spacing[3],
+            maxWidth: width * 0.65,
+            paddingHorizontal: spacing[3],
+            paddingVertical: spacing[1],
+            position: "absolute",
+          }}
+        >
+          <AppText variant="micro" numberOfLines={1} style={{ color: palette.white }}>
+            {activeAttribution}
+          </AppText>
+        </View>
+      ) : null}
       {count > 1 ? (
         <View
           accessible
@@ -158,10 +188,9 @@ export function PhotoPager({
             onMomentumScrollEnd={(event) => {
               const next = pageIndex(event, windowWidth);
               setViewerIndex(next);
-              setIndex(next);
             }}
           >
-            {urls.map((url, position) => (
+            {entries.map(({ url }, position) => (
               <AccessibleImage
                 key={`${url}-viewer-${position}`}
                 source={{ uri: url }}
@@ -190,18 +219,27 @@ export function PhotoPager({
           >
             <CloseSymbol color={palette.white} size={22} />
           </Pressable>
-          {count > 1 && viewerIndex !== null ? (
+          {activeViewerAttribution || (count > 1 && viewerIndex !== null) ? (
             <View
               pointerEvents="none"
               style={{
+                alignItems: "center",
                 alignSelf: "center",
                 bottom: insets.bottom + spacing[4],
+                gap: spacing[1],
                 position: "absolute",
               }}
             >
-              <AppText variant="bodySmall" style={{ color: palette.white }}>
-                {clampPhotoIndex(viewerIndex, count) + 1} / {count}
-              </AppText>
+              {activeViewerAttribution ? (
+                <AppText variant="micro" style={{ color: palette.white }}>
+                  {activeViewerAttribution}
+                </AppText>
+              ) : null}
+              {count > 1 && viewerIndex !== null ? (
+                <AppText variant="bodySmall" style={{ color: palette.white }}>
+                  {clampPhotoIndex(viewerIndex, count) + 1} / {count}
+                </AppText>
+              ) : null}
             </View>
           ) : null}
         </View>

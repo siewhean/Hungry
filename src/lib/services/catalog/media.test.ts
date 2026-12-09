@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   SERVER_FILTERED_CARD_IMAGE_RPCS,
+  preferThumbnailVariantUrl,
+  resolveThumbnailImageUrl,
   sanitizeCatalogCardImageUrl,
   sanitizeCatalogImageUrl,
   sanitizeCatalogMediaUrl,
@@ -98,4 +100,42 @@ test("offline catalog images: delivery-app photos are dropped, first-party photo
     "https://www.yakun.com/menu/kaya-toast.jpg",
   );
   assert.equal(sanitizeOfflineCatalogImageUrl("https://images.unsplash.com/photo-1"), undefined);
+});
+
+test("PKG-1.6: 480w thumbnail resolution prefers explicit thumb, rewrites unsigned 1600w, and leaves signed URLs intact", () => {
+  assert.equal(
+    preferThumbnailVariantUrl("https://cdn.hungry.sg/field-kit/jw-01/hero.1600w.jpg"),
+    "https://cdn.hungry.sg/field-kit/jw-01/hero.480w.jpg",
+  );
+  // Signed URLs bind ?token= to the exact path and must not be mutated.
+  const signed1600 =
+    "https://frluxwpqqyomiqmjzavd.supabase.co/storage/v1/object/sign/review-photos/u1/r1/0.1600w.jpg?token=sig123";
+  assert.equal(preferThumbnailVariantUrl(signed1600), signed1600);
+
+  // Explicit signed 480w thumbnail wins over full-size signed photo.
+  const signedThumb =
+    "https://frluxwpqqyomiqmjzavd.supabase.co/storage/v1/object/sign/review-photos/u1/r1/0.thumb.jpg?token=thumb456";
+  assert.equal(resolveThumbnailImageUrl(signed1600, signedThumb), signedThumb);
+
+  // Falls back to rewritten 480w when explicit thumb is absent on field-kit objects.
+  assert.equal(
+    resolveThumbnailImageUrl("https://cdn.hungry.sg/field-kit/jw-01/dish-a.1600w.jpg"),
+    "https://cdn.hungry.sg/field-kit/jw-01/dish-a.480w.jpg",
+  );
+
+  // Non-field-kit .1600w.jpg objects (such as merchant uploads without a guaranteed .480w sibling)
+  // keep their original URL unless an explicit thumbnail URL is supplied.
+  assert.equal(
+    resolveThumbnailImageUrl("https://cdn.hungry.sg/merchant/stall-9/hero.1600w.jpg"),
+    "https://cdn.hungry.sg/merchant/stall-9/hero.1600w.jpg",
+  );
+
+  // Blocked hosts never slip through either parameter.
+  assert.equal(
+    resolveThumbnailImageUrl(
+      "https://images.unsplash.com/photo-1.1600w.jpg",
+      "https://images.unsplash.com/photo-1.480w.jpg",
+    ),
+    undefined,
+  );
 });
