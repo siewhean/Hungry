@@ -13,6 +13,9 @@ import {
   withTimeout,
 } from "@/features/onboarding/loadingTips";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
+import { seedTasteVectorFromOnboarding } from "@/features/onboarding/tasteSeed";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { useProfileStore } from "@/store/useProfileStore";
 import { successHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { useHungryTheme } from "@/theme";
@@ -40,8 +43,25 @@ export function OnboardingLoadingScreen({ navigation }: Props) {
     let active = true;
     setFailed(false);
     withTimeout(loadOnboardingDishPool(), LOADING_TIMEOUT_MS)
-      .then(() => {
+      .then((poolDishes) => {
         if (!active) return;
+        const { likedDishIds, passedDishIds } = useOnboardingAnswersStore.getState();
+        if (likedDishIds.length > 0 || passedDishIds.length > 0) {
+          const dishesById = new Map(poolDishes.map((dish) => [dish.id, dish]));
+          const seeded = seedTasteVectorFromOnboarding({
+            likedDishIds,
+            passedDishIds,
+            dishesById,
+            baseVector: useProfileStore.getState().profile.tasteVector,
+          });
+          useProfileStore.setState((state) => ({
+            profile: {
+              ...state.profile,
+              tasteVector: seeded.tasteVector,
+              hasSkippedTasteQuiz: !seeded.hasEnoughSignals,
+            },
+          }));
+        }
         successHaptic();
         navigation.replace("OnboardingResults");
       })

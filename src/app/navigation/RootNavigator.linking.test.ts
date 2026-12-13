@@ -298,11 +298,14 @@ test("catalog detail deep links validate kind and id", () => {
   });
   assert.equal(linking.getStateFromPath("catalog/menu/venue-1"), undefined);
   assert.equal(linking.getStateFromPath("catalog/dish/<script>"), undefined);
-  // Mock provider: legacy dish/venue routes stay on the classic detail screens.
+  // Legacy dish/venue routes always open the full DishDetail / StallDetail screens
+  // (including in supabase mode), while /catalog/:kind/:id opens CatalogRawDetail.
   assert.equal(linking.getStateFromPath("dish/dish-1")?.routes?.[1]?.name, "DishDetail");
+  assert.equal(linking.getStateFromPath("venue/venue-1")?.routes?.[1]?.name, "StallDetail");
+  assert.equal(linking.getStateFromPath("stall/venue-1")?.routes?.[1]?.name, "StallDetail");
   const source = readFileSync(path.join(process.cwd(), "src/app/navigation/linking.ts"), "utf8");
   assert.doesNotMatch(source, /catalogReadV2/);
-  assert.match(source, /getServiceProvider\(\)\.mode === "supabase"/);
+  assert.doesNotMatch(source, /isCatalogDeepLinkMode/);
 });
 
 test("wheel /join/:code link puts the code on the WheelHome route", () => {

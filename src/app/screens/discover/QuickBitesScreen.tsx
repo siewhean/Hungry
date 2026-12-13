@@ -442,12 +442,26 @@ export function QuickBitesScreen() {
   }, [collection, currentLocation, isSupabaseDataSource, mealPeriod]);
   const hawkerEndlessRail = useEndlessDishRail(hawkerEndlessRequest);
   const [maxScrolledIndex, setMaxScrolledIndex] = useState(0);
-  const emptyDishMap = useMemo(() => new Map<string, DishDetail>(), []);
+  const quickBiteDishMap = useMemo(() => {
+    const map = new Map<string, DishDetail>();
+    if (!isSupabaseDataSource) {
+      for (const dish of getDataRepository().listDishes()) {
+        map.set(dish.id, dish);
+      }
+    }
+    if (dishLookup) {
+      for (const bite of bites) {
+        const found = dishLookup(bite);
+        if (found) map.set(bite.dishId, found);
+      }
+    }
+    return map;
+  }, [bites, dishLookup, isSupabaseDataSource]);
 
   const baseBites = useMemo(() => {
     const all = getDiscoverBiteCollection(collection, bites, dishLookup, venueHours);
     const baseCategoryPool = mealPeriod ? bitesForMealPeriod(all, mealPeriod) : all;
-    const rankedArea = recommendBites(baseCategoryPool, emptyDishMap, {
+    const rankedArea = recommendBites(baseCategoryPool, quickBiteDishMap, {
       tasteVector,
       dietaryFlags: dietaryPreferences,
       openness: foodOpenness,
@@ -474,7 +488,7 @@ export function QuickBitesScreen() {
     coursePolicy,
     dietaryPreferences,
     dishLookup,
-    emptyDishMap,
+    quickBiteDishMap,
     foodOpenness,
     mealPeriod,
     recentImpressions,
@@ -512,7 +526,7 @@ export function QuickBitesScreen() {
 
   const collectionBites = useMemo(
     () =>
-      appendRankedPages(baseBites, orderedPages, emptyDishMap, {
+      appendRankedPages(baseBites, orderedPages, quickBiteDishMap, {
         tasteVector,
         dietaryFlags: dietaryPreferences,
         openness: foodOpenness,
@@ -527,7 +541,7 @@ export function QuickBitesScreen() {
       baseBites,
       coursePolicy,
       dietaryPreferences,
-      emptyDishMap,
+      quickBiteDishMap,
       foodOpenness,
       mealPeriod,
       orderedPages,

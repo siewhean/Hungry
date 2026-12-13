@@ -227,6 +227,11 @@ export function SavedDishesSection({
       showToast({ message: "Couldn't update your tried dishes. Try again.", tone: "error" });
       return;
     }
+    if (!wasTried) {
+      const { useMascotStore } =
+        require("@/store/useMascotStore") as typeof import("@/store/useMascotStore");
+      useMascotStore.getState().recordDishTry({ id: dish.id, name: dish.name });
+    }
     confirmHaptic();
     const withUndo =
       getExperimentVariant("saved_remove_undo_v1", { expose: true }) === "undo_toast";
@@ -280,7 +285,6 @@ export function SavedDishesSection({
     }
     previousMode.current = mode;
     // Counts are read at the moment the map opens, not re-sent when they change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
   const renderDishCard = (

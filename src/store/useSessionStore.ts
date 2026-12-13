@@ -190,6 +190,11 @@ function clearAccountScopedStores(): void {
   useActivityStore.getState().clearAccountScopedState();
   usePublishedPostStore.getState().clearPosts();
   useStallInteractionStore.getState()._reset();
+  const { useMascotStore } = require("./useMascotStore") as typeof import("./useMascotStore");
+  const { useVisitCheckInStore } =
+    require("./useVisitCheckInStore") as typeof import("./useVisitCheckInStore");
+  useMascotStore.getState().reset();
+  useVisitCheckInStore.getState().reset();
   const { useStallFollowStore } =
     require("./useStallFollowStore") as typeof import("./useStallFollowStore");
   useStallFollowStore.getState()._reset();

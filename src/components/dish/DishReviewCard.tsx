@@ -84,7 +84,7 @@ export function DishReviewCard({
               {review.authorName}
             </AppText>
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-              <ReviewStars rating={review.rating} />
+              {review.rating > 0 ? <ReviewStars rating={review.rating} /> : null}
               {showRank ? (
                 <Badge
                   label={`#${boardRank}`}

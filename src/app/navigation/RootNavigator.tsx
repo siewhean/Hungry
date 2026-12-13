@@ -16,6 +16,7 @@ import { SplashScreen } from "@/app/screens/SplashScreen";
 import { AuthStack } from "@/app/screens/auth/AuthStack";
 import { OnboardingStack } from "@/app/screens/onboarding/OnboardingStack";
 import { PointsScoreBar } from "@/components/leaderboard/PointsScoreBar";
+import { CostumeUnlockModal } from "@/components/mascot/CostumeUnlockModal";
 import { FloatingToast } from "@/components/ui";
 import { trackScreen } from "@/features/feedback/screenTracking";
 import { UserProfileScreen } from "@/app/screens/profile/UserProfileScreen";
@@ -351,6 +352,10 @@ const loadTastePaletteScreen = () =>
   (
     require("@/app/screens/profile/TastePaletteScreen") as typeof import("@/app/screens/profile/TastePaletteScreen")
   ).TastePaletteScreen;
+const loadMascotCustomisationScreen = () =>
+  (
+    require("@/app/screens/profile/MascotCustomisationScreen") as typeof import("@/app/screens/profile/MascotCustomisationScreen")
+  ).MascotCustomisationScreen;
 const loadTasteCompareScreen = () =>
   (
     require("@/app/screens/profile/TasteCompareScreen") as typeof import("@/app/screens/profile/TasteCompareScreen")
@@ -890,6 +895,10 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             <RootStack.Screen getComponent={loadLeaderboardScreen} name="Leaderboard" />
           ) : null}
           <RootStack.Screen getComponent={loadTastePaletteScreen} name="TastePalette" />
+          <RootStack.Screen
+            getComponent={loadMascotCustomisationScreen}
+            name="MascotCustomisation"
+          />
           <RootStack.Screen getComponent={loadTasteCompareScreen} name="TasteCompare" />
           <RootStack.Screen getComponent={loadBlockedAndHiddenScreen} name="BlockedAndHidden" />
           {FEATURE_FLAGS.foodPortfolioEnabled && FEATURE_FLAGS.followConnectionsEnabled ? (
@@ -981,6 +990,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
         <PointsScoreBar onOpenLeaderboard={() => navigationRef.navigate("Leaderboard")} />
       ) : null}
       <StampMomentHostMount onOpenPassport={() => navigationRef.navigate("PassportScreen")} />
+      <CostumeUnlockModal onOpenWardrobe={() => navigationRef.navigate("MascotCustomisation")} />
     </>
   );
 }

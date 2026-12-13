@@ -178,21 +178,6 @@ function createAuthState(screen: string, params?: Record<string, unknown>): Link
   return createState("AuthStack", params ? { screen, params, pop: true } : { screen, pop: true });
 }
 
-/**
- * The Supabase provider renders dish and venue detail from released catalog rows,
- * whose ids copy public.dishes/venues ids.
- * Required lazily so linking stays importable without the service graph.
- */
-function isCatalogDeepLinkMode(): boolean {
-  try {
-    const { getServiceProvider } =
-      require("@/lib/services/serviceProvider") as typeof import("@/lib/services/serviceProvider");
-    return getServiceProvider().mode === "supabase";
-  } catch {
-    return false;
-  }
-}
-
 function buildStateFromPath(rawPath: string): LinkingState | undefined {
   const [pathWithoutHash] = rawPath.split("#");
   const [pathname] = pathWithoutHash.split("?");
@@ -254,16 +239,12 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
   if (parts[0] === "dish") {
     const dishId = decodePathSegment(parts[1]);
     if (!dishId) return undefined;
-    return isCatalogDeepLinkMode()
-      ? createStateOverHome("CatalogRawDetail", { kind: "dish", id: dishId })
-      : createStateOverHome("DishDetail", { dishId, source: "deep_link" });
+    return createStateOverHome("DishDetail", { dishId, source: "deep_link" });
   }
   if (parts[0] === "venue" || parts[0] === "stall") {
     const venueId = decodePathSegment(parts[1]);
     if (!venueId) return undefined;
-    return isCatalogDeepLinkMode()
-      ? createStateOverHome("CatalogRawDetail", { kind: "venue", id: venueId })
-      : createStateOverHome("StallDetail", { venueId });
+    return createStateOverHome("StallDetail", { venueId });
   }
   // Shared reviews: https://usehungry.com/review/:id
   if (FEATURE_FLAGS.reviewCreationEnabled && parts[0] === "review") {

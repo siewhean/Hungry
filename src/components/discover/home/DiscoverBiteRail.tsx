@@ -303,7 +303,11 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
       trackAnalyticsEvent("discover_card_opened", {
         surface: "home",
         rail,
+        rail_id: rail,
         kind: "dish",
+        dish_id: bite.dishId,
+        venue_id: bite.venueId,
+        recommendation_id: bite.dishId,
         position: Math.max(
           0,
           cardsRef.current.findIndex((card) => card.id === bite.id),

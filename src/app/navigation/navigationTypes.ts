@@ -256,6 +256,8 @@ export type RootStackParamList = {
   Leaderboard: undefined;
   /** What Hungry has learned about your taste, how sure it is, and what to try next. */
   TastePalette: undefined;
+  /** Munchy Wardrobe: equip unlocked Singapore Noodle costumes and track 20-distinct-dish unlocks. */
+  MascotCustomisation: undefined;
   /** Your palate against another diner's, taste by taste. */
   TasteCompare: { userId: string; userDisplayName?: string };
   /** People the viewer blocked and posts they hid, with Unblock and Unhide. */

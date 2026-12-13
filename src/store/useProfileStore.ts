@@ -239,6 +239,7 @@ const FEEDBACK_CONFIDENCE_DELTAS: Record<ExplicitFeedbackEvent["type"], number> 
   rating_3_star: 0.01,
   rating_2_star: 0.015,
   rating_1_star: 0.02,
+  logged: 0.015,
   hawker_tag_positive: 0.01,
   hawker_tag_negative: 0.01,
   search_query: 0.003,
@@ -334,6 +335,7 @@ function clampConfidence(value: number) {
 }
 
 function getRatingFeedbackType(rating: number): ExplicitFeedbackEvent["type"] {
+  if (rating <= 0) return "logged";
   if (rating >= 5) return "rating_5_star";
   if (rating >= 4) return "rating_4_star";
   if (rating >= 3) return "rating_3_star";
@@ -1186,8 +1188,15 @@ export const useProfileStore = create<ProfileState>()(
         }),
       setDishTried: async (dishId, tried) => {
         const previousIds = get().profile.reviewedDishIds;
-        if (tried) get().addReviewedDish(dishId);
-        else get().removeReviewedDish(dishId);
+        if (tried) {
+          get().addReviewedDish(dishId);
+          const knownDish = getDataRepository().getDishById(dishId);
+          if (knownDish) {
+            const { useMascotStore } =
+              require("./useMascotStore") as typeof import("./useMascotStore");
+            useMascotStore.getState().recordDishTry(knownDish);
+          }
+        } else get().removeReviewedDish(dishId);
         if (!shouldSyncAuthenticatedProfile(get().profile)) return true;
         const ownerId = getSessionStoreState().authenticatedUserId;
         if (ownerId && ownerId === get().profile.id && isDishIntentTransportAvailable()) {

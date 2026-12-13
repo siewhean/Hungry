@@ -44,6 +44,9 @@ import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useProfileStore } from "@/store/useProfileStore";
 import { usePublishedPostStore } from "@/store/usePublishedPostStore";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
+import { SINGAPORE_NOODLE_COLLECTION_01_META } from "@/features/paywall/munchyCostumeMeta";
+import { useMascotStore } from "@/store/useMascotStore";
 import { PendingDeletionBanner } from "@/features/auth/PendingDeletionBanner";
 import { useHungryTheme } from "@/theme";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -1061,6 +1064,36 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             {tasteCard}
           </>
         ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Munchy Wardrobe"
+          onPress={() => rootNavigation.navigate("MascotCustomisation")}
+          testID="profile-munchy-wardrobe-card"
+          style={{
+            alignItems: "center",
+            backgroundColor: palette.surface,
+            borderColor: palette.border,
+            borderRadius: componentRadii.card,
+            borderWidth: 1,
+            flexDirection: "row",
+            gap: spacing[3],
+            padding: spacing[4],
+          }}
+        >
+          <MunchyEquippedAvatar size={56} mood="happy" interactive={false} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="bodyBold">Munchy Wardrobe</AppText>
+            <AppText tone="secondary" variant="bodySmall">
+              {useMascotStore.getState().unlockedSlugs.length} /{" "}
+              {SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle costumes unlocked
+            </AppText>
+            <AppText tone="accent" variant="micro">
+              Customise outfit & mood
+            </AppText>
+          </View>
+          <AppSymbol color={palette.textMuted} name="chevronRight" size={18} />
+        </Pressable>
 
         {/* What you ate comes first: your reviews, with the photos you posted. */}
         <View style={{ gap: spacing[4] }}>

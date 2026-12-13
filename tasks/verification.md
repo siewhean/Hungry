@@ -13,6 +13,14 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### AUDIT-RECS-MUNCHY-20261213
+
+- Reconciled `codex/unified-staging` with `origin/main` (`e43a48f97`), `claude/pkg-1.6-dish-photos-and-placeholders` (`fc0257b7d`), `claude/pkg-1.2-field-kit-draft-promotion` (`bc2232c33`), and `claude/pkg-1.7-zone-promote-free-budget` (`870216977`); bypassed Cloudflare SG edge cache (`ops/cloudflare/catalog-edge-cache/worker.ts`) on personalised requests (`p_user_vector` / `p_exclude_dish_ids`).
+- Applied P0 client & DB fixes (`linking.ts`, `supabaseRepository.ts`, `TasteQuizScreen.tsx`, `applySignedInProfile.ts`, `useItemLabels.ts`, `tasteEngine.ts`, `useProfileStore.ts`, `DishReviewCard.tsx`, `StallReviewCard.tsx`, `BlockedAndHiddenScreen.tsx`, `Button.tsx`, `SwipeableTabNavigator.tsx`, `mockAnalytics.ts`, `useAppBootstrap.ts`, `DiscoverBiteRail.tsx`, and `20261214090000_audit_p0_integrity_fixes.sql`).
+- Implemented direct recommendations & short Taste Palette explanations (`tasteTrust.ts`, `tasteSeed.ts`, `tasteExplanation.ts`, `TopPicksHeroCard.tsx`, `DiscoverHomeScreen.tsx`, `useVisitCheckInStore.ts`, `VisitCheckInBanner.tsx`, `decideForMeCandidates.ts`, `DecideForMeResultScreen.tsx`, `TastePaletteScreen.tsx`, and `20261214091000_recommendation_engine_fixes.sql`).
+- Implemented Rive Munchy app-wide (`MunchyMascot.tsx` `costumeSlug` + `isCostumed` fix + `MunchyEquippedAvatar`), 20-distinct-dish costume unlocks with no Hungry+ bypass (`munchyCostumeMeta.ts`, `munchyCostumes.ts`, `costumeUnlocks.ts`, `useMascotStore.ts`, `CostumeUnlockModal.tsx`, `20261214092000_mascot_costumes_and_unlocks.sql`), 12-costume interactive showcase in `HungryPlusPaywall.tsx`, and Profile `MascotCustomisationScreen.tsx`.
+- Observed gates: `tsc --noEmit` reported **0 errors** in all modified/created files; `node scripts/check-rate-limits.mjs` passed (0 errors); unit & contract suites passed **46/46** (`tasteExplanation`, `tasteTrust`, `tasteSeed`, `costumeUnlocks`, `hungryPlusCatalog`, `catalogEdgeCache`, `RootNavigator.linking`, `mobile-route-inventory-contracts`); render & store tests passed **14/14** (`useMascotStore`, `MascotCustomisationScreen.render.test.tsx`, `HomeOfflineScreen.render.test.tsx`, `RatingSummary.render.test.tsx`).
+
 ### FULL-APP-AUDIT-20261209
 
 - The [audit and plan](</Users/Shared/hungry-full-audit-20261209/00-audit-and-plan.md>) covers mobile screens, ranking, catalogue and database, reviews, public web, merchant and ops. Controlled fixtures reproduced missing dietary evidence in Quick Bites and false empty results in Decide For Me. Managed staging and configured iPhone staging point to distinct backends.

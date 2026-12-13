@@ -41,6 +41,9 @@ import {
 } from "@/components/detail/DetailActionBar";
 import { DetailCollapsingHeader } from "@/components/detail/DetailCollapsingHeader";
 import { DishTasteCard } from "@/components/dish/DishTasteCard";
+import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
+import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
+import { useVisitCheckInStore } from "@/store/useVisitCheckInStore";
 import { PhotoPager } from "@/components/dish/PhotoPager";
 import { DetailHeroFade } from "@/components/detail/DetailHeroFade";
 import { ReportProblemLink } from "@/components/stall/ReportProblemLink";
@@ -103,7 +106,9 @@ import { useUIStore } from "@/store/useUIStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import {
   AccessibleImage,
+  AppSymbol,
   AppText,
+  Badge,
   Button,
   Dialog,
   EmptyState,
@@ -1670,6 +1675,103 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 </View>
                 <ChevronForwardSymbol color={palette.textMuted} size={20} />
               </PressableScale>
+
+              {venue ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+                  <Button
+                    label="Directions"
+                    leftIcon={<AppSymbol color={palette.textOnOrange} name="location" size={16} />}
+                    size="sm"
+                    style={{ flex: 1 }}
+                    testID="dish-detail-directions"
+                    onPress={() => {
+                      const query = encodeURIComponent(
+                        `${venueName} ${venue.address ?? venue.postalCode ?? "Singapore"}`,
+                      );
+                      useVisitCheckInStore.getState().recordDirectionsTap({
+                        dishId: dish.id,
+                        venueId: venue.id,
+                        dishName: dish.name,
+                        venueName,
+                        tags: dish.tags,
+                      });
+                      void openTrustedMapsUrl(
+                        `https://www.google.com/maps/search/?api=1&query=${query}`,
+                      );
+                    }}
+                  />
+                  {typeof dish.distanceMeters === "number" && dish.distanceMeters > 0 ? (
+                    <AppText tone="secondary" variant="bodySmall">
+                      {dish.distanceMeters < 1000
+                        ? `${Math.round(dish.distanceMeters)} m away`
+                        : `${(dish.distanceMeters / 1000).toFixed(1)} km away`}
+                    </AppText>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {venue?.closureNotice ? (
+                <View
+                  testID="dish-detail-closure-warning"
+                  style={[
+                    {
+                      backgroundColor: palette.bgSoft,
+                      borderColor: palette.border,
+                      borderRadius: radii.lg,
+                      borderWidth: 1,
+                      padding: spacing[3],
+                    },
+                    componentCornerCurve,
+                  ]}
+                >
+                  <AppText variant="bodySmallBold">Closure notice</AppText>
+                  <AppText tone="secondary" variant="bodySmall">
+                    {venue.closureNotice}
+                  </AppText>
+                </View>
+              ) : null}
+
+              {profile.dietaryPreferences.length > 0 &&
+              !profile.dietaryPreferences.every((flag) => dish.dietaryFlags.includes(flag)) ? (
+                <View
+                  testID="dish-detail-dietary-warning"
+                  style={[
+                    {
+                      backgroundColor: palette.bgSoft,
+                      borderColor: palette.border,
+                      borderRadius: radii.lg,
+                      borderWidth: 1,
+                      padding: spacing[3],
+                    },
+                    componentCornerCurve,
+                  ]}
+                >
+                  <AppText variant="bodySmallBold">Dietary notice</AppText>
+                  <AppText tone="secondary" variant="bodySmall">
+                    Not confirmed to match all your dietary preferences (
+                    {profile.dietaryPreferences.join(", ")}).
+                  </AppText>
+                </View>
+              ) : null}
+
+              {(() => {
+                const palateWhy = explainDishForPalate(dish, profile);
+                return (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: spacing[1.5],
+                    }}
+                  >
+                    <Badge label={palateWhy.headline} tone="amber" />
+                    {palateWhy.chips.map((chip) => (
+                      <Badge key={chip} label={chip} tone="neutral" />
+                    ))}
+                  </View>
+                );
+              })()}
 
               {venue && deliveryLinks.length > 0 ? (
                 <View style={{ gap: spacing[2] }}>

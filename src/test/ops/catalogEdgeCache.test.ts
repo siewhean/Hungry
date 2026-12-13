@@ -194,3 +194,31 @@ test("the Worker only runs on the three search reads and keeps the anon key out 
     assert.doesNotMatch(fs.readFileSync(path.join(dir, file), "utf8"), /eyJ[A-Za-z0-9_-]{20,}/);
   }
 });
+
+test("personalized catalog requests with p_user_vector or p_exclude_dish_ids bypass the shared cache", async () => {
+  const env = { ANON_KEY: ANON };
+  const h = harness();
+  const withVector = await handle(
+    rpcRequest("catalog_raw_dishes_page", {
+      p_query: "laksa",
+      p_user_vector: [0.2, 0.9, 0.1, 0.4, 0.8, 0.7],
+    }),
+    env,
+    h.deps,
+  );
+  assert.equal(withVector.headers.get(CACHE_STATUS_HEADER), "BYPASS");
+
+  const withExcludes = await handle(
+    rpcRequest("catalog_raw_dishes_page", {
+      p_query: "laksa",
+      p_exclude_dish_ids: ["dish-1"],
+    }),
+    env,
+    h.deps,
+  );
+  assert.equal(withExcludes.headers.get(CACHE_STATUS_HEADER), "BYPASS");
+
+  await h.settle();
+  assert.equal(h.originCalls.length, 2);
+  assert.equal(h.cache.store.size, 0);
+});

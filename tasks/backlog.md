@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `AUDIT-RECS-MUNCHY-20261213` — Completed branch reconciliation (`origin/main` + `pkg-1.6`, `pkg-1.2`, `pkg-1.7`), P0 client & SQL fixes, direct Home "Your Top 3" picks + short plain-English `explainDishForPalate` explanations, Decide Swipe Deck upgrades, 2–24h post-Directions check-in, editable Taste Palette, Rive Munchy app-wide, 12-costume Singapore Noodle Collection 01 showcase in Hungry+, strictly 20-distinct-dish costume unlocks (no Hungry+ bypass), and Profile `MascotCustomisation` wardrobe. Staging SQL rehearsal & physical iPhone build remain pending. See [verification](verification.md#audit-recs-munchy-20261213).
+
 - `FULL-APP-AUDIT-20261209` — Audit and prioritized recommendations recorded. Proposed first wave covers a verified Jurong West dish cohort, strict constraint parity, and explicit feedback semantics. Implementation and signed-in staging acceptance remain separate. See [verification](verification.md#full-app-audit-20261209).
 
 - `TAB-MOTION-AND-FIRST-PAINT` — Added native edge-drag transitions, raised the Reviews Post button, reduced initial Reviews work, and prevented rail drags from opening cards. Device gesture and latency checks remain open. See [verification](verification.md#tab-motion-and-first-paint).

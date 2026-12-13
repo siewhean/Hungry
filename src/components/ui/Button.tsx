@@ -73,8 +73,8 @@ export function Button({
 
   const variantStyle: Record<ButtonVariant, ViewStyle> = {
     primary: {
-      backgroundColor: palette.orange,
-      borderColor: palette.orange,
+      backgroundColor: palette.orangeControl,
+      borderColor: palette.orangeControl,
       borderWidth: 1,
     },
     secondary: {

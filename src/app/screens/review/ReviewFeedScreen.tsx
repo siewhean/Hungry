@@ -340,8 +340,8 @@ function toFeedItem(
 }
 
 export function ReviewFeedScreen({
-  isTab: _isTab = false,
-  nativeTab: _nativeTab = false,
+  isTab = false,
+  nativeTab = false,
 }: { isTab?: boolean; nativeTab?: boolean } = {}) {
   const navigation = useNavigation<RootNavigation>();
   const { componentSizes, palette, spacing, semanticSpacing } = useHungryTheme();
@@ -615,7 +615,7 @@ export function ReviewFeedScreen({
     getHungryService()
       .reviews.searchReviewsPage({
         query: activeQuery,
-        limit: REVIEW_FEED_FIRST_PAGE_SIZE,
+        limit: REVIEW_FEED_PAGE_SIZE,
       })
       .then((page) => {
         if (loadId !== searchLoadIdRef.current) return;

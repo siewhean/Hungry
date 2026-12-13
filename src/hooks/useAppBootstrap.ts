@@ -7,6 +7,7 @@ import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
 import { warmReviewFeed } from "@/features/review/warmReviewFeed";
 import { hydrateShareAttribution } from "@/features/share/shareAttribution";
 import { setAnalyticsSink, trackAnalyticsEvent } from "@/lib/analytics";
+import { applyAnalyticsPreference } from "@/lib/analytics/preference";
 import { applySignedInProfile } from "@/features/auth/applySignedInProfile";
 import { isNetworkOffline } from "@/lib/network/connectivity";
 import {
@@ -177,16 +178,28 @@ export function useAppBootstrap() {
     if (hasConfiguredAnalyticsSink.current) return;
     hasConfiguredAnalyticsSink.current = true;
 
-    const cancelTask = runAfterIdle(() => {
-      if (!shouldEnablePostHogSink()) return;
-      const { posthogSink } =
-        require("@/lib/analytics/posthogSink") as typeof import("@/lib/analytics/posthogSink");
-      // Send what was tracked before the sink attached (app_launched,
-      // cold-start shared_link_opened) instead of dropping it.
-      setAnalyticsSink(posthogSink, { replayBufferedEvents: true });
-    });
+    let cancelIdle: (() => void) | undefined;
+    const configure = () => {
+      const enabled = useUIStore.getState().analyticsEnabled;
+      applyAnalyticsPreference(enabled);
+      if (!enabled) return;
+      cancelIdle = runAfterIdle(() => {
+        if (!shouldEnablePostHogSink()) return;
+        const { posthogSink } =
+          require("@/lib/analytics/posthogSink") as typeof import("@/lib/analytics/posthogSink");
+        setAnalyticsSink(posthogSink, { replayBufferedEvents: true });
+      });
+    };
 
-    return cancelTask;
+    if (useUIStore.persist?.hasHydrated?.() ?? true) {
+      configure();
+      return () => cancelIdle?.();
+    }
+    const unsubscribeHydration = useUIStore.persist.onFinishHydration(configure);
+    return () => {
+      unsubscribeHydration?.();
+      cancelIdle?.();
+    };
   }, []);
 
   useEffect(() => {

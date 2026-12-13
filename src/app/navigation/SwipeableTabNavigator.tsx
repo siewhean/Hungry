@@ -356,6 +356,11 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
           });
           if (!isFocused && !event.defaultPrevented) {
             if (
+              routeName === "Saved" &&
+              !requireAccount("Sign in to see your saved dishes.", "Saved")
+            )
+              return;
+            if (
               routeName === "Profile" &&
               !requireAccount("Sign in to see your profile.", "Profile")
             )
@@ -467,7 +472,7 @@ function NativeTabNavigator() {
       UNSTABLE_router={withNativeTabAliases}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: palette.orange,
+        tabBarActiveTintColor: palette.orangeText,
         tabBarStyle: { backgroundColor: palette.bg },
       }}
       screenLayout={({ children, navigation, route }) => (

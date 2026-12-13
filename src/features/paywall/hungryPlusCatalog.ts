@@ -67,8 +67,8 @@ export const HUNGRY_PLUS_PERKS: readonly PaywallPerk[] = [
   },
   {
     id: "costume_pack",
-    icon: "ribbon-outline",
-    title: "Exclusive Singapore dish outfits for Munchy every month",
+    icon: "sparkles-outline",
+    title: "Early previews of upcoming Singapore dish collections",
   },
   {
     id: "passport",

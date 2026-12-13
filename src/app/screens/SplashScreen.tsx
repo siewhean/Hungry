@@ -20,6 +20,7 @@ import { warmReviewFeed as warmLocalReviewFeed } from "@/features/review/warmRev
 import { warmReviewFeed } from "@/features/review/reviewFeedCache";
 import { getServiceProvider } from "@/lib/services/serviceProvider";
 import { HUNGRY_LOGO_ICON, HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useMerchantStore } from "@/store/useMerchantStore";
 import { useProfileStore } from "@/store/useProfileStore";

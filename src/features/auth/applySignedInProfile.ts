@@ -30,7 +30,7 @@ type ProfileMigrationOperations = {
   awaitProfile: () => Promise<UserProfile>;
   updateTasteProfile: (profile: TasteProfile) => Promise<void>;
   updateDietaryPreferences: (preferences: UserProfile["dietaryPreferences"]) => Promise<void>;
-  updateMaxDishBudget?: (maxDishBudget: number) => Promise<void>;
+  updateMaxDishBudget?: (maxDishBudget: number | null) => Promise<void>;
   /** Pauses before each extra try of a failed write; none means one try. Tests pass []. */
   retryDelaysMs?: readonly number[];
 };
@@ -178,7 +178,10 @@ export function mergeServerProfileWithProvisional(
     tasteVector: tasteProfile?.vector ?? serverProfile.tasteVector,
     tasteProfile: tasteProfile ?? serverProfile.tasteProfile,
     dietaryPreferences: dietaryPreferences ?? serverProfile.dietaryPreferences,
-    maxDishBudget: provisional.maxDishBudget ?? serverProfile.maxDishBudget,
+    maxDishBudget:
+      provisional.maxDishBudget !== undefined
+        ? provisional.maxDishBudget
+        : serverProfile.maxDishBudget,
   };
 }
 

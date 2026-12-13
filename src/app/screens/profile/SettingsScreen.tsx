@@ -728,7 +728,7 @@ export function SettingsScreen() {
         <SettingsRow
           {...neutralRow}
           label="Hungry+ Membership"
-          description="Widgets, Hungry Squads, adaptive taste decks, and daily Tingkat crates."
+          description="Widgets, adaptive taste decks, and daily Tingkat crates."
           icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
           type="navigation"
           onPress={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}

@@ -460,8 +460,8 @@ function mapRpcVenue(row: Row): VenueSummary {
     address: toString(row.address, toString(building.address)) || undefined,
     postalCode: toString(row.postal_code, toString(building.postalCode)) || undefined,
     openingSchedule: toVenueOpeningSchedule(row.opening_schedule),
-    latitude: toOptionalCoordinate(row.latitude),
-    longitude: toOptionalCoordinate(row.longitude),
+    latitude: toOptionalCoordinate(row.latitude ?? building.latitude),
+    longitude: toOptionalCoordinate(row.longitude ?? building.longitude),
   };
 }
 

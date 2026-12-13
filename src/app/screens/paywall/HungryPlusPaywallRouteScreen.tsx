@@ -32,7 +32,7 @@ export function HungryPlusPaywallRouteScreen({ navigation, route }: Props) {
   return (
     <HungryPlusPaywallScreen
       source={source}
-      isBetaMode={false}
+      isBetaMode={true}
       munchyRivSource={MUNCHY_RIV_SOURCE}
       munchyFallbackImage={MUNCHY_FALLBACK_IMAGE}
       heroCostume={null}

@@ -80,7 +80,7 @@ export function StallReviewCard({
               {review.authorName}
             </AppText>
           </Pressable>
-          <ReviewStars rating={review.rating} />
+          {review.rating > 0 ? <ReviewStars rating={review.rating} /> : null}
           <Pressable
             accessibilityRole="link"
             accessibilityLabel={`Open ${review.dishName}`}

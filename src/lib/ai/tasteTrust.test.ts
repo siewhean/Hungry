@@ -23,8 +23,8 @@ test("verified at the AI tagger's apply cut-off, estimated below it, unknown at 
   );
   assert.equal(
     tasteTrust({ tasteVector: spicy }),
-    "verified",
-    "no confidence recorded counts as trusted",
+    "unknown",
+    "no confidence recorded defaults to unknown",
   );
   assert.equal(tasteTrust({ tasteVector: spicy, tasteConfidence: 0.3 }), "estimated");
   assert.equal(tasteTrust({ tasteVector: spicy, tasteConfidence: 0 }), "unknown");

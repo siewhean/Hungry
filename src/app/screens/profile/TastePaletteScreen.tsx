@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -95,6 +95,8 @@ function FoodTypeChips({
 export function TastePaletteScreen({ navigation }: Props) {
   const { componentRadii, palette: colors, spacing } = useHungryTheme();
   const vector = useProfileStore((state) => state.profile.tasteVector);
+  const setTasteVector = useProfileStore((state) => state.setTasteVector);
+  const [undoVector, setUndoVector] = useState<typeof vector | null>(null);
   const events = useProfileStore((state) => state.tasteInteractionEvents);
   const foodHistory = useProfileStore((state) => state.foodHistory);
 
@@ -155,8 +157,69 @@ export function TastePaletteScreen({ navigation }: Props) {
       </View>
 
       <View style={cardStyle} testID="taste-palette-axes">
+        <View
+          style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}
+        >
+          <AppText variant="bodyBold">Tune your taste palette</AppText>
+          {undoVector ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setTasteVector(undoVector);
+                setUndoVector(null);
+              }}
+              testID="taste-palette-undo"
+            >
+              <AppText style={{ color: colors.orangeText }} variant="bodySmallBold">
+                Undo
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
         {tastePalette.axes.map((axis) => (
-          <LevelBar key={axis.key} label={axis.label} level={axis.level} word={axis.word} />
+          <View key={axis.key} style={{ gap: spacing[1] }}>
+            <LevelBar label={axis.label} level={axis.level} word={axis.word} />
+            <View style={{ flexDirection: "row", gap: spacing[2], justifyContent: "flex-end" }}>
+              <Pressable
+                accessibilityLabel={`Decrease ${axis.label}`}
+                accessibilityRole="button"
+                disabled={axis.level <= 0}
+                onPress={() => {
+                  setUndoVector({ ...vector });
+                  setTasteVector({ ...vector, [axis.key]: Math.max(0, axis.level - 1) });
+                }}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: colors.bgSoft,
+                  borderRadius: componentRadii.button,
+                  height: 32,
+                  justifyContent: "center",
+                  minWidth: 44,
+                }}
+              >
+                <AppText variant="bodyBold">-</AppText>
+              </Pressable>
+              <Pressable
+                accessibilityLabel={`Increase ${axis.label}`}
+                accessibilityRole="button"
+                disabled={axis.level >= 10}
+                onPress={() => {
+                  setUndoVector({ ...vector });
+                  setTasteVector({ ...vector, [axis.key]: Math.min(10, axis.level + 1) });
+                }}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: colors.bgSoft,
+                  borderRadius: componentRadii.button,
+                  height: 32,
+                  justifyContent: "center",
+                  minWidth: 44,
+                }}
+              >
+                <AppText variant="bodyBold">+</AppText>
+              </Pressable>
+            </View>
+          </View>
         ))}
       </View>
 

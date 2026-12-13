@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
+  Image,
   ImageSourcePropType,
-  Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -11,10 +11,14 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { AppSymbol, type AppSymbolName } from "@/components/ui/AppSymbol";
 import { StandardText as Text } from "@/components/ui/AppText";
+import { WEB_LINKS } from "@/constants/links";
+import { getCostumeProgress } from "@/features/mascot/costumeUnlocks";
 import { confirmHaptic, tapHaptic } from "@/lib/haptics";
+import { openTrustedExternalUrl } from "@/lib/security/safeLinking";
+import { useMascotStore } from "@/store/useMascotStore";
 import { useHungryTheme } from "@/theme";
-import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Circle, Defs, RadialGradient as SvgRadialGradient, Stop } from "react-native-svg";
@@ -23,6 +27,8 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { AnalyticsClient, createPaywallAnalytics } from "./hungryPlusAnalytics";
 import { HUNGRY_PLUS_PERKS, HungryPlusPlan, PlanId } from "./hungryPlusCatalog";
 import { getHungryPlusTheme, HungryPlusTheme } from "./hungryPlusTokens";
+import { COSTUME_UNLOCK_TARGET, SINGAPORE_NOODLE_COLLECTION_01 } from "./munchyCostumes";
+import type { NoodleCostumeSlug } from "./munchyCostumeMeta";
 import { MunchyCostume, MunchyMascot, MunchyMood } from "./MunchyMascot";
 import { HeroFloatingBadges, TingkatCratesShowcase, WidgetsShowcase } from "./PaywallPreviews";
 import { useHungryPlusPurchases } from "./useHungryPlusPurchases";
@@ -108,8 +114,16 @@ const SpringPillButton: React.FC<{
   );
 };
 
+const PERK_SYMBOL_MAP: Record<string, AppSymbolName> = {
+  "grid-outline": "saved",
+  "gift-outline": "streak",
+  "ribbon-outline": "aiSearch",
+  "sparkles-outline": "aiSearch",
+  "bookmark-outline": "saved",
+};
+
 const SectionIconBadge: React.FC<{
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: AppSymbolName;
   theme: HungryPlusTheme;
   gradient?: boolean;
 }> = ({ icon, theme, gradient = false }) => {
@@ -121,7 +135,7 @@ const SectionIconBadge: React.FC<{
         end={{ x: 1, y: 1 }}
         style={styles.sectionIconBadge}
       >
-        <Ionicons name={icon} size={22} color={theme.accent.ctaText} />
+        <AppSymbol name={icon} size={22} color={theme.accent.ctaText} />
       </LinearGradient>
     );
   }
@@ -132,7 +146,7 @@ const SectionIconBadge: React.FC<{
         { backgroundColor: theme.accent.primarySoft, borderColor: theme.border.subtle },
       ]}
     >
-      <Ionicons name={icon} size={22} color={theme.accent.primary} />
+      <AppSymbol name={icon} size={22} color={theme.accent.primary} />
     </View>
   );
 };
@@ -260,13 +274,16 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
   heroCostume = null,
   isBetaMode = false,
   analyticsClient,
-  termsUrl = "https://hungry.app/terms",
-  privacyUrl = "https://hungry.app/privacy",
+  termsUrl = WEB_LINKS.terms,
+  privacyUrl = WEB_LINKS.privacy,
   onClose,
   onSubscribed,
 }) => {
   const { palette, colorScheme, reducedMotion } = useHungryTheme();
   const pt = useMemo(() => getHungryPlusTheme(palette, colorScheme), [palette, colorScheme]);
+  const [previewCostumeSlug, setPreviewCostumeSlug] = useState<NoodleCostumeSlug | null>(null);
+  const triedDishIdsByCostume = useMascotStore((state) => state.triedDishIdsByCostume);
+  const unlockedSlugs = useMascotStore((state) => state.unlockedSlugs);
 
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
@@ -405,7 +422,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
           accessibilityLabel="Back"
           style={styles.headerSideLeft}
         >
-          <Ionicons name="arrow-back" size={22} color={pt.text.primary} />
+          <AppSymbol name="back" size={22} color={pt.text.primary} />
         </Pressable>
 
         <Text
@@ -480,10 +497,76 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
               fallbackImage={munchyFallbackImage}
               mood={heroMood}
               costume={heroCostume}
+              costumeSlug={previewCostumeSlug}
               size={220}
               onPress={handleMascotPress}
             />
           </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}
+            testID="hungry-plus-costume-tryon-strip"
+          >
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                setPreviewCostumeSlug(null);
+              }}
+              accessibilityRole="button"
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: previewCostumeSlug === null ? pt.accent.primary : pt.border.subtle,
+                backgroundColor:
+                  previewCostumeSlug === null ? pt.accent.primarySoft : pt.bg.surface,
+              }}
+            >
+              <Text
+                style={{
+                  color: previewCostumeSlug === null ? pt.accent.primary : pt.text.secondary,
+                  fontFamily: pt.typography.bodySemiFont,
+                  fontSize: 13,
+                }}
+              >
+                Classic
+              </Text>
+            </Pressable>
+            {SINGAPORE_NOODLE_COLLECTION_01.map((costume) => {
+              const selected = previewCostumeSlug === costume.slug;
+              return (
+                <Pressable
+                  key={costume.slug}
+                  onPress={() => {
+                    tapHaptic();
+                    setPreviewCostumeSlug(costume.slug);
+                  }}
+                  accessibilityRole="button"
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: selected ? pt.accent.primary : pt.border.subtle,
+                    backgroundColor: selected ? pt.accent.primarySoft : pt.bg.surface,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: selected ? pt.accent.primary : pt.text.secondary,
+                      fontFamily: pt.typography.bodySemiFont,
+                      fontSize: 13,
+                    }}
+                  >
+                    {costume.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
           <Text
             style={[
@@ -569,7 +652,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
           >
             Learn more
           </Text>
-          <Ionicons name="arrow-down" size={16} color={pt.text.secondary} />
+          <AppSymbol name="chevronDown" size={16} color={pt.text.secondary} />
         </Pressable>
 
         {/* SECTION 2: HOME SCREEN WIDGETS */}
@@ -580,7 +663,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
           }}
         >
           <View style={[styles.hairlineDivider, { backgroundColor: pt.border.hairline }]} />
-          <SectionIconBadge icon="grid-outline" theme={pt} />
+          <SectionIconBadge icon="saved" theme={pt} />
           <Text
             style={[
               styles.chapterTitle,
@@ -604,7 +687,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
         {/* SECTION 3: DAILY TINGKAT CRATES & MUNCHY OUTFITS */}
         <View style={[styles.chapterSection, { paddingBottom: pt.spacing.sectionGap }]}>
           <View style={[styles.hairlineDivider, { backgroundColor: pt.border.hairline }]} />
-          <SectionIconBadge icon="gift-outline" theme={pt} />
+          <SectionIconBadge icon="streak" theme={pt} />
           <Text
             style={[
               styles.chapterTitle,
@@ -623,6 +706,94 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
             crates—plus monthly Singapore dish outfits and bonus Passport stamps.
           </Text>
           <TingkatCratesShowcase theme={pt} />
+
+          <View
+            style={{ width: "100%", marginTop: 28, gap: 12 }}
+            testID="hungry-plus-noodle-gallery"
+          >
+            <Text
+              style={[
+                styles.chapterTitle,
+                { color: pt.text.primary, fontFamily: pt.typography.displayFont, fontSize: 22 },
+              ]}
+            >
+              Singapore Noodle Collection 01
+            </Text>
+            <Text
+              style={[
+                styles.chapterBody,
+                { color: pt.text.secondary, fontFamily: pt.typography.bodyFont },
+              ]}
+            >
+              Earn each costume by trying {COSTUME_UNLOCK_TARGET} different dishes of that type. Tap
+              any outfit to try it on Munchy above.
+            </Text>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: 10,
+                justifyContent: "space-between",
+              }}
+            >
+              {SINGAPORE_NOODLE_COLLECTION_01.map((costume) => {
+                const progress = getCostumeProgress(
+                  costume.slug,
+                  triedDishIdsByCostume,
+                  unlockedSlugs,
+                );
+                const isPreviewing = previewCostumeSlug === costume.slug;
+                return (
+                  <Pressable
+                    key={costume.slug}
+                    onPress={() => {
+                      tapHaptic();
+                      setPreviewCostumeSlug(costume.slug);
+                    }}
+                    accessibilityRole="button"
+                    style={{
+                      width: "31%",
+                      padding: 10,
+                      borderRadius: 16,
+                      borderWidth: 1,
+                      borderColor: isPreviewing ? pt.accent.primary : pt.border.subtle,
+                      backgroundColor: pt.bg.surface,
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <Image
+                      source={costume.previewImage}
+                      style={{ width: 64, height: 64, borderRadius: 32 }}
+                      resizeMode="contain"
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: pt.text.primary,
+                        fontFamily: pt.typography.bodyBoldFont,
+                        fontSize: 12,
+                        textAlign: "center",
+                      }}
+                    >
+                      {costume.name}
+                    </Text>
+                    <Text
+                      style={{
+                        color: progress.unlocked ? pt.accent.primary : pt.text.muted,
+                        fontFamily: pt.typography.bodySemiFont,
+                        fontSize: 11,
+                      }}
+                    >
+                      {progress.unlocked
+                        ? "Unlocked"
+                        : `${progress.count}/${progress.target} tried`}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
 
         {/* SECTION 4: PICK YOUR PLAN */}
@@ -633,7 +804,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
           }}
         >
           <View style={[styles.hairlineDivider, { backgroundColor: pt.border.hairline }]} />
-          <SectionIconBadge icon="sparkles" theme={pt} gradient />
+          <SectionIconBadge icon="aiSearch" theme={pt} gradient />
           <Text
             style={[
               styles.chapterTitle,
@@ -660,8 +831,8 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
                     { backgroundColor: pt.accent.primarySoft, borderColor: pt.border.hairline },
                   ]}
                 >
-                  <Ionicons
-                    name={perk.icon as keyof typeof Ionicons.glyphMap}
+                  <AppSymbol
+                    name={PERK_SYMBOL_MAP[perk.icon] ?? "aiSearch"}
                     size={18}
                     color={pt.accent.primary}
                   />
@@ -743,7 +914,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
               </Text>
             </Pressable>
             <Text style={[styles.footerDot, { color: pt.text.muted }]}>·</Text>
-            <Pressable onPress={() => void Linking.openURL(termsUrl)}>
+            <Pressable onPress={() => void openTrustedExternalUrl(termsUrl)}>
               <Text
                 style={[
                   styles.footerLink,
@@ -754,7 +925,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
               </Text>
             </Pressable>
             <Text style={[styles.footerDot, { color: pt.text.muted }]}>·</Text>
-            <Pressable onPress={() => void Linking.openURL(privacyUrl)}>
+            <Pressable onPress={() => void openTrustedExternalUrl(privacyUrl)}>
               <Text
                 style={[
                   styles.footerLink,

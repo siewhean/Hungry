@@ -156,7 +156,7 @@ export interface OpenAwareCandidates {
   openStateByVenueId: Map<string, OpenState>;
 }
 
-/** Decide only recommends stalls that current listed or merchant hours confirm are open. */
+/** Open stalls lead (Tier 1); stalls with unknown hours follow as Tier-2 fallback ("Hours unconfirmed"). */
 export function preferOpenStalls(
   dishes: DishDetail[],
   venueById: ReadonlyMap<string, VenueSummary | undefined>,
@@ -164,19 +164,29 @@ export function preferOpenStalls(
 ): OpenAwareCandidates {
   const openStateByVenueId = new Map<string, OpenState>();
   let hasUnverifiedHours = false;
-  const candidates = dishes.filter((dish) => {
+  const open: DishDetail[] = [];
+  const unknown: DishDetail[] = [];
+  const closed: DishDetail[] = [];
+  for (const dish of dishes) {
     const venue = venueById.get(dish.venueId);
     let state = openStateByVenueId.get(dish.venueId);
     if (!state) {
       state = venue ? getVenueOpenStateNow(venue, now) : { status: "unknown" };
       openStateByVenueId.set(dish.venueId, state);
     }
-    if (state.status === "unknown") hasUnverifiedHours = true;
-    return state.status === "open";
-  });
+    if (state.status === "open") {
+      open.push(dish);
+    } else if (state.status === "unknown") {
+      hasUnverifiedHours = true;
+      unknown.push(dish);
+    } else {
+      closed.push(dish);
+    }
+  }
+  const candidates = [...open, ...unknown, ...closed];
   return {
     candidates,
-    onlyClosed: candidates.length === 0 && dishes.length > 0 && !hasUnverifiedHours,
+    onlyClosed: open.length === 0 && unknown.length === 0 && closed.length > 0,
     hasUnverifiedHours,
     openStateByVenueId,
   };
@@ -194,7 +204,8 @@ export function minutesUntilOpening(state: OpenState, now: Date = new Date()): n
 
 /** "Open now · Closes 9pm", "Closed today", "Closed · Opens 7am": never "Closed · Closed today". */
 export function formatOpenLabel(state: OpenState | undefined): string | undefined {
-  if (!state || state.status === "unknown") return undefined;
+  if (!state) return undefined;
+  if (state.status === "unknown") return "Hours unconfirmed";
   if (state.status === "open") return ["Open now", state.detail].filter(Boolean).join(" · ");
   if (!state.detail) return "Closed";
   return /^closed/i.test(state.detail) ? state.detail : `Closed · ${state.detail}`;

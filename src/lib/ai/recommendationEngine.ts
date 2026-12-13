@@ -361,7 +361,7 @@ export function recommendBites(
     dietaryFlags.length > 0
       ? bites.filter((bite) => {
           const dish = dishById.get(bite.dishId);
-          return dish ? isDishSafe(dish, dietaryFlags) : true;
+          return dish ? isDishSafe(dish, dietaryFlags) : false;
         })
       : [...bites];
 
@@ -446,7 +446,7 @@ export function rankEndlessPageBites(
     dietaryFlags.length > 0
       ? fresh.filter((bite) => {
           const dish = dishById.get(bite.dishId);
-          return dish ? isDishSafe(dish, dietaryFlags) : true;
+          return dish ? isDishSafe(dish, dietaryFlags) : false;
         })
       : fresh;
 

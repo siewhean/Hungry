@@ -163,6 +163,10 @@ import { useHungryTheme } from "@/theme";
 import type { BuildingSummary, DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { DiscoverBiteRail, DiscoverRailBadge } from "@/components/discover/home/DiscoverBiteRail";
+import { TopPicksHeroCard } from "@/components/discover/home/TopPicksHeroCard";
+import { VisitCheckInBanner } from "@/components/detail/VisitCheckInBanner";
+import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
+import { useVisitCheckInStore } from "@/store/useVisitCheckInStore";
 import { DiscoverStallThumbnail } from "@/components/discover/home/DiscoverImages";
 import { StallRailCard } from "@/components/discover/home/StallRailCard";
 import {
@@ -3176,65 +3180,44 @@ export function DiscoverHomeScreen({
               ) : null}
             </View>
 
+            {/* Direct Top 3 picks & post-Directions check-in above the fold */}
+            {isUserMode ? <VisitCheckInBanner /> : null}
+            {isUserMode && !isDiscoverFiltering && tasteOrdered.bites.length > 0 ? (
+              <TopPicksHeroCard
+                mealLabel={
+                  mealPeriod === "breakfast"
+                    ? "Breakfast"
+                    : mealPeriod === "lunch"
+                      ? "Lunch"
+                      : mealPeriod === "teaTime"
+                        ? "Tea Time"
+                        : mealPeriod === "dinner"
+                          ? "Dinner"
+                          : "Supper"
+                }
+                bites={tasteOrdered.bites}
+                dishById={discoverDishById}
+                onOpenBite={(bite) => openBiteDish(bite, "top_picks_hero")}
+                onDirections={(bite) => {
+                  const query = encodeURIComponent(`${bite.venueName} Singapore`);
+                  const url = `https://www.google.com/maps/search/?api=1&query=${query}`;
+                  useVisitCheckInStore.getState().recordDirectionsTap({
+                    dishId: bite.dishId,
+                    venueId: bite.venueId,
+                    dishName: bite.dishName,
+                    venueName: bite.venueName,
+                    tags: bite.tags,
+                  });
+                  void openTrustedMapsUrl(url);
+                }}
+                onSwipeMore={() => navigation.navigate("DecideForMeResult", { surface: "home" })}
+              />
+            ) : null}
+
             {/* Rails: each is the same memoised rail over its own collection. */}
             {!personalFirst ? nearYouRail : null}
             {!personalFirst && classicsSlot === "afterNearYou" ? classicsSection : null}
             {areaUpdates}
-
-            {networkPicks.length > 0 && !isDiscoverFiltering ? (
-              <NetworkPicksSection
-                picks={networkPicks}
-                cardWidth={stallRailCardWidth}
-                gap={discoverContentGap}
-                scrollStyle={edgeToEdgeHorizontalScrollStyle}
-                onOpen={(pick, position) => {
-                  trackAnalyticsEvent("network_pick_opened", { source: pick.source, position });
-                  markCatalogTap("stall", pick.venueId);
-                  navigation.navigate("StallDetail", { venueId: pick.venueId });
-                }}
-                onOpenFeed={
-                  FEATURE_FLAGS.foodPortfolioEnabled
-                    ? () => navigation.navigate("FollowingFeed")
-                    : undefined
-                }
-              />
-            ) : null}
-
-            {!isDiscoverFiltering ? (
-              <WeeklyBoardCard
-                enabled={isUserMode && isSignedIn && FEATURE_FLAGS.foodPortfolioEnabled}
-                followCount={followedCount}
-                onOpen={() => {
-                  trackAnalyticsEvent("leaderboard_opened", { source: "home_board_card" });
-                  navigation.navigate("Leaderboard");
-                }}
-              />
-            ) : null}
-
-            {!isDiscoverFiltering &&
-            isUserMode &&
-            isSignedIn &&
-            peopleLinksEnabled() &&
-            followedCount < HOME_PEOPLE_FOLLOW_THRESHOLD ? (
-              <PeopleSuggestionsSection
-                tasteMatchesOnly
-                minimum={3}
-                max={3}
-                onOpen={(person) =>
-                  navigation.navigate("UserProfile", {
-                    authorId: person.userId,
-                    authorName: person.displayName,
-                    authorAvatarUrl: person.avatarUrl,
-                  })
-                }
-                onSeeAll={() =>
-                  navigation.navigate("MainTabs", {
-                    screen: "Profile",
-                    params: { screen: "Followers" },
-                  })
-                }
-              />
-            ) : null}
 
             {shouldRenderDiscoverRail(editorChoiceCards.length, MIN_DISCOVER_RAIL_ITEMS) ? (
               <DiscoverBiteRail
@@ -3326,6 +3309,61 @@ export function DiscoverHomeScreen({
                 variant="price"
                 buttonId="late_night_bite_card"
                 getCardLabel={getBiteLabel}
+              />
+            ) : null}
+
+            {networkPicks.length > 0 && !isDiscoverFiltering ? (
+              <NetworkPicksSection
+                picks={networkPicks}
+                cardWidth={stallRailCardWidth}
+                gap={discoverContentGap}
+                scrollStyle={edgeToEdgeHorizontalScrollStyle}
+                onOpen={(pick, position) => {
+                  trackAnalyticsEvent("network_pick_opened", { source: pick.source, position });
+                  markCatalogTap("stall", pick.venueId);
+                  navigation.navigate("StallDetail", { venueId: pick.venueId });
+                }}
+                onOpenFeed={
+                  FEATURE_FLAGS.foodPortfolioEnabled
+                    ? () => navigation.navigate("FollowingFeed")
+                    : undefined
+                }
+              />
+            ) : null}
+
+            {!isDiscoverFiltering ? (
+              <WeeklyBoardCard
+                enabled={isUserMode && isSignedIn && FEATURE_FLAGS.foodPortfolioEnabled}
+                followCount={followedCount}
+                onOpen={() => {
+                  trackAnalyticsEvent("leaderboard_opened", { source: "home_board_card" });
+                  navigation.navigate("Leaderboard");
+                }}
+              />
+            ) : null}
+
+            {!isDiscoverFiltering &&
+            isUserMode &&
+            isSignedIn &&
+            peopleLinksEnabled() &&
+            followedCount < HOME_PEOPLE_FOLLOW_THRESHOLD ? (
+              <PeopleSuggestionsSection
+                tasteMatchesOnly
+                minimum={3}
+                max={3}
+                onOpen={(person) =>
+                  navigation.navigate("UserProfile", {
+                    authorId: person.userId,
+                    authorName: person.displayName,
+                    authorAvatarUrl: person.avatarUrl,
+                  })
+                }
+                onSeeAll={() =>
+                  navigation.navigate("MainTabs", {
+                    screen: "Profile",
+                    params: { screen: "Followers" },
+                  })
+                }
               />
             ) : null}
 

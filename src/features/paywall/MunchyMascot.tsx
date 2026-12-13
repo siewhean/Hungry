@@ -16,6 +16,10 @@ import Animated, {
   withSequence,
   withSpring,
 } from "react-native-reanimated";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { BASE_MUNCHY_RIV, NOODLE_COSTUME_BY_SLUG } from "@/features/paywall/munchyCostumes";
+import type { NoodleCostumeSlug } from "@/features/paywall/munchyCostumeMeta";
+import { useMascotStore } from "@/store/useMascotStore";
 import {
   Fit,
   RiveView,
@@ -52,6 +56,8 @@ export interface MunchyMascotProps {
   mood?: MunchyMood;
   /** Optional swappable dish costume (e.g. Laksa, Bak Chor Mee) */
   costume?: MunchyCostume | null;
+  /** Bundled Singapore Noodle Collection 01 costume slug (resolved to standalone .riv + preview) */
+  costumeSlug?: NoodleCostumeSlug | null;
   /** Optional normalized gaze targets (-100 to 100) */
   lookX?: number;
   lookY?: number;
@@ -62,24 +68,30 @@ export interface MunchyMascotProps {
   /** Optional callback when user taps Munchy */
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
+  testID?: string;
 }
 
 const RiveMunchyInner: React.FC<
   Required<
     Pick<MunchyMascotProps, "rivSource" | "mood" | "lookX" | "lookY" | "size" | "interactive">
   > &
-    Pick<MunchyMascotProps, "costume" | "fallbackImage" | "onPress" | "style">
+    Pick<
+      MunchyMascotProps,
+      "costume" | "costumeSlug" | "fallbackImage" | "onPress" | "style" | "testID"
+    >
 > = ({
   rivSource,
   fallbackImage,
   mood,
   costume = null,
+  costumeSlug = null,
   lookX,
   lookY,
   size,
   interactive,
   onPress,
   style,
+  testID,
 }) => {
   const referencedAssets = useMemo(() => {
     if (!costume) {
@@ -116,11 +128,12 @@ const RiveMunchyInner: React.FC<
 
   useEffect(() => {
     if (!viewModelInstance) return;
-    setIsCostumed(Boolean(costume));
-    if (costume) {
+    const costumed = Boolean(costumeSlug || costume);
+    setIsCostumed(costumed);
+    if (costumed) {
       triggerEquip();
     }
-  }, [costume, setIsCostumed, triggerEquip, viewModelInstance]);
+  }, [costume, costumeSlug, setIsCostumed, triggerEquip, viewModelInstance]);
 
   useEffect(() => {
     if (!viewModelInstance) return;
@@ -240,6 +253,7 @@ export const MunchyMascot: React.FC<MunchyMascotProps> = ({
   fallbackImage,
   mood = "happy",
   costume = null,
+  costumeSlug = null,
   lookX = 0,
   lookY = 0,
   size = 220,
@@ -247,10 +261,20 @@ export const MunchyMascot: React.FC<MunchyMascotProps> = ({
   onPress,
   style,
 }) => {
-  if (!rivSource) {
+  const reduceMotion = useReduceMotion();
+  const costumeEntry = costumeSlug ? NOODLE_COSTUME_BY_SLUG[costumeSlug] : undefined;
+  const resolvedRivSource = costumeEntry?.rivSource ?? rivSource ?? BASE_MUNCHY_RIV;
+  const resolvedFallback = costumeEntry?.previewImage ?? fallbackImage;
+  const riveUnavailable =
+    reduceMotion ||
+    typeof RiveView === "undefined" ||
+    typeof useRiveFile !== "function" ||
+    process.env.NODE_ENV === "test";
+
+  if (!resolvedRivSource || riveUnavailable) {
     return (
       <FallbackMunchy
-        fallbackImage={fallbackImage}
+        fallbackImage={resolvedFallback}
         size={size}
         interactive={interactive}
         onPress={onPress}
@@ -261,10 +285,11 @@ export const MunchyMascot: React.FC<MunchyMascotProps> = ({
 
   return (
     <RiveMunchyInner
-      rivSource={rivSource}
-      fallbackImage={fallbackImage}
+      rivSource={resolvedRivSource}
+      fallbackImage={resolvedFallback}
       mood={mood}
       costume={costume}
+      costumeSlug={costumeSlug}
       lookX={lookX}
       lookY={lookY}
       size={size}
@@ -273,6 +298,14 @@ export const MunchyMascot: React.FC<MunchyMascotProps> = ({
       style={style}
     />
   );
+};
+
+export type MunchyEquippedAvatarProps = Omit<MunchyMascotProps, "costumeSlug" | "rivSource">;
+
+/** Renders Munchy wearing whichever unlocked costume the user currently has equipped. */
+export const MunchyEquippedAvatar: React.FC<MunchyEquippedAvatarProps> = (props) => {
+  const equippedCostumeSlug = useMascotStore((state) => state.equippedCostumeSlug);
+  return <MunchyMascot {...props} costumeSlug={equippedCostumeSlug} />;
 };
 
 const styles = StyleSheet.create({

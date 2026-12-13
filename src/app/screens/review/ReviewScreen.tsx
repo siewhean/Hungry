@@ -79,6 +79,7 @@ import {
   searchServerPickerRows,
 } from "@/features/review/dishPickerSearch";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
+import { useMascotStore } from "@/store/useMascotStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -675,6 +676,9 @@ export function ReviewScreen({ navigation, route }: Props) {
           : undefined,
       });
       if (withPortfolioEntry && submitted?.portfolioPostId) {
+        const { usePublishedPostStore } =
+          require("@/store/usePublishedPostStore") as typeof import("@/store/usePublishedPostStore");
+        usePublishedPostStore.setState((state) => ({ version: state.version + 1 }));
         // The score bar follows on its own once the points land; the success sheet does not wait.
         void loadPostPoints(submitted.portfolioPostId).then((points) => {
           if (points) void usePointsScoreBar.getState().celebrate(points);
@@ -716,6 +720,7 @@ export function ReviewScreen({ navigation, route }: Props) {
 
       useProfileStore.getState().addReviewedDish(selectedDish.id);
       useProfileStore.getState().addReview(selectedDish);
+      useMascotStore.getState().recordDishTry(selectedDish);
       useProfileStore.getState().recordReviewEntry(selectedDish.id, {
         rating: draft.rating,
         text: reviewText,
@@ -1098,6 +1103,7 @@ export function ReviewScreen({ navigation, route }: Props) {
           <View style={{ gap: spacing[6] }}>
             {dishSection}
             {ratingSection}
+            {!showFullReview ? tasteSection : null}
             {showFullReview ? (
               <>
                 {photoSection}

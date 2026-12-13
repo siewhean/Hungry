@@ -8,6 +8,7 @@ import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
 import { AppSymbol, AppText, Button, PressableScale, type AppSymbolName } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -147,6 +148,7 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
     >
       <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
         <View accessibilityRole="alert" style={{ alignItems: "center", gap: spacing[3] }}>
+          <MunchyEquippedAvatar size={72} mood="thinking" interactive={false} />
           <View
             style={{
               alignItems: "center",
