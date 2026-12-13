@@ -1,6 +1,6 @@
 import { View, type StyleProp, type ViewStyle } from "react-native";
 
-import { AccessibleImage, AppSymbol } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 
 interface NoDishPhotoProps {
@@ -8,8 +8,9 @@ interface NoDishPhotoProps {
   style?: StyleProp<ViewStyle>;
   iconSize?: number;
   /**
-   * Set on a stall's hero or card: draws the designed no-photo state (the stall's logo, or a fork
-   * and knife, on a soft orange tint) instead of the quiet grey tile.
+   * Set on a stall's hero or large feature card: draws the designed no-photo state (the stall's
+   * logo, or a fork and knife + "No photo yet" caption, on a soft orange tint) instead of the
+   * quiet grey tile.
    */
   designed?: boolean;
   /** The stall's logo, shown in the designed state when it has one. */
@@ -28,14 +29,19 @@ export function NoDishPhoto({
   designed = false,
   logoUrl,
 }: NoDishPhotoProps) {
-  const { palette } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   if (designed) {
     return (
       <View
         accessibilityRole="image"
         accessibilityLabel={`${dishName}, no photo yet`}
         style={[
-          { alignItems: "center", backgroundColor: palette.orangeLight, justifyContent: "center" },
+          {
+            alignItems: "center",
+            backgroundColor: palette.orangeLight,
+            gap: spacing[1],
+            justifyContent: "center",
+          },
           style,
         ]}
       >
@@ -50,7 +56,12 @@ export function NoDishPhoto({
             }
           />
         ) : (
-          <AppSymbol name="noPhoto" color={palette.orange} size={Math.max(iconSize, 40)} />
+          <>
+            <AppSymbol name="noPhoto" color={palette.orange} size={Math.max(iconSize, 40)} />
+            <AppText variant="micro" tone="secondary">
+              No photo yet
+            </AppText>
+          </>
         )}
       </View>
     );

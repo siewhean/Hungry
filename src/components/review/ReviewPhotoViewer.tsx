@@ -18,6 +18,8 @@ type ReviewPhotoViewerProps = {
   /** Names what the photos belong to, for screen readers ("Char Kway Teow review"). */
   label: string;
   onClose: () => void;
+  /** Reports a full-resolution URL that failed to load so the strip can drop that broken photo. */
+  onPhotoError?: (url: string) => void;
 };
 
 /** Full-screen, swipeable view of every photo on a review. */
@@ -26,6 +28,7 @@ export function ReviewPhotoViewer({
   initialIndex = 0,
   label,
   onClose,
+  onPhotoError,
 }: ReviewPhotoViewerProps) {
   const { palette } = useHungryTheme();
   const { width, height } = useWindowDimensions();
@@ -101,6 +104,7 @@ export function ReviewPhotoViewer({
                 accessibilityLabel={`${label}, photo ${photoIndex + 1} of ${photos.length}`}
                 style={{ width, height: height * 0.8 }}
                 contentFit="contain"
+                onError={onPhotoError ? () => onPhotoError(item) : undefined}
               />
             </ScrollView>
           )}

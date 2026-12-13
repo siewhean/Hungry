@@ -98,6 +98,27 @@ test("ReviewPhotoStrip without a heading still renders its row and drops nothing
   assert.equal(images(view.container).length, 1);
 });
 
+test("PKG-1.6: ReviewPhotoStrip drops a broken full-res photo reported by the full-screen viewer while keeping siblings", async () => {
+  const view = await render(
+    createElement(ReviewPhotoStrip, {
+      photos: ["https://cdn.hungry.sg/a-full.jpg", "https://cdn.hungry.sg/b-full.jpg"],
+      thumbnails: ["https://cdn.hungry.sg/a-thumb.jpg", "https://cdn.hungry.sg/b-thumb.jpg"],
+      subject: "Laksa",
+    }),
+  );
+  assert.equal(images(view.container).length, 2);
+  await view.press(view.findByLabel("Photo 1 of 2, Laksa"));
+  const allImgs = images(document.body);
+  const brokenFull = allImgs.find(
+    (el) => el.getAttribute("data-uri") === "https://cdn.hungry.sg/a-full.jpg",
+  );
+  assert.ok(brokenFull, "viewer opened full-resolution image");
+  await act(async () => {
+    brokenFull.__triggerError?.();
+  });
+  assert.ok(view.findByLabel("Photo 1 of 1, Laksa"), "only the healthy photo remains in strip");
+});
+
 // ─── DISH5-7: Helpful replaces the heart on a dish review ──────────────────────────────
 
 test("a dish review says Helpful with a thumbs-up and the date on one line; the heart is gone", async () => {
