@@ -331,3 +331,50 @@ test("an onboarding budget answer fills an account with no budget and replaces a
   applySignedInProfile(accountProfile({ maxDishBudget: 12 }));
   assert.equal(useProfileStore.getState().profile.maxDishBudget, 6);
 });
+
+test("migration executes taste, dietary, and budget writes sequentially without overlapping", async () => {
+  const existingProfile = accountProfile({
+    tasteVector: GUEST_VECTOR,
+    tasteProfile: { ...NEUTRAL_TASTE_PROFILE, vector: GUEST_VECTOR },
+    dietaryPreferences: ["halal"],
+    maxDishBudget: 12,
+  });
+  let activeWrites = 0;
+  let maxConcurrentWrites = 0;
+  const order: string[] = [];
+
+  const track = async (name: string) => {
+    activeWrites += 1;
+    maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    order.push(name);
+    activeWrites -= 1;
+  };
+
+  const result = await runProvisionalOnboardingMigration(
+    existingProfile,
+    {
+      userId: existingProfile.id,
+      onboardingVersion: 1,
+      capturedAt: new Date().toISOString(),
+      tasteProfile: { ...NEUTRAL_TASTE_PROFILE, vector: { ...GUEST_VECTOR, spicy: 9 } },
+      dietaryPreferences: ["vegetarian"],
+      maxDishBudget: 15,
+      location: {
+        permission: "denied",
+        currentLocation: { latitude: 1.35, longitude: 103.82 },
+        manualLocation: "",
+        gpsBadgeState: "denied",
+      },
+    },
+    {
+      awaitProfile: async () => existingProfile,
+      updateTasteProfile: () => track("taste"),
+      updateDietaryPreferences: () => track("diet"),
+      updateMaxDishBudget: () => track("budget"),
+    },
+  );
+  assert.equal(result.status, "synced");
+  assert.equal(maxConcurrentWrites, 1);
+  assert.deepEqual(order, ["taste", "diet", "budget"]);
+});

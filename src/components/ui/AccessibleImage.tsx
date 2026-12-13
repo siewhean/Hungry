@@ -89,12 +89,21 @@ function PlainAccessibleImage(props: AccessibleImageProps) {
       : props.source,
   );
 
+  const resolvedUri =
+    resolvedSource &&
+    typeof resolvedSource === "object" &&
+    !Array.isArray(resolvedSource) &&
+    "uri" in resolvedSource
+      ? resolvedSource.uri
+      : undefined;
+
   if (props.decorative) {
     const { decorative: _decorative, source: _source, fallback: _fallback, ...imageProps } = props;
     return (
       <Image
         source={resolvedSource}
         {...imageProps}
+        recyclingKey={imageProps.recyclingKey ?? resolvedUri}
         accessible={false}
         accessibilityElementsHidden
         importantForAccessibility="no"
@@ -114,6 +123,7 @@ function PlainAccessibleImage(props: AccessibleImageProps) {
     <Image
       source={resolvedSource}
       {...imageProps}
+      recyclingKey={imageProps.recyclingKey ?? resolvedUri}
       accessible
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}

@@ -52,6 +52,11 @@ import {
 } from "@/features/review/reviewFeed";
 import { REVIEW_SEARCH_MIN_LENGTH, reviewMatchesQuery } from "@/features/review/reviewSearch";
 import {
+  getCachedReviewFeedPage,
+  setCachedReviewFeedPage,
+  subscribeWarmReviewFeed,
+} from "@/features/review/warmReviewFeed";
+import {
   buildReviewExploreChips,
   filterReviewExplore,
   resolveActiveReviewChip,
@@ -218,6 +223,8 @@ const ReviewTile = memo(function ReviewTile({
         <AccessibleImage
           // The small copy keeps a 3-column grid light; older reviews have only the full photo.
           source={{ uri: tilePhoto }}
+          recyclingKey={tilePhoto}
+          transition={0}
           style={{ backgroundColor: palette.bgSoft, height: size, width: size }}
           contentFit="cover"
           decorative
@@ -336,16 +343,41 @@ export function ReviewFeedScreen({
   const isFocused = useIsFocused();
   const showToast = useUIStore((state) => state.showToast);
 
+  const initialWarmCache = useMemo(
+    () => (serviceProviderMode === "mock" ? null : getCachedReviewFeedPage()),
+    // Read once on mount so cached warm reviews render with zero skeleton delay.
+
+    [],
+  );
+  const initialWarmItems = useMemo(
+    () =>
+      initialWarmCache?.page.entries.map((entry) => ({
+        review: entry.review,
+        dish: repository.getDishById(entry.dishId),
+        dishId: entry.dishId,
+        dishName: entry.dishName,
+        venueName: entry.venueName,
+        venueId: entry.venueId,
+        interactionId: makeReviewInteractionId(entry.dishId, entry.review.id, 0),
+      })) ?? null,
+
+    [],
+  );
+
   const [chipId, setChipId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(null);
+  const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(
+    initialWarmItems,
+  );
   const [serviceLoadFailed, setServiceLoadFailed] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [searchState, setSearchState] = useState<ReviewSearchState | null>(null);
   const searchLoadIdRef = useRef(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(false);
+  const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(
+    initialWarmCache?.page.hasMore ?? false,
+  );
   // Bumped when saved blocks load or a report/block succeeds, so the feed re-filters.
   const [safetyFilterVersion, setSafetyFilterVersion] = useState(0);
   const bumpSafetyFilter = useCallback(() => setSafetyFilterVersion((current) => current + 1), []);
@@ -353,11 +385,15 @@ export function ReviewFeedScreen({
   /** True while reviews from the service are on screen (a failed refresh keeps them). */
   const hasLoadedItemsRef = useRef(false);
   hasLoadedItemsRef.current = (serviceReviewItems?.length ?? 0) > 0;
-  const lastServiceLoadAtRef = useRef(0);
+  const lastServiceLoadAtRef = useRef(initialWarmCache?.fetchedAt ?? 0);
   /** Where the next older page starts: the last raw row of the last page, not the last shown. */
-  const feedCursorRef = useRef<{ before: string; beforeId: string } | undefined>(undefined);
+  const feedCursorRef = useRef<{ before: string; beforeId: string } | undefined>(
+    initialWarmCache?.page.nextCursor,
+  );
   /** Newest created_at loaded, so a refocus asks only for newer reviews. */
-  const newestCreatedAtRef = useRef<string | undefined>(undefined);
+  const newestCreatedAtRef = useRef<string | undefined>(
+    initialWarmCache?.page.entries[0]?.review.createdAt,
+  );
   const searchBarWidth = screenWidth - spacing[8];
   const tileSize = (screenWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
   const headerActionSize = spacing[8] + spacing[2.5];
@@ -416,6 +452,9 @@ export function ReviewFeedScreen({
         });
         if (loadId !== serviceLoadIdRef.current) return;
         lastServiceLoadAtRef.current = Date.now();
+        if (mode === "replace") {
+          setCachedReviewFeedPage(page);
+        }
         const items = page.entries.map(toServiceFeedItem);
         // A full page of new rows may leave a gap before the loaded ones: start over from it.
         const startsOver = mode === "replace" || (mode === "prepend" && page.hasMore);
@@ -457,6 +496,36 @@ export function ReviewFeedScreen({
     [showToast, toServiceFeedItem],
   );
 
+  const applyCachedPage = useCallback(
+    (cached: {
+      page: {
+        entries: RecentReviewFeedEntry[];
+        hasMore: boolean;
+        nextCursor?: { before: string; beforeId: string };
+      };
+      fetchedAt: number;
+    }) => {
+      const items = cached.page.entries.map(toServiceFeedItem);
+      feedCursorRef.current = cached.page.nextCursor;
+      newestCreatedAtRef.current = items[0]?.review.createdAt;
+      lastServiceLoadAtRef.current = cached.fetchedAt;
+      setHasMoreServiceReviews(cached.page.hasMore);
+      setServiceReviewItems(items);
+      setServiceLoadFailed(false);
+    },
+    [toServiceFeedItem],
+  );
+
+  // Hydrate immediately if warmReviewFeed() finishes while this tab was preloaded.
+  useEffect(() => {
+    if (serviceProviderMode === "mock") return undefined;
+    return subscribeWarmReviewFeed(() => {
+      if (hasLoadedItemsRef.current) return;
+      const cached = getCachedReviewFeedPage();
+      if (cached) applyCachedPage(cached);
+    });
+  }, [applyCachedPage, serviceProviderMode]);
+
   // Loads on first focus. Coming back with a stale page adds only the newer reviews on top,
   // so a review the user just posted shows without losing the pages already scrolled.
   useFocusEffect(
@@ -470,12 +539,22 @@ export function ReviewFeedScreen({
         return undefined;
       }
       if (lastServiceLoadAtRef.current === 0) {
-        void loadServiceReviews("replace");
+        const cached = getCachedReviewFeedPage();
+        if (cached && !hasLoadedItemsRef.current) {
+          applyCachedPage(cached);
+        }
+        if (cached && cached.fetchedAt > 0) {
+          if (Date.now() - cached.fetchedAt > REVIEW_FEED_STALE_MS) {
+            void loadServiceReviews("prepend");
+          }
+        } else {
+          void loadServiceReviews("replace");
+        }
       } else if (Date.now() - lastServiceLoadAtRef.current > REVIEW_FEED_STALE_MS) {
         void loadServiceReviews("prepend");
       }
       return undefined;
-    }, [bumpSafetyFilter, loadServiceReviews, serviceProviderMode]),
+    }, [applyCachedPage, bumpSafetyFilter, loadServiceReviews, serviceProviderMode]),
   );
 
   useEffect(

@@ -415,7 +415,7 @@ test("stallCardDetail names the matched dish with its price, else the typical pr
   assert.equal(stallCardDetail(stall("v2", "Plain", "b1")), undefined);
 });
 
-test("stallCardImage prefers the stall photo, then the matched dish, then the top dish", () => {
+test("stallCardImage prefers the stall logo, then the stall photo, then the matched dish, then the top dish", () => {
   const dish = (imageUrl?: string) => ({
     id: "d1",
     name: "Laksa",
@@ -423,6 +423,16 @@ test("stallCardImage prefers the stall photo, then the matched dish, then the to
     verificationStatus: "raw" as const,
   });
   const base = stall("v1", "Laksa House", "b1");
+  assert.equal(
+    stallCardImage({
+      ...base,
+      logoUrl: "https://x/logo.png",
+      imageUrl: "https://x/stall.jpg",
+      matchedDish: dish("https://x/matched.jpg"),
+      representativeDish: dish("https://x/top.jpg"),
+    }),
+    "https://x/logo.png",
+  );
   assert.equal(
     stallCardImage({
       ...base,

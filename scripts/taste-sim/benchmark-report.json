@@ -1,0 +1,124 @@
+{
+  "generatedAt": "2026-11-19T18:58:03.609Z",
+  "numUsers": 1000,
+  "totalQuestions": 50,
+  "elapsedMs": 77225,
+  "baseline": {
+    "name": "Baseline v1",
+    "blockLikes": [
+      6462,
+      7463,
+      8218,
+      6926,
+      5981
+    ],
+    "blockTotals": [
+      10000,
+      10000,
+      10000,
+      8923,
+      7912
+    ],
+    "latePersonalizedLikes": 5981,
+    "latePersonalizedTotal": 7912,
+    "blindControlLikes": 1621,
+    "blindControlTotal": 2967,
+    "dietaryViolations": 0,
+    "totalLateUniqueTypes": 4196,
+    "convergedUsers": 959,
+    "totalConvergenceQ": 8746,
+    "byArchetype": {
+      "hawker_wok_hei": {
+        "lateLikes": 1026,
+        "lateTotal": 1224
+      },
+      "spice_mala_hunter": {
+        "lateLikes": 916,
+        "lateTotal": 1136
+      },
+      "halal_diner": {
+        "lateLikes": 1044,
+        "lateTotal": 1224
+      },
+      "clean_comfort": {
+        "lateLikes": 738,
+        "lateTotal": 944
+      },
+      "cafe_jp_kr": {
+        "lateLikes": 700,
+        "lateTotal": 1096
+      },
+      "picky_eater": {
+        "lateLikes": 276,
+        "lateTotal": 712
+      },
+      "dietary_edge": {
+        "lateLikes": 518,
+        "lateTotal": 696
+      },
+      "omnivore": {
+        "lateLikes": 763,
+        "lateTotal": 880
+      }
+    }
+  },
+  "adaptive": {
+    "name": "Adaptive v2",
+    "blockLikes": [
+      6440,
+      8634,
+      8930,
+      7864,
+      6640
+    ],
+    "blockTotals": [
+      10000,
+      10000,
+      10000,
+      8923,
+      7912
+    ],
+    "latePersonalizedLikes": 6640,
+    "latePersonalizedTotal": 7912,
+    "blindControlLikes": 1642,
+    "blindControlTotal": 2967,
+    "dietaryViolations": 0,
+    "totalLateUniqueTypes": 4554,
+    "convergedUsers": 985,
+    "totalConvergenceQ": 7964,
+    "byArchetype": {
+      "hawker_wok_hei": {
+        "lateLikes": 1142,
+        "lateTotal": 1224
+      },
+      "spice_mala_hunter": {
+        "lateLikes": 884,
+        "lateTotal": 1136
+      },
+      "halal_diner": {
+        "lateLikes": 1172,
+        "lateTotal": 1224
+      },
+      "clean_comfort": {
+        "lateLikes": 648,
+        "lateTotal": 944
+      },
+      "cafe_jp_kr": {
+        "lateLikes": 959,
+        "lateTotal": 1096
+      },
+      "picky_eater": {
+        "lateLikes": 400,
+        "lateTotal": 712
+      },
+      "dietary_edge": {
+        "lateLikes": 611,
+        "lateTotal": 696
+      },
+      "omnivore": {
+        "lateLikes": 824,
+        "lateTotal": 880
+      }
+    }
+  }
+}

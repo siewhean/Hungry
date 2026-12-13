@@ -175,25 +175,33 @@ export async function runProvisionalOnboardingMigration(
     : provisional;
   const dietaryPreferences = resolveOnboardingDietaryPreferences(profileReady, provisional);
 
-  const writes = await Promise.allSettled([
-    resolvedTasteProfile ? operations.updateTasteProfile(resolvedTasteProfile) : Promise.resolve(),
-    dietaryPreferences
-      ? operations.updateDietaryPreferences(dietaryPreferences)
-      : Promise.resolve(),
-    provisional.maxDishBudget !== undefined && operations.updateMaxDishBudget
-      ? operations.updateMaxDishBudget(provisional.maxDishBudget)
-      : Promise.resolve(),
-  ]);
-  const rejected = writes.find(
-    (result): result is PromiseRejectedResult => result.status === "rejected",
-  );
+  const pendingWrites: (() => Promise<void>)[] = [];
+  if (resolvedTasteProfile) {
+    pendingWrites.push(() => operations.updateTasteProfile(resolvedTasteProfile));
+  }
+  if (dietaryPreferences) {
+    pendingWrites.push(() => operations.updateDietaryPreferences(dietaryPreferences));
+  }
+  if (provisional.maxDishBudget !== undefined && operations.updateMaxDishBudget) {
+    const budget = provisional.maxDishBudget;
+    pendingWrites.push(() => operations.updateMaxDishBudget!(budget));
+  }
+
+  let firstError: unknown;
+  for (const write of pendingWrites) {
+    try {
+      await write();
+    } catch (error) {
+      if (firstError === undefined) firstError = error;
+    }
+  }
   const mergedProfile = mergeServerProfileWithProvisional(profileReady, resolvedProvisional);
 
-  if (rejected) {
+  if (firstError !== undefined) {
     return {
       status: "partial_retry_queued",
       profile: mergedProfile,
-      error: rejected.reason,
+      error: firstError,
       resolvedTasteProfile,
     };
   }
@@ -275,7 +283,7 @@ export async function applySignedInProfile(
     void flushOnboardingAnswers(sessionProfile.id).catch(() => undefined);
     void flushPendingProfileIdentity(result.profile);
     useProfileStore.getState().clearProvisionalOnboardingMigration(sessionProfile.id);
-  } else {
+  } else if (result.status === "partial_retry_queued") {
     if (provisional && result.resolvedTasteProfile && !provisional.resolvedTasteProfile) {
       useProfileStore.getState().setProvisionalOnboardingMigration({
         ...provisional,

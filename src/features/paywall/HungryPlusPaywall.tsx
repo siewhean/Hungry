@@ -12,23 +12,19 @@ import {
   View,
 } from "react-native";
 import { StandardText as Text } from "@/components/ui/AppText";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { BlurView } from "expo-blur";
 import { confirmHaptic, tapHaptic } from "@/lib/haptics";
+import { useHungryTheme } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
+import Svg, { Circle, Defs, RadialGradient as SvgRadialGradient, Stop } from "react-native-svg";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AnalyticsClient, createPaywallAnalytics } from "./hungryPlusAnalytics";
 import { HUNGRY_PLUS_PERKS, HungryPlusPlan, PlanId } from "./hungryPlusCatalog";
-import { hungryPlusTokens as t } from "./hungryPlusTokens";
+import { getHungryPlusTheme, HungryPlusTheme } from "./hungryPlusTokens";
 import { MunchyCostume, MunchyMascot, MunchyMood } from "./MunchyMascot";
-import {
-  HeroFloatingBadges,
-  SquadsShowcase,
-  TasteEngineShowcase,
-  TingkatCratesShowcase,
-  WidgetsShowcase,
-} from "./PaywallPreviews";
+import { HeroFloatingBadges, TingkatCratesShowcase, WidgetsShowcase } from "./PaywallPreviews";
 import { useHungryPlusPurchases } from "./useHungryPlusPurchases";
 
 export interface HungryPlusPaywallProps {
@@ -36,11 +32,11 @@ export interface HungryPlusPaywallProps {
   source: string;
   /** Optional local require() to compiled munchy.riv file */
   munchyRivSource?: number;
-  /** Optional static dark-mode clay render while munchy.riv is being rigged */
+  /** Transparent clay fallback image while munchy.riv is loading or before rigging */
   munchyFallbackImage?: ImageSourcePropType;
   /** Optional flagship costume equipped on the paywall hero (e.g. Laksa) */
   heroCostume?: MunchyCostume | null;
-  /** Toggle pilot/beta messaging ("Free during beta") vs production 7-day trial */
+  /** Toggle pilot/beta messaging ("Free during beta") vs launch 7-day trial */
   isBetaMode?: boolean;
   /** Optional PostHog client instance */
   analyticsClient?: AnalyticsClient | null;
@@ -51,18 +47,18 @@ export interface HungryPlusPaywallProps {
 }
 
 const SECTION_MARKERS = [
-  { id: "widgets", yThreshold: 480 },
-  { id: "squads", yThreshold: 1050 },
-  { id: "taste_engine", yThreshold: 1650 },
-  { id: "daily_tingkat", yThreshold: 2250 },
-  { id: "pricing", yThreshold: 2800 },
+  { id: "widgets", yThreshold: 440 },
+  { id: "daily_tingkat", yThreshold: 980 },
+  { id: "pricing", yThreshold: 1500 },
 ] as const;
 
 const SpringPillButton: React.FC<{
   label: string;
+  theme: HungryPlusTheme;
+  reducedMotion?: boolean;
   loading?: boolean;
   onPress: () => void;
-}> = ({ label, loading = false, onPress }) => {
+}> = ({ label, theme, reducedMotion = false, loading = false, onPress }) => {
   const scale = useSharedValue(1);
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -71,21 +67,41 @@ const SpringPillButton: React.FC<{
   return (
     <Pressable
       onPressIn={() => {
-        scale.value = withSpring(0.97, { damping: 14, stiffness: 360 });
+        if (!reducedMotion) {
+          scale.value = withSpring(0.97, { damping: 20, stiffness: 380 });
+        }
       }}
       onPressOut={() => {
-        scale.value = withSpring(1, { damping: 12, stiffness: 280 });
+        if (!reducedMotion) {
+          scale.value = withSpring(1, { damping: 20, stiffness: 320 });
+        }
       }}
       onPress={onPress}
       disabled={loading}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Animated.View style={[styles.primaryCta, animStyle]}>
+      <Animated.View
+        style={[
+          styles.primaryCta,
+          { backgroundColor: theme.accent.ctaBg, borderRadius: theme.radii.cta },
+          animStyle,
+        ]}
+      >
         {loading ? (
-          <ActivityIndicator color={t.accent.pillText} />
+          <ActivityIndicator color={theme.accent.ctaText} />
         ) : (
-          <Text style={styles.primaryCtaText}>{label}</Text>
+          <Text
+            style={[
+              styles.primaryCtaText,
+              {
+                color: theme.accent.ctaText,
+                fontFamily: theme.typography.displayFont,
+              },
+            ]}
+          >
+            {label}
+          </Text>
         )}
       </Animated.View>
     </Pressable>
@@ -94,23 +110,29 @@ const SpringPillButton: React.FC<{
 
 const SectionIconBadge: React.FC<{
   icon: keyof typeof Ionicons.glyphMap;
+  theme: HungryPlusTheme;
   gradient?: boolean;
-}> = ({ icon, gradient = false }) => {
+}> = ({ icon, theme, gradient = false }) => {
   if (gradient) {
     return (
       <LinearGradient
-        colors={t.accent.badgeGradient}
+        colors={theme.accent.badgeGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.sectionIconBadge}
       >
-        <Ionicons name={icon} size={22} color="#1A1008" />
+        <Ionicons name={icon} size={22} color={theme.accent.ctaText} />
       </LinearGradient>
     );
   }
   return (
-    <View style={styles.sectionIconBadge}>
-      <Ionicons name={icon} size={22} color={t.text.primary} />
+    <View
+      style={[
+        styles.sectionIconBadge,
+        { backgroundColor: theme.accent.primarySoft, borderColor: theme.border.subtle },
+      ]}
+    >
+      <Ionicons name={icon} size={22} color={theme.accent.primary} />
     </View>
   );
 };
@@ -118,27 +140,81 @@ const SectionIconBadge: React.FC<{
 const PlanCard: React.FC<{
   plan: HungryPlusPlan;
   selected: boolean;
+  theme: HungryPlusTheme;
   onSelect: (plan: HungryPlusPlan) => void;
-}> = ({ plan, selected, onSelect }) => {
+}> = ({ plan, selected, theme, onSelect }) => {
   const inner = (
-    <View style={[styles.planCardInner, selected && styles.planCardInnerSelected]}>
-      <Text style={styles.planLabel}>{plan.label}</Text>
-      <Text style={styles.planPrice}>{plan.priceString}</Text>
-      <Text style={styles.planSubtitle}>{plan.billingSubtitle}</Text>
+    <View
+      style={[
+        styles.planCardInner,
+        {
+          backgroundColor: selected ? theme.bg.surface : theme.bg.card,
+          borderRadius: theme.radii.card - 2,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.planLabel,
+          {
+            color: selected ? theme.accent.primary : theme.text.secondary,
+            fontFamily: theme.typography.bodyBoldFont,
+          },
+        ]}
+      >
+        {plan.label}
+      </Text>
+      <Text
+        style={[
+          styles.planPrice,
+          { color: theme.text.primary, fontFamily: theme.typography.displayFont },
+        ]}
+      >
+        {plan.priceString}
+      </Text>
+      <Text
+        style={[
+          styles.planSubtitle,
+          { color: theme.text.muted, fontFamily: theme.typography.bodyFont },
+        ]}
+      >
+        {plan.billingSubtitle}
+      </Text>
 
       {plan.badgeText ? (
         plan.isRecommended ? (
           <LinearGradient
-            colors={t.accent.badgeGradient}
+            colors={theme.accent.badgeGradient}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.planBadge}
           >
-            <Text style={styles.planBadgeRecommendedText}>{plan.badgeText}</Text>
+            <Text
+              style={[
+                styles.planBadgeRecommendedText,
+                { color: theme.accent.ctaText, fontFamily: theme.typography.displayFont },
+              ]}
+            >
+              {plan.badgeText}
+            </Text>
           </LinearGradient>
         ) : (
-          <View style={styles.planBadgeMuted}>
-            <Text style={styles.planBadgeMutedText}>{plan.badgeText}</Text>
+          <View
+            style={[
+              styles.planBadgeMuted,
+              {
+                backgroundColor: theme.isDark ? "rgba(255, 255, 255, 0.08)" : theme.bg.cardAlt,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.planBadgeMutedText,
+                { color: theme.text.secondary, fontFamily: theme.typography.bodyBoldFont },
+              ]}
+            >
+              {plan.badgeText}
+            </Text>
           </View>
         )
       ) : (
@@ -156,15 +232,22 @@ const PlanCard: React.FC<{
     >
       {selected ? (
         <LinearGradient
-          colors={t.border.activeGradient}
+          colors={theme.border.activeGradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={styles.planCardGradientBorder}
+          style={[styles.planCardGradientBorder, { borderRadius: theme.radii.card }]}
         >
           {inner}
         </LinearGradient>
       ) : (
-        <View style={styles.planCardUnselectedBorder}>{inner}</View>
+        <View
+          style={[
+            styles.planCardUnselectedBorder,
+            { borderRadius: theme.radii.card, backgroundColor: theme.border.subtle },
+          ]}
+        >
+          {inner}
+        </View>
       )}
     </Pressable>
   );
@@ -182,6 +265,9 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
   onClose,
   onSubscribed,
 }) => {
+  const { palette, colorScheme, reducedMotion } = useHungryTheme();
+  const pt = useMemo(() => getHungryPlusTheme(palette, colorScheme), [palette, colorScheme]);
+
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   const pricingSectionY = useRef<number>(0);
@@ -274,15 +360,43 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
   }, [analytics, onClose, source]);
 
   const yearlyPlan = plans.find((p) => p.id === "yearly");
+  const selectedPlan = plans.find((p) => p.id === selectedPlanId) ?? yearlyPlan ?? plans[0];
+
   const heroCtaLabel = isBetaMode ? "Try Hungry Plus free" : "Start 7-Day Free Trial";
+  const bottomCtaLabel = isBetaMode
+    ? "Try Hungry Plus free"
+    : selectedPlan?.id === "lifetime"
+      ? `Continue with Lifetime · ${selectedPlan.priceString}`
+      : "Start 7-Day Free Trial";
+
+  const selectedPlanTrialLine = useMemo(() => {
+    if (!selectedPlan) return "";
+    if (isBetaMode) {
+      return "These prices start at launch.";
+    }
+    if (selectedPlan.id === "yearly") {
+      return `7-day free trial, then ${selectedPlan.priceString}/year.`;
+    }
+    if (selectedPlan.id === "monthly") {
+      return `7-day free trial, then ${selectedPlan.priceString}/month.`;
+    }
+    return `Pay ${selectedPlan.priceString} once. Yours forever.`;
+  }, [isBetaMode, selectedPlan]);
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: pt.bg.canvas }]}>
       {/* Sticky Translucent Header */}
       <BlurView
-        intensity={45}
-        tint="dark"
-        style={[styles.stickyHeader, { paddingTop: insets.top + 8 }]}
+        intensity={pt.isDark ? 55 : 75}
+        tint={pt.isDark ? "dark" : "light"}
+        style={[
+          styles.stickyHeader,
+          {
+            paddingTop: insets.top + 8,
+            backgroundColor: pt.bg.headerSurface,
+            borderBottomColor: pt.border.hairline,
+          },
+        ]}
       >
         <Pressable
           onPress={handleDismiss}
@@ -291,10 +405,17 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
           accessibilityLabel="Back"
           style={styles.headerSideLeft}
         >
-          <Ionicons name="arrow-back" size={22} color={t.text.primary} />
+          <Ionicons name="arrow-back" size={22} color={pt.text.primary} />
         </Pressable>
 
-        <Text style={styles.wordmark}>hungry</Text>
+        <Text
+          style={[
+            styles.wordmark,
+            { color: pt.accent.primary, fontFamily: pt.typography.displayFont },
+          ]}
+        >
+          hungry
+        </Text>
 
         <Pressable
           onPress={handleDismiss}
@@ -303,7 +424,14 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
           accessibilityLabel="Not now"
           style={styles.headerSideRight}
         >
-          <Text style={styles.notNowText}>Not now</Text>
+          <Text
+            style={[
+              styles.notNowText,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodySemiFont },
+            ]}
+          >
+            Not now
+          </Text>
         </Pressable>
       </BlurView>
 
@@ -312,59 +440,112 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
         onScroll={handleScroll}
         scrollEventThrottle={120}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingTop: insets.top + 68, paddingBottom: insets.bottom + 36 },
-        ]}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 36 }}
       >
-        {/* SECTION 1: HERO CARD */}
+        {/* SECTION 1: FULL-BLEED HERO */}
         <LinearGradient
-          colors={["#251811", "#18100C"]}
+          colors={[pt.bg.heroCardGradient[0], pt.bg.canvas]}
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 1 }}
-          style={styles.heroCard}
+          style={[styles.heroSection, { paddingTop: insets.top + 64 }]}
         >
           <View style={styles.heroStage}>
-            <View style={styles.heroAmbientGlow} />
-            <HeroFloatingBadges />
+            <Svg
+              width={280}
+              height={280}
+              viewBox="0 0 280 280"
+              style={styles.heroAmbientSvg}
+              pointerEvents="none"
+            >
+              <Defs>
+                <SvgRadialGradient id="heroGlow" cx="50%" cy="50%" r="50%">
+                  <Stop
+                    offset="0%"
+                    stopColor={pt.accent.primary}
+                    stopOpacity={pt.isDark ? "0.24" : "0.15"}
+                  />
+                  <Stop
+                    offset="48%"
+                    stopColor={pt.accent.primary}
+                    stopOpacity={pt.isDark ? "0.08" : "0.05"}
+                  />
+                  <Stop offset="100%" stopColor={pt.accent.primary} stopOpacity="0" />
+                </SvgRadialGradient>
+              </Defs>
+              <Circle cx="140" cy="140" r="140" fill="url(#heroGlow)" />
+            </Svg>
+            <HeroFloatingBadges theme={pt} reducedMotion={reducedMotion} />
             <MunchyMascot
               rivSource={munchyRivSource}
               fallbackImage={munchyFallbackImage}
               mood={heroMood}
               costume={heroCostume}
-              size={210}
+              size={220}
               onPress={handleMascotPress}
             />
           </View>
 
-          <Text style={styles.heroTitle}>Try Hungry Plus ✦</Text>
-          <Text style={styles.heroSubtitle}>
-            Find your next favourite stall faster. Smart taste tuning, Home Screen widgets, squad
-            picks, and daily Munchy outfits.
+          <Text
+            style={[
+              styles.heroTitle,
+              { color: pt.text.primary, fontFamily: pt.typography.displayFont },
+            ]}
+          >
+            Try Hungry Plus
+          </Text>
+          <Text
+            style={[
+              styles.heroSubtitle,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodyFont },
+            ]}
+          >
+            Find your next favourite stall faster. Home Screen widgets, daily Tingkat crates, and
+            monthly Munchy outfits.
           </Text>
 
           <View style={styles.heroCtaWrap}>
             <SpringPillButton
               label={heroCtaLabel}
+              theme={pt}
+              reducedMotion={reducedMotion}
               loading={isPurchasing}
               onPress={() => {
                 scrollRef.current?.scrollTo({
                   y: pricingSectionY.current,
-                  animated: true,
+                  animated: !reducedMotion,
                 });
               }}
             />
           </View>
 
-          <Text style={styles.heroAnchorCopy}>
+          <Text
+            style={[
+              styles.heroAnchorCopy,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodyFont },
+            ]}
+          >
             {isBetaMode ? (
               <>
-                <Text style={styles.boldWhite}>Free during beta. </Text>
+                <Text
+                  style={[
+                    styles.boldLead,
+                    { color: pt.text.primary, fontFamily: pt.typography.bodyBoldFont },
+                  ]}
+                >
+                  Free during beta.{" "}
+                </Text>
                 Plans from {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"} after launch.
               </>
             ) : (
               <>
-                <Text style={styles.boldWhite}>7 days free. </Text>
+                <Text
+                  style={[
+                    styles.boldLead,
+                    { color: pt.text.primary, fontFamily: pt.typography.bodyBoldFont },
+                  ]}
+                >
+                  7 days free.{" "}
+                </Text>
                 From {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"} after trial.
               </>
             )}
@@ -375,95 +556,124 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
           onPress={() =>
             scrollRef.current?.scrollTo({
               y: detailsSectionY.current,
-              animated: true,
+              animated: !reducedMotion,
             })
           }
           style={styles.learnMoreRow}
         >
-          <Text style={styles.learnMoreText}>Learn more</Text>
-          <Ionicons name="arrow-down" size={16} color={t.text.secondary} />
+          <Text
+            style={[
+              styles.learnMoreText,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodySemiFont },
+            ]}
+          >
+            Learn more
+          </Text>
+          <Ionicons name="arrow-down" size={16} color={pt.text.secondary} />
         </Pressable>
 
         {/* SECTION 2: HOME SCREEN WIDGETS */}
         <View
-          style={styles.chapterSection}
+          style={[styles.chapterSection, { paddingBottom: pt.spacing.sectionGap }]}
           onLayout={(e) => {
             detailsSectionY.current = e.nativeEvent.layout.y - 24;
           }}
         >
-          <View style={styles.hairlineDivider} />
-          <SectionIconBadge icon="notifications-outline" />
-          <Text style={styles.chapterTitle}>Hungry Widgets for your Home Screen</Text>
-          <Text style={styles.chapterBody}>
-            See what’s worth eating nearby without opening the app, keep your hawker streak in
-            sight, and let Munchy nudge you before lunch peak.
+          <View style={[styles.hairlineDivider, { backgroundColor: pt.border.hairline }]} />
+          <SectionIconBadge icon="grid-outline" theme={pt} />
+          <Text
+            style={[
+              styles.chapterTitle,
+              { color: pt.text.primary, fontFamily: pt.typography.displayFont },
+            ]}
+          >
+            Hungry Widgets for your Home Screen
           </Text>
-          <WidgetsShowcase />
+          <Text
+            style={[
+              styles.chapterBody,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodyFont },
+            ]}
+          >
+            See what’s worth eating nearby without opening the app, and keep your hawker streak in
+            sight every day.
+          </Text>
+          <WidgetsShowcase theme={pt} />
         </View>
 
-        {/* SECTION 3: HUNGRY SQUADS */}
-        <View style={styles.chapterSection}>
-          <View style={styles.hairlineDivider} />
-          <SectionIconBadge icon="people-outline" />
-          <Text style={styles.chapterOverline}>HUNGRY SQUADS</Text>
-          <Text style={styles.chapterTitle}>End the “eat what?” loop.</Text>
-          <Text style={styles.chapterBody}>
-            Combine everyone’s taste profiles and dietary filters—Hungry finds the exact hawker
-            centre or mall spot your whole group agrees on.
+        {/* SECTION 3: DAILY TINGKAT CRATES & MUNCHY OUTFITS */}
+        <View style={[styles.chapterSection, { paddingBottom: pt.spacing.sectionGap }]}>
+          <View style={[styles.hairlineDivider, { backgroundColor: pt.border.hairline }]} />
+          <SectionIconBadge icon="gift-outline" theme={pt} />
+          <Text
+            style={[
+              styles.chapterTitle,
+              { color: pt.text.primary, fontFamily: pt.typography.displayFont },
+            ]}
+          >
+            One more crate, every day.
           </Text>
-          <SquadsShowcase />
-          <Text style={styles.chapterFootnote}>
-            Pick a spot in 10 seconds. Not 40 WhatsApp messages.
-          </Text>
-        </View>
-
-        {/* SECTION 4: ADAPTIVE TASTE ENGINE & FLOOR MAPS */}
-        <View style={styles.chapterSection}>
-          <View style={styles.hairlineDivider} />
-          <SectionIconBadge icon="sparkles-outline" />
-          <Text style={styles.chapterTitle}>Dial in your exact cravings.</Text>
-          <Text style={styles.chapterBody}>
-            Unlock unlimited adaptive taste decks, live budget and spice filters, and instant
-            floor-by-floor stall navigation across malls and hawker centres.
-          </Text>
-          <TasteEngineShowcase />
-        </View>
-
-        {/* SECTION 5: DAILY TINGKAT CRATES */}
-        <View style={styles.chapterSection}>
-          <View style={styles.hairlineDivider} />
-          <SectionIconBadge icon="gift-outline" />
-          <Text style={styles.chapterTitle}>One more crate, every day.</Text>
-          <Text style={styles.chapterBody}>
+          <Text
+            style={[
+              styles.chapterBody,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodyFont },
+            ]}
+          >
             Open a Plus Tingkat at 7 AM local time just for being a member, on top of check-in
-            crates. Unlock Singapore Noodle, Kopitiam, and Dessert costumes for Munchy.
+            crates—plus monthly Singapore dish outfits and bonus Passport stamps.
           </Text>
-          <TingkatCratesShowcase />
+          <TingkatCratesShowcase theme={pt} />
         </View>
 
-        {/* SECTION 6: PLAN PICKER & CONVERSION FINALE */}
+        {/* SECTION 4: PICK YOUR PLAN */}
         <View
-          style={styles.chapterSection}
+          style={[styles.chapterSection, { paddingBottom: pt.spacing.sectionGap }]}
           onLayout={(e) => {
             pricingSectionY.current = e.nativeEvent.layout.y - 24;
           }}
         >
-          <View style={styles.hairlineDivider} />
-          <SectionIconBadge icon="sparkles" gradient />
-          <Text style={styles.chapterTitle}>Pick your plan</Text>
-          <Text style={styles.chapterBody}>Every plan includes all of Hungry Plus.</Text>
+          <View style={[styles.hairlineDivider, { backgroundColor: pt.border.hairline }]} />
+          <SectionIconBadge icon="sparkles" theme={pt} gradient />
+          <Text
+            style={[
+              styles.chapterTitle,
+              { color: pt.text.primary, fontFamily: pt.typography.displayFont },
+            ]}
+          >
+            Pick your plan
+          </Text>
+          <Text
+            style={[
+              styles.chapterBody,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodyFont },
+            ]}
+          >
+            Every plan includes all of Hungry Plus.
+          </Text>
 
           <View style={styles.perkList}>
             {HUNGRY_PLUS_PERKS.map((perk) => (
               <View key={perk.id} style={styles.perkRow}>
-                <View style={styles.perkIconBox}>
+                <View
+                  style={[
+                    styles.perkIconBox,
+                    { backgroundColor: pt.accent.primarySoft, borderColor: pt.border.hairline },
+                  ]}
+                >
                   <Ionicons
                     name={perk.icon as keyof typeof Ionicons.glyphMap}
                     size={18}
-                    color={t.accent.gold}
+                    color={pt.accent.primary}
                   />
                 </View>
-                <Text style={styles.perkText}>{perk.title}</Text>
+                <Text
+                  style={[
+                    styles.perkText,
+                    { color: pt.text.primary, fontFamily: pt.typography.bodyBoldFont },
+                  ]}
+                >
+                  {perk.title}
+                </Text>
               </View>
             ))}
           </View>
@@ -474,22 +684,48 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
                 key={plan.id}
                 plan={plan}
                 selected={plan.id === selectedPlanId}
+                theme={pt}
                 onSelect={handleSelectPlan}
               />
             ))}
           </View>
 
-          <Text style={styles.reassuranceBold}>Cancel anytime in Settings. No fees.</Text>
-          {isBetaMode ? (
-            <Text style={styles.reassuranceSub}>
-              <Text style={styles.boldWhite}>Free during beta. </Text>
-              These prices start at launch.
-            </Text>
-          ) : null}
+          <Text
+            style={[
+              styles.reassuranceBold,
+              { color: pt.text.primary, fontFamily: pt.typography.bodyBoldFont },
+            ]}
+          >
+            Cancel anytime in Settings. No fees.
+          </Text>
+          <Text
+            style={[
+              styles.reassuranceSub,
+              { color: pt.text.secondary, fontFamily: pt.typography.bodyFont },
+            ]}
+          >
+            {isBetaMode ? (
+              <>
+                <Text
+                  style={[
+                    styles.boldLead,
+                    { color: pt.text.primary, fontFamily: pt.typography.bodyBoldFont },
+                  ]}
+                >
+                  Free during beta.{" "}
+                </Text>
+                {selectedPlanTrialLine}
+              </>
+            ) : (
+              selectedPlanTrialLine
+            )}
+          </Text>
 
           <View style={styles.bottomCtaWrap}>
             <SpringPillButton
-              label={heroCtaLabel}
+              label={bottomCtaLabel}
+              theme={pt}
+              reducedMotion={reducedMotion}
               loading={isPurchasing}
               onPress={handlePrimaryPurchase}
             />
@@ -497,17 +733,36 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
 
           <View style={styles.footerLinksRow}>
             <Pressable onPress={handleRestore} disabled={isRestoring}>
-              <Text style={styles.footerLink}>
+              <Text
+                style={[
+                  styles.footerLink,
+                  { color: pt.text.muted, fontFamily: pt.typography.bodySemiFont },
+                ]}
+              >
                 {isRestoring ? "Restoring…" : "Restore Purchases"}
               </Text>
             </Pressable>
-            <Text style={styles.footerDot}>·</Text>
+            <Text style={[styles.footerDot, { color: pt.text.muted }]}>·</Text>
             <Pressable onPress={() => void Linking.openURL(termsUrl)}>
-              <Text style={styles.footerLink}>Terms</Text>
+              <Text
+                style={[
+                  styles.footerLink,
+                  { color: pt.text.muted, fontFamily: pt.typography.bodySemiFont },
+                ]}
+              >
+                Terms
+              </Text>
             </Pressable>
-            <Text style={styles.footerDot}>·</Text>
+            <Text style={[styles.footerDot, { color: pt.text.muted }]}>·</Text>
             <Pressable onPress={() => void Linking.openURL(privacyUrl)}>
-              <Text style={styles.footerLink}>Privacy</Text>
+              <Text
+                style={[
+                  styles.footerLink,
+                  { color: pt.text.muted, fontFamily: pt.typography.bodySemiFont },
+                ]}
+              >
+                Privacy
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -516,16 +771,18 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
   );
 };
 
-export const HungryPlusPaywallScreen: React.FC<HungryPlusPaywallProps> = (props) => (
-  <SafeAreaView style={styles.root} edges={[]}>
-    <HungryPlusPaywall {...props} />
-  </SafeAreaView>
-);
+export const HungryPlusPaywallScreen: React.FC<HungryPlusPaywallProps> = (props) => {
+  const { palette } = useHungryTheme();
+  return (
+    <SafeAreaView style={[styles.root, { backgroundColor: palette.bg }]} edges={[]}>
+      <HungryPlusPaywall {...props} />
+    </SafeAreaView>
+  );
+};
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: t.bg.canvas,
   },
   stickyHeader: {
     position: "absolute",
@@ -536,10 +793,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: t.spacing.screenPadding,
+    paddingHorizontal: 20,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.border.hairline,
   },
   headerSideLeft: {
     width: 72,
@@ -550,146 +806,101 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
   },
   wordmark: {
-    color: t.text.primary,
-    fontSize: 20,
-    fontWeight: "900",
+    fontSize: 21,
     letterSpacing: -0.6,
   },
   notNowText: {
-    color: t.text.secondary,
     fontSize: 15,
-    fontWeight: "600",
   },
-  scrollContent: {
-    paddingHorizontal: t.spacing.screenPadding,
-  },
-  heroCard: {
-    borderRadius: t.radii.hero,
+  heroSection: {
+    width: "100%",
     paddingHorizontal: 20,
-    paddingTop: 18,
     paddingBottom: 24,
-    borderWidth: 1,
-    borderColor: t.border.subtle,
     alignItems: "center",
   },
   heroStage: {
     width: "100%",
-    height: 224,
+    height: 256,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 8,
+    marginBottom: 12,
   },
-  heroAmbientGlow: {
+  heroAmbientSvg: {
     position: "absolute",
-    width: 210,
-    height: 210,
-    borderRadius: 105,
-    backgroundColor: t.bg.heroGlow,
   },
   heroTitle: {
-    color: t.text.primary,
     fontSize: 32,
-    fontWeight: "900",
     letterSpacing: -0.8,
     textAlign: "center",
   },
   heroSubtitle: {
-    color: t.text.secondary,
     fontSize: 15,
     lineHeight: 22,
     textAlign: "center",
     marginTop: 10,
-    marginBottom: 22,
-    maxWidth: 310,
+    marginBottom: 24,
+    maxWidth: 300,
   },
   heroCtaWrap: {
     width: "100%",
   },
   primaryCta: {
     width: "100%",
-    height: 54,
-    borderRadius: t.radii.cta,
-    backgroundColor: t.accent.pillBg,
+    height: 56,
     alignItems: "center",
     justifyContent: "center",
   },
   primaryCtaText: {
-    color: t.accent.pillText,
     fontSize: 17,
-    fontWeight: "800",
     letterSpacing: -0.2,
   },
   heroAnchorCopy: {
-    color: t.text.secondary,
     fontSize: 13,
     textAlign: "center",
     marginTop: 14,
   },
-  boldWhite: {
-    color: t.text.primary,
-    fontWeight: "700",
-  },
+  boldLead: {},
   learnMoreRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 18,
+    paddingVertical: 24,
   },
   learnMoreText: {
-    color: t.text.secondary,
     fontSize: 14,
-    fontWeight: "600",
   },
   chapterSection: {
     alignItems: "center",
-    paddingBottom: t.spacing.sectionGap,
+    paddingHorizontal: 20,
   },
   hairlineDivider: {
     width: "100%",
     height: 1,
-    backgroundColor: t.border.hairline,
     marginBottom: 28,
   },
   sectionIconBadge: {
-    width: 46,
-    height: 46,
-    borderRadius: t.radii.icon,
-    backgroundColor: t.bg.elevated,
+    width: 52,
+    height: 52,
+    borderRadius: 15,
     borderWidth: 1,
-    borderColor: t.border.subtle,
+    borderColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 16,
   },
-  chapterOverline: {
-    color: t.accent.gold,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.4,
-    marginBottom: 8,
-  },
   chapterTitle: {
-    color: t.text.primary,
     fontSize: 26,
-    fontWeight: "900",
-    letterSpacing: -0.6,
+    letterSpacing: -0.5,
     textAlign: "center",
     marginBottom: 10,
   },
   chapterBody: {
-    color: t.text.secondary,
     fontSize: 15,
     lineHeight: 22,
     textAlign: "center",
     marginBottom: 24,
     maxWidth: 330,
-  },
-  chapterFootnote: {
-    color: t.text.muted,
-    fontSize: 13,
-    textAlign: "center",
-    marginTop: 16,
   },
   perkList: {
     width: "100%",
@@ -702,20 +913,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   perkIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    backgroundColor: t.bg.elevated,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: t.border.hairline,
     alignItems: "center",
     justifyContent: "center",
   },
   perkText: {
     flex: 1,
-    color: t.text.primary,
     fontSize: 15,
-    fontWeight: "700",
     lineHeight: 20,
   },
   planGrid: {
@@ -728,40 +935,28 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   planCardGradientBorder: {
-    borderRadius: t.radii.card,
     padding: 2,
   },
   planCardUnselectedBorder: {
-    borderRadius: t.radii.card,
     padding: 1,
-    backgroundColor: t.border.subtle,
   },
   planCardInner: {
-    backgroundColor: t.bg.card,
-    borderRadius: t.radii.card - 2,
     paddingVertical: 16,
     paddingHorizontal: 8,
     alignItems: "center",
-    minHeight: 136,
+    minHeight: 150,
     justifyContent: "space-between",
   },
-  planCardInnerSelected: {
-    backgroundColor: t.bg.elevated,
-  },
   planLabel: {
-    color: t.text.secondary,
     fontSize: 13,
-    fontWeight: "700",
   },
   planPrice: {
-    color: t.text.primary,
-    fontSize: 22,
-    fontWeight: "900",
+    fontSize: 23,
     letterSpacing: -0.5,
     marginTop: 4,
+    fontVariant: ["tabular-nums"],
   },
   planSubtitle: {
-    color: t.text.muted,
     fontSize: 11,
     marginTop: 2,
     textAlign: "center",
@@ -773,35 +968,27 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   planBadgeRecommendedText: {
-    color: "#1A1008",
     fontSize: 11,
-    fontWeight: "800",
   },
   planBadgeMuted: {
     marginTop: 10,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
   },
   planBadgeMutedText: {
-    color: t.text.secondary,
     fontSize: 11,
-    fontWeight: "700",
   },
   planBadgeSpacer: {
     height: 26,
     marginTop: 10,
   },
   reassuranceBold: {
-    color: t.text.primary,
     fontSize: 14,
-    fontWeight: "700",
     textAlign: "center",
     marginBottom: 6,
   },
   reassuranceSub: {
-    color: t.text.secondary,
     fontSize: 13,
     textAlign: "center",
     marginBottom: 18,
@@ -818,12 +1005,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   footerLink: {
-    color: t.text.muted,
     fontSize: 13,
-    fontWeight: "600",
   },
   footerDot: {
-    color: t.text.muted,
     fontSize: 13,
   },
 });

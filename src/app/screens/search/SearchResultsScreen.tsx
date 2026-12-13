@@ -1840,12 +1840,24 @@ function RawCatalogBrowseGrid({
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               numColumns={2}
+              scrollEventThrottle={250}
+              onScroll={(event) => {
+                if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
+                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                if (
+                  layoutMeasurement.height > 0 &&
+                  contentSize.height - (contentOffset.y + layoutMeasurement.height) <
+                    layoutMeasurement.height * 3
+                ) {
+                  void loadPage(nextCursor, true);
+                }
+              }}
               onEndReached={() => {
                 if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
                   void loadPage(nextCursor, true);
                 }
               }}
-              onEndReachedThreshold={0.6}
+              onEndReachedThreshold={1.5}
               renderItem={renderItem}
               ListHeaderComponent={listHeader}
               ListEmptyComponent={

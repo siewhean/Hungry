@@ -16,6 +16,7 @@ import Constants from "expo-constants";
 import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
 import { onboardingEntryRoute } from "@/app/navigation/onboardingEntry";
 import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { warmReviewFeed } from "@/features/review/warmReviewFeed";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { HUNGRY_LOGO_ICON, HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -164,7 +165,10 @@ export function SplashScreen({ navigation }: Props) {
   }, [isAuthReady]);
 
   useEffect(() => {
-    if (opensHome) void warmHomeFeed();
+    if (opensHome) {
+      void warmHomeFeed();
+      void warmReviewFeed();
+    }
   }, [opensHome]);
 
   // Leave as soon as auth/bootstrap is ready, keeping only a short minimum.

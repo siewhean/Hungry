@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 
 import { MUTE_FOOD_TYPE_MS, SESSION_ACTION_LIMIT } from "@/features/discover/personalFeedback";
-import { useFeedFeedbackStore } from "./useFeedFeedbackStore";
+import {
+  IMPRESSION_COOLDOWN_MS,
+  IMPRESSION_FATIGUE_WINDOW_MS,
+  useFeedFeedbackStore,
+} from "./useFeedFeedbackStore";
 
 beforeEach(() => useFeedFeedbackStore.getState()._reset());
 
@@ -54,11 +58,13 @@ test("muted food types and pinned popular dishes are kept on the device; this vi
     ...useFeedFeedbackStore.getState(),
     mutedFoodTypes: [{ foodType: "laksa", until: 1 }],
     favouriteFoodStyleIds: ["satay"],
+    recentImpressions: { d1: { count: 1, lastSeenAt: 10 } },
     sessionActions: [{ dishId: "d1", kind: "open", at: 1 }],
   });
   assert.deepEqual(saved, {
     mutedFoodTypes: [{ foodType: "laksa", until: 1 }],
     favouriteFoodStyleIds: ["satay"],
+    recentImpressions: { d1: { count: 1, lastSeenAt: 10 } },
   });
 });
 
@@ -85,4 +91,31 @@ test("resetting on sign-out also clears the pinned popular dishes", () => {
   useFeedFeedbackStore.getState().toggleFavouriteFoodStyle("laksa");
   useFeedFeedbackStore.getState()._reset();
   assert.deepEqual(useFeedFeedbackStore.getState().favouriteFoodStyleIds, []);
+});
+
+test("recordRailImpressions deduplicates, respects cooldown, and prunes after 48h", () => {
+  const { recordRailImpressions } = useFeedFeedbackStore.getState();
+  recordRailImpressions(["d1", "d1", "d2"], 1_000);
+  assert.deepEqual(useFeedFeedbackStore.getState().recentImpressions, {
+    d1: { count: 1, lastSeenAt: 1_000 },
+    d2: { count: 1, lastSeenAt: 1_000 },
+  });
+
+  // Inside 5-min cooldown: count does not increment.
+  recordRailImpressions(["d1"], 1_000 + IMPRESSION_COOLDOWN_MS - 1);
+  assert.equal(useFeedFeedbackStore.getState().recentImpressions.d1?.count, 1);
+
+  // After cooldown: count increments.
+  recordRailImpressions(["d1"], 1_000 + IMPRESSION_COOLDOWN_MS + 1);
+  assert.equal(useFeedFeedbackStore.getState().recentImpressions.d1?.count, 2);
+
+  // After 48h: old records are pruned.
+  const later = 1_000 + IMPRESSION_COOLDOWN_MS + IMPRESSION_FATIGUE_WINDOW_MS + 10;
+  recordRailImpressions(["d3"], later);
+  assert.equal(useFeedFeedbackStore.getState().recentImpressions.d1, undefined);
+  assert.equal(useFeedFeedbackStore.getState().recentImpressions.d2, undefined);
+  assert.deepEqual(useFeedFeedbackStore.getState().recentImpressions.d3, {
+    count: 1,
+    lastSeenAt: later,
+  });
 });

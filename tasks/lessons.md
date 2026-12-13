@@ -145,3 +145,5 @@
 - In React Native Web, a Pressable rendered as a button cannot contain another button, and native-only `accessible` props should not reach raw SVG DOM nodes. Browser smoke should select the visible Stitch tab before asserting content in a non-default tab.
 
 - Exercise the hosted `extra_float_digits` setting when a pagination cursor carries a float through JSON. Check that ties survive each page and that legacy continuation uses the same score.
+
+- Avoid `grep -q` in an early-closing pipeline under `set -o pipefail` when the producer can receive SIGPIPE; consume the full input (for example, `grep ... >/dev/null`) so device checks remain reliable. For Xcode build scripts, pass paths containing spaces as quoted arguments rather than embedding them in `sh -c` strings.

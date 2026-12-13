@@ -912,7 +912,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             getComponent={loadHungryPlusPaywallScreen}
             name="HungryPlusPaywall"
             options={{
-              presentation: "modal",
+              presentation: "fullScreenModal",
               animation: "slide_from_bottom",
             }}
           />

@@ -1,4 +1,5 @@
 import { isRelease01BlockedImageUrl } from "@/constants/release01";
+import { classifyDishCourse, coursePriorityRank } from "@/features/discover/dishCourse";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import type { Bite, DataRepository, SearchResult } from "@/lib/services/types";
 import type { DishDetail, StallPost } from "@/types/domain";
@@ -165,11 +166,11 @@ export function getDishImageCandidates(
   imageSourceType: Exclude<DiscoverCardImageSourceType, "local_fallback"> = "dish",
 ): DiscoverCardImageCandidate[] {
   return [
+    { imageUrl: dish.imageUrl, imageSourceType },
     ...(dish.gallery ?? []).map((imageUrl) => ({
       imageUrl,
       imageSourceType: "dish_image" as const,
     })),
-    { imageUrl: dish.imageUrl, imageSourceType },
   ];
 }
 
@@ -183,6 +184,31 @@ function sortBitesByImagePriority<T extends Bite>(bites: readonly T[]) {
       Number(hasRealDiscoverBiteImage(right)) - Number(hasRealDiscoverBiteImage(left));
     if (imagePriority !== 0) return imagePriority;
     return 0;
+  });
+}
+
+/**
+ * Budget food prioritises actual food dishes (0) over desserts (1) and drinks (2),
+ * while still allowing desserts and drinks after food dishes.
+ */
+export function getBudgetDishPriority(
+  bite: Pick<Bite, "dishName" | "course" | "foodTypeTag" | "cuisineTags" | "sectionTags">,
+  dish?: Pick<DishDetail, "course" | "foodTypeTag" | "availabilityFlags">,
+): 0 | 1 | 2 {
+  return coursePriorityRank(classifyDishCourse(bite, dish));
+}
+
+export function sortBudgetBitesByDishPriority<T extends Bite>(
+  bites: readonly T[],
+  lookupDish?: (
+    dishId: string,
+  ) => Pick<DishDetail, "course" | "foodTypeTag" | "availabilityFlags"> | undefined,
+): T[] {
+  return [...bites].sort((left, right) => {
+    const leftPriority = getBudgetDishPriority(left, lookupDish?.(left.dishId));
+    const rightPriority = getBudgetDishPriority(right, lookupDish?.(right.dishId));
+    if (leftPriority !== rightPriority) return leftPriority - rightPriority;
+    return Number(hasRealDiscoverBiteImage(right)) - Number(hasRealDiscoverBiteImage(left));
   });
 }
 
@@ -221,7 +247,12 @@ function findPostForDish(posts: StallPost[], dish: DishDetail) {
   );
 }
 
-function dishToBite(dish: DishDetail, post: StallPost | undefined, index: number): Bite {
+function dishToBite(
+  dish: DishDetail,
+  post: StallPost | undefined,
+  index: number,
+  buildingType?: string,
+): Bite {
   const createdAt = parseRelativeCreatedAt(post?.createdAt, index);
   const image = getDiscoverCardImage(getDishImageCandidates(dish));
   return {
@@ -236,6 +267,7 @@ function dishToBite(dish: DishDetail, post: StallPost | undefined, index: number
     unitNumber: dish.unitNumber,
     buildingId: dish.buildingId,
     buildingName: post?.authorLocation ?? dish.venueName,
+    ...(buildingType ? { buildingType } : {}),
     photoUrl: image.imageUrl,
     mediaUrls: image.candidateUrls,
     imageSourceType: image.imageSourceType,
@@ -246,6 +278,8 @@ function dishToBite(dish: DishDetail, post: StallPost | undefined, index: number
     rating: dish.rating,
     price: dish.price,
     ...(dish.priceBasis ? { priceBasis: dish.priceBasis } : {}),
+    ...(dish.foodTypeTag ? { foodTypeTag: dish.foodTypeTag } : {}),
+    ...(dish.course ? { course: dish.course } : {}),
     expiresAt: new Date(new Date(createdAt).getTime() + 24 * 60 * 60 * 1000).toISOString(),
     createdAt,
   };
@@ -299,6 +333,8 @@ export function searchResultToDiscoverBite(result: SearchResult, index: number):
     rating: normalizedRating,
     price: dish.price,
     ...(dish.priceBasis ? { priceBasis: dish.priceBasis } : {}),
+    ...(dish.foodTypeTag ? { foodTypeTag: dish.foodTypeTag } : {}),
+    ...(dish.course ? { course: dish.course } : {}),
     expiresAt: new Date(new Date(createdAt).getTime() + 24 * 60 * 60 * 1000).toISOString(),
     createdAt,
     distanceMeters: dish.distanceMeters,
@@ -441,11 +477,14 @@ function buildDiscoverBiteCollections(
         imageSourceType: image.imageSourceType,
         price: dish.price,
         ...(dish.priceBasis ? { priceBasis: dish.priceBasis } : {}),
+        ...(dish.foodTypeTag ? { foodTypeTag: dish.foodTypeTag } : {}),
+        ...(dish.course ? { course: dish.course } : {}),
         rating: dish.rating,
         cravingCount: dish.reviewCount,
         unitNumber: dish.unitNumber,
         venueId: dish.venueId,
         venueName: dish.venueName,
+        ...(bite.buildingType ? { buildingType: bite.buildingType } : {}),
       },
       dish,
     };
@@ -460,8 +499,9 @@ function buildDiscoverBiteCollections(
   return {
     // Every dish near the diner, photos first. The rail is called "Near you".
     quickBites: imagePriorityBites,
-    budget: sortBitesByImagePriority(
+    budget: sortBudgetBitesByDishPriority(
       bitesWithImages.filter((bite) => bite.price < BUDGET_PRICE_CEILING),
+      (dishId) => repository.getDishById(dishId),
     ),
     // A rating only counts with some reviews behind it: one 5-star review is not "top rated".
     editorChoice: sortBitesByImagePriority(

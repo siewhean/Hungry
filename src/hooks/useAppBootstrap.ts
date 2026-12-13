@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { getAuthUserProvider, isNewAccount } from "@/features/auth/firstSignIn";
+import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { warmReviewFeed } from "@/features/review/warmReviewFeed";
 import { hydrateShareAttribution } from "@/features/share/shareAttribution";
 import { setAnalyticsSink, trackAnalyticsEvent } from "@/lib/analytics";
 import { applySignedInProfile } from "@/features/auth/applySignedInProfile";
@@ -356,6 +358,8 @@ export function useAppBootstrap() {
           userId: user.id,
           email: user.email,
         });
+        void warmHomeFeed();
+        void warmReviewFeed();
         const cancelProfileHydration = runAfterIdle(() => {
           void getHungryService()
             .profile.getProfile()

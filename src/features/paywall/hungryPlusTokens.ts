@@ -1,49 +1,124 @@
-export const hungryPlusTokens = {
-  bg: {
-    canvas: "#110C09",
-    card: "#1C1410",
-    elevated: "#291D15",
-    badgeGlass: "rgba(41, 29, 21, 0.86)",
-    heroGlow: "rgba(255, 138, 43, 0.24)",
-    heroGlowSoft: "rgba(255, 184, 48, 0.08)",
-  },
-  border: {
-    hairline: "rgba(255, 224, 194, 0.09)",
-    subtle: "rgba(255, 224, 194, 0.15)",
-    activeGradient: ["#FF7A1A", "#FFD166"] as const,
-  },
-  accent: {
-    primary: "#FF8A2B",
-    gold: "#FFD166",
-    coral: "#FF6B4A",
-    jade: "#34D399",
-    plum: "#A855F7",
-    pillBg: "#FFE3C4",
-    pillText: "#1A1008",
-    badgeGradient: ["#FF6B2B", "#FFB830"] as const,
-  },
-  text: {
-    primary: "#FFF8F2",
-    secondary: "rgba(255, 240, 226, 0.72)",
-    muted: "rgba(255, 240, 226, 0.45)",
-  },
-  radii: {
-    hero: 28,
-    card: 20,
-    icon: 12,
-    cta: 999,
-  },
-  spacing: {
-    screenPadding: 20,
-    sectionGap: 36,
-    cardPadding: 18,
-  },
-  typography: {
-    displayFont: "PlusJakartaSans-ExtraBold",
-    bodyFont: "Inter-Regular",
-    bodyMediumFont: "Inter-Medium",
-    bodyBoldFont: "Inter-SemiBold",
-  },
-} as const;
+import type { HungryPalette } from "@/theme/tokens";
 
-export type HungryPlusTokens = typeof hungryPlusTokens;
+export interface HungryPlusTheme {
+  isDark: boolean;
+  bg: {
+    canvas: string;
+    card: string;
+    cardAlt: string;
+    surface: string;
+    headerSurface: string;
+    badgeGlass: string;
+    heroCardGradient: readonly [string, string];
+    heroGlow: string;
+  };
+  border: {
+    hairline: string;
+    subtle: string;
+    activeGradient: readonly [string, string];
+  };
+  accent: {
+    primary: string;
+    primaryControl: string;
+    primarySoft: string;
+    amber: string;
+    amberLight: string;
+    statusFast: string;
+    ctaBg: string;
+    ctaText: string;
+    badgeGradient: readonly [string, string];
+    passportCover: string;
+    passportGold: string;
+    passportPage: string;
+    passportInk: string;
+  };
+  text: {
+    primary: string;
+    secondary: string;
+    muted: string;
+  };
+  radii: {
+    hero: number;
+    card: number;
+    icon: number;
+    cta: number;
+  };
+  spacing: {
+    screenPadding: number;
+    sectionGap: number;
+    cardPadding: number;
+  };
+  typography: {
+    displayFont: string;
+    bodyFont: string;
+    bodyMediumFont: string;
+    bodySemiFont: string;
+    bodyBoldFont: string;
+    monoFont: string;
+  };
+}
+
+export function getHungryPlusTheme(
+  palette: HungryPalette,
+  colorScheme: "light" | "dark",
+): HungryPlusTheme {
+  const isDark = colorScheme === "dark";
+
+  return {
+    isDark,
+    bg: {
+      canvas: palette.bg,
+      card: isDark ? palette.surface : palette.surfaceRaised,
+      cardAlt: palette.bgSoft,
+      surface: isDark ? palette.surfaceRaised : palette.surface,
+      headerSurface: isDark ? "rgba(21, 27, 37, 0.78)" : "rgba(255, 255, 255, 0.84)",
+      badgeGlass: isDark ? "rgba(36, 47, 64, 0.92)" : "rgba(255, 255, 255, 0.92)",
+      heroCardGradient: isDark ? ["#1F2937", "#151B25"] : ["#FFF8F4", "#FFFFFF"],
+      heroGlow: isDark ? "rgba(249, 115, 22, 0.22)" : "rgba(232, 83, 30, 0.14)",
+    },
+    border: {
+      hairline: isDark ? "rgba(148, 163, 184, 0.16)" : "rgba(26, 46, 68, 0.08)",
+      subtle: palette.border,
+      activeGradient: isDark ? ["#F97316", "#F5A623"] : ["#E8531E", "#F5A623"],
+    },
+    accent: {
+      primary: palette.orange,
+      primaryControl: palette.orangeControl,
+      primarySoft: palette.orangeLight,
+      amber: palette.amber,
+      amberLight: palette.amberLight,
+      statusFast: palette.statusFast,
+      ctaBg: palette.orange,
+      ctaText: palette.textOnOrange,
+      badgeGradient: isDark ? ["#F97316", "#F5A623"] : ["#E8531E", "#F5A623"],
+      passportCover: palette.passportCover,
+      passportGold: palette.passportGold,
+      passportPage: palette.passportPage,
+      passportInk: palette.passportInk,
+    },
+    text: {
+      primary: palette.text,
+      secondary: palette.textSecondary,
+      muted: palette.textMuted,
+    },
+    radii: {
+      hero: 32,
+      card: 22,
+      icon: 14,
+      cta: 999,
+    },
+    spacing: {
+      screenPadding: 20,
+      sectionGap: 34,
+      cardPadding: 18,
+    },
+    typography: {
+      displayFont: "Nunito_800ExtraBold",
+      bodyFont: "Nunito_400Regular",
+      bodyMediumFont: "Nunito_500Medium",
+      bodySemiFont: "Nunito_600SemiBold",
+      bodyBoldFont: "Nunito_700Bold",
+      monoFont: "DMMono_400Regular",
+    },
+  };
+}

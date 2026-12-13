@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `FULL-APP-AUDIT-20261209` — Audit and prioritized recommendations recorded. Proposed first wave covers a verified Jurong West dish cohort, strict constraint parity, and explicit feedback semantics. Implementation and signed-in staging acceptance remain separate. See [verification](verification.md#full-app-audit-20261209).
+
 - `TAB-MOTION-AND-FIRST-PAINT` — Added native edge-drag transitions, raised the Reviews Post button, reduced initial Reviews work, and prevented rail drags from opening cards. Device gesture and latency checks remain open. See [verification](verification.md#tab-motion-and-first-paint).
 
 - `DETAIL-GLASS-PILL` — Dish and Stall use a compact, trailing glass action pill. Floating Post remains on Reviews. Native visual verification is pending. See [verification](verification.md#detail-glass-pill).

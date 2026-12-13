@@ -18,6 +18,7 @@ interface MoreLikeThisRailProps {
   items: readonly DishDetail[];
   /** "dish": the dish leads, its stall underneath. "stall": the stall leads, "Try the <dish>". */
   mode: "dish" | "stall";
+  cardWidth?: number;
   venueNameOf: (dish: DishDetail) => string | undefined;
   onOpen: (dish: DishDetail, position: number) => void;
   testID?: string;
@@ -29,11 +30,13 @@ export function MoreLikeThisRail({
   subtitle,
   items,
   mode,
+  cardWidth,
   venueNameOf,
   onOpen,
   testID,
 }: MoreLikeThisRailProps) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const resolvedWidth = cardWidth ?? TILE_WIDTH;
   if (items.length === 0) return null;
   const hasPhotos = items.some((dish) => sanitizeCatalogImageUrl(dish.imageUrl));
   return (
@@ -77,21 +80,21 @@ export function MoreLikeThisRail({
                 borderRadius: componentRadii.card,
                 borderWidth: 1,
                 overflow: "hidden",
-                width: TILE_WIDTH,
+                width: resolvedWidth,
               }}
             >
               {imageUrl ? (
                 <AccessibleImage
                   source={{ uri: imageUrl }}
                   contentFit="cover"
-                  style={{ width: "100%", height: TILE_WIDTH * 0.9 }}
+                  style={{ width: "100%", height: resolvedWidth }}
                   decorative
                 />
               ) : hasPhotos ? (
                 <View
                   style={{
                     backgroundColor: palette.bgSoft,
-                    height: TILE_WIDTH * 0.9,
+                    height: resolvedWidth,
                     width: "100%",
                   }}
                 />

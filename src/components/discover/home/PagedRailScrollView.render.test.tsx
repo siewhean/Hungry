@@ -40,3 +40,37 @@ test("a row shorter than its first page shows all of it", async () => {
   );
   assert.match(view.text(), /Only one/);
 });
+
+test("growing items or changing initialCount without changing resetKey reveals new items without resetting", async () => {
+  const view = await render(
+    createElement(PagedRailScrollView<string>, {
+      items: items.slice(0, 8),
+      initialCount: 8,
+      resetKey: "quickBites:area-1",
+      renderItem: (name: string) => createElement(Text, { key: name }, name),
+    }),
+  );
+  assert.match(view.text(), /Dish 8/);
+  assert.doesNotMatch(view.text(), /Dish 9\b/);
+
+  await view.rerender(
+    createElement(PagedRailScrollView<string>, {
+      items: items.slice(0, 16),
+      initialCount: 16,
+      resetKey: "quickBites:area-1",
+      renderItem: (name: string) => createElement(Text, { key: name }, name),
+    }),
+  );
+  assert.match(view.text(), /Dish 16/);
+
+  await view.rerender(
+    createElement(PagedRailScrollView<string>, {
+      items: items.slice(0, 16),
+      initialCount: 4,
+      resetKey: "quickBites:area-2",
+      renderItem: (name: string) => createElement(Text, { key: name }, name),
+    }),
+  );
+  assert.match(view.text(), /Dish 4/);
+  assert.doesNotMatch(view.text(), /Dish 5\b/);
+});

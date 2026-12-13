@@ -16,6 +16,8 @@ interface TrendingListProps {
   onOpen: (bite: Bite) => void;
   onPrefetch?: (bite: Bite) => void;
   onSeeAll?: () => void;
+  onReachEnd?: () => void;
+  resetKey?: string;
   /** Cards shown before scrolling; the rest of `bites` appear as the row is scrolled. */
   initialCount?: number;
 }
@@ -83,6 +85,8 @@ export function TrendingList({
   onOpen,
   onPrefetch,
   onSeeAll,
+  onReachEnd,
+  resetKey,
   initialCount,
 }: TrendingListProps) {
   const { componentRadii, palette, semanticSpacing, spacing } = useHungryTheme();
@@ -120,7 +124,8 @@ export function TrendingList({
       <PagedRailScrollView
         items={bites}
         initialCount={initialCount ?? MAX_ROWS}
-        resetKey={title}
+        resetKey={resetKey ?? title}
+        onReachEnd={onReachEnd}
         style={{ marginLeft: -semanticSpacing.screenEdge, width: screenWidth }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         renderItem={(bite, index) => {

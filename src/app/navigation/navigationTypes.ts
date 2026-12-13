@@ -286,6 +286,8 @@ export type RootStackParamList = {
         /** The Discover area the list was opened from; GPS is used when absent. */
         latitude?: number;
         longitude?: number;
+        /** In-memory snapshot key of the Home rail that opened this screen. */
+        handoffKey?: string;
       }
     | undefined;
   DeveloperLauncher: undefined;

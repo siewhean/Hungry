@@ -64,12 +64,17 @@ function WelcomeBackExperiment({
   const { palette, radii, spacing } = useHungryTheme();
   // Fallback is control: before flags load (and with PostHog off) nothing renders.
   const variant = useExperimentVariant("welcome_back_v2", { enabled: visible });
+  const [hasBeenVisible, setHasBeenVisible] = useState(visible);
+  useEffect(() => {
+    if (visible) setHasBeenVisible(true);
+  }, [visible]);
   const savedCount = useProfileStore((state) => state.profile.favouriteDishIds.length);
   const dismiss = useLifecycleStore((state) => state.dismissWelcomeBack);
   const [newDishes, setNewDishes] = useState<WelcomeBackDish[]>([]);
   const alreadyShown = useLifecycleStore((state) => state.welcomeBackShown);
   const markShown = useLifecycleStore((state) => state.markWelcomeBackShown);
-  const showCard = visible && variant === "test";
+  // Keep mounted once shown so pushing/popping a detail screen never collapses and jumps Home.
+  const showCard = (visible || hasBeenVisible) && variant === "test";
   const areaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
   const usualArea = savedCount === 0 && onPickArea ? usualAreasFor(areaIds)[0] : undefined;
 

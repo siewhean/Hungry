@@ -1,0 +1,6 @@
+[10:13:49.010] rive  verified (0 bytes, 39ms, 0 errors, 0 warnings)
+[10:16:57.392] rive  verified (0 bytes, 36ms, 0 errors, 0 warnings)
+[10:16:59.105] rive  no scripts to sign, writing unsigned riv
+[10:16:59.139] rive  watermarked: Hungry is on a plan with the Rive splash screen. Upgrade to publish without it: https://rive.app/pricing?utm_source=cli&utm_medium=watermark&utm_campaign=cli-upgrade
+[10:16:59.144] rive  published rive/costumes/laksa/build/munchy-laksa.riv (539200 bytes, 838ms, 0 errors, 0 warnings)
+[10:16:59.163] rive  exported rive/costumes/laksa/build/munchy-laksa.rev (551625 bytes)

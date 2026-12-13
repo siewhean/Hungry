@@ -78,14 +78,16 @@ export function DiscoverBiteImage({
   }, [activeImageUrl, onSourceChange]);
 
   if (activeImageUrl) {
+    const imageKey = `${bite.dishId}:${activeImageUrl}`;
     return (
       <AccessibleImage
-        key={activeImageUrl}
+        key={imageKey}
+        recyclingKey={imageKey}
         source={{ uri: activeImageUrl }}
         style={{ height, width: "100%" }}
         contentFit="cover"
         cachePolicy="memory-disk"
-        transition={120}
+        transition={0}
         onDisplay={onDisplay ? () => onDisplay(activeImageUrl) : undefined}
         onError={() => {
           setFailedUrls((current) =>

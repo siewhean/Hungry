@@ -6,6 +6,7 @@ const MAX_ENTRIES = 8;
 
 type Entry = {
   promise: Promise<DiscoveryLocationFeed | undefined>;
+  value?: DiscoveryLocationFeed;
   expiresAt?: number;
 };
 
@@ -36,8 +37,12 @@ export function readDiscoverFirstPage(
   void promise.then(
     (feed) => {
       if (firstPages.get(key) !== entry) return;
-      if (feed && !feed.isFallback) entry.expiresAt = now() + DISCOVER_FEED_CACHE_MAX_AGE_MS;
-      else firstPages.delete(key);
+      if (feed && !feed.isFallback) {
+        entry.value = feed;
+        entry.expiresAt = now() + DISCOVER_FEED_CACHE_MAX_AGE_MS;
+      } else {
+        firstPages.delete(key);
+      }
     },
     () => {
       if (firstPages.get(key) === entry) firstPages.delete(key);
@@ -50,6 +55,13 @@ export function peekDiscoverFirstPage(key: string, now = Date.now()) {
   const entry = firstPages.get(key);
   return entry?.expiresAt !== undefined && entry.expiresAt > now
     ? { promise: entry.promise, expiresAt: entry.expiresAt }
+    : undefined;
+}
+
+export function peekSettledDiscoverFirstPage(key: string, now = Date.now()) {
+  const entry = firstPages.get(key);
+  return entry?.value && entry.expiresAt !== undefined && entry.expiresAt > now
+    ? { feed: entry.value, expiresAt: entry.expiresAt }
     : undefined;
 }
 

@@ -257,9 +257,14 @@ export function stallCardDetail(stall: CatalogRawVenueCard): string | undefined 
   return mains ? `Mains around ${mains}` : undefined;
 }
 
-/** The stall card's photo: its own, else the dish that matched the query, else its top dish. */
+/** The stall card's photo: its logo, else its own photo, else the dish that matched the query, else its top dish. */
 export function stallCardImage(stall: CatalogRawVenueCard): string | undefined {
-  return stall.imageUrl ?? stall.matchedDish?.imageUrl ?? stall.representativeDish?.imageUrl;
+  return (
+    stall.logoUrl ??
+    stall.imageUrl ??
+    stall.matchedDish?.imageUrl ??
+    stall.representativeDish?.imageUrl
+  );
 }
 
 /** The card's second line: "Stall · Hawker centre" for dishes, the hawker centre for stalls. */

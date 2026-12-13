@@ -318,7 +318,7 @@ export function UserProfileContent({
         reportError(error, { screen: "UserProfile", action: "load_follow_status" });
         return null;
       }),
-    ]).then(([{ counts }, serverFollowStatus]) => {
+    ]).then(([{ ok, counts }, serverFollowStatus]) => {
       if (!isActive) return;
       const serverIsFollowing =
         serverFollowStatus === null ? null : serverFollowStatus === "approved";
@@ -331,8 +331,8 @@ export function UserProfileContent({
         serverIsFollowing ?? Boolean(useSocialStore.getState().followedUserIds[resolvedAuthorId]);
       setServerFollowState({
         userId: resolvedAuthorId,
-        followersCount: counts?.followersCount ?? null,
-        followingCount: counts?.followingCount ?? null,
+        followersCount: ok ? (counts?.followersCount ?? 0) : null,
+        followingCount: ok ? (counts?.followingCount ?? 0) : null,
         viewerIsFollowing,
       });
     });
@@ -518,7 +518,7 @@ export function UserProfileContent({
       : FEATURE_FLAGS.foodPortfolioEnabled
         ? [reviewsStat, ...followStats]
         : [reviewsStat, ...followStats, { key: "stalls", label: "Stalls", value: stallsCount }]
-  ).filter((stat) => stat.value !== 0);
+  ).filter((stat) => stat.key === "followers" || stat.key === "following" || stat.value !== 0);
 
   // A wrong or deleted id (or an account hidden from this viewer) is not a profile: no fake
   // "Hungry member" with a Follow button. A failed read keeps the name from the link, if any.

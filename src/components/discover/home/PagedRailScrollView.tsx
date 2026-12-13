@@ -11,8 +11,10 @@ import { isNearRailEnd, nextRailCount, RAIL_PAGE_SIZE } from "@/features/discove
 
 /**
  * A sideways row that opens on `initialCount` cards and shows the next page as the diner nears
- * the end. `resetKey` puts it back on its first cards (a chip or filter changed). Once every card
- * it holds is on show, nearing the end calls `onReachEnd`, so the row can fetch more.
+ * the end. `resetKey` puts it back on its first cards only when `resetKey` actually changes
+ * (a chip, area, or session refresh changed), never when `initialCount` or `items.length` grows.
+ * Once every card it holds is on show, nearing the end calls `onReachEnd`, and when new items
+ * arrive asynchronously they are revealed automatically without snapping back to card 0.
  */
 export function PagedRailScrollView<T>({
   items,
@@ -20,6 +22,7 @@ export function PagedRailScrollView<T>({
   pageSize = RAIL_PAGE_SIZE,
   resetKey,
   renderItem,
+  renderFooter,
   onReachEnd,
   onScroll,
   ...scrollProps
@@ -29,14 +32,36 @@ export function PagedRailScrollView<T>({
   pageSize?: number;
   resetKey?: string;
   renderItem: (item: T, index: number) => ReactNode;
+  renderFooter?: () => ReactNode;
   onReachEnd?: () => void;
 }) {
   const [shown, setShown] = useState(initialCount);
   const scrollRef = useRef<ScrollView>(null);
+  const initialCountRef = useRef(initialCount);
+  initialCountRef.current = initialCount;
+  const prevResetKeyRef = useRef(resetKey);
+  const pendingRevealRef = useRef(false);
+  const prevLengthRef = useRef(items.length);
+
   useEffect(() => {
-    setShown(initialCount);
+    if (prevResetKeyRef.current === resetKey) return;
+    prevResetKeyRef.current = resetKey;
+    pendingRevealRef.current = false;
+    setShown(initialCountRef.current);
     scrollRef.current?.scrollTo({ x: 0, animated: false });
-  }, [initialCount, resetKey]);
+  }, [resetKey]);
+
+  useEffect(() => {
+    const prevLength = prevLengthRef.current;
+    prevLengthRef.current = items.length;
+    if (items.length <= prevLength) return;
+    setShown((count) => {
+      if (!pendingRevealRef.current && count < prevLength) return count;
+      pendingRevealRef.current = false;
+      return Math.min(items.length, Math.max(count, prevLength) + pageSize);
+    });
+  }, [items.length, pageSize]);
+
   const visible = useMemo(() => items.slice(0, shown), [items, shown]);
 
   const handleScroll = useCallback(
@@ -50,7 +75,13 @@ export function PagedRailScrollView<T>({
           contentWidth: contentSize.width,
         })
       ) {
-        if (shown >= items.length) onReachEnd?.();
+        const nextShown = nextRailCount(shown, items.length, pageSize);
+        if (shown >= items.length) {
+          pendingRevealRef.current = true;
+          onReachEnd?.();
+        } else if (items.length - nextShown <= pageSize * 2) {
+          onReachEnd?.();
+        }
         setShown((count) =>
           count >= items.length ? count : nextRailCount(count, items.length, pageSize),
         );
@@ -69,6 +100,7 @@ export function PagedRailScrollView<T>({
       onScroll={handleScroll}
     >
       {visible.map(renderItem)}
+      {renderFooter?.()}
     </RailScrollView>
   );
 }

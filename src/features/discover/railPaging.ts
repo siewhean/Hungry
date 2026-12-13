@@ -9,7 +9,7 @@ export const RAIL_PAGE_SIZE = 8;
 /** The most cards one row ever holds. */
 export const RAIL_POOL_SIZE = 40;
 /** Start showing the next page once less than this many screens of cards are left ahead. */
-const RAIL_LOOKAHEAD_SCREENS = 1;
+const RAIL_LOOKAHEAD_SCREENS = 2;
 
 /**
  * The row's first cards, then the rest of its candidates (in their own order) that are not

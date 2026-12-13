@@ -61,16 +61,6 @@ export const HUNGRY_PLUS_PERKS: readonly PaywallPerk[] = [
     title: "Hungry Widgets on your Home Screen",
   },
   {
-    id: "squads",
-    icon: "people-outline",
-    title: "Hungry Squads for up to 6 friends",
-  },
-  {
-    id: "taste_engine",
-    icon: "sparkles-outline",
-    title: "Unlimited adaptive taste decks & floor maps",
-  },
-  {
     id: "daily_tingkat",
     icon: "gift-outline",
     title: "A Plus Tingkat crate each day at 7 AM",
@@ -78,7 +68,12 @@ export const HUNGRY_PLUS_PERKS: readonly PaywallPerk[] = [
   {
     id: "costume_pack",
     icon: "ribbon-outline",
-    title: "An exclusive Singapore dish costume pack every month",
+    title: "Exclusive Singapore dish outfits for Munchy every month",
+  },
+  {
+    id: "passport",
+    icon: "bookmark-outline",
+    title: "Bonus Hungry Passport stamps & rare badges",
   },
 ];
 

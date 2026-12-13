@@ -12,7 +12,7 @@ cd "$ROOT"
 DEVICE_UDID="${1:-00008110-000C3C2E3481401E}"
 BUNDLE_ID="com.tohsh17.hungry.perfqa"
 
-if ! xcrun devicectl list devices 2>/dev/null | grep -q "$DEVICE_UDID"; then
+if ! xcrun devicectl list devices 2>/dev/null | grep -F "$DEVICE_UDID" >/dev/null; then
   echo "ERROR: Target iPhone ($DEVICE_UDID) not found. Connect and unlock it first." >&2
   exit 1
 fi

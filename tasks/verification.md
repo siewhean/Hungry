@@ -13,6 +13,11 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### FULL-APP-AUDIT-20261209
+
+- The [audit and plan](</Users/Shared/hungry-full-audit-20261209/00-audit-and-plan.md>) covers mobile screens, ranking, catalogue and database, reviews, public web, merchant and ops. Controlled fixtures reproduced missing dietary evidence in Quick Bites and false empty results in Decide For Me. Managed staging and configured iPhone staging point to distinct backends.
+- The current working-tree render suite passed 1,440/1,452 and typecheck reported 76 diagnostics. The interrupted full unit run reported 3,373 passes, 68 failures, one cancellation and two skips. Public web and read-only SQL checks supplied scoped evidence. An isolated mock browser copy reached Home, Decide, Search, details, Reviews and Post after a dependency workaround. The simulator reached the development launcher. See the [verification record](</Users/Shared/hungry-full-audit-20261209/13-verification.md>).
+
 ### TAB-MOTION-AND-FIRST-PAINT
 
 - The native iOS tab bar remains stationary during the edge drag. The active page tracks the drag, cancelled gestures spring back, and the destination enters from the swipe direction. UIKit mounts the destination at release. Reduce Motion disables the animated handoff.
@@ -1847,3 +1852,10 @@ Use the smallest check that matches the change risk.
 - `./scripts/verify-package.sh src/store/useSessionStore.auth-account-flows.test.ts`: PASS (`9/9` auth tests, `typecheck` clean, `check:rate-limits` `10/10`, `check:n-plus-one` clean, `audit:races` clean, `check:staging-functions` `11/11` after `fileURLToPath` fix, `audit:supabase:migration-safety` clean, `git diff --check` clean).
 - `node --test scripts/__tests__/verify_package.test.mjs scripts/seed/staging-test-activity.test.mjs`: `14/14` pass.
 - `npm --prefix marketing/website/web-v2 run waitlist:e2e`: PASS (foodie + merchant signups stored, welcome email dispatched once, repeat signups idempotent without re-sending email, non-JSON/invalid/missing-business rejected). Website copy left untouched per owner decision.
+
+
+### PHONE-STAGING-BUILD-20261208
+
+- `bash scripts/build-iphone-staging.sh`: **Build succeeded** for `com.tohsh17.hungry.perfqa`; codesign verification passed and `devicectl` installed the app on the paired iPhone. Launch was denied because the phone was locked; unlock it and open Hungry manually.
+- Fixed the staging script's device-presence pipeline to avoid `grep -q` terminating early under `pipefail`. The local installed Sentry script also needed a quoting fix for the home-directory space; this edit is in ignored `node_modules` and is not a tracked repository change. Sentry source-map upload remained disabled.
+- OCI compose/timing steps were not run: neither `ops/oci/hungry-prod/docker-compose.yml` nor `ops/oci/hungry-prod/perf/time-catalog.sh` exists in the available checkouts. VM compose was left unchanged.

@@ -23,6 +23,7 @@ class DishTaxonomyEntry:
     cuisine_category: str
     taste_tags: tuple[str, ...]
     taste_vector: TasteVector
+    course: str = "Main"
 
 
 TASTE_PROFILES: dict[str, tuple[tuple[str, ...], TasteVector]] = {
@@ -49,6 +50,15 @@ TASTE_PROFILES: dict[str, tuple[tuple[str, ...], TasteVector]] = {
 }
 
 
+def _infer_course(cuisine_category: str, profile: str) -> str:
+    lowered = cuisine_category.lower()
+    if "beverage" in lowered or profile in {"coffee", "tea", "cold_drink"}:
+        return "Drink"
+    if "dessert" in lowered or profile == "dessert":
+        return "Dessert & bakery"
+    return "Main"
+
+
 def _entry(
     canonical_name: str,
     cuisine_category: str,
@@ -62,6 +72,7 @@ def _entry(
         cuisine_category=cuisine_category,
         taste_tags=tags,
         taste_vector=vector,
+        course=_infer_course(cuisine_category, profile),
     )
 
 
@@ -99,13 +110,14 @@ DISH_TAXONOMY: tuple[DishTaxonomyEntry, ...] = (
     _entry("Oyster Omelette", "Singaporean", "fried", "orh luak", "oyster egg"),
     _entry("Chai Tow Kway", "Singaporean", "fried_noodle", "fried carrot cake", "radish cake"),
     _entry("Kaya Toast", "Singaporean", "toast"),
-    _entry("Kopi", "Singaporean Beverage", "coffee", "kopi o", "kopi c"),
-    _entry("Teh Tarik", "Malay Beverage", "tea", "pulled tea"),
+    _entry("Kopi", "Singaporean Beverage", "coffee", "kopi o", "kopi c", "iced latte", "latte", "americano"),
+    _entry("Teh Tarik", "Malay Beverage", "tea", "pulled tea", "green tea", "hojicha", "matcha latte"),
     _entry("Milo Dinosaur", "Singaporean Beverage", "cold_drink", "iced milo", "milo drink"),
-    _entry("Bubble Tea", "Taiwanese Beverage", "cold_drink", "boba tea", "pearl milk tea"),
+    _entry("Bubble Tea", "Taiwanese Beverage", "cold_drink", "boba tea", "pearl milk tea", "milk tea", "brown sugar pearl"),
     _entry("Ice Kachang", "Singaporean Dessert", "dessert", "ais kacang"),
     _entry("Chendol", "Singaporean Dessert", "dessert", "cendol"),
     _entry("Tau Huay", "Chinese Dessert", "dessert", "soy beancurd", "soya beancurd", "dou hua"),
+    _entry("Min Jiang Kueh", "Singaporean Dessert", "dessert", "munchi", "ondeh ondeh", "kueh"),
     _entry("Dim Sum", "Cantonese", "steamed", "siew mai", "siu mai", "har gow"),
     _entry("Dumplings", "Chinese", "steamed", "jiaozi", "guo tie", "potstickers"),
     _entry("Fried Rice", "Chinese", "fried_noodle", "yangzhou fried rice", "yang chow fried rice"),

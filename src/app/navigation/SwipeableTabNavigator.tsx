@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBottomTabItem, Skeleton } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
+import { warmReviewFeed } from "@/features/review/warmReviewFeed";
 import { useAchievementsLoopEnabled, useNextStamp } from "@/features/passport/useNextStamp";
 import { mainTabOrder } from "@/features/navigation/swipeIntent";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -81,6 +82,7 @@ const profileScreenLoader = createTabScreenLoader(() => {
 });
 
 const reviewsScreenLoader = createTabScreenLoader(() => {
+  void warmReviewFeed();
   const { ReviewFeedScreen } =
     require("@/app/screens/review/ReviewFeedScreen") as typeof import("@/app/screens/review/ReviewFeedScreen");
   return function ReviewsTab() {

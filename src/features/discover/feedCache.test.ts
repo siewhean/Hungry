@@ -6,6 +6,7 @@ import {
   clearCachedDiscoverFeed,
   discardDiscoverFirstPage,
   peekDiscoverFirstPage,
+  peekSettledDiscoverFirstPage,
   readDiscoverFirstPage,
 } from "@/features/discover/feedCache";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
@@ -65,4 +66,22 @@ test("errors and fallback responses do not become cache hits", async () => {
   assert.deepEqual(await readDiscoverFirstPage("a", async () => empty), empty);
   discardDiscoverFirstPage("a");
   assert.equal(peekDiscoverFirstPage("a"), undefined);
+});
+
+test("peekSettledDiscoverFirstPage returns the settled feed synchronously while fresh", async () => {
+  let now = 5000;
+  assert.equal(peekSettledDiscoverFirstPage("sync-key", now), undefined);
+  await readDiscoverFirstPage(
+    "sync-key",
+    async () => empty,
+    false,
+    () => now,
+  );
+  const settled = peekSettledDiscoverFirstPage("sync-key", now);
+  assert.ok(settled);
+  assert.deepEqual(settled.feed, empty);
+  assert.equal(
+    peekSettledDiscoverFirstPage("sync-key", now + DISCOVER_FEED_CACHE_MAX_AGE_MS + 1),
+    undefined,
+  );
 });

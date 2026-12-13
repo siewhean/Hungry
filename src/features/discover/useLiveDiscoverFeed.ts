@@ -7,7 +7,13 @@ import {
   DISCOVER_FEED_CACHE_MAX_AGE_MS,
   discardDiscoverFirstPage,
   peekDiscoverFirstPage,
+  peekSettledDiscoverFirstPage,
 } from "@/features/discover/feedCache";
+import {
+  peekHydratedDiscoverSnapshot,
+  prefetchFeedDishImages,
+  saveDiscoverSnapshot,
+} from "@/features/discover/discoverSnapshotCache";
 import { mergeDiscoverFeeds } from "@/features/discover/feedMerge";
 import { discoverFirstPageKey, loadDiscoverFirstPage } from "@/features/discover/warmHomeFeed";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -83,7 +89,35 @@ export function useLiveDiscoverFeed(
   const key = discoverFirstPageKey(scope, args);
   const [refresh, setRefresh] = useState({ key, attempt: 0 });
   const attempt = refresh.key === key ? refresh.attempt : 0;
-  const [state, setState] = useState<FeedState>();
+  const [state, setState] = useState<FeedState | undefined>(() => {
+    if (!enabled) return undefined;
+    const settled = peekSettledDiscoverFirstPage(key);
+    if (settled && settled.feed.venues.length > 0) {
+      return {
+        key,
+        attempt: 0,
+        phase: "partial",
+        feed: settled.feed,
+        firstPage: settled.feed,
+        preview: settled.feed,
+        expiresAt: settled.expiresAt,
+      };
+    }
+    if (!isOffline) {
+      const snapshot = peekHydratedDiscoverSnapshot(key);
+      if (snapshot && snapshot.feed.venues.length > 0) {
+        return {
+          key,
+          attempt: 0,
+          phase: "partial",
+          feed: snapshot.feed,
+          firstPage: snapshot.feed,
+          preview: snapshot.feed,
+        };
+      }
+    }
+    return undefined;
+  });
   const currentRequest = useRef({
     key,
     attempt,
@@ -176,6 +210,10 @@ export function useLiveDiscoverFeed(
       .then(requireLiveFeed)
       .then((feed) => {
         if (!isCurrent()) return;
+        if (feed.venues.length > 0) {
+          saveDiscoverSnapshot(key, feed);
+          prefetchFeedDishImages(feed);
+        }
         setState({
           key,
           attempt,
@@ -288,6 +326,10 @@ export function useLiveDiscoverFeed(
         ) {
           discardDiscoverFirstPage(key);
         }
+        const merged = mergeDiscoverFeeds(first, feed, currentPlaceId);
+        if (merged.venues.length > 0) {
+          saveDiscoverSnapshot(key, merged);
+        }
         setState({
           key,
           attempt,
@@ -295,7 +337,7 @@ export function useLiveDiscoverFeed(
           firstPage: first,
           preview: refreshGeographicPreview(first, feed),
           fullRead: { placeId: currentPlaceId, succeeded: true },
-          feed: mergeDiscoverFeeds(first, feed, currentPlaceId),
+          feed: merged,
           expiresAt: Date.now() + DISCOVER_FEED_CACHE_MAX_AGE_MS,
         });
       } catch (error: unknown) {

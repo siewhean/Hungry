@@ -5,7 +5,8 @@ import { Pressable, View } from "react-native";
 import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
-import { AppSymbol, AppText, PressableScale, RailScrollView } from "@/components/ui";
+import { AppSymbol, AppText, PressableScale, RailScrollView, Skeleton } from "@/components/ui";
+import { RAIL_PAGE_SIZE } from "@/features/discover/railPaging";
 import { DiscoverFoodRailLoadingSkeleton } from "@/components/discover/home/DiscoverLoadingSkeletons";
 import { DiscoverBiteImage } from "@/components/discover/home/DiscoverImages";
 import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome";
@@ -19,6 +20,7 @@ import type { DiscoverCollection } from "@/features/discover/bites";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import type { Bite } from "@/lib/services/types";
+import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { useHungryTheme } from "@/theme";
 
 export function DiscoverRailBadge({
@@ -218,6 +220,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   getCardLabel,
   initialCount,
   isLoading,
+  isLoadingMore = false,
   isVisible,
   layout,
   onBiteOptions,
@@ -228,6 +231,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   onSeeAll,
   rail,
   reasons,
+  resetKey,
   seeAllLabel,
   title,
   titleBadge,
@@ -239,9 +243,11 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   /** Every card the row can hold; it opens on `initialCount` and shows more as it is scrolled. */
   cards: Bite[];
   getCardLabel: (bite: Bite) => string;
-  /** Cards shown before any scrolling (the row's first page). All of them when left out. */
+  /** Cards shown before any scrolling (the row's first page). */
   initialCount?: number;
   isLoading: boolean;
+  /** True while an async endless-rail page is loading at the right edge. */
+  isLoadingMore?: boolean;
   /** Home is on screen (not a tab warm-up), so an impression is real. */
   isVisible: boolean;
   layout: DiscoverRailLayout;
@@ -256,13 +262,17 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   rail: DiscoverCollection;
   /** Reason line per dish id, for a palate-ordered rail. */
   reasons?: ReadonlyMap<string, string>;
+  /** Changes only when the rail should reset back to card 0 (e.g. area, chips, session refresh). */
+  resetKey?: string;
   seeAllLabel: string;
   title: string;
   titleBadge?: ReactNode;
   variant: DiscoverBiteCardVariant;
 }) {
-  const { palette, semanticSpacing, spacing } = useHungryTheme();
+  const { palette, radii, semanticSpacing, spacing } = useHungryTheme();
   const impressionSentRef = useRef(false);
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
   const scrollStyle = useMemo(
     () => ({ marginLeft: -semanticSpacing.screenEdge, width: layout.screenWidth }),
     [layout.screenWidth, semanticSpacing.screenEdge],
@@ -278,6 +288,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
     if (isLoading || cards.length === 0 || impressionSentRef.current) return;
     const firstPage = cards.slice(0, initialCount ?? cards.length);
     impressionSentRef.current = true;
+    useFeedFeedbackStore.getState().recordRailImpressions(firstPage.map((card) => card.dishId));
     trackAnalyticsEvent("discover_rail_impression", {
       surface: "home",
       rail,
@@ -294,12 +305,12 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
         kind: "dish",
         position: Math.max(
           0,
-          cards.findIndex((card) => card.id === bite.id),
+          cardsRef.current.findIndex((card) => card.id === bite.id),
         ),
       });
       onOpenBite(bite, cardButtonId);
     },
-    [cards, onOpenBite, rail],
+    [onOpenBite, rail],
   );
   const titleRow = (
     <>
@@ -373,11 +384,22 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
       ) : cards.length ? (
         <PagedRailScrollView
           items={cards}
-          initialCount={initialCount ?? cards.length}
-          resetKey={rail}
+          initialCount={initialCount ?? RAIL_PAGE_SIZE}
+          resetKey={resetKey ?? rail}
           onReachEnd={onReachEnd}
           style={scrollStyle}
           contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
+          renderFooter={
+            isLoadingMore
+              ? () => (
+                  <Skeleton
+                    width={layout.cardWidth}
+                    height={layout.imageHeight + 76}
+                    borderRadius={radii.xl}
+                  />
+                )
+              : undefined
+          }
           renderItem={(bite, index) => (
             <DiscoverBiteCard
               key={`${rail}-${bite.id}`}

@@ -2409,6 +2409,47 @@ function clampTasteVector(vector: TasteVector): TasteVector {
   };
 }
 
+function roundTasteAxis(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function roundTasteVector(vector: TasteVector): TasteVector {
+  return {
+    sweet: roundTasteAxis(vector.sweet),
+    spicy: roundTasteAxis(vector.spicy),
+    sour: roundTasteAxis(vector.sour),
+    salty: roundTasteAxis(vector.salty),
+    rich: roundTasteAxis(vector.rich),
+    aromatic: roundTasteAxis(vector.aromatic),
+  };
+}
+
+async function upsertUserTasteVectorRow(
+  client: SupabaseClient,
+  userId: string,
+  vector: TasteVector,
+): Promise<void> {
+  const arr = tasteVectorToArray(vector);
+  const baseRow = {
+    user_id: userId,
+    sweet: vector.sweet,
+    spicy: vector.spicy,
+    sour: vector.sour,
+    salty: vector.salty,
+    rich: vector.rich,
+    aromatic: vector.aromatic,
+  };
+  let { error } = await client
+    .from("user_taste_vectors")
+    .upsert({ ...baseRow, vector: arr }, { onConflict: "user_id" });
+  if (error && (error.code === "22P02" || error.code === "42804")) {
+    ({ error } = await client
+      .from("user_taste_vectors")
+      .upsert({ ...baseRow, vector: JSON.stringify(arr) }, { onConflict: "user_id" }));
+  }
+  if (error) throw error;
+}
+
 function mapRecommendationRpcRows(rows: Row[]): RankedRecommendation[] {
   return rows
     .map((row) => {
@@ -5224,38 +5265,17 @@ export const supabaseService: HungryService = {
       const client = requireSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!userId) throw new Error("You must be signed in to update taste vector.");
-
-      const { error: vectorError } = await client.from("user_taste_vectors").upsert(
-        {
-          user_id: userId,
-          sweet: vector.sweet,
-          spicy: vector.spicy,
-          sour: vector.sour,
-          salty: vector.salty,
-          rich: vector.rich,
-          aromatic: vector.aromatic,
-          vector: [
-            vector.sweet,
-            vector.spicy,
-            vector.sour,
-            vector.salty,
-            vector.rich,
-            vector.aromatic,
-          ],
-        },
-        { onConflict: "user_id" },
-      );
-      if (vectorError) throw vectorError;
-
+      const rounded = roundTasteVector(clampTasteVector(vector));
+      await upsertUserTasteVectorRow(client, userId, rounded);
       const { error: profileError } = await client.from("user_profiles").upsert(
         {
           id: userId,
-          sweet: vector.sweet,
-          spicy: vector.spicy,
-          sour: vector.sour,
-          salty: vector.salty,
-          rich: vector.rich,
-          aromatic: vector.aromatic,
+          sweet: rounded.sweet,
+          spicy: rounded.spicy,
+          sour: rounded.sour,
+          salty: rounded.salty,
+          rich: rounded.rich,
+          aromatic: rounded.aromatic,
         },
         { onConflict: "id" },
       );
@@ -5266,10 +5286,21 @@ export const supabaseService: HungryService = {
       const client = requireSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!userId) throw new Error("You must be signed in to update taste profile.");
-      await this.updateTasteVector(profile.vector);
-      const { error } = await client
-        .from("user_profiles")
-        .upsert({ id: userId, taste_profile: profile }, { onConflict: "id" });
+      const rounded = roundTasteVector(clampTasteVector(profile.vector));
+      await upsertUserTasteVectorRow(client, userId, rounded);
+      const { error } = await client.from("user_profiles").upsert(
+        {
+          id: userId,
+          sweet: rounded.sweet,
+          spicy: rounded.spicy,
+          sour: rounded.sour,
+          salty: rounded.salty,
+          rich: rounded.rich,
+          aromatic: rounded.aromatic,
+          taste_profile: { ...profile, vector: rounded },
+        },
+        { onConflict: "id" },
+      );
       if (error) throw error;
     },
 
@@ -5895,6 +5926,9 @@ export const supabaseService: HungryService = {
     },
 
     async getFollowCounts(userId: string) {
+      if (!UUID_PATTERN.test(userId)) {
+        return { followersCount: 0, followingCount: 0 };
+      }
       const client = requireSupabaseClient();
       const scope = catalogRequestScope();
       return shareInFlight(client, `follow-counts:${scope}:${userId}`, async () => {

@@ -474,15 +474,20 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
         : ownReviews.length);
 
   useEffect(() => {
-    // Refetched on focus so a follow or a removed follower shows on return.
-    // Archived with the tiles: no point reading counts nothing shows.
-    if (!hasAccountProfile || !isFocused || !FEATURE_FLAGS.followConnectionsEnabled) return;
+    // Refetched on focus so a follow or a removed follower shows on return, and preloaded when
+    // the tab mounts so numbers are ready on first open.
+    if (!hasAccountProfile || !FEATURE_FLAGS.followConnectionsEnabled) return;
     let isActive = true;
     void getHungryService()
       .social.getFollowCounts(profile.id)
       .then((counts) => {
-        // No row is not "loading" either: the tiles must never shimmer forever.
-        if (isActive) setFollowCounts(counts ?? "unavailable");
+        if (!isActive) return;
+        setFollowCounts(
+          counts ?? {
+            followersCount: profile.stats.followersCount ?? 0,
+            followingCount: profile.stats.followingCount ?? 0,
+          },
+        );
       })
       .catch((error) => {
         reportError(error, { screen: "ProfileHome", action: "load_follow_counts" });
@@ -491,7 +496,13 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     return () => {
       isActive = false;
     };
-  }, [hasAccountProfile, isFocused, profile.id]);
+  }, [
+    hasAccountProfile,
+    isFocused,
+    profile.id,
+    profile.stats.followersCount,
+    profile.stats.followingCount,
+  ]);
 
   useEffect(() => {
     // Refetch on focus so approving/declining on Follow Requests updates the row. Follow
@@ -657,7 +668,10 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           onPress: () => navigation.navigate("Following"),
         }
       : null,
-  ].filter((stat): stat is NonNullable<typeof stat> => stat !== null && stat.value !== 0);
+  ].filter(
+    (stat): stat is NonNullable<typeof stat> =>
+      stat !== null && (stat.key === "followers" || stat.key === "following" || stat.value !== 0),
+  );
 
   const passportCard =
     isAuthenticated && passportEnabled ? (

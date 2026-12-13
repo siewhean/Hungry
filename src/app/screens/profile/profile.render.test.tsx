@@ -169,6 +169,36 @@ test("own profile in production: no dead Badges tile or post loads, follower lis
   );
 });
 
+test("Followers and Following remain visible when their counts are 0", async () => {
+  flags.followConnectionsEnabled = true;
+  const social = getHungryService().social;
+  stub(social, "getFollowCounts", async () => ({ followersCount: 0, followingCount: 0 }));
+  const view = await renderScreen(ProfileHomeScreen as never, {
+    name: "ProfileHome",
+    navigation: createFakeNavigation(),
+  });
+  assert.ok(view.findByLabel("Followers 0"));
+  assert.ok(view.findByLabel("Following 0"));
+});
+
+test("an empty getFollowCounts row falls back to 0 instead of dashes", async () => {
+  flags.followConnectionsEnabled = true;
+  useProfileStore.setState({
+    profile: {
+      ...useProfileStore.getState().profile,
+      stats: { ...useProfileStore.getState().profile.stats, followersCount: 0, followingCount: 0 },
+    },
+  });
+  const social = getHungryService().social;
+  stub(social, "getFollowCounts", async () => null);
+  const view = await renderScreen(ProfileHomeScreen as never, {
+    name: "ProfileHome",
+    navigation: createFakeNavigation(),
+  });
+  assert.ok(view.findByLabel("Followers 0"));
+  assert.ok(view.findByLabel("Following 0"));
+});
+
 test("Saved counts saved stalls as well as saved dishes", async () => {
   flags.favouritesEnabled = true;
   useProfileStore.setState({

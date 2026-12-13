@@ -5,6 +5,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
+import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
 import { AppSymbol, AppText, Button, PressableScale, type AppSymbolName } from "@/components/ui";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -114,7 +115,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
-  const { palette, semanticSpacing, spacing } = useHungryTheme();
+  const { componentSizes, palette, semanticSpacing, spacing } = useHungryTheme();
   const isOffline = useUIStore((state) => state.isOffline);
   const savedDishCount = useProfileStore((state) => state.profile.favouriteDishIds.length);
   const [refreshing, setRefreshing] = useState(false);
@@ -137,7 +138,8 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
         contentContainerStyle={{
           flexGrow: 1,
           gap: spacing[6],
-          paddingBottom: Math.max(insets.bottom, spacing[6]),
+          paddingBottom:
+            componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[6]),
           paddingHorizontal: semanticSpacing.screenEdge,
           paddingTop: spacing[6],
         }}
@@ -185,10 +187,20 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
             <AppText style={{ maxWidth: 320, textAlign: "center" }} tone="secondary" variant="body">
               {copy.body}
             </AppText>
+            <Button
+              label={retrying ? "Trying again" : "Try again"}
+              loading={retrying}
+              leftIcon={
+                <AppSymbol color={palette.textOnOrange} name="retry" size={16} weight="semibold" />
+              }
+              onPress={onRetry}
+              style={{ marginTop: spacing[2], minWidth: 200 }}
+              testID="home-offline-retry"
+            />
           </View>
         </View>
-        <View style={{ gap: spacing[4] }}>
-          {savedDishCount > 0 ? (
+        {savedDishCount > 0 ? (
+          <View style={{ gap: spacing[4] }}>
             <Section title="Saved on this phone">
               <ListRow
                 accessibilityLabel={`Your saved dishes, ${savedDishCount} saved`}
@@ -198,18 +210,8 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
                 title="Your saved dishes"
               />
             </Section>
-          ) : null}
-          <Button
-            label={retrying ? "Trying again" : "Try again"}
-            loading={retrying}
-            leftIcon={
-              <AppSymbol color={palette.textOnOrange} name="retry" size={16} weight="semibold" />
-            }
-            onPress={onRetry}
-            style={{ alignSelf: "stretch" }}
-            testID="home-offline-retry"
-          />
-        </View>
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );

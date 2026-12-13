@@ -400,6 +400,12 @@ export interface Bite {
   price: number;
   /** Where the price came from; shown as a tag next to it. Undefined when unknown. */
   priceBasis?: PriceBasis;
+  /** Lightweight metadata carried onto feed & catalogue bites for course/diversity ranking. */
+  cuisineTags?: string[];
+  sectionTags?: string[];
+  foodTypeTag?: string;
+  course?: DishDetail["course"];
+  buildingType?: string;
   expiresAt: string; // ISO 8601 — Bites expire after 7 days
   createdAt: string;
 }

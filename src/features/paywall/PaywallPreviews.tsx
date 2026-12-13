@@ -12,10 +12,10 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
-import { hungryPlusTokens as t } from "./hungryPlusTokens";
+import type { HungryPlusTheme } from "./hungryPlusTokens";
 
 // ---------------------------------------------------------------------------
-// 1. Hero Floating Glass Badges (Mirrors Nudge's 4 gently bobbing hero icons)
+// 1. Hero Floating Glass Badges (Translucent feature icons around Munchy)
 // ---------------------------------------------------------------------------
 interface FloatingBadgeConfig {
   id: string;
@@ -28,28 +28,36 @@ interface FloatingBadgeConfig {
 }
 
 const HERO_BADGES: readonly FloatingBadgeConfig[] = [
-  { id: "squads", icon: "people-outline", top: 18, left: 16, rotate: "-9deg", delayMs: 0 },
-  { id: "tingkat", icon: "gift-outline", top: 6, right: 18, rotate: "8deg", delayMs: 450 },
-  { id: "taste", icon: "sparkles-outline", top: 136, left: 10, rotate: "-6deg", delayMs: 900 },
-  { id: "widgets", icon: "time-outline", top: 128, right: 14, rotate: "10deg", delayMs: 1350 },
+  { id: "widgets", icon: "grid-outline", top: 20, left: 20, rotate: "-8deg", delayMs: 0 },
+  { id: "tingkat", icon: "gift-outline", top: 12, right: 20, rotate: "8deg", delayMs: 450 },
+  { id: "outfits", icon: "ribbon-outline", top: 148, left: 20, rotate: "-6deg", delayMs: 900 },
+  { id: "passport", icon: "time-outline", top: 140, right: 20, rotate: "9deg", delayMs: 1350 },
 ];
 
-const FloatingBadge: React.FC<{ badge: FloatingBadgeConfig }> = ({ badge }) => {
+const FloatingBadge: React.FC<{
+  badge: FloatingBadgeConfig;
+  theme: HungryPlusTheme;
+  reducedMotion: boolean;
+}> = ({ badge, theme, reducedMotion }) => {
   const translateY = useSharedValue(0);
 
   useEffect(() => {
+    if (reducedMotion) {
+      translateY.value = 0;
+      return;
+    }
     translateY.value = withDelay(
       badge.delayMs,
       withRepeat(
         withSequence(
-          withTiming(-5, { duration: 1600, easing: Easing.inOut(Easing.sin) }),
-          withTiming(5, { duration: 1600, easing: Easing.inOut(Easing.sin) }),
+          withTiming(-4, { duration: 1700, easing: Easing.inOut(Easing.sin) }),
+          withTiming(4, { duration: 1700, easing: Easing.inOut(Easing.sin) }),
         ),
         -1,
         true,
       ),
     );
-  }, [badge.delayMs, translateY]);
+  }, [badge.delayMs, reducedMotion, translateY]);
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }, { rotate: badge.rotate }],
@@ -59,269 +67,469 @@ const FloatingBadge: React.FC<{ badge: FloatingBadgeConfig }> = ({ badge }) => {
     <Animated.View
       style={[
         styles.floatingBadge,
-        { top: badge.top, left: badge.left, right: badge.right },
+        {
+          top: badge.top,
+          left: badge.left,
+          right: badge.right,
+          backgroundColor: theme.bg.badgeGlass,
+          borderColor: theme.border.subtle,
+        },
         animStyle,
       ]}
     >
-      <Ionicons name={badge.icon} size={22} color={t.text.primary} />
+      <Ionicons name={badge.icon} size={22} color={theme.accent.primary} />
     </Animated.View>
   );
 };
 
-export const HeroFloatingBadges: React.FC = () => (
+export const HeroFloatingBadges: React.FC<{
+  theme: HungryPlusTheme;
+  reducedMotion?: boolean;
+}> = ({ theme, reducedMotion = false }) => (
   <View pointerEvents="none" style={StyleSheet.absoluteFill}>
     {HERO_BADGES.map((badge) => (
-      <FloatingBadge key={badge.id} badge={badge} />
+      <FloatingBadge key={badge.id} badge={badge} theme={theme} reducedMotion={reducedMotion} />
     ))}
   </View>
 );
 
 // ---------------------------------------------------------------------------
-// 2. Home Screen Widgets Preview (Tilted Squares + 7-Day Hawker Streak)
+// 2. Home Screen Widgets Showcase (Clean Hungry UI — zero Munchy cutouts)
 // ---------------------------------------------------------------------------
 const DAYS = ["M", "T", "W", "T", "F", "S", "S"] as const;
 
-export const WidgetsShowcase: React.FC = () => (
-  <View style={styles.showcaseStack}>
-    <View style={styles.widgetSquareRow}>
-      <LinearGradient
-        colors={["#3A1B12", "#20100B"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.squareWidget, styles.tiltLeft]}
-      >
-        <View style={styles.widgetHeaderRow}>
-          <Ionicons name="time-outline" size={14} color={t.accent.gold} />
-          <Text style={styles.widgetMetric}>18 min</Text>
-        </View>
-        <Text style={styles.widgetSub} numberOfLines={2}>
-          Sin Kee Chicken Rice · 320m
-        </Text>
-        <View style={styles.widgetBadgeRow}>
-          <View style={[styles.miniOrb, { backgroundColor: t.accent.primary }]} />
-          <Text style={styles.widgetMicro}>98% match</Text>
-        </View>
-      </LinearGradient>
+export const WidgetsShowcase: React.FC<{ theme: HungryPlusTheme }> = ({ theme }) => {
+  const leftGradient: readonly [string, string] = theme.isDark
+    ? ["#242F40", "#1D2430"]
+    : ["#FFFFFF", "#F9FAFB"];
 
-      <LinearGradient
-        colors={["#3B2214", "#1E130D"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.squareWidget, styles.tiltRight]}
-      >
-        <View style={styles.widgetHeaderRow}>
-          <Ionicons name="rainy-outline" size={14} color={t.accent.coral} />
-          <Text style={styles.widgetMetric}>Craving</Text>
-        </View>
-        <Text style={styles.widgetSub} numberOfLines={2}>
-          Rainy-day Laksa nearby
-        </Text>
-        <View style={styles.widgetBadgeRow}>
-          <View style={[styles.miniOrb, { backgroundColor: t.accent.gold }]} />
-          <Text style={styles.widgetMicro}>Hot broth</Text>
-        </View>
-      </LinearGradient>
-    </View>
+  const rightGradient: readonly [string, string] = theme.isDark
+    ? ["#2F2422", "#1F2937"]
+    : ["#FFF5F2", "#FFFFFF"];
 
-    <LinearGradient
-      colors={["#2C1B12", "#19110C"]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.wideWidget}
-    >
-      <View style={styles.wideWidgetLeft}>
-        <Text style={styles.streakTitle}>🔥 7 days</Text>
-        <Text style={styles.streakSubtitle}>Keep your foodie streak toasty.</Text>
-        <View style={styles.dayLabelsRow}>
-          {DAYS.map((day, idx) => (
-            <Text key={`${day}-${idx}`} style={styles.dayLabel}>
-              {day}
+  const wideGradient: readonly [string, string] = theme.isDark
+    ? ["#242F40", "#1D2430"]
+    : ["#FFFFFF", "#F9FAFB"];
+
+  return (
+    <View style={styles.showcaseStack}>
+      <View style={styles.widgetSquareRow}>
+        {/* Left Widget: Nearby Hawker Pick */}
+        <LinearGradient
+          colors={leftGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.squareWidget, styles.tiltLeft, { borderColor: theme.border.subtle }]}
+        >
+          <View style={styles.widgetHeaderCol}>
+            <View style={styles.widgetMetricRow}>
+              <Ionicons name="time-outline" size={14} color={theme.accent.statusFast} />
+              <Text
+                style={[
+                  styles.widgetMetric,
+                  { color: theme.accent.statusFast, fontFamily: theme.typography.displayFont },
+                ]}
+              >
+                18 min
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.widgetTitle,
+                { color: theme.text.primary, fontFamily: theme.typography.displayFont },
+              ]}
+              numberOfLines={2}
+            >
+              Sin Kee Chicken Rice
             </Text>
-          ))}
-        </View>
-        <View style={styles.streakBar}>
-          {DAYS.map((_, idx) => {
-            const filled = idx < 5;
-            return (
-              <View key={idx} style={[styles.streakDot, filled && styles.streakDotFilled]}>
-                {filled ? <Ionicons name="checkmark" size={11} color="#1A1008" /> : null}
-              </View>
-            );
-          })}
-        </View>
+            <Text
+              style={[
+                styles.widgetMeta,
+                { color: theme.text.secondary, fontFamily: theme.typography.monoFont },
+              ]}
+              numberOfLines={1}
+            >
+              4.8 ★ · 320m · S$5.50
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.widgetPill,
+              {
+                backgroundColor: theme.isDark ? "rgba(74, 222, 128, 0.14)" : "#F0FDF4",
+              },
+            ]}
+          >
+            <View style={[styles.widgetPillDot, { backgroundColor: theme.accent.statusFast }]} />
+            <Text
+              style={[
+                styles.widgetPillText,
+                { color: theme.accent.statusFast, fontFamily: theme.typography.bodyBoldFont },
+              ]}
+            >
+              Open now
+            </Text>
+          </View>
+        </LinearGradient>
+
+        {/* Right Widget: Craving Match */}
+        <LinearGradient
+          colors={rightGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.squareWidget, styles.tiltRight, { borderColor: theme.border.subtle }]}
+        >
+          <View style={styles.widgetHeaderCol}>
+            <View style={styles.widgetMetricRow}>
+              <Ionicons name="flame" size={14} color={theme.accent.primary} />
+              <Text
+                style={[
+                  styles.widgetMetric,
+                  { color: theme.accent.primary, fontFamily: theme.typography.displayFont },
+                ]}
+              >
+                98% Match
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.widgetTitle,
+                { color: theme.text.primary, fontFamily: theme.typography.displayFont },
+              ]}
+              numberOfLines={2}
+            >
+              328 Katong Laksa
+            </Text>
+          </View>
+
+          <View style={styles.tagPairRow}>
+            <View
+              style={[
+                styles.tasteChip,
+                {
+                  backgroundColor: theme.accent.primarySoft,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.tasteChipText,
+                  { color: theme.accent.primaryControl, fontFamily: theme.typography.bodyBoldFont },
+                ]}
+              >
+                Spicy
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.tasteChip,
+                {
+                  backgroundColor: theme.accent.amberLight,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.tasteChipText,
+                  { color: theme.accent.amber, fontFamily: theme.typography.bodyBoldFont },
+                ]}
+              >
+                Rich
+              </Text>
+            </View>
+          </View>
+        </LinearGradient>
       </View>
-      <View style={styles.wideWidgetGlowOrb}>
-        <View style={styles.campOrbCore} />
-      </View>
-    </LinearGradient>
-  </View>
-);
+
+      {/* Bottom Wide Streak Widget */}
+      <LinearGradient
+        colors={wideGradient}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.wideWidget, { borderColor: theme.border.subtle }]}
+      >
+        <View style={styles.wideWidgetLeft}>
+          <View style={styles.streakTitleRow}>
+            <Ionicons name="flame" size={20} color={theme.accent.primary} />
+            <Text
+              style={[
+                styles.streakTitle,
+                { color: theme.text.primary, fontFamily: theme.typography.displayFont },
+              ]}
+            >
+              7 days
+            </Text>
+          </View>
+          <Text
+            style={[
+              styles.streakSubtitle,
+              { color: theme.text.secondary, fontFamily: theme.typography.bodyFont },
+            ]}
+          >
+            Keep it rolling.
+          </Text>
+          <View style={styles.dayLabelsRow}>
+            {DAYS.map((day, idx) => (
+              <Text
+                key={`${day}-${idx}`}
+                style={[
+                  styles.dayLabel,
+                  { color: theme.text.muted, fontFamily: theme.typography.bodyBoldFont },
+                ]}
+              >
+                {day}
+              </Text>
+            ))}
+          </View>
+          <View
+            style={[
+              styles.streakBar,
+              {
+                backgroundColor: theme.isDark ? "rgba(255, 255, 255, 0.08)" : theme.bg.cardAlt,
+              },
+            ]}
+          >
+            {DAYS.map((_, idx) => {
+              const filled = idx < 5;
+              return (
+                <View
+                  key={idx}
+                  style={[styles.streakDot, filled && { backgroundColor: theme.accent.primary }]}
+                >
+                  {filled ? (
+                    <Ionicons name="checkmark" size={11} color={theme.accent.ctaText} />
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.goalRingOuter}>
+          <View
+            style={[
+              styles.goalRingCircle,
+              {
+                borderColor: theme.accent.primary,
+                backgroundColor: theme.accent.primarySoft,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.goalRingNumber,
+                { color: theme.accent.primary, fontFamily: theme.typography.displayFont },
+              ]}
+            >
+              5/7
+            </Text>
+            <Text
+              style={[
+                styles.goalRingLabel,
+                { color: theme.text.secondary, fontFamily: theme.typography.bodySemiFont },
+              ]}
+            >
+              weekly
+            </Text>
+          </View>
+        </View>
+      </LinearGradient>
+    </View>
+  );
+};
 
 // ---------------------------------------------------------------------------
-// 3. Hungry Squads Preview (6 Avatars + Staggered Notification Cards)
+// 3. Daily Tingkat & Passport Collectibles Showcase (Zero Munchy cutouts)
 // ---------------------------------------------------------------------------
-export const SquadsShowcase: React.FC = () => (
-  <View style={styles.showcaseStack}>
-    <View style={styles.avatarRow}>
-      {Array.from({ length: 6 }).map((_, idx) => (
-        <View key={idx} style={styles.avatarCircle}>
-          <Ionicons name="person-outline" size={17} color={t.text.secondary} />
-        </View>
-      ))}
-    </View>
-    <Text style={styles.avatarCaption}>Up to 6 friends in your dining squad</Text>
+export const TingkatCratesShowcase: React.FC<{ theme: HungryPlusTheme }> = ({ theme }) => {
+  const kopitiamGradient: readonly [string, string] = theme.isDark
+    ? ["#3A3228", "#27211A"]
+    : [theme.accent.passportPage, "#F5E7C6"];
 
-    <View style={[styles.squadCard, styles.squadCardRight]}>
-      <Text style={styles.squadOverline}>Squad Match · 96% overlap</Text>
-      <Text style={styles.squadHeadline}>Techno Edge · Sin Kee &amp; Mala</Text>
-      <Text style={styles.squadMeta}>No beef · Halal stalls nearby · Under $7</Text>
-    </View>
+  const kopitiamInk = theme.isDark ? theme.accent.passportGold : theme.accent.passportInk;
 
-    <View style={[styles.squadCard, styles.squadCardLeft]}>
-      <View style={styles.notifRow}>
-        <View style={styles.notifAvatar}>
-          <Ionicons name="happy-outline" size={20} color="#1A1008" />
-        </View>
-        <View style={styles.notifBody}>
-          <Text style={styles.notifTag}>HUNGRY SQUADS · now</Text>
-          <Text style={styles.notifTitle}>Lunch poll is live</Text>
-          <Text style={styles.notifSub}>3 stalls shortlisted for 12:30 PM</Text>
-        </View>
+  const passportGradient: readonly [string, string] = [theme.accent.passportCover, "#11254A"];
+
+  return (
+    <View style={styles.showcaseStack}>
+      {/* Three fanned Singapore Collectible Cards */}
+      <View style={styles.tingkatTrioStage}>
+        <LinearGradient
+          colors={kopitiamGradient}
+          style={[
+            styles.tingkatTier,
+            styles.tingkatLeft,
+            { borderColor: theme.isDark ? "rgba(217, 180, 90, 0.35)" : "rgba(91, 74, 46, 0.18)" },
+          ]}
+        >
+          <View
+            style={[
+              styles.tingkatLidBand,
+              {
+                backgroundColor: theme.isDark
+                  ? "rgba(217, 180, 90, 0.14)"
+                  : "rgba(91, 74, 46, 0.08)",
+              },
+            ]}
+          />
+          <Ionicons name="cafe-outline" size={22} color={kopitiamInk} />
+          <Text
+            style={[
+              styles.tingkatMiniLabel,
+              { color: kopitiamInk, fontFamily: theme.typography.bodyBoldFont },
+            ]}
+          >
+            Kopitiam
+          </Text>
+          <Text
+            style={[
+              styles.tingkatMiniSub,
+              { color: kopitiamInk, fontFamily: theme.typography.bodySemiFont },
+            ]}
+          >
+            Pack 02
+          </Text>
+        </LinearGradient>
+
+        <LinearGradient
+          colors={passportGradient}
+          style={[
+            styles.tingkatTier,
+            styles.tingkatRight,
+            { borderColor: "rgba(217, 180, 90, 0.48)" },
+          ]}
+        >
+          <View style={[styles.tingkatLidBand, { backgroundColor: "rgba(217, 180, 90, 0.16)" }]} />
+          <Ionicons name="bookmark" size={21} color={theme.accent.passportGold} />
+          <Text
+            style={[
+              styles.tingkatMiniLabel,
+              { color: theme.accent.passportGold, fontFamily: theme.typography.bodyBoldFont },
+            ]}
+          >
+            Passport
+          </Text>
+          <Text
+            style={[
+              styles.tingkatMiniSub,
+              { color: "rgba(255, 248, 236, 0.8)", fontFamily: theme.typography.bodySemiFont },
+            ]}
+          >
+            Bonus Stamps
+          </Text>
+        </LinearGradient>
+
+        <LinearGradient
+          colors={theme.accent.badgeGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[
+            styles.tingkatTier,
+            styles.tingkatCenter,
+            { borderColor: "rgba(255, 255, 255, 0.35)" },
+          ]}
+        >
+          <View style={styles.tingkatCenterLid} />
+          <View style={styles.tingkatClaspOrb}>
+            <Ionicons name="gift" size={20} color="#E8531E" />
+          </View>
+          <Text style={[styles.tingkatCenterLabel, { fontFamily: theme.typography.displayFont }]}>
+            Laksa Edition
+          </Text>
+          <Text style={[styles.tingkatCenterSub, { fontFamily: theme.typography.bodyBoldFont }]}>
+            Noodle Pack 01
+          </Text>
+        </LinearGradient>
       </View>
-    </View>
-  </View>
-);
 
-// ---------------------------------------------------------------------------
-// 4. Adaptive Taste Engine & Floor Maps Preview (Code-Built + Bottom Fade Mask)
-// ---------------------------------------------------------------------------
-const FILTER_PILLS = ["All", "🔥 Spicy", "🍜 Noodles", "💰 Under $6"] as const;
-
-export const TasteEngineShowcase: React.FC = () => (
-  <View style={styles.tasteFrame}>
-    <View style={styles.tasteHeader}>
-      <Text style={styles.tasteBrand}>hungry radar</Text>
-      <View style={styles.searchCircle}>
-        <Ionicons name="search" size={15} color={t.text.secondary} />
-      </View>
-    </View>
-
-    <View style={styles.pillRow}>
-      {FILTER_PILLS.map((pill, idx) => (
-        <View key={pill} style={[styles.filterPill, idx === 0 && styles.filterPillActive]}>
-          <Text style={[styles.filterPillText, idx === 0 && styles.filterPillTextActive]}>
-            {pill}
+      {/* Check-In Tingkat Info Card */}
+      <View
+        style={[
+          styles.crateInfoCard,
+          { backgroundColor: theme.bg.card, borderColor: theme.border.subtle },
+        ]}
+      >
+        <View style={[styles.crateIconBadge, { backgroundColor: theme.accent.amberLight }]}>
+          <Ionicons name="checkbox-outline" size={20} color={theme.accent.amber} />
+        </View>
+        <View style={styles.crateTextCol}>
+          <Text
+            style={[
+              styles.crateTitle,
+              { color: theme.text.primary, fontFamily: theme.typography.displayFont },
+            ]}
+          >
+            Check-In Tingkat
+          </Text>
+          <Text
+            style={[
+              styles.crateDesc,
+              { color: theme.text.secondary, fontFamily: theme.typography.bodyFont },
+            ]}
+          >
+            Everyone, when you log a meal or rate 3 dishes
           </Text>
         </View>
-      ))}
-    </View>
-
-    <View style={styles.dishGrid}>
-      <View style={[styles.dishCard, { backgroundColor: "#2B1D17" }]}>
-        <View style={[styles.matchTag, { backgroundColor: "rgba(255, 138, 43, 0.22)" }]}>
-          <Text style={[styles.matchTagText, { color: t.accent.gold }]}>98% Match</Text>
-        </View>
-        <Text style={styles.dishTitle}>Bak Chor Mee</Text>
-        <Text style={styles.dishDetail}>Stall #01-14 · Dry, extra vinegar, spicy</Text>
       </View>
 
-      <View style={[styles.dishCard, { backgroundColor: "#241B19" }]}>
-        <View style={[styles.matchTag, { backgroundColor: "rgba(52, 211, 153, 0.18)" }]}>
-          <Text style={[styles.matchTagText, { color: t.accent.jade }]}>94% Match</Text>
-        </View>
-        <Text style={styles.dishTitle}>Wanton Mee</Text>
-        <Text style={styles.dishDetail}>Level 2 · Char siew, springy noodles</Text>
-      </View>
-
-      <View style={[styles.dishCard, { backgroundColor: "#221814" }]}>
-        <View style={[styles.matchTag, { backgroundColor: "rgba(255, 107, 74, 0.2)" }]}>
-          <Text style={[styles.matchTagText, { color: t.accent.coral }]}>92% Match</Text>
-        </View>
-        <Text style={styles.dishTitle}>Katong Laksa</Text>
-        <Text style={styles.dishDetail}>Rich coconut gravy · 4 min walk</Text>
-      </View>
-
-      <View style={[styles.dishCard, { backgroundColor: "#261C15" }]}>
-        <View style={[styles.matchTag, { backgroundColor: "rgba(255, 209, 102, 0.2)" }]}>
-          <Text style={[styles.matchTagText, { color: t.accent.gold }]}>90% Match</Text>
-        </View>
-        <Text style={styles.dishTitle}>Chicken Rice</Text>
-        <Text style={styles.dishDetail}>Steamed thigh · Ginger chilli</Text>
-      </View>
-    </View>
-
-    {/* Smooth bottom fade behind glowing spin button (mirrors Nudge Notes fade) */}
-    <LinearGradient
-      colors={["rgba(28, 20, 16, 0)", "rgba(28, 20, 16, 0.92)", "#1C1410"]}
-      style={styles.bottomFadeMask}
-      pointerEvents="none"
-    />
-
-    <View style={styles.spinActionWrap}>
-      <LinearGradient colors={["#FFB830", "#FF7A1A"]} style={styles.spinOrbButton}>
-        <Ionicons name="sparkles" size={22} color="#1A1008" />
-      </LinearGradient>
-      <Text style={styles.spinCaption}>Tap to tune next deck</Text>
-    </View>
-  </View>
-);
-
-// ---------------------------------------------------------------------------
-// 5. Daily Tingkat Crates & Singapore Collections Showcase
-// ---------------------------------------------------------------------------
-export const TingkatCratesShowcase: React.FC = () => (
-  <View style={styles.showcaseStack}>
-    <View style={styles.tingkatTrioRow}>
-      <View style={[styles.tingkatTier, styles.tingkatLeft]}>
-        <Ionicons name="fast-food-outline" size={24} color="#60A5FA" />
-        <Text style={styles.tingkatMiniLabel}>Kopitiam</Text>
-      </View>
+      {/* Plus Tingkat & Passport Perks Info Card */}
       <LinearGradient
-        colors={["#FFB830", "#FF7A1A"]}
-        style={[styles.tingkatTier, styles.tingkatCenter]}
+        colors={theme.border.activeGradient}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.cratePlusBorder}
       >
-        <Ionicons name="gift" size={32} color="#1A1008" />
-        <Text style={styles.tingkatCenterLabel}>Noodle 01</Text>
+        <View
+          style={[
+            styles.crateInfoCard,
+            styles.crateInfoCardPlus,
+            { backgroundColor: theme.bg.surface },
+          ]}
+        >
+          <LinearGradient colors={theme.accent.badgeGradient} style={styles.crateIconBadge}>
+            <Ionicons name="gift-outline" size={20} color={theme.accent.ctaText} />
+          </LinearGradient>
+          <View style={styles.crateTextCol}>
+            <Text
+              style={[
+                styles.crateTitle,
+                { color: theme.text.primary, fontFamily: theme.typography.displayFont },
+              ]}
+            >
+              Plus Tingkat &amp; Passport Perks
+            </Text>
+            <Text
+              style={[
+                styles.crateDesc,
+                { color: theme.text.secondary, fontFamily: theme.typography.bodyFont },
+              ]}
+            >
+              Daily at 7 AM, plus monthly Singapore dish outfits &amp; bonus Passport stamps
+            </Text>
+          </View>
+        </View>
       </LinearGradient>
-      <View style={[styles.tingkatTier, styles.tingkatRight]}>
-        <Ionicons name="ice-cream-outline" size={24} color="#C084FC" />
-        <Text style={styles.tingkatMiniLabel}>Desserts</Text>
-      </View>
-    </View>
 
-    <View style={styles.crateInfoCard}>
-      <View style={[styles.crateIconBadge, { backgroundColor: "#FFD166" }]}>
-        <Ionicons name="checkbox-outline" size={20} color="#1A1008" />
-      </View>
-      <View style={styles.crateTextCol}>
-        <Text style={styles.crateTitle}>Check-In Tingkat</Text>
-        <Text style={styles.crateDesc}>Everyone, when you log a meal or rate 3 dishes</Text>
-      </View>
+      <Text
+        style={[
+          styles.crateFootnote,
+          { color: theme.text.muted, fontFamily: theme.typography.bodyFont },
+        ]}
+      >
+        Crate odds are listed under Daily challenges.
+      </Text>
     </View>
-
-    <View style={[styles.crateInfoCard, styles.crateInfoCardPlus]}>
-      <LinearGradient colors={t.accent.badgeGradient} style={styles.crateIconBadge}>
-        <Ionicons name="gift-outline" size={20} color="#1A1008" />
-      </LinearGradient>
-      <View style={styles.crateTextCol}>
-        <Text style={styles.crateTitle}>Plus Tingkat</Text>
-        <Text style={styles.crateDesc}>
-          Daily at 7 AM local time, plus a monthly Singapore costume pack
-        </Text>
-      </View>
-    </View>
-  </View>
-);
+  );
+};
 
 const styles = StyleSheet.create({
   floatingBadge: {
     position: "absolute",
     width: 48,
     height: 48,
-    borderRadius: 14,
-    backgroundColor: t.bg.badgeGlass,
+    borderRadius: 15,
     borderWidth: 1,
-    borderColor: t.border.subtle,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -332,74 +540,98 @@ const styles = StyleSheet.create({
   widgetSquareRow: {
     flexDirection: "row",
     justifyContent: "center",
-    gap: 14,
+    gap: 12,
   },
   squareWidget: {
     flex: 1,
-    aspectRatio: 1.05,
+    aspectRatio: 1.02,
     borderRadius: 22,
-    padding: 15,
+    padding: 14,
     borderWidth: 1,
-    borderColor: t.border.subtle,
     justifyContent: "space-between",
   },
   tiltLeft: {
-    transform: [{ rotate: "-2.5deg" }],
+    transform: [{ rotate: "-2deg" }],
   },
   tiltRight: {
-    transform: [{ rotate: "2.5deg" }],
+    transform: [{ rotate: "2deg" }],
   },
-  widgetHeaderRow: {
+  widgetHeaderCol: {
+    gap: 5,
+  },
+  widgetMetricRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  widgetMetric: {
+    fontSize: 15,
+    letterSpacing: -0.3,
+    fontVariant: ["tabular-nums"],
+  },
+  widgetTitle: {
+    fontSize: 15,
+    lineHeight: 19,
+    letterSpacing: -0.2,
+  },
+  widgetMeta: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  widgetPill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  widgetPillDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  widgetPillText: {
+    fontSize: 11,
+  },
+  tagPairRow: {
+    flexDirection: "row",
+    gap: 6,
+    flexWrap: "wrap",
+  },
+  tasteChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  tasteChipText: {
+    fontSize: 11,
+  },
+  wideWidget: {
+    borderRadius: 22,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 14,
+  },
+  wideWidgetLeft: {
+    flex: 1,
+  },
+  streakTitleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
-  widgetMetric: {
-    color: t.text.primary,
-    fontSize: 16,
-    fontWeight: "800",
-    letterSpacing: -0.3,
-  },
-  widgetSub: {
-    color: t.text.secondary,
-    fontSize: 13,
-    lineHeight: 17,
-  },
-  widgetBadgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  miniOrb: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-  },
-  widgetMicro: {
-    color: t.text.primary,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  wideWidget: {
-    borderRadius: 22,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: t.border.subtle,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  wideWidgetLeft: {
-    flex: 1,
-    paddingRight: 12,
-  },
   streakTitle: {
-    color: t.text.primary,
-    fontSize: 20,
-    fontWeight: "800",
+    fontSize: 22,
+    letterSpacing: -0.4,
+    fontVariant: ["tabular-nums"],
   },
   streakSubtitle: {
-    color: t.text.secondary,
     fontSize: 13,
     marginTop: 2,
     marginBottom: 12,
@@ -408,17 +640,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     marginBottom: 6,
-    paddingHorizontal: 4,
+    paddingHorizontal: 5,
   },
   dayLabel: {
-    color: t.text.muted,
     fontSize: 11,
-    fontWeight: "700",
   },
   streakBar: {
     flexDirection: "row",
     justifyContent: "space-between",
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
     borderRadius: 999,
     padding: 4,
   },
@@ -429,284 +658,130 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  streakDotFilled: {
-    backgroundColor: t.accent.pillBg,
-  },
-  wideWidgetGlowOrb: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: "rgba(255, 138, 43, 0.18)",
+  goalRingOuter: {
     alignItems: "center",
     justifyContent: "center",
   },
-  campOrbCore: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: t.accent.primary,
-  },
-  avatarRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 10,
-  },
-  avatarCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: t.bg.elevated,
-    borderWidth: 1,
-    borderColor: t.border.subtle,
+  goalRingCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 3.5,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarCaption: {
-    textAlign: "center",
-    color: t.text.muted,
-    fontSize: 13,
-    marginBottom: 4,
-  },
-  squadCard: {
-    backgroundColor: t.bg.elevated,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: t.border.subtle,
-  },
-  squadCardRight: {
-    marginLeft: 18,
-  },
-  squadCardLeft: {
-    marginRight: 18,
-    backgroundColor: t.bg.card,
-  },
-  squadOverline: {
-    color: t.accent.gold,
-    fontSize: 12,
-    fontWeight: "700",
-    marginBottom: 4,
-  },
-  squadHeadline: {
-    color: t.text.primary,
+  goalRingNumber: {
     fontSize: 17,
-    fontWeight: "800",
-    marginBottom: 4,
+    letterSpacing: -0.3,
+    fontVariant: ["tabular-nums"],
   },
-  squadMeta: {
-    color: t.text.secondary,
-    fontSize: 13,
-  },
-  notifRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  notifAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: t.accent.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  notifBody: {
-    flex: 1,
-  },
-  notifTag: {
-    color: t.text.muted,
+  goalRingLabel: {
     fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.6,
   },
-  notifTitle: {
-    color: t.text.primary,
-    fontSize: 15,
-    fontWeight: "700",
-    marginTop: 1,
-  },
-  notifSub: {
-    color: t.text.secondary,
-    fontSize: 13,
-  },
-  tasteFrame: {
+  tingkatTrioStage: {
+    height: 142,
     width: "100%",
-    backgroundColor: t.bg.card,
-    borderRadius: 24,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: t.border.subtle,
-    overflow: "hidden",
-  },
-  tasteHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 12,
-  },
-  tasteBrand: {
-    color: t.text.primary,
-    fontSize: 18,
-    fontWeight: "800",
-    letterSpacing: -0.4,
-  },
-  searchCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: t.bg.elevated,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pillRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 14,
-  },
-  filterPill: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: t.border.subtle,
-    backgroundColor: "rgba(255, 255, 255, 0.03)",
-  },
-  filterPillActive: {
-    backgroundColor: t.text.primary,
-    borderColor: t.text.primary,
-  },
-  filterPillText: {
-    color: t.text.secondary,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  filterPillTextActive: {
-    color: "#1A1008",
-    fontWeight: "700",
-  },
-  dishGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    paddingBottom: 56,
-  },
-  dishCard: {
-    width: "48%",
-    borderRadius: 16,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: t.border.hairline,
-    gap: 6,
-  },
-  matchTag: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  matchTagText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  dishTitle: {
-    color: t.text.primary,
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  dishDetail: {
-    color: t.text.secondary,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  bottomFadeMask: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 112,
-  },
-  spinActionWrap: {
-    position: "absolute",
-    bottom: 14,
-    left: 0,
-    right: 0,
-    alignItems: "center",
-    gap: 6,
-  },
-  spinOrbButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  spinCaption: {
-    color: t.text.secondary,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  tingkatTrioRow: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "center",
-    gap: 10,
-    paddingVertical: 8,
+    justifyContent: "flex-end",
+    marginVertical: 4,
   },
   tingkatTier: {
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
+    gap: 4,
     borderWidth: 1,
-    borderColor: t.border.subtle,
+    overflow: "hidden",
   },
   tingkatLeft: {
-    width: 84,
-    height: 82,
-    backgroundColor: "#1B2230",
+    position: "absolute",
+    left: 20,
+    bottom: 8,
+    width: 104,
+    height: 92,
     transform: [{ rotate: "-6deg" }],
-  },
-  tingkatCenter: {
-    width: 108,
-    height: 108,
-    borderRadius: 24,
-    zIndex: 2,
+    paddingTop: 10,
   },
   tingkatRight: {
-    width: 84,
-    height: 82,
-    backgroundColor: "#251933",
+    position: "absolute",
+    right: 20,
+    bottom: 8,
+    width: 104,
+    height: 92,
     transform: [{ rotate: "6deg" }],
+    paddingTop: 10,
+  },
+  tingkatCenter: {
+    width: 132,
+    height: 120,
+    borderRadius: 24,
+    zIndex: 3,
+    paddingTop: 16,
+  },
+  tingkatLidBand: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 18,
+  },
+  tingkatCenterLid: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 28,
+    backgroundColor: "rgba(255, 255, 255, 0.22)",
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255, 255, 255, 0.16)",
+  },
+  tingkatClaspOrb: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "rgba(245, 166, 35, 0.65)",
   },
   tingkatMiniLabel: {
-    color: t.text.secondary,
-    fontSize: 11,
-    fontWeight: "700",
+    fontSize: 12,
+    marginTop: 2,
+  },
+  tingkatMiniSub: {
+    fontSize: 10,
+    opacity: 0.8,
   },
   tingkatCenterLabel: {
-    color: "#1A1008",
-    fontSize: 12,
-    fontWeight: "800",
+    color: "#FFFFFF",
+    fontSize: 13,
+    marginTop: 3,
+  },
+  tingkatCenterSub: {
+    color: "rgba(255, 255, 255, 0.86)",
+    fontSize: 10,
   },
   crateInfoCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    backgroundColor: t.bg.card,
     borderRadius: 18,
     padding: 15,
     borderWidth: 1,
-    borderColor: t.border.hairline,
+  },
+  cratePlusBorder: {
+    borderRadius: 19,
+    padding: 1.5,
   },
   crateInfoCardPlus: {
-    backgroundColor: t.bg.elevated,
-    borderColor: t.border.subtle,
+    borderColor: "transparent",
+    borderRadius: 17.5,
   },
   crateIconBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -715,13 +790,15 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   crateTitle: {
-    color: t.text.primary,
     fontSize: 15,
-    fontWeight: "800",
   },
   crateDesc: {
-    color: t.text.secondary,
     fontSize: 13,
     lineHeight: 18,
+  },
+  crateFootnote: {
+    textAlign: "center",
+    fontSize: 12,
+    marginTop: 2,
   },
 });

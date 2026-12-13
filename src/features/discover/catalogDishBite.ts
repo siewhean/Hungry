@@ -30,6 +30,9 @@ export function catalogDishToBite(card: CatalogRawDishCard): Bite {
     rating: card.rating ?? 0,
     price: card.price ?? 0,
     ...(card.priceBasis ? { priceBasis: card.priceBasis } : {}),
+    ...(card.cuisineTags.length ? { cuisineTags: card.cuisineTags } : {}),
+    ...(card.sectionTags.length ? { sectionTags: card.sectionTags } : {}),
+    ...(card.buildingType ? { buildingType: card.buildingType } : {}),
     expiresAt: createdAt,
     createdAt,
   };
