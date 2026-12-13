@@ -1240,7 +1240,7 @@ export function AddStallScreen({ navigation }: Props) {
             setErrors((current) => ({ ...current, deliveryLink: undefined }));
           }}
           autoCapitalize="none"
-          keyboardType="url"
+          keyboardType="default"
           error={Boolean(errors.deliveryLink)}
           errorText={errors.deliveryLink}
         />

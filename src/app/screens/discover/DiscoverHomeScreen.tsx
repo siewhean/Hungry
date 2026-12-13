@@ -42,6 +42,7 @@ import { WhatsHerePanel } from "@/components/discover/WhatsHerePanel";
 import { FreshHomeReviews } from "@/components/discover/home/HomeLaunchSections";
 import { HOME_LAUNCH_AREA } from "@/features/discover/discoverReadArgs";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { useHomeVarietyStore } from "@/store/useHomeVarietyStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { HomeFeedbackCard } from "@/components/feedback/HomeFeedbackCard";
 import { WelcomeBackCard } from "@/components/home/WelcomeBackCard";
@@ -84,6 +85,7 @@ import {
   tasteOrderBites,
 } from "@/features/discover/homeRanking";
 import { boostNetworkBites } from "@/features/discover/networkPicks";
+import { varyOrder } from "@/features/discover/homeVariety";
 import { useNetworkStallPicks } from "@/features/discover/useNetworkStallPicks";
 import { NetworkPicksSection } from "@/components/discover/home/NetworkPicksSection";
 import { WeeklyBoardCard } from "@/components/discover/home/WeeklyBoardCard";
@@ -138,6 +140,7 @@ import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tast
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import { markCatalogTap } from "@/lib/monitoring/catalogPerformance";
+import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import type { CatalogPlace } from "@/lib/services/catalog";
 import type { Bite } from "@/lib/services/types";
@@ -176,6 +179,7 @@ import {
 import {
   DISCOVER_TEXT_LINK_HIT_SLOP,
   FOOD_STYLE_RAIL_INSET,
+  railSnapProps,
   type DiscoverRailLayout,
 } from "@/components/discover/home/homeLayout";
 import {
@@ -701,7 +705,7 @@ export function DiscoverHomeScreen({
     isUserMode && isSignedIn && FEATURE_FLAGS.followConnectionsEnabled,
     networkReloadKey,
   );
-  const tasteOrdered = useMemo(
+  const rankedTasteOrdered = useMemo(
     () => boostNetworkBites(palateOrdered.bites, palateOrdered.reasons, networkPicks),
     [networkPicks, palateOrdered],
   );
@@ -732,28 +736,20 @@ export function DiscoverHomeScreen({
       sessionSeed,
     ],
   );
+  // Preserve objective review-count / rating order on Most reviewed & Top rated (no taste/jitter scramble).
   const trendingPool = useMemo(
     () =>
-      recommendRailPool(
-        isDiscoverFiltering
-          ? filterDiscoverBites(discoverBiteCollections.trending)
-          : discoverBiteCollections.trending,
-      ),
-    [discoverBiteCollections.trending, filterDiscoverBites, isDiscoverFiltering, recommendRailPool],
+      isDiscoverFiltering
+        ? filterDiscoverBites(discoverBiteCollections.trending)
+        : discoverBiteCollections.trending,
+    [discoverBiteCollections.trending, filterDiscoverBites, isDiscoverFiltering],
   );
   const editorChoicePool = useMemo(
     () =>
-      recommendRailPool(
-        isDiscoverFiltering
-          ? filterDiscoverBites(discoverBiteCollections.editorChoice)
-          : discoverBiteCollections.editorChoice,
-      ),
-    [
-      discoverBiteCollections.editorChoice,
-      filterDiscoverBites,
-      isDiscoverFiltering,
-      recommendRailPool,
-    ],
+      isDiscoverFiltering
+        ? filterDiscoverBites(discoverBiteCollections.editorChoice)
+        : discoverBiteCollections.editorChoice,
+    [discoverBiteCollections.editorChoice, filterDiscoverBites, isDiscoverFiltering],
   );
   const budgetPool = useMemo(
     () =>
@@ -778,14 +774,28 @@ export function DiscoverHomeScreen({
       recommendRailPool,
     ],
   );
+  // Each visit deals the same ranked dishes a little differently, and what was shown last time
+  // moves down, so Home is not the same every time (homeVariety.ts). The seed holds all visit.
+  const varietySeed = useHomeVarietyStore((state) => state.seed);
+  const varietyAvoidIds = useHomeVarietyStore((state) => state.avoidIds);
+  const varietyAvoid = useMemo(() => new Set(varietyAvoidIds), [varietyAvoidIds]);
+  const varyBites = useCallback(
+    (bites: readonly Bite[]) =>
+      varyOrder(bites, (bite) => bite.dishId, { seed: varietySeed, avoid: varietyAvoid }),
+    [varietyAvoid, varietySeed],
+  );
+  const tasteOrdered = useMemo(
+    () => ({ bites: varyBites(rankedTasteOrdered.bites), reasons: rankedTasteOrdered.reasons }),
+    [rankedTasteOrdered, varyBites],
+  );
   // A dish shows in the first rail (top to bottom) it qualifies for, not in all of them.
   const [pickedTrendingCards, quickBiteCards, editorChoiceCards, budgetCards, lateNightCards] =
     useMemo(
       () =>
         pickRailsWithoutRepeats(
           [
-            { bites: trendingPool, max: TRENDING_LIST_ROWS },
             { bites: tasteOrdered.bites, max: 6, keepWhenThin: true },
+            { bites: trendingPool, max: TRENDING_LIST_ROWS },
             { bites: editorChoicePool, max: 6 },
             { bites: budgetPool, max: 6 },
             { bites: lateNightPool, max: 5 },
@@ -814,6 +824,26 @@ export function DiscoverHomeScreen({
         : pickedTrendingCards,
     [isDiscoverFiltering, pickedTrendingCards, quickBiteCards],
   );
+  // A coming-back diner after a long gap gets a new deal; leaving Home starts the gap's clock.
+  useEffect(() => {
+    if (!isFocused) return undefined;
+    useHomeVarietyStore.getState().beginVisit();
+    return () => useHomeVarietyStore.getState().endVisit();
+  }, [isFocused]);
+  // What is on the rails now is remembered, so next visit it moves down and other dishes lead.
+  const shownDishIdsKey = [
+    ...trendingCards,
+    ...quickBiteCards,
+    ...editorChoiceCards,
+    ...budgetCards,
+    ...lateNightCards,
+  ]
+    .map((bite) => bite.dishId)
+    .join("\u001f");
+  useEffect(() => {
+    if (!isFocused || !shownDishIdsKey) return;
+    useHomeVarietyStore.getState().recordShown(shownDishIdsKey.split("\u001f"));
+  }, [isFocused, shownDishIdsKey]);
   // Live builds read the names of saved and reviewed dishes in one batched call (at most 200).
   const familiarDishIdsKey = [
     ...new Set([...profile.favouriteDishIds, ...profile.reviewedDishIds]),
@@ -1674,6 +1704,8 @@ export function DiscoverHomeScreen({
     if (topDish?.id) {
       prefetchDishDetail(topDish.id, repository);
     }
+    // Called on press-in only: start the stall page's own reads.
+    prefetchStallPage(venue.id);
   };
   // `position` is the stall's place in its list, for the card-opened event.
   const openAreaStall = (venue: (typeof areaStallCards)[number]["venue"], position: number) => {
@@ -1798,10 +1830,9 @@ export function DiscoverHomeScreen({
       location_granted: locationPermission === "granted",
       radius_m: decideInitialRadiusMeters(),
     });
-    // The quiz asks a few questions (each can be left to the app), then the result screen
-    // picks the dish with the same effective location as this feed.
+    // Straight to the swipe deck, picked with the same effective location as this feed.
     setDecideForMe(undefined);
-    navigation.navigate("DecideForMeQuiz");
+    navigation.navigate("DecideForMeResult", { surface: "discover" });
   };
 
   const handleFoodStylePress = useCallback(
@@ -1874,6 +1905,8 @@ export function DiscoverHomeScreen({
       prefetchDishDetail(bite.dishId, repository);
       prefetchStallDetail(bite.venueId, repository);
       preloadRoute(navigation, "DishDetail", { dishId: bite.dishId });
+      // A press also starts the dish page's own read (once, within the press budget).
+      prefetchDishPage(bite.dishId, bite.venueId);
     },
     [navigation, repository],
   );
@@ -2039,7 +2072,8 @@ export function DiscoverHomeScreen({
     );
   }, [unfilteredEditorChoiceCards, unfilteredQuickBiteCards, unfilteredTrendingCards]);
 
-  const prefetchStallShowcaseCard = useCallback(
+  // Press-in (not the idle warm-up below): also start the page's own reads.
+  const warmStallShowcaseCard = useCallback(
     (card: DiscoverStallShowcaseCard) => {
       prefetchStallDetail(card.venue.id, repository);
       prefetchDishDetail(card.heroDish.id, repository);
@@ -2054,6 +2088,15 @@ export function DiscoverHomeScreen({
       }
     },
     [isUserMode, navigation, repository],
+  );
+
+  /** A press on a showcase card also starts the stall page's own reads. */
+  const prefetchStallShowcaseCard = useCallback(
+    (card: DiscoverStallShowcaseCard) => {
+      warmStallShowcaseCard(card);
+      prefetchStallPage(card.venue.id);
+    },
+    [warmStallShowcaseCard],
   );
 
   const openStallShowcaseCard = useCallback(
@@ -2085,7 +2128,7 @@ export function DiscoverHomeScreen({
   useEffect(() => {
     const cancelPrefetch = scheduleIdleWork(
       () => {
-        stallShowcaseCards.slice(0, 2).forEach(prefetchStallShowcaseCard);
+        stallShowcaseCards.slice(0, 2).forEach(warmStallShowcaseCard);
       },
       { timeout: 700, fallbackDelayMs: 160 },
     );
@@ -2093,7 +2136,7 @@ export function DiscoverHomeScreen({
     return () => {
       cancelPrefetch();
     };
-  }, [prefetchStallShowcaseCard, stallShowcaseCards]);
+  }, [warmStallShowcaseCard, stallShowcaseCards]);
 
   const discoverRailLayout = useMemo<DiscoverRailLayout>(
     () => ({
@@ -2263,6 +2306,7 @@ export function DiscoverHomeScreen({
       resetKey={isDiscoverFiltering ? "filtered" : "all"}
       style={edgeToEdgeHorizontalScrollStyle}
       contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
+      {...railSnapProps(stallRailCardWidth, spacing[3])}
       renderItem={({ building, venue, topDish }, stallIndex) => (
         <StallRailCard
           key={venue.id}
@@ -2412,6 +2456,7 @@ export function DiscoverHomeScreen({
               showsHorizontalScrollIndicator={false}
               style={edgeToEdgeHorizontalScrollStyle}
               contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
+              {...railSnapProps(stallRailCardWidth, spacing[3])}
             >
               {nearbyPlaces.map(({ building, stallCount, distanceMeters }) => (
                 <StallRailCard
@@ -2568,6 +2613,7 @@ export function DiscoverHomeScreen({
             onRefresh={() => {
               Haptics.selectionAsync();
               setSessionSeed((seed) => seed + 1);
+              useHomeVarietyStore.getState().reshuffle();
               setNetworkReloadKey((key) => key + 1);
               void reloadDiscover();
             }}
@@ -2954,7 +3000,10 @@ export function DiscoverHomeScreen({
                       pick={pick}
                       measureCatalogPaint={index < 3}
                       width={mallCardWidth}
-                      onPressIn={() => prefetchDishDetail(pick.dish.id, repository)}
+                      onPressIn={() => {
+                        prefetchDishDetail(pick.dish.id, repository);
+                        prefetchDishPage(pick.dish.id, pick.dish.venueId);
+                      }}
                       onPress={() => {
                         markCatalogTap("dish", pick.dish.id);
                         navigation.navigate("DishDetail", {
@@ -3034,7 +3083,7 @@ export function DiscoverHomeScreen({
                 });
                 openBiteDish(bite, "trending_bite_card");
               }}
-              onPrefetch={(bite) => prefetchBiteCard(bite)}
+              onPrefetch={prefetchBiteCard}
               onSeeAll={
                 canOpenDiscoverCollection ? () => openDiscoverCollection("trending") : undefined
               }

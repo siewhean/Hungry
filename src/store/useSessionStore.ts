@@ -14,6 +14,7 @@ import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { useLocationStore } from "./useLocationStore";
 import { useOnboardingAnswersStore } from "./useOnboardingAnswersStore";
 import { useOnboardingDraftStore } from "./useOnboardingDraftStore";
+import { clearCachedReads } from "./useReadCacheStore";
 import { hungryPersistStorage } from "./persistStorage";
 import { reportError } from "@/lib/monitoring/reportError";
 
@@ -172,7 +173,8 @@ function clearAccountScopedStores(): void {
     require("./useMutationOutboxStore") as typeof import("./useMutationOutboxStore");
   useMutationOutboxStore.getState().clear();
   useSessionStore.setState({ pendingGuestIntent: undefined });
-
+  // Remembered reads (Reviews page, own reviews, follow lists) belong to the account that made them.
+  clearCachedReads();
   // The half-finished onboarding run (diet choices included) belongs to this device's last user.
   useOnboardingDraftStore.getState().clearDraft();
   useOnboardingAnswersStore.getState().reset();

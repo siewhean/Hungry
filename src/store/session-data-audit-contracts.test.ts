@@ -106,12 +106,11 @@ test("share attribution is cleared once a signup is credited to it", async () =>
   );
 });
 
-test("GPS refreshes on foreground and the first activation is tracked", () => {
+test("GPS is read only for a first fix, never refreshed in the background, and activation is tracked", () => {
   const bootstrap = read("src/hooks/useAppBootstrap.ts");
-  assert.match(bootstrap, /AppState\.addEventListener\("change"/);
-  assert.match(bootstrap, /useLocationStore\.getState\(\)\.refreshLocation\(\)/);
-  // A cold launch always re-reads GPS so a user who moved isn't stuck on the old area.
-  assert.match(bootstrap, /onFinishHydration\(refreshLocationOnLaunch\)/);
+  // Home must not shift under the diner: no foreground or launch re-read of a saved location.
+  assert.doesNotMatch(bootstrap, /useLocationStore\.getState\(\)\.refreshLocation\(\)/);
+  assert.match(bootstrap, /onFinishHydration\(readFirstFix\)/);
   assert.match(bootstrap, /refreshLocation\(\{ force: true \}\)/);
   assert.match(read("src/store/useProfileStore.ts"), /trackAnalyticsEvent\("activated"/);
 });

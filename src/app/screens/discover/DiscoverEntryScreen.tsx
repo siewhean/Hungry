@@ -10,8 +10,8 @@ type HomePhase = "live" | "offline" | "retrying";
 /**
  * Every build shows the redesigned Home (DiscoverHomeScreen). In Supabase builds its rails come
  * from the live discovery feed; when that read fails, Home switches to the offline page
- * (HomeOfflineScreen), which says what went wrong and keeps saved dishes in reach. Try again, pull
- * to refresh, or the connection coming back loads the live Home again behind the offline page:
+ * (HomeOfflineScreen), which says what went wrong and keeps saved dishes in reach. Try again or
+ * the connection coming back loads the live Home again behind the offline page:
  * the page stays up with a working button until the feed answers, instead of flickering.
  */
 export function DiscoverEntryScreen() {

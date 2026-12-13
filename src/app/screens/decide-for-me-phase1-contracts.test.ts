@@ -13,8 +13,12 @@ function read(path: string) {
 test("Decide For Me shows distance, Directions and Save, and respects the budget softly", () => {
   const screen = read("src/app/screens/discover/DecideForMeResultScreen.tsx");
 
-  assert.match(screen, /formatDistance\(dish\.distanceMeters\)/);
-  assert.match(screen, /label="Directions"/);
+  // The deck shows walking time; Directions lives in the match view after a swipe right.
+  assert.match(screen, /walkMinutes: decideWalkMinutes\(dish\.distanceMeters\)/);
+  assert.match(
+    read("src/components/decide/DecideMatchView.tsx"),
+    /label=\{decideDirectionsLabel\(selected\.walkMinutes\)\}/,
+  );
   assert.match(screen, /trackAnalyticsEvent\("directions_opened"/);
   assert.match(screen, /openTrustedMapsUrl\(directionsUrl\)/);
   assert.match(screen, /toggleFavourite\(dish\)/);

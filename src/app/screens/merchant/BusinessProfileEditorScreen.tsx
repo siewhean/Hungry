@@ -836,7 +836,7 @@ export function BusinessProfileEditorScreen() {
                   onBlur={onBlur}
                   onChangeText={onChange}
                   value={value}
-                  keyboardType="email-address"
+                  keyboardType="default"
                   autoCapitalize="none"
                   placeholder="e.g. hello@business.com"
                   error={Boolean(errors.contactEmail)}
@@ -862,7 +862,7 @@ export function BusinessProfileEditorScreen() {
                   onBlur={onBlur}
                   onChangeText={onChange}
                   value={value}
-                  keyboardType="url"
+                  keyboardType="default"
                   autoCapitalize="none"
                   autoCorrect={false}
                   placeholder={placeholder}

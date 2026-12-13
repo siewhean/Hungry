@@ -396,7 +396,7 @@ export function EditProfileScreen({ navigation }: Props) {
           <Input
             label="Email"
             autoCapitalize="none"
-            keyboardType="email-address"
+            keyboardType="default"
             value={email}
             onChangeText={setEmailDraft}
           />

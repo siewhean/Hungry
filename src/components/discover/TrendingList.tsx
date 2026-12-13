@@ -3,7 +3,7 @@ import { Pressable, View, useWindowDimensions } from "react-native";
 import { ChevronRight, Utensils } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
-import { HOME_PRICE_STYLE } from "@/components/discover/home/homeLayout";
+import { HOME_PRICE_STYLE, railSnapProps } from "@/components/discover/home/homeLayout";
 import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/components/ui";
 import { buildBiteLabel, formatBiteDistance } from "@/features/discover/biteLabel";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
@@ -128,6 +128,7 @@ export function TrendingList({
         onReachEnd={onReachEnd}
         style={{ marginLeft: -semanticSpacing.screenEdge, width: screenWidth }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
+        {...railSnapProps(CARD_WIDTH, spacing[3])}
         renderItem={(bite, index) => {
           const distance = formatBiteDistance(bite.distanceMeters);
           return (

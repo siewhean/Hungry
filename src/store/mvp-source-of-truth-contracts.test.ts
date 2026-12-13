@@ -127,7 +127,11 @@ test("Allow search history gates recording and clears history when turned off", 
     searchStore,
     /addHistoryEntry|removeHistoryEntry|clearHistory|toggleCategory/,
   );
-  assert.match(searchStore, /clearSearchHistory: \(\) => set\(\{ recentSearches: \[\] \}\)/);
+  // Clearing history also forgets the typed texts kept with their suggestions.
+  assert.match(
+    searchStore,
+    /clearSearchHistory: \(\) => \{\s*clearSuggestionMemory\(\);\s*set\(\{ recentSearches: \[\] \}\);/,
+  );
   assert.match(settingsScreen, /onToggle=\{handleSearchHistoryToggle\}/);
   assert.match(
     settingsScreen,

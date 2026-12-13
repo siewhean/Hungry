@@ -30,18 +30,19 @@ test("Decide for me measures its radius from the user's location", () => {
 test("Decide for me shows the stall name even when the venue is not cached", () => {
   const screen = readRepoFile("src/app/screens/discover/DecideForMeResultScreen.tsx");
 
+  // Hours and logos come from one batched read; a stall missing from it falls back to the dish row.
   assertSourceIncludes(
     screen,
     [
-      /\.discovery\.getVenue\(dishVenueId\)/,
-      /const stallLine = \[venue\?\.name \|\| dish\.venueName, venue\?\.unitNumber \|\| dish\.unitNumber\]/,
-      /\{stallLine \? \(/,
+      /\.discovery\.getVenuesByIds\(unread\)/,
+      /venueCacheRef\.current\.get\(venueId\) \?\? repository\.getVenueById\(venueId\)/,
+      /stallName: venue\?\.name \|\| dish\.venueName,/,
     ],
     "DecideForMeResultScreen stall line",
   );
   assertSourceExcludes(
     screen,
-    [/\{venue\?\.name\} · \{venue\?\.unitNumber\}/],
+    [/\{venue\?\.name\} · \{venue\?\.unitNumber\}/, /\.discovery\.getVenue\(/],
     "DecideForMeResultScreen stall line",
   );
 });

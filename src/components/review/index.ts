@@ -9,3 +9,4 @@ export * from "./CaptionPreview";
 export * from "./TasteRatingInput";
 export * from "./ReviewMoreButton";
 export * from "./ReviewStars";
+export * from "./RatingSummary";

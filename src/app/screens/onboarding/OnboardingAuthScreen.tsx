@@ -503,7 +503,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                         }}
                         autoCapitalize="none"
                         autoCorrect={false}
-                        keyboardType="email-address"
+                        keyboardType="default"
                         textContentType="emailAddress"
                         autoComplete="email"
                         returnKeyType="next"
@@ -626,7 +626,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                         onChangeText={onChange}
                         autoCapitalize="none"
                         autoCorrect={false}
-                        keyboardType="email-address"
+                        keyboardType="default"
                         textContentType="emailAddress"
                         autoComplete="email"
                         returnKeyType="next"

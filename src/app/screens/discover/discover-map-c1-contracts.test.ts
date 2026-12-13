@@ -96,8 +96,8 @@ test("H18/H19: Decide for Me picks from the server and prefers open stalls", () 
   assert.match(decide, /preferOpenStalls\(ranked, venueCache\)/);
   assert.match(
     decide,
-    /const hasNoMatch =\s*!isLocationApproximate &&\s*!isLoadingCandidates &&\s*!loadFailed &&\s*answerResult\.dishes\.length === 0 &&\s*!selectedDish;/,
+    /const hasNoMatch =\s*!isLocationApproximate &&\s*!isLoadingCandidates &&\s*!loadFailed &&\s*candidatePool !== undefined &&\s*candidatePool\.candidates\.length === 0 &&\s*deck\.swipes\.length === 0;/,
   );
-  assert.match(decide, /if \(!dish && isLoadingCandidates\)/);
-  assert.match(decide, /<Badge\s+label=\{openLabel\}/);
+  assert.match(decide, /if \(!topDish && \(isLoadingCandidates \|\|/);
+  assert.match(decide, /tags: decideCardTags\(dish, openStateRef\.current\.get\(dish\.venueId\)\)/);
 });

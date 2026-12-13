@@ -536,7 +536,7 @@ function withDiscovery(discovery: Partial<HungryService["discovery"]>) {
 test("R4-STALL-8: the rating pill names what it counts and is a button", async () => {
   const view = await openStall();
   const pill = Array.from(view.container.querySelectorAll("[aria-label]")).find((node) =>
-    /stars from \d+ dish ratings?$/.test(node.getAttribute("aria-label") ?? ""),
+    /out of 5 from \d+ dish ratings?$/.test(node.getAttribute("aria-label") ?? ""),
   ) as HTMLElement | undefined;
   assert.ok(pill, "the pill reads as a rating from dish ratings");
   assert.equal(pill.getAttribute("role"), "button");

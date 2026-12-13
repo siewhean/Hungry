@@ -27,7 +27,7 @@ test.describe("stall page", () => {
 
   test("the rating pill says what it counts and is a button", async ({ page }) => {
     await openStall(page);
-    const pill = page.getByRole("button", { name: /stars from \d+ dish ratings?/ });
+    const pill = page.getByRole("button", { name: /out of 5 from \d+ dish ratings?/ });
     await expect(pill).toBeVisible();
     await expect(pill).toContainText(/dish ratings?/);
     await pill.click();

@@ -1859,3 +1859,11 @@ Use the smallest check that matches the change risk.
 - `bash scripts/build-iphone-staging.sh`: **Build succeeded** for `com.tohsh17.hungry.perfqa`; codesign verification passed and `devicectl` installed the app on the paired iPhone. Launch was denied because the phone was locked; unlock it and open Hungry manually.
 - Fixed the staging script's device-presence pipeline to avoid `grep -q` terminating early under `pipefail`. The local installed Sentry script also needed a quoting fix for the home-directory space; this edit is in ignored `node_modules` and is not a tracked repository change. Sentry source-map upload remained disabled.
 - OCI compose/timing steps were not run: neither `ops/oci/hungry-prod/docker-compose.yml` nor `ops/oci/hungry-prod/perf/time-catalog.sh` exists in the available checkouts. VM compose was left unchanged.
+
+## 2026-12-08 Instant search suggestions + read-ahead (thread "Make search and pages load instantly")
+
+- `npm run typecheck`: clean.
+- Unit (node --test): new suggestionMemory, useSuggestionMemoryStore, resultsPrefetch, detailPrefetch tests plus catalog, search, discover, store, ops contract suites: 598 pass after updating one source contract (clearSearchHistory also clears kept suggestions).
+- Render: search, discover, detail and navigation render tests 355/355 pass (typeahead now asks for the results page's 24-row page; "refining" keeps the last matches up while typing on).
+- `check:n-plus-one` ok, `audit:races` clean, eslint 0 errors (one new warning fixed: no Date.now in render).
+- Not measured here: phone timings and server timings (the cloud sandbox cannot reach api.usehungry.com). sh runs `bash ops/oci/hungry-prod/perf/time-catalog.sh` (read-only); the SQL was checked against stub functions on PG16.

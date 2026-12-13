@@ -2,7 +2,7 @@
 // Run with `node scripts/test-render.mjs src/app/screens/review/reviews.render.test.tsx`.
 
 import assert from "node:assert/strict";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Alert } from "react-native";
 
@@ -34,7 +34,12 @@ import {
   getServiceProvider,
   setServiceProvider,
 } from "@/lib/services/serviceProvider";
-import type { HungryService, RecentReviewFeedEntry } from "@/lib/services/types";
+import type {
+  HungryService,
+  RecentReviewFeedEntry,
+  RecentReviewFeedPage,
+} from "@/lib/services/types";
+import { rememberReviewFeed } from "@/features/review/reviewFeedCache";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -255,6 +260,40 @@ test("Reviews grid, control: photo and date only, and opening a tile sends revie
   const opened = getTrackedAnalyticsEvents().find((event) => event.event === "review_opened");
   assert.equal(opened?.properties?.review_id, "r1");
   assert.equal(opened?.properties?.source, "grid");
+});
+
+test("Reviews grid: the page this account saw last shows before the server answers, then is replaced", async () => {
+  fakeFlags({ review_tile_labels_v1: "control" });
+  const me = useProfileStore.getState().profile.id;
+  rememberReviewFeed(me, { entries: [entry("old", "user-emma")], hasMore: false });
+  let answer: (page: RecentReviewFeedPage) => void = () => undefined;
+  useLiveReviews({
+    listRecentReviewsPage: () =>
+      new Promise<RecentReviewFeedPage>((resolve) => {
+        answer = resolve;
+      }),
+  });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  assert.ok(view.findByTestId("review-tile-old"), "the remembered review is on screen at once");
+
+  await act(async () => answer({ entries: [entry("new", "user-emma")], hasMore: false }));
+  await view.settle();
+  assert.ok(view.findByTestId("review-tile-new"), "the server's page replaces it");
+  assert.equal(view.findByTestId("review-tile-old"), null);
+});
+
+test("Reviews grid: a failed refresh keeps the remembered page instead of an error", async () => {
+  fakeFlags({ review_tile_labels_v1: "control" });
+  const me = useProfileStore.getState().profile.id;
+  rememberReviewFeed(me, { entries: [entry("old", "user-emma")], hasMore: false });
+  useLiveReviews({
+    listRecentReviewsPage: async () => {
+      throw new Error("offline");
+    },
+  });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  await view.settle();
+  assert.ok(view.findByTestId("review-tile-old"));
 });
 
 test("Reviews grid, labels: the dish name and stars sit on the tile", async () => {

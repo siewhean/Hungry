@@ -46,3 +46,16 @@ export function getFoodStyleButtonMetrics(theme: {
     buttonHeight: bowlSize + labelGap + labelLineHeight * 2,
   };
 }
+
+/**
+ * Settles a sideways row of equal cards on a whole card: after a swipe the row stops with a card
+ * flush at the page margin instead of one sliced by the screen edge, and at the end the last card
+ * sits fully on screen with the page margin after it.
+ */
+export function railSnapProps(cardWidth: number, gap: number) {
+  return {
+    decelerationRate: "fast" as const,
+    snapToAlignment: "start" as const,
+    snapToInterval: cardWidth + gap,
+  };
+}

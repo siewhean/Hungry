@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadVenuesByIds } from "@/features/profile/loadVenuesByIds";
 import { useRetryableLoad } from "@/features/profile/useRetryableLoad";
 import { reportError } from "@/lib/monitoring/reportError";
+import { useRememberedState } from "@/features/profile/useRememberedState";
 import { useVisitedStallIds } from "@/features/profile/visitedStalls";
+import { readCacheKey } from "@/store/useReadCacheStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import type { VenueSummary } from "@/types/domain";
@@ -45,6 +47,10 @@ export function useVisitedStalls(enabled = true): SavedStallsState {
   return useStallsByIds(visitedStallIds, enabled, "visited stalls", "load_visited_stalls");
 }
 
+/** What the page keeps on the phone: the stalls of the last full read, in list order. */
+type RememberedStalls = { stalls: VenueSummary[]; missingCount: number };
+const REMEMBERED_STALLS = 60;
+
 function useStallsByIds(
   stallIds: readonly string[],
   enabled: boolean,
@@ -58,6 +64,10 @@ function useStallsByIds(
     if (enabled) await loadInteractions(userId);
   }, [enabled, loadInteractions, userId]);
   const { failed: loadFailed, retry: retryInteractions } = useRetryableLoad(loadForUser, loadLabel);
+  // The last list this account saw fills the page on the first frame; the reads below refresh it.
+  const [remembered, , remember] = useRememberedState<RememberedStalls>(
+    enabled ? readCacheKey(userId, `stalls:${errorAction}`) : null,
+  );
   const [venues, setVenues] = useState<Map<string, VenueSummary> | null>(null);
   const [missingCount, setMissingCount] = useState(0);
   const [venuesFailed, setVenuesFailed] = useState(false);
@@ -71,6 +81,7 @@ function useStallsByIds(
     if (ids.length === 0) {
       setVenues(new Map());
       setMissingCount(0);
+      remember({ stalls: [], missingCount: 0 });
       return undefined;
     }
     let active = true;
@@ -78,8 +89,13 @@ function useStallsByIds(
     loadVenuesByIds(ids)
       .then((result) => {
         if (!active) return;
-        setVenues(new Map(result.venues.map((row) => [row.id, row])));
+        const byId = new Map(result.venues.map((row) => [row.id, row]));
+        setVenues(byId);
         setMissingCount(result.missingCount);
+        remember({
+          stalls: ids.flatMap((id) => byId.get(id) ?? []).slice(0, REMEMBERED_STALLS),
+          missingCount: result.missingCount,
+        });
       })
       .catch((error) => {
         reportError(error, { screen: "Favourites", action: errorAction });
@@ -88,7 +104,7 @@ function useStallsByIds(
     return () => {
       active = false;
     };
-  }, [enabled, errorAction, idsKey, isLoaded, reloadKey]);
+  }, [enabled, errorAction, idsKey, isLoaded, reloadKey, remember]);
 
   const stalls = useMemo(
     () => (venues ? stallIds.flatMap((id) => venues.get(id) ?? []) : []),
@@ -100,6 +116,15 @@ function useStallsByIds(
     setReloadKey((key) => key + 1);
   }, [retryInteractions]);
 
+  // Until the fresh read lands, the remembered list stays on screen, and a failed refresh keeps it.
+  if ((!isLoaded || venues === null) && remembered) {
+    return {
+      status: "ready",
+      stalls: remembered.stalls,
+      missingCount: remembered.missingCount,
+      retry,
+    };
+  }
   const status =
     loadFailed || venuesFailed ? "error" : !isLoaded || venues === null ? "loading" : "ready";
   return { status, stalls, missingCount, retry };

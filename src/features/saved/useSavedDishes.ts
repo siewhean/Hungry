@@ -5,6 +5,7 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import type { SavedDishCard } from "@/lib/services/types";
 import { useProfileStore } from "@/store/useProfileStore";
+import { peekCachedRead, readCacheKey, rememberCachedRead } from "@/store/useReadCacheStore";
 
 export type SavedDishesState = {
   status: "loading" | "error" | "ready";
@@ -30,6 +31,20 @@ function diffIds(previous: readonly string[], current: readonly string[]) {
   };
 }
 
+/** What the page keeps on the phone: the ids and cards of the last full read. */
+type RememberedSavedDishes = {
+  savedIds: string[];
+  cards: SavedDishCard[];
+  goneIds: string[];
+};
+const REMEMBERED_SAVED_CARDS = 60;
+
+function readRememberedSavedDishes(userKey: string): RememberedSavedDishes | undefined {
+  const value = peekCachedRead<RememberedSavedDishes>(readCacheKey(userKey, "saved-dishes"))?.value;
+  if (!value || !Array.isArray(value.savedIds) || !Array.isArray(value.cards)) return undefined;
+  return value.savedIds.length > 0 ? value : undefined;
+}
+
 /**
  * The Saved page's dishes. The first load reads the saved ids from the server and every card in
  * one batched read (saved and tried dishes together). After that the store drives it: a dish
@@ -40,11 +55,21 @@ function diffIds(previous: readonly string[], current: readonly string[]) {
 export function useSavedDishes(userKey: string): SavedDishesState {
   const favouriteDishIds = useProfileStore((state) => state.profile.favouriteDishIds);
   const reviewedDishIds = useProfileStore((state) => state.profile.reviewedDishIds);
-  const [status, setStatus] = useState<"loading" | "error" | "ready">("loading");
+  // The last read this account saw fills the page on the first frame; the load below refreshes it.
+  const [remembered] = useState(() => readRememberedSavedDishes(userKey));
+  const showingRemembered = useRef(Boolean(remembered));
+  const seededFor = useRef<string | null>(remembered ? userKey : null);
+  const [status, setStatus] = useState<"loading" | "error" | "ready">(
+    remembered ? "ready" : "loading",
+  );
   const [errorMessage, setErrorMessage] = useState<string>();
-  const [savedIds, setSavedIds] = useState<string[]>([]);
-  const [cards, setCards] = useState<ReadonlyMap<string, SavedDishCard>>(new Map());
-  const [goneIds, setGoneIds] = useState<ReadonlySet<string>>(new Set());
+  const [savedIds, setSavedIds] = useState<string[]>(remembered?.savedIds ?? []);
+  const [cards, setCards] = useState<ReadonlyMap<string, SavedDishCard>>(
+    () => new Map((remembered?.cards ?? []).map((card) => [card.id, card])),
+  );
+  const [goneIds, setGoneIds] = useState<ReadonlySet<string>>(
+    () => new Set(remembered?.goneIds ?? []),
+  );
   const loadVersion = useRef(0);
   const previousFavourites = useRef(favouriteDishIds);
 
@@ -67,6 +92,8 @@ export function useSavedDishes(userKey: string): SavedDishesState {
     });
     if (loadVersion.current !== version) return;
     if (result.status === "error") {
+      // A failed refresh keeps the remembered dishes on screen.
+      if (showingRemembered.current) return;
       setErrorMessage(result.message);
       setStatus("error");
       return;
@@ -75,18 +102,30 @@ export function useSavedDishes(userKey: string): SavedDishesState {
     setCards(found);
     setGoneIds(new Set([...result.savedIds, ...storeTried].filter((id) => !found.has(id))));
     setSavedIds(result.savedIds);
+    showingRemembered.current = false;
+    rememberCachedRead(readCacheKey(userKey, "saved-dishes"), {
+      savedIds: result.savedIds,
+      cards: result.cards.slice(0, REMEMBERED_SAVED_CARDS),
+      goneIds: [...result.savedIds, ...storeTried].filter((id) => !found.has(id)),
+    } satisfies RememberedSavedDishes);
     previousFavourites.current = useProfileStore.getState().profile.favouriteDishIds;
     setErrorMessage(undefined);
     setStatus("ready");
   }, [userKey]);
 
   useEffect(() => {
-    setStatus("loading");
+    if (seededFor.current === userKey) {
+      // First open with a remembered page: keep it on screen while the fresh read runs.
+      seededFor.current = null;
+    } else {
+      showingRemembered.current = false;
+      setStatus("loading");
+    }
     void reload();
     return () => {
       loadVersion.current += 1;
     };
-  }, [reload]);
+  }, [reload, userKey]);
 
   // A dish saved or removed elsewhere (or by this page) moves the list without a re-read.
   const favouriteKey = favouriteDishIds.join(",");

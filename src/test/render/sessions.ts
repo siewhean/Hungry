@@ -4,6 +4,7 @@ import { merchantAccount } from "@/lib/services/mock/data";
 import { getHungryService, setMockServiceProvider } from "@/lib/services/serviceProvider";
 import { setConfiguredDataSource } from "@/lib/services/supabase/client";
 import { useConsentStore } from "@/store/useConsentStore";
+import { useHomeVarietyStore } from "@/store/useHomeVarietyStore";
 import { useMerchantStore } from "@/store/useMerchantStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -26,6 +27,8 @@ export async function enterScenario(scenario: Scenario): Promise<void> {
     accountChecked: false,
     aiSearchNotice: null,
   });
+  // Home deals its dishes differently each visit; render tests need the plain ranked order.
+  useHomeVarietyStore.setState({ seed: 0, avoidIds: [], recentShownIds: [] });
   useMerchantStore.getState().setAccount(null);
   useMerchantStore.getState().setMerchantModeActive(false);
   useMerchantStore.getState().setDeveloperMerchantMode(false);

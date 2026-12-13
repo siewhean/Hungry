@@ -13,6 +13,7 @@ import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome
 import {
   DISCOVER_TEXT_LINK_HIT_SLOP,
   HOME_PRICE_STYLE,
+  railSnapProps,
   type DiscoverBiteCardVariant,
   type DiscoverRailLayout,
 } from "@/components/discover/home/homeLayout";
@@ -389,6 +390,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           onReachEnd={onReachEnd}
           style={scrollStyle}
           contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
+          {...railSnapProps(layout.cardWidth, spacing[4])}
           renderFooter={
             isLoadingMore
               ? () => (

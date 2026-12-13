@@ -55,6 +55,7 @@ import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { getExperimentVariant, useExperimentVariant } from "@/lib/experiments/experiments";
 import { useDishReviewActions } from "@/features/detail/useDishReviewActions";
 import { TriedFollowUp, type FeltTaste } from "@/features/detail/TriedFollowUp";
+import { readNeedsTriedConfirmation } from "@/features/review/reviewEntryGate";
 import { formatDishPriceChecked, formatDishUpdated } from "@/features/detail/dishFreshness";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { DishLoadingPreview } from "@/components/dish/DishLoadingPreview";
@@ -78,7 +79,7 @@ import {
 import { DietaryFlagChips } from "@/components/dish/DietaryFlagChips";
 import { HalalStatusTag, PriceBasisTag } from "@/components/dish/PriceLabels";
 import { formatPriceWithBasis } from "@/features/detail/priceBasis";
-import { ReviewPhotoStrip } from "@/components/review";
+import { RatingSummary, ReviewPhotoStrip } from "@/components/review";
 import { isOwnReview } from "@/features/review/reviewEdit";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useReviewPortfolioLabels } from "@/features/foodPortfolio/useReviewPortfolioLabels";
@@ -100,7 +101,14 @@ import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useSocialStore } from "@/store/useSocialStore";
-import { AccessibleImage, AppText, Button, EmptyState, FeedErrorBoundary } from "@/components/ui";
+import {
+  AccessibleImage,
+  AppText,
+  Button,
+  Dialog,
+  EmptyState,
+  FeedErrorBoundary,
+} from "@/components/ui";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { useHungryTheme } from "@/theme";
@@ -207,6 +215,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const tryingFoodRef = useRef(false);
   // After marking a dish tried: the follow-up (rate-it popup, or a "Rate it" bar button).
   const [triedFollowUpPending, setTriedFollowUpPending] = useState(false);
+  // Reviewing a dish away from its stall asks "Did you try it?" on a card before the composer.
+  const [triedCardOpen, setTriedCardOpen] = useState(false);
   const [rateItCta, setRateItCta] = useState(false);
   // The "Marked as tried" line, held back while the rate-it popup may be the confirmation.
   const triedMessageRef = useRef("Marked as tried.");
@@ -935,7 +945,55 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       },
     };
     if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
+
+    // Away from the stall, a dish not marked tried asks first; the composer opens after a yes.
+    if (
+      readNeedsTriedConfirmation({
+        isTried: isDishTried,
+        hasReviewed,
+        stallPoint: similarSearchPoint,
+      })
+    ) {
+      setTriedCardOpen(true);
+      return;
+    }
     navigation.navigate("ReviewStack", params);
+  };
+
+  const openReviewComposer = () => {
+    navigation.navigate("ReviewStack", {
+      screen: "ReviewMain",
+      params: {
+        venueId: dish.venueId,
+        dishId: dish.id,
+        existingReviewId: currentQuickRating?.reviewId,
+        initialRating: currentQuickRating?.rating,
+      },
+    });
+  };
+
+  // "Yes, I tried it": the dish is marked tried, then the review opens. "No" closes the card and
+  // nothing else happens. The card is the confirmation, so no "Marked as tried" toast follows.
+  const confirmTriedThenReview = async () => {
+    if (tryingFoodRef.current) return;
+    tryingFoodRef.current = true;
+    setOptimisticTried(true);
+    try {
+      const result = await markDishTried(dish, triedDishFacts(dish, hasTasteSignal));
+      if (!result.saved) {
+        showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+        return;
+      }
+      confirmHaptic();
+      playMilestoneSound("tried");
+      openReviewComposer();
+    } catch (error) {
+      reportError(error, { screen: "DishDetail", action: "mark_tried_before_review" });
+      showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+    } finally {
+      tryingFoodRef.current = false;
+      setOptimisticTried(null);
+    }
   };
 
   const isDishTried = optimisticTried ?? profile.reviewedDishIds.includes(dish.id);
@@ -1007,7 +1065,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const continueTriedReview = (triedRating: number, triedFelt: FeltTaste) => {
     setTriedFollowUpPending(false);
     keepTriedAnswers(triedRating, triedFelt);
-    handleReview();
+    // The dish is tried by now, so the review opens without the card.
+    openReviewComposer();
   };
 
   const triedToastStyle = {
@@ -2009,6 +2068,17 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             />
           ) : null}
           {saveToListSheet}
+
+          <Dialog
+            visible={triedCardOpen}
+            title={`Did you try ${dish.name}?`}
+            message={`You're not at ${venueName}. Say yes to add it to the dishes you've tried and review it.`}
+            buttons={[
+              { text: "Yes, I tried it", onPress: () => void confirmTriedThenReview() },
+              { text: "No", style: "cancel" },
+            ]}
+            onClose={() => setTriedCardOpen(false)}
+          />
 
           {triedFollowUpPending ? (
             <TriedFollowUp

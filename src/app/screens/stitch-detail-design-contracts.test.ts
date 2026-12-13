@@ -34,9 +34,8 @@ test("Stitch dish layout keeps taste, rating, price, and menu data dynamic", () 
   assert.match(dish, /\{tasteEstimate\}/);
   assert.match(readRepoFile("src/components/dish/DishTasteCard.tsx"), /perceivedTasteRows\(/);
   assert.match(dish, /formatDishPrice\(item\)/);
-  assert.match(dish, /dishRatingSummary\(dish\.rating, dish\.reviewCount\)/);
-  assert.match(dish, /ratingSummary\.average !== undefined/);
-  assert.match(dish, /ratingSummary\.label \?\? "No ratings yet"/);
+  // The header rating comes from the dish's own score and count, never fixed text.
+  assert.match(dish, /<RatingSummary rating=\{dish\.rating\} count=\{dish\.reviewCount\} \/>/);
   assert.match(dish, /<PhotoPager/);
   assert.doesNotMatch(
     dish,

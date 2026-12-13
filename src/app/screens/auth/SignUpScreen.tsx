@@ -348,7 +348,7 @@ export function SignUpScreen({ navigation }: Props) {
                       }}
                       autoCapitalize="none"
                       autoCorrect={false}
-                      keyboardType="email-address"
+                      keyboardType="default"
                       textContentType="emailAddress"
                       autoComplete="email"
                       returnKeyType="next"

@@ -3,6 +3,7 @@ import { NEUTRAL_TASTE_PROFILE, NEUTRAL_TASTE_VECTOR } from "@/constants/taste";
 import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
 import { flushPendingQuizResponse } from "@/features/profile/pendingQuizResponse";
 import { flushPendingDishSave } from "./pendingDishSave";
+import { reportError } from "@/lib/monitoring/reportError";
 import { mergeDietaryPreferences, recalibrateTasteProfile } from "@/lib/ai/tasteEngine";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -30,7 +31,40 @@ type ProfileMigrationOperations = {
   updateTasteProfile: (profile: TasteProfile) => Promise<void>;
   updateDietaryPreferences: (preferences: UserProfile["dietaryPreferences"]) => Promise<void>;
   updateMaxDishBudget?: (maxDishBudget: number) => Promise<void>;
+  /** Pauses before each extra try of a failed write; none means one try. Tests pass []. */
+  retryDelaysMs?: readonly number[];
 };
+
+/** Waits between the extra tries of a sign-in write: the first seconds after sign-in are the flakiest. */
+export const SIGN_IN_WRITE_RETRY_DELAYS_MS = [800, 2000] as const;
+
+/**
+ * Runs one idempotent write (an upsert) and, if it fails, tries again after each delay. A write
+ * that fails once on a slow or busy connection no longer ends in the "could not sync" warning;
+ * only a write that fails every try does. Each failed try is reported with the write's name, so
+ * error tracking shows which one failed and why.
+ */
+async function writeWithRetries(
+  name: string,
+  write: () => Promise<void>,
+  delaysMs: readonly number[],
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await write();
+      return;
+    } catch (error) {
+      reportError(error, {
+        screen: "sign_in_profile_sync",
+        action: name,
+        attempt: attempt + 1,
+        willRetry: attempt < delaysMs.length,
+      });
+      if (attempt >= delaysMs.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
+    }
+  }
+}
 
 function vectorsMatch(left: TasteVector, right: TasteVector) {
   return TASTE_KEYS.every((key) => left[key] === right[key]);
@@ -175,16 +209,31 @@ export async function runProvisionalOnboardingMigration(
     : provisional;
   const dietaryPreferences = resolveOnboardingDietaryPreferences(profileReady, provisional);
 
+  const delays = operations.retryDelaysMs ?? SIGN_IN_WRITE_RETRY_DELAYS_MS;
   const pendingWrites: (() => Promise<void>)[] = [];
   if (resolvedTasteProfile) {
-    pendingWrites.push(() => operations.updateTasteProfile(resolvedTasteProfile));
+    pendingWrites.push(() =>
+      writeWithRetries(
+        "taste_profile",
+        () => operations.updateTasteProfile(resolvedTasteProfile),
+        delays,
+      ),
+    );
   }
   if (dietaryPreferences) {
-    pendingWrites.push(() => operations.updateDietaryPreferences(dietaryPreferences));
+    pendingWrites.push(() =>
+      writeWithRetries(
+        "dietary_preferences",
+        () => operations.updateDietaryPreferences(dietaryPreferences),
+        delays,
+      ),
+    );
   }
   if (provisional.maxDishBudget !== undefined && operations.updateMaxDishBudget) {
     const budget = provisional.maxDishBudget;
-    pendingWrites.push(() => operations.updateMaxDishBudget!(budget));
+    pendingWrites.push(() =>
+      writeWithRetries("max_dish_budget", () => operations.updateMaxDishBudget!(budget), delays),
+    );
   }
 
   let firstError: unknown;

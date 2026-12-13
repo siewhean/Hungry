@@ -182,13 +182,14 @@ test("useTypeaheadMatches loads a few dishes and stalls after the typing pause",
   await wait(600);
   // The list is cut to the limits even if the service returns more.
   assert.match(view.text(), new RegExp(`ready:${TYPEAHEAD_DISH_LIMIT}:${TYPEAHEAD_STALL_LIMIT}`));
+  // It asks for the results page's whole first page, so Search then opens it from the cache.
   assert.deepEqual(asked, [
-    ["dishes", TYPEAHEAD_DISH_LIMIT],
-    ["stalls", TYPEAHEAD_STALL_LIMIT],
+    ["dishes", 24],
+    ["stalls", 24],
   ]);
 });
 
-test("useTypeaheadMatches never shows the answer for old text under new text", async () => {
+test("useTypeaheadMatches never shows the answer for old text under new text as ready", async () => {
   stubCatalog({
     listDishes: async (request) => page([dish(request.query ?? "")]),
     listVenues: async () => page<CatalogRawVenueCard>([]),
@@ -209,10 +210,21 @@ test("useTypeaheadMatches never shows the answer for old text under new text", a
       onChange: (matches) => seen.push(`${matches.status}:${matches.dishes[0]?.id ?? ""}`),
     }),
   );
-  // Right after the text changes the old answer is gone and the new one is loading.
-  assert.equal(seen.at(-1), "loading:");
+  // Typing on ("lak" to "laksa") keeps the old answer up, marked as refining, until the new one lands.
+  assert.equal(seen.at(-1), "refining:lak");
   await wait(600);
   assert.equal(seen.at(-1), "ready:laksa");
+  // A text that does not extend the answered one ("mee") shows loading, not the old answer.
+  await view.rerender(
+    createElement(Probe, {
+      query: "mee",
+      enabled: true,
+      onChange: (matches) => seen.push(`${matches.status}:${matches.dishes[0]?.id ?? ""}`),
+    }),
+  );
+  assert.equal(seen.at(-1), "loading:");
+  await wait(600);
+  assert.equal(seen.at(-1), "ready:mee");
 });
 
 test("useTypeaheadMatches reports a failure once and says so", async () => {
