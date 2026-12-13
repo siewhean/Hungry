@@ -111,6 +111,7 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
 import { useTasteSearch, useTrustedPalate } from "@/features/recommendations/tasteSlates";
+import { canonicalizeSearchTypo } from "@/features/search/sgAliases";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -1460,11 +1461,16 @@ function RawCatalogBrowseGrid({
     [liveLatitude, liveLongitude],
   );
   const hasConfirmedHalalFilter = filters.includes("Halal") || parsed.dietary.includes("halal");
+  const effectiveSearchDietary = useMemo(() => {
+    const merged = new Set(dietaryPreferences);
+    for (const flag of parsed.dietary) merged.add(flag);
+    return Array.from(merged);
+  }, [dietaryPreferences, parsed.dietary]);
   const tasteSearch = useTasteSearch(
     mode === "dishes" && !place && !hasConfirmedHalalFilter ? trustedPalate : undefined,
-    query,
+    canonicalizeSearchTypo(parsed.text || query) || query,
     tasteSearchPoint,
-    dietaryPreferences,
+    effectiveSearchDietary,
   );
   const listHeader = (
     <View style={{ gap: spacing[3], paddingHorizontal: spacing[4], paddingBottom: spacing[2] }}>

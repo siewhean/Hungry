@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { roundCoordinate } from "@/features/search/browseGrid";
 import { buildOpeningResultsRequest } from "@/features/search/resultsPrefetch";
+import { canonicalizeSearchTypo } from "@/features/search/sgAliases";
 import { reportError } from "@/lib/monitoring/reportError";
 import {
   CatalogRateLimitedError,
@@ -70,8 +71,9 @@ export function useTypeaheadMatches(
     const answerKey = `${category ?? ""}|${query}`;
     const timer = setTimeout(() => {
       const service = getCatalogRawService();
+      const normalizedQuery = canonicalizeSearchTypo(query) || query;
       const request = buildOpeningResultsRequest({
-        text: query,
+        text: normalizedQuery,
         category,
         coordinate: { latitude, longitude },
       });

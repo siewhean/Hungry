@@ -1693,7 +1693,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         venueId: venue.id,
                         dishName: dish.name,
                         venueName,
-                        tags: dish.tags,
+                        tags: dish.tasteTags,
                       });
                       void openTrustedMapsUrl(
                         `https://www.google.com/maps/search/?api=1&query=${query}`,

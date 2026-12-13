@@ -36,7 +36,7 @@ import { useHungryTheme } from "@/theme";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { getHomeBitesFeed } from "@/features/home/bites";
 import type { Bite } from "@/lib/services/types";
-import { getServiceProvider } from "@/lib/services/serviceProvider";
+import { getDataRepository, getServiceProvider } from "@/lib/services/serviceProvider";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
@@ -444,16 +444,10 @@ export function QuickBitesScreen() {
   const [maxScrolledIndex, setMaxScrolledIndex] = useState(0);
   const quickBiteDishMap = useMemo(() => {
     const map = new Map<string, DishDetail>();
-    if (!isSupabaseDataSource) {
-      for (const dish of getDataRepository().listDishes()) {
-        map.set(dish.id, dish);
-      }
-    }
-    if (dishLookup) {
-      for (const bite of bites) {
-        const found = dishLookup(bite);
-        if (found) map.set(bite.dishId, found);
-      }
+    const repo = isSupabaseDataSource ? undefined : getDataRepository();
+    for (const bite of bites) {
+      const found = dishLookup?.getDishById(bite.dishId) ?? repo?.getDishById(bite.dishId);
+      if (found) map.set(bite.dishId, found);
     }
     return map;
   }, [bites, dishLookup, isSupabaseDataSource]);

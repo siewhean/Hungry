@@ -1,6 +1,7 @@
 import { View } from "react-native";
 
 import { AppSymbol, AppText, Button, Chip, EmptyState } from "@/components/ui";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import type { BrowseMode } from "@/features/search/browseGrid";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -67,7 +68,7 @@ export function SearchEmptyState({
       <EmptyState
         title="No matches found"
         body={body}
-        icon={<AppSymbol name="search" color={palette.textSecondary} size={34} weight="regular" />}
+        icon={<MunchyEquippedAvatar size={72} mood="thinking" interactive={false} />}
       />
       <View style={{ alignItems: "center", gap: spacing[2] }}>
         {suggestedQuery ? (
