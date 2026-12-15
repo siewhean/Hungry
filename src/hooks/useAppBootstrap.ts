@@ -345,8 +345,9 @@ export function useAppBootstrap() {
           userId: user.id,
           email: user.email,
         });
-        void warmHomeFeed();
-        void warmReviewFeed();
+        void warmHomeFeed().finally(() => {
+          if (active) void warmReviewFeed();
+        });
         const cancelProfileHydration = runAfterIdle(() => {
           void getHungryService()
             .profile.getProfile()

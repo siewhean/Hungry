@@ -966,6 +966,7 @@ async function refreshCache(force = false): Promise<void> {
 }
 
 function ensureHydrated(): void {
+  if (process.env.EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP !== "1") return;
   if (!hydrated || Date.now() - hydratedAt > REFRESH_TTL_MS) {
     void refreshCache(!hydrated);
   }
@@ -1010,6 +1011,13 @@ function isStallMenuRows(value: unknown, venueId: string): value is Row[] {
 }
 
 /** Critical catalogue reads distinguish an authoritative empty result from a failed request. */
+const STRICT_CATALOG_RPC_TIMEOUT_MS = 10_000;
+const STRICT_CATALOG_RPC_MAX_ATTEMPTS = 2;
+
+function isRetryableStrictCatalogOutcome(outcome: ReturnType<typeof catalogReadOutcome>): boolean {
+  return outcome === "timeout" || outcome === "network" || outcome === "server";
+}
+
 async function strictCatalogRows(
   surface: "home" | "dish" | "stall",
   functionName: string,
@@ -1021,57 +1029,67 @@ async function strictCatalogRows(
 
   const scope = catalogRequestScope();
   const startedAt = catalogNow();
-  const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), 8000);
-  try {
-    const request = client.rpc(functionName, args);
-    const { data, error, status } = await (typeof request.abortSignal === "function"
-      ? request.abortSignal(controller.signal)
-      : request);
-    requireCurrentCatalogScope(scope);
-    if (controller.signal.aborted) {
-      throw new CatalogReadError("The catalog request timed out.", "timeout");
-    }
-    if (error) {
-      throw new CatalogReadError(
-        error.message,
-        catalogReadOutcome({ ...error, status }),
-        status,
-        error.code,
-        error,
-      );
-    }
-    if (!Array.isArray(data) || !data.every(isCatalogRow)) {
-      throw new CatalogReadError("The catalog returned an invalid response.", "contract");
-    }
-    const outcome = validate?.(data);
-    recordCatalogRpc(
-      surface,
-      functionName,
-      startedAt,
-      outcome ?? (data.length ? "success" : "empty"),
-    );
-    return data;
-  } catch (error) {
-    if (scope !== catalogRequestScope()) {
-      recordCatalogRpc(surface, functionName, startedAt, "cancelled");
+
+  for (let attempt = 1; attempt <= STRICT_CATALOG_RPC_MAX_ATTEMPTS; attempt += 1) {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), STRICT_CATALOG_RPC_TIMEOUT_MS);
+    try {
+      const request = client.rpc(functionName, args);
+      const { data, error, status } = await (typeof request.abortSignal === "function"
+        ? request.abortSignal(controller.signal)
+        : request);
       requireCurrentCatalogScope(scope);
-    }
-    if (controller.signal.aborted) {
-      recordCatalogRpc(surface, functionName, startedAt, "timeout");
-      throw new CatalogReadError(
-        "The catalog request timed out.",
-        "timeout",
-        undefined,
-        undefined,
-        error,
+      if (controller.signal.aborted) {
+        throw new CatalogReadError("The catalog request timed out.", "timeout");
+      }
+      if (error) {
+        throw new CatalogReadError(
+          error.message,
+          catalogReadOutcome({ ...error, status }),
+          status,
+          error.code,
+          error,
+        );
+      }
+      if (!Array.isArray(data) || !data.every(isCatalogRow)) {
+        throw new CatalogReadError("The catalog returned an invalid response.", "contract");
+      }
+      const outcome = validate?.(data);
+      recordCatalogRpc(
+        surface,
+        functionName,
+        startedAt,
+        outcome ?? (data.length ? "success" : "empty"),
       );
+      return data;
+    } catch (error) {
+      if (scope !== catalogRequestScope()) {
+        recordCatalogRpc(surface, functionName, startedAt, "cancelled");
+        requireCurrentCatalogScope(scope);
+      }
+      const normalizedError = controller.signal.aborted
+        ? new CatalogReadError(
+            "The catalog request timed out.",
+            "timeout",
+            undefined,
+            undefined,
+            error,
+          )
+        : error;
+      const outcome = catalogReadOutcome(normalizedError);
+      if (attempt < STRICT_CATALOG_RPC_MAX_ATTEMPTS && isRetryableStrictCatalogOutcome(outcome)) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        requireCurrentCatalogScope(scope);
+        continue;
+      }
+      recordCatalogRpc(surface, functionName, startedAt, outcome);
+      throw normalizedError;
+    } finally {
+      clearTimeout(deadline);
     }
-    recordCatalogRpc(surface, functionName, startedAt, catalogReadOutcome(error));
-    throw error;
-  } finally {
-    clearTimeout(deadline);
   }
+
+  throw new CatalogReadError("The catalog request timed out.", "timeout");
 }
 
 function isExpectedDiscoveryRpcError(error: { code?: unknown; message?: unknown }): boolean {

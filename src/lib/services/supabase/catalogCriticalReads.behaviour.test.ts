@@ -60,6 +60,50 @@ test("timeouts and rate limits remain distinguishable and do not hydrate the cat
   assert.equal(fake.queries.length, 0);
 });
 
+test("retries a transient statement timeout once before succeeding without broad table reads", async () => {
+  let attempts = 0;
+  fake.rpc.get_discovery_feed_by_location = () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return { error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    }
+    return {
+      data: [
+        {
+          venue_id: VENUE_ID,
+          venue_name: "Retry stall",
+          top_dish_id: DISH_ID,
+          top_dish_name: "Laksa",
+          top_dish_price: 5.5,
+        },
+      ],
+    };
+  };
+
+  const feed = await service.listDiscoveryFeedByLocation({ limit: 10, deferEnrichment: true });
+  assert.equal(feed?.venues[0]?.name, "Retry stall");
+  assert.equal(fake.rpcCalls.length, 2);
+  assert.equal(fake.queries.length, 0);
+});
+
+test("synchronous repository lookups do not start full-table downloads unless opt-in warmup is set", async () => {
+  const { supabaseRepository } = await import("./supabaseRepository");
+  const previousWarmup = process.env.EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP;
+  delete process.env.EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP;
+  try {
+    assert.equal(supabaseRepository.getDishById(DISH_ID), undefined);
+    assert.equal(supabaseRepository.getVenueById(VENUE_ID), undefined);
+    await Promise.resolve();
+    assert.equal(fake.queries.length, 0);
+  } finally {
+    if (previousWarmup === undefined) {
+      delete process.env.EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP;
+    } else {
+      process.env.EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP = previousWarmup;
+    }
+  }
+});
+
 test("empty Discover and missing dish are authoritative and perform no broad reads", async () => {
   fake.rpc.get_discovery_feed_by_location = () => ({ data: [] });
   fake.rpc.get_dish_detail = () => ({ data: [] });

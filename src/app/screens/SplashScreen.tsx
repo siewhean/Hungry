@@ -169,18 +169,25 @@ export function SplashScreen({ navigation }: Props) {
 
   useEffect(() => {
     if (!opensHome) return;
-    void warmHomeFeed();
-    // The Reviews tab opens on the same first page: start it while the splash shows.
-    // A restored session whose profile has not loaded yet has no account id to key it by.
-    const viewerId = useProfileStore.getState().profile.id;
-    if (
-      getServiceProvider().mode === "supabase" &&
-      (!isAuthenticated || viewerId !== "guest-user")
-    ) {
-      void warmReviewFeed(viewerId);
-    } else {
-      void warmLocalReviewFeed();
-    }
+    let active = true;
+    void warmHomeFeed().finally(() => {
+      if (!active) return;
+      // The Reviews tab opens on the same first page: start it once Home's first page settles
+      // so cold-start RPCs do not contend for database connections.
+      // A restored session whose profile has not loaded yet has no account id to key it by.
+      const viewerId = useProfileStore.getState().profile.id;
+      if (
+        getServiceProvider().mode === "supabase" &&
+        (!isAuthenticated || viewerId !== "guest-user")
+      ) {
+        void warmReviewFeed(viewerId);
+      } else {
+        void warmLocalReviewFeed();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, opensHome]);
 
   // Leave as soon as auth/bootstrap is ready, keeping only a short minimum.

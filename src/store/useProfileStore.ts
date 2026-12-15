@@ -1435,10 +1435,11 @@ function getAffinitySignal(
 export function selectFoodHistoryRows(
   state: Pick<ProfileState, "foodHistory" | "profile">,
 ): UserDishAffinity[] {
-  const repository = getDataRepository();
+  const isSupabase = getServiceProvider().mode === "supabase";
+  const repository = isSupabase ? undefined : getDataRepository();
   return mergeFoodHistory(
     state.foodHistory,
-    deriveLocalFoodHistory(state.profile, (dishId) => repository.getDishById(dishId)),
+    deriveLocalFoodHistory(state.profile, (dishId) => repository?.getDishById(dishId)),
   );
 }
 

@@ -6,7 +6,7 @@ import { StallRailCard } from "@/components/discover/home/StallRailCard";
 import { AppSymbol, AppText } from "@/components/ui";
 import { useItemDetailsState } from "@/features/checklistPortfolio/useItemLabels";
 import { networkPickReason, networkSectionTitle } from "@/features/discover/networkPicks";
-import { getDataRepository } from "@/lib/services/serviceProvider";
+import { getDataRepository, getServiceProvider } from "@/lib/services/serviceProvider";
 import type { NetworkStallPick } from "@/lib/services/types";
 import { useHungryTheme } from "@/theme";
 
@@ -40,10 +40,10 @@ export function NetworkPicksSection({
   const shown = useMemo(() => picks.slice(0, NETWORK_PICKS_SHOWN), [picks]);
   const targets = useMemo(() => shown.map((pick) => ({ stallId: pick.venueId })), [shown]);
   const { details } = useItemDetailsState(targets);
-  const repository = getDataRepository();
+  const repository = getServiceProvider().mode === "supabase" ? undefined : getDataRepository();
 
   const cards = shown.flatMap((pick) => {
-    const cached = repository.getVenueById(pick.venueId);
+    const cached = repository?.getVenueById(pick.venueId);
     const name = details[pick.venueId]?.name ?? cached?.name;
     if (!name) return [];
     return [
