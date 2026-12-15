@@ -80,3 +80,7 @@ Append a short entry when starting, after meaningful changes or verification, an
 ### 2026-12-15 17:39 SGT · MAIN-PR-56 · Codex · review
 - [Draft PR #316](https://github.com/siewhean/Hungry/pull/316) targets main from codex/hungry-main-phone in the phone worktree. GitHub reported 443cbeca3 mergeable. No merge or deployment. This entry follows the code commit.
 - Gitleaks and diff checks passed. Changed-source ESLint reported 26 warnings, zero errors. Review React hook warnings and measure RETRY-PERF on the paired device. Keep the earlier pilot and unrelated staging changes separate.
+
+### 2026-12-15 17:42 SGT · MAIN-PR-56 · Codex follow-up
+- Phone checkout codex/hungry-main-phone c570180af, PR #316 to main. Checking stale gesture completion on the routed Decide stack. CI blocked on css-what from Cheerio tooling outside the screen scope. No advisory exemptions.
+- MAIN-PR-56 follow-up on codex/hungry-main-phone. Reproduced a duplicate left swipe in the render harness. Bound pan updates and completion to the card that received the start. Typecheck, Prettier and 109 render cases passed. Deck lint has five warnings and no errors. Physical swipe confirmation and PR checks remain open.

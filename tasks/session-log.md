@@ -1127,3 +1127,7 @@ Prepared codex/hungry-main-phone for a separate GitHub push. Staged secret scan 
 ## MAIN-PR-56 · 15 Dec 2026
 
 On codex/hungry-main-phone, capped Oracle detail reuse at pairing expiry and made the agent handoff portable. Keep mixed staging and parity work out of the active deck PR.
+
+## MAIN-PR-56 · gesture follow-up
+
+Guarded late pan events in the active Decide deck. Reproduced two left callbacks before the fix and one afterward. PR #316 remains draft.

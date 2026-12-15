@@ -261,6 +261,12 @@ test("A tap, cancelled drag and short drag do not commit. Left then tap then rig
     move(-120);
     assert.deepEqual(swipes, ["left"]);
     await view.rerender(stack(1));
+    // A native pan that began on the outgoing card can finish after promotion.
+    const late = { translationX: -120, velocityX: 0 };
+    pan.update(late, true);
+    pan.end(late, true);
+    pan.finalize(late, true);
+    assert.deepEqual(swipes, ["left"], "a late pan must not dismiss the promoted card");
     tap.end({ translationX: 0, velocityX: 0 }, true);
     assert.deepEqual(swipes, ["left"]);
     move(120);

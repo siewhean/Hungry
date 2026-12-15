@@ -224,6 +224,7 @@ export function DecideCardStack({
   const reduceMotion = useReduceMotion();
   const dragX = useSharedValue(0);
   const dragOwner = useSharedValue("");
+  const panOwner = useSharedValue("");
   const guidance = useSharedValue(0);
   const locked = useSharedValue(false);
   const exiting = useRef(false);
@@ -286,12 +287,15 @@ export function DecideCardStack({
       guidance.value = 0;
       dragX.value = 0;
       dragOwner.value = topKey;
+      panOwner.value = topKey;
     })
     .onUpdate((event) => {
-      if (!locked.value) dragX.value = event.translationX;
+      if (!locked.value && panOwner.value === topKey) dragX.value = event.translationX;
     })
     .onEnd((event, success) => {
-      if (!success || locked.value) return;
+      // Native callbacks can outlive the card that received onStart.
+      if (!success || locked.value || panOwner.value !== topKey) return;
+      panOwner.value = "";
       const far = Math.abs(event.translationX) > threshold;
       const flick =
         Math.abs(event.velocityX) > COMMIT_VELOCITY &&
@@ -304,6 +308,8 @@ export function DecideCardStack({
       dragX.value = reduceMotion ? 0 : withSpring(0, { damping: 18, stiffness: 220 });
     })
     .onFinalize((_event, success) => {
+      if (panOwner.value !== topKey) return;
+      panOwner.value = "";
       if (!success && !locked.value && dragOwner.value === topKey) dragX.value = 0;
     });
 

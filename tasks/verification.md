@@ -1823,3 +1823,7 @@ Use the smallest check that matches the change risk.
 ## MAIN-PR-56 · 15 Dec 2026
 
 Typecheck passed. 25 unit and 109 render tests passed, including expiry during detail fetch. Changed-source ESLint reported zero errors and 26 warnings. No device retest.
+
+## MAIN-PR-56 · gesture follow-up
+
+109 render tests, typecheck, formatting and diff checks passed. Component lint had five warnings and no errors. Device behavior remains unverified on this revision.
