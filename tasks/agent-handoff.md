@@ -86,3 +86,7 @@ Append a short entry when starting, after meaningful changes or verification, an
 - MAIN-PR-56 follow-up on codex/hungry-main-phone. Reproduced a duplicate left swipe in the render harness. Bound pan updates and completion to the card that received the start. Typecheck, Prettier and 109 render cases passed. Deck lint has five warnings and no errors. Physical swipe confirmation and PR checks remain open.
 
 - 2026-12-15 17:44 SGT · MAIN-PR-56 · Codex, phone checkout codex/hungry-main-phone at dd57df466, draft #316 to main. Independent review confirmed pairing and swipe guards. Added interrupted pan coverage after review. All seven deck tests and Prettier passed. Device verification and CI still pending.
+
+- 2026-12-15 17:49 SGT · MAIN-PR-56 · Codex, phone checkout codex/hungry-main-phone d5a62d5ba. Investigating PR #316 quality and security failures and physical phone readiness.
+
+- 2026-12-15 17:54 SGT · MAIN-PR-56 · Codex on codex/hungry-main-phone d5a62d5ba, PR #316 to main. Signed, installed and launched Main56 on iPhone 14. Repaired five failing checks for active retry, ranking and timeouts. Added meal priority and hide provenance tests. 3438 tests passed under Node 22.22.1, typecheck passed. Local coverage still flags eight unchanged files. Verify GitHub Linux coverage and device screens.

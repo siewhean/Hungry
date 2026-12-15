@@ -11,6 +11,8 @@ import { clearExperimentOverrides, setExperimentOverride } from "@/lib/experimen
 import {
   decideInitialRadiusMeters,
   meetsDecidePriceCap,
+  instantPickCourse,
+  mealFirstCandidates,
   formatOpenLabel,
   getVenueOpenStateNow,
   isVenueOpenNow,
@@ -310,4 +312,38 @@ test("paired budget requires positive, timely counter or menu evidence", () => {
   for (const priceCheckedAt of [undefined, "invalid", "2026-12-16", "2026-09-15"]) {
     assert.ok(!meetsDecidePriceCap({ ...item, priceCheckedAt }, 8, now));
   }
+});
+
+test("instant meal picks use declared courses first and fall back to name then category", () => {
+  for (const [name, course, foodTypeTag, expected] of [
+    ["Coffee", "main_course", "", "meal"],
+    ["Rice", "beverages", "", "drink"],
+    ["Noodles", "starter", "", "side"],
+    ["Extra rice", "", "", "side"],
+    ["Fish and chips", "", "", "meal"],
+    ["Iced tea", "", "", "drink"],
+    ["Fries", "", "", "side"],
+    ["Chicken rice", "", "", "meal"],
+    ["", "", "Coffee", "drink"],
+    ["", "", "Pastries", "side"],
+    ["", "", "Rice bowls", "meal"],
+    ["", "", "", "unknown"],
+  ]) {
+    assert.equal(instantPickCourse({ name, course, foodTypeTag }), expected);
+  }
+});
+
+test("preserve taste order within the best available course, including sparse nearby menus", () => {
+  const make = (course: string) =>
+    dish(course, baseVenue.id, { course, name: "", foodTypeTag: "" });
+  const drink = make("drink"),
+    side = make("side"),
+    unknown = make("");
+  const first = make("meal"),
+    second = make("main");
+  assert.deepEqual(mealFirstCandidates([drink, first, side, unknown, second]), [first, second]);
+  assert.deepEqual(mealFirstCandidates([drink, side, unknown]), [unknown]);
+  assert.deepEqual(mealFirstCandidates([drink, side]), [side]);
+  assert.deepEqual(mealFirstCandidates([drink]), [drink]);
+  assert.deepEqual(mealFirstCandidates([]), []);
 });

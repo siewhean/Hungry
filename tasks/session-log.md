@@ -1133,3 +1133,5 @@ On codex/hungry-main-phone, capped Oracle detail reuse at pairing expiry and mad
 Guarded late pan events in the active Decide deck. Reproduced two left callbacks before the fix and one afterward. PR #316 remains draft.
 
 - 2026-12-15 17:44 SGT · MAIN-PR-56 · Codex, phone checkout codex/hungry-main-phone at dd57df466, draft #316 to main. Independent review confirmed pairing and swipe guards. Added interrupted pan coverage after review. All seven deck tests and Prettier passed. Device verification and CI still pending.
+
+- 2026-12-15 17:54 SGT · MAIN-PR-56 · Codex on codex/hungry-main-phone d5a62d5ba, PR #316 to main. Signed, installed and launched Main56 on iPhone 14. Repaired five failing checks for active retry, ranking and timeouts. Added meal priority and hide provenance tests. 3438 tests passed under Node 22.22.1, typecheck passed. Local coverage still flags eight unchanged files. Verify GitHub Linux coverage and device screens.

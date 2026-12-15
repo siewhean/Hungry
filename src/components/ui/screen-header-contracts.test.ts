@@ -384,7 +384,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(
     discover,
-    /const quickBitePool = useMemo\([\s\S]*filterDiscoverBites\(discoverBiteCollections\.quickBites\)/,
+    /const freshNearby = useMemo\([\s\S]*filterDiscoverBites\(discoverBiteCollections\.quickBites\)/,
+  );
+  assert.match(
+    discover,
+    /const quickBitePool = freshNearby\.length \? freshNearby : earlierNearby/,
   );
   assert.match(discover, /const discoverRailCardWidth = screenWidth \* 0\.55/);
   assert.match(discover, /const discoverRailImageHeight = 130/);
@@ -639,7 +643,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.doesNotMatch(liveDiscoverFeed, /countVenuesInArea\(/);
   assert.match(
     discover,
-    /const showInitialDiscoverSkeleton =\s*isSupabaseDataSource &&\s*isSupabaseDiscoveryFeedLoading &&\s*\(supabaseDiscoveryFeed === null \|\| loadedDiscoverFeedKey !== discoverFeedKey\)/,
+    /const showInitialDiscoverSkeleton =\s*isSupabaseDataSource &&\s*isSupabaseDiscoveryFeedLoading &&\s*!discoverLoadError &&\s*\(supabaseDiscoveryFeed === null \|\| loadedDiscoverFeedKey !== discoverFeedKey\)/,
   );
   assert.match(
     discover,
@@ -853,18 +857,18 @@ test("Discover collapses empty rails and offers pull-to-refresh plus one error s
   }
   assert.match(
     discover,
-    /refreshControl=\{\s*<RefreshControl[\s\S]*refreshing=\{isDiscoverRefreshing\}/,
+    /refreshControl=\{\s*<RefreshControl[\s\S]*onRefresh=[\s\S]*reloadDiscover\(\)[\s\S]*refreshing=\{isDiscoverRefreshing && !discoverLoadError\}/,
   );
   assert.match(discover, /const discoverLoadError = live\?\.phase === "failed" && !live\.feed/);
   assert.match(
     discover,
-    /\{discoverLoadError \? \(\s*<EmptyState[\s\S]*ctaLabel="Try again"[\s\S]*reloadDiscover\(\)/,
+    /\{discoverLoadError \? \(\s*<EmptyState[\s\S]*ctaLabel="Try again"\s*ctaLoading=\{isDiscoverRefreshing\}\s*onRetry=\{retryDiscover\}/,
   );
 });
 
 test("Home search bar fills the row, shortens its phrases on narrow phones and idles off screen", () => {
   const discover = readHomeSource();
-  assert.match(discover, /isActive=\{isFocused\}/);
+  assert.match(discover, /isActive=\{isFocused && !discoverLoadError\}/);
   assert.match(discover, /isNarrow=\{screenWidth < NARROW_SEARCH_WIDTH\}/);
   assert.match(discover, /enabled: isActive,/);
   assert.match(discover, /alignSelf: "stretch",/);

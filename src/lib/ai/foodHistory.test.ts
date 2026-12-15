@@ -6,6 +6,7 @@ import {
   applyAffinityEvent,
   buildFoodHistory,
   deriveLocalFoodHistory,
+  explicitDishHides,
   mergeFoodHistory,
 } from "./foodHistory";
 import type { UserDishAffinity } from "@/types/domain";
@@ -101,4 +102,22 @@ test("Decide skip provenance survives activity rotation without undoing a Home h
   assert.equal(mergeFoodHistory([hidden], [skip])[0].decideSkipOnly, false);
   assert.equal(applyAffinityEvent(hidden, { ...event, at: T0 + DAY * 2 }).decideSkipOnly, false);
   assert.equal(applyAffinityEvent(hidden, { ...event, at: T0 + DAY * 32 }).decideSkipOnly, true);
+});
+
+test("replay excludes active Home hides from either source but permits skips and expired hides", () => {
+  const hide = applyAffinityEvent(undefined, {
+    dishId: "stored",
+    signal: "dismissed",
+    at: T0,
+    decideSkip: false,
+  });
+  const event = {
+    type: "dismissed",
+    surface: "home",
+    dishId: "recent",
+    createdAt: new Date(T0).toISOString(),
+  } as const;
+  const events = [event, { ...event, surface: "decide", dishId: "skipped" } as const];
+  assert.deepEqual(explicitDishHides([hide], events, T0 + DAY), new Set(["stored", "recent"]));
+  assert.equal(explicitDishHides([hide], events, T0 + 32 * DAY).size, 0);
 });
