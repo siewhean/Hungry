@@ -1,4 +1,5 @@
 -- smoke: supabase/smoke/catalog_food_category_filter.sql
+-- no-rehearsal: staging rehearsal compares with the hosted copy, which stopped being production at the Oracle cutover; owner (sh) approved skipping it on 2026-12-15
 -- Food groups in Search (sh, 2026-12-15: "Some dishes within the food type are not showing up as
 -- the main food type is being filtered"). Each dish now has a group (dishes.food_category, such as
 -- Rice, Noodles or Drinks) beside its type (dishes.food_type, such as Chicken Rice). The app sends a
