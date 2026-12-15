@@ -77,7 +77,7 @@ import {
 } from "@/lib/ai/recommendationEngine";
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { orderHawkerClassics } from "@/features/discover/hawkerClassics";
-import { describeDietaryNeeds } from "@/features/discover/homeFilters";
+import { describeDietaryNeeds, HOME_CHEAP_PRICE_LIMIT } from "@/features/discover/homeFilters";
 import { buildBiteLabel } from "@/features/discover/biteLabel";
 import {
   dropDishesShownElsewhere,
@@ -320,22 +320,6 @@ export function DiscoverHomeScreen({
         params: { mode: "profile", initialPhase: "dietary", source: "home" },
       }),
   });
-  // Home lists one featured dish per stall, so a Vegetarian chip there found almost nothing
-  // (often a drink). It opens the full vegetarian dish list near the diner instead (owner, 2026-12-16).
-  const handleDiscoverChipSelect = useCallback(
-    (chipId: string) => {
-      if (chipId === "vegetarian" && !activeDiscoverChipIds.includes("vegetarian")) {
-        navigation.navigate("SearchResults", {
-          initialFilter: "Vegetarian",
-          browseMode: "dishes",
-          source: "discover_chip",
-        });
-        return;
-      }
-      toggleDiscoverChip(chipId as Parameters<typeof toggleDiscoverChip>[0]);
-    },
-    [activeDiscoverChipIds, navigation, toggleDiscoverChip],
-  );
   const scrollRef = useRef<ScrollView>(null);
   const catalogVisibility = useCatalogHomeVisibility({
     focused: isSupabaseDataSource && isFocused,
@@ -642,6 +626,52 @@ export function DiscoverHomeScreen({
         : null,
     [endlessArea],
   );
+  // Home shows one featured dish per stall, so the Vegetarian chip alone found almost nothing.
+  // With it on, Home also reads vegetarian dishes near the diner from the catalogue (drinks are
+  // left out there) and adds them to the filtered dishes (owner, 2026-12-16).
+  const vegetarianChipOn = activeDiscoverChipIds.includes("vegetarian");
+  const vegetarianOnlyWithPrice = activeDiscoverChipIds.every(
+    (id) => id === "vegetarian" || id === "cheap" || id === "dietary",
+  );
+  const vegetarianEndlessRequest = useMemo(
+    () =>
+      isSupabaseDataSource &&
+      vegetarianChipOn &&
+      vegetarianOnlyWithPrice &&
+      !needsDiscoverAreaChoice
+        ? {
+            coordinate: {
+              latitude: discoverArgs.geoCellLatitude,
+              longitude: discoverArgs.geoCellLongitude,
+            },
+            radiusMeters: discoverArgs.radiusMeters,
+            sort: "nearby" as const,
+            dietaryFlags: ["vegetarian"],
+            ...(activeDiscoverChipIds.includes("cheap")
+              ? { maxPrice: HOME_CHEAP_PRICE_LIMIT - 0.01 }
+              : {}),
+          }
+        : null,
+    [
+      activeDiscoverChipIds,
+      discoverArgs.geoCellLatitude,
+      discoverArgs.geoCellLongitude,
+      discoverArgs.radiusMeters,
+      isSupabaseDataSource,
+      needsDiscoverAreaChoice,
+      vegetarianChipOn,
+      vegetarianOnlyWithPrice,
+    ],
+  );
+  const moreVegetarian = useEndlessDishRail(vegetarianEndlessRequest);
+  const vegetarianRequestKey = vegetarianEndlessRequest
+    ? JSON.stringify(vegetarianEndlessRequest)
+    : null;
+  useEffect(() => {
+    if (vegetarianRequestKey) moreVegetarian.loadMore();
+    // Load the first page once per request; loadMore keeps its own guard.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vegetarianRequestKey]);
   const moreHawker = useEndlessDishRail(hawkerEndlessRequest);
   const moreBudgetHawker = useEndlessDishRail(budgetHawkerEndlessRequest);
   const seededHawkerAreaRef = useRef<string | null>(null);
@@ -653,13 +683,19 @@ export function DiscoverHomeScreen({
   }, [discoverFeedKey, endlessArea, moreBudgetHawker, moreHawker]);
 
   // A chip filters the whole nearby pool first; only then do the cards get cut to the rail size.
-  const quickBitePool = useMemo(
-    () =>
-      isDiscoverFiltering
-        ? filterDiscoverBites(discoverBiteCollections.quickBites)
-        : discoverBiteCollections.quickBites,
-    [discoverBiteCollections.quickBites, filterDiscoverBites, isDiscoverFiltering],
-  );
+  const quickBitePool = useMemo(() => {
+    if (!isDiscoverFiltering) return discoverBiteCollections.quickBites;
+    const filtered = filterDiscoverBites(discoverBiteCollections.quickBites);
+    if (!vegetarianEndlessRequest || moreVegetarian.bites.length === 0) return filtered;
+    const seen = new Set(filtered.map((bite) => bite.dishId));
+    return [...filtered, ...moreVegetarian.bites.filter((bite) => !seen.has(bite.dishId))];
+  }, [
+    discoverBiteCollections.quickBites,
+    filterDiscoverBites,
+    isDiscoverFiltering,
+    moreVegetarian.bites,
+    vegetarianEndlessRequest,
+  ]);
   // The palate Home ranks by: the saved one, nudged by what the diner did in the last half hour.
   const rankingTasteVector = useMemo(
     () =>
@@ -2822,7 +2858,7 @@ export function DiscoverHomeScreen({
         <FilterChipRail
           options={sortedChips}
           selectedIds={activeDiscoverChipIds}
-          onSelect={handleDiscoverChipSelect}
+          onSelect={toggleDiscoverChip}
           solidSelected
           renderLeftIcon={(chip, isActive) => (
             <DiscoverChipIcon
