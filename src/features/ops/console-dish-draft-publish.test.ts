@@ -7,7 +7,11 @@ type Call = { url: URL; method: string; body: unknown; prefer: string | null };
 
 const DRAFT_ID = "11111111-2222-4333-8444-555555555555";
 const NOW = new Date("2026-12-16T03:00:00Z");
-const ACTOR = { email: "ops@example.test", role: "ops", userId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" };
+const ACTOR = {
+  email: "ops@example.test",
+  role: "ops",
+  userId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+};
 
 // The website is outside the app's TypeScript project, so the module is loaded by a path
 // the type checker does not follow, and only the parts this test uses are typed here.
@@ -79,13 +83,18 @@ function audits() {
 test("publishing makes one dish the app can show, then moves the draft to promoted if it is still open", async () => {
   const calls = stub((call) => {
     if (call.method === "GET") return [draft()];
-    if (call.url.pathname.endsWith("/dishes_draft") && call.method === "PATCH") return [{ id: DRAFT_ID }];
+    if (call.url.pathname.endsWith("/dishes_draft") && call.method === "PATCH")
+      return [{ id: DRAFT_ID }];
     return [];
   });
   const { events, audit } = audits();
   const result = await mod.reviewDishDraft(ACTOR, DRAFT_ID, "publish", audit, NOW);
 
-  assert.deepEqual(result, { alreadyPublished: false, dishId: `dish-from-${DRAFT_ID}`, status: "promoted" });
+  assert.deepEqual(result, {
+    alreadyPublished: false,
+    dishId: `dish-from-${DRAFT_ID}`,
+    status: "promoted",
+  });
   const insert = calls.find((call) => call.url.pathname.endsWith("/dishes"));
   assert.ok(insert);
   assert.equal(insert.method, "POST");
@@ -103,7 +112,9 @@ test("publishing makes one dish the app can show, then moves the draft to promot
   assert.equal(dish.menu_verified_by, ACTOR.userId);
   assert.equal(dish.source_confidence, 0.82);
 
-  const patch = calls.find((call) => call.url.pathname.endsWith("/dishes_draft") && call.method === "PATCH");
+  const patch = calls.find(
+    (call) => call.url.pathname.endsWith("/dishes_draft") && call.method === "PATCH",
+  );
   assert.ok(patch);
   assert.equal(patch.url.searchParams.get("promoted_dish_id"), "is.null");
   assert.equal(patch.url.searchParams.get("review_status"), "in.(pending,edited,accepted)");
@@ -113,7 +124,10 @@ test("publishing makes one dish the app can show, then moves the draft to promot
     reviewed_at: NOW.toISOString(),
     reviewed_by: ACTOR.userId,
   });
-  assert.deepEqual(events.map((event) => event.action), ["dish_draft_published"]);
+  assert.deepEqual(
+    events.map((event) => event.action),
+    ["dish_draft_published"],
+  );
 });
 
 test("a second press, or one racing the first, changes nothing and is not audited twice", async () => {
@@ -144,21 +158,35 @@ test("a draft with no price, no name or a closed status is not published", async
     await assert.rejects(mod.reviewDishDraft(ACTOR, DRAFT_ID, "publish", audit, NOW), error);
     assert.equal(calls.filter((call) => call.method !== "GET").length, 0, "nothing is written");
   }
-  await assert.rejects(mod.reviewDishDraft(ACTOR, "not-a-uuid", "publish", audit, NOW), mod.DishDraftInvalidError);
+  await assert.rejects(
+    mod.reviewDishDraft(ACTOR, "not-a-uuid", "publish", audit, NOW),
+    mod.DishDraftInvalidError,
+  );
 });
 
 test("rejecting only moves an open draft, and says so when it was already decided", async () => {
   const calls = stub((call) => (call.method === "GET" ? [draft()] : [{ id: DRAFT_ID }]));
   const { events, audit } = audits();
-  assert.deepEqual(await mod.reviewDishDraft(ACTOR, DRAFT_ID, "reject", audit, NOW), { status: "rejected" });
+  assert.deepEqual(await mod.reviewDishDraft(ACTOR, DRAFT_ID, "reject", audit, NOW), {
+    status: "rejected",
+  });
   const patch = calls.find((call) => call.method === "PATCH");
   assert.equal(patch?.url.searchParams.get("promoted_dish_id"), "is.null");
   assert.equal((patch?.body as Record<string, unknown>).review_status, "rejected");
-  assert.equal(calls.some((call) => call.url.pathname.endsWith("/dishes")), false);
-  assert.deepEqual(events.map((event) => event.action), ["dish_draft_rejected"]);
+  assert.equal(
+    calls.some((call) => call.url.pathname.endsWith("/dishes")),
+    false,
+  );
+  assert.deepEqual(
+    events.map((event) => event.action),
+    ["dish_draft_rejected"],
+  );
 
   stub((call) => (call.method === "GET" ? [draft()] : []));
-  await assert.rejects(mod.reviewDishDraft(ACTOR, DRAFT_ID, "reject", audit, NOW), mod.DishDraftConflictError);
+  await assert.rejects(
+    mod.reviewDishDraft(ACTOR, DRAFT_ID, "reject", audit, NOW),
+    mod.DishDraftConflictError,
+  );
 });
 
 test("the open list reads drafts and stall names in two calls, and flags drafts with no price", async () => {
@@ -174,7 +202,12 @@ test("the open list reads drafts and stall names in two calls, and flags drafts 
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url.searchParams.get("review_status"), "in.(pending,edited,accepted)");
   assert.deepEqual(
-    records.map((record) => [record.title, record.subtitle, record.metadata.price, record.metadata.kind]),
+    records.map((record) => [
+      record.title,
+      record.subtitle,
+      record.metadata.price,
+      record.metadata.kind,
+    ]),
     [
       ["Duck Noodles (Soup)", "Heng Huat Boneless Duck Noodles", "S$4.50", "dish_draft"],
       ["Duck Wings", "Heng Huat Boneless Duck Noodles", "No price read", "dish_draft"],
