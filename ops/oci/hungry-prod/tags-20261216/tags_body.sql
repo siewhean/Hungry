@@ -54,7 +54,7 @@ select v.id from vnorm v join muis_brands b on v.n = b.mn or v.n like b.mn || ' 
 create temp table dish_rules as
 with x as (
   select d.id, d.venue_id, lower(d.name) as n,
-         lower(coalesce(d.name, '') || ' ' || coalesce(d.description, '')) as t,
+         regexp_replace(lower(coalesce(d.name, '') || ' ' || coalesce(d.description, '')), '(川贝|红牛)', ' ', 'g') as t,
          coalesce(d.food_category, '') as cat
   from public.dishes d
 ), x2 as (
