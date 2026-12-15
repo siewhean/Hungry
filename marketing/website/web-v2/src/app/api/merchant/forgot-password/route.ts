@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import { clientRequestKey, jsonError, requireRateLimit } from "@/lib/security/api";
@@ -6,6 +7,24 @@ import { sendPasswordResetEmail } from "@/lib/supabase/server";
 import { requireMerchantJsonRequest, requireMerchantSameOriginRequest } from "../_session";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The reset route reads this verifier back when the emailed link returns (PKCE), so a link opened in
+// another browser, or by someone who only has the email, cannot set a password.
+const RECOVERY_VERIFIER_COOKIE = "hungry_merchant_recovery_verifier";
+const RESET_API_PATH = "/api/merchant/reset-password";
+const SENT_MESSAGE = "If this email has portal access, reset instructions will arrive shortly.";
+
+function withRecoveryVerifier(request: NextRequest, verifier: string) {
+  const response = NextResponse.json({ ok: true, message: SENT_MESSAGE });
+  response.cookies.set(RECOVERY_VERIFIER_COOKIE, verifier, {
+    httpOnly: true,
+    maxAge: 3600,
+    path: RESET_API_PATH,
+    // Only the same-site POST from the reset page reads it back.
+    sameSite: "strict",
+    secure: request.nextUrl.protocol === "https:",
+  });
+  return response;
+}
 
 export async function POST(request: NextRequest) {
   const blockedOrigin = requireMerchantSameOriginRequest(request);
@@ -28,12 +47,11 @@ export async function POST(request: NextRequest) {
       return jsonError("Enter a valid email address.", 400);
     }
 
-    await sendPasswordResetEmail(email, `${request.nextUrl.origin}/merchant/login`);
+    const verifier = randomBytes(48).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    await sendPasswordResetEmail(email, `${request.nextUrl.origin}${RESET_API_PATH}`, challenge);
 
-    return NextResponse.json({
-      ok: true,
-      message: "If this email has portal access, reset instructions will arrive shortly.",
-    });
+    return withRecoveryVerifier(request, verifier);
   } catch (error) {
     const validationResponse = validationErrorResponse(error);
     if (validationResponse) return validationResponse;
