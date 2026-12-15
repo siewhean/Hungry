@@ -530,5 +530,5 @@ test("Vegetarian and Vegan chips ask for their dish flags alongside Halal", () =
     sort: "relevance",
     coordinate,
   });
-  assert.deepEqual([...request.dietaryFlags].sort(), ["halal", "vegan", "vegetarian"]);
+  assert.deepEqual([...(request.dietaryFlags ?? [])].sort(), ["halal", "vegan", "vegetarian"]);
 });
