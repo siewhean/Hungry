@@ -1,3 +1,4861 @@
+\echo '== 20261117200000 ocr_ingestion_integrity'
+set local statement_timeout = 0;
+-- smoke: supabase/smoke/ocr_ingestion_integrity.sql
+-- Rollback: supabase/rollbacks/20261117200000_ocr_ingestion_integrity.down.sql
+-- Atomic, service-only OCR draft persistence. Existing evidence is not rewritten.
+-- The submission/job lock fences retries; the venue lock serializes matching even
+-- when concurrent submissions have not yet created a matching draft row.
+create or replace function public.app_complete_menu_photo_ingestion(
+  p_submission_id uuid,
+  p_ocr_job_id text,
+  p_items jsonb,
+  p_ocr_text text
+) returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_submission public.menu_photo_submissions%rowtype;
+  v_item jsonb;
+  v_name text;
+  v_normalized text;
+  v_price integer;
+  v_modifiers jsonb;
+  v_confidence numeric;
+  v_draft_id uuid;
+  v_count integer := 0;
+begin
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception 'ocr_items_must_be_array';
+  end if;
+  if jsonb_array_length(p_items) > 50 then raise exception 'ocr_too_many_items'; end if;
+  select * into v_submission from public.menu_photo_submissions
+    where id = p_submission_id for update;
+  if not found then raise exception 'ocr_submission_not_found'; end if;
+  if p_ocr_job_id is null or v_submission.ocr_job_id is distinct from p_ocr_job_id then
+    raise exception 'ocr_job_not_current';
+  end if;
+  if v_submission.ocr_status in ('succeeded', 'skipped') then
+    return coalesce((v_submission.vision_response ->> 'extractedCount')::integer, 0);
+  end if;
+  if v_submission.ocr_status <> 'processing' then raise exception 'ocr_job_not_processing'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('ocr-venue:' || v_submission.venue_id, 0));
+
+  for v_item in select value from jsonb_array_elements(p_items) loop
+    if jsonb_typeof(v_item) <> 'object' or jsonb_typeof(v_item -> 'name') <> 'string' then
+      raise exception 'ocr_invalid_item';
+    end if;
+    v_name := btrim(v_item ->> 'name');
+    v_normalized := lower(regexp_replace(v_name, '\s+', ' ', 'g'));
+    if v_normalized = '' then raise exception 'ocr_empty_name'; end if;
+    v_price := (v_item ->> 'price_cents')::integer;
+    if v_price < 0 then raise exception 'ocr_invalid_price'; end if;
+    v_modifiers := coalesce(v_item -> 'modifiers', '[]'::jsonb);
+    if jsonb_typeof(v_modifiers) <> 'array' or exists (
+      select 1 from jsonb_array_elements(v_modifiers) as m where jsonb_typeof(m) <> 'string'
+    ) then raise exception 'ocr_invalid_modifiers'; end if;
+    v_confidence := greatest(0, least(1, coalesce((v_item ->> 'extraction_confidence')::numeric, 0)));
+
+    -- Exact identity only: equal price cannot make Tea the same dish as Pie.
+    -- Price variants and modifier variants remain separate, reviewable evidence.
+    select id into v_draft_id from public.dishes_draft
+      where venue_id = v_submission.venue_id
+        and name_normalized = v_normalized
+        and price_cents is not distinct from v_price
+        and modifiers = v_modifiers
+        and review_status in ('pending', 'accepted', 'edited')
+      order by created_at, id limit 1 for update;
+    if found then
+      update public.dishes_draft
+        set extraction_confidence = greatest(extraction_confidence, v_confidence),
+            confidence_bumps = confidence_bumps + 1,
+            updated_at = now()
+        where id = v_draft_id;
+    else
+      insert into public.dishes_draft (
+        venue_id, building_id, source_photo_id, name, name_normalized,
+        price_cents, modifiers, ocr_raw_text, extraction_confidence, review_status
+      ) values (
+        v_submission.venue_id, v_submission.building_id, v_submission.id,
+        v_name, v_normalized, v_price, v_modifiers, p_ocr_text, v_confidence, 'pending'
+      );
+    end if;
+    v_count := v_count + 1;
+  end loop;
+  update public.menu_photo_submissions
+    set ocr_status = case when v_count > 0 then 'succeeded' else 'skipped' end,
+        processed_at = now(),
+        vision_response = jsonb_build_object('textPreview', left(p_ocr_text, 1200), 'extractedCount', v_count),
+        ocr_error = null
+    where id = v_submission.id;
+  return v_count;
+end;
+$function$;
+revoke all on function public.app_complete_menu_photo_ingestion(uuid, text, jsonb, text) from public, anon, authenticated;
+grant execute on function public.app_complete_menu_photo_ingestion(uuid, text, jsonb, text) to service_role;
+comment on function public.app_complete_menu_photo_ingestion(uuid, text, jsonb, text) is
+  'Service-only atomic OCR draft persistence; exact name/price/modifier identity, serialized confidence and idempotent completion by job.';
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261117200000', 'ocr_ingestion_integrity') on conflict do nothing;
+\echo '== 20261117201000 ops_review_integrity'
+set local statement_timeout = 0;
+-- smoke: supabase/smoke/ops_review_integrity.sql
+-- CR-E02/E08: review decisions and their immutable audit event commit together.
+-- review_notes already exists from 20261112090000_audit_batch_fixes.
+create index if not exists dishes_draft_review_cursor_idx
+  on public.dishes_draft (review_status, created_at desc, id desc);
+
+create or replace function public.app_review_dish_draft(
+  p_draft_id uuid,
+  p_actor_user_id uuid,
+  p_decision text,
+  p_notes text default null,
+  p_origin text default null,
+  p_ip_hash text default null
+) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- Hold the actor's authorisation stable until both the review and audit commit.
+  perform 1 from public.app_ops_admins
+  where user_id = p_actor_user_id and enabled and role in ('operator', 'admin')
+  for share;
+  if not found then
+    raise exception 'forbidden ops user' using errcode = '42501';
+  end if;
+  if p_decision is null or p_decision not in ('accepted', 'rejected', 'duplicate') then
+    raise exception 'invalid review decision' using errcode = '22023';
+  end if;
+
+  -- Serialize competing reviewers on this draft before writing its decision/audit pair.
+  perform 1 from public.dishes_draft where id = p_draft_id for update;
+  if not found then
+    raise exception 'draft not found' using errcode = 'P0002';
+  end if;
+
+  update public.dishes_draft
+  set review_status = p_decision,
+      review_notes = coalesce(left(p_notes, 4000), review_notes),
+      reviewed_by = p_actor_user_id,
+      reviewed_at = now(),
+      updated_at = now()
+  where id = p_draft_id;
+  if not found then
+    raise exception 'draft not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.app_ops_audit_events
+    (actor_user_id, action, target_type, target_id, origin, ip_hash, metadata)
+  values
+    (p_actor_user_id, 'dishes_draft.review', 'dishes_draft', p_draft_id::text,
+     p_origin, p_ip_hash,
+     jsonb_build_object('decision', p_decision, 'hasNotes', coalesce(length(p_notes), 0) > 0));
+end;
+$$;
+revoke all on function public.app_review_dish_draft(uuid, uuid, text, text, text, text)
+  from public, anon, authenticated;
+grant execute on function public.app_review_dish_draft(uuid, uuid, text, text, text, text)
+  to service_role;
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261117201000', 'ops_review_integrity') on conflict do nothing;
+\echo '== 20261117202000 notification_receipts'
+set local statement_timeout = 0;
+-- smoke: supabase/smoke/notification_receipt_integrity.sql
+-- Acceptance is distinct from provider receipt confirmation; neither proves device delivery.
+alter table public.notification_jobs drop constraint if exists notification_jobs_status_check;
+alter table public.notification_jobs add constraint notification_jobs_status_check check
+  (status in ('pending','sending','sent','skipped','failed','accepted','delivery_unknown'));
+create table if not exists public.notification_receipts (
+  ticket_id text primary key,
+  job_id uuid not null references public.notification_jobs(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  token text not null,
+  status text not null default 'pending' check (status in ('pending','ok','error','expired')),
+  error_code text,
+  created_at timestamptz not null default now(),
+  next_check_at timestamptz not null default now() + interval '15 minutes',
+  checked_at timestamptz
+);
+alter table public.notification_receipts enable row level security;
+revoke all on public.notification_receipts from public, anon, authenticated;
+grant all on public.notification_receipts to service_role;
+create index if not exists notification_receipts_due_idx on public.notification_receipts(next_check_at) where status = 'pending';
+create index if not exists notification_receipts_job_idx on public.notification_receipts(job_id);
+
+create or replace function public.record_notification_tickets(p_job_id uuid, p_tickets jsonb)
+returns void language plpgsql set search_path = '' as $$
+declare v_user uuid;
+begin
+  select user_id into strict v_user from public.notification_jobs where id = p_job_id for update;
+  if jsonb_typeof(p_tickets) <> 'array' or jsonb_array_length(p_tickets) > 100 then
+    raise exception 'invalid_ticket_batch';
+  end if;
+  if exists(select 1 from jsonb_array_elements(p_tickets) item
+    where nullif(item->>'ticket_id','') is null or nullif(item->>'token','') is null) then
+    raise exception 'invalid_ticket';
+  end if;
+  if exists(select 1 from public.notification_receipts r join jsonb_array_elements(p_tickets) item
+    on r.ticket_id=item->>'ticket_id' where r.job_id<>p_job_id or r.token<>item->>'token') then
+    raise exception 'ticket_identity_conflict';
+  end if;
+  insert into public.notification_receipts(ticket_id,job_id,user_id,token)
+  select item->>'ticket_id',p_job_id,v_user,item->>'token'
+  from jsonb_array_elements(p_tickets) item
+  where nullif(item->>'ticket_id','') is not null and nullif(item->>'token','') is not null
+  on conflict (ticket_id) do nothing;
+end;
+$$;
+create or replace function public.claim_notification_receipts(p_limit integer default 1000)
+returns setof public.notification_receipts language plpgsql set search_path = '' as $$
+begin
+  -- Use the same job-before-receipt lock order as settlement.
+  perform j.id from public.notification_jobs j
+    where j.status='accepted' and exists(select 1 from public.notification_receipts r
+      where r.job_id=j.id and (r.status='expired' or (r.status='pending' and r.created_at < now()-interval '23 hours')))
+    order by j.id for update;
+  -- Expire locally even if Expo is unavailable; never retain an unpollable
+  -- receipt as an endlessly retrying pending row after the provider TTL.
+  update public.notification_receipts set status='expired',error_code='receipt_expired',checked_at=now()
+    where status='pending' and created_at < now()-interval '23 hours';
+  update public.notification_jobs j set status=case when exists(
+      select 1 from public.notification_receipts r where r.job_id=j.id and r.status='ok') then 'sent' else 'delivery_unknown' end,
+    skip_reason='receipt_expired',locked_at=null
+    where j.status='accepted' and exists(select 1 from public.notification_receipts r where r.job_id=j.id and r.status='expired')
+      and not exists(select 1 from public.notification_receipts r where r.job_id=j.id and r.status='pending');
+  return query update public.notification_receipts r set next_check_at = now() + interval '10 minutes'
+  where ticket_id in (
+    select ticket_id from public.notification_receipts
+    where status = 'pending' and next_check_at <= now()
+    order by next_check_at,ticket_id limit least(greatest(coalesce(p_limit,1000),1),1000)
+    for update skip locked
+  ) returning r.*;
+end;
+$$;
+create or replace function public.settle_notification_receipts(p_results jsonb)
+returns void language plpgsql set search_path = '' as $$
+declare v_item jsonb; v_row public.notification_receipts; v_job uuid; v_status text;
+begin
+  if jsonb_typeof(p_results) <> 'array' or jsonb_array_length(p_results) > 1000 then
+    raise exception 'invalid_receipt_batch';
+  end if;
+  -- Serialize disjoint receipt batches by job before either batch changes receipts.
+  -- The later transaction then observes committed terminal receipts at its completion check.
+  perform j.id from public.notification_jobs j
+    where j.id in (select r.job_id from public.notification_receipts r
+      where r.ticket_id in (select item->>'ticket_id' from jsonb_array_elements(p_results) item))
+    order by j.id for update;
+  for v_item in select * from jsonb_array_elements(p_results) order by value->>'ticket_id' loop
+    select * into v_row from public.notification_receipts where ticket_id = v_item->>'ticket_id' for update;
+    if not found or v_row.status <> 'pending' then continue; end if;
+    v_status := case when v_item->>'status' in ('ok','error') then v_item->>'status'
+      when v_row.created_at < now() - interval '23 hours' then 'expired' else 'pending' end;
+    update public.notification_receipts set status = v_status, checked_at = now(),
+      error_code = case when v_status = 'expired' then 'receipt_expired' else v_item->>'error_code' end,
+      next_check_at = now() + interval '10 minutes' where ticket_id = v_row.ticket_id;
+    if v_status = 'error' and v_item->>'error_code' = 'DeviceNotRegistered' then
+      delete from public.user_push_tokens where user_id = v_row.user_id and token = v_row.token;
+    end if;
+  end loop;
+  for v_job in select distinct job_id from public.notification_receipts
+    where ticket_id in (select item->>'ticket_id' from jsonb_array_elements(p_results) item)
+    order by job_id
+  loop
+    if exists(select 1 from public.notification_receipts where job_id = v_job and status = 'pending') then continue; end if;
+    update public.notification_jobs set
+      status = case when exists(select 1 from public.notification_receipts where job_id=v_job and status='ok') then 'sent'
+        when exists(select 1 from public.notification_receipts where job_id=v_job and status='expired') then 'delivery_unknown' else 'failed' end,
+      skip_reason = case when exists(select 1 from public.notification_receipts where job_id=v_job and status='ok') then null else 'receipt_error' end,
+      locked_at = null
+    where id = v_job and status = 'accepted';
+  end loop;
+end;
+$$;
+revoke all on function public.record_notification_tickets(uuid,jsonb) from public,anon,authenticated;
+revoke all on function public.claim_notification_receipts(integer) from public,anon,authenticated;
+revoke all on function public.settle_notification_receipts(jsonb) from public,anon,authenticated;
+grant execute on function public.record_notification_tickets(uuid,jsonb) to service_role;
+grant execute on function public.claim_notification_receipts(integer) to service_role;
+grant execute on function public.settle_notification_receipts(jsonb) to service_role;
+
+-- Reuse the existing authenticated ten-minute worker cron; wake for due receipts
+-- even when there are no jobs to send. No new feature is enabled by this change.
+create or replace function public.invoke_notification_worker()
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_url text; v_token text;
+begin
+  select decrypted_secret into v_url from vault.decrypted_secrets where name='notification_worker_url';
+  select decrypted_secret into v_token from vault.decrypted_secrets where name='notification_worker_token';
+  if v_url is null or v_token is null then return; end if;
+  if not exists(select 1 from public.notification_jobs where status in ('pending','sending'))
+    and not exists(select 1 from public.notification_receipts where status='pending' and next_check_at<=now()) then return; end if;
+  perform net.http_post(url:=v_url,headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||v_token),body:=jsonb_build_object('limit',100));
+end;
+$$;
+revoke all on function public.invoke_notification_worker() from public,anon,authenticated;
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261117202000', 'notification_receipts') on conflict do nothing;
+\echo '== 20261118080000 coderabbit_database_integrity'
+set local statement_timeout = 0;
+-- smoke: supabase/smoke/coderabbit_database_integrity.sql
+create or replace function pg_temp.replace_hungry_audit_anchor(
+  fn regprocedure, old_sql text, new_sql text, expected integer default 1
+)
+returns void language plpgsql as $$
+declare
+  definition text := pg_get_functiondef(fn);
+  body text := (select prosrc from pg_proc where oid = fn);
+  hits integer := (length(body) - length(replace(body, old_sql, ''))) / length(old_sql);
+begin
+  if hits <> expected then
+    raise exception 'unexpected body for %: expected % patch anchors, found %', fn, expected, hits;
+  end if;
+  execute replace(definition, old_sql, new_sql);
+end;
+$$;
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.enforce_merchant_verification_decision_guard()'::regprocedure,
+  $before$  elsif tg_op = 'UPDATE' then
+    if old.verified_at is distinct from new.verified_at$before$,
+  $after$  elsif tg_op = 'UPDATE' then
+    if old.status = 'verified'
+      and new.status is distinct from old.status
+      and (old.expires_at is null or old.expires_at > now()) then
+      raise exception 'current merchant verification decisions are admin-only' using errcode = '42501';
+    end if;
+
+    if old.verified_at is distinct from new.verified_at$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.get_home_social_feed_v2(integer,timestamp with time zone,uuid)'::regprocedure,
+  $before$left join user_profiles up on up.id = p.author_id$before$,
+  $after$left join public.public_profiles up on up.id = p.author_id$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'app_private.get_post_by_id(uuid)'::regprocedure,
+  $before$    d.image_url as dish_image_url,$before$,
+  $after$    public.catalog_display_image_url(d.image_url, d.media_approved_for_display, d.media_rights_status, d.media_source_url) as dish_image_url,$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'app_private.get_post_by_id(uuid)'::regprocedure,
+  $before$  left join public.dishes d on d.id = p.dish_id$before$,
+  $after$  left join public.dishes d on d.id = p.dish_id
+    and d.archived_at is null
+    and public.catalog_menu_is_displayable(d.menu_approved_for_display, d.menu_rights_status, d.menu_source_url)$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'app_private.search_profiles(text,integer,integer)'::regprocedure,
+  $before$    and up.id <> auth.uid()$before$,
+  $after$    and up.id <> auth.uid()
+    and not app_private.account_is_deactivated(up.id)$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.app_enqueue_merchant_email(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure,
+  $before$  v_template text := lower(trim(coalesce(p_template, '')));$before$,
+  $after$  v_template text := lower(trim(coalesce(p_template, '')));
+  v_scoped_key text;$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.app_enqueue_merchant_email(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure,
+  $before$  insert into merchant_email_outbox ($before$,
+  $after$  select mbo.dedupe_key into v_scoped_key
+  from merchant_email_outbox mbo
+  where mbo.merchant_account_id = p_merchant_account_id
+    and mbo.dedupe_key = trim(p_dedupe_key);
+
+  v_scoped_key := coalesce(
+    v_scoped_key,
+    'merchant:' || p_merchant_account_id::text || ':' || trim(p_dedupe_key)
+  );
+
+  insert into merchant_email_outbox ($after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.app_enqueue_merchant_email(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure,
+  $before$    'queued',
+    trim(p_dedupe_key),$before$,
+  $after$    'queued',
+    v_scoped_key,$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.app_enqueue_merchant_email(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure,
+  $before$    end
+  returning id into v_email_id;$before$,
+  $after$    end
+  where merchant_email_outbox.merchant_account_id = excluded.merchant_account_id
+  returning id into v_email_id;
+
+  if not found then
+    raise exception 'merchant email dedupe ownership mismatch' using errcode = '42501';
+  end if;$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.anonymize_account_deletion_request(uuid,uuid)'::regprocedure,
+  $before$  v_user_id := v_request.user_id;$before$,
+  $after$  if p_worker_id is null
+    or v_request.status <> 'processing'
+    or v_request.worker_lock_id is distinct from p_worker_id
+    or v_request.worker_locked_at is null
+    or v_request.worker_locked_at < now() - interval '15 minutes'
+  then
+    raise exception 'account deletion lease is no longer owned' using errcode = '55000';
+  end if;
+
+  v_user_id := v_request.user_id;$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.anonymize_account_deletion_request(uuid,uuid)'::regprocedure,
+  $before$    worker_lock_id = coalesce(p_worker_id, worker_lock_id),$before$,
+  $after$    worker_lock_id = p_worker_id,$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.purge_account_deletion_residual_data(uuid,uuid)'::regprocedure,
+  $before$  if v_request.legal_hold then$before$,
+  $after$  if p_worker_id is null
+    or v_request.status <> 'processing'
+    or v_request.worker_lock_id is distinct from p_worker_id
+    or v_request.worker_locked_at is null
+    or v_request.worker_locked_at < now() - interval '15 minutes'
+  then
+    raise exception 'account deletion lease is no longer owned' using errcode = '55000';
+  end if;
+
+  if v_request.legal_hold then$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.complete_account_deletion_request(uuid,uuid,boolean)'::regprocedure,
+  $before$  where id = p_request_id
+  returning user_id into v_user_id;$before$,
+  $after$  where id = p_request_id
+    and status = 'processing'
+    and not legal_hold
+    and anonymized_at is not null
+    and p_worker_id is not null
+    and worker_lock_id = p_worker_id
+    and worker_locked_at >= now() - interval '15 minutes'
+  returning user_id into v_user_id;$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.complete_account_deletion_request(uuid,uuid,boolean)'::regprocedure,
+  $before$    raise exception 'account deletion request not found' using errcode = 'P0002';$before$,
+  $after$    raise exception 'account deletion request is not owned or not ready' using errcode = '55000';$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.catalog_raw_dish_detail(text,uuid)'::regprocedure,
+  $before$  select to_jsonb(c) - 'listing_location' || jsonb_build_object('media', coalesce((select jsonb_agg(jsonb_build_object('url', m.url, 'source_url', m.source_url, 'rights_status', m.rights_status, 'approved_for_display', m.approved_for_display, 'sort_order', m.sort_order) order by m.sort_order) from public.catalog_raw_dish_media m where m.release_id = v_release and m.dish_id = c.id), '[]'::jsonb)) into v_result
+  from public.catalog_raw_dish_cards c where c.release_id = v_release and c.id = p_dish_id;$before$,
+  $after$  select (to_jsonb(c) - 'listing_location' - 'gallery' - 'image_url') ||
+    jsonb_build_object(
+      'media', permitted.media,
+      'gallery', permitted.gallery,
+      'image_url', case
+        when c.image_url = public.catalog_display_image_url(d.image_url, d.media_approved_for_display, d.media_rights_status, d.media_source_url)
+          or c.image_url = any(permitted.urls)
+          or c.image_url = public.catalog_display_image_url(v.image_url, v.media_approved_for_display, v.media_rights_status, v.media_source_url)
+        then c.image_url
+      end
+    )
+    into v_result
+  from public.catalog_raw_dish_cards c
+  join public.dishes d on d.id = c.id
+  left join public.venues v on v.id = d.venue_id
+  cross join lateral (
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'url', m.url, 'source_url', live.source_url, 'rights_status', live.rights_status,
+             'approved_for_display', true, 'sort_order', m.sort_order
+           ) order by m.sort_order, m.media_key), '[]'::jsonb) as media,
+           coalesce(jsonb_agg(m.url order by m.sort_order, m.media_key) filter (where m.sort_order >= 0), '[]'::jsonb) as gallery,
+           coalesce(array_agg(m.url), '{}'::text[]) as urls
+    from public.catalog_raw_dish_media m
+    join lateral (
+      select d.image_url as url, d.media_source_url as source_url, d.media_rights_status as rights_status,
+             d.media_approved_for_display as approved
+      where m.media_key = 'inline:' || d.id
+      union all
+      select di.url, di.media_source_url, di.media_rights_status, di.media_approved_for_display
+      from public.dish_images di
+      where di.dish_id = d.id and di.id::text = m.media_key
+    ) live on live.url = m.url
+    where m.release_id = v_release
+      and m.dish_id = c.id
+      and public.catalog_display_image_url(m.url, m.approved_for_display, m.rights_status, m.source_url) is not null
+      and public.catalog_display_image_url(live.url, live.approved, live.rights_status, live.source_url) is not null
+  ) permitted
+  where c.release_id = v_release and c.id = p_dish_id
+    and d.archived_at is null
+    and public.catalog_menu_is_displayable(d.menu_approved_for_display, d.menu_rights_status, d.menu_source_url);$after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.search_dishes(text,double precision,double precision,integer,text[],integer,double precision,text,text,text,text[],numeric,boolean,text[],text[])'::regprocedure,
+  $before$  candidate_ids as materialized ($before$,
+  $after$  eligible_dish_ids as not materialized (
+    select d.id
+    from dishes d
+    join venues v on v.id = d.venue_id
+    join buildings b on b.id = d.building_id
+    cross join params
+    where public.catalog_menu_is_displayable(d.menu_approved_for_display, d.menu_rights_status, d.menu_source_url)
+      and d.archived_at is null
+      and (not params.area_requested or params.area_found)
+      and (params.venue_id is null or d.venue_id = params.venue_id)
+      and (not params.open_only or (v.is_open = true and b.is_closed_today = false))
+      and (params.max_price is null or d.price <= params.max_price)
+      and (
+        cardinality(params.cuisine_patterns) = 0
+        or lower(concat_ws(' ', d.name, d.food_type, d.course, array_to_string(d.taste_tags, ' '), array_to_string(d.cuisine_tags, ' '), array_to_string(v.cuisine_tags, ' '))) ~ any (params.cuisine_patterns)
+      )
+      and (
+        cardinality(params.staple_patterns) = 0
+        or lower(concat_ws(' ', d.name, d.food_type, d.course, array_to_string(d.taste_tags, ' '), array_to_string(d.cuisine_tags, ' '), array_to_string(v.cuisine_tags, ' '))) ~ any (params.staple_patterns)
+      )
+      and (
+        cardinality(params.cuisine_tags) = 0
+        or d.cuisine_tags && params.cuisine_tags
+        or v.cuisine_tags && params.cuisine_tags
+      )
+      and (
+        cardinality(params.dietary_flags) = 0
+        or not exists (
+          -- Every requested flag must hold, each one from the dish's own flags, its venue's
+          -- tags or its dietary-flag rows. Before, one matching flag let the dish through.
+          select 1
+          from unnest(params.dietary_flags) as requested(flag)
+          where not (
+            requested.flag = any(coalesce(d.availability_flags, '{}'::text[]))
+            or requested.flag = any(coalesce(v.dietary_tags, '{}'::text[]))
+            or exists (
+              select 1
+              from dish_dietary_flags ddf
+              join dietary_flags df on df.id = ddf.dietary_flag_id
+              where ddf.dish_id = d.id
+                and df.slug::text = requested.flag
+            )
+          )
+        )
+      )
+      and (
+        params.radius_meters is null
+        or (
+          params.lat is not null
+          and params.lng is not null
+          and st_dwithin(
+            coalesce(v.location, b.location),
+            st_setsrid(st_makepoint(params.lng, params.lat), 4326)::geography,
+            params.radius_meters
+          )
+        )
+        or (
+          (params.lat is null or params.lng is null)
+          and d.distance_meters <= params.radius_meters
+        )
+      )
+  ),
+  candidate_ids as materialized ($after$
+);
+
+select pg_temp.replace_hungry_audit_anchor(
+  'public.search_dishes(text,double precision,double precision,integer,text[],integer,double precision,text,text,text,text[],numeric,boolean,text[],text[])'::regprocedure,
+  $before$          and public.catalog_menu_is_displayable(d.menu_approved_for_display, d.menu_rights_status, d.menu_source_url)$before$,
+  $after$          and exists (select 1 from eligible_dish_ids eligible where eligible.id = d.id)$after$, 4
+);
+
+alter function public.submit_user_stall_submission(text,text,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,text) set schema app_private;
+alter function public.submit_user_stall_submission(text,text,text,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,text) set schema app_private;
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261118080000', 'coderabbit_database_integrity') on conflict do nothing;
+\echo '== 20261118081000 push_token_order'
+set local statement_timeout = 0;
+-- smoke: supabase/smoke/push_token_order.sql
+create table app_private.push_token_order (
+  token_hash bytea primary key,
+  installation_id uuid not null,
+  generation bigint not null check (generation > 0),
+  session_started_at timestamptz not null,
+  legacy_unbound boolean not null default false
+);
+
+alter table app_private.push_token_order enable row level security;
+revoke all on table app_private.push_token_order from public, anon, authenticated;
+
+create or replace function public.register_push_token(p_token text, p_platform text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := auth.uid();
+begin
+  if v_user_id is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+  if p_platform not in ('ios', 'android') then
+    raise exception 'invalid platform' using errcode = '22023';
+  end if;
+  if p_token is null or p_token !~ '^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$' then
+    raise exception 'invalid push token' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_token, 90728));
+  if exists (select 1 from app_private.push_token_order where token_hash = sha256(convert_to(p_token, 'UTF8'))) then
+    return;
+  end if;
+  insert into public.user_push_tokens (token, user_id, platform, updated_at)
+  values (p_token, v_user_id, p_platform, now())
+  on conflict (token) do update
+    set user_id = excluded.user_id,
+        platform = excluded.platform,
+        updated_at = now();
+end;
+$$;
+
+create or replace function public.unregister_push_token(p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_token_hash bytea;
+  v_session_started_at timestamptz;
+begin
+  if v_user_id is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_token, 90728));
+  v_token_hash := sha256(convert_to(p_token, 'UTF8'));
+  if exists (select 1 from app_private.push_token_order where token_hash = v_token_hash) then
+    select s.created_at into v_session_started_at
+    from auth.sessions s
+    where s.id = (auth.jwt()->>'session_id')::uuid and s.user_id = v_user_id;
+
+    update app_private.push_token_order set
+      legacy_unbound = true,
+      session_started_at = v_session_started_at
+    where token_hash = v_token_hash
+      and session_started_at <= v_session_started_at
+      and exists (
+        select 1 from public.user_push_tokens
+        where token = p_token and user_id = v_user_id
+      );
+    if not found then return; end if;
+  end if;
+  delete from public.user_push_tokens
+  where token = p_token
+    and user_id = v_user_id;
+end;
+$$;
+
+create or replace function public.register_push_token_v2(p_token text, p_platform text, p_installation_id uuid, p_generation bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_session_started_at timestamptz;
+  v_token_hash bytea;
+  v_order app_private.push_token_order%rowtype;
+begin
+  if v_user_id is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+  if p_platform is null or p_platform not in ('ios', 'android') then
+    raise exception 'invalid platform' using errcode = '22023';
+  end if;
+  if p_token is null or p_token !~ '^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$' then
+    raise exception 'invalid push token' using errcode = '22023';
+  end if;
+  if p_installation_id is null or p_generation is null or p_generation <= 0 then
+    raise exception 'invalid push registration order' using errcode = '22023';
+  end if;
+
+  select s.created_at into v_session_started_at
+  from auth.sessions s
+  where s.id = (auth.jwt()->>'session_id')::uuid and s.user_id = v_user_id;
+  if v_session_started_at is null then
+    raise exception 'active auth session required' using errcode = '42501';
+  end if;
+
+  v_token_hash := sha256(convert_to(p_token, 'UTF8'));
+  perform pg_advisory_xact_lock(hashtextextended(p_token, 90728));
+  select * into v_order from app_private.push_token_order where token_hash = v_token_hash;
+  if found then
+    if v_session_started_at < v_order.session_started_at then
+      return;
+    end if;
+    if v_order.legacy_unbound and v_session_started_at <= v_order.session_started_at then
+      return;
+    end if;
+    if v_order.installation_id = p_installation_id then
+      if p_generation <= v_order.generation then return; end if;
+    elsif v_session_started_at <= v_order.session_started_at then
+      return;
+    end if;
+  end if;
+
+  insert into app_private.push_token_order (token_hash, installation_id, generation, session_started_at)
+  values (v_token_hash, p_installation_id, p_generation, v_session_started_at)
+  on conflict (token_hash) do update set
+    installation_id = excluded.installation_id,
+    generation = excluded.generation,
+    legacy_unbound = false,
+    session_started_at = greatest(app_private.push_token_order.session_started_at, excluded.session_started_at);
+
+  insert into public.user_push_tokens (token, user_id, platform, updated_at)
+  values (p_token, v_user_id, p_platform, now())
+  on conflict (token) do update
+    set user_id = excluded.user_id,
+        platform = excluded.platform,
+        updated_at = now();
+end;
+$$;
+
+create or replace function public.unregister_push_token_v2(p_token text, p_installation_id uuid, p_generation bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_session_started_at timestamptz;
+  v_token_hash bytea;
+  v_order app_private.push_token_order%rowtype;
+begin
+  if v_user_id is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+  if p_token is null or p_token !~ '^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$' then
+    raise exception 'invalid push token' using errcode = '22023';
+  end if;
+  if p_installation_id is null or p_generation is null or p_generation <= 0 then
+    raise exception 'invalid push registration order' using errcode = '22023';
+  end if;
+
+  select s.created_at into v_session_started_at
+  from auth.sessions s
+  where s.id = (auth.jwt()->>'session_id')::uuid and s.user_id = v_user_id;
+  if v_session_started_at is null then
+    raise exception 'active auth session required' using errcode = '42501';
+  end if;
+
+  v_token_hash := sha256(convert_to(p_token, 'UTF8'));
+  perform pg_advisory_xact_lock(hashtextextended(p_token, 90728));
+  if exists (select 1 from public.user_push_tokens where token = p_token and user_id <> v_user_id) then
+    return;
+  end if;
+  select * into v_order from app_private.push_token_order where token_hash = v_token_hash;
+  if found and (v_order.installation_id <> p_installation_id
+    or v_session_started_at < v_order.session_started_at
+    or p_generation <= v_order.generation) then
+    return;
+  end if;
+
+  insert into app_private.push_token_order (token_hash, installation_id, generation, session_started_at)
+  values (v_token_hash, p_installation_id, p_generation, v_session_started_at)
+  on conflict (token_hash) do update set
+    generation = excluded.generation,
+    session_started_at = greatest(app_private.push_token_order.session_started_at, excluded.session_started_at);
+
+  delete from public.user_push_tokens
+  where token = p_token
+    and user_id = v_user_id;
+end;
+$$;
+
+revoke all on function public.register_push_token_v2(text,text,uuid,bigint) from public, anon, authenticated;
+grant execute on function public.register_push_token_v2(text,text,uuid,bigint) to authenticated;
+revoke all on function public.unregister_push_token_v2(text,uuid,bigint) from public, anon, authenticated;
+grant execute on function public.unregister_push_token_v2(text,uuid,bigint) to authenticated;
+
+insert into app_private.request_rate_rules (route, anon_per_minute, user_per_minute, note) values
+  ('rpc/register_push_token_v2', null, 10, 'generation-ordered mobile token registration'),
+  ('rpc/unregister_push_token_v2', null, 10, 'generation-ordered mobile token unbind');
+
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261118081000', 'push_token_order') on conflict do nothing;
+\echo '== 20261118082000 report_digest_leases'
+set local statement_timeout = 0;
+-- smoke: supabase/smoke/report_digest_leases.sql
+alter table public.content_reports
+  add column alert_batch_id uuid,
+  add column alert_lease_id uuid,
+  add column alert_leased_at timestamptz;
+
+create index content_reports_alert_batch_idx on public.content_reports (alert_batch_id)
+  where alerted_at is null and alert_batch_id is not null;
+
+create function public.claim_report_digest_batch(p_limit integer, p_lease_id uuid)
+returns table (id uuid, target_type text, target_id text, reason text, created_at timestamptz, batch_id uuid)
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_batch_id uuid;
+begin
+  if p_lease_id is null then
+    raise exception 'report digest lease ID required' using errcode = '22023';
+  end if;
+
+  perform pg_advisory_xact_lock(873119302);
+  select cr.alert_batch_id into v_batch_id
+  from public.content_reports cr
+  where cr.alert_batch_id is not null and cr.alerted_at is null
+    and (cr.alert_leased_at is null or cr.alert_leased_at < now() - interval '15 minutes')
+  order by cr.created_at, cr.id
+  limit 1;
+
+  if v_batch_id is null then
+    v_batch_id := gen_random_uuid();
+    with picked as (
+      select cr.id
+      from public.content_reports cr
+      where cr.alerted_at is null and cr.alert_batch_id is null and cr.status = 'open'
+      order by cr.created_at, cr.id
+      limit greatest(1, least(coalesce(p_limit, 50), 200))
+      for update skip locked
+    )
+    update public.content_reports cr
+    set alert_batch_id = v_batch_id
+    from picked where cr.id = picked.id;
+  end if;
+
+  return query
+  with claimed as (
+    update public.content_reports cr
+    set alert_lease_id = p_lease_id, alert_leased_at = now()
+    where cr.alert_batch_id = v_batch_id and cr.alerted_at is null
+      and (cr.alert_leased_at is null or cr.alert_leased_at < now() - interval '15 minutes')
+    returning cr.id, cr.target_type, cr.target_id, cr.reason, cr.created_at, cr.alert_batch_id
+  )
+  select c.id, c.target_type, c.target_id, c.reason, c.created_at, c.alert_batch_id
+  from claimed c order by c.created_at, c.id;
+end;
+$$;
+
+create function public.finish_report_digest_batch(
+  p_batch_id uuid, p_lease_id uuid, p_delivered boolean
+)
+returns integer
+language sql
+security invoker
+set search_path = ''
+as $$
+  with finished as (
+    update public.content_reports cr
+    set alerted_at = case when p_delivered then now() end,
+        alert_lease_id = null, alert_leased_at = null,
+        alert_batch_id = case when not p_delivered then cr.alert_batch_id end
+    where cr.alert_batch_id = p_batch_id and cr.alert_lease_id = p_lease_id
+      and cr.alerted_at is null and p_delivered is not null
+    returning cr.id
+  )
+  select count(*)::integer from finished;
+$$;
+
+revoke all on function public.claim_report_digest_batch(integer,uuid) from public, anon, authenticated;
+grant execute on function public.claim_report_digest_batch(integer,uuid) to service_role;
+revoke all on function public.finish_report_digest_batch(uuid,uuid,boolean) from public, anon, authenticated;
+grant execute on function public.finish_report_digest_batch(uuid,uuid,boolean) to service_role;
+
+create or replace function public.claim_content_reports_for_alert(p_limit integer default 50)
+returns table (id uuid, target_type text, target_id text, reason text, created_at timestamptz)
+language sql volatile security invoker set search_path = public
+as $$
+  with picked as (
+    select cr.id from public.content_reports cr
+    where cr.alerted_at is null and cr.alert_batch_id is null and cr.status = 'open'
+    order by cr.created_at
+    limit greatest(1, least(coalesce(p_limit, 50), 200))
+    for update skip locked
+  )
+  update public.content_reports cr set alerted_at = now()
+  from picked where cr.id = picked.id
+  returning cr.id, cr.target_type, cr.target_id, cr.reason, cr.created_at;
+$$;
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261118082000', 'report_digest_leases') on conflict do nothing;
+\echo '== 20261120000000 taste_eval_lab'
+set local statement_timeout = 0;
+-- smoke: supabase/smoke/20261120000000_taste_eval_lab.sql
+-- no-rehearsal: dev prototype schema validated by static migration check and local simulation suite
+-- Real-Life 50-Question Adaptive Taste Evaluation Lab
+-- Follows Hungry's Supabase security conventions:
+--   - Strict RLS enabled on all tables (no permissive `using (true)` / `with check (true)` writes)
+--   - Atomic `security definer` RPC with `set search_path = ''` for validated session ingestion
+--   - `security_invoker = true` summary view revoked from anon/authenticated (service_role / SQL editor only)
+
+create table if not exists public.taste_eval_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete set null,
+  participant_label text not null default 'anonymous',
+  engine_version text not null default 'v2-bayesian-ucb-mmr',
+  dietary_flags text[] not null default '{}',
+  stated_cravings text[] not null default '{}',
+  total_questions integer not null default 50 check (total_questions between 1 and 100),
+  completed_at timestamptz not null default now(),
+  learned_taste_vector jsonb not null,
+  personalized_late_hit_rate numeric(5,4) not null check (personalized_late_hit_rate between 0 and 1),
+  blind_control_hit_rate numeric(5,4) not null check (blind_control_hit_rate between 0 and 1),
+  perceived_tailoring_score smallint check (perceived_tailoring_score between 1 and 5),
+  off_target_dish_ids text[] not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.taste_eval_events (
+  id bigint generated always as identity primary key,
+  session_id uuid not null references public.taste_eval_sessions(id) on delete cascade,
+  question_index smallint not null check (question_index between 1 and 100),
+  phase text not null check (phase in ('explore', 'refine', 'exploit', 'blind_control')),
+  dish_id text not null,
+  dish_name text not null,
+  predicted_like_prob numeric(5,4) not null check (predicted_like_prob between 0 and 1),
+  uncertainty_score numeric(6,4) not null check (uncertainty_score >= 0),
+  action text not null check (action in ('dislike', 'like', 'love', 'skip')),
+  latency_ms integer not null check (latency_ms >= 0),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_taste_eval_events_session
+  on public.taste_eval_events(session_id, question_index);
+
+create index if not exists idx_taste_eval_sessions_engine
+  on public.taste_eval_sessions(engine_version, created_at desc);
+
+alter table public.taste_eval_sessions enable row level security;
+alter table public.taste_eval_events enable row level security;
+
+-- Lock down direct table access; writes go through validated RPC below
+revoke all on public.taste_eval_sessions from anon, authenticated;
+revoke all on public.taste_eval_events from anon, authenticated;
+
+-- Authenticated users may read only their own completed sessions if desired
+grant select on public.taste_eval_sessions to authenticated;
+create policy "read_own_taste_eval_sessions"
+  on public.taste_eval_sessions for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Atomic RPC for submitting a completed 50-question evaluation session + events
+create or replace function public.submit_taste_eval_session(
+  p_participant_label text,
+  p_engine_version text,
+  p_dietary_flags text[],
+  p_stated_cravings text[],
+  p_learned_taste_vector jsonb,
+  p_personalized_late_hit_rate numeric,
+  p_blind_control_hit_rate numeric,
+  p_perceived_tailoring_score smallint,
+  p_off_target_dish_ids text[],
+  p_events jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_session_id uuid;
+  v_event_count integer;
+begin
+  if p_events is null or jsonb_typeof(p_events) <> 'array' then
+    raise exception 'p_events must be a JSON array' using errcode = '22023';
+  end if;
+
+  v_event_count := jsonb_array_length(p_events);
+  if v_event_count < 1 or v_event_count > 100 then
+    raise exception 'p_events length must be between 1 and 100' using errcode = '22023';
+  end if;
+
+  insert into public.taste_eval_sessions (
+    user_id,
+    participant_label,
+    engine_version,
+    dietary_flags,
+    stated_cravings,
+    total_questions,
+    learned_taste_vector,
+    personalized_late_hit_rate,
+    blind_control_hit_rate,
+    perceived_tailoring_score,
+    off_target_dish_ids
+  ) values (
+    auth.uid(),
+    coalesce(nullif(left(trim(p_participant_label), 80), ''), 'anonymous'),
+    coalesce(nullif(left(trim(p_engine_version), 64), ''), 'v2-bayesian-ucb-mmr'),
+    coalesce(p_dietary_flags, '{}'),
+    coalesce(p_stated_cravings, '{}'),
+    v_event_count,
+    coalesce(p_learned_taste_vector, '{}'::jsonb),
+    greatest(0, least(1, coalesce(p_personalized_late_hit_rate, 0))),
+    greatest(0, least(1, coalesce(p_blind_control_hit_rate, 0))),
+    p_perceived_tailoring_score,
+    coalesce(p_off_target_dish_ids, '{}')
+  )
+  returning id into v_session_id;
+
+  insert into public.taste_eval_events (
+    session_id,
+    question_index,
+    phase,
+    dish_id,
+    dish_name,
+    predicted_like_prob,
+    uncertainty_score,
+    action,
+    latency_ms
+  )
+  select
+    v_session_id,
+    (elem->>'question_index')::smallint,
+    elem->>'phase',
+    left(coalesce(elem->>'dish_id', ''), 120),
+    left(coalesce(elem->>'dish_name', ''), 160),
+    greatest(0, least(1, (elem->>'predicted_like_prob')::numeric)),
+    greatest(0, (elem->>'uncertainty_score')::numeric),
+    elem->>'action',
+    greatest(0, (elem->>'latency_ms')::integer)
+  from jsonb_array_elements(p_events) as elem;
+
+  return v_session_id;
+end;
+$$;
+
+revoke all on function public.submit_taste_eval_session(
+  text, text, text[], text[], jsonb, numeric, numeric, smallint, text[], jsonb
+) from public;
+
+grant execute on function public.submit_taste_eval_session(
+  text, text, text[], text[], jsonb, numeric, numeric, smallint, text[], jsonb
+) to anon, authenticated, service_role;
+
+-- Cohort summary view (query from Supabase SQL Editor / service_role)
+create or replace view public.taste_eval_cohort_summary
+with (security_invoker = true) as
+select
+  s.engine_version,
+  count(distinct s.id) as completed_sessions,
+  round(avg(s.personalized_late_hit_rate) * 100, 1) as avg_late_hit_rate_pct,
+  round(avg(s.blind_control_hit_rate) * 100, 1) as avg_blind_control_hit_rate_pct,
+  round((avg(s.personalized_late_hit_rate) - avg(s.blind_control_hit_rate)) * 100, 1) as avg_lift_pp,
+  round(avg(s.perceived_tailoring_score), 2) as avg_user_rating_out_of_5
+from public.taste_eval_sessions s
+group by s.engine_version;
+
+revoke all on public.taste_eval_cohort_summary from anon, authenticated;
+grant select on public.taste_eval_cohort_summary to service_role;
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261120000000', 'taste_eval_lab') on conflict do nothing;
+\echo '== 20261123130000 media_assets_architecture'
+set local statement_timeout = 0;
+-- Additive migration for Hungry Media Architecture (Cloudflare R2 + Media Assets Registry)
+-- Non-breaking: keeps existing url / storage_path columns and triggers intact.
+
+create table if not exists public.media_assets (
+  id uuid primary key default gen_random_uuid(),
+  provider text not null default 'cloudflare_r2',
+  bucket text not null,
+  object_key text not null,
+  thumbnail_key text,
+  content_sha256 text,
+  mime_type text not null default 'image/webp',
+  width integer check (width > 0),
+  height integer check (height > 0),
+  byte_size bigint check (byte_size >= 0),
+  thumbhash text,
+  origin_type text not null default 'ai_generated',
+  is_ai_generated boolean not null default false,
+  source_archive text,
+  source_member text,
+  source_url text,
+  rights_status text not null default 'unverified',
+  moderation_status text not null default 'pending',
+  owner_user_id uuid,
+  version integer not null default 1,
+  created_at timestamptz not null default now(),
+  constraint uq_media_assets_provider_bucket_key unique (provider, bucket, object_key)
+);
+
+-- Indices for rapid lookup & deduplication
+create index if not exists idx_media_assets_sha256 on public.media_assets (content_sha256) where content_sha256 is not null;
+create index if not exists idx_media_assets_moderation on public.media_assets (moderation_status, rights_status);
+create index if not exists idx_media_assets_origin on public.media_assets (origin_type, is_ai_generated);
+
+-- Add additive foreign keys / asset pointers to existing relation tables
+alter table public.dish_images
+  add column if not exists media_asset_id uuid references public.media_assets(id) on delete set null;
+
+alter table public.venue_images
+  add column if not exists media_asset_id uuid references public.media_assets(id) on delete set null;
+
+alter table public.review_photos
+  add column if not exists media_asset_id uuid references public.media_assets(id) on delete set null;
+
+alter table public.post_media
+  add column if not exists media_asset_id uuid references public.media_assets(id) on delete set null;
+
+-- Row Level Security (RLS)
+alter table public.media_assets enable row level security;
+
+-- Public can read approved media assets
+drop policy if exists "public_read_approved_media_assets" on public.media_assets;
+create policy "public_read_approved_media_assets"
+  on public.media_assets
+  for select
+  using (moderation_status = 'approved');
+
+-- Authenticated owners can view their own assets even if pending
+drop policy if exists "owners_read_own_media_assets" on public.media_assets;
+create policy "owners_read_own_media_assets"
+  on public.media_assets
+  for select
+  to authenticated
+  using (owner_user_id = auth.uid());
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261123130000', 'media_assets_architecture') on conflict do nothing;
+\echo '== 20261123140000 seed_approved_media_assets'
+set local statement_timeout = 0;
+-- Seeding 398 approved AI dish media assets into public.media_assets
+insert into public.media_assets (
+  id, provider, bucket, object_key, thumbnail_key, content_sha256,
+  mime_type, width, height, byte_size, origin_type, is_ai_generated,
+  source_archive, source_member, rights_status, moderation_status, version
+) values
+  ('948c9a40-1ef6-50a0-8dcb-37aac453063c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/948c9a40-1ef6-50a0-8dcb-37aac453063c/v1/detail.webp', 'catalog/dish-assets/948c9a40-1ef6-50a0-8dcb-37aac453063c/v1/thumb.webp', 'ee16e7760e6f16c6277df967f48d425e6b4b7c6958c4bb179faebcef679b062e', 'image/webp', 1024, 1024, 139990, 'ai_generated', true, 'burger_king_batch1.zip', 'Whopper - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('dd086f0a-3f0b-5185-8834-1dff50f9f84d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/thumb.webp', '6d0bdf960e75ca391fda37f0e8407407886e7077d0ae3a5c860ee8c48b2ac215', 'image/webp', 1024, 1024, 124534, 'ai_generated', true, 'burger_king_batch1.zip', 'WHOPPER® - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('cda46cad-d151-5353-89ff-1f683360ccdb', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cda46cad-d151-5353-89ff-1f683360ccdb/v1/detail.webp', 'catalog/dish-assets/cda46cad-d151-5353-89ff-1f683360ccdb/v1/thumb.webp', 'a182cb228105d32432f2c173ea640788ca65c3cfd75d1c701cab8d81ec60c6b9', 'image/webp', 1024, 1024, 137110, 'ai_generated', true, 'burger_king_batch1.zip', 'Western WHOPPER® - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('a43aba4b-2cb8-58e0-b77f-27ec6fb60575', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a43aba4b-2cb8-58e0-b77f-27ec6fb60575/v1/detail.webp', 'catalog/dish-assets/a43aba4b-2cb8-58e0-b77f-27ec6fb60575/v1/thumb.webp', 'd88e2cb9ad8cb3b9857a5eb9ac975f1bf74ca7410c0e6ace086487942c27124b', 'image/webp', 1024, 1024, 138692, 'ai_generated', true, 'burger_king_batch1.zip', 'WHOPPER® with Cheese - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('3434719f-4f8f-5fe1-843e-4b27820c225d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3434719f-4f8f-5fe1-843e-4b27820c225d/v1/detail.webp', 'catalog/dish-assets/3434719f-4f8f-5fe1-843e-4b27820c225d/v1/thumb.webp', 'c317186e6827058bc6221e15b118b444d941259bafe3624b41e2d9683f8ff7e5', 'image/webp', 1024, 1024, 85196, 'ai_generated', true, 'burger_king_batch1.zip', 'Whopper Jr.® - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('2a74c27a-6e96-5802-a583-c5db437a30b5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2a74c27a-6e96-5802-a583-c5db437a30b5/v1/detail.webp', 'catalog/dish-assets/2a74c27a-6e96-5802-a583-c5db437a30b5/v1/thumb.webp', '9dae9b17f59fa74ec987904b2227b7b3d2b5321392451b52307b9a6f8a43640a', 'image/webp', 1024, 1024, 122478, 'ai_generated', true, 'burger_king_batch1.zip', 'Single Mushroom Swiss - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('72f64988-fc10-5b05-8a40-6b166df03a40', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/72f64988-fc10-5b05-8a40-6b166df03a40/v1/detail.webp', 'catalog/dish-assets/72f64988-fc10-5b05-8a40-6b166df03a40/v1/thumb.webp', '7f375c49b0046c71a7b653f0cd27fe62d10a92f577a9f6baec9903f1db810df0', 'image/webp', 1024, 1024, 68748, 'ai_generated', true, 'burger_king_batch1.zip', 'Cheeseburger - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('6a63d563-83e4-529e-8ee8-80510bebffd0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6a63d563-83e4-529e-8ee8-80510bebffd0/v1/detail.webp', 'catalog/dish-assets/6a63d563-83e4-529e-8ee8-80510bebffd0/v1/thumb.webp', 'dad3607294288bd5beb21dc46fffadc44b61c782ae04f310e4eaf419936a8324', 'image/webp', 1024, 1024, 79138, 'ai_generated', true, 'burger_king_batch1.zip', 'Hamburger - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('c6f94d50-962d-55d0-982e-d3217c55a86e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c6f94d50-962d-55d0-982e-d3217c55a86e/v1/detail.webp', 'catalog/dish-assets/c6f94d50-962d-55d0-982e-d3217c55a86e/v1/thumb.webp', '59e8f95e554d13d78d3dac0993b008ca1d66175099cf833a513753657391efa7', 'image/webp', 1024, 1024, 124290, 'ai_generated', true, 'burger_king_batch1.zip', 'Single BBQ Turkey Bacon - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('a90ee48c-82fc-5074-a465-c7899710c28a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a90ee48c-82fc-5074-a465-c7899710c28a/v1/detail.webp', 'catalog/dish-assets/a90ee48c-82fc-5074-a465-c7899710c28a/v1/thumb.webp', 'e4dee887cfa8e2552eef27fbbd8218329517efd45abee733de9fb6a2f419cb38', 'image/webp', 1024, 1024, 81722, 'ai_generated', true, 'burger_king_batch1.zip', 'Long Chicken™ - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('67f07f9a-a265-5c20-a0af-ad4e337710f6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/67f07f9a-a265-5c20-a0af-ad4e337710f6/v1/detail.webp', 'catalog/dish-assets/67f07f9a-a265-5c20-a0af-ad4e337710f6/v1/thumb.webp', 'ac3159e2a630257d3a3869ffe089a9588f79b0cf5484a8d2f3af146bf4183feb', 'image/webp', 1024, 1024, 108460, 'ai_generated', true, 'burger_king_batch1.zip', 'Tendergrill® Chicken - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('da9b7fe0-b125-597e-8dc3-0f9873322022', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/da9b7fe0-b125-597e-8dc3-0f9873322022/v1/detail.webp', 'catalog/dish-assets/da9b7fe0-b125-597e-8dc3-0f9873322022/v1/thumb.webp', '4d6d4ede5bab0ee485678ff5661d05420070fdcbfc53c5ef2f573cdc0b1a2ee3', 'image/webp', 1024, 1024, 92100, 'ai_generated', true, 'burger_king_batch1.zip', 'Mushroom Swiss Tendergrill® Chicken - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('13703b93-a120-56a3-89cb-bcbd9096eecc', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/13703b93-a120-56a3-89cb-bcbd9096eecc/v1/detail.webp', 'catalog/dish-assets/13703b93-a120-56a3-89cb-bcbd9096eecc/v1/thumb.webp', '98fc55fb7d9f58e590c292f974ba94523979af814644e64643d72373e2f7ba2e', 'image/webp', 1024, 1024, 117440, 'ai_generated', true, 'burger_king_batch1.zip', 'Spicy Chicken King - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('8a36e084-7bbe-5777-b460-52abd0a5ebd3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8a36e084-7bbe-5777-b460-52abd0a5ebd3/v1/detail.webp', 'catalog/dish-assets/8a36e084-7bbe-5777-b460-52abd0a5ebd3/v1/thumb.webp', 'ebc6dce464ab2c1fe98a7f7cc1a901a0a68f85c57b943db980eaa6c4272b9f31', 'image/webp', 1024, 1024, 84606, 'ai_generated', true, 'burger_king_batch1.zip', 'BBQ Chicken Burger - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('1e1023ac-e977-5a58-b343-f5a719ab7fb0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1e1023ac-e977-5a58-b343-f5a719ab7fb0/v1/detail.webp', 'catalog/dish-assets/1e1023ac-e977-5a58-b343-f5a719ab7fb0/v1/thumb.webp', '5a2ad351c430f7cb5e785d0a7eaff6f1e6e9152d6e82862257f4c138956994fc', 'image/webp', 1024, 1024, 84732, 'ai_generated', true, 'burger_king_batch1.zip', 'BK Nuggets - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('e8824adf-2d79-5a25-8e90-85b7bde6f0b7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e8824adf-2d79-5a25-8e90-85b7bde6f0b7/v1/detail.webp', 'catalog/dish-assets/e8824adf-2d79-5a25-8e90-85b7bde6f0b7/v1/thumb.webp', '863cba9f87e2c9a37254b7a8463d2a73ad93e33cce297559b396fb664996c5c5', 'image/webp', 1024, 1024, 142872, 'ai_generated', true, 'burger_king_batch1.zip', 'Ultimate Angus Classic BBQ™ - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('0a380fb7-531c-560a-a676-b2346f624b07', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0a380fb7-531c-560a-a676-b2346f624b07/v1/detail.webp', 'catalog/dish-assets/0a380fb7-531c-560a-a676-b2346f624b07/v1/thumb.webp', '36b1960a79a7b474f6f4628ca56be8ae569a66e495b1e5789422716220b4eea7', 'image/webp', 1024, 1024, 112164, 'ai_generated', true, 'burger_king_batch1.zip', 'Ultimate Angus Mushroom Swiss™ - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('e159424c-354d-5043-86dc-01d2ee9b57e3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e159424c-354d-5043-86dc-01d2ee9b57e3/v1/detail.webp', 'catalog/dish-assets/e159424c-354d-5043-86dc-01d2ee9b57e3/v1/thumb.webp', '505d3c286ab6e1ddd438fe203f0a4325ef77a646e45f7d654ffbf4264df3a15e', 'image/webp', 1024, 1024, 132384, 'ai_generated', true, 'burger_king_batch1.zip', 'Ultimate Chicken King - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('b80c77c3-3491-51d9-b47d-e4877bffb507', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b80c77c3-3491-51d9-b47d-e4877bffb507/v1/detail.webp', 'catalog/dish-assets/b80c77c3-3491-51d9-b47d-e4877bffb507/v1/thumb.webp', '8b8be0cf0fb1aea7422864c2d7a9384e2a6b7b427b42c94060b5745310c19155', 'image/webp', 1024, 1024, 86304, 'ai_generated', true, 'burger_king_batch1.zip', 'HERSHEY''S® Sundae Pie - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('972b15a5-4b6d-5bae-8740-0a84ec772733', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/972b15a5-4b6d-5bae-8740-0a84ec772733/v1/detail.webp', 'catalog/dish-assets/972b15a5-4b6d-5bae-8740-0a84ec772733/v1/thumb.webp', 'c1018726032d7c91484e1fbb6c57680ebcb203097a72daf356c158da7582ddc2', 'image/webp', 1024, 1024, 87760, 'ai_generated', true, 'burger_king_batch1.zip', 'Double Mushroom Swiss Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('e5e3df62-ac4c-5620-95cd-f51413a04216', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e5e3df62-ac4c-5620-95cd-f51413a04216/v1/detail.webp', 'catalog/dish-assets/e5e3df62-ac4c-5620-95cd-f51413a04216/v1/thumb.webp', 'f392ac6b48050b1051571bd83e156fdb26439e168883af2c71f7d8e4f216e2bf', 'image/webp', 1024, 1024, 97338, 'ai_generated', true, 'burger_king_batch1.zip', 'Double BBQ Turkey Bacon Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('e3a1c534-68f3-54be-aaa3-7cb86df9410c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e3a1c534-68f3-54be-aaa3-7cb86df9410c/v1/detail.webp', 'catalog/dish-assets/e3a1c534-68f3-54be-aaa3-7cb86df9410c/v1/thumb.webp', 'a49d66a8eee48a3cf272987fd4f6a8e52a4a0a75803d52d5b2582bb09aa5eccc', 'image/webp', 1024, 1024, 101012, 'ai_generated', true, 'burger_king_batch1.zip', 'Double Spicy Chicken King with Cheese Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('0717c1a6-7abd-55b1-ae67-52bad9515c93', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0717c1a6-7abd-55b1-ae67-52bad9515c93/v1/detail.webp', 'catalog/dish-assets/0717c1a6-7abd-55b1-ae67-52bad9515c93/v1/thumb.webp', '41b22597e425b00a0528b309a4eb131cc74cb197d993a9a8748d383d240acc0a', 'image/webp', 1024, 1024, 85714, 'ai_generated', true, 'burger_king_batch1.zip', 'Spicy Chicken King Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('ea27c329-09d1-5050-96a9-084028906137', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ea27c329-09d1-5050-96a9-084028906137/v1/detail.webp', 'catalog/dish-assets/ea27c329-09d1-5050-96a9-084028906137/v1/thumb.webp', '7e9a2ffdba28a4fb1a940125c5d79f2b5a94685a5c29bc42717472d22ceddc03', 'image/webp', 1024, 1024, 110426, 'ai_generated', true, 'burger_king_batch1.zip', 'Ultimate Chicken King Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('4e2a7d73-9390-55ba-b50f-721c7ead6c3a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4e2a7d73-9390-55ba-b50f-721c7ead6c3a/v1/detail.webp', 'catalog/dish-assets/4e2a7d73-9390-55ba-b50f-721c7ead6c3a/v1/thumb.webp', '162d1904cea4aebad99e66991c5d5578d52dacf18d0891cb9fda7ff2e31d30f6', 'image/webp', 1024, 1024, 172598, 'ai_generated', true, 'burger_king_batch1.zip', 'Double Rendang Beef - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('1f1c95d0-4267-56d3-b494-71c88a67d396', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1f1c95d0-4267-56d3-b494-71c88a67d396/v1/detail.webp', 'catalog/dish-assets/1f1c95d0-4267-56d3-b494-71c88a67d396/v1/thumb.webp', 'fdf57d7aa31602efc483ff0297d84da0ed45022bce044e8c31a84f803cd84c14', 'image/webp', 1024, 1024, 124560, 'ai_generated', true, 'burger_king_batch1.zip', 'Double Rendang Beef Upsized Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('27d5c708-2aaa-5a2a-8867-dc0d068db719', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/27d5c708-2aaa-5a2a-8867-dc0d068db719/v1/detail.webp', 'catalog/dish-assets/27d5c708-2aaa-5a2a-8867-dc0d068db719/v1/thumb.webp', 'bb07163bb7dd8a31649a468a889cbcafb7cfbbd888f206aefc56ea810c486c19', 'image/webp', 1024, 1024, 111292, 'ai_generated', true, 'burger_king_batch1.zip', 'Rendang Tendergrill Chicken - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('197a5cfd-0fb5-5b86-b5a7-627177ae92c2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/197a5cfd-0fb5-5b86-b5a7-627177ae92c2/v1/detail.webp', 'catalog/dish-assets/197a5cfd-0fb5-5b86-b5a7-627177ae92c2/v1/thumb.webp', '825abc0bd3986d4e54328b8c48961d6c5cf99ab79ba13f959e4ce5c5c4eb75d4', 'image/webp', 1024, 1024, 101416, 'ai_generated', true, 'burger_king_batch1.zip', 'Rendang Tendergrill Chicken Upsized Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('54f4f6a0-0d1c-5d8d-a1c4-0b4e29997900', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/54f4f6a0-0d1c-5d8d-a1c4-0b4e29997900/v1/detail.webp', 'catalog/dish-assets/54f4f6a0-0d1c-5d8d-a1c4-0b4e29997900/v1/thumb.webp', '31d159ae947fe3782bdb5567cb479a2abb994cdcf1c5ac0fdfe8379ef764403e', 'image/webp', 1024, 1024, 132738, 'ai_generated', true, 'burger_king_batch1.zip', 'Rendang Spicy Chicken King - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('a766889b-764c-5c95-be50-992cd75a28f5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a766889b-764c-5c95-be50-992cd75a28f5/v1/detail.webp', 'catalog/dish-assets/a766889b-764c-5c95-be50-992cd75a28f5/v1/thumb.webp', '8b85b77b4fa53f7e534570c8df21b39442a6b55106ca2f32a3ce135f6450a1c2', 'image/webp', 1024, 1024, 136966, 'ai_generated', true, 'burger_king_batch1.zip', 'Rendang Spicy Chicken King Upsized Meal - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('ba5d0e9f-375f-5691-aad7-6fe8dc810444', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ba5d0e9f-375f-5691-aad7-6fe8dc810444/v1/detail.webp', 'catalog/dish-assets/ba5d0e9f-375f-5691-aad7-6fe8dc810444/v1/thumb.webp', '968aa74150839c4ce44bde36c6b39f2c62f7086ff9263352b28d8c2894301aa1', 'image/webp', 1024, 1024, 64016, 'ai_generated', true, 'burger_king_batch1.zip', 'Chrysanthemum Cream Cheese Pie - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('4b06d256-15a9-5a6b-963f-2971eccead4e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4b06d256-15a9-5a6b-963f-2971eccead4e/v1/detail.webp', 'catalog/dish-assets/4b06d256-15a9-5a6b-963f-2971eccead4e/v1/thumb.webp', '527f0fdab26860511d1dc51d5042660af807ee35dde420c6062307a93d6269a9', 'image/webp', 1024, 1024, 73090, 'ai_generated', true, 'burger_king_batch1.zip', 'Mozzarella Cheese Sticks (4pc) - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('1939a382-4015-5904-998e-9491df20988c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1939a382-4015-5904-998e-9491df20988c/v1/detail.webp', 'catalog/dish-assets/1939a382-4015-5904-998e-9491df20988c/v1/thumb.webp', '3f0a1ed85903bdaf429a1cd32a7ee29acdea9e66e83e3d5e33cb7697087bc2b8', 'image/webp', 1024, 1024, 85380, 'ai_generated', true, 'burger_king_batch1.zip', 'Cempedak Mochi Bites (5pcs) - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('a216a511-6033-5253-ba4e-b60c2a8617a1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a216a511-6033-5253-ba4e-b60c2a8617a1/v1/detail.webp', 'catalog/dish-assets/a216a511-6033-5253-ba4e-b60c2a8617a1/v1/thumb.webp', '3668e0db4ea22bf6ef427de3fb565fa5a429cfae63dd5f295c5c9e02584c25b3', 'image/webp', 1024, 1024, 32832, 'ai_generated', true, 'burger_king_batch1.zip', 'Yuzu Cheesecake - Burger King.jpg', 'ai_illustrative', 'approved', 1),
+  ('b214ae88-0ff3-5567-aa4f-4dcd475c0bd8', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b214ae88-0ff3-5567-aa4f-4dcd475c0bd8/v1/detail.webp', 'catalog/dish-assets/b214ae88-0ff3-5567-aa4f-4dcd475c0bd8/v1/thumb.webp', '9f572d625ba51ac5cb8a0c6516b833205a3b6ae42775b0377f362b56c4000990', 'image/webp', 1024, 1024, 77488, 'ai_generated', true, 'cedele_batch1.zip', '5-Slice Cake Delight - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('f6c3bf92-3e11-5781-8af2-08f393486a59', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f6c3bf92-3e11-5781-8af2-08f393486a59/v1/detail.webp', 'catalog/dish-assets/f6c3bf92-3e11-5781-8af2-08f393486a59/v1/thumb.webp', '3563fefcf3eaa8b971d1e389d0da45dfbdfd51250179b5110ce08fadcfe248e2', 'image/webp', 1024, 1024, 81432, 'ai_generated', true, 'cedele_batch1.zip', 'Almond Biscotti Pack - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('ee801aca-263e-5f19-b830-47c5d4155aa9', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ee801aca-263e-5f19-b830-47c5d4155aa9/v1/detail.webp', 'catalog/dish-assets/ee801aca-263e-5f19-b830-47c5d4155aa9/v1/thumb.webp', 'f468b226678adeb83e413623bab3f8c8e5b3958eaf8f39277f5a27ab939714c2', 'image/webp', 1024, 1024, 93180, 'ai_generated', true, 'cedele_batch1.zip', 'Almond Croissant (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('d306bb69-b62b-5e95-ba2e-04631cf9f098', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d306bb69-b62b-5e95-ba2e-04631cf9f098/v1/detail.webp', 'catalog/dish-assets/d306bb69-b62b-5e95-ba2e-04631cf9f098/v1/thumb.webp', '78adfd35a61cd43d909db8dfc54a28d4800e3cd73fb51ec1e603491f0dd802f8', 'image/webp', 1024, 1024, 72864, 'ai_generated', true, 'cedele_batch1.zip', 'Almond Crunch Cookies Pack - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('3001abc0-dbcc-59cd-9b0f-00978f89e6fe', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3001abc0-dbcc-59cd-9b0f-00978f89e6fe/v1/detail.webp', 'catalog/dish-assets/3001abc0-dbcc-59cd-9b0f-00978f89e6fe/v1/thumb.webp', 'f32e97310fb6b32ef6fde86311e95dad3b1c1321b42d304cade231e6788b0597', 'image/webp', 1024, 1024, 100922, 'ai_generated', true, 'cedele_batch1.zip', 'Apple Blueberry Crumble Tart (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('eb15d9a3-99ac-5fe5-9ef7-26d24c1200a6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/eb15d9a3-99ac-5fe5-9ef7-26d24c1200a6/v1/detail.webp', 'catalog/dish-assets/eb15d9a3-99ac-5fe5-9ef7-26d24c1200a6/v1/thumb.webp', 'e58a24dc88a164ed0b587ba56dab1aba70b1f36784a60db9a11848156fd93b36', 'image/webp', 1024, 1024, 76482, 'ai_generated', true, 'cedele_batch1.zip', 'Avocado & Egg - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('33cfd5f7-c107-5845-a752-6d785fcd16fa', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/33cfd5f7-c107-5845-a752-6d785fcd16fa/v1/detail.webp', 'catalog/dish-assets/33cfd5f7-c107-5845-a752-6d785fcd16fa/v1/thumb.webp', '1b9c8147690988f8c5b6dfe191a16f42620697d78d30f20c5ab955f4fa4f9b1a', 'image/webp', 1024, 1024, 75530, 'ai_generated', true, 'cedele_batch1.zip', 'Azuki Brioche Bun (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('29942068-bf4a-57e4-9582-bc8faac5d5fe', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/29942068-bf4a-57e4-9582-bc8faac5d5fe/v1/detail.webp', 'catalog/dish-assets/29942068-bf4a-57e4-9582-bc8faac5d5fe/v1/thumb.webp', 'b2bbf6911ef80498aca272beb0f3f2ed26670324c50b69f3b6fa8883e7dcb205', 'image/webp', 1024, 1024, 48786, 'ai_generated', true, 'cedele_batch1.zip', 'BBQ Chicken & Coleslaw Wrap - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('6bbae0d8-fa07-53aa-bcd4-5f4a1fc9aa44', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6bbae0d8-fa07-53aa-bcd4-5f4a1fc9aa44/v1/detail.webp', 'catalog/dish-assets/6bbae0d8-fa07-53aa-bcd4-5f4a1fc9aa44/v1/thumb.webp', 'df13a2ada656b25f9b8e3d0a6fd777ffa3039ba3477f29a87004ddccf2dbf6df', 'image/webp', 1024, 1024, 164206, 'ai_generated', true, 'cedele_batch1.zip', 'Beetroot & Chocolate Chip Sourdough - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('7bc37bc5-b12d-5e60-bc4e-6284edd05e97', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7bc37bc5-b12d-5e60-bc4e-6284edd05e97/v1/detail.webp', 'catalog/dish-assets/7bc37bc5-b12d-5e60-bc4e-6284edd05e97/v1/thumb.webp', 'b06d1d722d863f8ab43662b03ab849e0bc379ceb582130207b160c7c3b596936', 'image/webp', 1024, 1024, 139584, 'ai_generated', true, 'cedele_batch1.zip', 'Black Forest Cake (7") - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('7d9368d0-1ae7-5e68-80d5-e48ae6d3c3d6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7d9368d0-1ae7-5e68-80d5-e48ae6d3c3d6/v1/detail.webp', 'catalog/dish-assets/7d9368d0-1ae7-5e68-80d5-e48ae6d3c3d6/v1/thumb.webp', '27fc2f8689a00c01d4a51daeafc85e9102a41c2186d20d190be1bfa63e48b52e', 'image/webp', 1024, 1024, 106114, 'ai_generated', true, 'cedele_batch1.zip', 'Black Forest Cake (Slice) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('9517ba78-5a7c-513c-94ca-95afd2170bb7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9517ba78-5a7c-513c-94ca-95afd2170bb7/v1/detail.webp', 'catalog/dish-assets/9517ba78-5a7c-513c-94ca-95afd2170bb7/v1/thumb.webp', 'e7ed7a1fe3ac5d45f227232ee698723e79e9dabc98c188aa7bc41fd88ab01e75', 'image/webp', 1024, 1024, 141744, 'ai_generated', true, 'cedele_batch1.zip', 'BLT - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('eb276586-e06d-5fbe-807b-e4cab83034f0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/eb276586-e06d-5fbe-807b-e4cab83034f0/v1/detail.webp', 'catalog/dish-assets/eb276586-e06d-5fbe-807b-e4cab83034f0/v1/thumb.webp', '83c0598a4aa1b0e9f66f8e14ce036a703ee9d7eb03ef2a1731041b1d16f391c8', 'image/webp', 1024, 1024, 158044, 'ai_generated', true, 'cedele_batch1.zip', 'Blue Pea Sourdough - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('80d7ab5d-ac79-5224-b7cf-9c1553b116ec', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/80d7ab5d-ac79-5224-b7cf-9c1553b116ec/v1/detail.webp', 'catalog/dish-assets/80d7ab5d-ac79-5224-b7cf-9c1553b116ec/v1/thumb.webp', '953e995feb70325b9858c39b876650c2d9a60b796c220a61638cd3a4bd13e6b3', 'image/webp', 1024, 1024, 66614, 'ai_generated', true, 'cedele_batch1.zip', 'Blueberry Melon Tartlet (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('22487902-d0df-553c-a59c-02db41fdc9f7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/22487902-d0df-553c-a59c-02db41fdc9f7/v1/detail.webp', 'catalog/dish-assets/22487902-d0df-553c-a59c-02db41fdc9f7/v1/thumb.webp', 'c5f33d9e8fa9344a85a307160fb39f0e1fd1f5ccc365fc63943322c029075355', 'image/webp', 1024, 1024, 85926, 'ai_generated', true, 'cedele_batch1.zip', 'Breakfast Brioche Bun (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('b552b9f7-fd64-5915-bc3c-7907655a9e76', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b552b9f7-fd64-5915-bc3c-7907655a9e76/v1/detail.webp', 'catalog/dish-assets/b552b9f7-fd64-5915-bc3c-7907655a9e76/v1/thumb.webp', '46d5cfb7662e660693b345b2d588a690ad1a0e71e655b8b960085afe32bdfe59', 'image/webp', 1024, 1024, 53472, 'ai_generated', true, 'cedele_batch1.zip', 'Butter Croissant (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('efa701b6-94dd-5e8d-9c81-ca516014f411', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/efa701b6-94dd-5e8d-9c81-ca516014f411/v1/detail.webp', 'catalog/dish-assets/efa701b6-94dd-5e8d-9c81-ca516014f411/v1/thumb.webp', '32cf8c3b809880cfb6aa8f4188c2cd3a1275df96e7b87acff26698c9042e74af', 'image/webp', 1024, 1024, 44182, 'ai_generated', true, 'cedele_batch1.zip', 'Cake & Brew Set - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('31e20895-8342-5a0b-ba29-a6647c3f1533', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/31e20895-8342-5a0b-ba29-a6647c3f1533/v1/detail.webp', 'catalog/dish-assets/31e20895-8342-5a0b-ba29-a6647c3f1533/v1/thumb.webp', '1d171ae76de13daada88e8e8e448403a2fafbe811213de7927618a2b8c7f8e4f', 'image/webp', 1024, 1024, 37530, 'ai_generated', true, 'cedele_batch1.zip', 'Cappuccino - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('f290269e-e534-5060-8384-6a655e19c7fe', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f290269e-e534-5060-8384-6a655e19c7fe/v1/detail.webp', 'catalog/dish-assets/f290269e-e534-5060-8384-6a655e19c7fe/v1/thumb.webp', 'e609513bfdf498cab5ea43a348d5f0d7f6e6819bc2b2ddb79de7cade6d942dec', 'image/webp', 1024, 1024, 69286, 'ai_generated', true, 'cedele_batch1.zip', 'Carrot Walnut Cake (7") - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('2bdaea16-8a55-5ccc-ae66-8126c09e490a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2bdaea16-8a55-5ccc-ae66-8126c09e490a/v1/detail.webp', 'catalog/dish-assets/2bdaea16-8a55-5ccc-ae66-8126c09e490a/v1/thumb.webp', '8340d7e3582262171ab38aa7ecaf63d86b69bdb0615ed1bf7d89f810bc715713', 'image/webp', 1024, 1024, 93004, 'ai_generated', true, 'cedele_batch1.zip', 'Cashew Lime Chicken Focaccia Tartine - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('e8aae21d-2be4-5d60-a84c-d88088f47dab', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e8aae21d-2be4-5d60-a84c-d88088f47dab/v1/detail.webp', 'catalog/dish-assets/e8aae21d-2be4-5d60-a84c-d88088f47dab/v1/thumb.webp', 'c5acbce94facb43b9c5fe8957c30ecce524ea5c1a838cfa4165b8ab07df18479', 'image/webp', 1024, 1024, 51578, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Almond Nut Butter - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('4d1de842-316c-536d-a941-38678560a7e5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4d1de842-316c-536d-a941-38678560a7e5/v1/detail.webp', 'catalog/dish-assets/4d1de842-316c-536d-a941-38678560a7e5/v1/thumb.webp', '9a7db3ed24216a4b8e8c148e13500bb33b5881f4892d071a9a6b8b0f80d0ed00', 'image/webp', 1024, 1024, 27754, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Hazelnut Butter - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('905f7836-9749-577e-b17f-005970e65ad1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/905f7836-9749-577e-b17f-005970e65ad1/v1/detail.webp', 'catalog/dish-assets/905f7836-9749-577e-b17f-005970e65ad1/v1/thumb.webp', '8e4e50c069fe2c3e68b6d11d484178d25855cf0f492ab9f9dd3635e148762d10', 'image/webp', 1024, 1024, 83806, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Mixed Seeds Cluster - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('9385348e-fed8-5b48-8b78-28ee5280cbe3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9385348e-fed8-5b48-8b78-28ee5280cbe3/v1/detail.webp', 'catalog/dish-assets/9385348e-fed8-5b48-8b78-28ee5280cbe3/v1/thumb.webp', '3ad91fb1949ea4aebacb621c0185442b3f7a28b2c17044be314d1ef4dd3649e9', 'image/webp', 1024, 1024, 74162, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Natural Paleo Mix - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('b4687f01-66fd-59db-9f0d-1c13471acd8a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b4687f01-66fd-59db-9f0d-1c13471acd8a/v1/detail.webp', 'catalog/dish-assets/b4687f01-66fd-59db-9f0d-1c13471acd8a/v1/thumb.webp', 'a8c8350cea743752517b03d212b237a5cef776c7c8c89e475aa5cb108218bd52', 'image/webp', 1024, 1024, 46934, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Organic Ginger Tea Bags - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('02dd6e3f-9a66-52cd-b2f4-1845263aa2dd', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/02dd6e3f-9a66-52cd-b2f4-1845263aa2dd/v1/detail.webp', 'catalog/dish-assets/02dd6e3f-9a66-52cd-b2f4-1845263aa2dd/v1/thumb.webp', '477df1ee56afbc12ca494814b57b0d1ae8a81759a7ff65ec000c69566e59f404', 'image/webp', 1024, 1024, 32900, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Organic Green Rooibos Tea Bags - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('ddb6b551-f0b3-59fa-979d-e92934a41a33', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ddb6b551-f0b3-59fa-979d-e92934a41a33/v1/detail.webp', 'catalog/dish-assets/ddb6b551-f0b3-59fa-979d-e92934a41a33/v1/thumb.webp', 'd18518d3fe7b95f6606f879368b7a5433dd0e8eeabfdf244299b7850aca64fb7', 'image/webp', 1024, 1024, 40044, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Organic Lemongrass Tea Bags - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('e21328df-f700-5905-b122-f4583bbc3e92', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e21328df-f700-5905-b122-f4583bbc3e92/v1/detail.webp', 'catalog/dish-assets/e21328df-f700-5905-b122-f4583bbc3e92/v1/thumb.webp', 'ece0aaa157fee2e545af81e6e943f98f6adaedb55d3a55b74a9bb7eba7d4f5a2', 'image/webp', 1024, 1024, 54088, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Organic Red Rooibos Tea Bags - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('a61bd0bb-c0bc-5754-aec6-8031163d0350', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a61bd0bb-c0bc-5754-aec6-8031163d0350/v1/detail.webp', 'catalog/dish-assets/a61bd0bb-c0bc-5754-aec6-8031163d0350/v1/thumb.webp', '1d00f6d0c6a7bd0abe92070c6fcaedf0f70bc0cb58582649c1665ed11173ecb4', 'image/webp', 1024, 1024, 62554, 'ai_generated', true, 'cedele_batch1.zip', 'Cedele Quick Fix Mix - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('7200995a-46c9-5265-b38f-573d113eb0f6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7200995a-46c9-5265-b38f-573d113eb0f6/v1/detail.webp', 'catalog/dish-assets/7200995a-46c9-5265-b38f-573d113eb0f6/v1/thumb.webp', '81647fe0b69f5005e701a73eab7264cc586b28ef7138538a1e6faba670671e4a', 'image/webp', 1024, 1024, 56108, 'ai_generated', true, 'cedele_batch1.zip', 'Cheese Scallion Scone (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('d162e729-90d4-50b1-8efa-99bbd5f2a872', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d162e729-90d4-50b1-8efa-99bbd5f2a872/v1/detail.webp', 'catalog/dish-assets/d162e729-90d4-50b1-8efa-99bbd5f2a872/v1/thumb.webp', 'f2d54ca97048a19a18a1596ce7e637d194f9fa585f026a86d640c96a60ee266f', 'image/webp', 1024, 1024, 76724, 'ai_generated', true, 'cedele_batch1.zip', 'Cherry Pistachio Slice (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('cf4e033d-5143-5069-b6ad-d59a86a2915b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cf4e033d-5143-5069-b6ad-d59a86a2915b/v1/detail.webp', 'catalog/dish-assets/cf4e033d-5143-5069-b6ad-d59a86a2915b/v1/thumb.webp', 'afdd7f1d25680b14d83471d2acde058f1d2dca4ca6faeea016c68734edf8daea', 'image/webp', 1024, 1024, 113424, 'ai_generated', true, 'cedele_batch1.zip', 'Chicken Basil Pesto - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('ef53664e-4ddb-517f-9b24-a887e2477e96', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ef53664e-4ddb-517f-9b24-a887e2477e96/v1/detail.webp', 'catalog/dish-assets/ef53664e-4ddb-517f-9b24-a887e2477e96/v1/thumb.webp', 'bb92dd8497e498d4041de25864b35dee6726c6bfc875eb35a3ec76496a65ba18', 'image/webp', 1024, 1024, 46694, 'ai_generated', true, 'cedele_batch1.zip', 'Chocolate Croissant (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('d3d744a5-5094-5ada-b614-00cfd06465ef', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d3d744a5-5094-5ada-b614-00cfd06465ef/v1/detail.webp', 'catalog/dish-assets/d3d744a5-5094-5ada-b614-00cfd06465ef/v1/thumb.webp', 'e61ad75a9e4d3b8d1b000c6ba72f77fcb035d62dc0ed181dbf399385d36a7d34', 'image/webp', 1024, 1024, 75016, 'ai_generated', true, 'cedele_batch1.zip', 'Chocolate Midnight Cookies Pack - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('85ef640b-2c9e-5f7f-a7d9-2473379afe39', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/85ef640b-2c9e-5f7f-a7d9-2473379afe39/v1/detail.webp', 'catalog/dish-assets/85ef640b-2c9e-5f7f-a7d9-2473379afe39/v1/thumb.webp', '6a1b968422d2e7c6be4cdcae53e49ef52e09e14566921ac8812f18d72de03b0f', 'image/webp', 1024, 1024, 67152, 'ai_generated', true, 'cedele_batch1.zip', 'Cinnamon Swirl - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('c5727eab-b1db-5943-8fb6-44e8b4bec54b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c5727eab-b1db-5943-8fb6-44e8b4bec54b/v1/detail.webp', 'catalog/dish-assets/c5727eab-b1db-5943-8fb6-44e8b4bec54b/v1/thumb.webp', 'afae8bf77d95900497b5a905657d0606c322166ba7ee6bbfa21d1b33eaa70de8', 'image/webp', 1024, 1024, 71828, 'ai_generated', true, 'cedele_batch1.zip', 'Classic Chocolate Chip Cookie (1 pc) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('2a955664-3d86-5339-a1bd-1ab496d6ceef', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2a955664-3d86-5339-a1bd-1ab496d6ceef/v1/detail.webp', 'catalog/dish-assets/2a955664-3d86-5339-a1bd-1ab496d6ceef/v1/thumb.webp', 'eaaf179fce00e95b4f0527120ef41b29f46f424b9ffedaa11ee8d2b1d972f483', 'image/webp', 1024, 1024, 71468, 'ai_generated', true, 'cedele_batch1.zip', 'Classic Chocolate Chip Cookies Pack - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('10ee9074-0dfa-512a-8fee-8b6ab5216b6d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/10ee9074-0dfa-512a-8fee-8b6ab5216b6d/v1/detail.webp', 'catalog/dish-assets/10ee9074-0dfa-512a-8fee-8b6ab5216b6d/v1/thumb.webp', 'e98f87f714f9d314ead83e03371d029e251d570fa7009087552d1efd33dd61f2', 'image/webp', 1024, 1024, 113934, 'ai_generated', true, 'cedele_batch1.zip', 'Cocoa Carrot Walnut Cake (7") - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('a2dc5b86-a725-5af3-a358-8c2a257878e0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a2dc5b86-a725-5af3-a358-8c2a257878e0/v1/detail.webp', 'catalog/dish-assets/a2dc5b86-a725-5af3-a358-8c2a257878e0/v1/thumb.webp', 'e42d7609d43d9f2d206a2cbb59c2bff79986205fb6a2dca6a12c8d9d01801442', 'image/webp', 1024, 1024, 97756, 'ai_generated', true, 'cedele_batch1.zip', 'Cocoa Carrot Walnut Cake (Slice) - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('675d834a-fa70-57e1-920f-c92a6c97157c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/675d834a-fa70-57e1-920f-c92a6c97157c/v1/detail.webp', 'catalog/dish-assets/675d834a-fa70-57e1-920f-c92a6c97157c/v1/thumb.webp', 'bd238b622252658a19ca5e8a7812407f64e0255158534db806c0639e881da57b', 'image/webp', 1024, 1024, 15362, 'ai_generated', true, 'cedele_batch1.zip', 'Cocoloco Coconut Water - Cedele.jpg', 'ai_illustrative', 'approved', 1),
+  ('8765a6f8-0726-5d53-9fc3-c87abbd1efd2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8765a6f8-0726-5d53-9fc3-c87abbd1efd2/v1/detail.webp', 'catalog/dish-assets/8765a6f8-0726-5d53-9fc3-c87abbd1efd2/v1/thumb.webp', '93b246ebda60888f7c910d4941b7486a3e49c8e520628b9c447fde419f5a9225', 'image/webp', 1024, 1024, 39544, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Earl Grey Lemon Tea (cold) - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('7210fc63-4558-52c7-a990-8d8e87215c88', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7210fc63-4558-52c7-a990-8d8e87215c88/v1/detail.webp', 'catalog/dish-assets/7210fc63-4558-52c7-a990-8d8e87215c88/v1/thumb.webp', 'fbefb44974dd12e492443b93a19781c7741207b539c12a7b2793d315be64e452', 'image/webp', 1024, 1024, 24810, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Lemongrass Juice (cold) - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('3211f8ac-98ad-52b9-a071-64ebe707eef3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3211f8ac-98ad-52b9-a071-64ebe707eef3/v1/detail.webp', 'catalog/dish-assets/3211f8ac-98ad-52b9-a071-64ebe707eef3/v1/thumb.webp', '5ab9aebdf36bb69b8ecb8187d1b1208ae9ee2e23b4412b49f3036e6407734c97', 'image/webp', 1024, 1024, 38666, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Roselle Drink (cold) - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('953fb58d-47f7-5f5d-9aa0-575c6793d103', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/953fb58d-47f7-5f5d-9aa0-575c6793d103/v1/detail.webp', 'catalog/dish-assets/953fb58d-47f7-5f5d-9aa0-575c6793d103/v1/thumb.webp', 'd452272ed92dc84e54fb90219250eccb240899e8f5e279ef68bcc820157a0684', 'image/webp', 1024, 1024, 15342, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Brewed Barley with Lemon Juice (Cold) - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('3aa10f38-d439-5bae-a7b0-f77d7896a49d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3aa10f38-d439-5bae-a7b0-f77d7896a49d/v1/detail.webp', 'catalog/dish-assets/3aa10f38-d439-5bae-a7b0-f77d7896a49d/v1/thumb.webp', '10f43769ac7099e17b53ebed0ea05c38a2a69ca0f358c79c928437dabfce3eaf', 'image/webp', 1024, 1024, 79284, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Oriental Salad in Special Vinegar Dressing - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('95dc766a-22c4-50a0-aa42-fe82df6042cc', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/95dc766a-22c4-50a0-aa42-fe82df6042cc/v1/detail.webp', 'catalog/dish-assets/95dc766a-22c4-50a0-aa42-fe82df6042cc/v1/thumb.webp', '8ac144fb6177bb234a0acf72e2ecca0165663453890e7e5e650ea94dc4258db3', 'image/webp', 1024, 1024, 56448, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Red Dates with Glutinous Rice - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('c04cca89-f8b1-50f8-8577-d6720c5ea40a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c04cca89-f8b1-50f8-8577-d6720c5ea40a/v1/detail.webp', 'catalog/dish-assets/c04cca89-f8b1-50f8-8577-d6720c5ea40a/v1/thumb.webp', '0c219a11fe293e55c495f18e63c1a0f6e1d37d7ee49bcc0640fbafbc0386e1d6', 'image/webp', 1024, 1024, 57272, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Fragrant Pork with Crushed Garlic - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('8c4bc1bb-5b4c-5c5b-8907-8bba45c423eb', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8c4bc1bb-5b4c-5c5b-8907-8bba45c423eb/v1/detail.webp', 'catalog/dish-assets/8c4bc1bb-5b4c-5c5b-8907-8bba45c423eb/v1/thumb.webp', '3b20b70598da3acb93714f5e7a612d11e03fae0302901e5ef7eed5339d35401e', 'image/webp', 1024, 1024, 40576, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Century Eggs with Diced Ginger - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('51ae6c80-1eb8-5b71-a213-87b7675ecbdf', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/51ae6c80-1eb8-5b71-a213-87b7675ecbdf/v1/detail.webp', 'catalog/dish-assets/51ae6c80-1eb8-5b71-a213-87b7675ecbdf/v1/thumb.webp', '101f1ff97bbe8ec0fbbcf28e527c1971879cb814a443a27bfeb80e9c452dfcec', 'image/webp', 1024, 1024, 38436, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Original Shanghainese Drunken Chicken - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('a1e075f2-86ff-5b0a-bf4c-4f733031532c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a1e075f2-86ff-5b0a-bf4c-4f733031532c/v1/detail.webp', 'catalog/dish-assets/a1e075f2-86ff-5b0a-bf4c-4f733031532c/v1/thumb.webp', '8cf6b7891a60cee7bca7a4014cbdd5bccfc5d82a3b299752016259bfa0b6c8ce', 'image/webp', 1024, 1024, 53404, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Crunchy Mini Cucumber in Spicy Sauce - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('8aedd926-e5b6-55dc-b19c-ffe658732958', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8aedd926-e5b6-55dc-b19c-ffe658732958/v1/detail.webp', 'catalog/dish-assets/8aedd926-e5b6-55dc-b19c-ffe658732958/v1/thumb.webp', '866092ab8ef8021173303d1ac55f4f222ef780bcead19e43f44cb5699edbb7d7', 'image/webp', 1024, 1024, 64690, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Sliced Duck in Crispy Spring Onion Pastry - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('014b3570-9a5c-5f03-8f22-98dd2c7bf556', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/014b3570-9a5c-5f03-8f22-98dd2c7bf556/v1/detail.webp', 'catalog/dish-assets/014b3570-9a5c-5f03-8f22-98dd2c7bf556/v1/thumb.webp', '58e2e16fe7ddc1ad5cbe831affee4b213a799eeb6feaa6349f35d2087e0f41a7', 'image/webp', 1024, 1024, 63250, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Green Chillies Stuffed with Marinated Minced Meat - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('8cd93bfc-468a-58f9-86a2-1d54aede8e15', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8cd93bfc-468a-58f9-86a2-1d54aede8e15/v1/detail.webp', 'catalog/dish-assets/8cd93bfc-468a-58f9-86a2-1d54aede8e15/v1/thumb.webp', '0702be00b5403cf48e905590e25c4ffb8fa3927302f5c988324e6da1589e32cf', 'image/webp', 1024, 1024, 59478, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Stewed Beancurd Cubes with Honey Sauce - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('9b1ab987-58c1-5af6-ab5e-f44016466618', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9b1ab987-58c1-5af6-ab5e-f44016466618/v1/detail.webp', 'catalog/dish-assets/9b1ab987-58c1-5af6-ab5e-f44016466618/v1/thumb.webp', '8c22d997daee19d94cc0ebde36aa0298488d7bcfaaac9788c7399095b4eeeebe', 'image/webp', 1024, 1024, 72214, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Honey & Vinegar Short Ribs - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('5610894a-5d23-56dc-bb47-27a479a5c9ba', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5610894a-5d23-56dc-bb47-27a479a5c9ba/v1/detail.webp', 'catalog/dish-assets/5610894a-5d23-56dc-bb47-27a479a5c9ba/v1/thumb.webp', '29e6db596d5bf1f8adf7298dfad5561d364660be8d426993be7bb80a1ed4e073', 'image/webp', 1024, 1024, 69970, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Cucumber Dressed with Garlic & Chili Oil - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('d29b6b0e-ee11-571a-904c-7e5ad32d2e02', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d29b6b0e-ee11-571a-904c-7e5ad32d2e02/v1/detail.webp', 'catalog/dish-assets/d29b6b0e-ee11-571a-904c-7e5ad32d2e02/v1/thumb.webp', 'fb921204ee308985016b855dd0fb6f5aa843ac17e5ad2636a82979f4b33e4f93', 'image/webp', 1024, 1024, 71342, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Steamed Shrimp & Pork Dumplings - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('852d33a3-9281-5852-b13d-9f673395e172', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/852d33a3-9281-5852-b13d-9f673395e172/v1/detail.webp', 'catalog/dish-assets/852d33a3-9281-5852-b13d-9f673395e172/v1/thumb.webp', '81948b09ec12baf5826633745a555af91a37982a046a475e4de7049cbe1c60b3', 'image/webp', 1024, 1024, 95622, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Steamed Vegetable & Pork Dumplings - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('8c75ede6-80b4-5c51-be33-a19b8e0cd8db', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8c75ede6-80b4-5c51-be33-a19b8e0cd8db/v1/detail.webp', 'catalog/dish-assets/8c75ede6-80b4-5c51-be33-a19b8e0cd8db/v1/thumb.webp', '14c07f51f715705d81ca9c6db10bfedb903739258160ab62adecbe6f399e7a8d', 'image/webp', 1024, 1024, 90046, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Steamed Shrimp & Pork Shao-Mai - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('3aeb7ccb-bcbc-5e3c-9cb1-7d5805578035', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3aeb7ccb-bcbc-5e3c-9cb1-7d5805578035/v1/detail.webp', 'catalog/dish-assets/3aeb7ccb-bcbc-5e3c-9cb1-7d5805578035/v1/thumb.webp', 'cd9ad69a7abe464b620b27899405073d5ffea30568338cad9fac714b402a9c19', 'image/webp', 1024, 1024, 74306, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Steamed Vegetarian Dumplings - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('16d14be2-448f-567d-8de7-bb7fe22e0214', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/16d14be2-448f-567d-8de7-bb7fe22e0214/v1/detail.webp', 'catalog/dish-assets/16d14be2-448f-567d-8de7-bb7fe22e0214/v1/thumb.webp', '084e260bb35f7ffc2f5d3599a6ce2a007e8ef9caecc55cfc56e74a438659ecb8', 'image/webp', 1024, 1024, 42412, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Vegetable & Pork Wantons Tossed in Well-Seasoned Chicken Sauce (Dry) - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('6f66153d-6bc0-58f6-a868-0f1734fa0727', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6f66153d-6bc0-58f6-a868-0f1734fa0727/v1/detail.webp', 'catalog/dish-assets/6f66153d-6bc0-58f6-a868-0f1734fa0727/v1/thumb.webp', 'ebbadaf89af98e58caff7b9a37a7beb6cce928656013d6bdbc6a32aa8a8ed940', 'image/webp', 1024, 1024, 47842, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Shrimp & Pork Wantons Tossed in Well-Seasoned Chicken Sauce (Dry) - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('5ce59d07-a799-51ab-b8eb-ef2fff4bf5dd', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5ce59d07-a799-51ab-b8eb-ef2fff4bf5dd/v1/detail.webp', 'catalog/dish-assets/5ce59d07-a799-51ab-b8eb-ef2fff4bf5dd/v1/thumb.webp', '633a81c27241a12ea7847dad9726671b145abed434c20114e2a1c42c662e648a', 'image/webp', 1024, 1024, 44076, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Oriental Wantons with Black Vinegar & Chilli Oil - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('13a01d7c-f748-5761-9d52-01948619afa3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/13a01d7c-f748-5761-9d52-01948619afa3/v1/detail.webp', 'catalog/dish-assets/13a01d7c-f748-5761-9d52-01948619afa3/v1/thumb.webp', 'b17d2776571f7a1d763e4555351a9fa6d0d16560b70df14947b2e2f29e4ca86d', 'image/webp', 1024, 1024, 79800, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Deep-fried Special Marinated Pork Chop - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('a5f91817-ff11-5ced-8b77-2b32ca325bca', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a5f91817-ff11-5ced-8b77-2b32ca325bca/v1/detail.webp', 'catalog/dish-assets/a5f91817-ff11-5ced-8b77-2b32ca325bca/v1/thumb.webp', '3f0a89593e1ba04f6700e7d347e0af141accf172fbb612980ed405508aa369de', 'image/webp', 1024, 1024, 78516, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Crispy Golden Prawn Pancake - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('80133518-7c68-59c4-af5c-bb84d9177f98', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/80133518-7c68-59c4-af5c-bb84d9177f98/v1/detail.webp', 'catalog/dish-assets/80133518-7c68-59c4-af5c-bb84d9177f98/v1/thumb.webp', '27f5ccf157e99cd7f91fb891d2166b50ca6c7d4d05a8caf53f1f8289cbfa1d10', 'image/webp', 1024, 1024, 62098, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Deep Fried Vegetable & Pork Wantons - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('f9d0a6de-819d-5a47-b2fa-109067378e58', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f9d0a6de-819d-5a47-b2fa-109067378e58/v1/detail.webp', 'catalog/dish-assets/f9d0a6de-819d-5a47-b2fa-109067378e58/v1/thumb.webp', 'e8a58ff871a7c91d6b1a5f69655bc07eb9f05ff13820394c266d81440b827a2e', 'image/webp', 1024, 1024, 59258, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Deep Fried Shrimp & Pork Wantons - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('92e67a3e-e690-5aae-b2d4-e4bbdc0b86ea', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/92e67a3e-e690-5aae-b2d4-e4bbdc0b86ea/v1/detail.webp', 'catalog/dish-assets/92e67a3e-e690-5aae-b2d4-e4bbdc0b86ea/v1/thumb.webp', '1b116a368e1513f5f90796ffa745222b7de1e4a377bb8d9718fd24e6fb8f6fab', 'image/webp', 1024, 1024, 76744, 'ai_generated', true, 'din_tai_fung_batch1.zip', 'Crispy Chicken Wings Marinated in Shrimp Paste - Din Tai Fung.jpg', 'ai_illustrative', 'approved', 1),
+  ('e125d9f7-f11c-53a2-be80-74d2d7f8120e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e125d9f7-f11c-53a2-be80-74d2d7f8120e/v1/detail.webp', 'catalog/dish-assets/e125d9f7-f11c-53a2-be80-74d2d7f8120e/v1/thumb.webp', 'bc4f47fcd9ded3eebbff177723ce78fc0c11ffdbd60318bfd9e0727f08f68fa7', 'image/webp', 1024, 1024, 41744, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Chawanmushi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('03dc28d9-2392-5162-b001-91b614b6c08b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/03dc28d9-2392-5162-b001-91b614b6c08b/v1/detail.webp', 'catalog/dish-assets/03dc28d9-2392-5162-b001-91b614b6c08b/v1/thumb.webp', '6a1b14b8639f2252fa9558d5a15998a461fc9a10000510030c8b7399ed680493', 'image/webp', 1024, 1024, 43090, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Corn Mayo Gunkan - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('bb99e6b6-5885-5350-b2d0-26a4fdba3b7d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/bb99e6b6-5885-5350-b2d0-26a4fdba3b7d/v1/detail.webp', 'catalog/dish-assets/bb99e6b6-5885-5350-b2d0-26a4fdba3b7d/v1/thumb.webp', '6666575004512382cdc86d9fb8c9c788157f4abf81b16c92ef865499be3ef879', 'image/webp', 1024, 1024, 31384, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Salmon Sushi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('a8b87d41-7509-561e-982a-50c961930885', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a8b87d41-7509-561e-982a-50c961930885/v1/detail.webp', 'catalog/dish-assets/a8b87d41-7509-561e-982a-50c961930885/v1/thumb.webp', '1c412332d314d0f3e1bf1049ccb4ecfadc9eed443b087047c7211150c00be6de', 'image/webp', 1024, 1024, 56152, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Salmon Sashimi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('f159acdc-4776-538e-a141-1165413418db', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f159acdc-4776-538e-a141-1165413418db/v1/detail.webp', 'catalog/dish-assets/f159acdc-4776-538e-a141-1165413418db/v1/thumb.webp', 'c09b62d8036d899c919796472ce9c8ddce7a228c36473d2bcb0ace1b654f24aa', 'image/webp', 1024, 1024, 56092, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Special Set C (12pcs) - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('4b871ce7-fa99-5248-9328-2778a39483ad', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4b871ce7-fa99-5248-9328-2778a39483ad/v1/detail.webp', 'catalog/dish-assets/4b871ce7-fa99-5248-9328-2778a39483ad/v1/thumb.webp', '229ff5eade1075eca5d31fb314e825d5ff57603d42c91a035ff779ebda18c13a', 'image/webp', 1024, 1024, 76392, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Kake Udon - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('a9bc123f-83c8-5586-b0f3-9a14251e5392', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a9bc123f-83c8-5586-b0f3-9a14251e5392/v1/detail.webp', 'catalog/dish-assets/a9bc123f-83c8-5586-b0f3-9a14251e5392/v1/thumb.webp', '081dbbe65b61fa9932620843d9837d192f80b9fa5362afb16a6642c490501757', 'image/webp', 1024, 1024, 45422, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Tamago Sushi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('4c93811f-fb1d-5618-980d-df2415f07d3b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4c93811f-fb1d-5618-980d-df2415f07d3b/v1/detail.webp', 'catalog/dish-assets/4c93811f-fb1d-5618-980d-df2415f07d3b/v1/thumb.webp', '7ccbcfd0826af72f2ad329f1c361670f9d376f94f89b11174656f5f0b12616a1', 'image/webp', 1024, 1024, 36778, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Salmon 3 Flavours - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('6d3d39a5-829c-567f-81e6-ea761e471638', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6d3d39a5-829c-567f-81e6-ea761e471638/v1/detail.webp', 'catalog/dish-assets/6d3d39a5-829c-567f-81e6-ea761e471638/v1/thumb.webp', 'ca724fe0cb0ed308054d816c9d67203cc43027043a0a229ccf823112514b65cd', 'image/webp', 1024, 1024, 91030, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Zaru Soba (Cold) - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('ebda9feb-4e3e-57a9-99ec-847a02461758', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ebda9feb-4e3e-57a9-99ec-847a02461758/v1/detail.webp', 'catalog/dish-assets/ebda9feb-4e3e-57a9-99ec-847a02461758/v1/thumb.webp', 'a393495f19b82ed3dfa85a15760fe35e6bec8c32de7cccd584417da13677a8a6', 'image/webp', 1024, 1024, 57852, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Ebikko Gunkan - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('aea33913-eb96-5750-bcda-dbf902aef898', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/aea33913-eb96-5750-bcda-dbf902aef898/v1/detail.webp', 'catalog/dish-assets/aea33913-eb96-5750-bcda-dbf902aef898/v1/thumb.webp', 'fc87b764a8687bb3060a06db886d82822da9831680d5c306038d452663102687', 'image/webp', 1024, 1024, 62144, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Special Set A (12pcs) - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('97c8447c-dfca-5316-9c2c-7423838271a2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/97c8447c-dfca-5316-9c2c-7423838271a2/v1/detail.webp', 'catalog/dish-assets/97c8447c-dfca-5316-9c2c-7423838271a2/v1/thumb.webp', '59852dd3fc8cee377589d9b839cbb020cc69569e118737609232edef27ba11a1', 'image/webp', 1024, 1024, 73536, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Special Set B (12pcs) - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('84be13a2-8de8-54ec-a69c-c0d6276a3b2b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/84be13a2-8de8-54ec-a69c-c0d6276a3b2b/v1/detail.webp', 'catalog/dish-assets/84be13a2-8de8-54ec-a69c-c0d6276a3b2b/v1/thumb.webp', '565add932988426f71f4b4805a14c4caabce5f623218f0d7cdd22fde91fc926d', 'image/webp', 1024, 1024, 56052, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Classic Set A (10pcs) - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('8727b2fd-69ee-5df9-b5a4-eab069e315d5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8727b2fd-69ee-5df9-b5a4-eab069e315d5/v1/detail.webp', 'catalog/dish-assets/8727b2fd-69ee-5df9-b5a4-eab069e315d5/v1/thumb.webp', '2c8d74d647e8f406fe75528be5f4345deb33dde2cce768d77603ce5bd76a9472', 'image/webp', 1024, 1024, 116886, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Party Set A (24pcs) - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('1d0470b4-fe9e-5570-b7c8-0f7d65b78eb2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1d0470b4-fe9e-5570-b7c8-0f7d65b78eb2/v1/detail.webp', 'catalog/dish-assets/1d0470b4-fe9e-5570-b7c8-0f7d65b78eb2/v1/thumb.webp', 'b07a65cf0edfe3a185feea2f21797641db7d24b1f28a73812dfc2fa31861650d', 'image/webp', 1024, 1024, 101662, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Teriyaki Chicken & Ebi Soba Bento - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('e41ba01c-df2c-596e-ba39-fa67e808219f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e41ba01c-df2c-596e-ba39-fa67e808219f/v1/detail.webp', 'catalog/dish-assets/e41ba01c-df2c-596e-ba39-fa67e808219f/v1/thumb.webp', '7a57c88ca265698c6fee8f726aef1f9de372edcefd05827579a3fef64d9942b5', 'image/webp', 1024, 1024, 119484, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Beef & Spicy Chicken Bento - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('64b49577-50fa-5ebf-9d94-de2d54846df7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/64b49577-50fa-5ebf-9d94-de2d54846df7/v1/detail.webp', 'catalog/dish-assets/64b49577-50fa-5ebf-9d94-de2d54846df7/v1/thumb.webp', '9fab1388dc918718892f7cb527b0cda7e1e33293ad776dbac7523ac76dbfaea4', 'image/webp', 1024, 1024, 89520, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Unagi & Ebi Bento - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('6397b43b-6bcb-591e-a85a-8b19cc111ce2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6397b43b-6bcb-591e-a85a-8b19cc111ce2/v1/detail.webp', 'catalog/dish-assets/6397b43b-6bcb-591e-a85a-8b19cc111ce2/v1/thumb.webp', 'fd1cc6ebb4a1d1ab0950aaa8a6a503a5042ac411cdc54bef7c18a50bd180db2f', 'image/webp', 1024, 1024, 98050, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Teriyaki Chicken & Ebi Bento - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('993b4847-4039-515a-9ad4-0d4217cd6e3d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/993b4847-4039-515a-9ad4-0d4217cd6e3d/v1/detail.webp', 'catalog/dish-assets/993b4847-4039-515a-9ad4-0d4217cd6e3d/v1/thumb.webp', '24ce6ec6962ebede98fdcaaacd5998b5ba5b15b464c24a557b4c5e0317cc6f1c', 'image/webp', 1024, 1024, 53974, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Lobster Salad & Ebikko Gunkan - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('42ba80eb-c93b-59f9-aca1-b44e28f26780', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/42ba80eb-c93b-59f9-aca1-b44e28f26780/v1/detail.webp', 'catalog/dish-assets/42ba80eb-c93b-59f9-aca1-b44e28f26780/v1/thumb.webp', 'c17a728ecb4f46a5fc76521e0375c337a71ca6570a71589ef36055823f01a475', 'image/webp', 1024, 1024, 68130, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Sukiyaki Beef (4pcs) Sushi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('55fa97ca-1d8e-5d45-838b-95c8547d84ed', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/55fa97ca-1d8e-5d45-838b-95c8547d84ed/v1/detail.webp', 'catalog/dish-assets/55fa97ca-1d8e-5d45-838b-95c8547d84ed/v1/thumb.webp', '9e526c2b7e411ef032a9ef2f2c39d8c9ebc2d256a0723b1bfa7074ba7738a5ee', 'image/webp', 1024, 1024, 106158, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Maze Soba - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('bf1208b2-3f9b-5467-9433-126b07b8d3ef', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/bf1208b2-3f9b-5467-9433-126b07b8d3ef/v1/detail.webp', 'catalog/dish-assets/bf1208b2-3f9b-5467-9433-126b07b8d3ef/v1/thumb.webp', '9225242fc698a24a51e43c493508f4dc45dad14628d38ce3c0df954bfddbdf70', 'image/webp', 1024, 1024, 42898, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Edomae Tamago Sushi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('b7ad1035-c346-5a9f-aefa-e68eba724b19', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b7ad1035-c346-5a9f-aefa-e68eba724b19/v1/detail.webp', 'catalog/dish-assets/b7ad1035-c346-5a9f-aefa-e68eba724b19/v1/thumb.webp', 'd1c2c04713927dc63710a24e412b28a541be53c03eedf5b4786be653527c3946', 'image/webp', 1024, 1024, 42550, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Kani & Tamago Sushi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('05ac11aa-3fcd-59d2-9d49-2c4aff95b6e0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/05ac11aa-3fcd-59d2-9d49-2c4aff95b6e0/v1/detail.webp', 'catalog/dish-assets/05ac11aa-3fcd-59d2-9d49-2c4aff95b6e0/v1/thumb.webp', '1c8593c6c5d12010eed995d9109d7f5fb3d0f62652acbdaa2708948f1191b77b', 'image/webp', 1024, 1024, 105702, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Soft Shell Crab - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('97af700e-a650-5d23-bebe-1018534a069c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/97af700e-a650-5d23-bebe-1018534a069c/v1/detail.webp', 'catalog/dish-assets/97af700e-a650-5d23-bebe-1018534a069c/v1/thumb.webp', '78e11932cd0054273dc6f7a613cf8ca89f5a8d038dce0614d7b5782d20047cbd', 'image/webp', 1024, 1024, 50860, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Gyoza - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('3e078cbf-ca84-5a5c-9672-8375a001d091', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3e078cbf-ca84-5a5c-9672-8375a001d091/v1/detail.webp', 'catalog/dish-assets/3e078cbf-ca84-5a5c-9672-8375a001d091/v1/thumb.webp', '57f82cde332ad2d2374abfcca503bc290cf0a30196994b64c28f20dc1cc21976', 'image/webp', 1024, 1024, 34490, 'ai_generated', true, 'genki_sushi_batch1.zip', 'French Fries - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('3c6f9422-35b6-589a-bf59-634dee9f363d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3c6f9422-35b6-589a-bf59-634dee9f363d/v1/detail.webp', 'catalog/dish-assets/3c6f9422-35b6-589a-bf59-634dee9f363d/v1/thumb.webp', '0eb4310749ff0a91d027fa8154fb55c784303716c2de33c8e170c9dc7ceb04df', 'image/webp', 1024, 1024, 85832, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Ebi Tempura Udon - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('0721d101-9ebe-53c9-b913-ae17e050567f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0721d101-9ebe-53c9-b913-ae17e050567f/v1/detail.webp', 'catalog/dish-assets/0721d101-9ebe-53c9-b913-ae17e050567f/v1/thumb.webp', 'd847f141e54c08c39cd5ffea0a5e366e3ce2bfe9e1cffcec799a1c3787703565', 'image/webp', 1024, 1024, 79852, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Beef Udon - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('3c3861b1-500c-52ce-9912-76fa9f0a2899', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3c3861b1-500c-52ce-9912-76fa9f0a2899/v1/detail.webp', 'catalog/dish-assets/3c3861b1-500c-52ce-9912-76fa9f0a2899/v1/thumb.webp', '5df07c048bfb522b7e949da2f678a92a2419c273aeb3aac6adac7ebd24748370', 'image/webp', 1024, 1024, 35510, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Rainbow Sushi - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('f87929e0-855b-56c3-b837-ae63f7765841', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f87929e0-855b-56c3-b837-ae63f7765841/v1/detail.webp', 'catalog/dish-assets/f87929e0-855b-56c3-b837-ae63f7765841/v1/thumb.webp', 'cf8c4491d1cf5ad93b27f431a0e596ce1233c0f318e1b11a58b69e3785db773d', 'image/webp', 1024, 1024, 30072, 'ai_generated', true, 'genki_sushi_batch1.zip', 'White Rice - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('3702d059-bdf2-53be-abaa-41a58a5eb296', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3702d059-bdf2-53be-abaa-41a58a5eb296/v1/detail.webp', 'catalog/dish-assets/3702d059-bdf2-53be-abaa-41a58a5eb296/v1/thumb.webp', 'a47d656aa76713869d2e125595a8aa5fd15f0fc5503697c3482b8dd671af57b5', 'image/webp', 1024, 1024, 43302, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Qoo Grape - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('8c500f8b-e253-57c6-9123-03efc901dc4a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8c500f8b-e253-57c6-9123-03efc901dc4a/v1/detail.webp', 'catalog/dish-assets/8c500f8b-e253-57c6-9123-03efc901dc4a/v1/thumb.webp', '08fe18e45aa1d54013505becd3fb926e0ae4a13988bcf047b37cdb2bd86a5785', 'image/webp', 1024, 1024, 27306, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Bottled Water - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('7436bec5-3535-5473-a7cc-b950dc5b6924', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7436bec5-3535-5473-a7cc-b950dc5b6924/v1/detail.webp', 'catalog/dish-assets/7436bec5-3535-5473-a7cc-b950dc5b6924/v1/thumb.webp', '884025c4c58256432d734bc1b0046a3eec0789d60a6c50cdfd8aa3040dd52480', 'image/webp', 1024, 1024, 43500, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Aomori Apple Juice - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('1b23f583-fb36-52bc-9dcb-232e49e05ce6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1b23f583-fb36-52bc-9dcb-232e49e05ce6/v1/detail.webp', 'catalog/dish-assets/1b23f583-fb36-52bc-9dcb-232e49e05ce6/v1/thumb.webp', 'fbcfa0787b368c05bedad1c19f878e3cbdfef04027859fdbc1346f0bfbc9eb76', 'image/webp', 1024, 1024, 49366, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Avocado Maki - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('ad4a6947-b665-5fa9-913d-08959bbbbf6e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ad4a6947-b665-5fa9-913d-08959bbbbf6e/v1/detail.webp', 'catalog/dish-assets/ad4a6947-b665-5fa9-913d-08959bbbbf6e/v1/thumb.webp', 'f77c4c6c5444f08b0b239981aae5ea7436d6235810ed568d711ce87305693a45', 'image/webp', 1024, 1024, 64368, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Kani Ponzu Handroll - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('902612db-21f0-5a22-bc92-1a138146d6d1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/902612db-21f0-5a22-bc92-1a138146d6d1/v1/detail.webp', 'catalog/dish-assets/902612db-21f0-5a22-bc92-1a138146d6d1/v1/thumb.webp', '5d7381d103993a3a80e7c5fa53760dce48c78c13a368b6bc4e9c4af3cf33ab29', 'image/webp', 1024, 1024, 55680, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Ebi Tempura Handroll - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('24f53356-4c0a-56ab-affe-efb49d08cb95', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/24f53356-4c0a-56ab-affe-efb49d08cb95/v1/detail.webp', 'catalog/dish-assets/24f53356-4c0a-56ab-affe-efb49d08cb95/v1/thumb.webp', '6b0c648034a4da09dea5182906a3899e9376bccf60e61c3437119eba7b8842a3', 'image/webp', 1024, 1024, 59748, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Tuna Salad Handroll - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('dfd9072b-c486-58b6-ab7d-0d0599a545c0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/dfd9072b-c486-58b6-ab7d-0d0599a545c0/v1/detail.webp', 'catalog/dish-assets/dfd9072b-c486-58b6-ab7d-0d0599a545c0/v1/thumb.webp', '42d7f4096f2211ff7ca6a59ff52ca2b17afcb774bdc2b0f0cadd32ce4b334077', 'image/webp', 1024, 1024, 59170, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Kani Ponzu Maki - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('73d73051-310a-5f7b-9f41-b44acbfd684e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/73d73051-310a-5f7b-9f41-b44acbfd684e/v1/detail.webp', 'catalog/dish-assets/73d73051-310a-5f7b-9f41-b44acbfd684e/v1/thumb.webp', '0577d5cfa9dc18f793061989f798988cb778245503067f84b31a6f3178d5fab5', 'image/webp', 1024, 1024, 71004, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Teriyaki Chicken Tempura Maki - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('cd5ec78b-2e6a-5f3a-b8aa-57c570014c6c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cd5ec78b-2e6a-5f3a-b8aa-57c570014c6c/v1/detail.webp', 'catalog/dish-assets/cd5ec78b-2e6a-5f3a-b8aa-57c570014c6c/v1/thumb.webp', 'a87ec9dca14aa027f369b219e710a3df240cbf00a3c46671b16012ce56807105', 'image/webp', 1024, 1024, 106490, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Akaebi Garlic Butter Tempura Maki - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('49d5c798-e5ab-5bcf-a511-dc59b79dc15f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/49d5c798-e5ab-5bcf-a511-dc59b79dc15f/v1/detail.webp', 'catalog/dish-assets/49d5c798-e5ab-5bcf-a511-dc59b79dc15f/v1/thumb.webp', 'eb9629bf20a1ed49151c36c11e48c4ec8a5f1cc51feb52958d3306515c234f5c', 'image/webp', 1024, 1024, 40230, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Tuna Salad Maki - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('e871ccea-8c34-5fc1-9fe6-cfea053ee1d7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e871ccea-8c34-5fc1-9fe6-cfea053ee1d7/v1/detail.webp', 'catalog/dish-assets/e871ccea-8c34-5fc1-9fe6-cfea053ee1d7/v1/thumb.webp', 'c5203cd990eab35d35349a0dfb1f24b0f5275bf6120bb129518fbd95ee14a16e', 'image/webp', 1024, 1024, 54684, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Kani Maki - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('287e1c8d-c923-5030-8932-2af1d106e79c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/287e1c8d-c923-5030-8932-2af1d106e79c/v1/detail.webp', 'catalog/dish-assets/287e1c8d-c923-5030-8932-2af1d106e79c/v1/thumb.webp', '37a744573490117ee9031fef01c6fcdec7e875b9913843a1db324b131a179389', 'image/webp', 1024, 1024, 73598, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Spicy Salmon Handroll - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('de60fffa-8b26-5fd4-bc3b-478ef59c84f7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/de60fffa-8b26-5fd4-bc3b-478ef59c84f7/v1/detail.webp', 'catalog/dish-assets/de60fffa-8b26-5fd4-bc3b-478ef59c84f7/v1/thumb.webp', 'e27d988bca09baf1488e1f45b3b843d217aea7209e4dd942492833cd41e4a522', 'image/webp', 1024, 1024, 67164, 'ai_generated', true, 'genki_sushi_batch1.zip', 'California Handroll - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('5722185f-9fbf-56ea-af99-3e9ef646a35a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5722185f-9fbf-56ea-af99-3e9ef646a35a/v1/detail.webp', 'catalog/dish-assets/5722185f-9fbf-56ea-af99-3e9ef646a35a/v1/thumb.webp', 'bb162745a552354b30f6e9671a901787b0720fe2f1ca60e754fa2f774af1ac69', 'image/webp', 1024, 1024, 48118, 'ai_generated', true, 'genki_sushi_batch1.zip', 'Salmon Handroll - Genki Sushi.jpg', 'ai_illustrative', 'approved', 1),
+  ('0b20721e-3830-5a51-81c2-120b75cb949f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0b20721e-3830-5a51-81c2-120b75cb949f/v1/detail.webp', 'catalog/dish-assets/0b20721e-3830-5a51-81c2-120b75cb949f/v1/thumb.webp', '45569e9c9e78e44465724f7b8c86f8f45647525132e7f2954e137e6519555cca', 'image/webp', 1024, 1024, 36816, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy Ala Carte - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('897645ee-bc9c-5b54-b5de-41bc836d7bb7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/897645ee-bc9c-5b54-b5de-41bc836d7bb7/v1/detail.webp', 'catalog/dish-assets/897645ee-bc9c-5b54-b5de-41bc836d7bb7/v1/thumb.webp', '70be05a53ef851a0cce553820af890abf1eb7cae7d174306a07d30555512d44f', 'image/webp', 1024, 1024, 58692, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy Only - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('0e6e324b-d13d-5a47-a024-a4146b3fcfe2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0e6e324b-d13d-5a47-a024-a4146b3fcfe2/v1/detail.webp', 'catalog/dish-assets/0e6e324b-d13d-5a47-a024-a4146b3fcfe2/v1/thumb.webp', '020872e44532f68260c93933c12df7200575555ec8a1ff8e6def456847db88a2', 'image/webp', 1024, 1024, 55346, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Spicy Chickenjoy Only - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('5c9daaf2-85e2-5ae7-bc48-102c57c4736b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5c9daaf2-85e2-5ae7-bc48-102c57c4736b/v1/detail.webp', 'catalog/dish-assets/5c9daaf2-85e2-5ae7-bc48-102c57c4736b/v1/thumb.webp', 'ed00108c36b8cbafa133447e9bf689565cb9f16368d4dce56892f41df936ed06', 'image/webp', 1024, 1024, 47864, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy with 1 Side - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('4ceef1a7-1f43-5645-b647-4aff46160df6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4ceef1a7-1f43-5645-b647-4aff46160df6/v1/detail.webp', 'catalog/dish-assets/4ceef1a7-1f43-5645-b647-4aff46160df6/v1/thumb.webp', '7a55c22d905a6715c12f3f23176b6d91c24bc0f9212e4ced85fb66b749fe5175', 'image/webp', 1024, 1024, 64874, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy with 1 Side Value Meal - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('9ddbfbd7-aa59-5ba1-bc7c-d8c394a2d59d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9ddbfbd7-aa59-5ba1-bc7c-d8c394a2d59d/v1/detail.webp', 'catalog/dish-assets/9ddbfbd7-aa59-5ba1-bc7c-d8c394a2d59d/v1/thumb.webp', '81cd509e52cd2d86bca6e964ca6e3d5608ca5e22fde5b127686815f275646468', 'image/webp', 1024, 1024, 66856, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy with 2 Sides - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('68d2448f-dd81-5005-82c5-38e37bfbd2ca', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/68d2448f-dd81-5005-82c5-38e37bfbd2ca/v1/detail.webp', 'catalog/dish-assets/68d2448f-dd81-5005-82c5-38e37bfbd2ca/v1/thumb.webp', 'e0b74981816e86b9cf24f2b02bca39f53fbcc61d87117eb6f143d7f1b9fb52bc', 'image/webp', 1024, 1024, 61796, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy with 2 Sides Value Meal - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('aaeb8c92-b63b-534d-bda2-1b0b49b384f7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/aaeb8c92-b63b-534d-bda2-1b0b49b384f7/v1/detail.webp', 'catalog/dish-assets/aaeb8c92-b63b-534d-bda2-1b0b49b384f7/v1/thumb.webp', 'b5023a9df003bc20bc93cd981f493be668753d78d7496285207131e572bad804', 'image/webp', 1024, 1024, 61056, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy with Fiesta Noodles - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('657840ac-14ea-598a-8b39-b4fa0db74871', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/657840ac-14ea-598a-8b39-b4fa0db74871/v1/detail.webp', 'catalog/dish-assets/657840ac-14ea-598a-8b39-b4fa0db74871/v1/thumb.webp', 'f760fe2e80182f19b82eaff306579b477e2bbd3c15715af15b60d31637ac566a', 'image/webp', 1024, 1024, 75812, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy with Fiesta Noodles Value Meal - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('090502f8-1873-51b8-8532-5e153f8a09fe', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/090502f8-1873-51b8-8532-5e153f8a09fe/v1/detail.webp', 'catalog/dish-assets/090502f8-1873-51b8-8532-5e153f8a09fe/v1/thumb.webp', '24350208be7006230877c68003497e2a6cd9e6f24c28ca623e94220cd7b2a009', 'image/webp', 1024, 1024, 86468, 'ai_generated', true, 'jollibee_batch1.zip', '1pc Chickenjoy Nasi Lemak Meal (D) - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('71fd698c-78a7-5763-a45e-d365ac89f57a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/71fd698c-78a7-5763-a45e-d365ac89f57a/v1/detail.webp', 'catalog/dish-assets/71fd698c-78a7-5763-a45e-d365ac89f57a/v1/thumb.webp', '18ddc594682ffd428526ee2072a5445f0f92a6b227ad6959cbc2fa3e928ecaef', 'image/webp', 1024, 1024, 58860, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy Meal (D) - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('b9512e12-0cb6-5d85-9112-9d02c1e51657', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b9512e12-0cb6-5d85-9112-9d02c1e51657/v1/detail.webp', 'catalog/dish-assets/b9512e12-0cb6-5d85-9112-9d02c1e51657/v1/thumb.webp', '43c6a24924482063c02ea74708ae7bc8adaaf31abd1889ab11f487f488832ea3', 'image/webp', 1024, 1024, 60952, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy with 1 Side - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('6b2eb381-d880-53c1-ba12-3a7a25b0f23f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6b2eb381-d880-53c1-ba12-3a7a25b0f23f/v1/detail.webp', 'catalog/dish-assets/6b2eb381-d880-53c1-ba12-3a7a25b0f23f/v1/thumb.webp', 'e1b55d7b208ede7abdd68224f1703397627f3ba00b0423605b4ceae7baca4b7d', 'image/webp', 1024, 1024, 69872, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy with 1 Side Value Meal - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('9457c75c-d203-53d3-9f34-394957b7d2e1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9457c75c-d203-53d3-9f34-394957b7d2e1/v1/detail.webp', 'catalog/dish-assets/9457c75c-d203-53d3-9f34-394957b7d2e1/v1/thumb.webp', '17e084239d7b34df6b58cf14e2a9f1896379c2ef531d6951a94daa51d253a533', 'image/webp', 1024, 1024, 59994, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy with 2 Sides - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('a7194a22-70f1-59fe-a3e5-4a48049c5475', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a7194a22-70f1-59fe-a3e5-4a48049c5475/v1/detail.webp', 'catalog/dish-assets/a7194a22-70f1-59fe-a3e5-4a48049c5475/v1/thumb.webp', 'f6b56841c8acc55efcdebb7703bd6fc4a425d2de6ee957f415aa66547366f664', 'image/webp', 1024, 1024, 62468, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy with 2 Sides Value Meal - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('95d0aa01-928a-5253-a2e8-8f6a656b8147', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/95d0aa01-928a-5253-a2e8-8f6a656b8147/v1/detail.webp', 'catalog/dish-assets/95d0aa01-928a-5253-a2e8-8f6a656b8147/v1/thumb.webp', 'e17f2eef7c8c0849ec61d180ffb0495d513c9aeedaad843670babbeaf46b19be', 'image/webp', 1024, 1024, 84570, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy with Burger Steak Meal (D) - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('d95f2575-355e-5567-8506-17e8987d6da5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d95f2575-355e-5567-8506-17e8987d6da5/v1/detail.webp', 'catalog/dish-assets/d95f2575-355e-5567-8506-17e8987d6da5/v1/thumb.webp', 'ea1848e398563b6c7d781d9da8e5d97d2b12652f3e3a01eb6cf31ef8c68833cb', 'image/webp', 1024, 1024, 79040, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy with Fiesta Noodles - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('0e996138-f11b-5a79-b431-a1468ddf2637', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0e996138-f11b-5a79-b431-a1468ddf2637/v1/detail.webp', 'catalog/dish-assets/0e996138-f11b-5a79-b431-a1468ddf2637/v1/thumb.webp', '670de1f48b19ec3244e0f49a33108dcb1e62c2072b999dbe24f359a747ecbf82', 'image/webp', 1024, 1024, 82384, 'ai_generated', true, 'jollibee_batch1.zip', '2pc Chickenjoy with Fiesta Noodles Value Meal - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('15a050ba-0a60-5f6c-bacb-0920ec9a41ab', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/15a050ba-0a60-5f6c-bacb-0920ec9a41ab/v1/detail.webp', 'catalog/dish-assets/15a050ba-0a60-5f6c-bacb-0920ec9a41ab/v1/thumb.webp', '03567b01e32538169e1b86d390fe50fb4f43d29921dc8e1fbb26e37ab609ffb7', 'image/webp', 1024, 1024, 73094, 'ai_generated', true, 'jollibee_batch1.zip', '3pc Chickenjoy Meal (D) - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('6d7dd611-3958-533f-a883-75cb768c1c64', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6d7dd611-3958-533f-a883-75cb768c1c64/v1/detail.webp', 'catalog/dish-assets/6d7dd611-3958-533f-a883-75cb768c1c64/v1/thumb.webp', '9bec0d259ca8e12cf8c050abd744ba621446da7f43171a740c21555c4f061920', 'image/webp', 1024, 1024, 55954, 'ai_generated', true, 'jollibee_batch1.zip', '3pc Chickenjoy with 1 Side - Jollibee.jpg', 'ai_illustrative', 'approved', 1),
+  ('59a73327-2383-5c6f-96aa-b7bb0163f060', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/59a73327-2383-5c6f-96aa-b7bb0163f060/v1/detail.webp', 'catalog/dish-assets/59a73327-2383-5c6f-96aa-b7bb0163f060/v1/thumb.webp', '8d893cc90703f6e74ce3832a62873fcfe9c4dbc66e1bb5d52d2799725f184b55', 'image/webp', 1024, 1024, 53956, 'ai_generated', true, 'kfc_batch1.zip', '1-FOR-1 Japanese Nanban Chicken Bites (6 pcs) (U.P. $13.90) - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('65d3d91c-58df-598c-a83d-2ca0d4b096e8', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/65d3d91c-58df-598c-a83d-2ca0d4b096e8/v1/detail.webp', 'catalog/dish-assets/65d3d91c-58df-598c-a83d-2ca0d4b096e8/v1/thumb.webp', 'd3e68649f14b24c6f03c3ccf4a842bf352f52e69321ff826df266530662b7105', 'image/webp', 1024, 1024, 63566, 'ai_generated', true, 'kfc_batch1.zip', '12 pcs Sweet Potato Mochi Ball (ALC) - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('466d4e1b-7b27-5301-8154-ff740728197e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/466d4e1b-7b27-5301-8154-ff740728197e/v1/detail.webp', 'catalog/dish-assets/466d4e1b-7b27-5301-8154-ff740728197e/v1/thumb.webp', 'd5ad11ca0e9030e07c3358e4c48c3f2e9ec4d5f8c6c20aad11a47fe36839adf0', 'image/webp', 1024, 1024, 71862, 'ai_generated', true, 'kfc_batch1.zip', '25% OFF Famous Bowl - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('05ea11cd-9936-5202-bc70-0b30b8580f91', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/05ea11cd-9936-5202-bc70-0b30b8580f91/v1/detail.webp', 'catalog/dish-assets/05ea11cd-9936-5202-bc70-0b30b8580f91/v1/thumb.webp', 'c2c1ec56d49eb19b3197b83473d92c00265be8f7dd5135c842a134cad0505227', 'image/webp', 1024, 1024, 31378, 'ai_generated', true, 'kfc_batch1.zip', 'Chipotle Honey Mustard Dip - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('a6ffe67f-c282-5377-89ad-002300710c2e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a6ffe67f-c282-5377-89ad-002300710c2e/v1/detail.webp', 'catalog/dish-assets/a6ffe67f-c282-5377-89ad-002300710c2e/v1/thumb.webp', 'c2733ecefefdb3ab3bd16751c4abb02605b317339befafe65b7f43d6dfebe2f8', 'image/webp', 1024, 1024, 74916, 'ai_generated', true, 'kfc_batch1.zip', 'Curry Macaroni Bowl ALC - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('3d1a8999-acdf-5511-8c8c-fe93fac19a16', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3d1a8999-acdf-5511-8c8c-fe93fac19a16/v1/detail.webp', 'catalog/dish-assets/3d1a8999-acdf-5511-8c8c-fe93fac19a16/v1/thumb.webp', '960c888062c9084b7f729b121b9cd1704ab6b8d4d92f5d376140f86a9515d02a', 'image/webp', 1024, 1024, 71418, 'ai_generated', true, 'kfc_batch1.zip', 'Curry Macaroni Bowl Box - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('b1250b4c-5425-541a-bbd9-bf687dfd2b98', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b1250b4c-5425-541a-bbd9-bf687dfd2b98/v1/detail.webp', 'catalog/dish-assets/b1250b4c-5425-541a-bbd9-bf687dfd2b98/v1/thumb.webp', 'e9ed0da4cb336cca0d8317bd6a1fe4754e766591ffad918a532a7c69b34ad3ac', 'image/webp', 1024, 1024, 78224, 'ai_generated', true, 'kfc_batch1.zip', 'Curry Macaroni Bowl Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('8394372f-4eb2-5788-b09b-08d6bab63d11', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', 'catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/thumb.webp', '92d9564482441824c059bc59749670416545cea2fc60af2fa3ee67a37ff27998', 'image/webp', 1024, 1024, 103246, 'ai_generated', true, 'kfc_batch1.zip', 'DoubleDip Party Box - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('2ccfb15c-82e2-568b-b463-e686b4155481', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2ccfb15c-82e2-568b-b463-e686b4155481/v1/detail.webp', 'catalog/dish-assets/2ccfb15c-82e2-568b-b463-e686b4155481/v1/thumb.webp', '7c84e6ea6f53d6b0e388ea9072d11079f2ebb62b918946b49586ca44b09ba339', 'image/webp', 1024, 1024, 67212, 'ai_generated', true, 'kfc_batch1.zip', 'Lil'' Chicken Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('038b910d-0c82-56de-ae8b-28ad7c20187b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/038b910d-0c82-56de-ae8b-28ad7c20187b/v1/detail.webp', 'catalog/dish-assets/038b910d-0c82-56de-ae8b-28ad7c20187b/v1/thumb.webp', 'a7093d7c8842c44794fb702870bb5b3706aa9cba73e1e5691fedd7448a49acae', 'image/webp', 1024, 1024, 66340, 'ai_generated', true, 'kfc_batch1.zip', 'Lil'' Tenders Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('eb439f02-4ee8-5f94-8b52-e7275211c836', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/eb439f02-4ee8-5f94-8b52-e7275211c836/v1/detail.webp', 'catalog/dish-assets/eb439f02-4ee8-5f94-8b52-e7275211c836/v1/thumb.webp', '7a7ed451c3fd8ac511c0f5246b29be6ac6a968102f73be4519bcdaa956a7ea92', 'image/webp', 1024, 1024, 81662, 'ai_generated', true, 'kfc_batch1.zip', 'Lil'' Tenders Twister Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('65854b34-8755-517c-b940-da9d29ccbb87', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/65854b34-8755-517c-b940-da9d29ccbb87/v1/detail.webp', 'catalog/dish-assets/65854b34-8755-517c-b940-da9d29ccbb87/v1/thumb.webp', 'fef4187ce9d90cc09f2fea1c1057d2da27565145bb0608b757d6138d24226a75', 'image/webp', 1024, 1024, 27362, 'ai_generated', true, 'kfc_batch1.zip', 'O.R Gravy - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('75ff3f9d-7017-5d12-88c3-037be41e5c2e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/75ff3f9d-7017-5d12-88c3-037be41e5c2e/v1/detail.webp', 'catalog/dish-assets/75ff3f9d-7017-5d12-88c3-037be41e5c2e/v1/thumb.webp', '372cc11ec281f5cd7b2c72207ad16e2c863b9965ac682f6c87f01ef2579bd4a9', 'image/webp', 1024, 1024, 53178, 'ai_generated', true, 'kfc_batch1.zip', 'Ruby K-Fizz (ALC) - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('95c54b84-3d72-54e0-b1a7-739b0558d3e4', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/95c54b84-3d72-54e0-b1a7-739b0558d3e4/v1/detail.webp', 'catalog/dish-assets/95c54b84-3d72-54e0-b1a7-739b0558d3e4/v1/thumb.webp', '08919dfbbce9b8601fd9275a38ca0f41f839036dc65e1ee90c0a71c9e503ed2d', 'image/webp', 1024, 1024, 47168, 'ai_generated', true, 'kfc_batch1.zip', 'Seoul Spicy Dip - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('72753138-ee98-5d44-8010-9c5639c196c5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/72753138-ee98-5d44-8010-9c5639c196c5/v1/detail.webp', 'catalog/dish-assets/72753138-ee98-5d44-8010-9c5639c196c5/v1/thumb.webp', '0a38f827912c57df3a742b6018ea77f365e08bc77218e686d17437bcda2ebfe4', 'image/webp', 1024, 1024, 81970, 'ai_generated', true, 'kfc_batch1.zip', '$5 BBQ Tenders Burger Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('e71e851d-76ec-512b-a2a6-6344a7635aed', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e71e851d-76ec-512b-a2a6-6344a7635aed/v1/detail.webp', 'catalog/dish-assets/e71e851d-76ec-512b-a2a6-6344a7635aed/v1/thumb.webp', '4366e5d451436fe0e86c54efa75f6cf4e781665717beb1b5c6caf90552721e3d', 'image/webp', 1024, 1024, 66292, 'ai_generated', true, 'kfc_batch1.zip', '$5.50 Cheesy Tenders Twister Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('0d4d98b7-a1c7-5597-880b-cdcf773ad31b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0d4d98b7-a1c7-5597-880b-cdcf773ad31b/v1/detail.webp', 'catalog/dish-assets/0d4d98b7-a1c7-5597-880b-cdcf773ad31b/v1/thumb.webp', '5c6a8191de1019c7dd935bec54774e65dfb4e17bcb55e12d7bb60a1e02a6f48e', 'image/webp', 1024, 1024, 81654, 'ai_generated', true, 'kfc_batch1.zip', '$5.50 Curry Macaroni Bowl Set - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('6fc05f33-de77-5e7f-8e34-5062644efb11', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6fc05f33-de77-5e7f-8e34-5062644efb11/v1/detail.webp', 'catalog/dish-assets/6fc05f33-de77-5e7f-8e34-5062644efb11/v1/thumb.webp', 'e9151f86cb743bb1ecd53934f5ef7351d1ac6daadb47acc6b5be38e8a1af9877', 'image/webp', 1024, 1024, 76800, 'ai_generated', true, 'kfc_batch1.zip', '$5.50 Famous Bowl Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('80c37ad6-657c-598d-b26b-209c1ac51fe7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/80c37ad6-657c-598d-b26b-209c1ac51fe7/v1/detail.webp', 'catalog/dish-assets/80c37ad6-657c-598d-b26b-209c1ac51fe7/v1/thumb.webp', 'c8a333c8792d015e9165a9afef95f6b2bf348c53a56c3c618592c7ac93fe2290', 'image/webp', 1024, 1024, 74258, 'ai_generated', true, 'kfc_batch1.zip', '$6.50 Mac N Cheese Bowl Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('69267936-9e7d-5db3-9562-fdb60209f444', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/69267936-9e7d-5db3-9562-fdb60209f444/v1/detail.webp', 'catalog/dish-assets/69267936-9e7d-5db3-9562-fdb60209f444/v1/thumb.webp', '2bfc5f16c86e7d4b67569dc57ef014aa8dbd92c4467ec2fedbe681a70d926f81', 'image/webp', 1024, 1024, 79908, 'ai_generated', true, 'kfc_batch1.zip', 'Cheesy Chicken Combo - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('687952b9-e1ec-5189-8293-d5e99232ae99', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/687952b9-e1ec-5189-8293-d5e99232ae99/v1/detail.webp', 'catalog/dish-assets/687952b9-e1ec-5189-8293-d5e99232ae99/v1/thumb.webp', '6fcc4792190009fb9674a78bb5404748492f0ef4c576eddaa19f3739d3885baf', 'image/webp', 1024, 1024, 94172, 'ai_generated', true, 'kfc_batch1.zip', 'The Loaded Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('359b1d5b-2a73-5c6e-985f-e8fbb2bf771a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/359b1d5b-2a73-5c6e-985f-e8fbb2bf771a/v1/detail.webp', 'catalog/dish-assets/359b1d5b-2a73-5c6e-985f-e8fbb2bf771a/v1/thumb.webp', '85529b1e4591979c286c369c4a4034e0e4996a660d05990ce7db00affa9da72c', 'image/webp', 1024, 1024, 79174, 'ai_generated', true, 'kfc_batch1.zip', 'The OR Sharing Bundle - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('2d2118a2-e549-5905-ad8b-be052dfc691f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2d2118a2-e549-5905-ad8b-be052dfc691f/v1/detail.webp', 'catalog/dish-assets/2d2118a2-e549-5905-ad8b-be052dfc691f/v1/thumb.webp', '6c290f8d947a5914981d6b636443ea953f6a779829db2aa52250cb1dfe7b8357', 'image/webp', 1024, 1024, 82934, 'ai_generated', true, 'kfc_batch1.zip', 'The Sharing Bundle - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('0f8bfff4-cc2e-552b-b33e-63440792469c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0f8bfff4-cc2e-552b-b33e-63440792469c/v1/detail.webp', 'catalog/dish-assets/0f8bfff4-cc2e-552b-b33e-63440792469c/v1/thumb.webp', 'c14a2016e0eb71b0b32dcd05d1c4d1a9fbde2d01c569840df9370ecb31700e31', 'image/webp', 1024, 1024, 117072, 'ai_generated', true, 'kfc_batch1.zip', 'The Stacker Combo - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('684081ff-1f11-5271-9573-2c16b10d18a4', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', 'catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/thumb.webp', '9c200aa322c063c80351a88c1caadfdbd026f59f9cbb9ba999c0953eabed54cd', 'image/webp', 1024, 1024, 73290, 'ai_generated', true, 'kfc_batch1.zip', '2 pcs Chicken Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('a4c40f6c-fae0-5334-b157-a853dd5f56d1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/thumb.webp', '700c740b616fbc5919749b9bb4454084f98a5fa00adced3c17fe6a7d1170c3d5', 'image/webp', 1024, 1024, 102636, 'ai_generated', true, 'kfc_batch1.zip', '3 pcs Chicken Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('5d1056c6-9239-5a0b-aa23-347076675d29', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', 'catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/thumb.webp', 'bebb5d6811db9dd98f0f26d75873e1d4b323719949057b37ea87e7f1e7aa75fb', 'image/webp', 1024, 1024, 107428, 'ai_generated', true, 'kfc_batch1.zip', '5 pcs Buddy Meal - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('0ef11605-884b-5c51-a4ae-1752c749adc5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', 'catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/thumb.webp', '6a5dbd05c3e0b992e26f0db9bc491595f54c9a76d7a5668b62ea1d22fbaf1c7e', 'image/webp', 1024, 1024, 74884, 'ai_generated', true, 'kfc_batch1.zip', '5 pcs Chicken Bucket - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('57ca9ecb-34e6-502b-9c2f-eadf0a36e087', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', 'catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/thumb.webp', '15a681c87a402daacad0157f2571d6fe7d9283c9af0fb80686e2ecaeffc7793d', 'image/webp', 1024, 1024, 77212, 'ai_generated', true, 'kfc_batch1.zip', '8 pcs Chicken Bucket - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('d23b47a0-335f-5883-9325-40101eb1a991', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/thumb.webp', '06d2f1febc6f46cf680e922bc9c50227265a1095f42604da05d2c2fbf26d75a7', 'image/webp', 1024, 1024, 114892, 'ai_generated', true, 'kfc_batch1.zip', '8 pcs Family Feast - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('14754240-c2c5-5a83-9f4c-6f72798e0dcc', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/14754240-c2c5-5a83-9f4c-6f72798e0dcc/v1/detail.webp', 'catalog/dish-assets/14754240-c2c5-5a83-9f4c-6f72798e0dcc/v1/thumb.webp', '5ebf44a867193a9bcfb2fc783398424274d29a5238ea43103018f428fdea69e2', 'image/webp', 1024, 1024, 74338, 'ai_generated', true, 'kfc_batch1.zip', 'Crispy Chicken Bites (6 pcs Meal) - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('088e3351-29e5-5a07-929a-4070efb563d5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', 'catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/thumb.webp', '38b51c9609acac7ad0b0e92b3866a3d6e35206f4b70f31873e0bdcc0b83c6107', 'image/webp', 1024, 1024, 106570, 'ai_generated', true, 'kfc_batch1.zip', 'Hot & Crispy Chicken - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('d37858f8-a742-5507-9d0b-c92cbbf30f28', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d37858f8-a742-5507-9d0b-c92cbbf30f28/v1/detail.webp', 'catalog/dish-assets/d37858f8-a742-5507-9d0b-c92cbbf30f28/v1/thumb.webp', '4870829c3a3ff19e5620b7e31e638d25862407a260faf457839ee0d7a361f43a', 'image/webp', 1024, 1024, 81836, 'ai_generated', true, 'kfc_batch1.zip', 'O.R. Tenders (3 pcs Meal) - KFC.jpg', 'ai_illustrative', 'approved', 1),
+  ('b86d5324-9b1e-5d99-b602-d43060b0846a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/thumb.webp', '24852b4e452398fa459cfad96134045ae3ea49900e6e9ef0af6d75904a57dae2', 'image/webp', 1024, 1024, 56138, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Apple Pie - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('71c6a964-d357-5f3d-a51d-807fc0137cb8', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', 'catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/thumb.webp', 'dc4da7c8d1419ecadfb9646f56ed933a8ba4ef1372fa5dd9e157e9949c4878dd', 'image/webp', 1024, 1024, 72996, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Big Breakfast - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('57016fbf-266a-54dc-bdb5-4e4e630a01ce', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', 'catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/thumb.webp', '28b8684beeea1b7d2de9c1a0bea6d5051baabb0cf8d6c0f7109f6bd0d3e8605e', 'image/webp', 1024, 1024, 117602, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Big Mac - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('2a62a639-ad57-5821-bcd7-29e561383bc5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', 'catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/thumb.webp', '521a91ac0cd8044d34170608d96a1c92c9d4c5ef68137db4831ec5c3f7ad7660', 'image/webp', 1024, 1024, 117572, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Buttermilk Crispy Chicken - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('7a8607c8-1f18-5483-a6fa-5b761f4b00d9', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', 'catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/thumb.webp', 'c39f567b3678a3d37d9da68bfbafa69a09f721123bbb5344fc0f35826aa4d3cc', 'image/webp', 1024, 1024, 64692, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Cheeseburger - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('438f3572-a430-5b77-bddf-65e8c80f82a8', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/438f3572-a430-5b77-bddf-65e8c80f82a8/v1/detail.webp', 'catalog/dish-assets/438f3572-a430-5b77-bddf-65e8c80f82a8/v1/thumb.webp', '1b900cdc93d58e7142d49053a070951e674cba62083ff4dd489469b61f68b77c', 'image/webp', 1024, 1024, 76142, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McCrispy (2pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('e609e125-6b83-5bc5-9681-6eb39bd8ab74', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e609e125-6b83-5bc5-9681-6eb39bd8ab74/v1/detail.webp', 'catalog/dish-assets/e609e125-6b83-5bc5-9681-6eb39bd8ab74/v1/thumb.webp', 'a5c43631801bbd91730ea73a061e9240dc0df63a92da26d5cb6e6babeebc55ad', 'image/webp', 1024, 1024, 126800, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McCrispy (6pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', 'catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/thumb.webp', '1b900cdc93d58e7142d49053a070951e674cba62083ff4dd489469b61f68b77c', 'image/webp', 1024, 1024, 76142, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McCrispy Signature (2pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('daa747be-383b-56e7-b79e-45fe0f527ec6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/thumb.webp', 'a5c43631801bbd91730ea73a061e9240dc0df63a92da26d5cb6e6babeebc55ad', 'image/webp', 1024, 1024, 126800, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McCrispy Signature (6pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('0f42fef2-032a-5429-a148-e6027fe99ed6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', 'catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/thumb.webp', '73befb6b3e29f69999884ca1d1243c7af35a29de08d17a8440202495ca2438d0', 'image/webp', 1024, 1024, 90934, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McCrispy Spicy (2pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('94b1ef2a-0cb6-56d1-86ed-faef755bcb35', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', 'catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/thumb.webp', '995f7b7f7e13cb38970b7c600a5498527efbfe225c4315ba30aa9ab833f93b28', 'image/webp', 1024, 1024, 148754, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McCrispy Spicy (6pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('5c906696-6de4-5c10-9bec-6a6732d467e0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', 'catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/thumb.webp', '718cc7f7d9665e70654cb5973fcc2f51c3ee467d8492aa516605491d7a0e7fd7', 'image/webp', 1024, 1024, 89318, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McNuggets (20pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('7cb51f89-fc04-5ba6-8c24-5868acf10c92', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', 'catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/thumb.webp', 'ef9b2dcbcec9413d48972954da75b956106dcec13c4f9cd355ca296ebcbdddd9', 'image/webp', 1024, 1024, 65616, 'ai_generated', true, 'mcdonald_s_part1_of_4.zip', 'Chicken McNuggets (6pc) - McDonald''s.jpg', 'ai_illustrative', 'approved', 1),
+  ('ea9f0d4d-4425-5cc1-bebe-be68a2f994ea', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ea9f0d4d-4425-5cc1-bebe-be68a2f994ea/v1/detail.webp', 'catalog/dish-assets/ea9f0d4d-4425-5cc1-bebe-be68a2f994ea/v1/thumb.webp', '81da5cb55747b24da5e2670603ea4852557580a4d84966d0b2e18b59d660edf8', 'image/webp', 1024, 1024, 39694, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', '100 Plus - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('1d98e98e-a0c0-51a1-a416-ab95b27b3cff', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1d98e98e-a0c0-51a1-a416-ab95b27b3cff/v1/detail.webp', 'catalog/dish-assets/1d98e98e-a0c0-51a1-a416-ab95b27b3cff/v1/thumb.webp', '3cec1c8c59343b38208eda28a51530cd8efe9dc5a259cce7178d822d194fc581', 'image/webp', 1024, 1024, 26910, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Barley Water - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('e7fcb838-91ec-5bad-9b75-d1d9f872825c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e7fcb838-91ec-5bad-9b75-d1d9f872825c/v1/detail.webp', 'catalog/dish-assets/e7fcb838-91ec-5bad-9b75-d1d9f872825c/v1/thumb.webp', 'a76569747e7960e1b32163b474add47a212e531896926ae25bd6c4a80c967279', 'image/webp', 1024, 1024, 17120, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Bottled Water - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('e4ae6655-685d-50b8-9c35-c814ae802ee3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e4ae6655-685d-50b8-9c35-c814ae802ee3/v1/detail.webp', 'catalog/dish-assets/e4ae6655-685d-50b8-9c35-c814ae802ee3/v1/thumb.webp', 'a1c244f77ef8121c5dff6fd364f657b9127cf0a6c35774d64371552c269925c8', 'image/webp', 1024, 1024, 52084, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Coca-Cola - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('a70b5ea7-a178-5048-b5ff-676ddbe5a225', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a70b5ea7-a178-5048-b5ff-676ddbe5a225/v1/detail.webp', 'catalog/dish-assets/a70b5ea7-a178-5048-b5ff-676ddbe5a225/v1/thumb.webp', '60349809fe032c4edc8c06878a4af91a2c4e9802b0fadcb2fdbc332ca1097a49', 'image/webp', 1024, 1024, 37866, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Iced Lemon Tea - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('e1ef68fd-2963-52b4-9975-cc0b237918a9', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e1ef68fd-2963-52b4-9975-cc0b237918a9/v1/detail.webp', 'catalog/dish-assets/e1ef68fd-2963-52b4-9975-cc0b237918a9/v1/thumb.webp', '6a1d25aec70d975a60cb3226e05d4f78f5a7329e99808f15a6b14448f1b586b8', 'image/webp', 1024, 1024, 53328, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Iced Milo - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('26819bce-ffb6-5565-b265-d804c81763ca', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/26819bce-ffb6-5565-b265-d804c81763ca/v1/detail.webp', 'catalog/dish-assets/26819bce-ffb6-5565-b265-d804c81763ca/v1/thumb.webp', '1d7a979ac19715c2dcdafff22180360e41f32ca5e7d59534efe244e5feffdd6b', 'image/webp', 1024, 1024, 30622, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Lime Juice - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('b8f47e31-4dc0-5ca1-a4c4-339c938edcf1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b8f47e31-4dc0-5ca1-a4c4-339c938edcf1/v1/detail.webp', 'catalog/dish-assets/b8f47e31-4dc0-5ca1-a4c4-339c938edcf1/v1/thumb.webp', 'a34867d31ff262a929fd0c7040fe8fa1c0c0b322ec54ef6246c1e1d69a99f4cc', 'image/webp', 1024, 1024, 36992, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Milo Dinosaur - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('0a31761a-b40c-519e-9139-fccd71f7df9d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0a31761a-b40c-519e-9139-fccd71f7df9d/v1/detail.webp', 'catalog/dish-assets/0a31761a-b40c-519e-9139-fccd71f7df9d/v1/thumb.webp', 'd0d6b7e030ecb5f2886bdaa53b379f6b78ba58c980fffccb27b476f741ae988a', 'image/webp', 1024, 1024, 15894, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Sugar Cane Juice - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('4ed31db8-f528-50b4-98f3-738da8a0910f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4ed31db8-f528-50b4-98f3-738da8a0910f/v1/detail.webp', 'catalog/dish-assets/4ed31db8-f528-50b4-98f3-738da8a0910f/v1/thumb.webp', 'e652718a7eb138ddfb46eab1d90a217e2075caed9b7df58bc6b0d7a2262aa5e6', 'image/webp', 1024, 1024, 70372, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Teh C - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('93336718-5a19-5ae7-a10a-0977927dd01f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/93336718-5a19-5ae7-a10a-0977927dd01f/v1/detail.webp', 'catalog/dish-assets/93336718-5a19-5ae7-a10a-0977927dd01f/v1/thumb.webp', '31b9f535dbbb6976017b5dec373f129404f5e56878aa012df19927fd8e6fabd5', 'image/webp', 1024, 1024, 44342, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Teh O - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('81c8907b-74cd-5d4a-bead-e492417f90c1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', 'catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/thumb.webp', '8abc087d6a24adac1ca98881b41e10c351b539b93d6721b127a85e8ea6fe06a8', 'image/webp', 1024, 1024, 95636, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Char Kway Teow - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('cc8e05cd-5642-581a-a43a-73f941488d18', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cc8e05cd-5642-581a-a43a-73f941488d18/v1/detail.webp', 'catalog/dish-assets/cc8e05cd-5642-581a-a43a-73f941488d18/v1/thumb.webp', '8b9856f448d38f32082802f36cda308fbf51e4326cd9de267557a2b91c0405b2', 'image/webp', 1024, 1024, 72920, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Chicken Rice Set (Half) - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('b58ab8f5-cd37-5170-8525-46c15fcaff16', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b58ab8f5-cd37-5170-8525-46c15fcaff16/v1/detail.webp', 'catalog/dish-assets/b58ab8f5-cd37-5170-8525-46c15fcaff16/v1/thumb.webp', '382e4ecd1cc5d5a3480f6d755b69358b3e5ac351547e03657cd51dae7e616e56', 'image/webp', 1024, 1024, 89032, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Chicken Satay (10 Sticks) - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('c821a48d-2152-5091-8a11-da409fc12b54', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c821a48d-2152-5091-8a11-da409fc12b54/v1/detail.webp', 'catalog/dish-assets/c821a48d-2152-5091-8a11-da409fc12b54/v1/thumb.webp', '708f4b8e49f14a6fd12d6212e35b369631d7da214535659878332251ba97d4fe', 'image/webp', 1024, 1024, 58318, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Egg Prata - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('8b980772-a25f-5981-a1ce-6c647a52ecf7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', 'catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/thumb.webp', '5e6c3608880e753833c62203a7897459a9e8068153fefe091b75c15bb142168c', 'image/webp', 1024, 1024, 57770, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Hainanese Chicken Rice - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('d84e54c0-b366-518e-93a2-085c30ebc118', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/thumb.webp', '71c7c96f557c0f64562de30e8e4b3c30952e0e7e998e7c1e2ceb54a1f154d782', 'image/webp', 1024, 1024, 74578, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Hokkien Mee - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('9d0594e9-1135-5b7d-95ea-7bc78654be99', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9d0594e9-1135-5b7d-95ea-7bc78654be99/v1/detail.webp', 'catalog/dish-assets/9d0594e9-1135-5b7d-95ea-7bc78654be99/v1/thumb.webp', '74fc41dcbc46c10fdd1debdc3a67f937249c6c7eacee05d316a59485c065ac57', 'image/webp', 1024, 1024, 94418, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Mixed Satay (10 Sticks) - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('27009649-7ec0-5b2c-91b7-e5222bb8ca0c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/27009649-7ec0-5b2c-91b7-e5222bb8ca0c/v1/detail.webp', 'catalog/dish-assets/27009649-7ec0-5b2c-91b7-e5222bb8ca0c/v1/thumb.webp', '1fe3daf944ce7772cfafa32414b89df4e848c3e84067fee8b80822aa3919869a', 'image/webp', 1024, 1024, 91788, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Mutton Satay (10 Sticks) - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('ff5e8a17-a92a-5e72-a43a-b5a25296bacd', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ff5e8a17-a92a-5e72-a43a-b5a25296bacd/v1/detail.webp', 'catalog/dish-assets/ff5e8a17-a92a-5e72-a43a-b5a25296bacd/v1/thumb.webp', '49e1f39a4b593cf29b49970ee87c33cb86a8f5d1420ecd1008b1d972eaab6e07', 'image/webp', 1024, 1024, 97608, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Nasi Lemak - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('a3d02ab1-3218-5653-b86f-ab5e7e7b7972', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a3d02ab1-3218-5653-b86f-ab5e7e7b7972/v1/detail.webp', 'catalog/dish-assets/a3d02ab1-3218-5653-b86f-ab5e7e7b7972/v1/thumb.webp', '129b11c9611edbd7d6d3c1b2cfd2a623ad6a74acbca5fa96cb1d69daced4c124', 'image/webp', 1024, 1024, 74626, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Plain Prata - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('cc16ec76-0019-5872-8d31-682722538d51', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cc16ec76-0019-5872-8d31-682722538d51/v1/detail.webp', 'catalog/dish-assets/cc16ec76-0019-5872-8d31-682722538d51/v1/thumb.webp', 'bd3e0a8f5b661df82ad7833d7dc666f708331703104a4c5b48b622d593460bd7', 'image/webp', 1024, 1024, 81130, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Roasted Chicken Rice - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('8e77c030-bd43-5594-90bf-47306e2f768c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8e77c030-bd43-5594-90bf-47306e2f768c/v1/detail.webp', 'catalog/dish-assets/8e77c030-bd43-5594-90bf-47306e2f768c/v1/thumb.webp', '1507f82614e36cfc04f2636522024a80272d51829e2044b0630db9c744e73110', 'image/webp', 1024, 1024, 92716, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Signature Laksa - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('cada36cf-bf39-501f-9ca2-9e6b12a7384a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cada36cf-bf39-501f-9ca2-9e6b12a7384a/v1/detail.webp', 'catalog/dish-assets/cada36cf-bf39-501f-9ca2-9e6b12a7384a/v1/thumb.webp', '9d208e8b8508a3cf1fd7bfa601c8e7a068269350f3215b366faddcc5951144f1', 'image/webp', 1024, 1024, 117738, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Dry Fried Live Frog 甘香 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('628a834f-2702-5f9e-b325-5bf840ee577b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/628a834f-2702-5f9e-b325-5bf840ee577b/v1/detail.webp', 'catalog/dish-assets/628a834f-2702-5f9e-b325-5bf840ee577b/v1/thumb.webp', 'cc447a4add9e6ea6d0d8f307cbadaa2bee0a8ad1b87a0955410499200b6a4797', 'image/webp', 1024, 1024, 121838, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Si Chuan Gong Bao Live Frog 川式宫保 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('e4eb04bd-6f2f-54f3-be96-cad71fa81db6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e4eb04bd-6f2f-54f3-be96-cad71fa81db6/v1/detail.webp', 'catalog/dish-assets/e4eb04bd-6f2f-54f3-be96-cad71fa81db6/v1/thumb.webp', '9adfd1f5d773726cc275e0692b328bcf828cfc90bacf17a57989fecb1c7afea4', 'image/webp', 1024, 1024, 90460, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Stir-fried with Ginger & Spring Onion Live Frog 姜葱爆炒 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('1e655fb7-e902-5e2d-b7af-97169bc7d138', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1e655fb7-e902-5e2d-b7af-97169bc7d138/v1/detail.webp', 'catalog/dish-assets/1e655fb7-e902-5e2d-b7af-97169bc7d138/v1/thumb.webp', 'b0baedb477b0c0bffc23f203e1d9fb6e735ec87d78bfcfc0a86fb61fa2e9837a', 'image/webp', 1024, 1024, 104460, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Stir-fried with Ginger & Plum Sauce Live Frog 梅香酱炒 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('a666a221-55b3-5eb2-b908-991a091c420a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a666a221-55b3-5eb2-b908-991a091c420a/v1/detail.webp', 'catalog/dish-assets/a666a221-55b3-5eb2-b908-991a091c420a/v1/thumb.webp', '5037b828912c2cacbd411a256361bffd833191f0e1567164b7f3f50e6c6b1ffd', 'image/webp', 1024, 1024, 116800, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Superior Stock Claypot Live Frog 高汤煲 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('c514a4ae-2c32-5de4-837c-fc0cbc3e143b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c514a4ae-2c32-5de4-837c-fc0cbc3e143b/v1/detail.webp', 'catalog/dish-assets/c514a4ae-2c32-5de4-837c-fc0cbc3e143b/v1/thumb.webp', 'e2a7a499e2b4bd499540f3864349412809e450618c8023b7b1c940ed64bc5bb4', 'image/webp', 1024, 1024, 82060, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Ginger Sliced Live Frog 姜丝 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('5e6f36ee-7a6a-59b1-9d07-a9533c8b5628', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5e6f36ee-7a6a-59b1-9d07-a9533c8b5628/v1/detail.webp', 'catalog/dish-assets/5e6f36ee-7a6a-59b1-9d07-a9533c8b5628/v1/thumb.webp', '5cbb18012fb2f69224398a9dcc5b9f3579a8d3bf38050132048ad26b43cc5fdc', 'image/webp', 1024, 1024, 92392, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Ginger Fried Live Frog 酥炸姜 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('7176eb74-4e8e-5369-aac3-5dee235c1f3b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7176eb74-4e8e-5369-aac3-5dee235c1f3b/v1/detail.webp', 'catalog/dish-assets/7176eb74-4e8e-5369-aac3-5dee235c1f3b/v1/thumb.webp', '7b1c491c006d8adc31e48bda5519f9ef23fc843b3fa36b40f3fc9f8c7be534f1', 'image/webp', 1024, 1024, 85740, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Salted Egg Squid 咸蛋 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('d2db7a80-1de0-5dd3-85e9-9664684860d3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d2db7a80-1de0-5dd3-85e9-9664684860d3/v1/detail.webp', 'catalog/dish-assets/d2db7a80-1de0-5dd3-85e9-9664684860d3/v1/thumb.webp', '106e1fa27b4015cbf9bebda588a328dca8708fc9839c4fe31cf90731269b5a68', 'image/webp', 1024, 1024, 124006, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Hot Plate Squid 铁板苏东 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('b595491e-eccd-53d0-9b25-1b06284c58ed', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b595491e-eccd-53d0-9b25-1b06284c58ed/v1/detail.webp', 'catalog/dish-assets/b595491e-eccd-53d0-9b25-1b06284c58ed/v1/thumb.webp', '486c59eda4223f791f942711915c41881ea1a339b690cf1cd2b37a7d6642faaa', 'image/webp', 1024, 1024, 77186, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Deep-fried Squid 酥炸 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('90cc7148-bb84-590b-a253-d50171e933c3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/90cc7148-bb84-590b-a253-d50171e933c3/v1/detail.webp', 'catalog/dish-assets/90cc7148-bb84-590b-a253-d50171e933c3/v1/thumb.webp', 'eebafc4c732d341d77ef124935ab68bbbc814008e4a59316fd775818623f7115', 'image/webp', 1024, 1024, 85958, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Squid Fried with Oats Flakes 麦片 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('f35d20d5-ddcd-5add-8f13-17074b83cc60', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f35d20d5-ddcd-5add-8f13-17074b83cc60/v1/detail.webp', 'catalog/dish-assets/f35d20d5-ddcd-5add-8f13-17074b83cc60/v1/thumb.webp', 'd33d54d5f16eab7160112244733fd94d7cb633a9d4265b1c098b9cdbe4e6c81d', 'image/webp', 1024, 1024, 89244, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Butter Stir-Fried Squid 牛油 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('033140cd-ed11-5d64-b484-d8616063a4ab', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/033140cd-ed11-5d64-b484-d8616063a4ab/v1/detail.webp', 'catalog/dish-assets/033140cd-ed11-5d64-b484-d8616063a4ab/v1/thumb.webp', '12c14ae62cdf6743602cfa68938f6d89ae736df81bcf5bfcc2b89d43965dea2f', 'image/webp', 1024, 1024, 98080, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Sambal Squid 参峇 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('ff3d4743-9175-534d-aed0-0c30a2c3a0cb', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ff3d4743-9175-534d-aed0-0c30a2c3a0cb/v1/detail.webp', 'catalog/dish-assets/ff3d4743-9175-534d-aed0-0c30a2c3a0cb/v1/thumb.webp', 'c0df23dfc83d9ba61ef8c11a44a4292af2f81bfa5c0b3f47e02e978c68f491f0', 'image/webp', 1024, 1024, 74330, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Spring Onion Ginger Squid 姜葱 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('fc9e2a03-064c-51b0-a6ba-873ec4bbcb48', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/fc9e2a03-064c-51b0-a6ba-873ec4bbcb48/v1/detail.webp', 'catalog/dish-assets/fc9e2a03-064c-51b0-a6ba-873ec4bbcb48/v1/thumb.webp', '0b763691045659b40579aec6f5323c6c34e560e30c7dc1578203dcb1fa794b98', 'image/webp', 1024, 1024, 82434, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Spicy Sauce Squid 辡子酱 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('d4433d3f-7199-53db-87ca-fd1ee62e1dec', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d4433d3f-7199-53db-87ca-fd1ee62e1dec/v1/detail.webp', 'catalog/dish-assets/d4433d3f-7199-53db-87ca-fd1ee62e1dec/v1/thumb.webp', 'de02e7951d4a7f5e4b569ce85f104326d2c231ab46ca6d44e9340606ccea3a74', 'image/webp', 1024, 1024, 135338, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Prawn Paste Fried Chicken 虾酱鸡 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('89d8348c-3bc3-5ee2-9e56-e718c2d0ca20', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/89d8348c-3bc3-5ee2-9e56-e718c2d0ca20/v1/detail.webp', 'catalog/dish-assets/89d8348c-3bc3-5ee2-9e56-e718c2d0ca20/v1/thumb.webp', 'a64c3d38359c413c0e59eda26520b005314c34e2d417b8bc6c9433547846bddb', 'image/webp', 1024, 1024, 90570, 'ai_generated', true, 'mixed_vegetable_rice_batch1.zip', 'Gong Bao Chicken Cubes 宫保鸡丁 - Mixed Vegetable Rice.jpg', 'ai_illustrative', 'approved', 1),
+  ('355fbf19-83bd-553e-a901-5120c29b53ef', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/355fbf19-83bd-553e-a901-5120c29b53ef/v1/detail.webp', 'catalog/dish-assets/355fbf19-83bd-553e-a901-5120c29b53ef/v1/thumb.webp', '3406ecb27842dc94d304ef63ad8d00a9da3760eb3227475601a4ccfdb0236263', 'image/webp', 1024, 1024, 62094, 'ai_generated', true, 'mos_burger_batch1.zip', '"Full Moon" Wagyu Tsukimi Burger Combo (Soup) - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('8ef30396-b855-5953-b06d-dfface4ca065', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8ef30396-b855-5953-b06d-dfface4ca065/v1/detail.webp', 'catalog/dish-assets/8ef30396-b855-5953-b06d-dfface4ca065/v1/thumb.webp', '280ead4687229a48846c6fca55ab548b03fd801c9b8443ef142bfdd7c6849d79', 'image/webp', 1024, 1024, 109900, 'ai_generated', true, 'mos_burger_batch1.zip', '2 x Duck Burger - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('b6a1b2a7-95d5-5079-be0a-b60767ce295c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b6a1b2a7-95d5-5079-be0a-b60767ce295c/v1/detail.webp', 'catalog/dish-assets/b6a1b2a7-95d5-5079-be0a-b60767ce295c/v1/thumb.webp', 'd402c17974b39765cddab1cbcd23fe2dd0d5f72c02e24bd8cf74cd2b1de0a207', 'image/webp', 1024, 1024, 16240, 'ai_generated', true, 'mos_burger_batch1.zip', 'Authentic Tea House Ayataka (500ml) - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('cc274a0c-8c36-5840-a102-559c5792b308', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cc274a0c-8c36-5840-a102-559c5792b308/v1/detail.webp', 'catalog/dish-assets/cc274a0c-8c36-5840-a102-559c5792b308/v1/thumb.webp', '997c66f25c7a36d55edcfa20e3fd4dc6cb764b21a12b527618abf917ebb57053', 'image/webp', 1024, 1024, 123224, 'ai_generated', true, 'mos_burger_batch1.zip', 'Avocado Wagyu Burger - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('f500dd85-ccbb-5d84-9299-1e88e895ef10', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f500dd85-ccbb-5d84-9299-1e88e895ef10/v1/detail.webp', 'catalog/dish-assets/f500dd85-ccbb-5d84-9299-1e88e895ef10/v1/thumb.webp', 'c6205208a70e32ec42d7653f541195c8b391afa66438e8dc9d31584b2eeccc14', 'image/webp', 1024, 1024, 103910, 'ai_generated', true, 'mos_burger_batch1.zip', 'Braised Duck Burger - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('f7d90e89-82f4-5675-9914-df5d44d1fdb6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f7d90e89-82f4-5675-9914-df5d44d1fdb6/v1/detail.webp', 'catalog/dish-assets/f7d90e89-82f4-5675-9914-df5d44d1fdb6/v1/thumb.webp', 'a882586979df215dad39753aa77313406203935314d211cde7f4a8ec4e781499', 'image/webp', 1024, 1024, 62072, 'ai_generated', true, 'mos_burger_batch1.zip', 'Braised Duck Burger Combo - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('fb488fc3-c220-519c-a76b-bbfb064d5534', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/fb488fc3-c220-519c-a76b-bbfb064d5534/v1/detail.webp', 'catalog/dish-assets/fb488fc3-c220-519c-a76b-bbfb064d5534/v1/thumb.webp', '53c75499297063bf48ec1b0ca280a5c579bbd45e92bc16c30931003ad1d78d5c', 'image/webp', 1024, 1024, 63050, 'ai_generated', true, 'mos_burger_batch1.zip', 'Butterfly Prawns (6pcs- 15pcs) - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('c4f0bd88-ce8e-5046-8d26-aa6797f5240f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c4f0bd88-ce8e-5046-8d26-aa6797f5240f/v1/detail.webp', 'catalog/dish-assets/c4f0bd88-ce8e-5046-8d26-aa6797f5240f/v1/thumb.webp', '6aa13f074416e25ab1c048887aca22cfebbf24aa6e14afe7d991f7db45001505', 'image/webp', 1024, 1024, 110454, 'ai_generated', true, 'mos_burger_batch1.zip', 'Cheese Burger - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('d38e5fcf-dfd0-538e-ad37-bfb5c108ab3f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d38e5fcf-dfd0-538e-ad37-bfb5c108ab3f/v1/detail.webp', 'catalog/dish-assets/d38e5fcf-dfd0-538e-ad37-bfb5c108ab3f/v1/thumb.webp', '18a70f75c061851af2384f98e079ad205dfb6e7e9f8f39d93a0c035f14c6fcf7', 'image/webp', 1024, 1024, 89096, 'ai_generated', true, 'mos_burger_batch1.zip', 'Chicken Burger - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('d0b7a81b-b9f6-5894-9a21-c05ab3a3af78', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d0b7a81b-b9f6-5894-9a21-c05ab3a3af78/v1/detail.webp', 'catalog/dish-assets/d0b7a81b-b9f6-5894-9a21-c05ab3a3af78/v1/thumb.webp', 'f07d2f62fb5caacf625c8c3b82f622b1c505a73f8dcec332e5efbbc5b781afbd', 'image/webp', 1024, 1024, 84052, 'ai_generated', true, 'mos_burger_batch1.zip', 'Chicken Ham & Omelet Burger - MOS Burger.jpg', 'ai_illustrative', 'approved', 1),
+  ('2a7d6964-018a-533d-82e5-7eb67a493e1b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', 'catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/thumb.webp', '132eac3e0d7b5b10d36514d5d359c890410732a0ff3bfc716093b69526620dcc', 'image/webp', 1024, 1024, 33416, 'ai_generated', true, 'mr_bean_batch1.zip', '3 in 1 Riceballs - Mr Bean.jpg', 'ai_illustrative', 'approved', 1),
+  ('42d3aedb-503b-565d-a13b-c2d62fd92041', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/42d3aedb-503b-565d-a13b-c2d62fd92041/v1/detail.webp', 'catalog/dish-assets/42d3aedb-503b-565d-a13b-c2d62fd92041/v1/thumb.webp', 'dc9c6f573c71741eb3072256b9622a614e44ab2e5df31d65c0bd15d0acdc21d1', 'image/webp', 1024, 1024, 173400, 'ai_generated', true, 'mr_bean_batch1.zip', 'Any 6 Granola Bars - Mr Bean.jpg', 'ai_illustrative', 'approved', 1),
+  ('c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/thumb.webp', '60cbba1f97acc4857602df47b775b169a7f2f76acb58f60480a14b558cff56b0', 'image/webp', 1024, 1024, 90336, 'ai_generated', true, 'mr_bean_batch1.zip', 'Blueberry Pistachio Soy Granola Bar - Mr Bean.jpg', 'ai_illustrative', 'approved', 1),
+  ('85b4681d-4063-57ac-b20f-65615c8806b3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/85b4681d-4063-57ac-b20f-65615c8806b3/v1/detail.webp', 'catalog/dish-assets/85b4681d-4063-57ac-b20f-65615c8806b3/v1/thumb.webp', '2444bb5331f1c5b3a04043fd97afb3d5071bf01d2d65e096298ce1818b881a00', 'image/webp', 1024, 1024, 80976, 'ai_generated', true, 'mr_bean_batch1.zip', 'Brown Rice Dumpling - Mr Bean.jpg', 'ai_illustrative', 'approved', 1),
+  ('be5c10da-92b8-51aa-a9aa-9fecdc02f68a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/be5c10da-92b8-51aa-a9aa-9fecdc02f68a/v1/detail.webp', 'catalog/dish-assets/be5c10da-92b8-51aa-a9aa-9fecdc02f68a/v1/thumb.webp', '8007005706654f16bdf4abcb9e2109f5ec79fe2ef4e244992e3ed021d0b896fe', 'image/webp', 1024, 1024, 69178, 'ai_generated', true, 'mr_bean_batch1.zip', 'Chicken Meatball Porridge - Mr Bean.jpg', 'ai_illustrative', 'approved', 1),
+  ('771d334b-369c-5844-8f43-f37bfadfcfa3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/771d334b-369c-5844-8f43-f37bfadfcfa3/v1/detail.webp', 'catalog/dish-assets/771d334b-369c-5844-8f43-f37bfadfcfa3/v1/thumb.webp', '5469a81142566c0782528dd88889475294ef69ab5818b134cc9a7fd9f217025a', 'image/webp', 1024, 1024, 77252, 'ai_generated', true, 'mr_bean_batch1.zip', 'Chicken Meatball Rice Bowl - Mr Bean.jpg', 'ai_illustrative', 'approved', 1),
+  ('bfef0e9c-f256-5894-9386-f088e05e9aeb', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/bfef0e9c-f256-5894-9386-f088e05e9aeb/v1/detail.webp', 'catalog/dish-assets/bfef0e9c-f256-5894-9386-f088e05e9aeb/v1/thumb.webp', 'ac0100acd06a477d6846239061a88d34f61a5346aa2d63429dcb0304a822e578', 'image/webp', 1024, 1024, 87830, 'ai_generated', true, 'papparich_batch1.zip', 'Hainan Toasted Bread with Butter + Kaya - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('553b6e8f-3c20-528e-8fcf-958cf344a34a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/553b6e8f-3c20-528e-8fcf-958cf344a34a/v1/detail.webp', 'catalog/dish-assets/553b6e8f-3c20-528e-8fcf-958cf344a34a/v1/thumb.webp', '63edc90f01257b8b3b2c2444a18b2cd4d38b88dc632a2b1a16134b865a466bff', 'image/webp', 1024, 1024, 35426, 'ai_generated', true, 'papparich_batch1.zip', 'Half-Boiled Eggs - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('d0c4d5df-967b-5762-a20e-723bdd46d2f2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d0c4d5df-967b-5762-a20e-723bdd46d2f2/v1/detail.webp', 'catalog/dish-assets/d0c4d5df-967b-5762-a20e-723bdd46d2f2/v1/thumb.webp', '67fbfd830903a8e667ba3d317a2f4a01e1c94a8100cc93b57c4051cc8c25ad8f', 'image/webp', 1024, 1024, 48184, 'ai_generated', true, 'papparich_batch1.zip', 'Hainan Steamed Bread with Butter + Kaya - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('91b1438b-0c7c-58b6-b53d-753760e33e95', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/91b1438b-0c7c-58b6-b53d-753760e33e95/v1/detail.webp', 'catalog/dish-assets/91b1438b-0c7c-58b6-b53d-753760e33e95/v1/thumb.webp', '7ae88e6e1bc4fa84c4c2f32961f0be0294db524e8606de7cc95d90f3da0ddc0c', 'image/webp', 1024, 1024, 73398, 'ai_generated', true, 'papparich_batch1.zip', 'Hainan Toasted Bread with Condensed Milk - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('a42344d7-afa4-5691-bac8-7c9bde1e86b8', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a42344d7-afa4-5691-bac8-7c9bde1e86b8/v1/detail.webp', 'catalog/dish-assets/a42344d7-afa4-5691-bac8-7c9bde1e86b8/v1/thumb.webp', 'd33793e0a25ac1f711ce17db121df4eba7e60735f08f0b8c892e8f53bbc76a06', 'image/webp', 1024, 1024, 92072, 'ai_generated', true, 'papparich_batch1.zip', 'Hainan Toasted Bread with Steamed Otak-Otak - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('c46846ee-8ebf-5779-96b7-8c12e348667c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c46846ee-8ebf-5779-96b7-8c12e348667c/v1/detail.webp', 'catalog/dish-assets/c46846ee-8ebf-5779-96b7-8c12e348667c/v1/thumb.webp', '9fb5ba3ce878fbbba34c6fcfb327fd0a5fb31e6dde685498e4c4cd8ae8308133', 'image/webp', 1024, 1024, 64814, 'ai_generated', true, 'papparich_batch1.zip', 'Hainan Toasted Bread with Peanut Butter - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('2651486d-2221-51e9-b462-32514a3a3b0f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2651486d-2221-51e9-b462-32514a3a3b0f/v1/detail.webp', 'catalog/dish-assets/2651486d-2221-51e9-b462-32514a3a3b0f/v1/thumb.webp', '80c05610891daac1081e9af9387863330cc0c4bd2192bceb83f6b7ea36ed2555', 'image/webp', 1024, 1024, 99128, 'ai_generated', true, 'papparich_batch1.zip', 'Garlic Naan with Curry Sauce - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('48a10693-faef-554d-8eb1-ad68ca707569', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/48a10693-faef-554d-8eb1-ad68ca707569/v1/detail.webp', 'catalog/dish-assets/48a10693-faef-554d-8eb1-ad68ca707569/v1/thumb.webp', '60f47ce78733f83a864e67b7465cd1d59bd17764089d4b9937739ff9d2450b49', 'image/webp', 1024, 1024, 66360, 'ai_generated', true, 'papparich_batch1.zip', 'Astro Bun with Butter + Kaya - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('7bbf8e20-5c45-56c8-9774-e5f44d83af3d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7bbf8e20-5c45-56c8-9774-e5f44d83af3d/v1/detail.webp', 'catalog/dish-assets/7bbf8e20-5c45-56c8-9774-e5f44d83af3d/v1/thumb.webp', '83b01da35548937293dde1ee45f895aff9fd99b4f3faa25ccc63b820eb518a17', 'image/webp', 1024, 1024, 68590, 'ai_generated', true, 'papparich_batch1.zip', 'Luncheon Meat & Cheese Croissant - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('0d68ce0f-5a7a-58c9-af0d-5a363f0620d2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0d68ce0f-5a7a-58c9-af0d-5a363f0620d2/v1/detail.webp', 'catalog/dish-assets/0d68ce0f-5a7a-58c9-af0d-5a363f0620d2/v1/thumb.webp', '3f1050a67b36cfe0d748474b5e9aa94496e8333da84eb23c6c9c73a11bb6c0ed', 'image/webp', 1024, 1024, 62392, 'ai_generated', true, 'papparich_batch1.zip', 'Kaya Butter Croissant - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('e2984c9b-d86a-5615-bc94-e221f7432f71', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e2984c9b-d86a-5615-bc94-e221f7432f71/v1/detail.webp', 'catalog/dish-assets/e2984c9b-d86a-5615-bc94-e221f7432f71/v1/thumb.webp', 'd82c67088708a3232d9888ab7239941d67730790037d444f1cb0a4bd96512eae', 'image/webp', 1024, 1024, 77420, 'ai_generated', true, 'papparich_batch1.zip', 'Bamboo Briyani with Curry Chicken - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('955b3958-8a2f-55d6-97d5-9079acbe6e5f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/955b3958-8a2f-55d6-97d5-9079acbe6e5f/v1/detail.webp', 'catalog/dish-assets/955b3958-8a2f-55d6-97d5-9079acbe6e5f/v1/thumb.webp', '88ae5e5925a603150270e1657422eaf4591ab18bbe334b1cd25b4f64069d5f87', 'image/webp', 1024, 1024, 99650, 'ai_generated', true, 'papparich_batch1.zip', 'Bamboo Briyani with Fried Chicken - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('c3b492a2-e87a-5f12-94d4-bc84d298e6e6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c3b492a2-e87a-5f12-94d4-bc84d298e6e6/v1/detail.webp', 'catalog/dish-assets/c3b492a2-e87a-5f12-94d4-bc84d298e6e6/v1/thumb.webp', 'b25dc84318267935f8790c71fb36c427abe94e637d7428265be33a38ad02080f', 'image/webp', 1024, 1024, 104676, 'ai_generated', true, 'papparich_batch1.zip', 'Bamboo Briyani with Ayam Masak Merah - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('1c16d948-ba87-57ed-8530-b0eef756d17f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1c16d948-ba87-57ed-8530-b0eef756d17f/v1/detail.webp', 'catalog/dish-assets/1c16d948-ba87-57ed-8530-b0eef756d17f/v1/thumb.webp', '953ec73ce08d65bd958c2cb28acd3e8004ff25c4b2faa661ec235afd752c5708', 'image/webp', 1024, 1024, 90754, 'ai_generated', true, 'papparich_batch1.zip', 'Bamboo Briyani with Curry Mutton - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('a9d4232f-192c-5f43-908a-1326c549dfd3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a9d4232f-192c-5f43-908a-1326c549dfd3/v1/detail.webp', 'catalog/dish-assets/a9d4232f-192c-5f43-908a-1326c549dfd3/v1/thumb.webp', 'd83f36d22c58beeae44ccf22fe5822628030120610456238fd31e16364e19267', 'image/webp', 1024, 1024, 122834, 'ai_generated', true, 'papparich_batch1.zip', 'Bamboo Briyani with Beef Rendang - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('8678a84d-9cd0-55bf-a892-d6afbac5e1f2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8678a84d-9cd0-55bf-a892-d6afbac5e1f2/v1/detail.webp', 'catalog/dish-assets/8678a84d-9cd0-55bf-a892-d6afbac5e1f2/v1/thumb.webp', '087b59f93f31eef3c39735d532d5581602d4c8d892969dc7d50ed5bd71e7f4dc', 'image/webp', 1024, 1024, 76864, 'ai_generated', true, 'papparich_batch1.zip', 'Hainan Chicken Rice with Steamed Chicken - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('c2e934b9-0230-5385-a21e-14995ac2fda0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c2e934b9-0230-5385-a21e-14995ac2fda0/v1/detail.webp', 'catalog/dish-assets/c2e934b9-0230-5385-a21e-14995ac2fda0/v1/thumb.webp', '856437a71250819d4645bd1b9f51aa68255b06bd35f2a73b1fefa8c6dbd7394c', 'image/webp', 1024, 1024, 70750, 'ai_generated', true, 'papparich_batch1.zip', 'Hainan Chicken Rice with Fried Chicken - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('0d724b13-859c-55ad-8847-642c53de5694', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0d724b13-859c-55ad-8847-642c53de5694/v1/detail.webp', 'catalog/dish-assets/0d724b13-859c-55ad-8847-642c53de5694/v1/thumb.webp', 'dff5cd2d0f144cad0cc9b40614deb09be1bf27df059d06f2072ec24a594a7040', 'image/webp', 1024, 1024, 102136, 'ai_generated', true, 'papparich_batch1.zip', 'Kampung Fried Rice with Chicken Satay (2 sticks) + Chicken Wing - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('edbc40f3-3c52-5026-920d-7aee253e5424', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/edbc40f3-3c52-5026-920d-7aee253e5424/v1/detail.webp', 'catalog/dish-assets/edbc40f3-3c52-5026-920d-7aee253e5424/v1/thumb.webp', '3a9635a4d9a5710a1f4323122dbb17709bddba9e15e8f0ba47ceba512d75e27c', 'image/webp', 1024, 1024, 80952, 'ai_generated', true, 'papparich_batch1.zip', 'Chicken Luncheon Fried Rice - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('5a551e2e-35bb-5725-92d7-54620d30b297', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5a551e2e-35bb-5725-92d7-54620d30b297/v1/detail.webp', 'catalog/dish-assets/5a551e2e-35bb-5725-92d7-54620d30b297/v1/thumb.webp', 'd96908e05153e56a5515013337fc8ea0995b76c2f75af2b251d49f3b9ae5ebbd', 'image/webp', 1024, 1024, 80156, 'ai_generated', true, 'papparich_batch1.zip', 'Muar Otak-Otak Fried Rice - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('3edeed7d-dbbd-504f-bac2-debc30d56308', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3edeed7d-dbbd-504f-bac2-debc30d56308/v1/detail.webp', 'catalog/dish-assets/3edeed7d-dbbd-504f-bac2-debc30d56308/v1/thumb.webp', '5b847f759506f00f831c72d479b81fbee6986927443d15fd5d930a7152f3bebc', 'image/webp', 1024, 1024, 91734, 'ai_generated', true, 'papparich_batch1.zip', 'Fried Rice with Prawn - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('27815c7f-8598-5a1e-b48b-2a21c9b997ff', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/27815c7f-8598-5a1e-b48b-2a21c9b997ff/v1/detail.webp', 'catalog/dish-assets/27815c7f-8598-5a1e-b48b-2a21c9b997ff/v1/thumb.webp', '7a277bf6939506ede890869be9bd9f7931ce52a0b3acdecfb968f2c72e6bd1c6', 'image/webp', 1024, 1024, 77880, 'ai_generated', true, 'papparich_batch1.zip', 'Chicken Curry Laksa - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('0ddc1db7-2253-5557-94e8-0bb3ab4263b0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0ddc1db7-2253-5557-94e8-0bb3ab4263b0/v1/detail.webp', 'catalog/dish-assets/0ddc1db7-2253-5557-94e8-0bb3ab4263b0/v1/thumb.webp', '679951ec6bba71c204ddc44afb899bbc45e92e938ad5075253cc7b6090c49f53', 'image/webp', 1024, 1024, 101666, 'ai_generated', true, 'papparich_batch1.zip', 'Big Prawn Curry Laksa - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('164f4070-55ac-5a87-8d45-ae3726cde610', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/164f4070-55ac-5a87-8d45-ae3726cde610/v1/detail.webp', 'catalog/dish-assets/164f4070-55ac-5a87-8d45-ae3726cde610/v1/thumb.webp', '0b24161f54139244bf955da16c5fd9327e2b8e33b77c9cc0fc78eac74aa518e4', 'image/webp', 1024, 1024, 80878, 'ai_generated', true, 'papparich_batch1.zip', 'Penang Prawn Mee - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('dbe0a1a8-83c7-51ff-b346-a630b6d4a1ee', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/dbe0a1a8-83c7-51ff-b346-a630b6d4a1ee/v1/detail.webp', 'catalog/dish-assets/dbe0a1a8-83c7-51ff-b346-a630b6d4a1ee/v1/thumb.webp', 'db217733a8057c2b52233ad84c3fdddee44480e2fcf43abb5ccf5d17f7166f4b', 'image/webp', 1024, 1024, 75556, 'ai_generated', true, 'papparich_batch1.zip', 'Penang Assam Laksa - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('f54b5a4f-7b46-55e5-b452-58cbe4e29a6f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f54b5a4f-7b46-55e5-b452-58cbe4e29a6f/v1/detail.webp', 'catalog/dish-assets/f54b5a4f-7b46-55e5-b452-58cbe4e29a6f/v1/thumb.webp', '7ab42f7c66538e4510186d890f311e44cdf40d0bea84913f8eb02c2ee3eb8d93', 'image/webp', 1024, 1024, 66988, 'ai_generated', true, 'papparich_batch1.zip', 'Ipoh Kway Teow Soup with Steamed Chicken - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('5705158c-f831-5796-ab35-1916f885d993', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5705158c-f831-5796-ab35-1916f885d993/v1/detail.webp', 'catalog/dish-assets/5705158c-f831-5796-ab35-1916f885d993/v1/thumb.webp', '00e604a1a39245c5a470bb0a374314fea7981933daffa496f09408fefadccf29', 'image/webp', 1024, 1024, 101248, 'ai_generated', true, 'papparich_batch1.zip', 'Ipoh Kway Teow Soup with Prawns + Shredded Chicken - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('abba5e37-1446-580c-a6f3-1feed46ada18', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/abba5e37-1446-580c-a6f3-1feed46ada18/v1/detail.webp', 'catalog/dish-assets/abba5e37-1446-580c-a6f3-1feed46ada18/v1/thumb.webp', '68423c65bd9733ad6d302a521ca3c1d7f3ef747a5eb01e2e00eaf3fca15f8158', 'image/webp', 1024, 1024, 74628, 'ai_generated', true, 'papparich_batch1.zip', 'Dry Ipoh Kway Teow with Prawns + Shredded Chicken - PappaRich.jpg', 'ai_illustrative', 'approved', 1),
+  ('788f160b-d3a9-58ea-8f25-9a45675bd928', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/788f160b-d3a9-58ea-8f25-9a45675bd928/v1/detail.webp', 'catalog/dish-assets/788f160b-d3a9-58ea-8f25-9a45675bd928/v1/thumb.webp', '7bc8c8f635f31b1f5fa64de4f38df06ce1533c4d765098e7a682f5c855385b40', 'image/webp', 1024, 1024, 53360, 'ai_generated', true, 'subway_batch1.zip', 'Chicken Sausage, Egg & Cheese Flatbread - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('6b3cf10c-93e4-5ae1-b5a2-504396c3f7d3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6b3cf10c-93e4-5ae1-b5a2-504396c3f7d3/v1/detail.webp', 'catalog/dish-assets/6b3cf10c-93e4-5ae1-b5a2-504396c3f7d3/v1/thumb.webp', '82d067c24812e56a1e2d41fbbb2a30955e4f816a22b1cdbbed3eca90bb144c0d', 'image/webp', 1024, 1024, 79484, 'ai_generated', true, 'subway_batch1.zip', 'Chicken Ham, Egg & Cheese Flatbread - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('3a694901-e2f1-5490-88cc-449c68bad7ff', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3a694901-e2f1-5490-88cc-449c68bad7ff/v1/detail.webp', 'catalog/dish-assets/3a694901-e2f1-5490-88cc-449c68bad7ff/v1/thumb.webp', '40a522818bd78d0ae2accde796b59d5c171bccd321ed0ffd300141e25d068044', 'image/webp', 1024, 1024, 58170, 'ai_generated', true, 'subway_batch1.zip', 'Chicken Bacon, Egg & Cheese Flatbread - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('ecde3e9f-7e61-57af-902e-ebca98603281', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ecde3e9f-7e61-57af-902e-ebca98603281/v1/detail.webp', 'catalog/dish-assets/ecde3e9f-7e61-57af-902e-ebca98603281/v1/thumb.webp', '001adf3ef73d533b6cad983cc77b9eefdaa177bd27208aa062619dd567eeb29f', 'image/webp', 1024, 1024, 52126, 'ai_generated', true, 'subway_batch1.zip', 'Egg & Cheese Flatbread - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('d8bfcec9-1b3c-56ff-b999-0b1f9afb5a0a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d8bfcec9-1b3c-56ff-b999-0b1f9afb5a0a/v1/detail.webp', 'catalog/dish-assets/d8bfcec9-1b3c-56ff-b999-0b1f9afb5a0a/v1/thumb.webp', '7d718e5e3bbce49f4c4ae49f0e7c0363dbd853876326a5b7efd4527b7a4a6513', 'image/webp', 1024, 1024, 95444, 'ai_generated', true, 'subway_batch1.zip', 'Hashbrowns - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('79f6def8-29d8-5bd4-82ec-89fdcfce230b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', 'catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/thumb.webp', 'cf43702a0b1b0ba789f9983959573f21b708a86871a0ddf2370dcfa64a70ab22', 'image/webp', 1024, 1024, 89880, 'ai_generated', true, 'subway_batch1.zip', 'Chicken Teriyaki - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('bcba2a4e-b659-5c8d-8da9-1d5edf129af7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/bcba2a4e-b659-5c8d-8da9-1d5edf129af7/v1/detail.webp', 'catalog/dish-assets/bcba2a4e-b659-5c8d-8da9-1d5edf129af7/v1/thumb.webp', 'da4bd23dda08e19e5f45dcd3482488b13fb595172e1ee835ec9cb392f76b7b4d', 'image/webp', 1024, 1024, 103850, 'ai_generated', true, 'subway_batch1.zip', 'Chicken Bacon Ranch - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('c3ef11ed-4235-5c8c-9d7c-a6d356abdf33', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/thumb.webp', '768200fe9c832977e3fe36753e80c9344348bdeaa72fe41a223cd9e576fd7fe5', 'image/webp', 1024, 1024, 90200, 'ai_generated', true, 'subway_batch1.zip', 'Cold Cut Trio - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('7458fab7-3bf4-575e-8664-2ab6ee8b9547', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', 'catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/thumb.webp', '2e555bb951a483e6475b72ad0ed188d1e992d54b3e5d548403e4b6b4f22099a5', 'image/webp', 1024, 1024, 89020, 'ai_generated', true, 'subway_batch1.zip', 'Italian B.M.T.™ - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('2cb136ca-ee09-5adb-b557-88caea5b7ca5', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', 'catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/thumb.webp', '54890b9c0d16c9f299d9f82dc2237411e6235d50a1060e9a4cac6d9c2c16edca', 'image/webp', 1024, 1024, 105670, 'ai_generated', true, 'subway_batch1.zip', 'Egg Mayo - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('5ec8c01f-f878-5270-a424-74a534d9097c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5ec8c01f-f878-5270-a424-74a534d9097c/v1/detail.webp', 'catalog/dish-assets/5ec8c01f-f878-5270-a424-74a534d9097c/v1/thumb.webp', 'a10e086b7b204e216185954b6b4c4c9a3e05a1a6769c24594a2e480f0838d096', 'image/webp', 1024, 1024, 114134, 'ai_generated', true, 'subway_batch1.zip', 'Roast Beef - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('f9f39570-c8c7-5d57-ad03-0ef169f9f76d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/thumb.webp', 'fbd4d37b2a4197082645e5aa4aa6ddd07cd9e10124aee8fcfd3b033129eae1f7', 'image/webp', 1024, 1024, 99112, 'ai_generated', true, 'subway_batch1.zip', 'Roasted Chicken Breast - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('a445b06b-b08f-5aea-a714-4fe69fd3c892', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a445b06b-b08f-5aea-a714-4fe69fd3c892/v1/detail.webp', 'catalog/dish-assets/a445b06b-b08f-5aea-a714-4fe69fd3c892/v1/thumb.webp', '95c65989c390410ebdeb9ad15359b42ebf5dcea7aa5de65f845f430d3fcd5f86', 'image/webp', 1024, 1024, 102378, 'ai_generated', true, 'subway_batch1.zip', 'Steak & Cheese - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('e737df18-aa1b-5056-9b83-63392f787766', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e737df18-aa1b-5056-9b83-63392f787766/v1/detail.webp', 'catalog/dish-assets/e737df18-aa1b-5056-9b83-63392f787766/v1/thumb.webp', 'a25f91b4d4b720e604ac75d876dd985cd76806b22c4414fd7548eb10baed34f1', 'image/webp', 1024, 1024, 80448, 'ai_generated', true, 'subway_batch1.zip', 'Subway Club™ - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('db0304d3-d60c-512c-9ca7-d7f8c9476926', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/thumb.webp', 'f59214f8a45412d7e16f3f6d98f260433287f6ee4a54e791760257716eed583f', 'image/webp', 1024, 1024, 99892, 'ai_generated', true, 'subway_batch1.zip', 'Subway Melt™ - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', 'catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/thumb.webp', '735147b5134f215c189c91a5df2b5d52d3a8800f549aa908dfbb3422e4923f4d', 'image/webp', 1024, 1024, 79530, 'ai_generated', true, 'subway_batch1.zip', 'Chicken Ham - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('5732c545-3dbc-5fc9-8534-be93d9c884a7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5732c545-3dbc-5fc9-8534-be93d9c884a7/v1/detail.webp', 'catalog/dish-assets/5732c545-3dbc-5fc9-8534-be93d9c884a7/v1/thumb.webp', 'b861bbf0ed499c717e90ccab9973cd49d0cc1275d554ed5c52310472492d1d53', 'image/webp', 1024, 1024, 93948, 'ai_generated', true, 'subway_batch1.zip', 'Turkey - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('2a0eef42-2079-5c9f-b49e-fc0ee9feb398', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2a0eef42-2079-5c9f-b49e-fc0ee9feb398/v1/detail.webp', 'catalog/dish-assets/2a0eef42-2079-5c9f-b49e-fc0ee9feb398/v1/thumb.webp', 'c05778cfb423eb3246125c149982ce6b84551b469e9b4aa4ee9dd22b1c3a080d', 'image/webp', 1024, 1024, 103178, 'ai_generated', true, 'subway_batch1.zip', 'Veggie Delite™ - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('f98de1b4-909d-55cf-b0a0-2a529011dead', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f98de1b4-909d-55cf-b0a0-2a529011dead/v1/detail.webp', 'catalog/dish-assets/f98de1b4-909d-55cf-b0a0-2a529011dead/v1/thumb.webp', '87e50f9624ba0408a385300ccfc0ec5819b981fa7e275ec47db71b0bfa4d119e', 'image/webp', 1024, 1024, 118186, 'ai_generated', true, 'subway_batch1.zip', 'Veggie Patty - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('19845004-62e9-5445-94ed-dabe6a454c8a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', 'catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/thumb.webp', 'aefef954cd39ac7035a56dad0fa961f4b64f6e2bee0111cec5fa50361a831eac', 'image/webp', 1024, 1024, 52858, 'ai_generated', true, 'subway_batch1.zip', 'Chips - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('720ad0b8-86c7-5b51-904c-8e3f5e3ad54d', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/720ad0b8-86c7-5b51-904c-8e3f5e3ad54d/v1/detail.webp', 'catalog/dish-assets/720ad0b8-86c7-5b51-904c-8e3f5e3ad54d/v1/thumb.webp', '1e8895e9de0ea96c2eef020168d278f4f2fa3587f9d0ef880bb3cf5bbccdc683', 'image/webp', 1024, 1024, 76622, 'ai_generated', true, 'subway_batch1.zip', 'Energy Bar & Fruit Crisps - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('a4f845c7-a301-5bf8-9215-548d20e823a7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a4f845c7-a301-5bf8-9215-548d20e823a7/v1/detail.webp', 'catalog/dish-assets/a4f845c7-a301-5bf8-9215-548d20e823a7/v1/thumb.webp', '20a2fe1cf9cbd5eb43b3b4b31b7bf8c2f9c50c606c9046207a579ff40968f83a', 'image/webp', 1024, 1024, 36230, 'ai_generated', true, 'subway_batch1.zip', 'Yogurt - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('d2a380ce-02ef-5f15-8385-37bf0f5288ac', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d2a380ce-02ef-5f15-8385-37bf0f5288ac/v1/detail.webp', 'catalog/dish-assets/d2a380ce-02ef-5f15-8385-37bf0f5288ac/v1/thumb.webp', 'a8798c77861fb4b14abf667c5cde03b142f14e426252480d0403bd5712eff02e', 'image/webp', 1024, 1024, 102588, 'ai_generated', true, 'subway_batch1.zip', 'Cookies - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('1c90abd4-f440-592d-b46c-8b6178c3de13', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1c90abd4-f440-592d-b46c-8b6178c3de13/v1/detail.webp', 'catalog/dish-assets/1c90abd4-f440-592d-b46c-8b6178c3de13/v1/thumb.webp', 'edd444348141e90f5370b8c656c2786f480e5b74cba090dec2513673a9274c13', 'image/webp', 1024, 1024, 21270, 'ai_generated', true, 'subway_batch1.zip', 'Bottled Dasani Mineral Water - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('3da4ac66-261e-51d5-8da6-e2382f2b082e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/3da4ac66-261e-51d5-8da6-e2382f2b082e/v1/detail.webp', 'catalog/dish-assets/3da4ac66-261e-51d5-8da6-e2382f2b082e/v1/thumb.webp', '39b5f28b9200bbb8e87f5b2b946a8496b20b6b722cd10c51fd47b3e9f55383dd', 'image/webp', 1024, 1024, 27226, 'ai_generated', true, 'subway_batch1.zip', 'Minute Maid® Pulpy Orange Juice - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('864f0b56-a69c-5514-97fc-7c1beda5e463', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/864f0b56-a69c-5514-97fc-7c1beda5e463/v1/detail.webp', 'catalog/dish-assets/864f0b56-a69c-5514-97fc-7c1beda5e463/v1/thumb.webp', '09e6e74bef86ede0a62c0b6ce5a1c95a50691d1138f32e43b7875433ec00a0f7', 'image/webp', 1024, 1024, 67008, 'ai_generated', true, 'subway_batch1.zip', 'Fountain Drinks - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('765c195c-fd2f-5887-9fe0-5711e427a071', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/765c195c-fd2f-5887-9fe0-5711e427a071/v1/detail.webp', 'catalog/dish-assets/765c195c-fd2f-5887-9fe0-5711e427a071/v1/thumb.webp', '0922dffeed663ed2346b735c0756d1885f9cdcd841334e236f567c08401d3658', 'image/webp', 1024, 1024, 23994, 'ai_generated', true, 'subway_batch1.zip', 'Ayataka™ Japanese Green Tea - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('10c07062-5309-585f-aa00-bcfa5e1fe27a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/10c07062-5309-585f-aa00-bcfa5e1fe27a/v1/detail.webp', 'catalog/dish-assets/10c07062-5309-585f-aa00-bcfa5e1fe27a/v1/thumb.webp', 'ef691e09ffa7171eb7f1ecae4542ffdb4923d724c4acb51a940aad933cf5bcbf', 'image/webp', 1024, 1024, 20988, 'ai_generated', true, 'subway_batch1.zip', 'Coffee-Tea - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('cc9ae997-5d52-552c-90f7-7311b45132e2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/cc9ae997-5d52-552c-90f7-7311b45132e2/v1/detail.webp', 'catalog/dish-assets/cc9ae997-5d52-552c-90f7-7311b45132e2/v1/thumb.webp', '286b8af492d797deea0ffa6582e1048363465bc4f0b67b8f09ba12e66855d4d7', 'image/webp', 1024, 1024, 100604, 'ai_generated', true, 'subway_batch1.zip', 'Chilli Crab Sub 6 Inch - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('478b6ac6-3cd6-5951-bf70-6794d12966de', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/478b6ac6-3cd6-5951-bf70-6794d12966de/v1/detail.webp', 'catalog/dish-assets/478b6ac6-3cd6-5951-bf70-6794d12966de/v1/thumb.webp', '7cd70cfc2757f420945b7e0222e1b74168203723af4a16f25aaea5387988cd80', 'image/webp', 1024, 1024, 86508, 'ai_generated', true, 'subway_batch1.zip', 'Chilli Crab Sub Footlong - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('b2926a13-786c-5853-af5f-86e1cf8694d2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b2926a13-786c-5853-af5f-86e1cf8694d2/v1/detail.webp', 'catalog/dish-assets/b2926a13-786c-5853-af5f-86e1cf8694d2/v1/thumb.webp', '42c5c0c1f7952ea2f93913e8596ed848291990ba0249a1b7832a2d23e8bca837', 'image/webp', 1024, 1024, 107370, 'ai_generated', true, 'subway_batch1.zip', 'Black Pepper Crab Sub Footlong - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('d019d102-ecb9-5983-a29d-4653e4393d21', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d019d102-ecb9-5983-a29d-4653e4393d21/v1/detail.webp', 'catalog/dish-assets/d019d102-ecb9-5983-a29d-4653e4393d21/v1/thumb.webp', 'aa7e791500f8962e6910a18a8664258ce62d5d8392f48cecec70285dd50d70aa', 'image/webp', 1024, 1024, 100460, 'ai_generated', true, 'subway_batch1.zip', 'Black Pepper Crab Sub 6 Inch - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('bbe1bd7d-4055-51cd-9a99-06f4e43a3e6c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/bbe1bd7d-4055-51cd-9a99-06f4e43a3e6c/v1/detail.webp', 'catalog/dish-assets/bbe1bd7d-4055-51cd-9a99-06f4e43a3e6c/v1/thumb.webp', '010b59f98a022232bc3cc55d87c04720e744f2357b71a18e69303f13d6bffc87', 'image/webp', 1024, 1024, 98126, 'ai_generated', true, 'subway_batch1.zip', 'Beef Brisket Footlong - Subway.jpg', 'ai_illustrative', 'approved', 1),
+  ('d00beed2-ca0f-5ce5-9454-ab34c23b3bfb', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/thumb.webp', 'ede52689d880c0d339821882df9c25f3b88bcfa65c7ba5cb3c27e2068e8a1cdf', 'image/webp', 1024, 1024, 59852, 'ai_generated', true, 'sushi_express_batch1.zip', 'Bundle For 1 - Clams Udon - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('9b142b7b-6016-5670-95c7-e3340b8eb70a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', 'catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/thumb.webp', 'd244f4fc8ed4c56353e47b797a239a45f79567198233fa790e4159477b20eb72', 'image/webp', 1024, 1024, 58476, 'ai_generated', true, 'sushi_express_batch1.zip', 'Bundle For 1 - Inari Udon - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('534b7428-614d-5f57-af24-9f395fa38aa1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', 'catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/thumb.webp', 'd72e78dc532a807f18c66a740e5fe30284556636df6990d535ec281c09b37bdd', 'image/webp', 1024, 1024, 83014, 'ai_generated', true, 'sushi_express_batch1.zip', 'Bundle For 1 - Mackerel Don - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('7a4ef697-1e55-5ec9-84a2-8eeb898efb39', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', 'catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/thumb.webp', 'a8ebc0e013186f0b39634745cd2458fe8c52b147ba1d506fb629b74329052587', 'image/webp', 1024, 1024, 65198, 'ai_generated', true, 'sushi_express_batch1.zip', 'Bundle For 1 - Salmon Don - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('be1257aa-072a-58d1-a742-98400bcc9b0c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/thumb.webp', '8fb51117694b2e7628a3890c9825d4c3be74429402152c0a2fa89baed1e7589c', 'image/webp', 1024, 1024, 65770, 'ai_generated', true, 'sushi_express_batch1.zip', 'Bundle For 1 - Tempura Ebi Udon - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('0a9b9eaf-6546-500b-81e0-5258024c6a89', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', 'catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/thumb.webp', '86e1baa45f59b5c6ecc810f27db0d0245cccb6abc87449ac8d05cc25adf69e93', 'image/webp', 1024, 1024, 110670, 'ai_generated', true, 'sushi_express_batch1.zip', 'Bundle For 2 - Mackerel Don - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('550477bb-2171-5f56-bd0b-fe165ebc0781', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', 'catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/thumb.webp', '5119a37bf975d71d807a915810db9d95e31c98406b74cee0e8446ec60dd87550', 'image/webp', 1024, 1024, 99992, 'ai_generated', true, 'sushi_express_batch1.zip', 'Bundle For 2 - Salmon Don - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('0bb155ad-9399-5438-a3c3-d29d1f2a94d3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', 'catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/thumb.webp', 'c14679a2ce07bd395e91ce06ed1bb364a2607ace45c23f17846e272cccc5fc8a', 'image/webp', 1024, 1024, 73718, 'ai_generated', true, 'sushi_express_batch1.zip', 'Capelin Roe Gunkan - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('414048cd-8e18-5fef-9e4d-ae7f1f40c4c1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/414048cd-8e18-5fef-9e4d-ae7f1f40c4c1/v1/detail.webp', 'catalog/dish-assets/414048cd-8e18-5fef-9e4d-ae7f1f40c4c1/v1/thumb.webp', 'f76b5810792225c44d82b39086f039addd0084e98a281b8443c77ce18b10a236', 'image/webp', 1024, 1024, 72096, 'ai_generated', true, 'sushi_express_batch1.zip', 'Carpaccio Salmon Don - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('a65795e7-8a8c-5b0e-9d3d-37486c5f9b94', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/detail.webp', 'catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/thumb.webp', '1bba16a6268b84f4063a417346f8596a4fc485d470db712fff9507199f1274da', 'image/webp', 1024, 1024, 85792, 'ai_generated', true, 'sushi_express_batch1.zip', 'Clam Udon - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('899f0b98-ec52-5b08-b8c0-61782f7416ee', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', 'catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/thumb.webp', 'c73c9f3908f00337caba653e92eb8d07b51958a27dc9a1310b49831dad48bd34', 'image/webp', 1024, 1024, 50176, 'ai_generated', true, 'sushi_express_batch1.zip', 'Cooked Sushi Bento - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('63b93f09-8d61-5e7f-835d-1a87ea18ad8a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', 'catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/thumb.webp', 'bdba5f8299df56f4a7e66381e58bbc96ab3febb25d08b74e27c8752605f8d048', 'image/webp', 1024, 1024, 60240, 'ai_generated', true, 'sushi_express_batch1.zip', 'Corn Salad Gunkan - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('c2cbb559-11d4-5951-85f9-e813f771f0aa', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/thumb.webp', 'cea893c366e69ed8d8951ee2a5fc2184f8290728ddd35b47fe1a4947952e998a', 'image/webp', 1024, 1024, 66654, 'ai_generated', true, 'sushi_express_batch1.zip', 'Crab Salad Gunkan - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('869c71fd-1385-5132-a01a-f7acd3512cc0', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', 'catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/thumb.webp', '94f3915626e75e5c069efe54ce83bda71911bc5f059a65c9aae7b2ff7e83b6bc', 'image/webp', 1024, 1024, 59452, 'ai_generated', true, 'sushi_express_batch1.zip', 'Crabstick - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('e593119a-c4f0-51d8-bbe3-0516aeeca73b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e593119a-c4f0-51d8-bbe3-0516aeeca73b/v1/detail.webp', 'catalog/dish-assets/e593119a-c4f0-51d8-bbe3-0516aeeca73b/v1/thumb.webp', 'defbd3e7eda0bc01bcce4e1ac1f133926061a4ea25f3d3114d824f15a7d00c3e', 'image/webp', 1024, 1024, 50218, 'ai_generated', true, 'sushi_express_batch1.zip', 'Crabstick Slice - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('a40ea69a-ce03-5b87-8aef-30174bcb9950', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a40ea69a-ce03-5b87-8aef-30174bcb9950/v1/detail.webp', 'catalog/dish-assets/a40ea69a-ce03-5b87-8aef-30174bcb9950/v1/thumb.webp', '4c75cd7ce7dc40df81b6916cf0c4acd4c99d598030eaf466944acd68d40e47fd', 'image/webp', 1024, 1024, 64734, 'ai_generated', true, 'sushi_express_batch1.zip', 'Fried Shrimp Udon - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('28688349-d581-59e1-8917-38451e56eb3a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/28688349-d581-59e1-8917-38451e56eb3a/v1/detail.webp', 'catalog/dish-assets/28688349-d581-59e1-8917-38451e56eb3a/v1/thumb.webp', '9ee27786fd5a3bcd7a019e9254604bb72e3f92024d31c2c4f19ae01ac9b42e32', 'image/webp', 1024, 1024, 57110, 'ai_generated', true, 'sushi_express_batch1.zip', 'Grilled Chicken Onigiri - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('0c1aac5c-bc6d-5774-b673-af2610223482', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', 'catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/thumb.webp', 'baafc1e62b7a4689d4dc6578c8fe5a4f35ec4efffdd864db1d1274bfbe1d2be3', 'image/webp', 1024, 1024, 39772, 'ai_generated', true, 'sushi_express_batch1.zip', 'Hanamaki - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('1b12c772-6e4b-5470-80b2-d8641ab633d3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', 'catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/thumb.webp', 'bdcff666cd7aedba8714e32daa4ae02d6fb8ccba26d08fa32c7ef5de857329be', 'image/webp', 1024, 1024, 52118, 'ai_generated', true, 'sushi_express_batch1.zip', 'Hosomaki Mayo - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('f7ed56c6-71b2-5019-a12f-eb9a52d55b31', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/thumb.webp', 'ae037fc717d48135ffa4fe981525b07147439a037345fff8f49bd9277054d931', 'image/webp', 1024, 1024, 67096, 'ai_generated', true, 'sushi_express_batch1.zip', 'Inari - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('b05e9c9a-857b-5cd7-a85e-531409c7c3cb', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/detail.webp', 'catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/thumb.webp', '1225bfaf29ced17146a2720cbe655d9446139399d8792fb9b80cd68b4ed2aa45', 'image/webp', 1024, 1024, 75666, 'ai_generated', true, 'sushi_express_batch1.zip', 'Inari Udon - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('58883b89-b071-5b07-b125-23fac794f12c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', 'catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/thumb.webp', '0cc40f126b62b593e7f1ba0e106385c84c49de415220914baca9a2ff1d48564f', 'image/webp', 1024, 1024, 78404, 'ai_generated', true, 'sushi_express_batch1.zip', 'Kids Bento - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('5c666cf9-514f-535f-96c2-804bb4109be8', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', 'catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/thumb.webp', '2f425910e47be98b1d531ea5e284eb5edfde2d16ebbddc3ad38eb1b230504d0f', 'image/webp', 1024, 1024, 60312, 'ai_generated', true, 'sushi_express_batch1.zip', 'Lobster Salad Gunkan - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('01e84886-a45d-5035-b14c-4d74e9b77137', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', 'catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/thumb.webp', '3749d2b8da37c08acbad9f0ecfb481894dd06fcbb45733251b9388ff71ce0a4f', 'image/webp', 1024, 1024, 95740, 'ai_generated', true, 'sushi_express_batch1.zip', 'Mackerel Don - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('6bce4ab7-82a6-5ad6-a8c6-005d882ffffe', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', 'catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/thumb.webp', 'd714af25c04afbaf542fa405cf17b32d3338658494ff1b9ed8ab0257601d5999', 'image/webp', 1024, 1024, 22206, 'ai_generated', true, 'sushi_express_batch1.zip', 'Mango Pudding - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('a776506f-75e5-5fea-affd-06f2012eac6e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/thumb.webp', '663af806248f1eaeaf6530e24c55e37b0a0021d105c36811e3e7c47a1c5add64', 'image/webp', 1024, 1024, 46308, 'ai_generated', true, 'sushi_express_batch1.zip', 'Organic Chestnut - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('28100d18-6d9c-583a-85cf-59e2b9599e37', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', 'catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/thumb.webp', 'c7fab72736977a83b99a93416f1a87fa3ab0be7b53884c07bc0204fd3958bceb', 'image/webp', 1024, 1024, 129790, 'ai_generated', true, 'sushi_express_batch1.zip', 'Premium Salmon Platter (30 pcs) - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('959bf115-0bc4-58c9-9768-f1455d6c3ef3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', 'catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/thumb.webp', 'e97e72711b28911c4ed5b7ef8cc3b3157f4bbaabdbe5d93ea1bdef9349831342', 'image/webp', 1024, 1024, 56030, 'ai_generated', true, 'sushi_express_batch1.zip', 'Salmon Don - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('03432eae-0360-5d53-94c6-9be40c1efe42', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', 'catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/thumb.webp', '5bc0475c7acc41c5dacd7f2838201e11943498cfd5a3c8f1823470f48bba713c', 'image/webp', 1024, 1024, 36034, 'ai_generated', true, 'sushi_express_batch1.zip', 'Salmon Duo - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('bbfedf5b-2991-57d3-9de9-bf4380047fe7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/thumb.webp', '8d8de5abb0189e1e4b7ffa5e4b59d20ad96914a161e6c09f238594129bb047db', 'image/webp', 1024, 1024, 39510, 'ai_generated', true, 'sushi_express_batch1.zip', 'Salmon Hanamaki - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('a2a72e75-4cd4-5e46-b913-dfcf554a5f4c', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/a2a72e75-4cd4-5e46-b913-dfcf554a5f4c/v1/detail.webp', 'catalog/dish-assets/a2a72e75-4cd4-5e46-b913-dfcf554a5f4c/v1/thumb.webp', '6fdf4735f5bf3d01d6ca42081153d1341acd9e3d4c1e5e6fc476237e5a2b98a4', 'image/webp', 1024, 1024, 55040, 'ai_generated', true, 'sushi_express_batch1.zip', 'Salmon Oyako n Hanamaki - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/thumb.webp', '7a8ee8fa4032047f7cea3a92cbaef5c11a3f392e43199e68450d4a5012a4c323', 'image/webp', 1024, 1024, 36154, 'ai_generated', true, 'sushi_express_batch1.zip', 'Salmon Sushi - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('305ce188-6349-5aae-88a3-c4583c540476', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/305ce188-6349-5aae-88a3-c4583c540476/v1/detail.webp', 'catalog/dish-assets/305ce188-6349-5aae-88a3-c4583c540476/v1/thumb.webp', '686876bdb6f52a6b8b9785b8834695e6f066602dc84168038565a8702c0591f3', 'image/webp', 1024, 1024, 54430, 'ai_generated', true, 'sushi_express_batch1.zip', 'Salmon Sushi 8pcs - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('7e294b1d-5a3e-56c2-971b-fe634c0d992a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', 'catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/thumb.webp', 'db7efaf7ba33c7506538534c699aeae9de492505a384ec87a653c0c5a0ce5d00', 'image/webp', 1024, 1024, 69486, 'ai_generated', true, 'sushi_express_batch1.zip', 'Salmon Unite Platter - Sushi Express.jpg', 'ai_illustrative', 'approved', 1),
+  ('7d015df8-c7d2-5c54-8095-e293f273f9cf', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7d015df8-c7d2-5c54-8095-e293f273f9cf/v1/detail.webp', 'catalog/dish-assets/7d015df8-c7d2-5c54-8095-e293f273f9cf/v1/thumb.webp', 'd4402abfbeb9a1e35dd0f9fd2f11f60fcc45dae82b8ed093deccdaf09ac9ec4a', 'image/webp', 1024, 1024, 37154, 'ai_generated', true, 'swensens_batch1.zip', 'Americano - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('9f0f7ecb-1b6c-5f75-b86d-fb4de2a7b74e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/9f0f7ecb-1b6c-5f75-b86d-fb4de2a7b74e/v1/detail.webp', 'catalog/dish-assets/9f0f7ecb-1b6c-5f75-b86d-fb4de2a7b74e/v1/thumb.webp', '37303799d199b7444141b0afb17b1e25d0a39589ab9cc8cdf95e256e03853fb6', 'image/webp', 1024, 1024, 37104, 'ai_generated', true, 'swensens_batch1.zip', 'Apple Juice - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('d1f6a00f-6bbe-5e9a-887b-0cc41856f66e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d1f6a00f-6bbe-5e9a-887b-0cc41856f66e/v1/detail.webp', 'catalog/dish-assets/d1f6a00f-6bbe-5e9a-887b-0cc41856f66e/v1/thumb.webp', 'a689a0cace76bbde6c603090b968a3d6ecb389d2ef5518f75f471e435364a211', 'image/webp', 1024, 1024, 55176, 'ai_generated', true, 'swensens_batch1.zip', 'Artillery Strawberry - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('88533966-335c-5e89-9598-8eb5b084cc2a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/88533966-335c-5e89-9598-8eb5b084cc2a/v1/detail.webp', 'catalog/dish-assets/88533966-335c-5e89-9598-8eb5b084cc2a/v1/thumb.webp', 'e80bc4b2eb4fdc0e0e430a80329dd3bfa6486482c41291ff900b3d0783bbedff', 'image/webp', 1024, 1024, 78478, 'ai_generated', true, 'swensens_batch1.zip', 'Atomic Chicken Wings - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('d2a48d58-c1a3-5093-946d-55cb8603f3be', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/d2a48d58-c1a3-5093-946d-55cb8603f3be/v1/detail.webp', 'catalog/dish-assets/d2a48d58-c1a3-5093-946d-55cb8603f3be/v1/thumb.webp', 'ea44f683dbd2069664bb0a22281c2c09f862ed9d54a35dfadbd012623fc67226', 'image/webp', 1024, 1024, 100408, 'ai_generated', true, 'swensens_batch1.zip', 'Ayam Nasi Bakar — Curried - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('c133ec0d-6508-5195-aad4-1306c5c7c9ad', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c133ec0d-6508-5195-aad4-1306c5c7c9ad/v1/detail.webp', 'catalog/dish-assets/c133ec0d-6508-5195-aad4-1306c5c7c9ad/v1/thumb.webp', 'ad4a0ad0aa4644dfef2d3c7b52efbe52c3da3f44890fa4736c758fa0567bba4a', 'image/webp', 1024, 1024, 95974, 'ai_generated', true, 'swensens_batch1.zip', 'Ayam Nasi Bakar — Original - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('fd1cb0a4-cceb-5272-9d12-232183fc930a', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/fd1cb0a4-cceb-5272-9d12-232183fc930a/v1/detail.webp', 'catalog/dish-assets/fd1cb0a4-cceb-5272-9d12-232183fc930a/v1/thumb.webp', '6e4a7df76fc5620a6bd7877ac306279b01a172e4e6965d2faf8a70c0ed813810', 'image/webp', 1024, 1024, 97360, 'ai_generated', true, 'swensens_batch1.zip', 'Ayam Nasi Bakar — Spicy - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('68fdfa19-8ff6-5857-944c-9ab8ed94bfef', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/68fdfa19-8ff6-5857-944c-9ab8ed94bfef/v1/detail.webp', 'catalog/dish-assets/68fdfa19-8ff6-5857-944c-9ab8ed94bfef/v1/thumb.webp', '047fa6e5df5fb62e922fdc96eed4b4b3b88e87bfaff5e272deeb54c9ab6c8d01', 'image/webp', 1024, 1024, 49072, 'ai_generated', true, 'swensens_batch1.zip', 'Baked Beans - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('1a75eb1c-5d7a-5fc9-b8e6-c596a8dc64c2', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/1a75eb1c-5d7a-5fc9-b8e6-c596a8dc64c2/v1/detail.webp', 'catalog/dish-assets/1a75eb1c-5d7a-5fc9-b8e6-c596a8dc64c2/v1/thumb.webp', '80d210c583cbbc08d305f46d72f314019700d768baf06d2d8973b9b3cbbb75ec', 'image/webp', 1024, 1024, 82804, 'ai_generated', true, 'swensens_batch1.zip', 'Baked Potato - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('319dbe3e-6e33-5a29-a76f-d84f5a46c77b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/319dbe3e-6e33-5a29-a76f-d84f5a46c77b/v1/detail.webp', 'catalog/dish-assets/319dbe3e-6e33-5a29-a76f-d84f5a46c77b/v1/thumb.webp', '4029e9f86f79c99d8b82d2404041ca9a206f228f453eb969fb1137a8ebee6cf4', 'image/webp', 1024, 1024, 58058, 'ai_generated', true, 'swensens_batch1.zip', 'Banana Split - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('76ddab0b-67c7-5566-8b2a-58ca4d7fac31', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/76ddab0b-67c7-5566-8b2a-58ca4d7fac31/v1/detail.webp', 'catalog/dish-assets/76ddab0b-67c7-5566-8b2a-58ca4d7fac31/v1/thumb.webp', '8f107e085ee7925cd0cde401a0af5919100e00706ae17de4cd238516af06ae07', 'image/webp', 1024, 1024, 155260, 'ai_generated', true, 'swensens_batch1.zip', 'Beef Shakshouka - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('4930a3e0-17ad-51ed-856e-5c2a094b0b6e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/4930a3e0-17ad-51ed-856e-5c2a094b0b6e/v1/detail.webp', 'catalog/dish-assets/4930a3e0-17ad-51ed-856e-5c2a094b0b6e/v1/thumb.webp', 'ec94cf9233f6f35f8607aca830209dbceedc9f2b46e6158712af6fd63e9921da', 'image/webp', 1024, 1024, 21960, 'ai_generated', true, 'swensens_batch1.zip', 'Blue Cheese - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('f455d45d-9783-5231-8ac1-d1c210efcb09', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/f455d45d-9783-5231-8ac1-d1c210efcb09/v1/detail.webp', 'catalog/dish-assets/f455d45d-9783-5231-8ac1-d1c210efcb09/v1/thumb.webp', '74a29dee43a77089e238f8bcd9fb0408a9967aeda641200fa83c6f7a853905f1', 'image/webp', 1024, 1024, 112596, 'ai_generated', true, 'swensens_batch1.zip', 'Blueberry Winter Lemon Ricotta Pancake - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('2e4186a5-61b0-5ff9-8feb-7197546b92ff', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2e4186a5-61b0-5ff9-8feb-7197546b92ff/v1/detail.webp', 'catalog/dish-assets/2e4186a5-61b0-5ff9-8feb-7197546b92ff/v1/thumb.webp', '5e7a4c6ae342ff9d2922d1160a214881a58ca5ef6d4d5da55f220cc245f7ac3d', 'image/webp', 1024, 1024, 76674, 'ai_generated', true, 'swensens_batch1.zip', 'Buff Burger - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('e3a0634e-ab2c-5912-a7a0-3cea259f2648', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e3a0634e-ab2c-5912-a7a0-3cea259f2648/v1/detail.webp', 'catalog/dish-assets/e3a0634e-ab2c-5912-a7a0-3cea259f2648/v1/thumb.webp', '08fb5e0ddaf250449e9293c906dcc5b94aa65c0f7a36b437667d886c43c3a13a', 'image/webp', 1024, 1024, 82464, 'ai_generated', true, 'swensens_batch1.zip', 'Bussin’ Burger - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('ccaeddda-f88c-5d8f-b2ca-4c905f29dcba', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/ccaeddda-f88c-5d8f-b2ca-4c905f29dcba/v1/detail.webp', 'catalog/dish-assets/ccaeddda-f88c-5d8f-b2ca-4c905f29dcba/v1/thumb.webp', '2bd88abe33933d8b207de777ad0eb9afeeac5ab643081dd5234d24c3ec317a3a', 'image/webp', 1024, 1024, 41850, 'ai_generated', true, 'swensens_batch1.zip', 'Cappuccino - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('c6fc221a-76d6-5774-afd4-0c809bbc2136', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c6fc221a-76d6-5774-afd4-0c809bbc2136/v1/detail.webp', 'catalog/dish-assets/c6fc221a-76d6-5774-afd4-0c809bbc2136/v1/thumb.webp', 'ed37049e56ab28c2c25b5b41af1f80c85e738a49563ed7f293280fad776debb8', 'image/webp', 1024, 1024, 56926, 'ai_generated', true, 'swensens_batch1.zip', 'Caramelized Onions - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('64545425-b82e-54e6-b405-fb8ede48eaf1', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/64545425-b82e-54e6-b405-fb8ede48eaf1/v1/detail.webp', 'catalog/dish-assets/64545425-b82e-54e6-b405-fb8ede48eaf1/v1/thumb.webp', 'a3c9509e0988f353f7bae57973f10dc174185ab235e3072a555be13f0ff03d11', 'image/webp', 1024, 1024, 88710, 'ai_generated', true, 'swensens_batch1.zip', 'Charcoal Grilled Chicken with Creamy Tomato - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('410b89c1-3b25-5803-ba46-1a747ed53566', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/410b89c1-3b25-5803-ba46-1a747ed53566/v1/detail.webp', 'catalog/dish-assets/410b89c1-3b25-5803-ba46-1a747ed53566/v1/thumb.webp', 'f6c8bf3940e72ed0c8d144fdac951a270dcbcd1206e5b5f0606a6751a67d1564', 'image/webp', 1024, 1024, 71432, 'ai_generated', true, 'swensens_batch1.zip', 'Charcoal Grilled Chicken — Curried - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('b42c20bc-d8bd-506c-843b-2103a939940f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/b42c20bc-d8bd-506c-843b-2103a939940f/v1/detail.webp', 'catalog/dish-assets/b42c20bc-d8bd-506c-843b-2103a939940f/v1/thumb.webp', '2e3d899438379eb4cc157eb7dbaf0406e0ce50e1fdbeb0c1c69570014af2ee47', 'image/webp', 1024, 1024, 69814, 'ai_generated', true, 'swensens_batch1.zip', 'Charcoal Grilled Chicken — Original - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('e2ca6c62-4b50-5a0c-84a1-6031556478c7', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/e2ca6c62-4b50-5a0c-84a1-6031556478c7/v1/detail.webp', 'catalog/dish-assets/e2ca6c62-4b50-5a0c-84a1-6031556478c7/v1/thumb.webp', 'ce6f9368d1f6c95a7167cc1b33b96a9291f88f7194641f7f5040219fac7dd7af', 'image/webp', 1024, 1024, 86770, 'ai_generated', true, 'swensens_batch1.zip', 'Charcoal Grilled Chicken — Spicy - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('39c8c9d0-6067-5944-a668-f66d0574da23', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/39c8c9d0-6067-5944-a668-f66d0574da23/v1/detail.webp', 'catalog/dish-assets/39c8c9d0-6067-5944-a668-f66d0574da23/v1/thumb.webp', '20d805d7023dab632ddd3e4f0182f4c9ee476b65bcdaad0dc6e579d75311337f', 'image/webp', 1024, 1024, 90592, 'ai_generated', true, 'swensens_batch1.zip', 'Cheesy Omelette - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('443e3826-e787-5111-95b0-bbbebdf3cb3e', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/443e3826-e787-5111-95b0-bbbebdf3cb3e/v1/detail.webp', 'catalog/dish-assets/443e3826-e787-5111-95b0-bbbebdf3cb3e/v1/thumb.webp', '4d52769ef6681cf3c81be4f27d7ca9aa87cf08837a0022273b8d34117c081bcb', 'image/webp', 1024, 1024, 61278, 'ai_generated', true, 'swensens_batch1.zip', 'Chick ’N’ Fries - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('02c745de-fa96-5e94-a6af-e7e54ab68cda', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/02c745de-fa96-5e94-a6af-e7e54ab68cda/v1/detail.webp', 'catalog/dish-assets/02c745de-fa96-5e94-a6af-e7e54ab68cda/v1/thumb.webp', '30530b85844f7fa2987ed1a236043ac161266f7d0a5aad4f3a961754e3348fd8', 'image/webp', 1024, 1024, 71518, 'ai_generated', true, 'swensens_batch1.zip', 'Chicken Katsu Baga - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('8453d617-750f-553e-81aa-2e7cae3bb7a9', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/8453d617-750f-553e-81aa-2e7cae3bb7a9/v1/detail.webp', 'catalog/dish-assets/8453d617-750f-553e-81aa-2e7cae3bb7a9/v1/thumb.webp', 'f4fc8d0ffc6a7ebe58da380f3bcafe205a2aeee96d9ff20bb284f7f254ab33fc', 'image/webp', 1024, 1024, 78190, 'ai_generated', true, 'swensens_batch1.zip', 'Chili Beef Fries - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('c980de31-1294-5399-aa9d-47f9c034defc', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c980de31-1294-5399-aa9d-47f9c034defc/v1/detail.webp', 'catalog/dish-assets/c980de31-1294-5399-aa9d-47f9c034defc/v1/thumb.webp', '04bfbcdc5282ea04de73371e983e8471119bec53255fcc4f39b90bc92893dbb0', 'image/webp', 1024, 1024, 55350, 'ai_generated', true, 'swensens_batch1.zip', 'Chocolate Crunch - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('11629a84-b92e-5798-bb31-31fb61b8fdac', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/11629a84-b92e-5798-bb31-31fb61b8fdac/v1/detail.webp', 'catalog/dish-assets/11629a84-b92e-5798-bb31-31fb61b8fdac/v1/thumb.webp', 'def56649bd8faa5e2d7f03abe354ac6c1246f68c43d24c49905bdd71c09f0cc3', 'image/webp', 1024, 1024, 77734, 'ai_generated', true, 'swensens_batch1.zip', 'Chuck Eye Roll - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('7c6109c5-d5e4-53b7-8c54-ac53ab9929c4', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/7c6109c5-d5e4-53b7-8c54-ac53ab9929c4/v1/detail.webp', 'catalog/dish-assets/7c6109c5-d5e4-53b7-8c54-ac53ab9929c4/v1/thumb.webp', '49496e9db2a2a3366ccf3dabc5b3c2d686d3aad6e08c5f7f1f18fe9cf7d727b6', 'image/webp', 1024, 1024, 93262, 'ai_generated', true, 'swensens_batch1.zip', 'Classic Caesar Salad - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('421f2db9-2bfb-5be4-8f7d-a73804a7d4f3', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/421f2db9-2bfb-5be4-8f7d-a73804a7d4f3/v1/detail.webp', 'catalog/dish-assets/421f2db9-2bfb-5be4-8f7d-a73804a7d4f3/v1/thumb.webp', 'dfaa6a91d434b8d7d4bfc259f409a5a04861d3a360e97370828d121404f4c530', 'image/webp', 1024, 1024, 100102, 'ai_generated', true, 'swensens_batch1.zip', 'Classic Caesar Salad with Charcoal Grilled Chicken - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('6662a489-9e9d-536d-8496-0c587c079a9f', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6662a489-9e9d-536d-8496-0c587c079a9f/v1/detail.webp', 'catalog/dish-assets/6662a489-9e9d-536d-8496-0c587c079a9f/v1/thumb.webp', '27bc60bc5204db78094808bec3d96cd2246a691ebc44e67a110ff90c00990730', 'image/webp', 1024, 1024, 74128, 'ai_generated', true, 'swensens_batch1.zip', 'Cobb Salad with Charcoal Grilled Chicken - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('2e24c068-88e4-5008-95ea-39e8232c33c4', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/2e24c068-88e4-5008-95ea-39e8232c33c4/v1/detail.webp', 'catalog/dish-assets/2e24c068-88e4-5008-95ea-39e8232c33c4/v1/thumb.webp', 'fcd66b3741d287b557394adbe0075f027aa865ba5f93464d3f30b0b29135f12d', 'image/webp', 1024, 1024, 40406, 'ai_generated', true, 'swensens_batch1.zip', 'Coit Tower - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('6f180f6f-65c7-5c77-a201-6b45a749f46b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/6f180f6f-65c7-5c77-a201-6b45a749f46b/v1/detail.webp', 'catalog/dish-assets/6f180f6f-65c7-5c77-a201-6b45a749f46b/v1/thumb.webp', 'f1cbe7d20a5249b38353878175f680201fb9d7256328df6583ef1b8443b948d4', 'image/webp', 1024, 1024, 43142, 'ai_generated', true, 'swensens_batch1.zip', 'Coit Tower Junior - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('95d06a98-e930-568f-9c4e-00a7c09f7cfe', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/95d06a98-e930-568f-9c4e-00a7c09f7cfe/v1/detail.webp', 'catalog/dish-assets/95d06a98-e930-568f-9c4e-00a7c09f7cfe/v1/thumb.webp', 'a5ba030e1bdfd7bc25e5a659308b1079a79eee420954ba50cd64193b7f45b5b4', 'image/webp', 1024, 1024, 76158, 'ai_generated', true, 'swensens_batch1.zip', 'Cookie Monster - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('94fca6c2-5546-5d83-8d77-b2a434bfbb30', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/94fca6c2-5546-5d83-8d77-b2a434bfbb30/v1/detail.webp', 'catalog/dish-assets/94fca6c2-5546-5d83-8d77-b2a434bfbb30/v1/thumb.webp', '8a9fdca84cd6b10b0e0e11d4a1616fa974229c1fa8b82146c6ff843a2e6d0ff4', 'image/webp', 1024, 1024, 63588, 'ai_generated', true, 'swensens_batch1.zip', 'Cookie Summit - Swensen’s.jpg', 'ai_illustrative', 'approved', 1),
+  ('c86feb02-9381-5dd0-a796-e5f54bb3de5b', 'cloudflare_r2', 'hungry-media-production', 'catalog/dish-assets/c86feb02-9381-5dd0-a796-e5f54bb3de5b/v1/detail.webp', 'catalog/dish-assets/c86feb02-9381-5dd0-a796-e5f54bb3de5b/v1/thumb.webp', 'dae5970be67d12b5a53a91316f20be26acade3a47f225f38d6d9828a85c279bd', 'image/webp', 1024, 1024, 93976, 'ai_generated', true, 'swensens_batch1.zip', 'Cookies ’N’ Cream Matilda Cake - Swensen’s.jpg', 'ai_illustrative', 'approved', 1);
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261123140000', 'seed_approved_media_assets') on conflict do nothing;
+\echo '== 20261124002000 link_dishes_to_r2_media'
+set local statement_timeout = 0;
+-- Migration: Link dishes to approved Cloudflare R2 media assets
+-- Matches 3,270 outlet dishes to verified R2 CDN URLs and public.media_assets
+
+
+create temp table tmp_dish_r2_updates (
+  dish_id text primary key,
+  image_url text not null,
+  media_asset_id uuid not null
+) on commit drop;
+
+insert into tmp_dish_r2_updates (dish_id, image_url, media_asset_id) values
+  ('6fccbfe8-cb3f-466f-a989-3e0659b1c39e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/42d3aedb-503b-565d-a13b-c2d62fd92041/v1/detail.webp', '42d3aedb-503b-565d-a13b-c2d62fd92041'),
+  ('dish-dlv-192b417d-d123-44de-a03d-6a020ef8557a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dish-dlv-291277a8-98df-4eaf-b457-95d27547e041', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e159424c-354d-5043-86dc-01d2ee9b57e3/v1/detail.webp', 'e159424c-354d-5043-86dc-01d2ee9b57e3'),
+  ('dish-dlv-2a14f762-f6c7-418b-a4da-59b4c332f18e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dish-dlv-2ff13858-c984-439a-b743-fa9add5df577', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/13703b93-a120-56a3-89cb-bcbd9096eecc/v1/detail.webp', '13703b93-a120-56a3-89cb-bcbd9096eecc'),
+  ('dish-dlv-35c35cf5-ef2f-4547-8a49-b741c147ba5f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/972b15a5-4b6d-5bae-8740-0a84ec772733/v1/detail.webp', '972b15a5-4b6d-5bae-8740-0a84ec772733'),
+  ('dish-dlv-54735395-5713-48e6-ab1b-a2c2586a3b32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0717c1a6-7abd-55b1-ae67-52bad9515c93/v1/detail.webp', '0717c1a6-7abd-55b1-ae67-52bad9515c93'),
+  ('dish-dlv-6b3a861a-61d4-4158-980d-ad9f18c54afa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dish-dlv-6cbbbdaf-7146-4f37-b4f4-f1dc84cd62ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dish-dlv-6cf424d3-b180-4b36-81a3-e5675c8202d9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/da9b7fe0-b125-597e-8dc3-0f9873322022/v1/detail.webp', 'da9b7fe0-b125-597e-8dc3-0f9873322022'),
+  ('dish-dlv-6ed014b6-8a19-4dee-800a-c789a0e35c72', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dish-dlv-6fcf6a91-53e6-4ff8-b3ea-9c0b551b2e96', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e5e3df62-ac4c-5620-95cd-f51413a04216/v1/detail.webp', 'e5e3df62-ac4c-5620-95cd-f51413a04216'),
+  ('dish-dlv-b6a8ecdb-6e71-4e35-acfb-ed3a146479ba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e8824adf-2d79-5a25-8e90-85b7bde6f0b7/v1/detail.webp', 'e8824adf-2d79-5a25-8e90-85b7bde6f0b7'),
+  ('dish-dlv-c9ee447a-345e-4142-b020-4ff6b89c43ed', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dish-sys-0fcc84b6-e69f-41e0-a5c9-db87e6dc3c37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dish-sys-3cd78eda-fb5f-4cff-a376-d9acb9acb860', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'd84e54c0-b366-518e-93a2-085c30ebc118'),
+  ('dish-sys-5cf06bb6-f272-4cdc-97a8-1002e29b5b46', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dish-sys-634f23d3-b527-43a6-a846-1497c566a5c3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', '81c8907b-74cd-5d4a-bead-e492417f90c1'),
+  ('dish-sys-6a2da44c-525e-48d9-b1a8-cbb30dc47cfc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'd84e54c0-b366-518e-93a2-085c30ebc118'),
+  ('dish-sys-6c69419c-7a97-4453-8e62-d3776fc09780', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', '81c8907b-74cd-5d4a-bead-e492417f90c1'),
+  ('dish-sys-753ec4b9-ddd5-474c-8194-317dee468829', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'd84e54c0-b366-518e-93a2-085c30ebc118'),
+  ('dish-sys-7e82069a-136a-42f9-a89f-7e1eee6ddc2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', '81c8907b-74cd-5d4a-bead-e492417f90c1'),
+  ('dish-sys-9fe64ab5-3438-44fb-b784-6efa2f206b99', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'd84e54c0-b366-518e-93a2-085c30ebc118'),
+  ('dish-sys-a3c35c49-e2be-4eec-b852-7da5238569c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'd84e54c0-b366-518e-93a2-085c30ebc118'),
+  ('dish-sys-a8035094-86f2-4351-8824-c805aa000aee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dish-sys-c02b4f7b-557c-44db-a8dd-f23eb4b5d726', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dish-sys-ef7c2627-ced4-4f2d-b1df-86e901e511db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dish-sys-f7855e9a-e759-4ceb-9030-b67e4612af08', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', '81c8907b-74cd-5d4a-bead-e492417f90c1'),
+  ('dish-sys-fa9ef58e-eaf7-4204-8f34-76cffa0a4dc9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', '81c8907b-74cd-5d4a-bead-e492417f90c1'),
+  ('dsh-0103f350604c332b4a1f96575a0e24cc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-011ddf33f4577504446062bb29d84025', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-08b7fb128f200aea0055a8c48b168936', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-09e9b47498d930167aa9dc38ff240be7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-0adc76b0f25a291851b3c1eacef95bcb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-0b774d9b2dc865870bcc2ec2df2ec9c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-0eca775bc25dbdb20ba25e675d4303d2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-101858846d0c5ca4ef634fc114483641', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-109107dffb77dbb0851823a3a052123c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-10d76c1315eea9ec3b0040a0ce09c255', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-17e92e65256043327aef29a99b8c8693', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-1baac6b2c34c4d0dae44ddb4f0d3672b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-248c662f8a7754b28bf8d95cf12e97ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-25fa0d2b139137b2ecbc11f3eedc880f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-27eddb6b7534845cc4fb46c52bda0dab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-28d0299f6e6241df0eb0196e3c6fbc63', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-2c9c8e3b2b9b632bd3c086c025d038d4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-313ef66fd018ade8458d3589fbe21aff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-35c18a43193890ac28830b39ea0e2d1d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-37253edaeec8a8334dccce0dd1064c4b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-3965a8b0346b12d12cf0f34a4faf113f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-39dfa02d0550f611c9fff8de823bd063', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-3bcd9d7fe99979099c8da463bf686fbe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-406eaf33eaf520f4b6145415ba292bfc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-46d05958e81adf849b02669337b4a0d3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-4a67620b232dba5e29bea58524029edb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-4a7e5870e818064fd97f4a8d40f12f35', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-4afc2f9af5b430a2153501a2396eb9ad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-51d2932eb63a797ef610f1ddf023cf16', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-545e36b31a8e6d19d531138fd28c4488', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-5566d6b323fb3b31d26a179dbe4a0b0e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-58f9bea8ca385c33e8d406a9f837d7d1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-5d935b1b331f0701583f0078aa71f6ac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-5f344ca3bcabc497c748725a3ab61e32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-653f7fce54a071fe82959faa9dc68c9f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-69f61cb91d9cf33715818b5ac7422c9a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-6b80bad63fa9b4047151f40acd49de52', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-70bfaff5ad2f80f490369d4d285cf1e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-7209c1578b49c475a30771b595fc2afc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-74c06e979176099a05724ff01270a9e3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-77ba3707a43e5d5c4e46281258ce05af', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-78e7272b0b0473b85a3cff6a23010ac7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-7d3f5d5b00b94edc8d73d14ef1c40361', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-7dd20c095fea745f5ee68f1cef9e506e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-7fe51c0393cca9daa66997d6ee1fb8e4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-81e56a0e0435043d48c77f21a36a1473', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-8408241df1b9916e6da5c3bc0ecbd8b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-88a04190ab25a5b66c675c3be9369e6b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-8e7e680b31cd9bfc6403beca00b3c498', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-8ec39af2ed3a5c7d7b540e416151eae5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-8fd5e9413c9e8e4b1ff88bdefeea2547', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-946dfddd8fadbc5055ed3469b781c018', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-95c108dbe10da4e1cae68898a8f8cc2f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-981e46d6d8d9e64b85d2d4bce4e6620a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-9b1403f52c10392055e4a269a9dc817d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-9e5f784c9fe969da4c5a928def0acdf1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-9f5fc4e43093117bf53b119dd9541f66', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-a9c2567f9d1a29d862793f4c9e252f2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-aa1ab97f1328a632b8a0d56b278ed3a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-abe12cb567cd3ac19420e573052a8867', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-b17cd1e095c4e97205002fe875226c13', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-b318ec91391676c517f0d016896f252e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-b54cc72958077c7e2421972be9e0519b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-b5d26f18e8a24bf4e9795242bcdb433b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-b94d494912166ec2159156a43f544ec6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-bc4464a2dba55f6e12f2912f3fb49d74', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-bee722ecbd5a3ecc2ad80e8c7588167c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-c205cbf4643899c6cde9e8bff8177ced', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-c24b746593264eeab584337a5379988d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-c5ed9e92bf4032edf4541c64489737aa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-c79581ad3c3924dacbdc2d7571b13af1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-cc58d933e200bb6c55ef3264eaca0981', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-cd04c38f167d6d15cb4be9b2c5938499', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-d7afbc2976da070d3bc115ea69bdd235', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-d982614b9de85c0b00dd97444321e445', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-dec817da3c51a008eea5ac1f60f1d11c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-def3c7d62428de55f65287e629c23651', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-e485f2c2c759812d179d55f5aa865dd2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-ea963f7ed425f3fcef2c616e89b53719', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-ef96edcea4a96f1542405be4dece2766', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-f17b3f7c07128d057d93e7dd59d5d3d0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-f3c4ac46de19ade587fbf89295e44a88', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-f431dc158578d782a77dc7e2d6ba6832', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-f4a3d008a7aac98edc04f047611eda68', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-f66347f7953c080732f1d3d1c09847d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-fe5e493bf34a410c2c01741d01c7680c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-feb3c6be5114273617af349a15c3cef5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-feb3fd9e3a5b6b77719713cccc4da45d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dd086f0a-3f0b-5185-8834-1dff50f9f84d/v1/detail.webp', 'dd086f0a-3f0b-5185-8834-1dff50f9f84d'),
+  ('dsh-menu-00372b4bb47acdc0e645071a3d252106', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-menu-0416254045cf57cc56b59852febbe198', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-menu-0551cee73abc38cc234f5de9229b4db0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', '1b12c772-6e4b-5470-80b2-d8641ab633d3'),
+  ('dsh-menu-0686fc717c7013afa7e63628e0ac2d37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-menu-09dbc9c0b2fc3f3628035b3fccf5a594', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-menu-0a1eba0361c6f9f3c6c8a5a3b2cf5bc7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-menu-0a951d0a233412e4cdfb23b89c156494', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'a776506f-75e5-5fea-affd-06f2012eac6e'),
+  ('dsh-menu-0ad43549dcd0ff076a0f4114b0392492', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-menu-0e620e500e0a28834556a7fea4c11f4d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-menu-0fc6e478ca770b3e4ee000dbd2438607', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-menu-14ee3fde53bdbac2c4fe53d16476f1c7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-menu-17876b275c5b895beea597923323ad64', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', '58883b89-b071-5b07-b125-23fac794f12c'),
+  ('dsh-menu-19c0f091b99d23ca5cdff95ddb2299b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-menu-1ce2ff7802fe83dd9f75df97ba2f4096', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-menu-1d665840fb5c5b8779ea233af284bec0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-menu-1ea0f75a53afed7dfc644351cdba981d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-menu-202ddaaf69a8419cf85c81f9e3a977e4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-menu-20848c7b98ba094a505a8c99da5bc578', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-menu-2257346cda131590d418c84103dd3246', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-menu-23a80022331942bb864f9221911e890b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-menu-23e64a5e31594f046843f252b653c1b6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', '899f0b98-ec52-5b08-b8c0-61782f7416ee'),
+  ('dsh-menu-26879fa79c2b0bf79132a7a0264ce920', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-menu-28270e087c66e3e563b4777361a2253f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-menu-2a20d6cc359d8a8260ace43743c31c56', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-menu-2b02cd69a25edc2076d54e5b8af64ee8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-menu-2c046ce28f4aa1cf6d85dfe0d7cc0ed9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-menu-2f49ad38292324544ba1667f14662274', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/detail.webp', 'b05e9c9a-857b-5cd7-a85e-531409c7c3cb'),
+  ('dsh-menu-309603ba730ee3e2b0e0655d11eb142a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', '1b12c772-6e4b-5470-80b2-d8641ab633d3'),
+  ('dsh-menu-347a2c8972e0c658e1ba64508913dbd3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-menu-34f5c28944e9a55a349aecd608c7292a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-menu-36388e6763e05ea1b7095d931b81e261', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-menu-3a8dbf87488c898f3f3f0f32d395a0a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-menu-3c21a1b012aa5243e9242b806bd442f1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-menu-3cd1e60c0f7d914e4543c53fe94d8daa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-menu-3d97d4e3e6915e1f65981fc9366a2451', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-menu-3d9b43347d7b93dae7aa32d86c583230', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-menu-3df5aacf28433c3d37f6b811da9a5fcd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-menu-3e601194c155b10d8c79b17c359c2508', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-menu-3ed463d08a8db5d990cb99263b9d2498', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/detail.webp', 'a65795e7-8a8c-5b0e-9d3d-37486c5f9b94'),
+  ('dsh-menu-3fb4405ef41f44bbe59ba62d6a8fd261', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-menu-4143fd09bdea3b8147846364863fba88', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-menu-419454883780cf2c580a0367e30048f7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', '03432eae-0360-5d53-94c6-9be40c1efe42'),
+  ('dsh-menu-423ff7402addf4b356bf7572cbdff4c1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/414048cd-8e18-5fef-9e4d-ae7f1f40c4c1/v1/detail.webp', '414048cd-8e18-5fef-9e4d-ae7f1f40c4c1'),
+  ('dsh-menu-44f8e77ed48953112e12687e50a1aba6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/detail.webp', 'a65795e7-8a8c-5b0e-9d3d-37486c5f9b94'),
+  ('dsh-menu-4598c7ed1c6368456c014bd3f1bd9638', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-menu-459ee85abe1ce5f93d6f312e0f1e4b59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-menu-470ead0c312a514faa81f39112460f87', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', '899f0b98-ec52-5b08-b8c0-61782f7416ee'),
+  ('dsh-menu-4862e3a05485ac142b390b66574de2f8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-menu-48905bf316656e38cb44930e2d8610c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-menu-4937f67c60d12c31615095ead95db582', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-menu-4944b5941927838df2e9fd90759131ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-menu-4a1338dc9c5e5f662348d90b66931cf2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'bbfedf5b-2991-57d3-9de9-bf4380047fe7'),
+  ('dsh-menu-4f149c12efd2f6f9ea2fd1e2bdc51377', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-menu-4f6be99270c92be25ca21dac27574ccd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-menu-4f9bbb67e55a0ed26673b8923dcc0c7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-menu-50628fac0b0fe0dc444beccd9a26a2d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/detail.webp', 'b05e9c9a-857b-5cd7-a85e-531409c7c3cb'),
+  ('dsh-menu-507e9f938a2101a4a813bb82b6124189', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-menu-50a49a2e15155f9384bf0837142e8aff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-menu-51db8bd6b4005a1c4bfaea6a3d46b600', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-menu-5448df488274993844b36a89271b9d78', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-menu-54dd80c4962f4d83f1e10e182b089265', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-menu-56099a11117a58e620b52c8802f7fca7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-menu-56d9e64c460ca134c86fb4a41be33293', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-menu-5820c87953b14972f1456728e42d26fb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', '1b12c772-6e4b-5470-80b2-d8641ab633d3'),
+  ('dsh-menu-58694173c6e27d615850eddb3fefff83', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-menu-58fb2983a30430fed1de02a6106c4d88', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'a776506f-75e5-5fea-affd-06f2012eac6e'),
+  ('dsh-menu-5a5d451ed90067abed1bc7915fa8d14b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-menu-5b29ccab410fa14942fd302ef4ee82b0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28688349-d581-59e1-8917-38451e56eb3a/v1/detail.webp', '28688349-d581-59e1-8917-38451e56eb3a'),
+  ('dsh-menu-5b65bc395ba8dc2898015cb65553a356', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-menu-5c36ec1843654a8d0e286bd34c430af5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-menu-5d7cf3e22a867f20a4f5fd9a7652feb2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', '03432eae-0360-5d53-94c6-9be40c1efe42'),
+  ('dsh-menu-5de106b6b597f826881494585f121f58', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', '899f0b98-ec52-5b08-b8c0-61782f7416ee'),
+  ('dsh-menu-5eb85c02e133925746d65577a14fd6f3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'a776506f-75e5-5fea-affd-06f2012eac6e'),
+  ('dsh-menu-5f63648df03c968764e2b0e3efc1c334', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'bbfedf5b-2991-57d3-9de9-bf4380047fe7'),
+  ('dsh-menu-613259b7a6ba3138e48b66dfa50ea95c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-menu-61b5aba4eada69a2e774134334d0fc2f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'bbfedf5b-2991-57d3-9de9-bf4380047fe7'),
+  ('dsh-menu-6229038c6aead4225580bdcea08c1e54', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-menu-622b05022f581fb8126bdb9adf85270c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-menu-63c0eebf712e3efca4b958bec32586f5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', '0bb155ad-9399-5438-a3c3-d29d1f2a94d3'),
+  ('dsh-menu-63d4b6ad192c5c2398ce62c4f9c334b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-menu-64ee044c7e700ea03bbfa774cc0f118d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-menu-678f050810701f1212ab871aa94f4774', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', '58883b89-b071-5b07-b125-23fac794f12c'),
+  ('dsh-menu-686781da2738e6f8377451087960b210', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-menu-6874e35a18d6aaeb3d2bb4a59595a7ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/detail.webp', 'a65795e7-8a8c-5b0e-9d3d-37486c5f9b94'),
+  ('dsh-menu-687a2fea99f017aa28ab9dfb38e7ddcc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-menu-68860f6e292e55b615e12818635d8489', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-menu-690b76f894015ca091f5d2daaaa8b85b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', '1b12c772-6e4b-5470-80b2-d8641ab633d3'),
+  ('dsh-menu-6919718f9aec9c99e64eceb764678224', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', '1b12c772-6e4b-5470-80b2-d8641ab633d3'),
+  ('dsh-menu-69db462e5df4001190b5815c9779408d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-menu-6cce3501a2d324d8437158394f72126d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-menu-6d807d35a03f9052931b4774dfcb0a30', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', '03432eae-0360-5d53-94c6-9be40c1efe42'),
+  ('dsh-menu-72031ab4888ef17e59d5f06868a95719', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-menu-7207075c81a8d8ec4129c4c6919802f8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e593119a-c4f0-51d8-bbe3-0516aeeca73b/v1/detail.webp', 'e593119a-c4f0-51d8-bbe3-0516aeeca73b'),
+  ('dsh-menu-72a97dd3ab56c0cf98bfb300b52d2323', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', '1b12c772-6e4b-5470-80b2-d8641ab633d3'),
+  ('dsh-menu-72bc4a6ca00cdd34a9fbd3a0f78c8d9c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/detail.webp', 'a65795e7-8a8c-5b0e-9d3d-37486c5f9b94'),
+  ('dsh-menu-7429de3aff66d0c290d4145bd2abc371', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-menu-7678c1e2996d10614378155af7817d13', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'a776506f-75e5-5fea-affd-06f2012eac6e'),
+  ('dsh-menu-76c21b0b8b22231f28423c1e2d1ded59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-menu-77d0e7d862a7fa3f7066190028fa9da6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'bbfedf5b-2991-57d3-9de9-bf4380047fe7'),
+  ('dsh-menu-7a25f77fd43c6fdf768b50371f42caa0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-menu-7b0df506ee844e614b68c11884ecc23e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-menu-7b4eddf360d93deb4fdd621e70b9987e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', '58883b89-b071-5b07-b125-23fac794f12c'),
+  ('dsh-menu-7c00cd5ea0d45d021ea488ad7cffa02c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-menu-7dc8a03081505baf21774d70b57acfc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-menu-7e2aed1792fa7488820b487ae8c79919', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-menu-7ffcbe00dd0965c3fb7521710e337831', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/detail.webp', 'a65795e7-8a8c-5b0e-9d3d-37486c5f9b94'),
+  ('dsh-menu-8051cb7e2f12e08a16bcdb927b1db358', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-menu-84827363fd9fdd2ce4964dbc98d62a47', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-menu-8588165138b2c37c724254a58edfa41a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-menu-8664e37fbe62d62c9935b8ec0f472959', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-menu-871858159481c2cfc2d9882b88ec0737', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', '58883b89-b071-5b07-b125-23fac794f12c'),
+  ('dsh-menu-87c93f924b34b68c81a95ac4588a3ce7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-menu-87e664d6345e494d784b1a680c48bd04', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', '0bb155ad-9399-5438-a3c3-d29d1f2a94d3'),
+  ('dsh-menu-88360167f5bdb0210a8f75281b02c384', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-menu-893615194cfe4ea310c28300526e9a51', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/detail.webp', 'b05e9c9a-857b-5cd7-a85e-531409c7c3cb'),
+  ('dsh-menu-89a010e46c20b35ed95e8b0db22fdbf4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-menu-8b62b888576b968107d44c709ee97dc0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-menu-8f1bac25e8b8a329955437983412d1ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-menu-927fb2ebe66e0d0448999a6f256ed67a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-menu-9340b11efd44e62bca6b994aaeb57a3b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-menu-942f9d28442fc52ab109979a30d88d39', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-menu-94ee6fc661f4b9c15ace4db37eeef3f6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', '03432eae-0360-5d53-94c6-9be40c1efe42'),
+  ('dsh-menu-980aeae7e17537bedd49843fe4ee93bc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-menu-99b1b884e265983435c1601ce695a71b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-menu-9bdce7230060916bf021bda105b7dbd3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-menu-9ca66687b605886c40ee20042d44e658', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', '0bb155ad-9399-5438-a3c3-d29d1f2a94d3'),
+  ('dsh-menu-9d1f7a6f592c5319c2d4b1a8e8d87f0a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a2a72e75-4cd4-5e46-b913-dfcf554a5f4c/v1/detail.webp', 'a2a72e75-4cd4-5e46-b913-dfcf554a5f4c'),
+  ('dsh-menu-9f1f9f99621f13184dec961ab3f66f6e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', '58883b89-b071-5b07-b125-23fac794f12c'),
+  ('dsh-menu-9f67099d3f91f2f74d7bf90576fffd67', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', '03432eae-0360-5d53-94c6-9be40c1efe42'),
+  ('dsh-menu-a29e94462db909ea482e0994728cc7d0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-menu-a48513601866ac4b2fffb61e5661575b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-menu-b095cfb2fa328a88c80700c4ec2f249e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-menu-b0b1d585a9317adc6744ca9950ca6f2a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-menu-b32f478ecb09bed1c9f04a163885da07', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'bbfedf5b-2991-57d3-9de9-bf4380047fe7'),
+  ('dsh-menu-b3672db367b259dfbc61f8ce165ed839', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-menu-b36f017d55a6a6fec6da5fc81025d95d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-menu-b4f34c59c2a804b38de252a2509f522d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-menu-b63b64b1b845e13aa205584ac32d4d86', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-menu-b8ed074a2bd7b1524394346c01fe07e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-menu-bba45e28bf827978e7ec0f64a5fa29ff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-menu-bd10041ded2dc1f62802df4ddbd15716', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-menu-bd86c2b2e8eec371f03cd9bbe2230443', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-menu-c030eeb229e9d709d89568de6f7434ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-menu-c6139705142e6f9d0612afd5f2aec4ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-menu-caf58503bc993624265b8b5828b41691', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-menu-cb7a6815f1d1af7e6fde83ef3c47bc6e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', '03432eae-0360-5d53-94c6-9be40c1efe42'),
+  ('dsh-menu-cb994abdf57d0c934e83a5a2b057bfb7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', '0bb155ad-9399-5438-a3c3-d29d1f2a94d3'),
+  ('dsh-menu-ccd5df3642d06fe5431bb1030e86d1f1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-menu-d0e6744c79dbd988a0e46194e8ef46db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-menu-d0f944a28e8f0b1d12dafe4a4ac7f946', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-menu-d1238553058d9e1b2b39db452ad2b5ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-menu-d1398c11d893c2d2b4339db9e83e3c3f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-menu-d2a82ff44d352a13ab85f87f53a1ccc1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-menu-d2dad75292ca8e77a8d65666972a6219', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-menu-d42c663c1461ef9a2a0147d8f2864c66', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-menu-d44395a7d46fa89b61d82ef931f95691', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-menu-d50753df7af4d083572fa981ed2abb12', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-menu-d566124299858351246a40b637448804', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-menu-d5dd98b4bbd6c8b2b917c407d0b5c405', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-menu-d9c7d3e9c53ee5cb7495123ca4827d39', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', '899f0b98-ec52-5b08-b8c0-61782f7416ee'),
+  ('dsh-menu-daabd1db7dd4f6e3cccd975ff83c5489', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-menu-db0773702d5cd94985bb37934f196b8f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/detail.webp', 'b05e9c9a-857b-5cd7-a85e-531409c7c3cb'),
+  ('dsh-menu-dd15a803634ee50b43210fd64e215325', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', '899f0b98-ec52-5b08-b8c0-61782f7416ee'),
+  ('dsh-menu-dd45758815d122c01068f156b5f7b0c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', '899f0b98-ec52-5b08-b8c0-61782f7416ee'),
+  ('dsh-menu-de003a43b31b7f9dcc32120bf5ab8703', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-menu-e02fa729ec857135df23e3d0c8c9a291', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-menu-e121d3e93f1a9a8f2da75c9ef3a7ac49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-menu-e2997693c3167649260f945b32f9bcfe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/detail.webp', 'b05e9c9a-857b-5cd7-a85e-531409c7c3cb'),
+  ('dsh-menu-e38bd03a672da46a0f8ef3329e6f420d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/305ce188-6349-5aae-88a3-c4583c540476/v1/detail.webp', '305ce188-6349-5aae-88a3-c4583c540476'),
+  ('dsh-menu-e42012f2cff9ff2e3ef9f7864606eec9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-menu-e43882765ee408d921769e8b97a873c4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'a776506f-75e5-5fea-affd-06f2012eac6e'),
+  ('dsh-menu-e50e20b2e01b292a28267b919f9f37b2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', '0bb155ad-9399-5438-a3c3-d29d1f2a94d3'),
+  ('dsh-menu-e55fbc9e05c8a2cfbd00f2034b479a6c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-menu-e879bb4e117159967be1c1073fb7f975', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-menu-e947943391818a14c4cae24f71c8e6aa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-menu-eb0f2befeaee46f5f2fe97ba21acf81c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-menu-eb697dae8e1309f0c35fd833e1d013dd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-menu-ee1f3e611339f5ca0c88c4e0eae8d28d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', '58883b89-b071-5b07-b125-23fac794f12c'),
+  ('dsh-menu-efd878866859fcaf8701b6788f8a1252', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-menu-f0c346e16a614225e00a32cbd91c71da', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-menu-f15ce9ba5d84e45b2caa87ad8f5b1bcd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-menu-f1c9529502552f5aa7cf63911acbd464', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'a776506f-75e5-5fea-affd-06f2012eac6e'),
+  ('dsh-menu-f8a8f349a92a8f9c94304845e7542734', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', '0bb155ad-9399-5438-a3c3-d29d1f2a94d3'),
+  ('dsh-menu-f8bc02cf2a270d9c9e6c9da138d1e8a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-menu-f917659b35f91fc8e9c189e48cdea343', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-menu-f9846ea86800195c0c7eaa02871911fb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'bbfedf5b-2991-57d3-9de9-bf4380047fe7'),
+  ('dsh-menu-fc461d0c95be7d993247e3873f84a26a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-menu-fcf04603ff3421331808c2b3c41a4c8b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-menu-fe1bc0c9d97c85271cef774d5e774c6a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-menu-ffcd144785ca81908290c621e0235c4d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-mock-00114ae79e2df1c63da7b51bf08ff615', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-0012c81ecd1970750e81c8034e5d472b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-0017b957177c12482aa1c0a759919c62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-0057de692f4adf37ddd37d5b88032718', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-00604cd445eeec0a68565f09b9fd4bff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-00735219e4b9dd7609eaab3917d934ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-00952c24c196bdf3eabc1758f73e68aa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-00a5cf35948d961dd216b71746c6f415', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-00ad859e7559431e327e05bb8f00cc7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-01111d68d2f68dc78d7e03fc200942a9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-0120affc6557f6a077b4e7379e4fde8f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-01298a12c3dd9a4e18cdc423b808bd95', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-013da1ab2ab0c98612a266551fd8fa0c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-013fb6bbc1637c6e041d2db2e620c483', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-01535c000ea21328c693b5c1877f76b5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-01661daa66216546d2d930bb3d4411f7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-01896c8185e1adb9f1b198c3db305219', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-0196a04eda47e381668f59922044773a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-01a549f369c23d1781736fb5f6c2b742', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-01cb5e8bd66401efb9cba2eae694b1d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-0213c046809539fca7240ea23d0c8c91', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-02189602cde47b5b35ae7ba4a367f30a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-0245727841201e90310d1d57e0c8c212', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-028e512720e328839ace27aee7ceb7a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-02a1caed305161a16d23290080b23d6e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-02b2323d794849fc76e80b38e483e838', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-02b5b04d97011e6c3014170692db76b1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-02ca4a46635800e09b131d686a82db34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-02f1342f0696b2d0f39f509dbd28c034', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-02fa1fe911a22581ddfb49609fa67bec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-031d8b84435aed85329cae783be64794', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-0331d63ecf5f3f9c30ac5ca698fa6ee1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-033360046586865878398ad9617746b6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-034e01c5ff8c976320aa067bc697136f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-0358d8c6044838d6cae3268fb8683b2e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-036468c524882b5e61ec0e8e4d281411', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-038b0ab40ce6d4f2f362bc270a84adbc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-03abc7b592c8de27005e83f2bea5721f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-03b3836e1dbbccfa09c38848fb8abc5e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-03db01c0c31eec9f2518b28a0369a0ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-03f8dc79135e5256a4a2b001472c166c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-043467eae2beb6d7dc29bb765931416e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-044427250aa6fd78b5ecbb90ef0029bf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-044704c35842797e4e4b0df5a8f64799', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-047bbcb17746b40d680c5e6f43850173', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-04bdc3b63417c45f91c76ba164413aa1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-04c4c1c4716044c251b407324f343bbc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-04f75222b8113f94d7000a1ae91e4b6c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-051de5fc7479da409c3fccaa8a798617', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-0522309e067af8ff70ab77a1278359c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-055a6f48ef8832393a21a8bb56f114b7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-057b1ca14c5ddde042726e4f372fca85', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-0587375ad02bce4c483cdf5ca645d48e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-05986e2aec2ed6771ad569498137ffc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-05b8c69db40136fa8b6488ff4b1d6bf3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-05c7ae1d5384871676096b80b32ec96f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-05f1c0473d20cea6da9b8b127e3a24b0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-05f9e03f302c9b7cc9fcad16e44982d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-06799b5f0cee5189fe9885e339d0ef2a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-068cff035db412b028e30b12dae3f479', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-06b59c3a54be28c00c1532a8b8181510', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-06f1a3bbbe3c06d0ddb3a314f2b16f62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-06ffa90d30501da186e3b87ce6479787', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-070505ca4dc6caa5caf9a4c1e1d04dba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-070f2d7cdb6f4267be6bb3b2d30c6c01', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-071352363d468d607c9655ffa5048f4d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-0731aa3191d619ae89f8c59f1fb80e1b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-073b5f07c147cbabfb61a6e9b3260112', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-07470fdb0ad6f80fdb6f541a3d60f7e0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-074e459f2ba01b79ff937be0de279e75', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-078165e179c142d0f8ea1f2f529f2b04', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-07a2abed9c00286b46f28b2dff572c7e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-07aad245ddb69939aa4d0495d229869b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-080032963d0e30360ca0e720610ef31d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-0831ef38672c78aa0c4ca6bb82d1a154', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-0866ce6248011d14a80ce5814afc8306', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-08a61fdce8290b65e7c9bdd7f3cfad68', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-08e3a2237a35a8cb7e6aaa58973fe7d4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-08fd1c0e919cba75ad954885f0a55619', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-0902e6a2fa00631a9795241576de4e19', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-090921d3d951ddde4eed77b110c90b08', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-0917049848b34eb82de54a7d50b89ebf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-09a0215b8682789324dc6df77323eba0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-09d86eb136d51f67a3d03cbbad52323d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-09da3302d412b7e974ed59624ed13ecb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-09f4c214db61de50b441bfac06e3d501', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-0a3ed65c337f920b6046bdb395c349c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-0aa237ca904cdcac5a28e237f591345f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-0ad724c7e44b30b525b75c1d01341987', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-0ae1b0f4c1963bae7016d30b87cbeea7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-0af38bb0a429ded86c99b53bfe212f1a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-0b7be2b03c2567d405452342467e6cd4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-0b7f987731af742f6e63ca5a2a6ea1cb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-0b8ebddd8a6a245dce5ff4e362a45bef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-0b978441d27b04965939b3a9a90fb110', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-0be7b5aa71aa12773305fdf868023ffc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-0c215aa83229db4e16d33a6c22f3f38b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-0c59494f1d26d5ba6deaf89ece9667c7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-0c7701d096cdc80cbe7eda89664284ad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-0c820d9077ae7a139bf1685a30bc7f17', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-0c8a63f2a7201c814b646073e2adc0e7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-0c9266e86798ae67b8bc755bc148a255', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-0cabb42e87d6ab371dafe88da4c3a396', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-0cd63700a48472d726a57d078d8c048a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-0cf2eccdb731de6e011386657dfbc7df', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-0d35ff9beb4b4316f63d2f1b72d0105c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-0d57030e18bb77394826af1a9e3c5921', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-0d913fd616902fb13addb3d90b3041ed', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-0da731e26d2bcc5d86e18562cf61d3be', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-0db231f7c4167bedad6d0784f8acf2a1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-0dbfbc59a004e081f50d22908907f29c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-0dd3f66eaad5e5fc6071d623545cf0e3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-0ddc5fb0ce9a516983aea178ba79a154', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-0ddca6c679d6e8226ecdd83def325d9a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-0e2b6fbb03a0bb67e2976148141566c2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-0e351c7770a7ef2a3ddfc3d403d3781e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-0e43fb4a5eabae7ee46145c973a647c9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-0e4ae56ae98f7c9490bb007d27b8b327', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-0e8e5af27a93aeb97df1071cd1d2ec53', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-0e973d86936a52723fa24a90a636dc63', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-0ea41d0e6e30edc36b13cff6c26bc392', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-0ec9dcad196f034b525d219aceb5e4c4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-0ed144228409c01be4275d9de91d5375', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-0f1bf801ebb44f0b751209e7581c618e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-0f1d96c86c884bf567175ae5acbebc5b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-0f684ea8d0e43d4e89dd1696c4ed80c4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-0f6a7e38592f2650590d187ed9f96e7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-0f9042a5197f9f00aa28c882e8e03d7a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-0f9ab21d8193053db30b2a27b007935f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-0ffcd3110c87c39811def02a3793b510', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-10140f1f9b26895012d079bc8db80c60', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-101d9f4d9cffaf17680ae222c6aaadae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-1031cf212331781e32cbefcb1ffeea30', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-1042264d4ac34509af8ce4f4a3b69fd8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-105cd2be41787e8dbdd5b81a25d972f6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-10699f930d672a15746f9fc81f35208a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-108e89fdbd2edd4148d699df5f113d8d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-10a0829cf48bb9d6f856fc3f62862524', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-10e75ce3f0ac51fe9cd0ee433251232a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-10eb6f4186300799d29811f3606a41c2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-10f3ff2d02d6501226f2f50da706e139', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-110b590c1ff3e09cba1cd459d9b0c1ac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-1136d81cfb05f7390ecde0facff2cd82', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-114ea8e0b2fa7c6f59f316773b3ec034', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-116f483c93e8a4800d40153efa4285bd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-11907ce415547315a8dc21184fae65a4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-11a814487fa5e26582c6a5dbaf1a74dc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-11b9e7c20558c9ae6816e9b6c3e8c9ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-121432a51d114ed09ccf151a176a25ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-12258a551b70d02000b88e16bd7414e1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-1229a256fd8209c9f39d52cab2644aa8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-1231dd2d2c65481e39cba90b3b368aed', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-126408b87570f12167de1e73954584c2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-1275965beab064ff954513f86c5e98fb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-12c49acfc021fc639419bf459d04f614', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-12cff3350ef526493a0923269751b1f1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-12e7137b61587d6282ec0c1ac897489e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-12efa20fde8413efacdf95bfefb53824', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-132f514dcf4e26a3eb06fa0b1158f70c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-1391c9e3e44aa9fab5d48f81747e63d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-13ad16b2a28dd0969a985277b7183281', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-13cd099cf09962e3e053a0651ae568c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-13d7a8fc36f2f2514ad8faec044d69a9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-13dc686d7ccc7fcc33f90280df421542', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-142d25b7dad6c2dd253809678968382f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-1438aeb2a3cbbbf06a6cb5c4050da30c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-14879047cba71722d2f3f76e41cf257e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-14a7947c5751a0c8b49b22b720d4f9a1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-14abc48a03eae283bf5f94a6b7a94f6b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-14eacec03385e13c6b840ef45f846b22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-150e0e346c19b612fd6fb242312185d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-150fb122454b675b80dbd70d53100404', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-151882690dbce057f2cde4ab4b990ea6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-1531c25da5f4117372ac6d8c557566a8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-15353c6b828b8dbeaa8a32e8d7be60c3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-153aa8a1b0cf1d14d5793cff8e2477f8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-153d74c67b7149731f5a7385982a7186', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-1595c2589c8fd489c8def51052d34d80', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-15a6e193a794f321d54176c7c5f02e4c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-15ad52776f0e1105eba1cf9b3e759dae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-15f4ffa1f8093309f83af13b5988ca13', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-16112e95e55e3f49f0861d6f3b018399', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-1637c85d688002f2db7d2150aa4edac8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-16414320a326dc21322f56b540630f7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-165abc8bb54dc311604676f44ddd9e01', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-165f530376283f8056c062b7cfd90af7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-169e367cdd2f8c13ce5e83e25823a126', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-16d44ff9dad6b6af009f5323d2a9d8a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-16e4ffcacfd890a1807c8db50d8e53a1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-170025f197235dd4916b55f61646f986', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-1700d3150cea71b6db639db1c99fb552', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-1703225a8d72c9288b05c4fb38853aca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-17099165ebc8fb4f8d5cb652004c6cde', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5');
+
+insert into tmp_dish_r2_updates (dish_id, image_url, media_asset_id) values
+  ('dsh-mock-173ca0fe4b2395996576a7bf230c5043', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-174bace967ad7545f746622284a7bb18', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-177ac2b1746aed94a41acbc970b5a996', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-177f07ca60df17ef7456abaa58f299f6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-17a984fddf153fc673d52a0d8b4f4d36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-17b1e4d646ec4f68c55ced372a2904b0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-17d451b15eb880f39e91c64e1c78198e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-181d2c512636b26d065837e52082b355', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-182bca0c976f3af5ac024b3bd80586bd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-182d29a639ee6aaf3e905d164964b393', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-1833de7dd40277f503fa8945ec5745b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-1844d269fb819c6e02fe660193c2d991', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-1866513abf76c5e42597be323c66c9ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-187099819a14d84b932f0151ebdc1649', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-1871b59c070cb5ccda03cc392ee99b06', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-187959fcc6224036cc3f3df39ffd2e40', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-18b9ae56654f9cd187a068b2956e56ad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-1901a0ea66e5595ac4f62b3f8515a9ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-190968bb830eb7cab3220d9fb8042852', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-193903476da729714a07cc3bb674f093', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-1947df19efcbdab9c8628b3de6d00993', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-194aa1dad330066f3bb25686e3626116', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-198bbc034875bab21d4793e1f17a56d0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-19932e6f85fd4a7f830c345635664cad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-199a0940a73dcea62a34566378d4ed98', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-19a5c638818937f476d4300ac35a17f3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-19a65662ea60928a2e72169c83819c5b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-19ad4e4fa4d5e35915fda5766d6ed7a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-19ada0527dfe179d7144803bab45a949', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-19e1440aaf1162bccb4dedf2e1533cf2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-1a1368e039d20009e3187526ffbef2ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-1a1d1a72727f295676237a2e500835c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-1a30598cf6fa88cfc3acca9128e4a8a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-1a34c5c4f1dc2d8e43c134ea0af2a887', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-1a545bcffaffb88c2338247f551a0a48', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-1a7701c892cc8652ca92127eff75978e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-1a7d0c71c12862bbcaa72f7316019e62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-1a863a9112b7ee1bc04955b98b04fff0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-1a965471caa38d50a97481b662d962a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-1aaec122b12897fd408c433ed6445199', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-1ab13c98dd83d1793cbe9b41afea835c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-1b018fb02bf70c5942917f3a9bf314f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-1b26db7240074564f888f0f2a1251e31', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-1b3fcb5dc774f43c50289ca94af1d2fa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-1b677807a8c60c83a23690fedf36319f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-1b71f60f095603293c56a5e0768b4384', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-1b7448a93ef6b91dbe067f56651171cd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-1b96b49555329b3bf73ab9e3dfa62e9f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-1bb5f58d7c454af99bff9e64ddcf224d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-1bc4531f50ca239f23876c0f50462374', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-1bd2b4f1e8f523b5bdb8ca45fc5d4e25', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-1be4d2ff45035d466104fcb212c71d9a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-1c366dd950271317bf002a564f893016', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-1c6c0237388be3c922ab72609227bca2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-1c7349f886349a071298df4ccf5422db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-1c7c75ffd2bb587735e61dc7da514eb2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-1c7f23bc7580b5d3e8762f70b1dd3ce8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-1ca23742246e53ea753712b37a1d53de', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-1cc23892521ec12db7edb797703bc36f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-1cc7b7297cb45d7d211c995109fdd92c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-1cd191979e0e35cd808499e216919768', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-1ce74d2f3516a46f03daf28c93f9c475', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-1cf3b132b03ddfee5d175f2c6a00f04d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-1d0d91b2ec4b958898ab5a260599bab1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-1d1c45bbe3b4d8a5302289a15807f5e9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-1d3ebaa4a741f9ce45a380e64b43eb2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-1d5ecd65db4e358f942ea41f1c614320', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-1dc4b0faec18255be9438cbe30c46376', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-1de1183b19f9a3794e5c111168247fba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-1dfd10f7cdb978e5806826dfabc2e9ad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-1e2c20d34507876dcdd27799314fb9a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-1e383568b1ba71a67a113c4883e78bdb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-1e423b3f4897483a1623092f707f1db6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-1e6025780b9a72d4df295f7e5e0958d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-1e93e4c724e049f2147ddb8484495fc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-1eac933445a9a2836d3c07abcba4b9b3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-1ebb3c886b76e07669ee5da5e3ae36c3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-1ed617a684270405037a200bf86b4600', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-1ed7533bfc022658d9a36f1ff7deb811', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-1ef0383b1d5c8af523e07d971d328d38', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-1f02bd999e43cc66957e80aca8befae2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-1f35c3d50568bd5c165ac1576e202744', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-1f3b7bc1f8da21e908182c23d97ff64b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-1f42c8a25ee2a319cb195c8a008647c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-1f6f608daf098cf4b16bf0962d0daa04', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-1fb0056a6af94b9fc7a9b16ba0876371', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-1fb5ff782447f9569824c8079e5faa01', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-1fc2ea32743fd32f97280093e2d1a1d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-1fd5dc6ca988a938e9f551bd7397f630', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-1fecf3476949e0405733ff7b656c6994', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-2006bf7602f8ad2f66713993bf1d40ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-2009163a739805481f2c1b7e450f9096', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-201d27236bc00211d3080ee0f9cb5fcd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-202baf919cf8ee3e913a7bb93bd7aa96', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-208688b39d1f36c09c2bd9a9a685a04a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-208ec9e6558036964adf556c70902c31', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-209c149929989a05aa3c0f5d3d35c6e4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-20b2e7dd2d6576864e6797ee9131eff3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-20baf964a489f34ecce980887a60b487', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-20d2e914028932d747826307ce8f9134', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-20e78af289ce3fe9e59cc2055436fff9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-20ea6627527e222764a0b355718740be', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-21343f6ef1839454b19855fdb826b74f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-214392657278f679126eadf578da49b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-214907354957812dba1480a501782740', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-216a5767dddb0f8242d36404688f91f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-218a4bc5015f4ce85f736720b9303934', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-2193c146d1ca7ef90d869ad4c528c128', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-21a40fa430433eba1614763c7c1cfb81', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-21f5450b04666aa8d1df9b39412646f3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-224aa5767cfd3e923e78dbf0a63564cf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-226e5e65f33628e97635b77ebd89a16d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-2277b453ac8c797f05a550ffd1f710f6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-2289740bcf8049f71daf5df80fca251d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-228a8a380e54fa18eb498ba22c0b8342', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-228df22d88c002ba986872f2c6161af9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-22a6a1d33120e77642fc726ba2cc2531', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-22af9bcce55072724f69704b870682b8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-23092b361423f74b678b5df49704c279', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-23219b557b77e0608d838183cb059d03', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-233dabda62223f33c92b64d52328410a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-234d0f3183febb8fffef84a69f97abf5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-23999f6c53cde3a67827cd52fccac98b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-23af046f62d96fc96c88c70709b40a73', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-23c1d0be35b6a7870740d8bbf94afc59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-23cf3c7f80b00a6b226c75a683cf2f3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-244feef5020c7fa3bb93713a26d49354', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-2466cc1231dc288013fe715e90d28626', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-2481452ceb44e752772669155aa9474a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-248a9462c4418b3d7ba0f18c849a77ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-2491cf097735b3d213afe49d429dad8f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-24cbd547fbd4ab6c2795b959d091cc70', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-24d22e8b02b1f722f31531303634250e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-24d99c1d77968051e8d0ea834159fac2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-24e94370b406ed243736c65fcaeaf91c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-24f23ffde3d390cece725441546baab7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-24f6aa0962a485753dacc82d48cba971', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-252667859700b4c3c9126933d8e9f8fc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-25d3dd96c30e605f60bd72701b6fba6d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-25db49b48261617ca7b879337bb5690d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-25ff4de5a2a40c3763bcd5e4312d871a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-2628eaf05bbf966f98cf7d87d0fffe8b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-26330b17154761f35b1398b1046befe5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-263374f9fe721dd0eff28cca917eedd7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-2647c0fafa70567f308a097c4dcecfa2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-26490ddf929dadf2e5c9ab39a3f004b8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-266c4932adb7473f6a751e3f65831fa7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-26967fed14424c07a4f937d97672723c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-26a3a8df94ff0ccfbd6a96d6dec9b979', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-26aca1658eec0fff12f1f5ad6ca75288', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-26b0abe72ba312d625ff4143e32c2866', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-26f60ba3b4880073a5bb6bdfc8461cb8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-27066dfb63898049d211ad63d9325839', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-270aa5e5771eb513406731d14395b9f2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-27159bd31a353ee2c1595a49107a687d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-28153223b7be3fa7b0ce9ebc6a95f274', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-281ade6a463d8569aa162691f8e68a6f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-281bfa3ba83e58e2c9a37dca96a80401', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-2853b28349347a14fff2bc08ef56e8b0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-28582fdc13e68d637e7c7e8bb96b8d0a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-28905a67b025a0fce42d1f867a4c3e08', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-28963dd767f5110c05a34a9834e7ffd4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-28b0daf4ba5a1186be15fe9af4215c5f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-28b4abcbb33852f6159351665d764709', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-28e6604a62d1e527cdd96f096ee00d37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-28fb5952ed491ff5ae9661654183fb7a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-28fdcb761315274812ef2be83fcdbcd5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-290d7397e723860f0dfe07f37845bfd7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-2919984f4737349df9bf66c3d9428fc8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-292182b79113360de45b1599789c2534', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-29591bca3c737399526f38dbe035942e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-29603db70ff15d7cf8bcc429a35159eb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-297e9181d87b54891d3f2a287bcfef0f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-29b9f4e677a74580866692f79bfc839e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-29c1923a805a0a7031cb43caee4c6b8c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-29d29ac12f248c491babc6c6cf96ef92', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-29fff70fd38a3432da39f89fd355b3f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-2a44ebe19fb11fffd07bd69bb3bd7926', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-2a4ebaea740e6b64a5c57a0736ce34e7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-2a5e95e150c7843a37336fb3fa4a9a5c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-2a77e0e73ffb1388637750a8699ef7c9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-2a90f2b1650338dbdf0c384af7b6563a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-2a969b2ba035cf2b811260e0f1297e9f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-2accf1ee292e61644bdd8433ac8dbb9f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-2ae76de01bdc8d95533473ed9140c880', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-2b00452b18907e553eafe5361a218daa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-2b24df52dcecdda4ec30bba83d6c3720', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-2b2ccacfc84ce532c0efbd688a142182', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-2b2e70bd9dab2e279365d2d72eedbdac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-2b4a81efb24029c18147164240b1c58c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-2b81d81da92ffce214a3e49487e8d9f0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-2b82c7d532dd7be5500be82496152eeb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-2b94d1edccdc923c3360665788c99231', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-2bd777aa528b040d1f228cb7b137ca66', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-2becdc5ed99e49d1f49f0df52f457b9a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-2bf5878f4caa28df6d24588a4c1b7960', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-2c07ac4212dbca7a6276d51207989fde', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-2c0b62cdfea5e9aea2a1ccba7515329d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-2c1e25aff047d3a3218b317b227f648c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-2c24973315aa1d2f237302e4dafcb971', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-2c378e202b22469725cead6b825993f7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-2c74768e2d17291009c3441b75ea0d9b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-2c920385dc39aa2c0586f9683f94f6d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-2c9add5055383c861938daf9b26a4c5c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-2cd18cb3932b80769d39f2364053a89a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-2d038d02a528a0edd2391f230673da11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-2d40ef65a8e82bde6373f87569a572ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-2d932337db5fd20a83fe8c8a22c2e2f6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-2dc4c3efecb08f2c30164daca0bacbb8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-2dd4e6cc6c7acaf11a0964dbbad47132', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-2def358847ab8372fdc1868709e7f8a8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-2dfd6b4deb121c1360fa9aa9b127bdc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-2e62ebe2b7b95a312688dfc0997fc1be', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-2eeffffdb367aae9bcf296f0bce5b19a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-2ef2a05ccac5f3c21f43cf3e604689b5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-2f196a83b86caccc89aae310d2d68f85', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-2f1ca47a1b427c4421e62a1cefef7418', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-2f2466e85782862ea46e7afd4bab67e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-2f53f8e21db8c872760262273c313409', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-2f7710ed97247d0bfdc3036e389583b1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-2f9212e2507088c4a344f54475b7f382', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-2fbf71eaf0ae20a37e4cf97f9d1dd496', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-2fca37635b8fdf9d6c192d5c664b8076', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-2fe51d7eedb929832d639a805df7ddbf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-305431613eb26e81c695d27e3c9dee5b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-3066c4734e563616e731fd558e8f94cd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-3085e299393b66ed7f4337dc56b195c6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-3090d1a14ad7bcd2aad9275cf1a58f61', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-309cfc4d5abb8bbd9b0306c812019a41', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-30b0d4e45d705dac2791b9f37692e765', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-30b16a4cc86db563ee57e22811f63250', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-30bd17177aa0f597ac3aec899c8e3584', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-30d83e1d319730b8c9f2c7e397362513', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-30de465b11d0a591264a280c6ff08b2f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-30fcaa97909e983363debbf8493facd2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-31414b5dba63ad67e7c0766ac664083a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-31900594822c60614810de184649f253', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-31ca5e84f39eda2cd75b678f13c18ddd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-31d35d67e7ded88eb5a1314e271f976b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-327f7ba940810eee58bd2685c69f5bbc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-32ac476086c4828786eace6e628e9230', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-32b3190a80d53f9c6ad7c7afded528bd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-32b94ff7e4d2b7f1f8c1864e4f1b2d2f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-32bab9fc16b35b2b2b1d7ae79e7dc911', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-32d634cf33bee374b322f09d59477a74', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-32e3834db870a05d9b2a9114c669a35c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-330d56fd23baae7426731dfefc39d5fc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-331354656b3649c68dfbfc2c59cbd9f8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-3315caafa12927ad5bc924b2b853998c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-332cdde21b86e35e4620f08e20b40c59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-334a9434c238522362eca669810bd6ad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-33851addf5943531ec58167cf336b975', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-339eea958cba7df06b32af9794a5d5a9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-33b13f108cb130886ed637839dcfc115', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-33e6b543f8ef1ad18e137546948a921f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-33fee3ce821594304b7b4b383f23c1b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-3415320d4c07b133e0d48657ea4d62f0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-341683d87c67112c802b1a39c09f84b8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-34187a4903c2974620a95abc791aeb86', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-341decf62bb67a5295e56edc548875d9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-345e4a4907394191bb3c52344b4320ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-34615c7800b598f50e6ef97889735ea5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-346f40da183383ee7b2c9d36ba0c8085', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-34915873f7af3aca1e02f02bceb04728', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-34977912964b3ee77e100c6dec8690b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-34ac8f563c5c52e25157ba5ad1687062', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-34b7db3e3b4f02fa944177be42779b3c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-34c364320f60167e00db438f1dfce3d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-34f6a53dc78fed10ee6719430559b110', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-350ab0ccb56ae891a18ef3529bb23212', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-350fccba1a7c3c42e92a9d25ea81d56d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-351afe12a86af4f9c38c363e74d1644f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-353118d2c2ada388dd2906d777ac6555', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-3550a601f0cab5693103465a5ce4f846', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-3574504af16e5f1772ea1e810ab1c3dc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-359c52d45c82c82633f46a6051484316', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-35df9604edfb2e27f0ce5e1f77826bcb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-36055733045a9739fb372df1f4d799d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-3643383f3b1255b7a09fe4cc584e496a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-3683daf2cc2025103a750b79cdce2116', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-3686d890145262f19f8c79d7c3e9a78b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-369f29ded7965fb02aa64b6c447a4118', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-36f5ae58c2180a0321474b369bd82e85', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-36fc415f8fb4427d91b729ae05a0ad9a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-37078f067a42b559d78d7d2a49e5a19b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-370b8fb0aa22d0033431049eaed81e38', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-3713c2cc100faa211e6ae7dfd2731a7a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-3717b3ab51cac97ebd25a57732abad61', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-371a991ffd67da7a73e9b7ebce76a265', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-3722b333a9540a2a7d5aef450a3da704', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-372dcaff1603847b58f2a3707cd5a828', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-373fe4a50e829edf301fb31291c62d26', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-375cd4a2688257d93d7b15fb1fa194a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-37a10dec6bf6d563005879525b3580cd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-37d318e0bbb687839d21f8ae0f94c71f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-3804a57447ba4be69435c9ea7b9c9b21', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-380a219d6577f1eb0b1a4f90d38947ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-381353b636ff8f441519da43e8a566d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-382334659ada5519390349e409ccfb50', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-382d2ee0b0b1a3f77df5dc6dbbe7aa73', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-383b05e7a5a3b939ed8ffb13ff31c6a3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-3841c564fa1da097060e97f9df378d6f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-38661cfcfa7c494e54821fb9a46bdda5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-386991e87d96d20e835e07333f01a936', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-389f53389df7a0679172859da819a207', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-38cc539667cc371e224e06bceb8844c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-391a4fefb7e10f8a2b78ad3e3b300593', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-3947f8abf7fed8e9dee3a3933e0d7921', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-39588ea03fcea3c1568f418391a915f6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-395e3a4f52d8f10164f1a070c943c321', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-3974496ccac67213cca1479550e56ebe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-39a0dccc2b483864d0fe1eb182fdc8ee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-39c11a623335357b1aaee191f4eaa3d9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-39d40cbd4b07dbcb270a61ca7e425af6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-39dc932bb4b55e4d16a020e0485f2277', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-39fa9e098bf2796c2aed35d2c985080b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-3a0544718179888001606debe81d6912', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-3a0f7527de76cd21a9b9774f5a53a709', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-3a12559b53ffee90cc27dcc5b27c60f5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-3a136db01e08936cfafc7578beb686a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-3a2e698e612deac59d53c60e15a5fc26', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-3a38214e2267c3141ab76b3cdd754a20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-3a4477af59fdf71daf7e4e28a61069b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-3a48f3747ca98271af068481541998ef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-3a63c65d662a5fab84816e152ee81840', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-3a89f7897bc8907439f1aa49ea5547e2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-3ab8282b7398628cdba8cbfee5aaabf9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-3aba3450d4caeb524cbc50c458518058', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-3ad69c9052d17d7c9249c0a87c1e4f1a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-3ad8da0e8c72fe306057b7e35d19dda5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-3add68655fe6b2c9bf28b068de94293c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-3af06037aa95d7fed1bf2fb8d20d66a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-3af8195486e7c0881d03d361b0e265cd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-3afa195901a21b925b70640a70da97c9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-3b5ec0687d6dbfd45496b99c6a4253cf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-3b6808d8805bac5db36323e389884a1e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-3b88c5840ddc8b08de08f66145d267c5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-3b930c3e0ec6cf2864e7a027f591adeb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-3b9916745defd4cfba96dfbeca0d8321', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-3bf38021dec9f6672e8f4639e82d3125', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-3bf8356ad439300c72444c93da4b4254', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-3c06e68d1ed535dd1c3e4f40c817d018', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-3c2a02f5b3ac35b3b8f49305c212c0ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-3c2abf78d5498ed0423b8f06740d8ee4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-3c508fa833fb1ed70f5b3b633d9d0f10', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-3c70c984a245329f6e0a253c6581beef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-3c870a732a03870c0cf75785294139db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-3cb8833e6f45f731bbf66eca46e479c3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-3ccae39fa6c09ae737306ad6cd1521da', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-3d21ad0dfc8c330a6a9e539b0b8877ac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-3d35961ed165c3983221cbedaf7bf571', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-3d3c7d36df8d7863b9d8fb883e4c7427', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-3d43fb6c18e9548f2ae3dcd2e3c7b45c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-3d5995cbecb335c15c3b4a108e96792c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-3e04b8cae38246661488afd61d0d7fb9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-3e15c5a56a5225fbaff910db315cf4ac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-3e272cbfd85314785405731088ff714e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-3e48bc2539f51005440f66c31f5b34a3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-3ed5f0b4526d72bfc602228117094a45', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-3ee8c23ce6f44bb9eafca4e110a57554', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-3effdf74a0259a6f7b54630053997014', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-3f0d9bebba3e2883ed58e898713cafb7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-3f4859a3a8ba7a709fb1c49b99c02b2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-3f6dda064b5d5ed3be72adb93c8c2fd0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-3f78d834d09e9ae7cbdfdcfb6aa3c409', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-3f964d9e2d256e9c2c799546a3054614', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-4006c440069786ea66a3acc371322484', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-4019d53be4b3e2d86643522fd6400b7a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-40961e8f88b88fe36ede4e0d10a8f2c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-40b8e2848411510743ea829066a9b5e5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-40cbaba69da302012e34131a9916a21a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-40dbc8b6f38b4d026f5e2b09859ee77b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-40dcfd66f3f259bbf7a25ae5356d826f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-40ddcf8379ba6a303f7830f03cd5668a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-410cffed2a1ddf0fcc1908876e5f8e70', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-415be845d06456893d5a42fd874e8875', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-41790d62ff75fa97de497ceffbee11d9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-417d781ce6e88e3b3ff3d99a870723ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-4192e8a92d9e0bc585b3e66964c8aa71', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-4198d825e5d62cc08a24a3dc93cfabd9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-41b103a74915edf86b51ea5b0695fba4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-41b1af6b5bace171169f9bd5dad17881', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-41be113f73dfa26032ccd7a618a2bc4c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-41e13a1c2b92f96572c3b919ba1d96e7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-41e5a8d9b54fc30eead7f877301eec3f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-421779f5c9bb8db6737b9b694ffdee7b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-421ce09999feefe63f57dee3ed810657', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-4237257e3fb8df92bad695dc9639c204', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-423dd8ee1f7ff21b7c90bda0b161461f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-42939d23bcdb79da56db1e952e442135', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-42a4ff784059c9226d9e4fd4e59dc856', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-42acb8b78303fec11d85cdab7a9a4fb3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-42de8d53ba822cd6a52b180fc7757c69', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-42ec4bc5328cde5a0d4fa6c67e3f796a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-4305c8b2cc81e96c8d47344c9106e31f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-434194c6bfb13e4f25373205c3f184e2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-434d6397da4d198ab1b999d305439740', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-4361e0521e3afa33b3534c2cf7419089', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-43688b090fae25d60eb29fe6afc10a07', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-439dfd837264ef565e2d82bc9bcd0a22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-43f75c26fb3dc0ebac3ee2d790557b75', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-440870fc6a37da3b6b5a6dc832c58aa3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-445c9f73c73dfec0215c4194f948fe47', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-446a0735f17639eef44be57d421b17b2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-44bd8c1fd84744fa99040fb688b8b0c5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-44c1bbf08773c45e2c3bbcb474b80e10', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-44c3532f52d6086e7692dfacf9964767', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-44c67810375daa601d93c217a317bf5d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-44f4ecde16a6cbcafd4909e8f05e923a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-4529315fcfad714d347791d1adff76e8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-4556ccdb681a3718e6020a2f910b42eb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-455ec1acafc4a2883edb001329a92d3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-45618905b1f458a2fb11380075856266', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-45c03b6f7c00aeeddfea2fa8b76eb501', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-45c470eb70705681b50da5616e1370cc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-45d063438a4e5aeb41ce0d9ec20dc5a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-45eb1485a2f939b22fa7e89cde729ceb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-45f64f9f703082d824cfbf5badb38a24', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-45fe8e36da4311e69e6be2a40ddd5c76', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-46402b6c017cfa4049d34c418226b780', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-464759f49b0a07ceec3928c711ecc12c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-464da24cdf6bbcef64f1c34ac0533aee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-465f19eb6c94d0fab2ae9c0290923090', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-467ba8d1cef80f9555572dc60153dcf6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-46baced5f7974c42c82ada8f2b47de9b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-4701c181fcfec3274675b3a330475f09', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-47054841b337230282e9d9835e883567', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-4739b7d5dc17b6860b1af6f6a452623a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-475b76b6e13142a0f01e1a88a5dc5e56', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-47660f8f5b9cf6ba855ce3174a6b4463', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-4774c9e0e0091bf9e36cbf5218e4420f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-4797c252bb9e38e3f8a8984915e63ee2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-479ce0c2ff9379ca68584f8d7340ac35', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-47a57f4bd497d0cca13a52283b69c6df', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-47a8983d84193669d1af198d721afdc4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-47ae318e0229960205238e19b307deb0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-47b3f27169ab44be7dff764cdcc62193', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-47d644585738b2aa03341f1107fcb904', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-47fa62721be9e0d69623ab8c4b7a2349', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-4827fa02e37628668316c6b3130c85a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-48288fbecd58c24d127321c8d8c22bb6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-48479c3676021cb0c9f4dbe8c8caf4fd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-486fef06572f939c53369544626d77b8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-48c6680172afaa411be5720d955a87a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-48f2d28a4bc215f3dd5acecc6d16071e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-493270258e7b24f4a8d13a252ed99f6d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-4999cedafdfe324f004a91f18081eb49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-49a03ad150b1c4ed25342856333dcfe4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-4a0da4ccb334bd993f902007a4140b50', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-4a2d72ab98f7a4f0e6829146e9fd0046', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-4a688e06da4830e2cce20680754c57bc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-4a7fdf9b24726405544d145e4ae8a7fc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-4a837a0c496174be8dabe58f3869db5c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-4a9c24edc55fcce2acae9829bda07bf8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-4aa477d2a64ea369e38372043eebcbbd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-4aaa948015c0b302277214acbdc53b7b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-4aef1e35f7a613e4f9e7392a64de0917', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-4b2b52338f105a41edcd7a00e4afb87d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-4b50f9b2904abda4cf7bfb2a74f01cac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-4b7e05592e10e728a5d0d3036f9aa454', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-4b8b3720447ac6f525e1bade038ae6ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-4b8cc3ab463a2fec1d94011cd6594a43', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-4baf986fccb5ae132e9f945baf9303ea', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-4bd433d53ab9fc71cc2fd3caf7650a57', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-4bdafaf893133b23e8b357a565a676ed', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-4bdcce0c1331b31c0adcf87104d79a71', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-4be06dc348205f9609de452946dd49e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-4be5fbb6d10431eb3c1b21cf10a35a70', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-4bed04d93bfdd28705ddef32a3f5923a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-4bf185e06fe9140c480b07ce095c7bef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-4c3de98c36e1be6b6e922d2c1bb0dca3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-4c3e1173ce2cbb318422c359f6d353aa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-4c514f7cbb1fb1ec1c7f0bb9e1a32f50', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-4c87a16e33694a4dd083556d18dc59a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-4cbf2facd1df7070f2572c7cd2dd9dc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-4ce1eaf4e0152f58192cf0c6cd1a4912', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-4d13d06ccdda081f7bcea33eee19421b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-4d2e41842dc2416ebeb8fedfbabc8b42', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-4d65fa26bcb6d600eee2eb20f819e7d4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-4da5de3b0dd1c051da213cfe363814e3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-4da6a4e425bef1df5bcf9d50a03950ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-4dcdd77f00ec5fc2fda0dd9ebf0f8e11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-4de2240bc8f0592ca756172084de1c0a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-4de3359f7ad24d7817c53333c70721a3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-4e115a93d976c440a6cc91024a4bd467', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-4e49e8b27c8bc6e4310fe9631ca5ff3e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-4e63ee0e7f480704af8d1cf586cdb9f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-4e790e0d9b49210eb31d029ae4f2a3f0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-4e7ea1c7894411705317ff0cac5c10d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-4e81b2f514c693ee84d8f44813804721', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-4e8e6a96e3e71b3cc8b3bda33b3fe56b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-4e91228f9a938c705472b4c0940c2bad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-4eb1103ed2c61305f522345fa56d7dd8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-4efb77e96ab91c777ef1df08aa70ea1f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-4f0251e2c4b3bc0064262378402dd47a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-4f13f0bfd0d3de78ca5548ec9d2c79b5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-4f25e3b496a42f2a103e617d88daf323', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-4f386ee9fd63e55ca7c0c101968da50d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-4f4b5e7d79a4f9bbb0f680c59db21c66', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-4f748ca133904c8ca1b8fccdea74ebba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57');
+
+insert into tmp_dish_r2_updates (dish_id, image_url, media_asset_id) values
+  ('dsh-mock-4f77fb14a3f757ac54ee7229d78d5a56', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-4fa2870ea2d4b2f7557c14b5184d00ed', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-4fbbc894f4f291caeb37058f1adbe956', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-4fc1a5b46e50eb39be681c317bc27286', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-4fe751893c40100a743a9c08c6609334', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-4ff0f5b7b83ced4dd2e58c0ad476c465', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-50051de22980cadae5e07a2edcdc59e0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-504cf6fab6158680e7955079f568b7f0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-50cd7543cde832991ca2786b581e1821', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-50d86d27d683c508ccdddd548cabd097', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-50e78d1e795118e98d8a77a9e7901936', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-51046dd5915626c57c118390647586eb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-5131d27909e695549f35b93092f624e4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-519d843910feb2032c44f409294e0d2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-51f54488d6e3ce4ca66f59504246f7fa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-52059634b9f0024daf2f794310c5befb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-5217252458c85e6166f3f46ca168060f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-5256365d88149c908c886de00fd8d87f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-52825bac126e786c736e2ee6ec97040c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-5312188be0cc67e8ce22139a14ff1d4f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-531e01804572ffad7c695c5fac688de5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-531e52095c7a181e0eac9d074f5e8210', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-532430e6ff4f549887ea924f99cf7795', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-538706bfbf56cefac49d1dc3758a159d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-53f92baada16149a756f0dcbe043c789', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-53fdf89d5fbffa1f39318961dbdcfd48', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-5405835b1a0b8f1696cf69a3e176b200', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-54a171bab49b0a403eb0a6203fc92ce4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-54ac55b333d45006b59035b246d5c410', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-54cd8f290bbcdb2e17bde8b441b3e108', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-54fc688af594e60b2aa302ab2fb863f8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-5518367184282f863de2e050f9abc502', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-552706a3b24f4f231257cad3e9a7b71a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-55336318df412540b1724169eb433e8a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-553448bc34ac724004bba0511b1a1232', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-55393ef6cd8fdf543756784eb06179c1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-55671753a80fc6048b1a37b0230e870f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-557589ae03d4dd7cbb33cd604d94a7a4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-55760550438ebe091a5180b37d732250', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-55b203895a5898273a0c85b6cb693260', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-5624c8eae79ba30fb03f5994e5f51717', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-568125be513aa244a2e96d464d66b318', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-569ffe44b6499f0772f173be78b52c85', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-56b752e6ba3fa330baffd43d52e6924b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-5726272cab43d5b494f8947519847f79', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-5774bad45c854fd709e0f4e08bc9a385', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-57b310b685293ab5f9eb086dafc352a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-57b5fabd66744e8c81a65bf54a55baec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-57d7cd082285c04f16817644887d8db1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-57eac25669bdf716ff39eceacfc09115', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-5807d7bcb5132c96158a604336fd0d56', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-580cae97865a705a6992773d22260634', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-583107cec52ce8544b61a30b13ed7692', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-58f06eca67ce01fb1a84ad742f74c3db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-594023439fe760b473249b496e9b99ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-59515d7e715e313de1b217c5e0816748', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-5968cb699fd307e3627ae20752b4d93d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-59d3c08af9ff9d8e560db3c4c2eb283f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-59eec85a1cf751f120d7d870fc3aeb04', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-5a0993d09fa0af36251adc3c3b7393b1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-5a178d06a7435af5756a75c0f7a344d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-5a1aa4ebc0be2f4f306a7ae8753fab62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-5a4469a52a2f28bd7cf129376ad49de5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-5a6ddecd1f08398c104e5fc8ceae2525', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-5a70305525160917b866e8cc0e4f54fb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-5a8b69d42512293158251b5df1d08041', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-5aa4932f0741c6e9016da037a8ee003b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-5aaf3def0f435cf806c4b3a4267b09c4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-5ab0f24e91ba7b7833179eef84a9dc3d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-5ac1a586fe2692da705a356f840e71ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-5ac8e9745e0a77037fa713d2cfd78f91', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-5ad2fa053bb3d8abbf5499545d30e16d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-5aeb4484120e6c46e08690dcb090957d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-5afc37932511a661b0b0f1967bfb6fea', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-5b13fd563760751bf9d5cb75f371f105', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-5b18631b834eb22d75605ad31d81234f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-5b2b5a7f17248422c79256e447a46388', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-5b5b6c654d333977047aa0e9946bdf13', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-5b60639a1b5ac4bada7bbc7dca2d398a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-5b706dd03308fc79b6205d14c9d6d058', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-5bad235c7fc7d3ff18c5aeaf4799c07f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-5bbd3f394c54d58ef31b20a7d10ae868', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-5be4f4413ba158d5504dab3479d480c9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-5c16334bc851889e24ac3774b89aecc6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-5c717a66e212d8e216620b65667d78b1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-5d05ca4b654c532cc49eb8913ef4e37b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-5d48e7dd3232f33e2efe1931c08a7f27', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-5d594f4015a5bf977e17fa24999f12a4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-5deccb5f127d43847047fec71793bff4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-5df523bc3385022a702e9bde295e31a9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-5e2b6bcd2ce6b9ecfbc9efd4a4cfada6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-5e8962504627a507780988d9adf23f86', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-5eca738ec0db4f729ad043d19280ba17', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-5f3d5f159d67e1559758273b2525315a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-5f4b4139141f99602e367be7a9953acd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-5f4eb8a14ccbb36a4b39a003d5cb6e0e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-5f557c9ffbf21ca33e78302c45288061', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-5f7f96117e4be725d3f1fb3b75f960a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-5f8efac7d1484ee7570c43403b2867f7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-5fc4e37f9050bfd1c6271e5991d412bf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-5fc6ddc5495dc5cde2647f8e2f49011e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-5fe2404f2e956b13f9bcc53a16e3518f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-6009a5266279f84280fe329300739185', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-601a42b3d87b44593944a261f459e000', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-601e1dda91be2ef3cd05a57b4ab5d25c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-602844d3705ec9e60eb2e1c835f4106b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-6040e917b806bf80e6c49e1253f224f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-6066374cd7e1c3291eb59f877a4fbb2c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-6076d0912a362f3c4f5d811a0f0795da', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-60b50803e49df6f133d335757d681788', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-60fe6d800ae3db93de9c06b8d39e9e08', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-61112025c01b2c4298e9e16063e9e812', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-61718d218a8c8dcc332f710cf5bdf824', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-617631c51b3bb9f089822e2b7764df59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-6183dd6319d0808fee4af355c631e5e7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-618ca6d219265bb38c4175698e754803', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-6190f5d5a4c52c86c9eb7973ff8e9160', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-61c5ba8c55edb46cce8d63887b717ff5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-61d7b303f2736cb7a986b7811ee4d820', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-628579bc2fef0053dab2b6f67ff29f3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-62989660f01e5cb535aa3f7d0e2a88f3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-6298aa60ecc14afa923c3af89f801fe4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-62bd9100aeed4b1c5be01d42fda2543c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-62ed3d5569a3d77c1b2856e7b32fd400', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-630f1ac38c84cf23ef8f5a36b6f67791', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-636dfb0aba313ddd26190a8f5ce6183e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-63aee5a3a8448d337ea528b280a3cc60', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-63dd309e1e7f40bda1e183703fcd61dd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-63fc1a8320c76193b353708d292513b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-640a6d3c69facc160820dd149d52732a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-6486c1b20592e0101efd09d6fdc902dc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-64b2971aa06414dc1b8c28ad34be3f46', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-64e5151be52b8c1d225f15d4bb050b89', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-64f311b10234a23a721d7284686bbaef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-651b4fa0c1e4a60167e50cf154b4b30c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-653316c0a2aaec62ff9885bc1e4cde09', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-653d20548a7b6bb0406ce89aa1634485', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-6544f9e3d024905052a3c7a20cf0c540', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-658c1b3d9919417b398c62bd8973d44c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-65ae46d92397e68192f815a0fc2257de', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-65c0459039fa51572b0d07e1ef25a484', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-65d0002df8e57f7bb4222fc4ae90a437', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-65d14ff3f7323b8019bfd6a35410bb32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-65d55e49103c756bdf4fbd5a8e6b7d01', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-66371200fba11d59dba5cb1addf05dd1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-66387a1d934d70ccc10299d87d38bc25', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-664337c2921a39b47a86415026de2fc9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-66942d9b1880260877916aa562ed4963', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-66aedb92e524d83952dd2c80e4f48893', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-66f764e4765283445c90ab88db1a143c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-6702b0d1b9729f3a4e7ad162ab7cf3ff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-67071f9bf64b9c26ffeb5ffe861e95af', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-671eb0882077d60986c00ad30ea60267', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-6751d277a84eac543c681aa8959d4180', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-67691e0acd1dc5438e51d6b98d0cc9c6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-67728224e13b53979234f129785dbf3f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-6772f4a79903549b6eb7684aac6cb9b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-67995d4c547400ad4923ef0aa6c7049a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-67a5617d5658f2e6ede94a73ff017832', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-67a881b1afd7a0d2fba146c437c1a4e5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-67bf4375bb0c877d94c6d1a9317833f5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-67c1817a8436864f1188d9438cf20e36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-67cdf972bb6460599b4f57cb6ead2331', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-67e423c921da964f16505ca40ae0dca6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-68076ccd14b76f9ca0a80f578238aa28', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-683dc7c8938c60a5285b1f307f81289d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-68abc130a8b2dbfb8c2cc459f43deafe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-68be444ff40fb4cc9bef0aef9cc8aca0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-68e11d5ebf16ddf487220bb10eade21d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-69374a06821fcef3b912785be36f3462', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-693860a1be2c6584e2e444ef9753bf14', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-69426aa599dd61c99f00cac5ae0de08a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-69c055e2f33b821d17e5dc82c37919f5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-69da16252e52aa216224446e80e8c8b6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-6a02fb7222467240df8cff1b72f11839', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-6a07831e5243be388636979239719149', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-6a0874a2906be00edc6b21fe85ac1976', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-6a136222c3175974b800f490e05d0c9d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-6a5c618b3fe867c15a5eed3951e5e906', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-6a6105f123b9fbb6bc9f7b3f7d8ab377', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-6a76267d0ee6e70da64be24758a80036', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-6a8cffc4a60ca9549f77174941eb05c5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-6aa17b2ecd387bd8870e33657dfc31ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-6ab7b0550d6f071256b03c4bf5ca5000', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-6b09139d636b9d9842938a3182412ede', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-6b15faf7668cc87932e6b2c9c0055ce1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-6b28b0b12314de2d962784098239da71', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-6b524909d72f0ce42e0461117131a465', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-6b5d232874127d1e29d276b122b6d1ba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-6b705753319053a2f1ee1e991687fe48', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-6b9e50b826548a5824f5f0deaf1b0408', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-6bbe846af25702d55db06fcfcda0bae9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-6be0953ec5642af744ecad89b9b8030f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-6c0064760ac93c1edbc3d7b1dd70dcb0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-6c13690b803843f3c3f0e56a02b48ffa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-6c5a1b42b6eb14bc3e60011594fe2381', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-6c8b897ea59f59e7e750d3b5825e74f8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-6c9e7e7cbe3154623196836b9756363d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-6ce28f6d01969377bdfae5f41fa3339c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-6cefb31a5373d5fc1b740b989c14a395', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-6cf4acf214c1f01bea355d452f36bb62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-6d03e381b15bacd185fd877122e1b669', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-6d77040ce18d9b68cfc1748fcf7f9d09', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-6d7c5c7183bffab9c96e7f7eb28e68d4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-6d8cc522cf01a2d9293a7d91804b0a1b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-6dab9ad17413c05cfe030964dc85684f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-6dd52ba043b5eaa84d1766acd07fcec6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-6e01a7b27a0a7d9f9838a6a2c74ca726', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-6e1af03bd189aa2c8f92d9d156adcb6e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-6e3cc879d2a066a798f3df83ee8dbccb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-6e4e7747e635f61941bac48ad3960639', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-6e573530d627052920666548cf2172af', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-6e8ccbbce1f91c743930483eababb352', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-6eaffd512f8dfc3152875ccabe58a4ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-6eb594eea10296fb7124108f32a5a1ef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-6ed3fb8afac53e1fb82ad360f1841aad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-6ef4093906087a5be48ecbb078c5c51e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-6f3167eaaa01c7a194d0dcb61c2233bd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-6f642715f5cb16169b2a46f2f7bfc1a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-6f6e8a16131ded329d16c917986d674a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-6f6efa35021c219921b7c4763552f05b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-6f9772530cb7958271bb7d53f312a7b5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-6f995ac587aedad5f52ae1b0201ddc40', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-6fa896f5300d4c5dfd8086c72fc56c04', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-6fb42626d16e59017cf56057e62206c6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-6fd2d226a6a38ecfd95da1b48dc8739c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-701ee38a3a27c1a4d1dd30d9f4b74430', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-701fe52fa682db10f709f9608ead5efd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-703bffe2383d599546ddf48c09f567f1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-70468a8cff9b541e2a2a87c0192e8b66', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-706cd2430bd1086f6a8f25306b91fbaa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-707de380c1c5126ac833038b1d496336', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-708966fa76cf46acc90e27a5681ba16e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-70a76c97b2886ffb941bdaf77bc08d76', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-70af7036e1b4d66a473b1b40c999df2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-70b9daf4b23e6a5195ff5cde96f20ce8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-70c8d01cea370d5e855d6c8bb3681060', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-7101c6cd7650735278fa234719f4cf65', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-712332dd380af7c2925df62f1076959b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-719b01d344f6a5016a8b507d19b01e79', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-71a71e9a07bca8b561fda6e8eb7e2563', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-71ad1163b6daf155e95c3642f4499aa6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-71b3ba426171eaf810902e025b48112b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-71bf32aad2a16cd97bdc0f01b939d9a8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-71c85a1580eaba6a962f85134003ef7e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-71da053aac2ad8d962f6a4a7b226aa21', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-71db31dbbe75d920d4ffc2fe120cf29c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-72026f7804de800e66c7f70bf9392858', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-720c9bd0e227efe240c816d4b7033f28', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-7217577edca7c397c4a3e837738eea3d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-7250b7128cb8140e613715418329bdf4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-7262713f05c4106164d1f5dcdf545778', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-728108a022eabf5e2ebd6d3b8f78f1b3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-7294540f0a852479c6df41117d5d0cd1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-72a2f32953f98cb9cba3ca6de0990d50', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-72ac3556223a39135685bc8a485b222c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-72e243ffd48db26d315d85f85a1c9b2a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-72e8115e64e24ec11620ed5430fa5125', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-72fc4be129771e2e9a938192616d50b2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-72fd70d5a89cf385840689968cfbdef1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-730d40fa15d1523bfbe7eb81ca07e9c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-731a0435404398b3297ac757a8580774', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-73615879ecaa3f652c8ded96aabcbf14', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-7377e82c9969942ab36ab0cc2136304a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-739381fdf63d0c6db6948a76ba5a1cec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-73b26d7e9d7f13fc4cbb31760d62e946', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-73eb79e199bff0d6844857827b4e16e9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-7400667aa8f6a1cac6082ec34dff17f0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-7401ae2b5ea202996a32edbdd21616e1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-740486778ff1d175ef525a2cd0efd491', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-745314f8ee7f7bfc8bf3d9534e8f9987', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-746dde57d45becb4df3bf8c4613c7d0b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-7489a17e50ccad02449a41bfb32a9c97', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-749edfed2ccaf4726b307aa8d80ef03c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-74b22a59fdc746dd24fd77f83fe2b334', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-74e8fd3e0c62752675aeb42170262573', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-74fc1d4d22a6d421946e8ea7c59a3ad7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-75049cfdfb24235785640dc704223df0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-75078e2428e3a0ee7970da2c9d3e43f0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-750b21df013f50a8c81903a352d65d90', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-752ee5e930581d5d45a40c9ecd84df59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-752f002dc3b850d6729547f0fa3cf8a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-75dfc7f6286a5d33b295f539277bbe53', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-75e688e13348b024d650aea8d1f914c4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-763e799f8823754461d08faaafdef4e2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-76580a381e4831d346ec6c7a665e0deb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-76664e1572aa9e085096121ae9a5f81c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-767e9e2c1d627d8aa584ec47284f12ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-769834767ee92fa1e899fe818b0d7afe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-76b93b1d7d465d156f6894aac2525d84', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-76cab78226757705bc305c155ffa7d05', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-76cf945603dc687ebd45b5303b63265e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-76dc4720f55e0c7a5a00f9171eb19513', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-76f079718ca9ad21ddeaccbed43c9fcb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-774ecfeaa1bfed45471b2f218e5c9ead', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-778143e1061de322539cfee19c1c8389', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-77973ffe9880d9e718da37677219de0c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-77aa317e85577d2fd2425753942545dd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-77bf29ddedd87d5336ea5f74e770bb56', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-77dd53c7bfc2fa68fd97381f1f64a301', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-77e4158a73b37394d2adeacc920429fd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-77e5c1325e3a2211d2b9c5d866d58918', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-7860eb45dce1ee86f8567b10dfeb01c1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-7874a30e3b7f6c8153ee0f8ca48fd34d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-787f31689315935bc7ba333481cd388b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-78935e7ee2710c45858713e4f4f59f51', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-78aca1438f3ca0fbf2763904c41d51f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-78b5af99555872ea8aa76df97d796492', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-78c090e1e1dd8e91220c976b331500d0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-790d4b644762f02727459bedc9b252c9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-79162fd34e3bed3f8040e1f76f5f9fe3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-792754fe0a93c2db355c4505e609a947', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-796899088437c01e24900e088103c5e2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-79c7e64b11cd254685c00bee258bcbb4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-79f48ce90f5d011e94772e4af0d7b049', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-7a0a75c24a9e5f6f24c25311245eef24', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-7a1b9378cabc5f90b28a3fbf88fd1b7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-7a1c7ec198234f1bf1d9a3b59045954e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-7a1ed9efb6e0d799e65420b22a547965', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-7a2969e46198a6196732fa89f827d2d5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-7a322404c7eaace7938432499f8ac3ee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-7a55a022b82212e72ba92352d313f253', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-7a8073c7fef79b4638679e245c415c04', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-7a92cdd06374bae32adb595666793e29', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-7abde55ab5e9aba369c79e3bc26b8e57', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-7af4cace9bbcbfcf486cf2d47ebe6f03', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-7af9e2b2bc28f0a4eef2388b43f4f457', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-7b0183a51631a60e091ed816c0f1dece', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-7b4d991a4a2582fdc1aa12ee50c66de6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-7b511bc2b91b4356efad9248479e531f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-7b52cc5e982d16c4c71f6fb78f20a8fa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-7b5f2358b8bc3ef6771d64022086c527', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-7b77b99edec001a28fd143c6a7fb288a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-7bb1dd8f4ab883adf0033c15eee15d3f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-7bd1c9264b6e98ed1fde4be885de1609', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-7c0f5babef06b87921259156bd0bd7b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-7c4e4d0a0453393b2d7f6e6d50c66137', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-7c8602772000b0d4808a0b73f4b8e71e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-7c8868178dcbe19704aba5dcbe57f3a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-7c9d8e5a47f4e5691033a3da248e2d8e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-7caf2e37a3d7e4322c115403f901a273', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-7cbadf516f35fdeed99cf4c66be7127a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-7cf51779cfcb76f3638e1c60c2c43c18', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-7d4028873b882fed88e4f5181a500c6e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-7d5330450003161d955de4829f7dda2e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-7d624754fcd889aac65a75d783439d41', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-7d67dae6f88635fa8708a72393b61f5d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-7d6efe92fb13c18deb9eac2d7c55fe6d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-7d900b6c4077c875b353a22cdd76636c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-7da448daa6dbb6be90def8062cab639a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-7df45c8b266d640448a62c00249fb0fa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-7e440a276e069223372cb3cdac713215', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-7ec4f144aaedc512587332b2947cd3ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-7ed062f9db27229aad28eb092d696afe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-7ed104eff9210576f8c5208f53905ed4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-7ee7902314eb3c6ff4092a5621e4fe6d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-7f0e2bee3875138344278e5a58f43e35', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-7f3d44020aee505915c10671b2882b68', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-7f45ebc62c937dc02b5e7769b2d6a4c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-7f6d606be05a051e15c7635fe615810d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-801eb764782794e7839b5c39ae6319b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-8037ac86569a89dfdbd37c161b7b8d67', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-80518c857596fc317410b2dc9082876c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-8060810e6836d8e9256115f943e800d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-8062bc32ddf446ebc5f2df151ebad78d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-807b63af45c9fcb35a9fcdba7ac7fd2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-80928717de2ac77f81b5508888c6e29e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-80df4d51ec544d0bac92557aad9a9868', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-80effae9c66bf2f1bf348528b8d1f574', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-811f4107632e7289cff55404d2b52ebb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-8134c3868167c6b7086e0497e296cc93', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-816f219524dc93a34bab3cd90a7429bf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-81840779f49bed9eeb04100cb89c8b6a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-8196a7d4f2625accc30f56c681c724ff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-81ca25227a47b97fe6b243607daec08b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-81f3380383c625bc20f2594421a24bdc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-81f9dc17dd84c31ff48f6452ffe232e0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-820d4b108cc5630c107f4fe8422513db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-8230e1a0d27f52d8b9af8ca1f642b2a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-8233362a095e284a5a2aac3d7712f8c5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-826cc50ceb79b52425f677edebe8dea6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-829a0d46705e497eddc95faa456eb1a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-82b459bab5e42d094167eb5b0480a3c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-82cefa31e9fdc0c158a6a4339f5ee75f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-83024d921d0cb1c0d89921aa92e621ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-830fd883b821c8a0acbefb70344b3536', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-8311c319b2097cb72d814087ca85609d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-831b8c488d630dbf8bd63eb7e31e9952', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-833c06a33f539052157414cf275cebd3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-833c7b118b2047e0405a97de97c11392', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-835036a6a0c4b68ef0b84465c8fdad3e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-83510ba123607e48c575a5332b46f52d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-838a6698c7bc0f0f6a3fc4aca90f0f71', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-83b8420e2d630675fb8ba676e02e3ba7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-8400725d64d96829786f4fc8486a5f94', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-8433703f4c34d6923f7e96b094498ca3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-844e03fcc683101c44fe89a5da31bf16', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-845983c4de977bed89c5c8bac68bcbcd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-8492637345307399e440d56b8a39349d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-849d36ccf047ff39756b56327ac0c2b4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-84a657d048ad5536e65fb1aa246fd209', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-84de2a1a7b2da183f9d12ff178eb63b0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-84e3cba7847b0ac312e43a0a821197e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-84e82df8f8fa6b78ac43341ec3ed29bd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-85026c2fd66db57e74db285dbf13d638', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-850d3a60bb928eb1b03601de00feb294', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-851f233205df6194b9d341a4d4fa4ec5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-8552d834175e2d7615e5f35af274f765', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-8568f6fabfa43de52798d5dfae669cca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-85a69fb49422fc14bbbc7fb41aaaebd4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-85ea8924780ac33cfb586092a23fefc0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-861e2e6df3f90f8418642680eb21799a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-863285febc14d2d3ccf8031f78c769d3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-8633fab9d3ff2fb8eae005046d8da86d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-875e62017c00fcc491bffe40192773de', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-8776e0bef8ddb28964f17b699dbd0940', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-877b709d97f76a09cc75bbd0c1e2a896', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-877c9de091870ea03f8de55255cd2bb0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-879c3e1ef7498b4c1b70569c06113f5d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-87b8f64f57561b61086145a25660c28e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-87d4830ebc67d86c42d1829c96c0878e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-87df467160b712e132ff9e3086252b38', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-88006d64393f6344280cf35e92ac4ea0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-880edbcb0de0ed2795839d27c386c9d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-883deaae6776d1c3d72d6857ff3afdd8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-886881ab40027375b7afe1c1cdc94a23', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-88d7c0f401c50684c430df7fa5f4b024', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-88e95aef406aa1ebc5fd8bb43aef808e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-88fffae5e9800ad1d5c2f1050836247b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-8901d67347f856d7493b4c1979ee4d3e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-8919f09300bffa05c23755317fca8c5f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-894a4688ef1bab978112a1cd260c1c88', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-8953abec37055a6fa4229d2111d1363b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-8960952f26f7ae0e87d03327dbc40243', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-896f6d1b9794b10ffc786b4acc12e29d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-899fb1576de4baae1ae08692ade8db1f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-89dc867759ef382fb47e6dcc6f086341', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-89e92eb72b426a38ce10c8eaf13d5ef6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-89f8f78d3cbc6a1bb04ad4f3d44e5672', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-89fe2f44a379f9436dc871dcde1f0f93', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-8a14d5b44f316b24c0d40e093626b45e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-8a7b35866e040849fd508e15cb696839', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-8ad8b9be04f1ba501943fda333bd98a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-8af2f37f181e58bbe3e490867f5189e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-8b2a178e72238172d1b66ec35cae9f2c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-8b6411cf299e3aaf2e8cb01859927efd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-8b87a754b38b6d54ff722eac2bb05d54', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-8b900947a8f1c3d67d71eb6dbdb0baa6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-8bd09a149f410091992bb4594a413425', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-8bfa0dffcbde3b687eb2a0fa0cbfaeb7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-8bfd488269497455bc1e6d35b08416a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-8c1367f666a5ba8bde1867bb341b8a1f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-8c31af02e198bc6453a9c49bdfcb5f80', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-8c847a8338ed566a241c7c64c4af01b2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-8c9b9c8a0e263a8f8d169d5425015af0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-8cb1912582d7f89f258d11732c8a77f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-8cb57f27f71cd2bfabb4d7b42a7b4c42', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-8cd90809817b50b60ac6c68111f763dd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-8ce488420d29ceeeb29be65b2d1f251f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-8d0da9cf1be792b8cc2e0e0e6de1b05a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-8d2683dfe4d28142d3576616d4b2f097', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-8d3543191919234b353d52531540651d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-8d3a3130a0fc69202b536249d93b4d39', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-8e24c0402a59e8bd3b9a42478cad0e9b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-8e5013ffe4dfe1f5ea533835b2f8dd71', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-8e6825dd1c2757a6e602ea843df8efc4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-8e7102ba045bafeae5c5347e0490650d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-8ed075e4060f6abdf3953c50d87909d5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-8f1c1b232029c133ba1aae892b5e43ff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-8f226dd4d5458f2e737a4353ddbaa196', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-8f69819342cb82e4893a6cfce51f2054', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-8f8481f4ed6d65d508e23f844da55692', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-8f8ffa53127a8cd31b141ae08f71b60a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-8fb0b2207c946be3f23e60fbc11bfda4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-8fc45bc32776abb9f14b028e1e7213e8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-8fca7320dc68c09c998108d9dec96d0a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-9060d5ffd5aa4c7f33621c206d7c677f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-90b51251849c48c836b514100024c8dc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-90c706dbc79ae665eb250812688eab99', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-90cd60e089af725d49805c5742bc926f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-90d2f4d4b4084722d2a8f50fe384a797', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-910f27482df71b1b3a514d46ad4a9ff3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-9122c43971e49c492749c87e66b0f121', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-913ffea4df4513a98c0a57a3483770d5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-91490ace35caf4a88eea352b536a7a77', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-91526475f95c23eddace5d1c76fc808f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-9169a80cc197b9e318f0e8f45a6babdf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-916d34cb0585687e3f6f97e0cc7190a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9173229b223b09a52311b0c0b8f6ccdb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-91a6883a722b25d9a8bf65f6e230cc34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-91bdb6f77e202101ac9f2d39da279a49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-91c5699e1656b6209dac5bb9ad5247f5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-91eef2750f1ad664c984b187aee400f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-91fcf13caeed23302b68fce0ffc438c1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-922070de5ed8ee79d4dc27f2303b5a62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-922fd30569b15f25881fcb37a05b8491', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-923180d6a9087094cb8031059e060681', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-9234e12f9185edc00fcfa99e35081028', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-9257cb65532fb086e42bfc3e485aeaa6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-9287fbf92f878f31bb80365d836a2cf1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb');
+
+insert into tmp_dish_r2_updates (dish_id, image_url, media_asset_id) values
+  ('dsh-mock-929771c2162b67179c4504d83a142699', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-92c46f43abf60b0eb047ecb5686bc6d1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-92cbb067d6fb3e99f8718c54971dd179', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-931171d7fec8a10702d45e01873e307d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-933699b3308bfd561975301dde57ffdc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-935a4596ffd7c6c30f2122ce95d59c6a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-93e2eb6e6f4ffc869bcbb45357f5fdae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-9429519224ad795d84bcd14b7b4b51bc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-94409e7e30f8e53b3fcd458b56581fdd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-945423a0ec0de0233c27ef2717a0aa0d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-94e0ef85642e252d042a133bb7f192d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-94ffcb259757ab4bfe86045caf21c296', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9507bc273c8b6aea6a52e13ba731a610', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9515658d87e79c05f701dbe8ae1144a1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-951bdee50af53775f4c787f64e8e340e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-956e5bc1e27add90f7c9e5a43cf803bd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-957d5a85aad2d957d1dfeb3738335f49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-957f47301af6a9a12bbfadbeb8484b79', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-9581535370c1ac1a60aa5b8c8c895090', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-95a5ce4e742ab7f397a5a837c066ec36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-95bc8db27dd73b099800d9508a5499eb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-95db58cd4944f988c69961d1e612eccf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-95f0abe3f2070246629a5d67c1e48a32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-95f8e8d939fbf00ec8a8783cea890146', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-969563a545ddcee44c111a7a0f35cda5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-9696478737f72727e208fa050bfa3020', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-969eeee19097e8258409f26fb2f0bb6e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-96b8af4ca6f8625e80cf4742bff34fd4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-96d355f19e0b59b9192b203f50f47df8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-96eafcdf6197ac659dd4c7044c7fc6df', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-96f3228f6c5b1286d0a5dadded2b4d4d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-96f91eca5f4aa9b286bbf66f1f22baf9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-970f7513320e6ab1831966edf75fc546', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-971ea91f64c0d81cc79cb3115c393bfd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-974d4211c3cceffbb23db95b22ee20be', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-975055c56e195ea54ebc4609519269a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-978a8fd5c8280e6169067711fe34a29b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-97b580e459e83ee667562be5f7f66a1e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-97cec8ec4a67319cf64955dcfd10b17b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-98221709441afb9da6d5ea4b3718156c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-9855c037475b2a27a429f337e44ac8e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-9870c496594866c764924bc617e1a64c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-9872560090031e40ab624d5365a80cb4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-987f31d3fecaf01bdc70d636847d699d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-9885fbec7a09e3afd662344ce0d5e173', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-988be8977891660f3d805c8c56173d70', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-989725325c60fa46f9cbfda92041bfa5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-98faad6853b47485db36bbb47fcbabf6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-99188b975399e52b385169e8d765b462', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-99d306d28735aa08ca63535b3d9d523b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-9a021e513437ee57ded7355ba4fbac58', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-9a47b4991a670ef4f1f9b442d368c0f2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9a571a0ed46f095d3cdf3a1ecfc0abf4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-9a67f3a5b4d76db041425743af07c113', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-9a8076005e602610272213d4ce7024d3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-9a83d1c107d819ef37fed781ca95f7e2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-9a925eb855bde8b5393b00df08b83053', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-9ad0c8bf805ea73a62657e851574b625', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-9ae0514e0266165dd9229fbe6101dd95', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-9ae0c7c56cc278827436506e5e66114f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-9af0a555fcb631115e7016fb20e282f1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-9afc25f2bd0981e1714608a4f6355eb9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-9afc8faf648292b54e9187a125588641', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-9b083a1002a9119d0f14998ed5594cf0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-9b0e6f07d565c03cd8ea85fc005f63d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-9b4d26cd3bc71f2c42ac712af1927ace', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-9b50de113b04275d19aeccbdd6925946', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-9b6966858019dde48165ebc2d4b01fc0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9be5f386b65959b6ca3b324ed399f8bb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-9becd96ac8643527f638cfcba895dcd5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-9bf7fa78140729f1130f99bea5015cdc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9c2c1da6c990466edd38978c1f6ae739', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-9c30dfda1ccb7fbdce25a4a29ee68a0d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-9cc53a4eae19e1f38a8ba8e4be73b3ef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-9cf0f428d861581aa1d195a4fea3983d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-9d06a326643ddd2f4348ff68e2de4c9c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-9d107f85cd882b3eebedbfd95c485c83', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-9d2eec58a97890fe5310b9098b68c955', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-9d453759d3fd37d79889a448f6c05199', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-9d88b99f95d359363169b23624341337', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-9d96ba3756bd301735f1edba2b503b5a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-9d96fa430a160193c7c438f8fffcecb5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-9ddece68dbd19f9fc27dd4cee82f352a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-9dfa56f43abe964f19310a388842ac27', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-9e0cd9611be4fffd6f0efd6a09970073', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-9e119ee944c8f7a134d7ff5e61a2fb30', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-9e14599306eb6636b7eeec14b3090e9f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-9e4937fca1510b42e04eaefcb14d5de4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-9e4b7434d28ab1408375c635bf47324d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-9ed720d660376acbba0d62e1848d7cf3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-9edbbafa00ad0d337f39c480601398c7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-9f197621e7f69d9a86446050481dec59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9f8683a50d8e18f9c852d3f6b01a6c2a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-9f8c6fb92c37f1f56b840a9df0d995f6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-9fa004bee2714f2398cf3585204e6946', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-9faa03e88f96bad4b19592f7d6f388b5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-9fab461b7a97396e689f0f644fa2e217', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-a0456e1061c0b75118129c39d9e93018', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-a069fde713db79463f3a3806a99b188e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-a087cfbbd489b0fab9e87bdaf0f99c5a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-a0daea173c991afe08fc03e87dbe8347', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-a10f8fc3db3acea4bbb2257f3b987b7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-a11fb122cb1c4268bbfa1a3c2fa893f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-a18114d290c56135a837dd095ec795c6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-a197dd61d1d6f9c4d3534d9aa7464663', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-a19ab3a374b5cf6f5bcea9ab54d8b792', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-a1b81385e2a7e96b31586f8f9da1f49e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-a1ca46e8ecf13a3f8661a1cda063497d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-a22206c38feb787df43173dbd4f14927', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-a2a01b717d78d73236557b0df130e08a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-a2d8fc6c4e11091abade5f5668a26b49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-a30b21ddd67c1b810db45484d59f771b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-a30fb704798936f82984505e5892e18e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-a3210c92446bd40d9975d9ee86f1d446', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-a326ccbfd4776fdb1c4b3df42a1985cc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-a3bd88161890f256c1901fdbb5896da3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-a3ca41742aaf813ff2c4c49229cee626', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-a3db3e1e5431982ba9d157e6c1f2adb6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-a3fba30978e187b745b0a84cc5826455', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-a3fce9d1206d1340b1fc5f2321f3110d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-a4005f5207ba1455ffef9da4d00d0b27', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-a429777d50ea5e80d2e198974a0537ae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-a466027e7acc557145dad1d12ac83a11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-a46fada4f1efd4638373cec3a0a3569a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-a48d4a35c74c354bc1b9559f14cdd868', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-a4cc0c3928eaf065c736d89d0c6cf314', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-a4d32aca0f52f81cf7f3ef8c23a26391', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-a52c6397c151f7fdccf06b418153c673', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-a53a4cc1547089609ae7e9c41794ea42', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-a53c6ad303528cf1c29aee46cc524189', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-a54854a5e86522cc0e4f38f0774832e1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-a56baf916cd5a974346b4420182069d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-a56bb8d7b5c94c0a2b3df56b8fbc7d4c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-a57914ba646066d895019bc4bc5c46e9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-a59b070dd5281d6fdf003d33e2b90559', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-a5f5065902d9735cbd3e559e43b5f206', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-a63590ddfc30ebf0961cab06c2eeea91', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-a641aed605b2539e337f5de4ea3af81b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-a641ef36914b1586f1350b6a07c1af59', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-a64e4918d58d9ce158c0ca5b0ceb512b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-a65366929e48fc47edf365c12716aa9a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-a66fac814f48c27f715b668b1a769771', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-a681356b2c36eff5293981cb7b807255', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-a685ef368916fd0efccc6284e2dc43f5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-a6896f937e25a852d33f696ca32dd4a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-a68a5214b9e06c9f042bc3f68c9c1331', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-a6c3e2cb83d509180936bfac213f54d3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-a6e70c8ed07762549401bc53fbbc697c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-a6fd2b225d98bc548976f4e1dc760a8d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-a705b78ee54c38c07ff386573da2cdee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-a71750a51d0c2765fe4ebaeee826115f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-a720bfcd842fdea5d6300f89a78a7cfb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-a761158a956735b05fe5ba99183403a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-a7618943354840b902db269bd7c85502', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-a7895390487cfc7acd4f6a9fb5b7e79f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-a78b0d92d844f47d045287f7ded3757b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-a79483cadea07e957be5e4a4de31966f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-a7a0581ac55de8d4268a0dba7cb4e19d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-a7a3fda88cda0e446b877f2717f1006f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-a7ccc39ab3424ea216bdaa0cb2d43697', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-a7cffc86f629a62295c278a36864c711', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-a7f8d4c07c3674015ea989d31db05eef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-a8170d24db80b36ff229dc9f6ad71e92', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-a83ba44c23a17c7f5d1ef6df7d99f447', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-a842f77a2a92a94a236f17063cfd84a2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-a86b68588cfbc745db5f31f0817b5c30', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-a8d701a06ab6c0ffa0bf2b2c7715c0f8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-a90b081c69b60fc455ab86b0322b3fb4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-a90ef8a77cc464be281c60383efce750', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-a952e3e776d5ba1df9085131975dd762', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-a95852713f09fc019b4776a6adaba92a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-a9787b7c53631a7f7a57bc04eea0a967', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-a99111d31ebf055817e0a155c2dd1a7c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-a9b2ab2793c3730c7ccd2ebe51ed6776', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-a9cdbd7e5f520e6781d176dd548183d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-a9e62522e4c45b21ca75df70a89b8307', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-a9eeff66ceb29772db303a0ee59efe94', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-a9f8603babfd368a8ba18b2a29f69a76', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-aaa89617f717d4d46352b53309c106ff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-aab6f5c5452a66cdec6aff0073984121', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-aad49bd86c9dd0b7de43ecb667d4d7f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-aaedca09ba627e24998efba023172e2b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-aaef4c6aeb85184ff1593282faf42d70', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-aaf188b45622cfe8dc66a7039c1d8c8c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-ab0e9fc89bab7b43c62b15dd1d8f6bc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-ab12d1f4027edd7ec82ae33e047239df', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-ab1780ecc3814a7a342ffcf6e0f276d4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-ab25620e060531894628186ab941b79a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-ab36883064bda517ca7d9f6de559cf6d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-ab44e916b62babd800ce2f80ac74fd37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-ab5377b8a7dc35c7060ab950935c64db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-ab69c8f842f85a78dcd7a8b012b33cb0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-ab6d306f81be90bd3f820bd07c561352', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-ab70e94c52ea488610743d75006ef099', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-aba56ac0623350a01a876682822d6c11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-abbca5ae6344d862af1ea602c66bbaa9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-abd6973158f4ee8571b3ba31a478e0ff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-abd7e1fe6d396527b8b6fda323783030', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-abed0c3b817e45ca6602edb0d5618e4c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-ac033654df30a43af5ac21b4580c990c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-ac07316c13c2e77c8aa0d93275c2f097', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-ac2c8dc6946e51dc6ed8ae9857dccfe9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-ac4513ef57f441fac06a342cd5633e90', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-ac53be0ad7b61c6f5b7cf5214baf7eb2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-ac638bf8b54a7d6221a514209ad1b731', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-acb585060dc66260d30e4d05091e1ab3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-ace78b46b6b257384bb4b7961b1c952b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-ad12c345d3fb66f8b9afe7ae40a38f23', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-ad1f5a3a3a57b4b68806eec80144199e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-ad24f078c3438e77541cc6745237e102', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-ad53ab300483baaf05a41f59c9fb1387', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-ad61f7663069d5989d7a5661d3845fdf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-adb0b175f293a12bce630f11c2974bb3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-adbab0606ef2ff9085b117691647b725', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-adea9ca1cc6512ead44f2130004033bf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-adf14a985fa4c3fbe86333680d8ab1e7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-adf552ad125d0321c6597d70dcd0313a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-ae0e15695a22e865dcbb06c3acc78f63', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-ae2a7f53b2c1e2686a6517c586e43faf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-ae4bddd1d44e25b3a3fe6617ee6963a7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-ae6a95fb5ec22f889034952d77cadf6b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-aea6131a40463bbd7916f3a34d78c940', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-aeb2e0105b55a848b24c19c4ce4fb7a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-aec5e3206507f155f2321babfe1803c4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-aec67838ea19689c19d421e410ea9d49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-aec7fee0e2424aaba0522f41a6089780', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-af0900e05e061f3a55a82d15d79626aa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-af287558b2d6f221082f0874b4771a32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-af2ccbb916a80611e78dac5a67e5639e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-af9ee63eeb6d553bc02511c0b3a367a4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-afcf9715901a58b04ca77366dfbfeea5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-b00afad6f1e9310eb7eede7fe9a5b495', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-b017e46aa47abbd0dc79fdac1e08a02c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-b063039ac63f2a40fdb84ae4f8460425', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-b11dd61fb2543c7cc19f9eacb9e418de', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-b1262d3dca54d018073537e786e902ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-b142d58cd4e8ea1567a2828efd10ceb8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-b1b66279afad02ef4b0e3c0ae3ca6e3c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-b1f001efcc4b418dfb02b7b82dfcdc1c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-b20961ac6b9921994163a1a3a929e9b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-b20e0bf97778ff9af1f03be93e231f5b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-b21ced8883c64809611511d9782a55bf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-b22030c23733b69018530d22b4bb3b15', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-b225002c8bf4511150c506b5df62e550', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-b235c2fb50595fc080ac39f2a57349dd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-b25605cba05b204ba1ef876156623759', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-b25d4abf7a7bf5f902d51fc9e1596eab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-b26b9f58a0fadcf8cb3f716d459e7db3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-b2734000e53cc1e63d4b2ea9944475d0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-b273ab9fe2372e5cdf6e179baf2491f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-b2834a3351df642e514e0583e66e1299', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-b2ddda3bf09035580f1b70b25b28f2c7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-b34edfcb92c44034980a854947154fa3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-b35db57483bdd31a1356af7bef256f89', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-b389d2f6b9c8c3bb3363cc0182db4a07', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-b39ca5d0bda791141b0f65ad0e093d62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-b3ed0b68d37256eb33406aef633cf14a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-b3efd6790e6828faaf6134c443050c6a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-b3fcfab2cd5ac5833ea5ab50851a06d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-b40c9676bc534a50c0495324e899fd5f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-b43359c2b3bc6c422ed7413c06d1e964', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-b476ac9419572abbef2e51bb2dfa71bf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-b4b6e14b820ea689d37bbf2a7ad93d4f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-b5442a3548d10cc481bd7b968f3e62e5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-b56f3397e61110fa6bf30787843dfa3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-b571a0565d21dfd8933d9fe9fa1e5bba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-b582c43d2c61bb87e8910fbb686b3a03', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-b5830cb3fe2e0622909546b90ce955e0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-b5c7ace656c7c41edf5f73d1ca203795', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-b5d395b255c8d9c97ab82883e7438244', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-b5d9e3fcf795f41b7f3b67073d65c7e9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-b61d32f4e87b0724f868b29c807b044b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-b62c8d33d0e6258b5c9011a0916ab40d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-b64a6c3b889fb55e21b120fb88819f77', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-b6594a786771faf12d2ee901220f3e10', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-b66149335849f8d5717e9ef41a85d18c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-b6a96eb3150097120d3e07a8eba3b0d5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-b6c5148b539a90ec8f01373e066dae6b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-b6d0bda3041fd4ef2b28ddec28b8a8e3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-b6d4cfc6d511f7915a7fa4f154a249cc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-b6fbc0250b77dcefd868a8cc0ace637a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-b717d9584ae249817bff645188528c1e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-b737330e2464bed4abc0aadf90f8ffb0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-b754f52d97207b454db50c8ec697c170', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-b79df1cd0a70f89af945bb72e71a298f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-b7c6315f696554f403f46cac3c7a3a3c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-b7c917db500fc7d077be8e5e68ffdeac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-b7d42b4073940257ed8e4be658b46676', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-b808519e81c2d5f6e546c0f9a64cb672', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-b8127393f220bb3abfd271f0d9a6dc41', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-b824a2380f2f6cfdbe94f520a488aae6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-b86a4b29d12619b976eadcfe4919b08a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-b88d1ca6c9e55869cd24d09dec44102c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-b8a65d407511df89d933c91b9b431f05', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-b8ce8fe2aed405ab369ada9d5b30331b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-b8f4f8aef49ba9c0f05f71e5f260d274', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-b8fbca5846d50e4d344d9271b0805678', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-b90f7a2b93987144ce24834ac3a743f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-b9be542f78512cc910122b3bd00c2a5d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-b9cf4122c2508c7fe3d48bd6467752fe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-ba295e3e6fa2e2730c744c33042870d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-ba989dae0e524964393c8f7090f83fd3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-baa9ce462f9bf3435a426af384cd2bf1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-baf7b2b6d7a7031581139e64f840f9b6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-bb22ba558f52722e2ac18f36f5a47ff4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-bb2a6ba95b26191e481cbe1580ca5b11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-bb5744830afec2dd69e8076d525e0132', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-bb7d58fc077ae7f9e4861a15f1add7df', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-bb7df5890d608ac50280b3add2d13cce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-bb8ca8fa141887bd9466592c0183e9b8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-bb8e95030cf618e70f838fbe9b5530db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-bbcbdd815b4119710c29d4c9d4492a96', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-bbfbd04467d2151b3b09429250f1b086', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-bc22037daa4e3e7669f990fed30179ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-bc2db99f76831502c381e9436ef7cd8f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-bc54ab0ece03c5aea0347c0895b4d11d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-bc661c27a75428c71ba27d706d43898b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-bcaa46081e02e9dcf41df8990644659e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-bcfb5f964c8ed82802f3c0bd90a2a980', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-bd505e505c674b1f01c5033f42b40a76', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-bd8ea1004e8e769aa48edbca806eac47', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-bd8f9c380757ea1da74b258d6662b9fb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-bd985444b89b1ac74d32ad0b2bac8468', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-bdec72b642d7a74d064d74639b3776e4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-be05c0b9c024b36dc50f999796b73425', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-be14816516dd46980903612858f9edbd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-be42235fdb0ca261ce0fa7954ad8cfa4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-be5248e97d5d7f214928b2b66486ce8f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-be52e101cf408a28b6fe5c2ff476dea3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-bee30cd5b6a910229762956ddabd74dc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-bf1e2f68510e71b1f693691bbd90b9a1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-bf396f7ea893cef313c6f9e80ee5642a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-bf4317d78dc366f9ca560b2f5dfaaa67', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-bf492a4d5e60a7cf93a8bee182838f52', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-bf698203bc2fda3c486ad3a25058835d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-bf6a42ac3cdd6e569874a409e533beb8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-bf8ac2a81ba2edab99e24c5802f9df3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-bf8e47332db66c941792d2649e0293d4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-bfabb7eabc0f128f1ef6e18ca88c534c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-bfc9a9137eb83e278c7a7243a3acf07e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-c05c4c0567086ff800a2352fcfb2c388', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-c05d6f5cb3004bf093bc859037b11723', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-c076e19de05f6d932b9012cc26e86bc8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-c0aef6767dfacb3de311ca51c83f5b63', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-c0dabdde85a947f2f5b7f6d8f5cc5345', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-c107725a76c196020d452bba427c7524', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-c1186b2f7bd44bc93c18ef1868d2f715', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-c11eb0ae3dd5688bd0b3c5b2aaafc2de', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-c179cbca09ca5c3e0ddf4aaf1220bf62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-c187f69512bd1633afab5fddb4f8df3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-c19267255f949edbf94c94869121b635', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-c1a198f4b8cbdb17f25e5d8628611b4f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-c1a72603c3499b6721df771d44bd922c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-c1d263bdbed50615caf75cbc5fbd42c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-c1d3e0586aad44bf44ec959776ced57d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-c1d76e3d990c8be4a16f46731b33c006', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-c1e779afa504470aa097b2a70b4f3665', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-c1f0f826b22d78780f8782c84e353e9d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-c1fc5d57680157c19e243204e469750a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-c205b2954c74a39a6c7d4d611f35f4a1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-c22905d817d054003efedaf0fcef669c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-c22a9323459566bcc6f7472692fa7d1a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-c24c9ee269fcb0b2e6e7995c87897704', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-c2a097b5787d3f42ab1dab204930da6a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-c2de0c26b7f1da4a6ef114d45a56cefc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-c30514e3cee54e21587470410afff075', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-c38a01f98cb57a6ff98857af01fab929', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-c38fbe3bbc220bdd9f57773d89189e18', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-c3af6e96e6356f1e00836c9fd11122f5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-c3bef382928a4d27d14d0281817a5c7b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-c45d86125f4df0ada922debc774b3787', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-c466e3d87ac4460589fe326dd88c80aa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-c468854bcb5c573ca8738083a791992b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-c4bb4116d4e8d7a2d256839c2d9d1178', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-c53afc6e258d96d686996b702c89bc90', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-c59644f12ece23c9569114434e2fe646', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-c5abbd7c15240e73a9ca32c05105edc1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-c5c0dedb6cfb60e26ef8a352425e54e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-c5c5abdc4f3a41bb0461e60c88249295', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-c5c6cfc46b77cff0f04225d520c99d34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-c5d800e1c7da53ab7f84d22d69b2bd62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-c5e8b975295670823131987517b5e254', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-c5fb87b53361d18637ba5c13f94e8b3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-c603160c793a49b839187920210c9ac0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-c62fd0a342b10ee1607acf9d901d1b20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-c66ae2dd742684a2c09094ffc2202e3d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-c69afe88151cccb0e717331221c0f97d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-c6a24eb2d01527be9e33d6c93f1ce5b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-c6a423562ef87ec57fc8ef4aebf82a2b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-c6b29d6e66634944b057d4b5876e369a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-c6bfc099fc502a41c012295e3f8429b0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-c6dd3101ac27a89ac63b883490285132', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-c6e2c1e33f6834f4297e916ca3b4d6fe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-c70bafd6763261205e8c3644ff646b91', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-c72a3892c0bc8bfc3ba18d0ae5279a11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-c733b9eab4878fe9653c7e05b974a2db', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-c743b20bef3c24dd0e375f0f74e761da', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-c745eec7485e6e23a1bf41ca554eb1ed', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-c762a3803268118292361761d8aa342d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-c792e020d7fc7ef40ba80de513b4420e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-c7aee2f2d3700c18528f25b149558b41', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-c84e006dbc0debdb2617c77a901c7346', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-c857873c99327b2c67ec3aa3d2304e33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-c864f0ea494637912f707163bf486a32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-c87cff6786a08f6e35c86ea91500c573', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-c87f6ee0b91f15a95aae98b4aa3cb9f3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-c87fa36ab153ba627cbb27d3266b396d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-c8c2e3c99f08fe1cb7e8fe2ef32d0e08', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-c8ebfeda2e0164fb7cc40b485d01476c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-c95eb521719d5fa052d7f95d64e522b2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-c9a9e1148c1fdf642a94cad642584d42', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-c9bc882d3ed5d6e42fd6b05eb7c437ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-c9d2e550df75fbd8d8de0a56d3f6d59c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-c9f261e054c80ba16e75b82dc3558cb5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-ca192a9da892bf86170dbb60b997ae99', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-ca43507e6da561c838dd0a756993c227', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-ca4cea4986b21186f4bcb9fb6ac5a454', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-ca9604e69cbe3d186a66e200b599227f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-cae3d0e7c4444a5709613f80c6367f0a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-cb2065e1195355a4a5f7f22f1c05e89b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-cb5ba80830349d513bdeb07a791cf774', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-cb6c2b7661e6ba6022f51f02f6292f14', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-cb6f46fee64890efb387fd1de1a663c2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-cb8c078373aa42e1460ee1b687d3710d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-cbaa1da55d3e93d8110c29b2f13e35f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-cbc1c59f5d70119f3ff163eb50df038e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-cbc6ca44add327a5d00f699ccfe98a2c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-cc0474b1db03f60a160d462df709a470', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-cc165ab3e865b4c58e36d016143e9420', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-cc3e0a73af553a2191764767983f7254', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-cc6b94b707edff0dc9571944c515fbd9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-cc825a685eb96d4e35e8e0b289e58a61', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-cd02283bfe860ec6b33914548e220208', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-cd0cdde7d314ae80b5494407e40c958b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-cd21aadd54ff6046da717294c0d86484', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-cd478885ff88d1bbea5444a584da1224', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-cd59cf5fab2dd3d55fc488e791efaf70', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-cd656b00c481cf3d60780b2ba6f4a2ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-cd8c82b37a806a379f8482a8ec873be1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-cda2ac254e2292766c423b3b66ad8efb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-cdab907d33c007b3bc41e402dd4e64ad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-cdb19eb04dec9c993038f54cd84daafc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-cde0b17cce5f8ed7976510338467458d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-cdf90d3b27147f0086f3fd9892686cbc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-ce11c8ec84425249bfd2de61617bc9f1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-ce2613a784a3806a8fff44e2c119cef3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-ce704f9497f58fb342c2b2cab2b7ba40', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-ce86a5b47a0bbc6a20fbf2918109567b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-ce9635b937338d46050437b9baefef44', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-cebb35a3094eb98bef280dbc73eca627', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-cec74fbd513ecb9cbbebd01e44cd08d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-ceda743f3b5ac69ca6d271c036ea20b7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-ceeeca93c94010a73c10f89723c87b94', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-cf2e2d95169eb64dbdbb28536b5db0d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-cf53149f0d047f599cf3c83b270e7e2a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-cff91fa14366527ada4b368c48f721c8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-d05768264fac7f39f4ca5135a5a0f60b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-d06cfb41eacb711da61597b0ac8ac200', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d0912548752b23bca5e98192b98a8429', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-d09bc61cba10ccb04a3f7d8ab592d4d8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-d0a41c5b8182d0e2d672bc1ebec15397', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-d0b4a5146d4639e2b0ffddff4e51c10b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-d0dd41ecf4d1788ddcad1280023039b7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-d0dd750e94353eb05f863ae59800d685', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-d0e69b17cc797ee8722cdf07bcdf580a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-d1294c148d5ab4a09a4e8c212ec401ad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-d13d25dfb752ee88c2ce479874c9f903', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-d143cfc1d240ca4df5851bdb582d302a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-d146f773bc057a90dbae72f6d5bce443', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-d16f2c2dbc9c5fb32574d537534e56fa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-d17af3a4fc1621097e8dcb1907ccef73', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-d17d201a4c255a604d18c2db2e38d930', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-d1854f3d2fe5a000e077a2e7a9076fab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d18ced1f9c88d963fc095d80dddcf017', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-d1932034b9c355fbd3c34d98a9f4f634', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-d1c32d187847d3b39859aa285d72e72d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-d1d1bde92e1ba2da4bb343d1734f25b0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-d1e746703491dbcef584ca564fb3a81b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-d1e8bb68e18cefd3094f2107d7f3c964', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d208823ddcb8b23f76f79efbef886135', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-d25408d6b468bb9d1602519ebfe7a4e9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d26f01c1e593c12a41fe880021ed3a90', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-d2845b697d554a6cdd1a27d625112c0f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-d2903485c4300142d73054f32bee8d42', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-d2dae25a1c3c5fe5900be8cea7216fe4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-d30a1ee60c249fb5d7bfba33501314c0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d36291d0208f176c2c9a0fec4bcc33e1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-d36c0fa18ae4d70050fd52b793debf90', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-d376d05f1afea317699d5c277dbf3180', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-d42ba67f85c03aa54974e8a0bb337e53', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-d43578f65cc533228f7076e0390ab2a0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-d48b4941f8103cee06ef56395b430ec8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d4cf6a9d915c14d1cd585c684bcac5e8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-d55415fdf7e54006d6bb64cb05dcb205', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-d55b4fbd77b49a6fb3d2269bbba0dacb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-d56c74854138cee0b86e2c51f77822ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-d57193c0fef39c55da459406426b6375', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d57f988640056942f9bfd1274ab17c32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-d588feea226eb6f1ca803b92a2fd3ceb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-d5b480ab0f45f4b0f2d6691736ea640a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547');
+
+insert into tmp_dish_r2_updates (dish_id, image_url, media_asset_id) values
+  ('dsh-mock-d5b705ebad8cce74b566c1670c5720cc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-d5be3858a9f11ebb63f18b7845f15d67', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-d6528121f0d8ee705a5c4ac1d2b288a4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-d65b6d833e63fc88bf4ab56bf387b247', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-d66ccf07943eac0e218395d858278bb3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-d68758aad85fdcdbb81235d176ee84b3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-d6bc082e6168fbd8fdc6308e81e2f4e3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7cb51f89-fc04-5ba6-8c24-5868acf10c92/v1/detail.webp', '7cb51f89-fc04-5ba6-8c24-5868acf10c92'),
+  ('dsh-mock-d6cf5242379a00536b05452f1fc27fac', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-d6d5bff12a471e8d4a54cf7c104d6fe5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-d6da6284da950b26c00bfd4c1d31de44', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-d6e1151849ee672f0c8dfe4062538e7c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-d6ea02b680da567d988e61cca4e55942', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-d6ec9296636f752d68a3a548ef651cc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-d72ade67ff85e094034a0fa27fcb6de4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-d734b3a53e580b21ca3edcce7158aee1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-d73e215804a65b6c48b7a715681987e5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-d7553cec66b3a34092f6fe688555b480', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-d76befb1ad76f901970a445fe65e0ec8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-d771a0a11908606abd49d1ad76d25c88', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-d7aa440c71e07686bf17e7059340d3ff', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-d7ccd51a7066e9e55dd9cc0f4c1cc5a4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-d837b9f9fdd2bc62bd166a436739a8ca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-d83d71286d4bdfe40aae0ca0288e0c23', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-d85573b655d2d3db6c88f53b2358343c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-d89522f3c2339e079168aa7badf3d604', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-d8a90aeabde351861840cb4bf8677f7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-d8ceaeec39e3f7d0ab1ec613a99ef58a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-d8f8c41731be64ff393dde91175f06ec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-d8f9e679641526bf349eebbfcd9b6d49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-d94f2c61c18d145bf1e611b00398c4a1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-d990444fafdd1d45c119fd0fa46a4c92', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-d99fa8466bdc7cb2b83b3df6169925d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-d9c94e14fdd156c0de00c50cb733ba12', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-d9d68bb51204adb68c72de669ed2cdf6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-d9e92e7248e0a27db14225ef54b549c3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-da5383e61136ef2e76973e07d8225d7a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a8607c8-1f18-5483-a6fa-5b761f4b00d9/v1/detail.webp', '7a8607c8-1f18-5483-a6fa-5b761f4b00d9'),
+  ('dsh-mock-da855a70555df8121eba1acc16052e8e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-da8d3581deee585211f34d492fb801e7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-db03e8d635124c714a462ac4d69be182', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-db3dae5747a21f3187261c958575c63d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-db6257ebde8d152bbdeeac6773850eed', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-db88debc665583a7c1f5ff7cd71e2912', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-db9e98386430d2fe7f6cfb5f9e0a2f39', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-dbd671071f0876cfcfb1727e110c06d7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-dbf3897fab37b2a6fb9d13f989ae10be', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-dc2a41318d9ae29361e8c7b4be3acd57', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-dc4dc3c9f6e824517b53612b7fae8951', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-dc50cea4a6c1cb3bbc177a0f10b1852d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-dc51c652e9ad760769ce5ed952742edd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-dc611c056c9209514c60f4f7d5bf896a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-dc750eb3c96d25879d9b1d5d6f454522', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-dc7c26ee18b34edd8f0ce06e44874559', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-dc87ffd08b2ddc20ce409d03b39714b8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-dcaa9e9b7bbdfba39c86ea302df4bfcb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-dcdc75b92f8291e600fa0a0c4a5fcdbe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-dcfeb26965365d93ff1c001b47fb2cbc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-dd0ebaf221ec4ca45223bdb5b77e3a97', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-dd26d4400e83deea706e555cb908ffae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-dd28157e8e8b9a12c6d9564d1663a092', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-dd33a96fe9180a5cb1a0d52ec576aa82', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-dd57c29247556e3ab624df5f3ea0b904', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-dd606d06d5b16792e8bc6a1ede6f0358', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-dd66cdb4724a5f845c284e58d958b54f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-dd67b8af9bbe9845316fcc46623cb0e2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-ddc15c4df4b2287a6e1176131b27eda5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-dde0c4c49a59c1aadd6a05da75a2d351', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-de0f855b83a366abbac7cca76ca3ab5f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-de1ae643422d68ae82c6617babd4e04e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-de21a9afc41f0361b0c3f1939cec7eb3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-de3f4aa9b132e33797f7adec0603e01e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-de549065d7201e3b3e9827d4c4371b4a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-dec84aee9b7f4bf3dd98a3f59ef72f09', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-def23af76a933907faeb8a6ac13f4c65', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-df3fe663b9adc3ff3e5532636a17b813', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-df43373461076da63bf98ea754c9ab62', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-df668bc8756ea92679ddefc272e0d339', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-df8289920e083fded2baa40a0f22de79', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-dfbb8018ebe79e691f1f78e2a585019a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-dfec39ebbe091fe2d1573ff208752f8d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-dff25faa4311f471f408bb8c71d32dec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-dff85da0d0e569f807ee3b088f5c0c8b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-e005b63e4e14778e577a58cec4c23b93', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-e01b936fa6c9fa30b5ba6a36c91f4835', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-e021a1e3deabb481f5b5131ad959624d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-e02af7fbc683da82cd867ba442bc8812', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-e0597c2d91ef1268f7ce82c0ca0a3184', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-e084dbe520ced5fe3d6d53d219b018b6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-e08c2a2476c1627d05d3744035239ac2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-e0a0ce5af9ab5fac81d506a04f5f8de2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-e0b48eb31d2447826193c8b3329cde3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-e0c51006ebb266f332e6669be7044d35', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-e0ebe850292a81c6ad31a8d60e6378a8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-e11e53c7140cd1445b871bc43915a052', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-e132b3c06fc4fab285126f5c5eb28d89', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-e13cae5afcba2de9437fb949dbcf34b6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-e1a46e1362925ac461406779a6685309', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-e1ac17d734d0659ac562cdd5d74b9858', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-e1cd26dd42ca8f7ef9e8129051f51e95', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-e1d04fdf3d0bd275975718e8de09a432', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-e248af186e640a23bf0f49073489a625', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-e24e86967d47b3b0575bffe5ecd11529', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-e25abba303b700d494f464d710abe78c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57016fbf-266a-54dc-bdb5-4e4e630a01ce/v1/detail.webp', '57016fbf-266a-54dc-bdb5-4e4e630a01ce'),
+  ('dsh-mock-e274822da3f64918a52be5d59a9675c3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-e2a23eece26bcc246f6ccca0a4ce0407', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-e311ac30a15b597eaa54a929346d02ce', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-e33c8f941120e5f851997d7b4c9e0dba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-e35b76f3ad923dfcae7c20ce01198f1f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-e36deb8fd41cd5d1987ade488af0d21a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-e38081b4ebfbbff7d1d2ec01bc6d3da0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-e3b357fe65fcec6095aa62862f786862', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-e3dbbef038deef09b7bbb198404ef880', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-e3e8b49f55065e235f741b2a46905352', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-e3fd7ef7501fa2efca34f0df51c0d98b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-e4167698ca589db67a9cab54151f52ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-e459e501aac9cec3092436d9d726adf9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-e47220772e81949621739b00e4a855b7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-e474617da3b2a1778d3caa99410eda98', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-e486cf87a377778e00945f5e23fb5ef0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-e4bae20e56a69033824b4f1065c84daf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-e4d6b25f586d8a2ec4909d779a781790', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-e4e1ec705805e234268bb4e24e87b653', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-e50d4ba5d32b43355c3765e9633a3e00', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-e51c7a7f92bde276fe03eab31eefe1e8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-e572bbfec064d53243519412ec173770', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-e58c65f703ae16fdf92c3054457398c9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-e594d9e2f91ed994ccdb41d8944c72e6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-e61a99696d52161a7e5e4ae86f007add', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-e62cca337c807daf8106e02e6289971c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-e6464135b55708a74b047256b1136924', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-e67c064417d20f33fca7a1f8791e600b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-e685b0d1f087bb0a3b2fb5537e8f5868', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-e6bd2c572b06303421dd47168d07a091', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-e6cb0cdcb619139c3556b11c9722746b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-e6d33c5e17e3746f40420aeca9911615', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-e6d72d30a35e5e5129b4c553ee0d8c69', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-e6f22bbaccde175a5c0f9f4517f4451f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-e713a10a0103eb8d116c2afbb65a1e03', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-e721a53cd18d1827bc52c5bd53efdb13', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-e7242d631ea62e05bce5475a38353a38', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-e743df52065b02f950f3ab9bf2cde4cf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-e7609f67b67c1f9f1d298f8efb5b21e2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-e791b5796861597165d650fb4fccaa4a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-e7a648a648b8993b07dec32c2c0e1b55', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-e7a970529dd14367a8eb2b53e5d14da1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-e7d67ac4690f8a5b2d5056aef69d7845', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-e7daba064c58711f907d03a412faad2d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-e81dde23ca48031f1045cdf9b0488fea', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-e8210f176840ba6ebb1dd2856df3649c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-e8367c7617b28004d69eae6a4c386a7f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-e87e852b91459d54fe48a68574eeebee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-e93987b63faecc226985ff08c9355cc8', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-e939b75a2dd33531b570f06bb0abb7fd', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-e944bbbfcce8711abf118f28c0742718', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-e9496e14de9587da038c5f1675259b6f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-e94b453984b1256ea17904b8ad479cc5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-e990a203e535f932ec3894c1ec938ad3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-e9b05459d82f59d7f4d2a87528170d9a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-e9c9ee465c8cf7a63242963202137bbf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-e9f891014f87dcf1cef31f52659fb023', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-ea6e8cb461f6e8fd49cbd7e091d80345', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-eac80c306a90a17d9b13fa50a680c74a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-eacfef5bd1b41c589ad2f897bda5016c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-eb263e02751e253d32622afb20e5ab05', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-eb35bc052164c313b2f8e72b08f6ac54', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-eb403a1241b2bfe9abd6be2be7ff683d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-eb494db8f8d3eb0aea6f9682fb6c2ded', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-eb70c3af58ff75e16c2b6d4f013213e0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-eb7fc18439748d298e9090db990b765e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-ebb2060128edc16ca83d68cbbe4e7d09', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-ebd03008679678019a33c1f75c898d18', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-ebd390afef2a85d75a79a96062f8e616', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-ebf54422983b3eb637c5f466861932ee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-ec09b481acee387d6256df814e85a1c9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-ec0d5612ebaff47e4dc514c5ecf0cdde', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-ec2bd560b5e8bd1b40489223a79dc7d5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-ec51ddc033960162ae6eb65df0667c3e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-ec53bf0cf40d9f01225e6ce4cf641875', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-eca1c66610cdfacaaf0edaa26c3e6ba3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-ecf115dfc35b93178143cf386264739d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-ecfac3d4206c49127d278e2ca7507d3d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-ed6679a6473f5287008f76aadfcb2e3a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-ed774844e266ce5de06dd04a494c1ce9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-edb24c2c418c485584e8ccf2a0cfe860', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-edbb13d75ae93290083ea7fcf013a997', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-edf01f9af8247ae9a561bbbc880b8716', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-ee0acf555499cf5ac8edae3d19f1b0e1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-ee16af7ce82c6688e1bb8367959ceeae', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-ee4d4893023927d07f1da70cffad3668', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-ee9af58a8a18815b7d440c0724f4beb0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-eec1abb0bc4dc6d86214dc7b4b3bd5d6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-eecd5a7ee32050e218f4bc80672f3b0e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-eed2482f887daba9025082480f831c92', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-eed998327d02e563d260a18f5ada97f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-eedeb189a3d34f5cdd5c2215a568af4a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-ef2711d7d3ff4af524b87e229f7985be', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-ef658d7aba78a5f58051c940a2650116', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-ef8ba9027cf38512c652edc2c43b3996', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-efa21ae6cb2e190b90fcff5c51281240', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-efa99e4e40dc2774623057a14a762662', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-eff4e184ea33e873f19dcf6814e4cc6b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-eff8994c0b4cab48395f94fe14a6560f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-f01e9921b3cf89843007e7cc94a93095', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-f03d3fb9f4d3648fd1bde170a19018a6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-f08989e320e644849780cdc0148cce19', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-f08f2143f29bb746ea3ee6b530cc8216', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-f0b6818f98b1cefae264d58e62184cee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-f0ccbfefaad1dac31d675a35ca2bb36a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-f0fe25a99b6385111242ae05efc0a673', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-f133070a6db93cb9e959e5e3b81028e7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-f1636fa8b841d7cf81710262f83fc602', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-f17ef9dd030940423fbc03460dbe7b25', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-f1b8276ab5481e94ceb2f22917abcb04', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-f1c164fcf1b8902cf67a86cadc95987f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-f1d1a2f64ada813cd23e439027f5701e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-f1ee7eb9b01ab5062dafec8e73838fd3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-f1f4f6faa8bc5e063daafa9173a69d91', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-f2729ae46e2e1fbab01bd5ed91f0a806', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-f285b4ad3e33e481f11a677296239ed0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-f2b295c49fe42a96196766d92136aae5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-f2e6f5af613f3e5d5bc13ce01454e802', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-f31f71f0a8a0c04c75f9b7ff9b6d832f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-f3331e4bbcf22a8d6253441e5fdf7492', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-f34715d3d1910634d2b511482451eb6d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-f357cd030428a8007283451d12ce4f57', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-f37b01ea283db9c39adf27c478412981', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f9f39570-c8c7-5d57-ad03-0ef169f9f76d/v1/detail.webp', 'f9f39570-c8c7-5d57-ad03-0ef169f9f76d'),
+  ('dsh-mock-f3a926d641ba4339b07196a4a979777d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-f3f5e536fe19956bcdafd5a908fee6ee', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-f4004ce8aab5c15417216583bf7be54f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-f407f65610385c1fdf6d0a88db34ecd9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-f42b32b8b511f549f810bf8d994b017a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-f42e5fd0a9cba627c9bf2acd9723b5e9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-f43418699464d2e450b1a1b2e16ae9b9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a62a639-ad57-5821-bcd7-29e561383bc5/v1/detail.webp', '2a62a639-ad57-5821-bcd7-29e561383bc5'),
+  ('dsh-mock-f43856034a698257409312255473ccbf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-f440ce71c2f6f80e3fb171f9a45d4694', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-f462e85d054844d7ae27eec9fdb906d1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-f48271ee1fdbb997ff6d46f1af53fbec', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-f4ce09aa265949835c23b51fd3bd09fa', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-f4d02a587afa7fd3966b2428d6d13ff7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-f4f688fe20d3659aa53283ada5ed9731', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-f51fa4132180df7ea04aa9cc1929d0ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-f52932f29416cdfd270fe784bee0dd46', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-f52b3472a15623845c41392ff3fc7745', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-f53f5d3bc99cc1fa46fd77252ca3f623', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb/v1/detail.webp', 'c5f32ab1-19ff-5a09-bc2a-8ca2f96e4ceb'),
+  ('dsh-mock-f54f84acc1c5857510083d70d116a10e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-f551048cf38ba4b3491d5b59dca1a406', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-f55235182e61386ed5316be843f1b54c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-f55a124a0c8f1e8e3ee4054332728666', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-f563cd8ddf2acc93e047c615eded3dbe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-f5803016303683d7099aa2c47fe63378', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-f589619f4edbb4a97750c5b94813e286', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-f5ab3ea48e06611cee9c30a11e02bbe9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-f5bab4ad471a1a02e5ede6381f34cf80', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-f5c872e486ac9c553175553149f3b6cf', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-f5e9054ba593433652c5f76890f44554', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-f5fe6df105f4f054ae3f0fe843052826', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-f62cdc76bb39b0cd2f93a8a266dc0cc7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-f64e2111f0543e6c3b0d9b0490d7e530', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-f65a0545c7f899d7526f2bbcaf9811ef', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-f6801afec4429c977eee87b8fcf45263', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-f6e5db9e753b71107d009409420ebb43', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-f6f195692b2a9ed340fb421bd1b3ee70', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-f70bd1ed20c6ff4ad839dfdafc828905', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-f74dfeb4b5740d385f47f6c5c5c74459', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-f77817520cba536027568b8a6b89fbe0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-f7884221edff530112ba4cb2497ff5cc', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-f8032c016bab78a8a11c5927aef4ab14', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-f82d387ab42c6c7b5a97c51461f95a63', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-f849351e5827e174ad9e5fa1710ba744', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-f84c6c68fa1e1adbb633f2c44b4f77f4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-mock-f873a253c5dc09eefaa2622aa34198f0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-f8d787da4e19d2b08db5e88f61b69c56', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5d1056c6-9239-5a0b-aa23-347076675d29/v1/detail.webp', '5d1056c6-9239-5a0b-aa23-347076675d29'),
+  ('dsh-mock-f8f7ca1fdc5c4647be0afaeb9cf38ea1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-f8fdbb1f201d0130e5db0d3cbfbc70e4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-f922aceb51d0ed1f08172ad75e811a1f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-f93e4877c64155d3eef81665a76bec4d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-f959ef39b1e51cb413fbb56d7745dda5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0ef11605-884b-5c51-a4ae-1752c749adc5/v1/detail.webp', '0ef11605-884b-5c51-a4ae-1752c749adc5'),
+  ('dsh-mock-f95fce70af0cb4b823ec43d1e4ab2f56', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-f9852f83fada197cad29256eab03c61c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-f98badc86009681bc0ca20e1dd172d18', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-f9caebfad0af81a7dcf0f82db76c1c7c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-f9d0f4007135485984f3f1551ccd5d02', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-fa25122180c8a030895c18221784ebca', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-fa42b33e97c6f5bc1264840f3f9f7c88', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-fa89a00afbbfe3c2ae74f19171549db5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-fa9a7b371255966546376c17c32cb4de', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-faa1205996597e86a75191e30e2d4977', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-faa4fe0ab6ff17e6ffac1bac0753f1ab', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-faa51bf79b6f6f7ebdd96826749295da', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-facdec23570f066880c5fbce0e8bbdad', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-fae9a3448d1e478d91dc2e3592e10ac5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-faf1748f5c85f1b20daef04800f3dd1c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-fb49453ead01812984e651a394047d18', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-fbaabc432e59ea5f7650143eb1a43691', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-fbbe0eda0803ec8717193d6efae35d09', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d23b47a0-335f-5883-9325-40101eb1a991/v1/detail.webp', 'd23b47a0-335f-5883-9325-40101eb1a991'),
+  ('dsh-mock-fbc928d4b193eaa1f07276f1be99234a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-fc1e428440ffef60e3b9118b86a8f527', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-fc291fa2cd170cecd25efbab72142629', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/19845004-62e9-5445-94ed-dabe6a454c8a/v1/detail.webp', '19845004-62e9-5445-94ed-dabe6a454c8a'),
+  ('dsh-mock-fc48520088c03a3ccd0697a96d935267', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-fc4efa933b1d6126286130076c7d6b28', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-fcb3b74aafe9208a33ff1d06316ca737', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-fccb9a67298777e44cc9bab7727dc95c', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/684081ff-1f11-5271-9573-2c16b10d18a4/v1/detail.webp', '684081ff-1f11-5271-9573-2c16b10d18a4'),
+  ('dsh-mock-fcdd3b9d45541c55328502308396122a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-fce88227eb21ea0398366e4c1718be57', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-fcf6e3616d171cc68ba19b403a550e63', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-mock-fcf9b2757c7be693a74f969884478372', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c906696-6de4-5c10-9bec-6a6732d467e0/v1/detail.webp', '5c906696-6de4-5c10-9bec-6a6732d467e0'),
+  ('dsh-mock-fcfd862fbbd244f973ee705c21967ba6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-mock-fd1e9633d2545ca48bdc72396b6f58ba', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-fd2261697e0355017afa07c2c29a7d0a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-fd2dd539e3ee2516048d9e4f3be9ddfb', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-mock-fd52238ce9bec99f909aecff3782bffe', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-mock-fdc1c16e77ab0d14f17287179edc97f9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-fdcac8a9125b888f512cf4983be2a57d', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-fde0c44c241f2fed0dfe3c9d80785a8a', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-fe0ad77e400b677ce93bb397ab051081', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-fe4d02c562d8075903d8f76ddaedcd5b', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-fe5a7613a8ad46abeba499f636231a40', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-fe7f5e14af02a84f3d8c12518b000ed6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-feab89bc9d4b6e2d88c7003c38e47c64', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-mock-feb83e983588c6d85234d296405d9246', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-fed1498cc3e7dc6ea1e8b1da8d3ef3a9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8394372f-4eb2-5788-b09b-08d6bab63d11/v1/detail.webp', '8394372f-4eb2-5788-b09b-08d6bab63d11'),
+  ('dsh-mock-fefcd8a0c2988525a768695f8692b967', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7458fab7-3bf4-575e-8664-2ab6ee8b9547/v1/detail.webp', '7458fab7-3bf4-575e-8664-2ab6ee8b9547'),
+  ('dsh-mock-ff0fa912db66fdd5cf8ae9d3144951d5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/088e3351-29e5-5a07-929a-4070efb563d5/v1/detail.webp', '088e3351-29e5-5a07-929a-4070efb563d5'),
+  ('dsh-mock-ff21b86faef0038dd85402e249a03863', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/db0304d3-d60c-512c-9ca7-d7f8c9476926/v1/detail.webp', 'db0304d3-d60c-512c-9ca7-d7f8c9476926'),
+  ('dsh-mock-ff39b6e11b319719e04b6ee3d5354b78', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-ff52049eeea7fc9d0382c5bda0193c27', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-mock-ff5d8fc7c3e941487f5f0a3a9b48c76e', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a4c40f6c-fae0-5334-b157-a853dd5f56d1/v1/detail.webp', 'a4c40f6c-fae0-5334-b157-a853dd5f56d1'),
+  ('dsh-mock-ff6b298405bc3b336a7f14487dcb6e2f', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2cb136ca-ee09-5adb-b557-88caea5b7ca5/v1/detail.webp', '2cb136ca-ee09-5adb-b557-88caea5b7ca5'),
+  ('dsh-mock-ff9dd6a56fae6a801d38b44b0671c546', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c3ef11ed-4235-5c8c-9d7c-a6d356abdf33/v1/detail.webp', 'c3ef11ed-4235-5c8c-9d7c-a6d356abdf33'),
+  ('dsh-mock-ffb5980a09867d75887def7afe5c6772', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a7d6964-018a-533d-82e5-7eb67a493e1b/v1/detail.webp', '2a7d6964-018a-533d-82e5-7eb67a493e1b'),
+  ('dsh-mock-ffbf678e6f9dd0802028931db4ec6c96', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/57ca9ecb-34e6-502b-9c2f-eadf0a36e087/v1/detail.webp', '57ca9ecb-34e6-502b-9c2f-eadf0a36e087'),
+  ('dsh-mock-ffca84e5cb4d3b72dec627aec7fecbb4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6/v1/detail.webp', '6f9af56d-6bae-557f-ad4f-ec4ccd5d43e6'),
+  ('dsh-mock-fff6524be3992628db744007ffd6ae57', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/79f6def8-29d8-5bd4-82ec-89fdcfce230b/v1/detail.webp', '79f6def8-29d8-5bd4-82ec-89fdcfce230b'),
+  ('dsh-sfa-b00102e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-b00102e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-b00102e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-b00102e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-b00102e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-b01048v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-b01048v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-b01048v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-b01048v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-b01048v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-b01048v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-b81055c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-b81055c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-b81055c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-b81055c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-b81055c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-b81055c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-b91065p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-b91065p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-b91065p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-b91065p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-b91065p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-b91065p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-b97026c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-b97026c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-b97026c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-b97026c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-b97026c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-b97026c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c00056a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-c00056a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-c00056a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c00056a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c00056a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c00056a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c00116k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-c00116k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-c00116k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c00116k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c00116k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c00116k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c03011b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-c03011b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-c03011b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c03011b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c03011b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c03011b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c83285l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-c83285l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-c83285l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c83285l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c83285l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c83285l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c84333e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-c84333e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-c84333e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c84333e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c84333e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c84333e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c90161l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c90161l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c90161l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c90161l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c93028c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-c93028c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-c93028c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c93028c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c93028c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c93028c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-c95242c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-c95242c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-c95242c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-c95242c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-c95242c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-c95242c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce09078n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce09078n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce09078n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce09078n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce09078n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce09078n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce09410j000-chawanmushi-14', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e125d9f7-f11c-53a2-be80-74d2d7f8120e/v1/detail.webp', 'e125d9f7-f11c-53a2-be80-74d2d7f8120e'),
+  ('dsh-sfa-ce09g55v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce09g55v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce09g55v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce09g55v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce09g55v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce09g55v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce10d21k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce10d21k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce10d21k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce10d21k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce10d21k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce10d21k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce11f38p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce11f38p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce11f38p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce11f38p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce11f38p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce11f38p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce11g53l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce11g53l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce11g53l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce11g53l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce11g53l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce11g53l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce12026x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce12026x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce12026x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce12026x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce12026x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce12026x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce12739k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce12739k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce12739k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce12739k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce12739k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce12739k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce12880b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce12880b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce12880b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce12880b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce12880b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce12880b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce12g34k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce12g34k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce12g34k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce12g34k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce12g34k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce12g34k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce13614c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce13614c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce13614c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce13614c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce13614c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce13614c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ce14l92k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ce14l92k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ce14l92k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ce14l92k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ce14l92k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ce14l92k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-e78064x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-e78064x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-e78064x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-e78064x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-e78064x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-e78064x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-e79181l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-e79181l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-e79181l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-e79181l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-e79181l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-e79181l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-e85146j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-e85146j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-e85146j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-e85146j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-e85146j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-e85146j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-e85170c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-e85170c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-e85170c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-e85170c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-e85170c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-e85170c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-e90096k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-e90098j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a');
+
+insert into tmp_dish_r2_updates (dish_id, image_url, media_asset_id) values
+  ('dsh-sfa-e90098j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-e90098j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-e90098j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-e90098j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-e90098j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-j01037n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-j01037n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-j01037n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-j01037n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-j01037n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-j01037n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-j86100b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-j86100b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-j86100b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-j86100b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-j86100b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-j86100b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-j96017b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-j96017b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-j96017b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-j96017b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-j96017b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-j96017b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-j96065j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-j96065j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-j96065j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-j96065j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ne11774v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ne11774v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ne11774v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ne11774v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ne11774v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ne11774v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ne16517k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ne16517k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ne16517k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ne16517k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ne16517k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ne16517k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ne16759a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ne16759a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ne16759a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ne16759a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ne16759a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ne16759a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-ne17087c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-ne17087c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-ne17087c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-ne17087c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-ne17087c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-ne17087c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-nw10072x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-nw10072x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-nw10072x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-nw10072x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-nw10072x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-nw10072x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-nw15302k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-nw15302k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-nw15302k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-nw15302k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-nw15302k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-nw15302k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-nw18123k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-nw18123k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-nw18123k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-nw18123k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-nw18123k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-nw18123k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-s79145j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-s79145j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-s79145j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-s79145j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-s79145j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-s79145j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-s88202l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-s88202l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-s88202l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-s88202l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-s89204j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-s90137a007-char-kway-teow-2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', '81c8907b-74cd-5d4a-bead-e492417f90c1'),
+  ('dsh-sfa-s90137a007-chicken-satay-10-sticks-7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b58ab8f5-cd37-5170-8525-46c15fcaff16/v1/detail.webp', 'b58ab8f5-cd37-5170-8525-46c15fcaff16'),
+  ('dsh-sfa-s90137a007-hainanese-chicken-rice-0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-sfa-s90137a007-hokkien-mee-6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'd84e54c0-b366-518e-93a2-085c30ebc118'),
+  ('dsh-sfa-s90137a007-mutton-satay-10-sticks-13', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/27009649-7ec0-5b2c-91b7-e5222bb8ca0c/v1/detail.webp', '27009649-7ec0-5b2c-91b7-e5222bb8ca0c'),
+  ('dsh-sfa-s90137a007-nasi-lemak-3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/ff5e8a17-a92a-5e72-a43a-b5a25296bacd/v1/detail.webp', 'ff5e8a17-a92a-5e72-a43a-b5a25296bacd'),
+  ('dsh-sfa-s90137a007-signature-laksa-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8e77c030-bd43-5594-90bf-47306e2f768c/v1/detail.webp', '8e77c030-bd43-5594-90bf-47306e2f768c'),
+  ('dsh-sfa-s95119n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-s95119n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-s95119n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-s95119n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-s95119n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-s95119n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-s95139j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-s95139j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-s96248e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-s96248e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-s96248e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-s96248e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-s96248e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-s96248e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-s99142p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-s99142p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-s99142p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-s99142p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-s99142p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-s99142p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-se10595k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-se10595k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-se10595k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-se10595k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-se10595k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-se10595k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-se11883n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-se11883n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-se11883n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-se11883n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-se11883n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-se14b92n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-se14b92n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-se14b92n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-se14b92n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-se14b92n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-se14b92n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw04044n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw04173v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw04173v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw04173v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw04173v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw04173v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw04173v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw08019e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw08019e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw08019e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw08019e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw08019e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw08019e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw08201n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw08201n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw08201n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw08201n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw08201n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw08201n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw09255a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw09255a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw09255a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw09255a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw09255a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw09255a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw09279e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw09279e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw09279e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw09279e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw09279e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw09279e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw10600b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw10600b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw10600b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw10600b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw10600b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw10600b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw10a23j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw10a23j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw11332x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw11332x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw11332x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw11332x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw11332x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw11332x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw12d41n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw12d41n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw12d41n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw12d41n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw12d41n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw12d41n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw13p93v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw13p93v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw13p93v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw13p93v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw13p93v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw13p93v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw13w68b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw13w68b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw13w68b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw13w68b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw13w68b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw13w68b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-sw14989l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-sw14989l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-sw14989l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-sw14989l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-sw14989l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-sw14989l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w00111j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w00111j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w00111j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w00111j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w00111j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w00111j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w75045p007-hainanese-chicken-rice-0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8b980772-a25f-5981-a1ce-6c647a52ecf7/v1/detail.webp', '8b980772-a25f-5981-a1ce-6c647a52ecf7'),
+  ('dsh-sfa-w82234k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w82234k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w82234k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w82234k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w82234k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w82234k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w86243l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w86243l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w86243l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w86243l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w86243l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w86243l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w89184j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w89184j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w89184j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w89184j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w89184j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w89184j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w90169a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w90169a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w90169a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w90169a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w90169a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w90169a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w95220c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w97296l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w97296l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w97296l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w97296l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w97296l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w97296l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w98021k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w98021k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w98021k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w98021k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w98021k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w98021k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w98431c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w98431c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w98431c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w98431c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w98431c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w98431c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-sfa-w99372e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-sfa-w99372e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-sfa-w99372e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-sfa-w99372e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-sfa-w99372e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-sfa-w99372e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-3e3ae68f8d7e0af0cf9fb12e-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-3e3ae68f8d7e0af0cf9fb12e-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-3e3ae68f8d7e0af0cf9fb12e-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-3e3ae68f8d7e0af0cf9fb12e-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-3e3ae68f8d7e0af0cf9fb12e-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-3e3ae68f8d7e0af0cf9fb12e-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-3e3ba70efad1d75db695593e-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-3e3ba70efad1d75db695593e-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-3e3ba70efad1d75db695593e-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-3e3ba70efad1d75db695593e-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-3e3ba70efad1d75db695593e-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-3e3ba70efad1d75db695593e-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-4a8eba973faeb7ec378aca54-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-4a8eba973faeb7ec378aca54-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-4a8eba973faeb7ec378aca54-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-4a8eba973faeb7ec378aca54-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-4a8eba973faeb7ec378aca54-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-4a8eba973faeb7ec378aca54-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-4e1e670004349c0818e58c70-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-4e1e670004349c0818e58c70-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-4e1e670004349c0818e58c70-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-4e1e670004349c0818e58c70-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-4e1e670004349c0818e58c70-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-4e1e670004349c0818e58c70-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-5352b03e561cb451ac37f0d5-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-5352b03e561cb451ac37f0d5-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-5352b03e561cb451ac37f0d5-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-5352b03e561cb451ac37f0d5-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-5352b03e561cb451ac37f0d5-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-5352b03e561cb451ac37f0d5-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-5cd0fa705eae5fdaa81eb801-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-5cd0fa705eae5fdaa81eb801-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-5cd0fa705eae5fdaa81eb801-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-5cd0fa705eae5fdaa81eb801-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-5cd0fa705eae5fdaa81eb801-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-5cd0fa705eae5fdaa81eb801-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-5fd6d84b1a8f9407a9e8b5b7-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-5fd6d84b1a8f9407a9e8b5b7-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-5fd6d84b1a8f9407a9e8b5b7-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-5fd6d84b1a8f9407a9e8b5b7-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-5fd6d84b1a8f9407a9e8b5b7-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-5fd6d84b1a8f9407a9e8b5b7-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-6053e1e67bd7269ca7e864f8-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-6053e1e67bd7269ca7e864f8-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-6053e1e67bd7269ca7e864f8-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-6053e1e67bd7269ca7e864f8-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-6053e1e67bd7269ca7e864f8-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-6776c734f5231cb53ca4fe68-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-6776c734f5231cb53ca4fe68-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-6776c734f5231cb53ca4fe68-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-6776c734f5231cb53ca4fe68-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-6776c734f5231cb53ca4fe68-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-6776c734f5231cb53ca4fe68-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-a245ea411fd57ca1c3d82c71-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-a245ea411fd57ca1c3d82c71-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-a245ea411fd57ca1c3d82c71-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-a245ea411fd57ca1c3d82c71-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-acb5794150565e9d7703f816-chicken-bacon-ranch-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bcba2a4e-b659-5c8d-8da9-1d5edf129af7/v1/detail.webp', 'bcba2a4e-b659-5c8d-8da9-1d5edf129af7'),
+  ('dsh-ven-official-acb5794150565e9d7703f816-roast-beef-6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5ec8c01f-f878-5270-a424-74a534d9097c/v1/detail.webp', '5ec8c01f-f878-5270-a424-74a534d9097c'),
+  ('dsh-ven-official-acb5794150565e9d7703f816-steak-cheese-7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a445b06b-b08f-5aea-a714-4fe69fd3c892/v1/detail.webp', 'a445b06b-b08f-5aea-a714-4fe69fd3c892'),
+  ('dsh-ven-official-acb5794150565e9d7703f816-veggie-delite-9', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a0eef42-2079-5c9f-b49e-fc0ee9feb398/v1/detail.webp', '2a0eef42-2079-5c9f-b49e-fc0ee9feb398'),
+  ('dsh-ven-official-e920ebedf7326d5df46a8adc-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-official-e920ebedf7326d5df46a8adc-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-e920ebedf7326d5df46a8adc-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-official-e920ebedf7326d5df46a8adc-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-official-e920ebedf7326d5df46a8adc-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-official-e920ebedf7326d5df46a8adc-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-official-eb91a75314f25f1833ccb40a-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-official-fe51edda8fcf01d2940675f5-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-b01048v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-b01048v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-b01048v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-b01048v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-b01048v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-b01048v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-b81055c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-b81055c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-b81055c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-b81055c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-b81055c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-b81055c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-b87017p002-char-kway-teow-2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/81c8907b-74cd-5d4a-bead-e492417f90c1/v1/detail.webp', '81c8907b-74cd-5d4a-bead-e492417f90c1'),
+  ('dsh-ven-sfa-b87017p002-chicken-satay-10-sticks-7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b58ab8f5-cd37-5170-8525-46c15fcaff16/v1/detail.webp', 'b58ab8f5-cd37-5170-8525-46c15fcaff16'),
+  ('dsh-ven-sfa-b87017p002-hokkien-mee-6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d84e54c0-b366-518e-93a2-085c30ebc118/v1/detail.webp', 'd84e54c0-b366-518e-93a2-085c30ebc118'),
+  ('dsh-ven-sfa-b87017p002-signature-laksa-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/8e77c030-bd43-5594-90bf-47306e2f768c/v1/detail.webp', '8e77c030-bd43-5594-90bf-47306e2f768c'),
+  ('dsh-ven-sfa-b88097p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-b88097p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-b88097p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-b88097p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-b88097p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-b96106n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-b96106n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-b96106n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-b96106n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-b96106n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-b96106n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-b97026c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-b97026c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-b97026c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-b97026c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-b97026c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-b97026c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c00056a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c00056a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-c00056a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c00056a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c00056a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c00056a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c00116k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c00116k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-c00116k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c00116k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c00116k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c00116k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c03011b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c03011b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-c03011b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c03011b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c03011b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c03011b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c80184p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c80184p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-c80184p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c80184p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c80184p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c80184p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c83285l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c83285l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-c83285l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c83285l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c83285l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c83285l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c84333e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c84333e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-c84333e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c84333e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c84333e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c84333e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c93028c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c93028c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c93028c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c93028c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c93028c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-c95242c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-c95242c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-c95242c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-c95242c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-c95242c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-c95242c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce04322b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce04322b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce04322b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce04322b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce04322b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce04322b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce06i46l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce06i46l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce06i46l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce06i46l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce06i46l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce06i46l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce09g55v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce09g55v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce09g55v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce09g55v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce09g55v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce09g55v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce10d21k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce10d21k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce10d21k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce10d21k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce10d21k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce10d21k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce11634l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce11634l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce11634l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce11f38p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce11f38p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce11f38p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce11f38p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce11f38p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce11f38p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce13614c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce13614c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce13614c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce13614c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce13614c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce13614c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce14118x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce14118x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce14118x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce14118x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce14118x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce14118x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce14943l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce14943l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce14943l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce14943l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce14943l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce14943l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce16296l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce16296l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce16296l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce16296l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce16296l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce16296l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ce18u62b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ce18u62b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-ce18u62b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ce18u62b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ce18u62b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ce18u62b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-e79181l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-e79181l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-e79181l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-e79181l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-e79181l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-e79181l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-e85146j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-e85146j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-e85146j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-e85146j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-e85146j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-e85146j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-e85170c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-e85170c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-e85170c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-e85170c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-e85170c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-e85170c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-e90098j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-e90098j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-e90098j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-e90098j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-e90098j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-e90098j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-j86100b000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-j86100b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-j86100b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-j86100b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-j86100b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-j86100b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-j96065j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-j96065j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-j96065j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-j96065j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-j96065j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-j96065j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-ne15575v000-chicken-burger-5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d38e5fcf-dfd0-538e-ad37-bfb5c108ab3f/v1/detail.webp', 'd38e5fcf-dfd0-538e-ad37-bfb5c108ab3f'),
+  ('dsh-ven-sfa-ne17651n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-ne17651n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8');
+
+insert into tmp_dish_r2_updates (dish_id, image_url, media_asset_id) values
+  ('dsh-ven-sfa-ne17651n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-ne17651n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-ne17651n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-ne17651n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-nw10072x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-nw10072x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-nw10072x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-nw10072x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-nw10072x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-nw10072x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-nw11117x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-nw11117x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-nw11117x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-nw11117x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-nw11117x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-nw11117x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-nw15302k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-nw15302k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-nw15302k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-nw15302k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-nw15302k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-nw15302k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-s00107j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-s00107j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-s00107j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-s00107j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-s00107j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-s00107j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-s79145j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-s79145j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-s79145j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-s79145j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-s79145j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-s79145j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-s82160a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-s82160a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-s82160a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-s82160a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-s82160a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-s82160a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-s84047x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-s84047x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-s84047x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-s84047x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-s84047x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-s84047x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-s89203k000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-s89203k000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-s89203k000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-s89203k000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-s89203k000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-s89203k000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-s89204j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-s89204j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-s89204j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-s89204j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-s89204j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-s89204j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-s99142p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-s99142p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-s99142p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-s99142p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-s99142p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-s99142p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-se14a86p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-se14a86p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-se14a86p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-se14a86p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-se14a86p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-se14a86p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-se14b92n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-se14b92n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-se14b92n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-se14b92n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-se14b92n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-se14b92n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw08019e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-sw08019e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw08019e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw08019e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw08019e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw08019e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw09255a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-sw09255a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw09255a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw09255a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw09255a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw09255a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw09279e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-sw09279e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw09279e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw09279e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw09279e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw09279e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw10a23j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-sw10a23j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw10a23j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw10a23j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw10a23j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw10a23j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw11332x000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-sw11332x000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw11332x000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw11332x000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw11332x000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw11332x000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw13077p000-bundle-for-1-clams-udon-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d00beed2-ca0f-5ce5-9454-ab34c23b3bfb/v1/detail.webp', 'd00beed2-ca0f-5ce5-9454-ab34c23b3bfb'),
+  ('dsh-ven-sfa-sw13077p000-bundle-for-1-inari-udon-10', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9b142b7b-6016-5670-95c7-e3340b8eb70a/v1/detail.webp', '9b142b7b-6016-5670-95c7-e3340b8eb70a'),
+  ('dsh-ven-sfa-sw13077p000-bundle-for-1-mackerel-don-11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/534b7428-614d-5f57-af24-9f395fa38aa1/v1/detail.webp', '534b7428-614d-5f57-af24-9f395fa38aa1'),
+  ('dsh-ven-sfa-sw13077p000-bundle-for-1-salmon-don-4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7a4ef697-1e55-5ec9-84a2-8eeb898efb39/v1/detail.webp', '7a4ef697-1e55-5ec9-84a2-8eeb898efb39'),
+  ('dsh-ven-sfa-sw13077p000-bundle-for-1-tempura-ebi-udon-0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/be1257aa-072a-58d1-a742-98400bcc9b0c/v1/detail.webp', 'be1257aa-072a-58d1-a742-98400bcc9b0c'),
+  ('dsh-ven-sfa-sw13077p000-bundle-for-2-mackerel-don-14', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0a9b9eaf-6546-500b-81e0-5258024c6a89/v1/detail.webp', '0a9b9eaf-6546-500b-81e0-5258024c6a89'),
+  ('dsh-ven-sfa-sw13077p000-bundle-for-2-salmon-don-13', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/550477bb-2171-5f56-bd0b-fe165ebc0781/v1/detail.webp', '550477bb-2171-5f56-bd0b-fe165ebc0781'),
+  ('dsh-ven-sfa-sw13077p000-capelin-roe-gunkan-28', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0bb155ad-9399-5438-a3c3-d29d1f2a94d3/v1/detail.webp', '0bb155ad-9399-5438-a3c3-d29d1f2a94d3'),
+  ('dsh-ven-sfa-sw13077p000-carpaccio-salmon-don-0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/414048cd-8e18-5fef-9e4d-ae7f1f40c4c1/v1/detail.webp', '414048cd-8e18-5fef-9e4d-ae7f1f40c4c1'),
+  ('dsh-ven-sfa-sw13077p000-clam-udon-42', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a65795e7-8a8c-5b0e-9d3d-37486c5f9b94/v1/detail.webp', 'a65795e7-8a8c-5b0e-9d3d-37486c5f9b94'),
+  ('dsh-ven-sfa-sw13077p000-cooked-sushi-bento-15', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/899f0b98-ec52-5b08-b8c0-61782f7416ee/v1/detail.webp', '899f0b98-ec52-5b08-b8c0-61782f7416ee'),
+  ('dsh-ven-sfa-sw13077p000-corn-salad-gunkan-26', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/63b93f09-8d61-5e7f-835d-1a87ea18ad8a/v1/detail.webp', '63b93f09-8d61-5e7f-835d-1a87ea18ad8a'),
+  ('dsh-ven-sfa-sw13077p000-crab-salad-gunkan-25', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c2cbb559-11d4-5951-85f9-e813f771f0aa/v1/detail.webp', 'c2cbb559-11d4-5951-85f9-e813f771f0aa'),
+  ('dsh-ven-sfa-sw13077p000-crabstick-21', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/869c71fd-1385-5132-a01a-f7acd3512cc0/v1/detail.webp', '869c71fd-1385-5132-a01a-f7acd3512cc0'),
+  ('dsh-ven-sfa-sw13077p000-crabstick-slice-64', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e593119a-c4f0-51d8-bbe3-0516aeeca73b/v1/detail.webp', 'e593119a-c4f0-51d8-bbe3-0516aeeca73b'),
+  ('dsh-ven-sfa-sw13077p000-grilled-chicken-onigiri-50', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28688349-d581-59e1-8917-38451e56eb3a/v1/detail.webp', '28688349-d581-59e1-8917-38451e56eb3a'),
+  ('dsh-ven-sfa-sw13077p000-hanamaki-18', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0c1aac5c-bc6d-5774-b673-af2610223482/v1/detail.webp', '0c1aac5c-bc6d-5774-b673-af2610223482'),
+  ('dsh-ven-sfa-sw13077p000-hosomaki-mayo-10', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/1b12c772-6e4b-5470-80b2-d8641ab633d3/v1/detail.webp', '1b12c772-6e4b-5470-80b2-d8641ab633d3'),
+  ('dsh-ven-sfa-sw13077p000-inari-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f7ed56c6-71b2-5019-a12f-eb9a52d55b31/v1/detail.webp', 'f7ed56c6-71b2-5019-a12f-eb9a52d55b31'),
+  ('dsh-ven-sfa-sw13077p000-inari-udon-6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b05e9c9a-857b-5cd7-a85e-531409c7c3cb/v1/detail.webp', 'b05e9c9a-857b-5cd7-a85e-531409c7c3cb'),
+  ('dsh-ven-sfa-sw13077p000-kids-bento-11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/58883b89-b071-5b07-b125-23fac794f12c/v1/detail.webp', '58883b89-b071-5b07-b125-23fac794f12c'),
+  ('dsh-ven-sfa-sw13077p000-lobster-salad-gunkan-24', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/5c666cf9-514f-535f-96c2-804bb4109be8/v1/detail.webp', '5c666cf9-514f-535f-96c2-804bb4109be8'),
+  ('dsh-ven-sfa-sw13077p000-mackerel-don-31', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/01e84886-a45d-5035-b14c-4d74e9b77137/v1/detail.webp', '01e84886-a45d-5035-b14c-4d74e9b77137'),
+  ('dsh-ven-sfa-sw13077p000-mango-pudding-49', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bce4ab7-82a6-5ad6-a8c6-005d882ffffe/v1/detail.webp', '6bce4ab7-82a6-5ad6-a8c6-005d882ffffe'),
+  ('dsh-ven-sfa-sw13077p000-organic-chestnut-48', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a776506f-75e5-5fea-affd-06f2012eac6e/v1/detail.webp', 'a776506f-75e5-5fea-affd-06f2012eac6e'),
+  ('dsh-ven-sfa-sw13077p000-premium-salmon-platter-30-pcs-17', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/28100d18-6d9c-583a-85cf-59e2b9599e37/v1/detail.webp', '28100d18-6d9c-583a-85cf-59e2b9599e37'),
+  ('dsh-ven-sfa-sw13077p000-salmon-don-32', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/959bf115-0bc4-58c9-9768-f1455d6c3ef3/v1/detail.webp', '959bf115-0bc4-58c9-9768-f1455d6c3ef3'),
+  ('dsh-ven-sfa-sw13077p000-salmon-duo-12', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/03432eae-0360-5d53-94c6-9be40c1efe42/v1/detail.webp', '03432eae-0360-5d53-94c6-9be40c1efe42'),
+  ('dsh-ven-sfa-sw13077p000-salmon-hanamaki-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/bbfedf5b-2991-57d3-9de9-bf4380047fe7/v1/detail.webp', 'bbfedf5b-2991-57d3-9de9-bf4380047fe7'),
+  ('dsh-ven-sfa-sw13077p000-salmon-oyako-n-hanamaki-16', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a2a72e75-4cd4-5e46-b913-dfcf554a5f4c/v1/detail.webp', 'a2a72e75-4cd4-5e46-b913-dfcf554a5f4c'),
+  ('dsh-ven-sfa-sw13077p000-salmon-sushi-19', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a/v1/detail.webp', 'd2d7a80b-5210-59d3-8d9d-1bb52ddd1a5a'),
+  ('dsh-ven-sfa-sw13077p000-salmon-sushi-8pcs-4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/305ce188-6349-5aae-88a3-c4583c540476/v1/detail.webp', '305ce188-6349-5aae-88a3-c4583c540476'),
+  ('dsh-ven-sfa-sw13077p000-salmon-unite-platter-15', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7e294b1d-5a3e-56c2-971b-fe634c0d992a/v1/detail.webp', '7e294b1d-5a3e-56c2-971b-fe634c0d992a'),
+  ('dsh-ven-sfa-sw13233e000-penang-assam-laksa-3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/dbe0a1a8-83c7-51ff-b346-a630b6d4a1ee/v1/detail.webp', 'dbe0a1a8-83c7-51ff-b346-a630b6d4a1ee'),
+  ('dsh-ven-sfa-sw13p93v000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-sw13p93v000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw13p93v000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw13p93v000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw13p93v000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw13p93v000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw13w68b000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw13w68b000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw13w68b000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw13w68b000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw13w68b000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-sw14536x000-5-slice-cake-delight-11', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b214ae88-0ff3-5567-aa4f-4dcd475c0bd8/v1/detail.webp', 'b214ae88-0ff3-5567-aa4f-4dcd475c0bd8'),
+  ('dsh-ven-sfa-sw14536x000-almond-biscotti-pack-176', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f6c3bf92-3e11-5781-8af2-08f393486a59/v1/detail.webp', 'f6c3bf92-3e11-5781-8af2-08f393486a59'),
+  ('dsh-ven-sfa-sw14536x000-almond-croissant-1-pc-121', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/ee801aca-263e-5f19-b830-47c5d4155aa9/v1/detail.webp', 'ee801aca-263e-5f19-b830-47c5d4155aa9'),
+  ('dsh-ven-sfa-sw14536x000-almond-crunch-cookies-pack-173', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d306bb69-b62b-5e95-ba2e-04631cf9f098/v1/detail.webp', 'd306bb69-b62b-5e95-ba2e-04631cf9f098'),
+  ('dsh-ven-sfa-sw14536x000-apple-blueberry-crumble-tart-1-pc-102', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/3001abc0-dbcc-59cd-9b0f-00978f89e6fe/v1/detail.webp', '3001abc0-dbcc-59cd-9b0f-00978f89e6fe'),
+  ('dsh-ven-sfa-sw14536x000-avocado-egg-111', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/eb15d9a3-99ac-5fe5-9ef7-26d24c1200a6/v1/detail.webp', 'eb15d9a3-99ac-5fe5-9ef7-26d24c1200a6'),
+  ('dsh-ven-sfa-sw14536x000-azuki-brioche-bun-1-pc-118', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/33cfd5f7-c107-5845-a752-6d785fcd16fa/v1/detail.webp', '33cfd5f7-c107-5845-a752-6d785fcd16fa'),
+  ('dsh-ven-sfa-sw14536x000-bbq-chicken-coleslaw-wrap-92', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/29942068-bf4a-57e4-9582-bc8faac5d5fe/v1/detail.webp', '29942068-bf4a-57e4-9582-bc8faac5d5fe'),
+  ('dsh-ven-sfa-sw14536x000-beetroot-chocolate-chip-sourdough-128', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6bbae0d8-fa07-53aa-bcd4-5f4a1fc9aa44/v1/detail.webp', '6bbae0d8-fa07-53aa-bcd4-5f4a1fc9aa44'),
+  ('dsh-ven-sfa-sw14536x000-black-forest-cake-7-155', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7bc37bc5-b12d-5e60-bc4e-6284edd05e97/v1/detail.webp', '7bc37bc5-b12d-5e60-bc4e-6284edd05e97'),
+  ('dsh-ven-sfa-sw14536x000-black-forest-cake-slice-162', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7d9368d0-1ae7-5e68-80d5-e48ae6d3c3d6/v1/detail.webp', '7d9368d0-1ae7-5e68-80d5-e48ae6d3c3d6'),
+  ('dsh-ven-sfa-sw14536x000-blt-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9517ba78-5a7c-513c-94ca-95afd2170bb7/v1/detail.webp', '9517ba78-5a7c-513c-94ca-95afd2170bb7'),
+  ('dsh-ven-sfa-sw14536x000-blue-pea-sourdough-122', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/eb276586-e06d-5fbe-807b-e4cab83034f0/v1/detail.webp', 'eb276586-e06d-5fbe-807b-e4cab83034f0'),
+  ('dsh-ven-sfa-sw14536x000-blueberry-melon-tartlet-1-pc-101', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/80d7ab5d-ac79-5224-b7cf-9c1553b116ec/v1/detail.webp', '80d7ab5d-ac79-5224-b7cf-9c1553b116ec'),
+  ('dsh-ven-sfa-sw14536x000-breakfast-brioche-bun-1-pc-119', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/22487902-d0df-553c-a59c-02db41fdc9f7/v1/detail.webp', '22487902-d0df-553c-a59c-02db41fdc9f7'),
+  ('dsh-ven-sfa-sw14536x000-butter-croissant-1-pc-112', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b552b9f7-fd64-5915-bc3c-7907655a9e76/v1/detail.webp', 'b552b9f7-fd64-5915-bc3c-7907655a9e76'),
+  ('dsh-ven-sfa-sw14536x000-cake-brew-set-12', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/efa701b6-94dd-5e8d-9c81-ca516014f411/v1/detail.webp', 'efa701b6-94dd-5e8d-9c81-ca516014f411'),
+  ('dsh-ven-sfa-sw14536x000-cappuccino-122', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/31e20895-8342-5a0b-ba29-a6647c3f1533/v1/detail.webp', '31e20895-8342-5a0b-ba29-a6647c3f1533'),
+  ('dsh-ven-sfa-sw14536x000-carrot-walnut-cake-7-0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/f290269e-e534-5060-8384-6a655e19c7fe/v1/detail.webp', 'f290269e-e534-5060-8384-6a655e19c7fe'),
+  ('dsh-ven-sfa-sw14536x000-cashew-lime-chicken-focaccia-tartine-27', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2bdaea16-8a55-5ccc-ae66-8126c09e490a/v1/detail.webp', '2bdaea16-8a55-5ccc-ae66-8126c09e490a'),
+  ('dsh-ven-sfa-sw14536x000-cedele-almond-nut-butter-142', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e8aae21d-2be4-5d60-a84c-d88088f47dab/v1/detail.webp', 'e8aae21d-2be4-5d60-a84c-d88088f47dab'),
+  ('dsh-ven-sfa-sw14536x000-cedele-hazelnut-butter-141', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/4d1de842-316c-536d-a941-38678560a7e5/v1/detail.webp', '4d1de842-316c-536d-a941-38678560a7e5'),
+  ('dsh-ven-sfa-sw14536x000-cedele-mixed-seeds-cluster-145', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/905f7836-9749-577e-b17f-005970e65ad1/v1/detail.webp', '905f7836-9749-577e-b17f-005970e65ad1'),
+  ('dsh-ven-sfa-sw14536x000-cedele-natural-paleo-mix-144', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/9385348e-fed8-5b48-8b78-28ee5280cbe3/v1/detail.webp', '9385348e-fed8-5b48-8b78-28ee5280cbe3'),
+  ('dsh-ven-sfa-sw14536x000-cedele-organic-ginger-tea-bags-149', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b4687f01-66fd-59db-9f0d-1c13471acd8a/v1/detail.webp', 'b4687f01-66fd-59db-9f0d-1c13471acd8a'),
+  ('dsh-ven-sfa-sw14536x000-cedele-organic-green-rooibos-tea-bags-146', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/02dd6e3f-9a66-52cd-b2f4-1845263aa2dd/v1/detail.webp', '02dd6e3f-9a66-52cd-b2f4-1845263aa2dd'),
+  ('dsh-ven-sfa-sw14536x000-cedele-organic-lemongrass-tea-bags-148', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/ddb6b551-f0b3-59fa-979d-e92934a41a33/v1/detail.webp', 'ddb6b551-f0b3-59fa-979d-e92934a41a33'),
+  ('dsh-ven-sfa-sw14536x000-cedele-organic-red-rooibos-tea-bags-147', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/e21328df-f700-5905-b122-f4583bbc3e92/v1/detail.webp', 'e21328df-f700-5905-b122-f4583bbc3e92'),
+  ('dsh-ven-sfa-sw14536x000-cedele-quick-fix-mix-143', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a61bd0bb-c0bc-5754-aec6-8031163d0350/v1/detail.webp', 'a61bd0bb-c0bc-5754-aec6-8031163d0350'),
+  ('dsh-ven-sfa-sw14536x000-cheese-scallion-scone-1-pc-111', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/7200995a-46c9-5265-b38f-573d113eb0f6/v1/detail.webp', '7200995a-46c9-5265-b38f-573d113eb0f6'),
+  ('dsh-ven-sfa-sw14536x000-cherry-pistachio-slice-1-pc-103', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d162e729-90d4-50b1-8efa-99bbd5f2a872/v1/detail.webp', 'd162e729-90d4-50b1-8efa-99bbd5f2a872'),
+  ('dsh-ven-sfa-sw14536x000-chicken-basil-pesto-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/cf4e033d-5143-5069-b6ad-d59a86a2915b/v1/detail.webp', 'cf4e033d-5143-5069-b6ad-d59a86a2915b'),
+  ('dsh-ven-sfa-sw14536x000-chocolate-croissant-1-pc-113', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/ef53664e-4ddb-517f-9b24-a887e2477e96/v1/detail.webp', 'ef53664e-4ddb-517f-9b24-a887e2477e96'),
+  ('dsh-ven-sfa-sw14536x000-chocolate-midnight-cookies-pack-171', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/d3d744a5-5094-5ada-b614-00cfd06465ef/v1/detail.webp', 'd3d744a5-5094-5ada-b614-00cfd06465ef'),
+  ('dsh-ven-sfa-sw14536x000-cinnamon-swirl-126', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/85ef640b-2c9e-5f7f-a7d9-2473379afe39/v1/detail.webp', '85ef640b-2c9e-5f7f-a7d9-2473379afe39'),
+  ('dsh-ven-sfa-sw14536x000-classic-chocolate-chip-cookie-1-pc-167', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c5727eab-b1db-5943-8fb6-44e8b4bec54b/v1/detail.webp', 'c5727eab-b1db-5943-8fb6-44e8b4bec54b'),
+  ('dsh-ven-sfa-sw14536x000-classic-chocolate-chip-cookies-pack-170', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a955664-3d86-5339-a1bd-1ab496d6ceef/v1/detail.webp', '2a955664-3d86-5339-a1bd-1ab496d6ceef'),
+  ('dsh-ven-sfa-sw14536x000-cocoa-carrot-walnut-cake-7-0', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/10ee9074-0dfa-512a-8fee-8b6ab5216b6d/v1/detail.webp', '10ee9074-0dfa-512a-8fee-8b6ab5216b6d'),
+  ('dsh-ven-sfa-sw14536x000-cocoa-carrot-walnut-cake-slice-102', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a2dc5b86-a725-5af3-a358-8c2a257878e0/v1/detail.webp', 'a2dc5b86-a725-5af3-a358-8c2a257878e0'),
+  ('dsh-ven-sfa-sw14536x000-cocoloco-coconut-water-140', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/675d834a-fa70-57e1-920f-c92a6c97157c/v1/detail.webp', '675d834a-fa70-57e1-920f-c92a6c97157c'),
+  ('dsh-ven-sfa-sw14989l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-sw14989l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-sw14989l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-sw14989l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-sw14989l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-sw14989l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w00111j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w00111j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w00111j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w00111j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w00111j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w00111j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w86243l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w86243l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w86243l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w86243l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w86243l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w86243l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w89184j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w89184j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w89184j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w89184j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w89184j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w89184j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w90169a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w90169a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w90169a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w90169a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w90169a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w90169a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w92141a000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w92141a000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w92141a000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w92141a000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w92141a000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w92141a000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w92196n000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w92196n000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w92196n000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w92196n000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w92196n000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w92196n000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w92215j000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w92215j000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w92215j000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w92215j000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w92215j000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w92215j000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w93382p000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w93382p000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w93382p000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w93382p000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w93382p000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w93382p000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w95220c000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w95220c000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w95220c000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w95220c000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w95220c000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w95220c000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w97296l000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w97296l000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w97296l000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w97296l000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w97296l000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w97296l000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35'),
+  ('dsh-ven-sfa-w98443x000-cheeseburger-5', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/72f64988-fc10-5b05-8a40-6b166df03a40/v1/detail.webp', '72f64988-fc10-5b05-8a40-6b166df03a40'),
+  ('dsh-ven-sfa-w98443x000-hamburger-6', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6a63d563-83e4-529e-8ee8-80510bebffd0/v1/detail.webp', '6a63d563-83e4-529e-8ee8-80510bebffd0'),
+  ('dsh-ven-sfa-w98443x000-single-bbq-turkey-bacon-7', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/c6f94d50-962d-55d0-982e-d3217c55a86e/v1/detail.webp', 'c6f94d50-962d-55d0-982e-d3217c55a86e'),
+  ('dsh-ven-sfa-w98443x000-single-mushroom-swiss-4', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/2a74c27a-6e96-5802-a583-c5db437a30b5/v1/detail.webp', '2a74c27a-6e96-5802-a583-c5db437a30b5'),
+  ('dsh-ven-sfa-w98443x000-western-whopper-1', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/cda46cad-d151-5353-89ff-1f683360ccdb/v1/detail.webp', 'cda46cad-d151-5353-89ff-1f683360ccdb'),
+  ('dsh-ven-sfa-w98443x000-whopper-jr-3', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/3434719f-4f8f-5fe1-843e-4b27820c225d/v1/detail.webp', '3434719f-4f8f-5fe1-843e-4b27820c225d'),
+  ('dsh-ven-sfa-w98443x000-whopper-with-cheese-2', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/a43aba4b-2cb8-58e0-b77f-27ec6fb60575/v1/detail.webp', 'a43aba4b-2cb8-58e0-b77f-27ec6fb60575'),
+  ('dsh-ven-sfa-w99372e000-apple-pie-20', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/b86d5324-9b1e-5d99-b602-d43060b0846a/v1/detail.webp', 'b86d5324-9b1e-5d99-b602-d43060b0846a'),
+  ('dsh-ven-sfa-w99372e000-big-breakfast-22', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/71c6a964-d357-5f3d-a51d-807fc0137cb8/v1/detail.webp', '71c6a964-d357-5f3d-a51d-807fc0137cb8'),
+  ('dsh-ven-sfa-w99372e000-chicken-mccrispy-signature-33', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57/v1/detail.webp', '6d5cd9d8-3ce9-55ec-a5d0-e42ea8b91f57'),
+  ('dsh-ven-sfa-w99372e000-chicken-mccrispy-signature-34', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/daa747be-383b-56e7-b79e-45fe0f527ec6/v1/detail.webp', 'daa747be-383b-56e7-b79e-45fe0f527ec6'),
+  ('dsh-ven-sfa-w99372e000-chicken-mccrispy-spicy-36', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/0f42fef2-032a-5429-a148-e6027fe99ed6/v1/detail.webp', '0f42fef2-032a-5429-a148-e6027fe99ed6'),
+  ('dsh-ven-sfa-w99372e000-chicken-mccrispy-spicy-37', 'https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev/catalog/dish-assets/94b1ef2a-0cb6-56d1-86ed-faef755bcb35/v1/detail.webp', '94b1ef2a-0cb6-56d1-86ed-faef755bcb35');
+
+-- 1. Update primary dishes.image_url
+update public.dishes d
+set
+  image_url = u.image_url,
+  updated_at = now()
+from tmp_dish_r2_updates u
+where d.id = u.dish_id;
+
+-- 2. Insert or update primary gallery image with foreign key to media_assets
+insert into public.dish_images (dish_id, url, media_asset_id, sort_order)
+select dish_id, image_url, media_asset_id, 0
+from tmp_dish_r2_updates
+on conflict (dish_id, sort_order) do update set
+  url = excluded.url,
+  media_asset_id = excluded.media_asset_id;
+
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261124002000', 'link_dishes_to_r2_media') on conflict do nothing;
 \echo '== 20261126230000 r32_consumer_publication_gates'
 set local statement_timeout = 0;
 -- smoke: supabase/smoke/r32_consumer_publication_gates.sql
