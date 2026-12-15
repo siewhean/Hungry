@@ -355,7 +355,7 @@ test("following list shows each person's taste match and the suggestions below",
 
 // --- Taste Palette and Compare palates -------------------------------------------------
 
-test("taste palette: words per taste, confidence, drift and Try next opens a search", async () => {
+test("taste palette: words per taste, evidence wording, drift and category search", async () => {
   const now = Date.now();
   useProfileStore.setState((state) => ({
     profile: { ...state.profile, tasteVector: palate({ spicy: 8.5, sweet: 2 }) },
@@ -385,7 +385,9 @@ test("taste palette: words per taste, confidence, drift and Try next opens a sea
     input.dishIds.map((dishId) => ({ dishId, name: "Mala bowl", stallName: "Stall" })),
   );
   const view = await renderScreen(TastePaletteScreen as never, { name: "TastePalette" });
-  assert.ok(view.findByText("Just getting to know you"));
+  assert.ok(view.findByText("Your taste estimate"));
+  assert.ok(view.findByText("Food styles to explore"));
+  assert.ok(view.text().includes("Local dishes and availability vary."));
   assert.ok(view.findByLabel(/^Spicy: Love, 8.5 out of 10/));
   assert.ok(view.findByLabel(/^Sweet: Avoid/));
   assert.ok(view.findByTestId("taste-palette-drift"));
@@ -400,7 +402,7 @@ test("taste palette: words per taste, confidence, drift and Try next opens a sea
   const search = view.navigation.calls.find(
     (call) => call.method === "navigate" && call.args[0] === "SearchResults",
   );
-  assert.ok(search, "Try next opens a search");
+  assert.ok(search, "A food style opens a search");
 });
 
 test("taste palette: a neutral palate asks for the quiz", async () => {

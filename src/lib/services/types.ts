@@ -539,6 +539,12 @@ export interface ImplicitSignalInput {
 
 export interface SearchResult {
   dish: DishDetail;
+  /** Same publication read as the dish, including the merchant's closure override. */
+  decideEvidence?: {
+    venue: VenueSummary;
+    checkedAtMs: number;
+    catalogPriceCheckedAt?: string;
+  };
   score: number;
 }
 
@@ -646,6 +652,7 @@ export interface StallHeaderRead extends VenueSummary {
 }
 
 export interface VenueMenuPage {
+  isSelection?: boolean;
   dishes: DishDetail[];
   isFallback?: true;
   /** Set while more of the menu may exist. */
@@ -716,6 +723,8 @@ export interface SubmitMenuPhotoInput {
    */
   allowAiReading?: boolean;
 }
+
+export type DishPriceEvidence = Pick<DishDetail, "id" | "price" | "priceBasis" | "priceCheckedAt">;
 
 export interface DishDisplayFacts {
   savedCount: number;
@@ -1170,6 +1179,8 @@ export interface HungryService {
     getDish(id: string): Promise<DishDetail | undefined>;
     getDishDetail?(id: string): Promise<DishDetail | undefined>;
     getDishDisplayFacts?(dishId: string): Promise<DishDisplayFacts | undefined>;
+    /** Verified price source and observation date for one bounded batch of search candidates. */
+    getDishPriceEvidence?(dishIds: string[]): Promise<DishPriceEvidence[]>;
     getStallRefinements?(venueId: string): Promise<StallRefinements | undefined>;
     /**
      * Diner taste ratings for a dish, averaged per axis (get_dish_taste_rating_summary). Only
@@ -1240,7 +1251,7 @@ export interface HungryService {
     listStallMenuPage?(
       venueId: string,
       cursor?: string,
-    ): Promise<{ dishes: DishDetail[]; nextCursor?: string }>;
+    ): Promise<{ dishes: DishDetail[]; nextCursor?: string; isSelection?: boolean }>;
     /**
      * `noCatalogFallback` makes a failed server read throw instead of falling back to the cached
      * catalog, whose download is large (onboarding has none cached and shows a Retry instead).
@@ -1281,7 +1292,7 @@ export interface HungryService {
     getProfileEntrySummary?(
       userId: string,
     ): Promise<{ count: number; hasPublic: boolean } | undefined>;
-    submitReview(draft: SubmitReviewInput): Promise<SubmitReviewResult>;
+    submitReview(draft: SubmitReviewInput, ownerId?: string): Promise<SubmitReviewResult>;
     /** Newest-first review feed across all dishes, fetched as one paginated query. */
     listRecentReviews(options?: ListRecentReviewsOptions): Promise<RecentReviewFeedEntry[]>;
     /** The same feed as listRecentReviews, with paging state that survives dropped rows. */
@@ -1634,6 +1645,7 @@ export interface HungryService {
       dishId: string,
       userRating: Partial<TasteVector>,
       reviewId?: string,
+      ownerId?: string,
     ): Promise<void>;
     explainMatch(userVector: TasteVector, dishVector: TasteVector): string;
 

@@ -1098,3 +1098,46 @@ Split PR #294 into the app change and database PR #295. The default app build ke
 - 2026-11-30 · Replaced the Dish and Stall bottom bars with a compact trailing glass pill and removed their floating Post controls. See `DETAIL-GLASS-PILL` in verification.
 
 - 2026-11-30 · Added the native tab swipe handoff, raised the Reviews Post button, reduced first-load review work, and guarded card taps in horizontal rails. See `TAB-MOTION-AND-FIRST-PAINT`.
+
+- 2026-12-09 · Implemented the first product-parity integration batch and froze the acceptance ledger. Independent QA reproduced the local one-tap journey and drove fixes to evidence, feedback, checkout controls and offline disclosure. Hosted and signed-device acceptance remain open. See `FULL-APP-PRODUCT-PARITY`.
+
+- 2026-12-10 · Hardened review publishing against account switches and protected taste votes against replay. Verified atomic OCR completion and added recovery on a repeat request for an expired submission. Prepared 250 held Jurong West pairs. Independent QA passed the focused local slice. Staging quota, schema drift and 17 rehearsal receipts keep release at No-Go.
+
+- 2026-12-10 · Corrected the parity acceptance target to Oracle Cloud. Auth health and a one-row dishes read passed using the public app key from the Oracle cutover checkout. The parity build still carries the former managed URLs. Next, validate the Oracle migration ledger and isolated rehearsal target before any deploy.
+
+- 2026-12-10 · Installed the current Oracle-configured parity bundle in an existing iOS 18.5 simulator shell. Guest launch and Reviews rendered. Discover retry and one-tap picks failed. Oracle Discover and Search RPCs initially returned HTTP 500 / `57014`. Location reads succeeded on later probes, while Chicken Rice text search still timed out. Independent QA verified the installed bundle identity.
+
+- 2026-12-10 · Installed Oracle-configured Hungry 0.1.0 build 3 on the paired iPhone 14 using the current Hermes bundle and an existing native shell. Developer signing initially blocked launch. Re-signing with the second certificate listed on the profile resolved it. Device process readback confirmed Hungry running. Provisioning expires at 3:51 p.m. SGT on December 10.
+
+- 2026-12-10 · Investigated an empty catalogue on the iPhone QA build. Confirmed the installed bundle contains the Oracle origin and its public key. The same JS in an instrumented simulator received HTTP 200 with 10 Discover rows, while the Home feed loader reported no response. Direct checks validated all 10 venue identities and returned HTTP 200 for taste, dietary and closure enrichment. The issue remains open in the client read path.
+
+- December 11 Discover fix. The iOS provider returned before the Oracle response reached Home. Returning the guarded request directly restored live Jurong West cards. Fresh source bundle passed simulator launch and populated Discover. A dish opened during the isolated one-change smoke. TypeScript and 24 focused tests passed. The iPhone signing profile has expired, so the fixed bundle remains uninstalled on the phone.
+
+- 2026-12-13 FULL-APP-PRODUCT-PARITY — Reviewed Discover fix and renewed iPhone package. Oracle returned 10 Jurong West results. Installation blocked by locked phone (CoreDevice 10003).
+- 2026-12-13 FULL-APP-PRODUCT-PARITY — Installed on iPhone 14. Reproduced Pioneer failure and isolated SQLSTATE 57014 and HTTP 502. Added scoped temporary read recovery, verified price cap checks and owner-bound post guards. Independent reviews recorded in parity-recheck-20261213.md. Reinstalled signed Area13 without diagnostics after phone auto-lock. Launch after reinstall blocked by lock.
+
+- 13 Dec 2026 · Renewed signing, isolated shared timeouts, paired private API and verified Pilot22 Discover and pick against HUNGRYDB. See verification and parity recheck.
+
+- Pilot23 paired on iPhone 14. Matched estimated explanations and separated action dock from scroll content. Observed loading before result on LTE.
+
+- 13 Dec 2026 · Hosted paired catalogue on existing OCI infrastructure. Verified restart after disabling Mac jobs. Audited stale snapshot and filter routing. Reproduced both raw listing deep-link failures.
+
+- Hosted paired service · Existing detail screens restored. Strict dietary evidence now comes from reviewed menu matches. Pilot31 installed, locked at first launch.
+
+- 22:13 · Pilot33 verified with Mac tunnel disabled. Saved preference carried through to the stall menu. See verification for signed bundle and captures.
+
+- 14 December 2026 · Applied Pilot33 independent feedback on the stall viewport and Discover card. Checked paired cache reuse with jitter and expiry. Installed signed Pilot34. Device locked at launch.
+
+- 14 December · Pilot35 verified Discover, pick and both full detail screens on iPhone 14. Default dietary radius widens when necessary. Explicit radius selections stay fixed.
+
+- 14 December · Pilot36 installed with toolbar clearance on dish page after Pilot35 QA. Verified on Wi-Fi via deep links.
+
+- 14 Dec 2026 · Pilot37 installed, checked meal-first result, independent audit and active hosted snapshot reload. Location recovery still needs a chosen area.
+
+### 2026-12-15 17:28 SGT · AGENT-LOG-01 · Codex
+
+Added shared logging instructions to AGENTS.md and CLAUDE.md. Read and update `~/Documents/GitHub/Hungry-main/tasks/agent-handoff.md` for cross-worktree progress. Documentation only.
+
+## 2026-12-15 — GitHub publication
+
+Prepared codex/hungry-product-parity for a separate GitHub push. Staged secret scan and whitespace check passed. See the shared agent handoff for remote verification.

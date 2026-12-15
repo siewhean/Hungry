@@ -47,6 +47,8 @@ function dish(id: string, name: string, overrides: Partial<DishDetail> = {}): Di
     reviewCount: 10,
     price: 5,
     priceRange: "$",
+    priceBasis: "counter",
+    priceCheckedAt: new Date().toISOString(),
     tasteTags: [],
     tasteVector: { sweet: 8, spicy: 2, sour: 3, salty: 6, rich: 7, aromatic: 4 },
     tasteConfidence: 1,
@@ -64,6 +66,7 @@ const originals = {
   searchDishes: discovery.searchDishes,
   getVenuesByIds: discovery.getVenuesByIds,
   getVenue: discovery.getVenue,
+  getDishPriceEvidence: discovery.getDishPriceEvidence,
 };
 let searchCalls: SearchFilters[] = [];
 
@@ -120,7 +123,7 @@ test("a guest without a taste profile sees Popular nearby, and the app's pick is
   assert.deepEqual(useProfileStore.getState().profile.tasteVector, NEUTRAL);
 });
 
-test("Not for me does not refetch the pool, and never offers a turned-down dish again", async () => {
+test("reroll is local and neutral, and expanding an exhausted result requires a tap", async () => {
   serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
   const view = await renderResult({ surface: "push" });
   assert.equal(searchCalls.length, 1);
@@ -128,19 +131,19 @@ test("Not for me does not refetch the pool, and never offers a turned-down dish 
 
   await view.press(view.findByText("Another pick"));
   assert.match(view.text(), /Laksa/);
-  assert.equal(searchCalls.length, 1, "the taste signal does not reload the pool");
-  assert.equal(useProfileStore.getState().tasteInteractionEvents.length, 1);
-  assert.doesNotMatch(view.text(), /taste match/, "a dismissal does not make a profile");
+  assert.equal(searchCalls.length, 1);
+  assert.equal(useProfileStore.getState().tasteInteractionEvents.length, 0);
+  assert.doesNotMatch(view.text(), /taste match/);
 
-  // The second dismissal empties the pool: the radius widens, the same two dishes come back and
-  // stay hidden, so the screen says so instead of looping A, B, A.
   await view.press(view.findByText("Another pick"));
-  assert.equal(searchCalls.length, 2);
+  assert.equal(searchCalls.length, 1);
+  assert.match(view.text(), /You've seen every match within 1\.0 km/);
+  assert.equal(view.findByText("Chicken Rice"), null);
+  assert.equal(events("decide_for_me_no_match").length, 0);
+  await view.press(view.findByText("Expand radius to 2.0 km"));
   assert.equal(searchCalls[1].radius, 2000);
   assert.match(view.text(), /You've seen every match within 2\.0 km/);
-  assert.doesNotMatch(view.text(), /That's every match|That's everything nearby/, "said once");
-  assert.equal(view.findByText("Chicken Rice"), null);
-  assert.equal(events("decide_for_me_no_match").length, 0, "seen everything is not no-match");
+  assert.equal(useProfileStore.getState().tasteInteractionEvents.length, 0);
 });
 
 test("a failed load says so and retries, instead of claiming no match", async () => {
@@ -188,16 +191,15 @@ test("a dish with no price says Price not listed, never S$0.00", async () => {
   assert.equal(view.findByLabel(/S\$0\.00/), null);
 });
 
-test("quiz answers are sent to the search, shown as chips, and a dropped answer is called out", async () => {
-  serve([dish("a", "Chicken Rice", { price: 4 }), dish("b", "Fish Soup", { price: 6 })]);
+test("a verified dish that fits every quiz answer keeps the answer chips", async () => {
+  serve([dish("a", "Chicken Rice", { price: 4, cuisineTags: ["Chinese"] })]);
   const navigation = createFakeNavigation();
-  const answers = { cuisine: "japanese-korean", price: "under5" };
+  const answers = { cuisine: "chinese", price: "under5" };
   const view = await renderResult({ surface: "discover", answers }, navigation);
   assert.equal(searchCalls[0].maxPrice, 5);
   assert.match(view.text(), /Chicken Rice/);
-  assert.match(view.text(), /Japanese or Korean \(left out\)/);
   assert.match(view.text(), /Under S\$5/);
-  assert.match(view.text(), /fits Japanese or Korean as well as your other answers/);
+  assert.ok(view.container.querySelector('[aria-label="Your answers: Chinese, Under S$5"]'));
 
   await view.press(view.findByText("Change answers"));
   assert.deepEqual(navigation.calls.at(-1), {
@@ -206,68 +208,113 @@ test("quiz answers are sent to the search, shown as chips, and a dropped answer 
   });
 });
 
-test("the price answer is dropped only after wider radii also hold nothing under it", async () => {
-  serve(async () =>
-    searchCalls.at(-1)?.maxPrice ? [] : [dish("a", "Wagyu Ramen", { price: 18 })],
+test("the tighter price cap stays in force across explicit radius changes", async () => {
+  useProfileStore.setState((state) => ({ profile: { ...state.profile, maxDishBudget: 5 } }));
+  serve([
+    dish("expensive", "Ramen", { price: 7 }),
+    dish("delivery", "Delivery Rice", { price: 4, priceBasis: "delivery" }),
+    dish("unverified", "Mystery Soup", { price: 4, priceCheckedAt: undefined }),
+  ]);
+  const view = await renderResult({ surface: "discover", answers: { price: "under8" } });
+  assert.deepEqual(
+    searchCalls.map((call) => [call.radius, call.maxPrice]),
+    [[1000, 5]],
   );
-  const view = await renderResult({ surface: "discover", answers: { price: "under5" } });
+  assert.match(view.text(), /No match found/);
+  assert.doesNotMatch(view.text(), /Ramen|Delivery Rice|Mystery Soup/);
+
+  await view.press(view.findByText("Expand radius to 2.0 km"));
   assert.deepEqual(
     searchCalls.map((call) => [call.radius, call.maxPrice]),
     [
       [1000, 5],
       [2000, 5],
-      [4000, 5],
-      [1000, undefined],
     ],
   );
-  assert.match(view.text(), /Wagyu Ramen/);
-  assert.match(view.text(), /Under S\$5 \(left out\)/);
+  assert.match(view.text(), /No match found/);
 });
 
-test("MD-D4 cuisine and staple answers go to the server, and a wider radius is tried before an answer is dropped", async () => {
-  serve(async () =>
-    searchCalls.at(-1)?.radius === 2000
-      ? [dish("a", "Wanton Mee", { foodTypeTag: "Noodles", cuisineTags: ["Chinese"] })]
-      : [],
-  );
+test("Not for me records explicit dislike while a reroll stays neutral", async () => {
+  serve([dish("a", "Chicken Rice"), dish("b", "Laksa"), dish("c", "Ban Mian")]);
+  const view = await renderResult({ surface: "discover" });
+  await view.press(view.findByText("Another pick"));
+  assert.equal(useProfileStore.getState().tasteInteractionEvents.length, 0);
+  await view.press(view.findByText("Not for me"));
+  const [dismissal] = useProfileStore.getState().tasteInteractionEvents;
+  assert.equal(dismissal?.type, "dismissed");
+  assert.match(view.text(), /Ban Mian/);
+});
+
+test("capped recommendations read price evidence in one batch and exclude sold-out dishes", async () => {
+  const checkedAt = new Date().toISOString();
+  serve([
+    dish("sold", "Sold Out Rice", { availabilityFlags: ["sold_out"] }),
+    dish("verified", "Verified Soup", { priceBasis: undefined, priceCheckedAt: undefined }),
+    dish("missing", "Unverified Curry", { priceBasis: undefined, priceCheckedAt: undefined }),
+  ]);
+  const evidenceReads: string[][] = [];
+  discovery.getDishPriceEvidence = async (ids) => {
+    evidenceReads.push(ids);
+    return [{ id: "verified", price: 4, priceBasis: "counter", priceCheckedAt: checkedAt }];
+  };
+  const view = await renderResult({ requirements: { maxPrice: 5 } });
+  assert.deepEqual(evidenceReads, [["verified", "missing"]]);
+  assert.match(view.text(), /Verified Soup/);
+  assert.doesNotMatch(view.text(), /Sold Out Rice|Unverified Curry/);
+});
+
+test("a nearby closed stall offers expansion without relaxing the quiz answers", async () => {
+  const near = dish("near", "Closed Wanton Mee", {
+    foodTypeTag: "Noodles",
+    cuisineTags: ["Chinese"],
+    distanceMeters: 180,
+  });
+  const far = dish("far", "Open Wanton Mee", {
+    foodTypeTag: "Noodles",
+    cuisineTags: ["Chinese"],
+    distanceMeters: 1200,
+  });
+  serve(async () => (searchCalls.at(-1)?.radius === 2000 ? [near, far] : [near]));
+  discovery.getVenuesByIds = (async (ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      operatingHours: "Mon-Sun 12am-12am",
+      isOpen: true,
+      closedUntil: id === near.venueId ? "2099-01-01T00:00:00.000Z" : undefined,
+    }))) as unknown as typeof discovery.getVenuesByIds;
   const view = await renderResult({
     surface: "discover",
     answers: { cuisine: "chinese", staple: "noodles" },
   });
   assert.deepEqual(
     searchCalls.map((call) => call.radius),
+    [1000],
+  );
+  assert.match(view.text(), /Matching stalls within 1\.0 km are closed/);
+  await view.press(view.findByText("Expand radius to 2.0 km"));
+  assert.deepEqual(
+    searchCalls.map((call) => call.radius),
     [1000, 2000],
   );
-  assert.ok(searchCalls[0].cuisineKeywords?.includes("chinese"));
-  assert.ok(searchCalls[0].stapleKeywords?.includes("noodle"));
-  assert.match(view.text(), /Wanton Mee/);
-  assert.doesNotMatch(view.text(), /left out/, "a match one step out keeps every answer");
-  assert.ok(view.container.querySelector('[aria-label="Your answers: Chinese, Noodles"]'));
+  for (const call of searchCalls) {
+    assert.ok(call.cuisineKeywords?.includes("chinese"));
+    assert.ok(call.stapleKeywords?.includes("noodle"));
+  }
+  assert.match(view.text(), /Open Wanton Mee/);
+  assert.doesNotMatch(view.text(), /Closed Wanton Mee|left out/);
 });
 
-test("MD-D4 when no radius fits, answers are dropped staple first, cuisine next", async () => {
-  serve(async () => {
-    const last = searchCalls.at(-1);
-    return last?.stapleKeywords || last?.cuisineKeywords
-      ? []
-      : [dish("a", "Chicken Rice", { foodTypeTag: "Rice Dishes" })];
-  });
+test("a search cannot silently drop answers even if its data source ignores them", async () => {
+  serve([dish("a", "Chicken Rice", { foodTypeTag: "Rice Dishes" })]);
   const view = await renderResult({
     surface: "discover",
     answers: { cuisine: "malay", staple: "soup" },
   });
-  const shape = searchCalls.map((call) => [
-    call.radius,
-    Boolean(call.cuisineKeywords),
-    Boolean(call.stapleKeywords),
-  ]);
-  assert.deepEqual(shape.slice(-2), [
-    [1000, true, false],
-    [1000, false, false],
-  ]);
-  assert.match(view.text(), /Chicken Rice/);
-  assert.match(view.text(), /Malay \(left out\)/);
-  assert.match(view.text(), /Soup \(left out\)/);
+  assert.equal(searchCalls.length, 1);
+  assert.ok(searchCalls[0].stapleKeywords?.includes("soup"));
+  assert.ok(searchCalls[0].cuisineKeywords?.includes("malay"));
+  assert.match(view.text(), /No match found/);
+  assert.doesNotMatch(view.text(), /Chicken Rice|left out/);
 });
 
 test("MD-D12 the radius starts at 1 km and the chips pick another one", async () => {
@@ -349,7 +396,7 @@ test("MD-D7 when every stall is closed the screen says so first and does not rep
   ]) as unknown as typeof discovery.getVenuesByIds;
   const view = await renderResult({ surface: "push" });
   await view.settle();
-  assert.match(view.text(), /Everything within 1\.0 km is closed right now/);
+  assert.match(view.text(), /Matching stalls within 1\.0 km are closed right now/);
   assert.equal(view.findByText("Directions"), null);
 });
 
@@ -855,12 +902,292 @@ test("a full page of picks asks for the next page, so one mall cannot fill the p
       ? [{ dish: around, score: 0.5 }]
       : mall.map((item, index) => ({ dish: item, score: 1 - index / 100 }));
   }) as typeof discovery.searchDishes;
-  discovery.getVenuesByIds = (async () => []) as typeof discovery.getVenuesByIds;
+  const hoursBatches: string[][] = [];
+  discovery.getVenuesByIds = (async (ids: string[]) => {
+    hoursBatches.push(ids);
+    return ids.map((id) => ({
+      id,
+      operatingHours: "Mon-Sun 12am-12am",
+      isOpen: true,
+      closedUntil: id === around.venueId ? undefined : "2099-01-01T00:00:00.000Z",
+    }));
+  }) as unknown as typeof discovery.getVenuesByIds;
   discovery.getVenue = (async () => {
     throw new Error("no venue");
   }) as typeof discovery.getVenue;
-  await renderResult({ surface: "push" });
+  const view = await renderResult({ surface: "push" });
+  assert.match(view.text(), /Hawker Prawn Mee/);
+  assert.deepEqual(
+    hoursBatches.map((batch) => batch.length),
+    [50, 1],
+  );
   assert.equal(searchCalls.length, 2);
   assert.equal(searchCalls[0].cursor, undefined);
   assert.deepEqual(searchCalls[1].cursor, { score: 1 - 49 / 100, dishId: "mall-49" });
+});
+
+test("a full page returned again cannot be reported as an exhaustive closed search", async () => {
+  serve(Array.from({ length: 50 }, (_, index) => dish("closed-" + index, "Closed dish " + index)));
+  discovery.getVenuesByIds = (async (ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      operatingHours: "Mon-Sun 12am-12am",
+      closedUntil: "2099-01-01T00:00:00.000Z",
+    }))) as unknown as typeof discovery.getVenuesByIds;
+  const view = await renderResult({ surface: "push" });
+  assert.match(view.text(), /Couldn’t check every nearby match/);
+  assert.doesNotMatch(view.text(), /are closed right now|No match found/);
+  assert.ok(view.findByText("Try again"));
+});
+
+test("a one-tap pick stops after a full page containing three verified open choices", async () => {
+  const pool = Array.from({ length: 50 }, (_, i) => dish(String(i), "Chicken Rice"));
+  serve(pool);
+  const view = await renderResult({ surface: "discover" });
+  assert.match(view.text(), /Chicken Rice/);
+  assert.equal(searchCalls.length, 1);
+});
+
+test("a sampled pilot pool cannot claim that every matching stall is closed", async () => {
+  const before = process.env.EXPO_PUBLIC_ORACLE_PHONE;
+  try {
+    process.env.EXPO_PUBLIC_ORACLE_PHONE = "1";
+    useLocationStore.setState({
+      permission: "granted",
+      currentLocation: { latitude: 1.338, longitude: 103.698 },
+    });
+    serve([dish("a", "Chicken Rice")]);
+    discovery.getVenuesByIds = (async (ids: string[]) =>
+      ids.map((id) => ({
+        id,
+        isOpen: false,
+        operatingHours: "Mon-Sun 12am-12am",
+        closedUntil: "2099-01-01T00:00:00.000Z",
+      }))) as unknown as typeof discovery.getVenuesByIds;
+    const view = await renderResult({ surface: "discover" });
+    assert.doesNotMatch(view.text(), /are closed right now|Chicken Rice/);
+    assert.match(view.text(), /Try again|Retry|check every/i);
+  } finally {
+    if (before === undefined) delete process.env.EXPO_PUBLIC_ORACLE_PHONE;
+    else process.env.EXPO_PUBLIC_ORACLE_PHONE = before;
+  }
+});
+
+test("the picked dish and stall open the full pages with matching previews", async () => {
+  const pick = dish("a", "Chicken Rice");
+  serve([pick]);
+  const navigation = createFakeNavigation();
+  const view = await renderResult({ surface: "discover" }, navigation);
+  await view.press(view.findByLabel(`View dish details for ${pick.name}`));
+  const dishRoute = navigation.calls.at(-1);
+  assert.equal(dishRoute?.args[0], "DishDetail");
+  assert.equal((dishRoute?.args[1] as { dishId: string }).dishId, pick.id);
+  assert.equal((dishRoute?.args[1] as { prefill: { name: string } }).prefill.name, pick.name);
+  await view.press(view.findByText("See the dish and its reviews"));
+  assert.deepEqual(navigation.calls.at(-1), dishRoute);
+  await view.press(view.findByLabel(/^View stall details for /));
+  const stallRoute = navigation.calls.at(-1);
+  assert.deepEqual(stallRoute, {
+    method: "navigate",
+    args: [
+      "StallDetail",
+      {
+        venueId: pick.venueId,
+        prefill: { venueId: pick.venueId, name: pick.venueName },
+      },
+    ],
+  });
+  await view.press(view.findByText("View stall details"));
+  assert.deepEqual(navigation.calls.at(-1), stallRoute);
+});
+
+test("fresh bundled merchant evidence avoids all extra reads without relaxing closure or price checks", async () => {
+  const fresh = new Date().toISOString();
+  const pool = [
+    dish("open", "Chicken Rice"),
+    dish("paused", "Paused Rice"),
+    dish("old", "Old Price Rice"),
+  ];
+  discovery.searchDishes = async () =>
+    pool.map((item) => ({
+      dish: item,
+      score: 1,
+      decideEvidence: {
+        checkedAtMs: Date.now(),
+        catalogPriceCheckedAt: item.id === "old" ? "2000-01-01" : fresh,
+        venue: {
+          id: item.venueId,
+          name: item.venueName,
+          buildingId: item.buildingId,
+          floor: item.floor,
+          unitNumber: item.unitNumber,
+          topDishId: item.id,
+          deliveryLinks: [],
+          operatingHours: "Mon-Sun 12am-12am",
+          isOpen: true,
+          closedUntil: item.id === "paused" ? "2099-01-01T00:00:00Z" : undefined,
+        },
+      },
+    }));
+  const reads: string[] = [];
+  discovery.getDishPriceEvidence = async () => {
+    reads.push("price");
+    return [];
+  };
+  discovery.getVenuesByIds = async () => {
+    reads.push("hours");
+    return [];
+  };
+  discovery.getVenue = async () => {
+    reads.push("venue");
+    return undefined;
+  };
+  const view = await renderResult({ surface: "discover", requirements: { maxPrice: 5 } });
+  assert.match(view.text(), /Chicken Rice/);
+  assert.doesNotMatch(view.text(), /Paused Rice|Old Price Rice/);
+  assert.deepEqual(reads, []);
+});
+
+test("expired bundled hours trigger a fresh read and cannot reopen a closed stall", async () => {
+  const item = dish("old", "Chicken Rice");
+  discovery.searchDishes = async () => [
+    {
+      dish: item,
+      score: 1,
+      decideEvidence: {
+        checkedAtMs: Date.now() - 301000,
+        venue: {
+          id: item.venueId,
+          name: item.venueName,
+          buildingId: item.buildingId,
+          floor: item.floor,
+          unitNumber: item.unitNumber,
+          topDishId: item.id,
+          deliveryLinks: [],
+          operatingHours: "Mon-Sun 12am-12am",
+          isOpen: true,
+        },
+      },
+    },
+  ];
+  const reads: string[][] = [];
+  discovery.getVenuesByIds = async (ids) => {
+    reads.push(ids);
+    return [];
+  };
+  const view = await renderResult({ surface: "discover" });
+  assert.deepEqual(reads, [[item.venueId]]);
+  assert.doesNotMatch(view.text(), /Chicken Rice/);
+});
+
+test("paired instant pick widens only the default radius and retains dietary requirements", async (t) => {
+  const previous = process.env.EXPO_PUBLIC_ORACLE_PHONE;
+  process.env.EXPO_PUBLIC_ORACLE_PHONE = "1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_ORACLE_PHONE;
+    else process.env.EXPO_PUBLIC_ORACLE_PHONE = previous;
+  });
+  serve(async () =>
+    searchCalls.at(-1)?.radius === 4000
+      ? [dish("a", "Chicken Rice", { distanceMeters: 2200, dietaryFlags: ["beef_free"] })]
+      : [],
+  );
+  useLocationStore.setState({
+    permission: "granted",
+    currentLocation: { latitude: 1.338, longitude: 103.698 },
+  });
+  const view = await renderResult({
+    surface: "discover",
+    requirements: { dietaryFlags: ["beef_free"] },
+  });
+  assert.deepEqual(
+    searchCalls.map((call) => call.radius),
+    [1000, 2000, 4000],
+  );
+  assert.match(view.text(), /Chicken Rice/);
+  await view.press(view.container.querySelector('[aria-label="Search within 1 kilometres"]'));
+  assert.equal(searchCalls.at(-1)?.radius, 1000);
+  assert.ok(searchCalls.every((call) => call.dietaryFlags.includes("beef_free")));
+  assert.match(view.text(), /No verified dietary match/);
+});
+
+test("paired picks seek a full meal before a highly rated side and respect the selected radius", async (t) => {
+  const previous = process.env.EXPO_PUBLIC_ORACLE_PHONE;
+  process.env.EXPO_PUBLIC_ORACLE_PHONE = "1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_ORACLE_PHONE;
+    else process.env.EXPO_PUBLIC_ORACLE_PHONE = previous;
+  });
+  useLocationStore.setState({
+    permission: "granted",
+    currentLocation: { latitude: 1.338, longitude: 103.698 },
+  });
+  const side = dish("a", "Fries", { rating: 5, course: "side", dietaryFlags: ["beef_free"] });
+  serve([
+    side,
+    dish("b", "Chicken Rice", { price: 12, dietaryFlags: ["beef_free"] }),
+    dish("c", "Beef Noodles", { price: 4 }),
+    dish("d", "Fish Soup", {
+      rating: 3,
+      price: 5,
+      distanceMeters: 1700,
+      dietaryFlags: ["beef_free"],
+    }),
+  ]);
+  discovery.getDishPriceEvidence = async (ids) =>
+    ids.map((id) => ({
+      id,
+      price: id === "b" ? 12 : 5,
+      priceBasis: "counter",
+      priceCheckedAt: new Date(Date.now() - 10000).toISOString(),
+    }));
+  const view = await renderResult({
+    surface: "discover",
+    requirements: { dietaryFlags: ["beef_free"], maxPrice: 5 },
+  });
+  assert.deepEqual(
+    searchCalls.map((call) => call.radius),
+    [1000, 2000],
+  );
+  assert.ok(
+    searchCalls.every((call) => call.maxPrice === 5 && call.dietaryFlags.includes("beef_free")),
+  );
+  assert.match(view.text(), /Fish Soup/);
+  assert.doesNotMatch(view.text(), /Chicken Rice|Beef Noodles|Fries/);
+  await view.press(view.container.querySelector('[aria-label="Search within 1 kilometres"]'));
+  assert.deepEqual(
+    searchCalls.map((call) => call.radius),
+    [1000, 2000, 1000],
+  );
+  assert.match(view.text(), /Fries/);
+  assert.match(view.text(), /Side or snack/);
+});
+
+test("paired push labels drink-only results after reaching 4 km and skips expansion on a snack quiz", async (t) => {
+  const previous = process.env.EXPO_PUBLIC_ORACLE_PHONE;
+  process.env.EXPO_PUBLIC_ORACLE_PHONE = "1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_ORACLE_PHONE;
+    else process.env.EXPO_PUBLIC_ORACLE_PHONE = previous;
+  });
+  useLocationStore.setState({
+    permission: "granted",
+    currentLocation: { latitude: 1.338, longitude: 103.698 },
+  });
+  serve([dish("a", "Iced Tea", { course: "drink" })]);
+  const view = await renderResult({ surface: "push" });
+  assert.deepEqual(
+    searchCalls.map((call) => call.radius),
+    [1000, 2000, 4000],
+  );
+  assert.match(view.text(), /Drink only/);
+  await cleanup();
+  serve([dish("b", "Satay", { course: "side" })]);
+  const quiz = await renderResult({ surface: "discover", answers: { staple: "snack" } });
+  assert.deepEqual(
+    searchCalls.map((call) => call.radius),
+    [1000],
+  );
+  assert.match(quiz.text(), /Satay/);
+  assert.doesNotMatch(quiz.text(), /confirm a main course/);
 });

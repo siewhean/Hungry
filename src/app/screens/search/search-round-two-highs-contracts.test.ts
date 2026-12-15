@@ -133,10 +133,10 @@ test("H26: raw cards store only images cleared by catalog_display_image_url", ()
 
 test("Open now keeps loading pages while every loaded stall is closed", () => {
   const screen = read("src/app/screens/search/SearchResultsScreen.tsx");
-  assert.match(screen, /!openNowActive \|\| rows\.length > 0 \|\| items\.length === 0/);
+  assert.match(screen, /!openNowActive\s*\|\|\s*openNowFailed\s*\|\|\s*openNowHoursPending\s*\|\|\s*rows\.length > 0\s*\|\|\s*items\.length === 0/);
   assert.match(
     screen,
-    /void loadPage\(nextCursor, true\);\s*\}\s*\}, \[\s*openNowActive,\s*rows\.length/,
+    /void loadPage\(nextCursor, true\);\s*\}\s*\}, \[\s*openNowActive,\s*openNowFailed,\s*openNowHoursPending,\s*rows\.length/,
   );
   assert.match(screen, /openNowActive && items\.length > 0 && rows\.length === 0 && !nextCursor/);
 });

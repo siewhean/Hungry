@@ -93,10 +93,10 @@ test("H18/H19: Decide for Me picks from the server and prefers open stalls", () 
   const decide = readRepoFile("src/app/screens/discover/DecideForMeResultScreen.tsx");
   assert.match(decide, /service\.discovery\.searchDishes\(/);
   assert.doesNotMatch(decide, /repository\.searchDishes\(/);
-  assert.match(decide, /preferOpenStalls\(ranked, venueCache\)/);
+  assert.match(decide, /preferOpenStalls\(eligibleDishes, venueCache, now\)/);
   assert.match(
     decide,
-    /const hasNoMatch =\s*!isLocationApproximate &&\s*!isLoadingCandidates &&\s*!loadFailed &&\s*answerResult\.dishes\.length === 0 &&\s*!selectedDish;/,
+    /const hasNoMatch =\s*!isLocationApproximate &&\s*!isLoadingCandidates &&\s*!loadFailed &&\s*candidatePool !== undefined &&\s*!candidatePool\.incomplete &&\s*!candidatePool\.hasUnverifiedHours &&\s*!candidatePool\.candidates\.length &&\s*!selectedDish;/,
   );
   assert.match(decide, /if \(!dish && isLoadingCandidates\)/);
   assert.match(decide, /<Badge\s+label=\{openLabel\}/);

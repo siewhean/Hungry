@@ -40,6 +40,15 @@ class DishTaxonomyTest(unittest.TestCase):
         self.assertEqual("Hainanese Chicken Rice", entry.canonical_name)
         self.assertEqual("Singaporean", entry.cuisine_category)
 
+    def test_chicken_katsu_and_tonkatsu_stay_distinct(self):
+        self.assertEqual("Chicken Katsu", lookup_dish_taxonomy("Chicken Katsu").canonical_name)
+        self.assertEqual("Tonkatsu", lookup_dish_taxonomy("Pork Katsu").canonical_name)
+
+    def test_unmapped_drinks_and_kueh_do_not_inherit_unrelated_aliases(self):
+        for name in ("Green Tea", "Matcha Latte", "Iced Latte", "Ondeh Ondeh", "Kueh Salat"):
+            with self.subTest(name=name):
+                self.assertIsNone(lookup_dish_taxonomy(name))
+
     def test_exporter_uses_taxonomy_before_generic_cuisine_fallback(self):
         self.assertEqual("Korean", infer_food_type_tag(["Asian"], "Beef Bibimbap"))
         self.assertIn("Aromatic", infer_taste_tags("Asian", "Beef Bibimbap"))

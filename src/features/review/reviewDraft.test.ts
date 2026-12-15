@@ -117,7 +117,7 @@ test("draft content counts without a dish", () => {
 
 test("a v1 persisted draft's default recommend=false migrates to unanswered", async () => {
   const options = useReviewDraftStore.persist.getOptions();
-  assert.equal(options.version, 2);
+  assert.equal(options.version, 3);
   const migrated = (await options.migrate?.(
     { draft: { ...createInitialReviewDraft(), recommend: false } },
     1,

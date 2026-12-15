@@ -1,0 +1,12 @@
+
+  - name: hungry-phone
+    url: http://hungry-phone-web:51839/
+    retries: 0
+    connect_timeout: 2000
+    read_timeout: 7000
+    routes:
+      - name: hungry-phone-nearby
+        methods: [POST]
+        paths:
+          - /hungry-phone/
+        strip_path: true

@@ -85,6 +85,80 @@ export function rankDecideCandidates(
   return withinBudget.length ? withinBudget : ranked;
 }
 
+/** Course metadata is often absent. Use positive meal signals, never price or portion guesses. */
+export function instantPickCourse({
+  course,
+  name,
+  foodTypeTag,
+}: Pick<DishDetail, "course" | "name" | "foodTypeTag">) {
+  const declared = course?.trim().toLowerCase().replace(/[_-]/g, " ");
+  if (declared && /^(main|mains|main course|main dish|entree|meal)$/.test(declared)) return "meal";
+  if (declared && /^(drink|beverage)s?$/.test(declared)) return "drink";
+  if (declared && /^(side|side dish|snack|starter|appetizer|dessert)s?$/.test(declared))
+    return "side";
+
+  const title = name.trim().toLowerCase();
+  if (
+    /^(?:extra |add[ -]?on |plain |white |steamed |jasmine |fragrant )?rice$|^(?:add[ -]?on|extra|mini)\b/.test(
+      title,
+    )
+  )
+    return "side";
+  if (
+    /\b(?:bento|combo|meal|set meal|value set|platter|rice bowl|donburi|ramen|udon|soba|laksa|biryani|briyani|nasi|mee|mian|noodles?|kway teow|bee hoon|hor fun|pad thai|phad thai|fish soup|bak kut teh|fish (?:and|&) chips|chicken chop|steak|pizza|burger|pasta|spaghetti|lasagn[ae]|sandwich|burrito|shawarma|hotpot|porridge|congee|don)\b/.test(
+      title,
+    )
+  )
+    return "meal";
+  if (
+    /\b(?:kopi|coffee|latte|milk tea|iced tea|teh tarik|lemon tea|cola|soda|juice|smoothie|frappe|water)\b/.test(
+      title,
+    )
+  )
+    return "drink";
+  if (
+    /\b(?:fries|ice cream|cake|puff|maki|nigiri|edamame|gyoza|nuggets|chips|wings|kani|gunkan)\b/.test(
+      title,
+    )
+  )
+    return "side";
+  if (/\brice\b|\bset$/.test(title)) return "meal";
+  const category = foodTypeTag?.toLowerCase() ?? "";
+  if (/\b(?:beverages?|drinks?|tea|coffee|juices?)\b/.test(category)) return "drink";
+  if (/\b(?:sides?|snacks?|desserts?|cakes?|pastries|appetizers?|sushi|sashimi)\b/.test(category))
+    return "side";
+  if (
+    /\b(?:burgers|pizza|noodles|pasta|nasi|biryani|bento|rice bowls|chicken rice|fried rice|sandwiches)\b/.test(
+      category,
+    )
+  )
+    return "meal";
+  return "unknown";
+}
+
+/** Preserve taste order within a course, including after the food-history mix. */
+export function mealFirstCandidates(candidates: DishDetail[]) {
+  for (const course of ["meal", "unknown", "side", "drink"]) {
+    const choices = candidates.filter((dish) => instantPickCourse(dish) === course);
+    if (choices.length) return choices;
+  }
+  return [];
+}
+
+const MAX_PRICE_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** A strict spend limit needs a recently observed counter or merchant-menu price. */
+export function meetsDecidePriceCap(
+  dish: Pick<DishDetail, "price" | "priceBasis" | "priceCheckedAt">,
+  maxPrice: number | undefined,
+  now: Date,
+): boolean {
+  if (maxPrice === undefined) return true;
+  if (dish.priceBasis !== "counter" && dish.priceBasis !== "menu") return false;
+  const age = now.getTime() - Date.parse(dish.priceCheckedAt ?? "");
+  return dish.price > 0 && dish.price <= maxPrice && age >= 0 && age <= MAX_PRICE_AGE_MS;
+}
+
 /** No single building takes more than this share of the ranked picks before the rest get a turn. */
 export const DECIDE_BUILDING_SHARE = 0.4;
 

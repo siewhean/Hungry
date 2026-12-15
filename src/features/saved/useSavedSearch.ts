@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   collectSearchNameIds,
@@ -7,9 +7,8 @@ import {
 } from "@/features/saved/savedSearch";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
-import type { PortfolioItemDetailRow, SavedDishCard } from "@/lib/services/types";
-import { usePortfolioStore } from "@/store/usePortfolioStore";
-import type { Portfolio, Review, VenueSummary } from "@/types/domain";
+import type { SavedDishCard } from "@/lib/services/types";
+import type { Portfolio, PortfolioItem, Review, VenueSummary } from "@/types/domain";
 
 /** Wait for the diner to stop typing before searching. */
 export const SAVED_SEARCH_DEBOUNCE_MS = 250;
@@ -19,9 +18,18 @@ export type SavedSearchState = {
   query: string;
   status: "idle" | "loading" | "ready" | "error";
   results: SavedSearchResults;
+  retry: () => void;
 };
 
 const EMPTY: SavedSearchResults = { dishes: [], stalls: [], lists: [], reviews: [], total: 0 };
+
+type SearchContext = {
+  key: string;
+  status: Exclude<SavedSearchState["status"], "idle">;
+  reviews: Review[];
+  itemsByList: Record<string, PortfolioItem[]>;
+  names: Map<string, string>;
+};
 
 type Props = {
   /** What the diner typed; the hook debounces it. */
@@ -33,10 +41,9 @@ type Props = {
 };
 
 /**
- * One search over everything the diner saved: dishes, stalls, lists (by name and by what is in
- * them) and their own reviews. The first search loads the rest in a fixed number of batched reads
- * (your reviews, the items of all your lists, then one `getItemDetails` for every name), never a
- * call per row; typing after that only filters what is already in memory.
+ * Search saved dishes, stalls, owned lists and up to 200 recent reviews.
+ * Load reviews and list items in batches, then name their items in one detail read.
+ * Changes to the active query filter the data already in memory.
  */
 export function useSavedSearch({
   rawQuery,
@@ -56,76 +63,67 @@ export function useSavedSearch({
     return () => clearTimeout(timer);
   }, [rawQuery]);
 
-  const itemsByList = usePortfolioStore((state) => state.items);
-  const loadItemsForPortfolios = usePortfolioStore((state) => state.loadItemsForPortfolios);
-  const [reviews, setReviews] = useState<Review[] | null>(null);
-  const [names, setNames] = useState<{ key: string; rows: Map<string, string> } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadedContext, setLoadedContext] = useState<SearchContext | null>(null);
+  const retry = useCallback(() => setAttempt((previous) => previous + 1), []);
   const active = query !== "";
-  const listKey = lists.map((list) => list.id).join(",");
+  const ownLists = useMemo(() => lists.filter((list) => list.ownerId === userId), [lists, userId]);
+  const listKey = ownLists.map((list) => list.id).join(",");
+  const contextKey = JSON.stringify([userId, listKey, attempt]);
+  const context = loadedContext?.key === contextKey ? loadedContext : undefined;
 
-  // Your reviews and the lists' items: loaded once, on the first search.
   useEffect(() => {
     if (!active) return undefined;
     let current = true;
-    setFailed(false);
-    void (async () => {
+
+    async function loadContext() {
+      const service = getHungryService();
+      let next: SearchContext = {
+        key: contextKey,
+        status: "loading",
+        reviews: [],
+        itemsByList: {},
+        names: new Map(),
+      };
+      let action = "load_saved_search";
+      setLoadedContext(next);
+
       try {
-        const [ownReviews] = await Promise.all([
-          reviews === null
-            ? getHungryService().reviews.getUserReviews(userId, { limit: 200, offset: 0 })
-            : Promise.resolve(reviews),
-          lists.length > 0
-            ? loadItemsForPortfolios(lists.map((list) => list.id))
-            : Promise.resolve(),
+        const listIds = listKey ? listKey.split(",") : [];
+        const [reviews, itemsByList] = await Promise.all([
+          service.reviews.getUserReviews(userId, { limit: 200, offset: 0 }),
+          listIds.length ? service.portfolio.getPortfolioItemsForPortfolios(listIds) : {},
         ]);
-        if (current) setReviews(ownReviews);
-      } catch (error) {
-        reportError(error, { screen: "Favourites", action: "load_saved_search" });
-        if (current) setFailed(true);
-      }
-    })();
-    return () => {
-      current = false;
-    };
-    // reviews are read once; the lists key reloads items when the diner's lists change.
-  }, [active, listKey, userId]);
-
-  const wanted = useMemo(
-    () => collectSearchNameIds({ lists, itemsByList, reviews: reviews ?? [] }),
-    [itemsByList, lists, reviews],
-  );
-  const wantedKey = `${wanted.dishIds.join(",")}|${wanted.stallIds.join(",")}`;
-
-  // One detail read names every dish and stall in the lists and the reviews.
-  useEffect(() => {
-    if (!active || reviews === null) return undefined;
-    if (wanted.dishIds.length === 0 && wanted.stallIds.length === 0) {
-      setNames({ key: wantedKey, rows: new Map() });
-      return undefined;
-    }
-    let current = true;
-    getHungryService()
-      .discovery.getItemDetails(wanted)
-      .then((rows: PortfolioItemDetailRow[]) => {
         if (!current) return;
-        const byKey = new Map<string, string>();
-        for (const row of rows) {
-          if (!row.name) continue;
-          if (row.dishId) byKey.set(`dish:${row.dishId}`, row.name);
-          else if (row.stallId) byKey.set(`stall:${row.stallId}`, row.name);
+        next = { ...next, reviews, itemsByList };
+        setLoadedContext(next);
+
+        const lists = listIds.map((id) => ({ id }));
+        const wanted = collectSearchNameIds({ lists, itemsByList, reviews });
+        if (wanted.dishIds.length || wanted.stallIds.length) {
+          action = "load_saved_search_names";
+          const rows = await service.discovery.getItemDetails(wanted);
+          if (!current) return;
+          const names = new Map<string, string>();
+          for (const row of rows) {
+            if (!row.name) continue;
+            if (row.dishId) names.set(`dish:${row.dishId}`, row.name);
+            else if (row.stallId) names.set(`stall:${row.stallId}`, row.name);
+          }
+          next = { ...next, names };
         }
-        setNames({ key: wantedKey, rows: byKey });
-      })
-      .catch((error: unknown) => {
-        reportError(error, { screen: "Favourites", action: "load_saved_search_names" });
-        if (current) setFailed(true);
-      });
+        setLoadedContext({ ...next, status: "ready" });
+      } catch (error) {
+        reportError(error, { screen: "Favourites", action });
+        if (current) setLoadedContext({ ...next, status: "error" });
+      }
+    }
+
+    void loadContext();
     return () => {
       current = false;
     };
-    // wantedKey stands for `wanted`.
-  }, [active, reviews, wantedKey]);
+  }, [active, contextKey, listKey, userId]);
 
   const results = useMemo(
     () =>
@@ -134,17 +132,14 @@ export function useSavedSearch({
             query,
             dishes,
             stalls,
-            lists,
-            itemsByList,
-            reviews: reviews ?? [],
-            getName: (type, id) => names?.rows.get(`${type}:${id}`),
+            lists: ownLists,
+            itemsByList: context?.itemsByList ?? {},
+            reviews: context?.reviews ?? [],
+            getName: (type, id) => context?.names.get(`${type}:${id}`),
           })
         : EMPTY,
-    [active, dishes, itemsByList, lists, names, query, reviews, stalls],
+    [active, context, dishes, ownLists, query, stalls],
   );
 
-  if (!active) return { query, status: "idle", results: EMPTY };
-  if (failed && results.total === 0) return { query, status: "error", results };
-  const ready = reviews !== null && names?.key === wantedKey;
-  return { query, status: ready ? "ready" : "loading", results };
+  return { query, status: active ? (context?.status ?? "loading") : "idle", results, retry };
 }

@@ -204,9 +204,9 @@ test("sentences and labels", () => {
   assert.match(learnedFromSentence(0), /taste quiz/);
   assert.equal(
     learnedFromSentence(1),
-    "Learned from 1 thing you saved, liked, reviewed or turned down.",
+    "Updated using 1 recent interaction. These can include browsing and feedback.",
   );
-  assert.match(learnedFromSentence(14), /^Learned from 14 things/);
+  assert.match(learnedFromSentence(14), /^Updated using 14 recent interactions/);
   assert.equal(foodTypeLabel("char_kway-teow"), "Char kway teow");
   assert.equal(foodTypeLabel("  "), "");
 });

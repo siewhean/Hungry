@@ -239,7 +239,7 @@ export function createResilientDiscoveryService(primary: DiscoveryService): Disc
         () => getFallback().listPopularNearby(...args),
       );
     },
-    async listDiscoveryFeedByLocation(...args) {
+    listDiscoveryFeedByLocation(...args) {
       return runStrictDiscoveryRead(() => primary.listDiscoveryFeedByLocation(...args));
     },
     async searchVenuesByLocation(...args) {
@@ -248,7 +248,10 @@ export function createResilientDiscoveryService(primary: DiscoveryService): Disc
         () => getFallback().searchVenuesByLocation(...args),
       );
     },
-    async searchDishes(...args) {
+    searchDishes(...args) {
+      // Location-only decision reads must preserve failure type and current inventory.
+      if (args[0]?.query?.trim() === "" && args[0]?.latitude != null && args[0]?.longitude != null)
+        return runStrictDiscoveryRead(() => primary.searchDishes(...args));
       return runAuthenticatedDiscoveryFallback(
         () => primary.searchDishes(...args),
         () => getFallback().searchDishes(...args),
@@ -282,14 +285,18 @@ function createSupabaseProvider(): ServiceProvider {
 
   const loadModules = () => {
     if (cachedService && cachedRepository) return;
-    const { supabaseRepository } =
+    const { supabaseRepository, withPhoneDetails } =
       require("@/lib/services/supabase/supabaseRepository") as typeof import("@/lib/services/supabase/supabaseRepository");
     const { supabaseService } =
       require("@/lib/services/supabase/supabaseService") as typeof import("@/lib/services/supabase/supabaseService");
     cachedRepository = supabaseRepository;
     cachedService = {
       ...supabaseService,
-      discovery: createResilientDiscoveryService(supabaseService.discovery),
+      discovery: createResilientDiscoveryService(
+        process.env.EXPO_PUBLIC_ORACLE_PHONE === "1"
+          ? withPhoneDetails(supabaseService.discovery)
+          : supabaseService.discovery,
+      ),
     };
   };
 

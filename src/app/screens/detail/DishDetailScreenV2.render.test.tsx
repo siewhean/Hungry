@@ -260,6 +260,10 @@ test("a short description is plain text, not a button (DISH-22); copy is sentenc
     name: "DishDetail",
     params: { dishId: dish.id },
   });
+  const viewport = view.container.querySelector<HTMLElement>('[data-testid="dish-detail-scroll"]');
+  const toolbar = view.container.querySelector<HTMLElement>('[data-testid="dish-action-bar"]');
+  assert.ok(viewport && toolbar && !viewport.contains(toolbar));
+  assert.ok(Number.parseFloat(viewport.style.marginBottom) > Number.parseFloat(toolbar.style.bottom) + 48);
   const description = view.findByText("Poached chicken.");
   assert.ok(description);
   assert.equal(description.closest('[role="button"]'), null);

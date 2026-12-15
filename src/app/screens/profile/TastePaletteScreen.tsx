@@ -8,7 +8,6 @@ import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
 import { AppText, Button } from "@/components/ui";
 import { useReviewDishDetails } from "@/features/profile/useReviewDishDetails";
 import {
-  CONFIDENCE_WORDS,
   buildTastePalette,
   learnedFromSentence,
   type PaletteFoodType,
@@ -88,9 +87,8 @@ function FoodTypeChips({
 }
 
 /**
- * The Taste Palette: what Hungry has learned about your taste, how sure it is, what changed it
- * lately and what to try next. Everything comes from the phone; dish names for "What shaped
- * it" arrive in one batched read.
+ * Shows the estimated palate, recent signals and food styles to browse.
+ * Names for recent dish signals arrive in one batched read.
  */
 export function TastePaletteScreen({ navigation }: Props) {
   const { componentRadii, palette: colors, spacing } = useHungryTheme();
@@ -131,8 +129,7 @@ export function TastePaletteScreen({ navigation }: Props) {
         <View style={cardStyle} testID="taste-palette-empty">
           <AppText variant="bodyBold">Your palette starts with a quick quiz</AppText>
           <AppText variant="bodySmall" tone="secondary">
-            Six questions about spice, richness and the rest. Every save, like and review sharpens
-            it after that.
+            Answer questions about spice, richness and the other tastes to get a starting estimate.
           </AppText>
           <Button label="Take the taste quiz" onPress={retakeQuiz} />
         </View>
@@ -143,7 +140,7 @@ export function TastePaletteScreen({ navigation }: Props) {
   return (
     <ProfileScreenShell title="Taste Palette" testID="taste-palette-screen">
       <View style={cardStyle} testID="taste-palette-confidence">
-        <AppText variant="h3">{CONFIDENCE_WORDS[tastePalette.confidence]}</AppText>
+        <AppText variant="h3">Your taste estimate</AppText>
         <AppText variant="bodySmall" tone="secondary">
           {learnedFromSentence(tastePalette.signalCount)}
         </AppText>
@@ -163,7 +160,7 @@ export function TastePaletteScreen({ navigation }: Props) {
       {tastePalette.loves.length > 0 ? (
         <View style={{ gap: spacing[2] }}>
           <AppText variant="h3" accessibilityRole="header">
-            You keep coming back to
+            Styles you’ve shown interest in
           </AppText>
           <FoodTypeChips rows={tastePalette.loves} testID="taste-palette-loves" />
         </View>
@@ -172,7 +169,7 @@ export function TastePaletteScreen({ navigation }: Props) {
       {tastePalette.skips.length > 0 ? (
         <View style={{ gap: spacing[2] }}>
           <AppText variant="h3" accessibilityRole="header">
-            Not really your thing
+            Styles with negative feedback
           </AppText>
           <FoodTypeChips rows={tastePalette.skips} testID="taste-palette-skips" />
         </View>
@@ -181,10 +178,10 @@ export function TastePaletteScreen({ navigation }: Props) {
       {tastePalette.tryNext.length > 0 ? (
         <View style={{ gap: spacing[2] }}>
           <AppText variant="h3" accessibilityRole="header">
-            Try next
+            Food styles to explore
           </AppText>
           <AppText variant="bodySmall" tone="secondary">
-            Dishes that suit your palate and you have not tried yet.
+            Browse categories based on your taste estimate. Local dishes and availability vary.
           </AppText>
           <FoodTypeChips
             rows={tastePalette.tryNext}

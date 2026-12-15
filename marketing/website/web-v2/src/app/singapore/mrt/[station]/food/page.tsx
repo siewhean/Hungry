@@ -17,6 +17,8 @@ type PageProps = {
   params: Promise<{ station: string }>;
 };
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return seoAreas.map((area) => ({ station: area.slug }));
 }

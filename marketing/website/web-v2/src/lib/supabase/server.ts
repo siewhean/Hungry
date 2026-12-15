@@ -332,15 +332,15 @@ export async function signUpWithPassword({
   };
 }
 
-export async function sendPasswordResetEmail(email: string, redirectTo?: string) {
+export async function sendPasswordResetEmail(email: string, redirectTo: string, challenge: string) {
   if (!isSupabasePublicConfigured()) {
     throw new Error("Supabase Auth is not configured for the Hungry website.");
   }
 
   const response = await fetch(
-    buildUrl("auth/v1/recover", redirectTo ? { redirect_to: redirectTo } : undefined),
+    buildUrl("auth/v1/recover", { redirect_to: redirectTo }),
     {
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, code_challenge: challenge, code_challenge_method: "s256" }),
       cache: "no-store",
       headers: {
         apikey: SUPABASE_ANON_KEY,
@@ -353,6 +353,36 @@ export async function sendPasswordResetEmail(email: string, redirectTo?: string)
   if (!response.ok) {
     throw new Error("Unable to send reset instructions.");
   }
+}
+
+export async function exchangePasswordRecoveryCode(code: string, verifier: string) {
+  const response = await fetch(buildUrl("auth/v1/token", { grant_type: "pkce" }), {
+    method: "POST",
+    headers: { apikey: getRequestKey(), "Content-Type": "application/json" },
+    body: JSON.stringify({ auth_code: code, code_verifier: verifier }),
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Unable to verify recovery code.");
+
+  const payload = await response.json() as { access_token?: unknown };
+  if (typeof payload.access_token !== "string" || !payload.access_token) {
+    throw new Error("Recovery session is missing.");
+  }
+  return payload.access_token;
+}
+
+export async function updateRecoveredPassword(accessToken: string, password: string) {
+  const response = await fetch(buildUrl("auth/v1/user"), {
+    method: "PUT",
+    headers: {
+      apikey: getRequestKey(),
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ password }),
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Unable to update password.");
 }
 
 export async function getUserFromAccessToken(accessToken: string): Promise<SupabaseUser> {

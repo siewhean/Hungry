@@ -171,7 +171,11 @@ All P0 blockers resolved. All static predeploy gates pass.
 | `/merchant` | Merchant private | Private | Yes | No | Merchant API/session | High | Server middleware block + noindex headers |
 | `/merchant/ai-assistant` | Merchant private | Private | Yes | No | Merchant shell/API | High | Server middleware block + noindex headers |
 | `/merchant/analytics` | Merchant private | Private | Yes | No | Merchant shell/API | High | Server middleware block + noindex headers |
+| `/reviews` | Public discovery | Public | No | Yes | Public review feed | Medium | Published reviews only |
+| `/u/[handle]` | Public share | Public | No | No | Public user handle | Medium | Enforce profile visibility and stable deep link |
+| `/i/[handle]` | Public invite | Public | No | No | Invite handoff | Medium | Handle lookup and app handoff |
 | `/merchant/forgot-password` | Merchant auth | Public | No | No | Auth form/API | Medium | Public auth route, noindex |
+| `/merchant/reset-password` | Merchant auth | Public entry | No | No | Recovery session and API | High | Noindex. Require a valid recovery session for the password update. |
 | `/merchant/login` | Merchant auth | Public | No | No | Auth form/API | Medium | Public auth route, noindex |
 | `/merchant/menu` | Merchant private | Private | Yes | No | Merchant API/session | High | Server middleware block + noindex headers |
 | `/merchant/menu/ocr-drafts` | Merchant private | Private | Yes | No | Merchant shell/API | High | Server middleware block + noindex headers |
@@ -196,6 +200,7 @@ All P0 blockers resolved. All static predeploy gates pass.
 | `/console/waitlist` | Admin private | Private | Yes | No | Console API/session | High | Server middleware block + noindex headers |
 | `/api/waitlist` | API public | Public | No | No | Supabase service route | High | JSON-only validation + rate limit |
 | `/api/merchant/forgot-password` | API public auth | Public | No | No | Merchant auth service | Medium | Validate payload + rate limit |
+| `/api/merchant/reset-password` | API public auth | Public entry | No | No | Recovery exchange | High | Require a valid recovery session for password update. |
 | `/api/merchant/login` | API public auth | Public | No | No | Merchant auth service | High | Validate payload + rate limit |
 | `/api/merchant/logout` | API private | Private | Yes | No | Merchant session | Medium | Require session |
 | `/api/merchant/menu` | API private | Private | Yes | No | Supabase merchant data | High | Auth + CSRF + outlet scope + audit log |

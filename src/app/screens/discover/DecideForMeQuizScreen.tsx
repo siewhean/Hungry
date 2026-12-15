@@ -99,10 +99,15 @@ export function DecideForMeQuizScreen() {
     setStep((current) => Math.max(0, current - 1));
   });
 
+  const requirements = route.params?.requirements;
   useEffect(() => {
     if (!finishedWith) return;
-    navigation.replace("DecideForMeResult", { surface: "discover", answers: finishedWith });
-  }, [finishedWith, navigation]);
+    navigation.replace("DecideForMeResult", {
+      surface: "discover",
+      answers: finishedWith,
+      ...(requirements ? { requirements } : {}),
+    });
+  }, [finishedWith, navigation, requirements]);
 
   // A screen reader hears the new question; focus would otherwise stay on a tile that now
   // stands for a different answer.

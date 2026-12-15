@@ -1,8 +1,13 @@
+import { getNearestSingaporeAreaWithin } from "@/lib/geo/singaporeBuildings";
 import { DISCOVER_FIRST_PAGE_LIMIT } from "@/features/discover/bites";
 import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import { readDiscoverFirstPage } from "@/features/discover/feedCache";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
-import { catalogRequestScope, requireCurrentCatalogScope } from "@/lib/services/catalogReads";
+import {
+  catalogReadOutcome,
+  catalogRequestScope,
+  requireCurrentCatalogScope,
+} from "@/lib/services/catalogReads";
 import { useLocationStore } from "@/store/useLocationStore";
 
 type ReadArgs = ReturnType<typeof getDiscoverReadArgs>;
@@ -24,13 +29,40 @@ export function loadDiscoverFirstPage(scope: string, args: ReadArgs, fresh = fal
     discoverFirstPageKey(scope, args),
     async () => {
       requireCurrentCatalogScope(scope);
-      const feed = await discovery.listDiscoveryFeedByLocation({
-        areaName: args.areaName,
-        lat: args.geoCellLatitude,
-        lng: args.geoCellLongitude,
-        radiusMeters: args.radiusMeters,
-        limit: DISCOVER_FIRST_PAGE_LIMIT,
-        deferEnrichment: true,
+      const read = (areaName?: string) =>
+        discovery.listDiscoveryFeedByLocation({
+          areaName,
+          lat: args.geoCellLatitude,
+          lng: args.geoCellLongitude,
+          radiusMeters: args.radiusMeters,
+          limit: DISCOVER_FIRST_PAGE_LIMIT,
+          deferEnrichment: true,
+        });
+      // Share a single recovery attempt. The named-area query avoids the GPS scan.
+      const feed = await read(args.areaName).catch(async (error: unknown) => {
+        const outcome = catalogReadOutcome(error);
+        if (outcome !== "server" && outcome !== "timeout" && outcome !== "network") throw error;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        requireCurrentCatalogScope(scope);
+        const area =
+          args.areaName ??
+          getNearestSingaporeAreaWithin(
+            args.geoCellLatitude,
+            args.geoCellLongitude,
+            args.radiusMeters / 1000,
+          );
+        const recovered = await read(area);
+        if (args.areaName || !area || !recovered) return recovered;
+        // The server measures from the area centre. Never show that as GPS distance.
+        if (!recovered.venues.length) throw error;
+        return {
+          ...recovered,
+          venues: recovered.venues.map((venue) => ({ ...venue, distanceMeters: undefined })),
+          results: recovered.results.map((result) => ({
+            ...result,
+            dish: { ...result.dish, distanceMeters: 0 },
+          })),
+        };
       });
       requireCurrentCatalogScope(scope);
       return feed;

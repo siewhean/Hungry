@@ -1,7 +1,7 @@
 import { View } from "react-native";
 
 import { TASTE_DIMENSIONS } from "@/constants/taste";
-import { FormSwitchRow, AppText, Button, SegmentedControl } from "@/components/ui";
+import { FormSwitchRow, AppText, SegmentedControl } from "@/components/ui";
 import { TasteRatingInput } from "@/components/review";
 import { dishTypeWords, entryName } from "@/features/foodPortfolio/portfolioEntryActions";
 import type { Bite } from "@/lib/services/types";
@@ -22,8 +22,6 @@ type Props = {
   /** Our guess for each taste, shown as soft rings. */
   suggestions?: Partial<Record<TasteKey, number>>;
   onFeltChange: (key: TasteKey, value: number | undefined) => void;
-  /** Fills every taste still unanswered with our guess. */
-  onUseGuess: () => void;
   visibility: PortfolioEntryChoice;
   onVisibilityChange: (visibility: PortfolioEntryChoice) => void;
   /** The dish's type ("chicken rice"); without one the dish cannot be a best. */
@@ -55,7 +53,6 @@ export function ReviewPortfolioSection({
   felt,
   suggestions,
   onFeltChange,
-  onUseGuess,
   visibility,
   onVisibilityChange,
   foodType,
@@ -84,10 +81,10 @@ export function ReviewPortfolioSection({
             </AppText>
           ) : null}
           <View style={{ gap: spacing[2] }}>
-            <AppText variant="h3">Who can see it</AppText>
+            <AppText variant="h3">Portfolio copy visibility</AppText>
             <SegmentedControl
               testID="review-portfolio-visibility"
-              accessibilityLabel="Who can see this dish"
+              accessibilityLabel="Who can see the portfolio copy"
               options={[
                 { value: "public", label: "Public", accessibilityLabel: "Public" },
                 { value: "private", label: "Only me", accessibilityLabel: "Only me" },
@@ -97,7 +94,7 @@ export function ReviewPortfolioSection({
             />
             {visibility === "private" ? (
               <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
-                {"Only you see it. It earns no points and can't be one of your bests."}
+                {"Only you can see the portfolio copy. The review is public."}
               </AppText>
             ) : null}
           </View>
@@ -118,9 +115,6 @@ export function ReviewPortfolioSection({
               </AppText>
             </View>
             <TasteRatingInput values={felt} suggestions={suggestions} onChange={onFeltChange} />
-            {answered < TASTE_DIMENSIONS.length && suggestions ? (
-              <Button label="Use our guess for the rest" variant="secondary" onPress={onUseGuess} />
-            ) : null}
           </View>
           <AppText variant="micro" tone="muted">
             {`Your bests show on your reviews once your portfolio has ${PORTFOLIO_LABEL_MIN_DISHES} public dishes.`}

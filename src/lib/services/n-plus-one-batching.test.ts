@@ -103,7 +103,7 @@ test("screens use the batched reads", () => {
   );
   assert.match(
     read("src/app/screens/discover/DecideForMeResultScreen.tsx"),
-    /discovery\.getVenuesByIds\(unread\)/,
+    /discovery\.getVenuesByIds\(unreadIds\)/,
   );
   assert.match(
     read("src/app/screens/merchant/MerchantMenuScreen.tsx"),
@@ -114,8 +114,8 @@ test("screens use the batched reads", () => {
 
 test("the OCR worker and the notification worker write in batches", () => {
   const ocr = read("supabase/functions/ingest-menu-photo/index.ts");
-  assert.match(ocr, /client\.rpc\("apply_menu_draft_matches"/);
-  assert.match(ocr, /from\("dishes_draft"\)\.insert\(newDrafts\)/);
+  assert.match(ocr, /client\.rpc\(\s*"app_finish_menu_photo_ingestion"/);
+  assert.doesNotMatch(ocr, /from\("dishes_draft"\)|apply_menu_draft_matches/);
   const notifications = read("supabase/functions/send-notifications/index.ts");
   assert.match(notifications, /queueFinish\(job\.id, \{ status: "skipped"/);
   assert.match(notifications, /deadTokensToRemove/);

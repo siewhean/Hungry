@@ -223,3 +223,14 @@ test("distance decay lets a close good match beat a slightly better one across t
     "with decay the close dish leads",
   );
 });
+
+test("estimated flavours stay tentative and unknown taste gives no personalised claim", () => {
+  const palate = { ...NEUTRAL, salty: 8, rich: 7 };
+  const estimate = dish("estimate", { tasteVector: palate, tasteConfidence: 0.3 });
+  const unknown = dish("unknown", { tasteVector: palate, tasteConfidence: 0 });
+  const picks = rankForYou([estimate, unknown], { tasteVector: palate, dietaryFlags: [] });
+  assert.equal(picks.find((item) => item.dish.id === estimate.id)?.reason, "Likely salty and rich");
+  assert.equal(picks.find((item) => item.dish.id === unknown.id)?.reason, "");
+  assert.ok(picks.every((item) => item.matchPercent === undefined));
+  assert.equal(forYouReason(dish("neutral"), palate), "");
+});

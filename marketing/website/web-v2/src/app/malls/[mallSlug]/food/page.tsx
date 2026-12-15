@@ -7,6 +7,8 @@ type PageProps = {
   params: Promise<{ mallSlug: string }>;
 };
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return seoPlaces
     .filter((place) => place.type === "mall_food_court")

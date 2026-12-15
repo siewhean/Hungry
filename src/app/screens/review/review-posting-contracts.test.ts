@@ -52,7 +52,7 @@ test("review submit sends the recommend choice and a retry-stable client review 
 test("photos upload before the public review row is written", () => {
   const service = read("src/lib/services/supabase/supabaseService.ts");
   const submit = service.slice(
-    service.indexOf("async submitReview(draft: SubmitReviewInput)"),
+    service.indexOf("async submitReview(draft: SubmitReviewInput,"),
     service.indexOf("async listRecentReviews(options)"),
   );
   // The review and its photo rows are published by one submit_review call, after the uploads.
@@ -105,7 +105,7 @@ test("review editor: dish required, stars optional, modal picker and protected d
   assert.equal(firstMissingReviewField(true), null);
   assert.match(
     review,
-    /showFullReview \? "Publish" : draft\.rating > 0 \? "Save rating" : "I ate this"/,
+    /isPublicSubmission \? "Publish" : "Log privately"/,
   );
   assert.match(
     review,
@@ -252,9 +252,10 @@ test("review medium/low fixes: sign-out clears the draft, feed pages by (created
 
 test("REV-X1: a failed publish reaches error tracking unless it was a refusal written for people", () => {
   const review = read("src/app/screens/review/ReviewScreen.tsx");
+  const failedPublishStart = review.indexOf('trackAnalyticsEvent("review_submit_failed"');
   const catchBlock = review.slice(
-    review.indexOf('trackAnalyticsEvent("review_submit_failed"'),
-    review.indexOf("setSubmitting(false);"),
+    failedPublishStart,
+    review.indexOf("setSubmitting(false);", failedPublishStart),
   );
   assert.match(
     catchBlock,
@@ -262,4 +263,18 @@ test("REV-X1: a failed publish reaches error tracking unless it was a refusal wr
   );
   // The cold-cache dish fetch no longer swallows its error.
   assert.doesNotMatch(review, /\.catch\(\(\) => undefined\)/);
+});
+
+test("a legacy draft keeps its review and discards taste values without diner provenance", async () => {
+  const { useReviewDraftStore } = await import("../../../store/useReviewDraftStore");
+  const { createInitialReviewDraft } = await import("../../../features/review/reviewDraft");
+  const legacy = {
+    draft: { ...createInitialReviewDraft(), selectedDishId: "dish", text: "My review" },
+    pendingReviewId: "pending-review",
+    feltTaste: { dishId: "dish", values: { sweet: 4 } },
+  };
+  const migrate = useReviewDraftStore.persist.getOptions().migrate;
+  assert.ok(migrate);
+  const migrated = await migrate(legacy, 2);
+  assert.deepEqual(migrated, { ...legacy, feltTaste: { values: {} } });
 });

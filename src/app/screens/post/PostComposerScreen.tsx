@@ -222,6 +222,8 @@ function PostComposerScreenInner({ navigation, route }: Props) {
     }
 
     void (async () => {
+      const ownerId = useSessionStore.getState().authenticatedUserId;
+      const stillOwnsDraft = () => useSessionStore.getState().authenticatedUserId === ownerId;
       setIsPublishing(true);
       try {
         const composer = useComposerStore.getState();
@@ -236,10 +238,12 @@ function PostComposerScreenInner({ navigation, route }: Props) {
           routeVenueId: targetVenue?.id ?? targetDish.venueId,
           clientPostId: pendingPostIdRef.current,
         });
+        if (!stillOwnsDraft()) return;
         pendingPostIdRef.current = null;
         if (FEATURE_FLAGS.foodPortfolioEnabled) {
           // The points read is capped, so the toast follows the post within a second or two.
           const points = published?.id ? await loadPostPoints(published.id) : null;
+          if (!stillOwnsDraft()) return;
           // The score bar at the top shows the points; the toast keeps the "See it" link.
           if (points) void usePointsScoreBar.getState().celebrate(points);
           showToast({
@@ -273,6 +277,7 @@ function PostComposerScreenInner({ navigation, route }: Props) {
           navigation.navigate("MainTabs", { screen: "Home" });
         }
       } catch (error) {
+        if (!stillOwnsDraft()) return;
         // The composer store is shared with the V2 composer: never leave this draft in it.
         useComposerStore.getState().reset();
         trackAnalyticsEvent("post_publish_failed", {
@@ -514,6 +519,7 @@ function AddDishRedirect({ navigation, route }: Props) {
 }
 
 export function PostComposerScreen(props: Props) {
+  const ownerId = useSessionStore((state) => state.authenticatedUserId);
   if (FEATURE_FLAGS.foodPortfolioEnabled) return <AddDishRedirect {...props} />;
   return (
     <FeedErrorBoundary
@@ -521,7 +527,7 @@ export function PostComposerScreen(props: Props) {
       body="We hit a snag loading the post composer. Please try again."
       screenName="PostComposerScreen"
     >
-      <PostComposerScreenInner {...props} />
+      <PostComposerScreenInner key={ownerId ?? "guest"} {...props} />
     </FeedErrorBoundary>
   );
 }

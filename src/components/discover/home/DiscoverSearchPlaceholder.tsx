@@ -12,7 +12,7 @@ const DISCOVER_SEARCH_PLACEHOLDER_PHRASES = [
 ] as const;
 
 /** Phone widths under this get phrases short enough to fit beside the search icon. */
-export const NARROW_SEARCH_WIDTH = 360;
+export const NARROW_SEARCH_WIDTH = 400;
 const NARROW_SEARCH_PLACEHOLDER_PHRASES = [
   "Dishes or stalls…",
   "Try laksa nearby",

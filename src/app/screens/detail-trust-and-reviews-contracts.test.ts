@@ -40,8 +40,9 @@ test("stall reviews are one newest-first query naming each dish, with a write-re
     /navigation\.navigate\("DishDetail", \{\s*dishId: review\.dishId,\s*source: "stall_review",?\s*\}\)/,
   );
   assert.match(stallDetail, /Couldn&apos;t load reviews for this stall\./);
-  // One "Write a review" pill lives in the sticky bar; the Reviews heading carries no second link.
-  assert.match(stallDetail, /onReview=\{[\s\S]*?openWriteReview/);
+  // The inline Reviews action owns writing. The glass dock has no second review action.
+  assert.match(stallDetail, /label="Write a review"\s*onPress=\{openWriteReview\}\s*variant="secondary"\s*testID="stall-inline-review"/);
+  assert.doesNotMatch(stallDetail, /<StallInteractionBar(?:(?!\/>)[\s\S])*onReview=/);
   assert.doesNotMatch(stallDetail, /accessibilityLabel=\{`Write a review for \$\{venue\.name\}`\}/);
   assert.match(
     stallDetail,
@@ -102,12 +103,9 @@ test("stall header shows rating, price, status, actions and delivery links", () 
   assert.match(stallDetail, /onDirections=/);
   assert.match(stallDetail, /<DetailCollapsingHeader[\s\S]*?shareLabel="Share stall"/);
   assert.match(read("src/components/stall/StallInteractionBar.tsx"), /label: "Directions"/);
-  // Phone and email sit in a Contact details card; delivery uses the wide button row.
-  assert.match(stallDetail, /Contact details/);
-  // The phone is the Call chip under the name (formatted), so the card only holds the email.
-  assert.match(stallDetail, /formatSgPhone\(merchantProfile\.contactPhone\)/);
-  assert.match(stallDetail, /label="Email"/);
-  assert.doesNotMatch(stallDetail, /label="Call"/);
+  // Call and Email sit in the action row and only appear when their details exist.
+  assert.match(stallDetail, /merchantProfile\?\.contactPhone \? \(\s*<PressableScale\s*accessibilityRole="button"\s*accessibilityLabel=\{\`Call \$\{displayName\} on \$\{formatSgPhone\(merchantProfile\.contactPhone\)\}\`\}/);
+  assert.match(stallDetail, /merchantProfile\?\.contactEmail \? \(\s*<PressableScale\s*accessibilityRole="link"\s*accessibilityLabel=\{\`Email \$\{displayName\}\`\}/);
   assert.match(stallDetail, /<DeliveryButtonRow/);
   assert.match(stallDetail, /cachedVenue && serviceProviderMode !== "supabase"/);
   assert.match(stallDetail, /merchantProfile\?\.coverPhotoUrl,\s*venue\?\.imageUrl/);

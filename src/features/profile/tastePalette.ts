@@ -271,16 +271,12 @@ export function buildTastePalette({
   return { axes, signalCount, confidence, drift, shapedBy, loves, skips, tryNext };
 }
 
-export const CONFIDENCE_WORDS: Record<PaletteConfidence, string> = {
-  starting: "Just getting to know you",
-  learning: "Learning fast",
-  confident: "Knows your taste well",
-};
-
-/** "Learned from 14 dishes you saved, liked or reviewed." */
+/** Describes the amount of input without equating interaction counts with certainty. */
 export function learnedFromSentence(signalCount: number): string {
-  if (signalCount === 0) return "From your taste quiz. Save, like and review dishes to sharpen it.";
-  return `Learned from ${signalCount} ${signalCount === 1 ? "thing" : "things"} you saved, liked, reviewed or turned down.`;
+  if (signalCount === 0) {
+    return "A starting estimate. Take the taste quiz or keep exploring to refine it.";
+  }
+  return `Updated using ${signalCount} recent ${signalCount === 1 ? "interaction" : "interactions"}. These can include browsing and feedback.`;
 }
 
 /** The taste as a noun, for sentences ("You both love spice"). */

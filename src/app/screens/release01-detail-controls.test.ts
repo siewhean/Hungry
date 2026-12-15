@@ -54,11 +54,11 @@ test("core-only builds keep detail controls read-only despite targeted feature o
   assert.match(stall, /showDeferredDetailControls && FEATURE_FLAGS\.portfoliosEnabled/);
   assert.match(
     stall,
-    /showDeferredDetailControls && FEATURE_FLAGS\.reviewCreationEnabled && !stallIsEmpty\s*\? openWriteReview/,
+    /\{showDeferredDetailControls && \(!stallIsEmpty \|\| communityReviews.length > 0\) \? \(\s*<View[^\n]*>\s*<AppText variant="h2">Reviews<\/AppText>\s*\{FEATURE_FLAGS\.reviewCreationEnabled && !stallIsEmpty \? \(\s*<Button\s*label="Write a review"\s*onPress=\{openWriteReview\}/,
   );
   assert.match(
     stall,
-    /\{stallIsEmpty && FEATURE_FLAGS\.reviewCreationEnabled \? \(\s*<Button\s*label="Add a dish you ate here"/,
+    /const stallIsEmpty =\s*showDeferredDetailControls && menuStatus === "ready" && !staleMenu && dishes\.length === 0;[\s\S]*\{stallIsEmpty && FEATURE_FLAGS\.reviewCreationEnabled \? \(\s*<Button\s*label="Add a dish you ate here"/,
   );
   assert.match(
     stall,

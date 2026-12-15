@@ -831,11 +831,10 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 }}
               >
                 <AppText
-                  variant="micro"
+                  variant="bodySmallBold"
                   style={{
                     color: palette.textOnOrange,
                     fontSize: 11,
-                    fontWeight: "700",
                     lineHeight: 14,
                   }}
                 >

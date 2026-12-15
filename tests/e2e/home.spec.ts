@@ -127,8 +127,8 @@ test.describe("home page walk", () => {
           const box = await firstDish.boundingBox();
           expect(box!.y, "the first dish starts above the fold").toBeLessThan(VIEWPORT_HEIGHT);
         });
-        await test.step("5. Decide for me opens the quiz, and back returns", async () => {
-          await page.getByLabel("Decide for me").first().click();
+        await test.step("5. Pick a dish now opens the result or location gate, and back returns", async () => {
+          await page.getByLabel("Pick a dish now").first().click();
           await expect(search()).toBeHidden({ timeout: 15_000 });
           await backToHome(page);
         });

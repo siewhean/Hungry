@@ -158,3 +158,23 @@ test("post-media storage policy follows post visibility instead of author-only r
   assert.match(migration, /public\.can_read_post\(pm\.post_id\)/);
   assert.match(smoke, /post_media_select_visible_post_objects/);
 });
+
+test("post publication rejects a mismatched author and pins all writes to the original owner", () => {
+  const post = methodSegment(
+    read("src/lib/services/supabase/supabaseService.ts"),
+    "postBite",
+    "async getPostById",
+  );
+  assert.doesNotMatch(post, /requireSupabaseClient\(/);
+  assert.match(
+    post,
+    /draft.author \?\?[\s\S]*if \(author.id !== userId\) throw[\s\S]*const client = await getSupabaseClientForOwner\(userId\);\s*if \(!client\) throw[\s\S]*await buildPostMediaRows\(\s*client,/,
+  );
+  assert.match(post, /if \(\(await getCurrentSupabaseUserId\(\)\) !== userId\)/);
+  assert.match(
+    post,
+    /await assertPostOwner\(\);\s*const \{ data, error \} = await client.rpc\("publish_post"/,
+  );
+  assert.match(post, /await assertPostOwner\(\);\s*await publishPostWithoutRpc\(client, userId,/);
+  assert.match(post, /await removeUploadedObjects\(client, "post-media", uploadedPaths\)/);
+});

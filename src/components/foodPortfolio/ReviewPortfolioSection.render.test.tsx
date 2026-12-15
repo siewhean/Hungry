@@ -11,6 +11,7 @@ import { ReviewScreen } from "@/app/screens/review/ReviewScreen";
 import { ReviewPortfolioSection } from "@/components/foodPortfolio/ReviewPortfolioSection";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
+import { useProfileStore } from "@/store/useProfileStore";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
 import type { SubmitReviewInput } from "@/lib/services/types";
@@ -49,7 +50,6 @@ function section(overrides: Partial<Parameters<typeof ReviewPortfolioSection>[0]
     hasPhoto: true,
     felt: {},
     onFeltChange: noop,
-    onUseGuess: noop,
     visibility: "public",
     onVisibilityChange: noop,
     foodType: "Chicken Rice",
@@ -62,7 +62,7 @@ function section(overrides: Partial<Parameters<typeof ReviewPortfolioSection>[0]
 test("off, the section is only the switch", async () => {
   const view = await render(section());
   assert.ok(view.findByText("Add to my Food Portfolio"));
-  assert.equal(view.findByText("Who can see it"), null);
+  assert.equal(view.findByText("Portfolio copy visibility"), null);
   assert.equal(view.findByText("Rate the tastes (optional)"), null);
 });
 
@@ -80,7 +80,7 @@ test("on, it asks for a photo, offers Public or Only me and the best switch nami
   );
   assert.match(view.text(), /Without one, only the review is posted/);
   assert.match(view.text(), /0 of 6 rated/);
-  assert.ok(view.findByText("Use our guess for the rest"));
+  assert.equal(view.findByText("Use our guess for the rest"), null);
   assert.equal(view.findByText("Where does it rank?"), null, "no place picker any more");
   assert.ok(view.findByText("Make this my best chicken rice"));
   assert.match(
@@ -92,9 +92,9 @@ test("on, it asks for a photo, offers Public or Only me and the best switch nami
   assert.deepEqual(choices, [true, "private"]);
 });
 
-test("Only me hides the best switch and says it earns no points; no dish type, no switch", async () => {
+test("Only me distinguishes the portfolio copy from the public review and hides the best switch", async () => {
   const onlyMe = await render(section({ enabled: true, visibility: "private" }));
-  assert.match(onlyMe.text(), /It earns no points and can't be one of your bests/);
+  assert.match(onlyMe.text(), /Only you can see the portfolio copy. The review is public./);
   assert.equal(onlyMe.findByText("Make this my best chicken rice"), null);
   await cleanup();
   const untyped = await render(section({ enabled: true, foodType: undefined }));
@@ -133,16 +133,18 @@ function stubPicks(best: { dishName: string; venueName: string } | null) {
   return dish;
 }
 
-test("the editor is Add a dish: the entry is on by default and a photo is still optional", async () => {
+test("a separate portfolio copy is opt-in and a photo is optional for the public review", async () => {
   const dish = stubPicks(null);
   const draft = useReviewDraftStore.getState();
   draft.selectDish(dish.venueId, dish.id);
   draft.setRating(4);
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   await view.settle();
-  assert.ok(view.findByText("Add a dish"));
+  assert.ok(view.findByText("Post"));
   await view.press(view.findByText("Add words or a photo"));
-  assert.ok(view.findByText("Who can see it"), "on by default");
+  assert.equal(view.findByText("Portfolio copy visibility"), null);
+  await view.press(view.findByLabel("Add to my Food Portfolio"));
+  assert.ok(view.findByText("Portfolio copy visibility"));
   // A photo stays optional (sh, 2026-11-04): without one only the review goes out.
   assert.match(view.text(), /Without one, only the review is posted/);
   assert.equal(view.findByLabel("Publish")?.getAttribute("aria-disabled") === "true", false);
@@ -157,6 +159,10 @@ test("publishing sends the entry with its visibility in one call, then makes it 
   draft.addPhoto("file:///dish.jpg");
   const submitted: SubmitReviewInput[] = [];
   const picked: unknown[][] = [];
+  let tasteVotes = 0;
+  stub(getHungryService().ai, "adjustCommunityTasteVector", async () => {
+    tasteVotes += 1;
+  });
   stub(getHungryService().reviews, "submitReview", async (input) => {
     submitted.push(input);
     return { portfolioPostId: "new-post" };
@@ -168,6 +174,9 @@ test("publishing sends the entry with its visibility in one call, then makes it 
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   await view.settle();
   const typeWords = (dish.foodTypeTag as string).toLowerCase();
+  await view.press(view.findByLabel("Add to my Food Portfolio"));
+  await view.press(view.findByLabel("Public"));
+  await view.settle();
   assert.match(view.text(), /Replaces Old laksa at Sungei Road, which stays in your diary/);
   await view.press(view.findByLabel(`Make this my best ${typeWords}`));
   await view.press(view.findByText("Publish"));
@@ -176,6 +185,7 @@ test("publishing sends the entry with its visibility in one call, then makes it 
   assert.equal(submitted[0].dishId, dish.id);
   assert.equal(submitted[0].portfolio?.visibility, "public");
   assert.deepEqual(picked, [["new-post", "dish_type"]]);
+  assert.equal(tasteVotes, 0, "displayed taste estimates never become votes");
 });
 
 test("an Only me entry is sent private and never made a best", async () => {
@@ -196,9 +206,8 @@ test("an Only me entry is sent private and never made a best", async () => {
   });
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   await view.settle();
-  const typeWords = (dish.foodTypeTag as string).toLowerCase();
-  await view.press(view.findByLabel(`Make this my best ${typeWords}`));
-  await view.press(view.findByLabel("Only me"));
+  await view.press(view.findByLabel("Add to my Food Portfolio"));
+  assert.ok(view.findByText("Only you can see the portfolio copy. The review is public."));
   await view.press(view.findByText("Publish"));
   await view.settle();
   assert.equal(submitted[0].portfolio?.visibility, "private");
@@ -242,4 +251,46 @@ test("the Post route hands its dish and stall to the one Add a dish composer", a
     "ReviewStack",
     { screen: "ReviewMain", params: { dishId: "dish-1", venueId: "venue-1" } },
   ]);
+});
+
+test("logging an unreviewed dish privately never publishes a review or a taste vote", async () => {
+  const dish = typedDish();
+  useReviewDraftStore.getState().selectDish(dish.venueId, dish.id);
+  let publicReviews = 0;
+  let tasteVotes = 0;
+  stub(getHungryService().reviews, "submitReview", async () => {
+    publicReviews += 1;
+    return { portfolioPostId: null };
+  });
+  stub(getHungryService().ai, "adjustCommunityTasteVector", async () => {
+    tasteVotes += 1;
+  });
+  const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+  await view.settle();
+  await view.press(view.findByText("Log privately"));
+  await view.settle();
+  assert.ok(useProfileStore.getState().profile.reviewedDishIds.includes(dish.id));
+  assert.equal(publicReviews, 0);
+  assert.equal(tasteVotes, 0);
+  assert.equal(useReviewDraftStore.getState().draft.selectedDishId, undefined);
+});
+
+test("logging privately while a review is drafted saves Tried and keeps the draft", async () => {
+  const dish = typedDish();
+  const draft = useReviewDraftStore.getState();
+  draft.selectDish(dish.venueId, dish.id);
+  draft.setText("This stays in my draft.");
+  let published = false;
+  stub(getHungryService().reviews, "submitReview", async () => {
+    published = true;
+    return { portfolioPostId: null };
+  });
+  const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+  await view.settle();
+  assert.ok(view.findByText("Publish"));
+  await view.press(view.findByText("Log privately"));
+  await view.settle();
+  assert.equal(published, false);
+  assert.ok(useProfileStore.getState().profile.reviewedDishIds.includes(dish.id));
+  assert.equal(useReviewDraftStore.getState().draft.text, "This stays in my draft.");
 });

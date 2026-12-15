@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh private Hungry phone feed
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=100s
+ExecStart=/bin/bash /opt/hungry-phone/deploy-refresh.sh
+ExecStopPost=-/usr/bin/docker rm -f hungry-phone-reader

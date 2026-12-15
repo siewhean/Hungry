@@ -6,7 +6,7 @@ import { REVIEW_MAX_TAGS } from "@/constants/taste";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { createClientReviewId, createInitialReviewDraft } from "@/features/review/reviewDraft";
 import { REVIEW_TEXT_MAX_LENGTH, clampFreeTextInput } from "@/lib/security/inputSanitization";
-import type { ReviewDraft, TasteKey } from "@/types/domain";
+import type { ReviewDraft, TasteKey, TasteVector } from "@/types/domain";
 import { hungryPersistStorage } from "./persistStorage";
 
 const initialDraft = createInitialReviewDraft();
@@ -20,6 +20,13 @@ export interface ReviewFeltTaste {
   values: Partial<Record<TasteKey, number>>;
 }
 
+export interface PendingReviewTasteVote {
+  ownerId: string;
+  dishId: string;
+  reviewId: string;
+  rating: Partial<TasteVector>;
+}
+
 const emptyFeltTaste = (): ReviewFeltTaste => ({ values: {} });
 
 interface ReviewDraftState {
@@ -29,6 +36,9 @@ interface ReviewDraftState {
   /** Sets (or with undefined clears) one taste answer for `dishId`. */
   setFeltTaste: (dishId: string, key: TasteKey, value: number | undefined) => void;
   clearFeltTaste: () => void;
+  pendingTasteVotes: PendingReviewTasteVote[];
+  enqueueTasteVote: (vote: PendingReviewTasteVote) => void;
+  acknowledgeTasteVote: (vote: PendingReviewTasteVote) => void;
   isSubmitting: boolean;
   /** Client review id reused across retries of the same draft so retries never duplicate it. */
   pendingReviewId?: string;
@@ -40,7 +50,7 @@ interface ReviewDraftState {
   setText: (text: string) => void;
   addPhoto: (uri: string) => void;
   removePhoto: (uri: string) => void;
-  resetDraft: () => void;
+  resetDraft: (options?: { clearPendingTasteVotes?: boolean }) => void;
   setSubmitting: (isSubmitting: boolean) => void;
   setVideoUri: (uri?: string) => void;
   setMusicId: (id?: string) => void;
@@ -51,6 +61,20 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
     (set, get) => ({
       draft: initialDraft,
       feltTaste: emptyFeltTaste(),
+      pendingTasteVotes: [],
+      enqueueTasteVote: (vote) =>
+        set((state) => ({
+          pendingTasteVotes: [
+            ...state.pendingTasteVotes.filter(
+              (item) => item.ownerId === vote.ownerId && item.dishId !== vote.dishId,
+            ),
+            vote,
+          ],
+        })),
+      acknowledgeTasteVote: (vote) =>
+        set((state) => ({
+          pendingTasteVotes: state.pendingTasteVotes.filter((item) => item !== vote),
+        })),
       isSubmitting: false,
       pendingReviewId: undefined,
       ensurePendingReviewId: () => {
@@ -154,13 +178,14 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
           return { feltTaste: { dishId, values } };
         }),
       clearFeltTaste: () => set({ feltTaste: emptyFeltTaste() }),
-      resetDraft: () =>
-        set({
+      resetDraft: (options) =>
+        set((state) => ({
           draft: createInitialReviewDraft(),
           feltTaste: emptyFeltTaste(),
           isSubmitting: false,
           pendingReviewId: undefined,
-        }),
+          pendingTasteVotes: options?.clearPendingTasteVotes ? [] : state.pendingTasteVotes,
+        })),
       setSubmitting: (isSubmitting) => set({ isSubmitting }),
       setVideoUri: (uri) =>
         set((state) => ({
@@ -176,11 +201,15 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
       storage: hungryPersistStorage,
       // v2: recommend became boolean | null. A v1 draft's false was the old
       // default, not an answer, so it is cleared rather than sent as "No".
-      version: 2,
+      // v3: older taste answers could come from the guess-fill shortcut.
+      version: 3,
       migrate: (persistedState, version) => {
-        const state = persistedState as Partial<ReviewDraftState> | undefined;
-        if (version < 2 && state?.draft) {
-          return { ...state, draft: { ...state.draft, recommend: null } };
+        const state = { ...(persistedState as Partial<ReviewDraftState> | undefined) };
+        if (version < 2 && state.draft) {
+          state.draft = { ...state.draft, recommend: null };
+        }
+        if (version < 3) {
+          return { ...state, feltTaste: emptyFeltTaste() };
         }
         return state as ReviewDraftState;
       },
@@ -188,6 +217,7 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
         draft: state.draft,
         feltTaste: state.feltTaste,
         pendingReviewId: state.pendingReviewId,
+        pendingTasteVotes: state.pendingTasteVotes,
       }),
     },
   ),

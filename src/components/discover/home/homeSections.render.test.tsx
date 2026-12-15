@@ -124,6 +124,7 @@ test("DiscoverSearchPlaceholder is a read-only field so the whole bar opens Sear
 test("DiscoverImages falls back to a labelled placeholder when a dish has no photo", async () => {
   const view = await render(<DiscoverBiteImage bite={bite()} height={120} />);
   assert.ok(view.findByLabel("Sliced Fish Soup photo unavailable"));
+  assert.equal(view.container.querySelector("[style*='height: 120px']"), null);
 
   const thumbnail = await render(<DiscoverStallThumbnail venue={venue()} />);
   assert.ok(thumbnail.container.firstElementChild, "the stall thumbnail renders");

@@ -53,11 +53,7 @@ import {
   searchVenuesByLocationViaRpc,
   supabaseRepository,
 } from "@/lib/services/supabase/supabaseRepository";
-import {
-  getSupabaseClient,
-  getSupabaseClientForOwner,
-  isSupabaseConfigured,
-} from "@/lib/services/supabase/client";
+import { getSupabaseClient, getSupabaseClientForOwner } from "@/lib/services/supabase/client";
 import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import {
   mapNetworkStallPicks,
@@ -854,11 +850,15 @@ async function fetchFavouriteDishIdsForUser(
   client: SupabaseClient,
   userId: string,
 ): Promise<string[]> {
-  const { data, error } = await client
-    .from("user_favourite_dishes")
-    .select("dish_id")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false });
+  const scope = catalogRequestScope();
+  const { data, error } = await shareInFlight(client, `favourites:${scope}:${userId}`, async () =>
+    client
+      .from("user_favourite_dishes")
+      .select("dish_id")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false }),
+  );
+  requireCurrentCatalogScope(scope);
   if (error || !Array.isArray(data)) return [];
   return (data as Row[])
     .map((row) => asString(row.dish_id))
@@ -4243,23 +4243,16 @@ export const supabaseService: HungryService = {
 
     async getVenuesByIds(ids) {
       const unique = [...new Set(ids)];
-      const cached = new Map<string, VenueSummary>();
-      const missing: string[] = [];
-      for (const id of unique) {
-        const venue = supabaseRepository.getVenueById(id);
-        if (venue) cached.set(id, venue);
-        else missing.push(id);
-      }
-      if (missing.length > 0) {
-        // One batched read, never one call per stall. When it fails (offline, rate cap) this
-        // throws: leaving the uncached stalls out would tell Saved and Followed stalls they closed.
-        const fetched = await getVenuesByIdsViaRpc(missing);
-        fetched?.forEach((venue) => cached.set(venue.id, venue));
-      }
-      const venues = unique.flatMap((id) => cached.get(id) ?? []);
+      // A synchronous repository lookup starts a full catalogue download on cold launch.
+      const scope = catalogRequestScope();
+      const fetched = await getVenuesByIdsViaRpc(unique);
+      requireCurrentCatalogScope(scope);
+      const byId = new Map((fetched ?? []).map((venue) => [venue.id, venue]));
+      const venues = unique.flatMap((id) => byId.get(id) ?? []);
       // A paused stall must not count as open now (Decide for me, the map, the wheel). One
       // batched read; when it fails the stalls keep their stored state.
       const closures = await getVenueClosuresViaRpc(venues.map((venue) => venue.id));
+      requireCurrentCatalogScope(scope);
       if (!closures || closures.size === 0) return venues;
       return venues.map((venue) => {
         const closedUntil = closures.get(venue.id);
@@ -4348,6 +4341,38 @@ export const supabaseService: HungryService = {
 
     getDishDetail: getDishByIdViaRpc,
     getDishDisplayFacts: getDishDisplayFactsViaRpc,
+    async getDishPriceEvidence(dishIds) {
+      const ids = [...new Set(dishIds)].slice(0, 50);
+      if (ids.length === 0) return [];
+      const scope = catalogRequestScope();
+      const { data, error } = await requireSupabaseClient()
+        .from("dishes")
+        .select("id,price,price_confidence,price_checked_at")
+        .in("id", ids);
+      requireCurrentCatalogScope(scope);
+      if (error) throw error;
+      return (data ?? []).flatMap((row) => {
+        const price = Number(row.price);
+        const priceBasis =
+          row.price_confidence === "counter_price"
+            ? "counter"
+            : row.price_confidence === "listed_price"
+              ? "menu"
+              : row.price_confidence === "delivery_price"
+                ? "delivery"
+                : undefined;
+        if (
+          !row.id ||
+          !Number.isFinite(price) ||
+          price <= 0 ||
+          !priceBasis ||
+          !row.price_checked_at
+        ) {
+          return [];
+        }
+        return [{ id: row.id, price, priceBasis, priceCheckedAt: row.price_checked_at }];
+      });
+    },
     getStallRefinements: getStallRefinementsViaRpc,
 
     async getDishTasteRatingSummary(dishId) {
@@ -4522,16 +4547,7 @@ export const supabaseService: HungryService = {
     async searchDishes(filters: SearchFilters, tasteProfile: TasteVector): Promise<SearchResult[]> {
       const rpcResults = await searchDishesViaRpc(filters, tasteProfile);
       if (rpcResults) return rpcResults;
-      const results = supabaseRepository.searchDishes(filters, tasteProfile);
-      if (results.length === 0 && isSupabaseConfigured() && getSupabaseClient()) {
-        // The RPC failed (offline, rate cap) and the cache has nothing: say so, so the screen
-        // shows its retry and reports, rather than "No match found".
-        throw new Error("Couldn't search dishes.");
-      }
-      return results.map((dish) => ({
-        dish,
-        score: similarityScore(dish.tasteVector, tasteProfile),
-      }));
+      throw new Error("Couldn't search dishes.");
     },
 
     async decideForMe(tasteProfile, lat, lng) {
@@ -4644,10 +4660,11 @@ export const supabaseService: HungryService = {
         : undefined;
     },
 
-    async submitReview(draft: SubmitReviewInput) {
-      const client = requireSupabaseClient();
-      const userId = await getCurrentSupabaseUserId();
+    async submitReview(draft: SubmitReviewInput, ownerId?: string) {
+      const userId = ownerId ?? (await getCurrentSupabaseUserId());
       if (!userId) throw new Error("You must be signed in to submit reviews.");
+      const client = await getSupabaseClientForOwner(userId);
+      if (!client) throw new Error("Sign back into the account that started this review.");
 
       // The id is fixed before any write so photos can upload first and a
       // retry resumes the same review instead of duplicating it.
@@ -5470,14 +5487,22 @@ export const supabaseService: HungryService = {
     },
 
     async postBite(draft: BiteDraft) {
-      const client = requireSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!userId) {
         throw new Error("You must be signed in to publish a post.");
       }
-      const user = await supabaseService.profile.getProfile();
+      const author = draft.author ?? (await supabaseService.profile.getProfile());
+      if (author.id !== userId)
+        throw new Error("Sign back into the account that started this post.");
+      // Keep uploads, publication, fallback writes and cleanup bound to the original token.
+      const client = await getSupabaseClientForOwner(userId);
+      if (!client) throw new Error("Sign back into the account that started this post.");
+      const assertPostOwner = async () => {
+        if ((await getCurrentSupabaseUserId()) !== userId) {
+          throw new Error("Sign back into the account that started this post.");
+        }
+      };
       const { dish, venue, building, postMeta } = buildPostContext(draft);
-      const author = draft.author ?? user;
 
       const postPayload = {
         caption: draft.caption,
@@ -5517,12 +5542,14 @@ export const supabaseService: HungryService = {
           "post-media",
         );
         if (mediaRefusal) throw mediaRefusal;
+        await assertPostOwner();
         const { data, error } = await client.rpc("publish_post", {
           p_post: { id: postId, ...postPayload },
           p_media: publishPostMedia(media.rows),
         });
         if (isMissingBackendObjectError(error)) {
           // A backend that has not shipped publish_post yet: write the tables, as before.
+          await assertPostOwner();
           await publishPostWithoutRpc(client, userId, postId, postPayload, media);
         } else if (error) {
           throw publishPostError(error);
@@ -8536,7 +8563,13 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return [];
-      const { data, error } = await client.rpc("get_my_food_history", { p_limit: 300 });
+      const scope = catalogRequestScope();
+      const { data, error } = await shareInFlight(
+        client,
+        `food-history:${scope}:${userId}`,
+        async () => client.rpc("get_my_food_history", { p_limit: 300 }),
+      );
+      requireCurrentCatalogScope(scope);
       if (error || !Array.isArray(data)) {
         if (error) {
           console.warn("Failed to load food history", error.message);
@@ -8567,12 +8600,19 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return [];
-      const { data, error } = await client
-        .from("user_stall_affinities")
-        .select("venue_id, evidence, abs_evidence, last_event_at, dismissed_until")
-        .eq("user_id", userId)
-        .order("last_event_at", { ascending: false })
-        .limit(300);
+      const scope = catalogRequestScope();
+      const { data, error } = await shareInFlight(
+        client,
+        `stall-history:${scope}:${userId}`,
+        async () =>
+          client
+            .from("user_stall_affinities")
+            .select("venue_id, evidence, abs_evidence, last_event_at, dismissed_until")
+            .eq("user_id", userId)
+            .order("last_event_at", { ascending: false })
+            .limit(300),
+      );
+      requireCurrentCatalogScope(scope);
       if (error || !Array.isArray(data)) {
         if (error) {
           console.warn("Failed to load stall history", error.message);
@@ -8767,12 +8807,13 @@ export const supabaseService: HungryService = {
         }));
     },
 
-    async adjustCommunityTasteVector(dishId, userRating, reviewId) {
+    async adjustCommunityTasteVector(dishId, userRating, reviewId, ownerId) {
       const rating = Object.fromEntries(
         Object.entries(userRating).filter(([, level]) => typeof level === "number"),
       );
       if (Object.keys(rating).length === 0) return;
-      const client = requireSupabaseClient();
+      const client = ownerId ? await getSupabaseClientForOwner(ownerId) : requireSupabaseClient();
+      if (!client) throw new Error("Sign in to the account that wrote this review.");
       const { error } = await client.rpc("submit_dish_taste_rating", {
         p_dish_id: dishId,
         p_rating: rating,

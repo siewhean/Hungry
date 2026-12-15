@@ -1,3 +1,4 @@
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
 /**
  * TasteEvalLabScreen (v2.2) — Pilot-Ready Adaptive Taste Evaluation Lab
  *
@@ -11,7 +12,6 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import {
-  Image,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -320,7 +320,7 @@ export function TasteEvalLabScreen({
           </View>
 
           <View style={styles.card}>
-            <Image source={{ uri: dish.imageUrl }} style={styles.cardImage} resizeMode="cover" />
+            <AccessibleImage source={{ uri: dish.imageUrl }} style={styles.cardImage} contentFit="cover" accessibilityLabel={dish.name} />
             <View style={styles.cardBody}>
               <Text style={styles.dishName}>{dish.name}</Text>
               <Text style={styles.dishDescriptor}>{descriptor}</Text>

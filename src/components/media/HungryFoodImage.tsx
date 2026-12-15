@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet, View, Text, StyleProp, ImageStyle } from "react-native";
-import { Image } from "expo-image";
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { ImageVariant } from "@/types/media";
 import { getMediaCacheKey } from "@/lib/media/mediaResolver";
 
@@ -44,7 +44,7 @@ export function HungryFoodImage({
 
   return (
     <View style={[styles.container, { borderRadius, aspectRatio }]}>
-      <Image
+      <AccessibleImage
         source={{
           uri: url,
           cacheKey,

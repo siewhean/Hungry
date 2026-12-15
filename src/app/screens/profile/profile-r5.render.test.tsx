@@ -3,6 +3,7 @@
 // `node scripts/test-render.mjs src/app/screens/profile/profile-r5.render.test.tsx`.
 
 import assert from "node:assert/strict";
+import { readRepoFile } from "@/test/sourceContracts";
 import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Animated } from "react-native";
@@ -151,7 +152,8 @@ test("P5-3 profile home: the settings badge is 11pt bold and the page has no men
   assert.ok(badge);
   const number = badge.querySelector("div") as HTMLElement;
   assert.equal(number.style.fontSize, "11px");
-  assert.equal(number.style.fontWeight, "700");
+  const source = readRepoFile("src/app/screens/profile/ProfileHomeScreen.tsx");
+  assert.match(source, /testID="profile-menu-badge"[\s\S]{0,900}variant="bodySmallBold"/);
   assert.ok(view.findByLabel("Open settings, 3 follow requests"));
   assert.equal(view.findByLabel(/^Open quick access/), null, "no three-dot menu");
   assert.equal(view.findByLabel("Sign out"), null, "Sign out is only at the bottom of Settings");

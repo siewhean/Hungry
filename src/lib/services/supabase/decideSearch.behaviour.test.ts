@@ -119,6 +119,7 @@ test("getVenuesByIds rejects when the batch fails, with one call and no per-stal
   await assert.rejects(service.discovery.getVenuesByIds(["v-x1", "v-x2", "v-x3"]));
   assert.equal(fake.callsTo("get_venue_summaries").length, 1);
   assert.equal(fake.callsTo("get_venue_detail").length, 0);
+  assert.equal(fake.queries.length, 0);
 });
 
 test("getVenuesByIds still resolves an empty list for ids the server does not know", async () => {
@@ -180,7 +181,7 @@ test("getVenuesByIds rejects when any one of the batches fails (MD-B9)", async (
 });
 
 test("searchDishes rejects when the RPC fails and the cache has nothing (MAP-V3)", async () => {
-  fake.rpc.search_dishes = () => ({ error: { message: "network down" } });
+  fake.rpc.search_dishes = () => ({ error: { message: "statement timeout", code: "57014" } });
   const filters = {
     query: "",
     categories: [],
@@ -190,7 +191,8 @@ test("searchDishes rejects when the RPC fails and the cache has nothing (MAP-V3)
     latitude: 1.28,
     longitude: 103.84,
   };
-  await assert.rejects(service.discovery.searchDishes(filters, NEUTRAL), /Couldn't search dishes/);
+  await assert.rejects(service.discovery.searchDishes(filters, NEUTRAL), { outcome: "timeout" });
+  assert.equal(fake.queries.length, 0);
 });
 
 test("searchDishes with no match resolves empty, so the screen can say No match", async () => {

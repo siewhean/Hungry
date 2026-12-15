@@ -333,6 +333,10 @@ for (const failure of ["offline", "refresh"] as const) {
         await latest?.reload();
       });
       reads.firstPage[1].reject(new CatalogReadError("timed out", "timeout"));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      });
+      reads.firstPage[2].reject(new CatalogReadError("timed out", "timeout"));
     }
     await view.settle();
     await view.rerender(<Probe place="b2" />);
@@ -407,6 +411,10 @@ test("first-page failure leaves the full page idle; full-page timeout retains li
   const reads = installLiveProvider();
   const { view, feed } = await mountFeed();
   reads.firstPage[0].reject(new CatalogReadError("timed out", "timeout"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  reads.firstPage[1].reject(new CatalogReadError("timed out", "timeout"));
   await view.settle();
   await flushBackground();
   assert.equal(feed().discoverFailure, "timeout");
@@ -417,7 +425,7 @@ test("first-page failure leaves the full page idle; full-page timeout retains li
   await act(async () => {
     await feed().reloadDiscover();
   });
-  reads.firstPage[1].resolve(liveFeed);
+  reads.firstPage[2].resolve(liveFeed);
   await view.settle();
   await flushBackground();
   reads.feed[0].reject(new CatalogReadError("timed out", "timeout"));
@@ -445,4 +453,27 @@ test("old area and old account completions cannot replace the current scoped fee
   reads.firstPage[1].resolve(liveFeed);
   await view.settle();
   assert.equal(feed().supabaseFeedVenues[0].id, secondVenue.id);
+});
+
+test("GPS recovery displays live area results without area-centre distances", async () => {
+  const reads = installLiveProvider();
+  useLocationStore.setState({
+    permission: "granted",
+    currentLocation: { latitude: 1.338, longitude: 103.698 },
+    manualCoordinate: undefined,
+    manualLocation: undefined,
+  });
+  const { view, feed } = await mountFeed();
+  reads.firstPage[0].reject(new CatalogReadError("timed out", "timeout"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  assert.equal(reads.requests[1].areaName, "Pioneer");
+  const row: DiscoveryLocationFeed["results"][number] = resultFor(venue);
+  row.dish.distanceMeters = 450;
+  reads.firstPage[1].resolve({ venues: [{ ...venue, distanceMeters: 450 }], results: [row] });
+  await view.settle();
+  assert.equal(feed().supabaseFeedVenues[0].id, venue.id);
+  assert.equal(feed().supabaseFeedVenues[0].distanceMeters, undefined);
+  assert.equal(feed().supabaseFeedResults[0].dish.distanceMeters, 0);
 });

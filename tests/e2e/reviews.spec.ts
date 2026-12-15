@@ -16,8 +16,7 @@ async function openEditor(page: import("@playwright/test").Page) {
   await resetAppState(page);
   await startOnboardedMockSession(page);
   await clickDevButton(page, "QuickRate", "Profile & Review");
-  // The one composer: "Add a dish" with the Food Portfolio on (as in production).
-  await expect(page.getByText("Add a dish", { exact: true }).first()).toBeVisible({
+  await expect(page.getByText("Post", { exact: true }).first()).toBeVisible({
     timeout: 30_000,
   });
 }
@@ -27,7 +26,7 @@ test.describe("Reviews editor", () => {
     page,
   }) => {
     await openEditor(page);
-    await page.getByRole("button", { name: "Select stall & dish" }).click();
+    await page.getByRole("button", { name: "Select a dish" }).click();
 
     const search = page.getByLabel("Search dishes or stalls");
     await expect(search).toBeVisible();
@@ -50,11 +49,11 @@ test.describe("Reviews editor", () => {
     await expect(page.getByRole("button", { name: "Change dish" })).toBeVisible();
   });
 
-  test("the missing-field line, stars, tags and recommend, then publish with a photo", async ({
+  test("a blank dish log is private, and adding review content offers explicit publishing", async ({
     page,
   }) => {
     await openEditor(page);
-    await page.getByRole("button", { name: "Select stall & dish" }).click();
+    await page.getByRole("button", { name: "Select a dish" }).click();
     await page
       .getByRole("button", { name: /^Choose a dish at / })
       .first()
@@ -64,17 +63,13 @@ test.describe("Reviews editor", () => {
       .first()
       .click();
 
-    // One Publish, in the header; the optional parts sit under a fold.
     const publish = page.getByRole("button", { name: "Publish", exact: true });
-    await expect(publish).toBeDisabled();
-    // A star rating is the one thing still needed; a photo is optional (sh, 2026-11-04).
-    await expect(page.getByText("Add a photo of the dish to publish.")).toHaveCount(0);
-    const missing = page.getByText("Add a star rating to publish.");
-    await expect(missing).toBeVisible();
-    await missing.click();
-
+    await expect(page.getByRole("button", { name: "Log privately", exact: true })).toBeEnabled();
+    await expect(publish).toHaveCount(0);
     await page.getByTestId("star-4").first().click();
     await expect(publish).toBeEnabled();
+    await expect(page.getByText("Publishing shares this review publicly.")).toBeVisible();
+    await page.getByRole("button", { name: "Add words or a photo" }).click();
 
     // A photo can still be added.
     const chooser = page.waitForEvent("filechooser");

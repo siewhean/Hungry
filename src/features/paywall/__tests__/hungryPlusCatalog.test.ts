@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
 import {
   calculateSavingsPercent,
   DEFAULT_HUNGRY_PLUS_PLANS,
@@ -7,15 +10,15 @@ import {
 
 describe("hungryPlusCatalog", () => {
   it("calculates annual savings percentage accurately against monthly billing", () => {
-    expect(calculateSavingsPercent(3.98, 29.98)).toBe(37);
-    expect(calculateSavingsPercent(2.99, 24.99)).toBe(30);
-    expect(calculateSavingsPercent(0, 29.98)).toBe(0);
-    expect(calculateSavingsPercent(2.0, 30.0)).toBe(0);
+    assert.equal(calculateSavingsPercent(3.98, 29.98), 37);
+    assert.equal(calculateSavingsPercent(2.99, 24.99), 30);
+    assert.equal(calculateSavingsPercent(0, 29.98), 0);
+    assert.equal(calculateSavingsPercent(2.0, 30.0), 0);
   });
 
   it("formats monthly equivalent cleanly with currency prefix", () => {
-    expect(formatMonthlyEquivalent(29.98, "S$")).toBe("S$2.50 a month");
-    expect(formatMonthlyEquivalent(24.99, "$")).toBe("$2.08 a month");
+    assert.equal(formatMonthlyEquivalent(29.98, "S$"), "S$2.50 a month");
+    assert.equal(formatMonthlyEquivalent(24.99, "$"), "$2.08 a month");
   });
 
   it("maps live RevenueCat packages while preserving tier structure and recomputing savings", () => {
@@ -34,11 +37,11 @@ describe("hungryPlusCatalog", () => {
       },
     ]);
 
-    expect(mapped).toHaveLength(DEFAULT_HUNGRY_PLUS_PLANS.length);
-    expect(mapped[0].priceString).toBe("S$4.98");
-    expect(mapped[1].priceString).toBe("S$35.88");
-    expect(mapped[1].billingSubtitle).toBe("S$2.99 a month");
-    expect(mapped[1].badgeText).toBe("Save 40%");
-    expect(mapped[2].priceString).toBe("S$118.98");
+    assert.equal(mapped.length, DEFAULT_HUNGRY_PLUS_PLANS.length);
+    assert.equal(mapped[0].priceString, "S$4.98");
+    assert.equal(mapped[1].priceString, "S$35.88");
+    assert.equal(mapped[1].billingSubtitle, "S$2.99 a month");
+    assert.equal(mapped[1].badgeText, "Save 40%");
+    assert.equal(mapped[2].priceString, "S$118.98");
   });
 });

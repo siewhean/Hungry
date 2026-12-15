@@ -201,7 +201,7 @@ function clearAccountScopedStores(): void {
   // A half-written review (and its clientReviewId) belongs to the account that wrote it.
   const { useReviewDraftStore } =
     require("./useReviewDraftStore") as typeof import("./useReviewDraftStore");
-  useReviewDraftStore.getState().resetDraft();
+  useReviewDraftStore.getState().resetDraft({ clearPendingTasteVotes: true });
   // Reviews this account deleted are hidden from the grid for the session: not for the next one.
   const { clearDeletedReviewsForSession } =
     require("@/features/review/reviewExplore") as typeof import("@/features/review/reviewExplore");

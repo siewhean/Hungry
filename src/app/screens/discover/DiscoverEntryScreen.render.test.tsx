@@ -320,6 +320,10 @@ test("a failed live feed hands Home to the offline page, and Try again tries the
     error: { message: "network request failed" },
   });
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  assert.equal(fake.callsTo("get_discovery_feed_by_location").length, 2);
 
   assert.ok(view.findByTestId("home-offline-root"), "the offline page is on screen");
   assert.match(view.text(), /Can't reach Hungry/);
@@ -346,9 +350,16 @@ test("Try again that fails again keeps the offline page up instead of flickering
     error: { message: "network request failed" },
   });
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  assert.equal(fake.callsTo("get_discovery_feed_by_location").length, 2);
   assert.ok(view.findByTestId("home-offline-root"));
 
   await view.press(view.findByTestId("home-offline-retry"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
   await view.settle();
 
   assert.ok(view.findByTestId("home-offline-root"), "still the offline page after a failed retry");
@@ -744,7 +755,7 @@ test("H4-10: the chip stays Dietary needs while it applies the saved needs, and 
   });
   await view.settle();
   assert.match(view.text(), /No matching results/);
-  assert.match(view.text(), /Nothing nearby is confirmed Halal · Vegetarian \+1 yet/);
+  assert.match(view.text(), /No nearby menu tags match Halal · Vegetarian \+1 yet/);
   const showAll = view.findByLabel("Show all dishes");
   assert.ok(showAll, "the way out is on screen");
   await view.press(showAll);
@@ -1232,9 +1243,17 @@ test("Home keeps decision tools and dishes in order, with new sections alongside
     "dishes come first",
   );
   assert.ok(
-    text.indexOf("Decide for me") < text.indexOf("Dishes in Jurong West"),
+    text.indexOf("Pick a dish now") < text.indexOf("Dishes in Jurong West"),
     "Decide stays ahead of the discovery rails",
   );
+  await view.press(view.findByLabel("Pick a dish now"));
+  assert.deepEqual(view.navigation.calls.at(-1)?.args, [
+    "DecideForMeResult",
+    {
+      surface: "discover",
+      requirements: { dietaryFlags: [], maxPrice: undefined, buildingId: undefined },
+    },
+  ]);
   assert.equal(view.findByTestId("home-launch-zone-chips"), null);
   assert.ok(view.findByTestId("home-fresh-reviews-empty"));
   assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Fresh reviews near you"));
@@ -1293,11 +1312,11 @@ test("the first dish row precedes classics", async () => {
   assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Hawker classics"));
 });
 
-test("H4-14: with no dishes at all the classics stay where they are", async () => {
+test("H4-14: the pick stays ahead of classics with no nearby dishes", async () => {
   serveLiveFeed(Array.from({ length: 6 }, (_, i) => coldRow(i + 1)));
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
-  assert.ok(text.indexOf("Popular dishes in Singapore") < text.indexOf("Decide for me"));
+  assert.ok(text.indexOf("Popular dishes in Singapore") > text.indexOf("Pick a dish now"));
 });
 
 test("H4-14: with reviews missing, the classics move under Dishes in Jurong West", async () => {
@@ -1393,6 +1412,7 @@ test("H4-14: a diner with a saved dietary need still gets dishes above the class
   await view.settle();
   const text = view.text();
   assert.match(text, /Nasi Padang/, "the halal dish is on the page");
+  assert.match(text, /Menu tags: Halal. Check with the stall/);
   assert.ok(text.indexOf("Dishes in Jurong West") > 0);
   assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Hawker classics"));
 });

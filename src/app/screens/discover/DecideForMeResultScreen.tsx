@@ -1,3 +1,5 @@
+import { startPhonePickTiming } from "@/lib/monitoring/phonePickTiming";
+import { usesPhoneSample } from "@/lib/services/oraclePhone";
 import { FeedbackThumbs } from "@/components/feedback/FeedbackThumbs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -24,7 +26,7 @@ import * as Haptics from "@/lib/haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 
-import type { RootStackParamList } from "@/app/navigation/navigationTypes";
+import type { DecideRequirements, RootStackParamList } from "@/app/navigation/navigationTypes";
 import { MapPinBowlIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -43,6 +45,8 @@ import {
   EmptyState,
   Screen,
 } from "@/components/ui";
+import { forYouReason } from "@/features/discover/mallMode";
+import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { formatDishUpdated } from "@/features/detail/dishFreshness";
 import { formatDistanceLabel } from "@/features/discovery/distanceLabel";
 import { formatDishPrice } from "@/features/detail/dishPrice";
@@ -50,22 +54,25 @@ import {
   applyDecideAnswers,
   decideServerFilters,
   describeDecideAnswers,
-  givenServerAnswers,
   type DecideAnswers,
 } from "@/features/discovery/decideQuiz";
 import { findBuildingById } from "@/features/discovery/discovery";
 import {
   decideInitialRadiusMeters,
+  instantPickCourse,
+  mealFirstCandidates,
   DECIDE_RADIUS_STEPS_METERS,
   formatOpenLabel,
   decideTasteScore,
   keepScoreOrder,
+  meetsDecidePriceCap,
   spreadAcrossBuildings,
   preferOpenStalls,
   rankDecideCandidates,
   type OpenAwareCandidates,
 } from "@/features/discovery/decideForMeCandidates";
 import { buildStallMapsUrl } from "@/features/detail/stallLocation";
+import { isSoldOut } from "@/features/merchant/menuSections";
 import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
 import { shareLink } from "@/features/share/messagingShare";
 import { webShareUrl } from "@/constants/links";
@@ -77,7 +84,13 @@ import {
   tasteMatchPercent,
 } from "@/lib/ai/tasteEngine";
 import { canShowTastePercent, tasteTrust } from "@/lib/ai/tasteTrust";
+import { filterSafeDishes } from "@/lib/ai/dietaryGate";
 import { LIKELY_MATCH_MIN_PERCENT } from "@/features/detail/menuPalate";
+import {
+  catalogReadOutcome,
+  catalogRequestScope,
+  requireCurrentCatalogScope,
+} from "@/lib/services/catalogReads";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import { useFoodHistory } from "@/hooks/useFoodHistory";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -216,6 +229,8 @@ const DECIDE_POOL_PAGES = 3;
  */
 const DECIDE_POOL_MAX_PAGES = 8;
 const DECIDE_POOL_OUTSIDE_TARGET = 60;
+/** The hero and two alternatives on the one-tap result. */
+const INSTANT_PICK_TARGET = 3;
 
 /** Dishes in the pool that are not in its busiest building (the mall the diner is probably in). */
 function dishesOutsideBusiestBuilding(pool: ReadonlyMap<string, DishDetail>): number {
@@ -225,19 +240,14 @@ function dishesOutsideBusiestBuilding(pool: ReadonlyMap<string, DishDetail>): nu
   }
   return pool.size - Math.max(0, ...perBuilding.values());
 }
-/** Stalls whose hours are read for the open-now check: one get_venue_summaries call (max 50). */
-const MAX_OPEN_STATE_VENUES = 50;
+type LoadedCandidates = OpenAwareCandidates & {
+  incomplete: boolean;
+  dietaryEvidenceMissing: boolean;
+  mealFirst: boolean;
+  venues: Map<string, VenueSummary>;
+};
 
-/** The pool the screen shows, and the radius it was found within (wider than asked if needed). */
-type LoadedCandidates = OpenAwareCandidates & { radius: number };
-
-/**
- * Picks come from the server search (search_dishes in Supabase mode), not the capped local
- * cache, then are ranked by taste and checked against opening hours. The quiz's cuisine, staple
- * and price answers are sent to the server. When nothing fits them all, the search widens the
- * radius first and only then drops answers (staple, cuisine, price), so an answer is not "left
- * out" while a match sits one step further away; the screen lists whatever was dropped.
- */
+/** Search inside the selected radius and verify each eligible stall before ranking. */
 async function loadCandidates(
   tasteVector: TasteVector,
   hasTasteProfile: boolean,
@@ -246,96 +256,181 @@ async function loadCandidates(
   location: Coordinate,
   maxDishBudget?: number,
   answers?: DecideAnswers,
+  requirements?: DecideRequirements,
   venueCache: Map<string, VenueSummary> = new Map(),
+  instantPick = false,
 ): Promise<LoadedCandidates> {
+  const scope = catalogRequestScope();
   const service = getHungryService();
-  // Pass the user's location so the radius is measured from them, matching the radius chip.
-  const search = async (
-    searchRadius: number,
-    dropped: Parameters<typeof decideServerFilters>[1],
-  ) => {
-    const { maxPrice, ...keywords } = answers ? decideServerFilters(answers, dropped) : {};
-    // The server returns the best 50 by rating and nearness, so inside a mall they are mostly
-    // that mall's dishes. A full page asks for the next one, so the area's food is in the pool too.
-    const pool = new Map<string, DishDetail>();
-    let cursor: { score: number; dishId: string } | undefined;
-    for (let page = 0; page < DECIDE_POOL_MAX_PAGES; page += 1) {
-      if (
-        page >= DECIDE_POOL_PAGES &&
-        dishesOutsideBusiestBuilding(pool) >= DECIDE_POOL_OUTSIDE_TARGET
-      ) {
-        break;
-      }
-      // n-plus-one-ok: each page starts after the last row of the one before, at most three reads
-      const results = await service.discovery.searchDishes(
-        {
-          query: "",
-          categories: [],
-          dietaryFlags,
-          tasteValues: tasteVector,
-          radius: searchRadius,
-          latitude: location.latitude,
-          longitude: location.longitude,
-          maxPrice,
-          limit: DECIDE_POOL_SIZE,
-          cursor,
-          ...keywords,
-        },
-        tasteVector,
-      );
-      const before = pool.size;
-      for (const result of results) pool.set(result.dish.id, result.dish);
-      const last = results[results.length - 1];
-      // A short page is the end; a page of dishes already seen means the backend ignores cursors.
-      if (results.length < DECIDE_POOL_SIZE || pool.size === before || !last) break;
-      cursor = { score: last.score, dishId: last.dish.id };
-    }
-    // One building (the mall the diner is in) never takes more than 40% of the picks ahead of
-    // the food around it.
-    return spreadAcrossBuildings(
-      rankDecideCandidates([...pool.values()], {
-        tasteVector,
-        hasTasteProfile,
-        dietaryFlags,
-        radiusMeters: searchRadius,
-        maxDishBudget,
-      }),
-    );
-  };
-  let usedRadius = radius;
-  let ranked = await search(radius, []);
-  const given = answers ? givenServerAnswers(answers) : [];
-  if (!ranked.length && given.length) {
-    for (const wider of RADIUS_STEPS_METERS.filter((step) => step > radius)) {
-      // n-plus-one-ok: each pass searches a wider ring and stops at the first that has a match
-      ranked = await search(wider, []);
-      if (ranked.length) {
-        usedRadius = wider;
-        break;
-      }
-    }
-    for (let count = 1; !ranked.length && count <= given.length; count += 1) {
-      // n-plus-one-ok: one more answer is dropped on each pass, at most three searches
-      ranked = await search(radius, given.slice(0, count));
-    }
-  }
-  const venueIds = [...new Set(ranked.map((dish) => dish.venueId))].slice(0, MAX_OPEN_STATE_VENUES);
-  // Hours are read once per visit: a wider ring or a new answer only asks for the stalls not seen.
-  const unread = venueIds.filter((id) => !venueCache.has(id));
-  if (unread.length > 0) {
-    const venues = await service.discovery.getVenuesByIds(unread).catch((error: unknown) => {
-      reportError(error, { screen: "DecideForMeResult", action: "load_venue_hours" });
-      return [];
-    });
-    for (const venue of venues) venueCache.set(venue.id, venue);
-  }
-  return { ...preferOpenStalls(ranked, venueCache), radius: usedRadius };
-}
+  const requiredDiet = [...new Set([...dietaryFlags, ...(requirements?.dietaryFlags ?? [])])];
+  const { maxPrice: answerMaxPrice, ...keywords } = decideServerFilters(answers ?? {});
+  const prices = [maxDishBudget, answerMaxPrice, requirements?.maxPrice].filter(
+    (price) => price !== undefined,
+  );
+  const maxPrice = prices.length ? Math.min(...prices) : undefined;
+  const now = new Date();
+  const seenDishIds = new Set<string>();
+  const attemptedVenueIds = new Set<string>();
+  // Keep bundled evidence local to this load so a radius change rechecks its age.
+  const venuesById = new Map(venueCache);
+  const eligibleDishes: DishDetail[] = [];
+  const openDishes = new Map<string, DishDetail>();
+  let cursor: { score: number; dishId: string } | undefined;
+  let exhaustedSearch = false;
 
-/** "Malay", "Malay and Under S$5", "Malay, Noodles and Spicy". */
-function joinLabels(labels: string[]) {
-  if (labels.length <= 1) return labels.join("");
-  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+  // A later outage cannot invalidate a verified pick from this same account.
+  // Never consume a cancellation, denial, rate limit or malformed response.
+  const recoverPartial = (error: unknown) => {
+    requireCurrentCatalogScope(scope);
+    const reason = catalogReadOutcome(error);
+    if (
+      !instantPick ||
+      !openDishes.size ||
+      (reason !== "timeout" && reason !== "network" && reason !== "server")
+    ) {
+      throw error;
+    }
+    reportError(error, { screen: "DecideForMeResult", action: "load_more_candidates" });
+    return undefined;
+  };
+
+  let sampled = false;
+  for (let page = 0; page < DECIDE_POOL_MAX_PAGES; page += 1) {
+    const filters = {
+      query: "",
+      categories: [],
+      dietaryFlags: requiredDiet,
+      tasteValues: tasteVector,
+      radius,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      maxPrice,
+      limit: DECIDE_POOL_SIZE,
+      cursor,
+      ...keywords,
+    };
+    sampled = usesPhoneSample(filters);
+    // n-plus-one-ok: each page starts after the last row of the previous page
+    const results = await service.discovery
+      .searchDishes(filters, tasteVector)
+      .catch(recoverPartial);
+    requireCurrentCatalogScope(scope);
+    if (!results) break;
+    const bundled = new Map<string, DishDetail>();
+    const newDishes = results.flatMap(({ dish, decideEvidence }) => {
+      if (seenDishIds.has(dish.id)) return [];
+      seenDishIds.add(dish.id);
+      if (decideEvidence && decideEvidence.venue.id === dish.venueId) {
+        const age = Date.now() - decideEvidence.checkedAtMs;
+        if (age >= 0 && age <= 5 * 60_000) {
+          venuesById.set(dish.venueId, decideEvidence.venue);
+          // Preserve the original counter/menu check date for capped picks.
+          bundled.set(dish.id, { ...dish, priceCheckedAt: decideEvidence.catalogPriceCheckedAt });
+        }
+      }
+      return [dish];
+    });
+
+    const nearbyDishes = filterSafeDishes(newDishes, requiredDiet).filter(
+      (dish) =>
+        dish.distanceMeters <= radius &&
+        (!requirements?.buildingId || dish.buildingId === requirements.buildingId) &&
+        !isSoldOut(dish.availabilityFlags),
+    );
+    let dishesWithPriceEvidence = nearbyDishes;
+    if (maxPrice !== undefined && nearbyDishes.length && service.discovery.getDishPriceEvidence) {
+      const missing = nearbyDishes.filter((dish) => !bundled.has(dish.id));
+      // n-plus-one-ok: at most one batched evidence read per search page
+      const evidence = missing.length
+        ? await service.discovery
+            .getDishPriceEvidence(missing.map((dish) => dish.id))
+            .catch(recoverPartial)
+        : [];
+      requireCurrentCatalogScope(scope);
+      if (!evidence) break;
+      const priceByDish = new Map(evidence.map((facts) => [facts.id, facts]));
+      dishesWithPriceEvidence = nearbyDishes.flatMap((dish) => {
+        const snapshot = bundled.get(dish.id);
+        if (snapshot) return [snapshot];
+        const facts = priceByDish.get(dish.id);
+        return facts ? [{ ...dish, ...facts }] : [];
+      });
+    }
+    const matchesAnswers = applyDecideAnswers(dishesWithPriceEvidence, answers ?? {}, {
+      strict: true,
+    }).dishes;
+    const eligible = matchesAnswers.filter((dish) => meetsDecidePriceCap(dish, maxPrice, now));
+    eligibleDishes.push(...eligible);
+    const unreadIds = [...new Set(eligible.map((dish) => dish.venueId))].filter(
+      (id) => !venuesById.has(id) && !attemptedVenueIds.has(id),
+    );
+    if (unreadIds.length) {
+      for (const id of unreadIds) attemptedVenueIds.add(id);
+      // n-plus-one-ok: one hours batch per search page, up to 50 unique stalls
+      const venues = await service.discovery.getVenuesByIds(unreadIds).catch((error: unknown) => {
+        if (instantPick) return recoverPartial(error);
+        reportError(error, { screen: "DecideForMeResult", action: "load_venue_hours" });
+        return [];
+      });
+      requireCurrentCatalogScope(scope);
+      if (!venues) break;
+      for (const venue of venues) {
+        venuesById.set(venue.id, venue);
+        venueCache.set(venue.id, venue);
+      }
+    }
+    for (const dish of preferOpenStalls(eligible, venuesById, now).candidates) {
+      openDishes.set(dish.id, dish);
+    }
+
+    const last = results.at(-1);
+    if (results.length < DECIDE_POOL_SIZE || !last) {
+      exhaustedSearch = true;
+      break;
+    }
+    // Three nearby drinks should not prevent a meal later in this same snapshot.
+    if (
+      instantPick &&
+      openDishes.size >= INSTANT_PICK_TARGET &&
+      (!sampled ||
+        Array.from(openDishes.values()).some((dish) => instantPickCourse(dish) === "meal"))
+    )
+      break;
+    // A repeated full page means the service cannot advance its cursor.
+    if (!newDishes.length) break;
+    if (
+      !(sampled && instantPick) &&
+      page + 1 >= DECIDE_POOL_PAGES &&
+      dishesOutsideBusiestBuilding(openDishes) >= DECIDE_POOL_OUTSIDE_TARGET
+    ) {
+      break;
+    }
+    cursor = { score: last.score, dishId: last.dish.id };
+  }
+
+  // A bounded pilot sample cannot establish that every match is closed.
+  if (sampled) exhaustedSearch = false;
+  const openAware = preferOpenStalls(eligibleDishes, venuesById, now);
+  const mealFirst = sampled && instantPick;
+  return {
+    ...openAware,
+    mealFirst,
+    venues: venuesById,
+    onlyClosed: exhaustedSearch && openAware.onlyClosed,
+    incomplete: !exhaustedSearch,
+    dietaryEvidenceMissing: sampled && requiredDiet.length > 0 && !seenDishIds.size,
+    candidates: spreadAcrossBuildings(
+      rankDecideCandidates(
+        mealFirst ? mealFirstCandidates(openAware.candidates) : openAware.candidates,
+        {
+          tasteVector,
+          hasTasteProfile,
+          dietaryFlags: requiredDiet,
+          radiusMeters: radius,
+        },
+      ),
+    ),
+  };
 }
 
 function formatDistance(distanceMeters: number) {
@@ -368,7 +463,7 @@ function buildPickReason(
   // An estimated taste is a guess from dishes like it, so the reason says so.
   if (estimatedTaste) {
     return match >= LIKELY_MATCH_MIN_PERCENT
-      ? `Dishes like this usually suit your ${topMatch.label.toLowerCase()} preference.`
+      ? `${forYouReason(dish, userVector)}. Taste is estimated.`
       : "A nearby pick. Its taste is an estimate until someone reviews it.";
   }
   return match >= 80
@@ -408,6 +503,7 @@ function getOtherPicks(candidates: DishDetail[], currentIndex: number) {
 }
 
 export function DecideForMeResultScreen() {
+  const [recordPick] = useState(startPhonePickTiming);
   const navigation = useNavigation<RootNavigation>();
   const repository = getDataRepository();
   const { palette, spacing, radii } = useHungryTheme();
@@ -431,12 +527,14 @@ export function DecideForMeResultScreen() {
     // Read once, as the quiz does, so a flag that loads later cannot move the ring mid-visit.
     decideInitialRadiusMeters({ expose: true }),
   );
+  const radiusChosen = useRef(false);
   const [resultIndex, setResultIndex] = useState(0);
   const route = useRoute<RouteProp<RootStackParamList, "DecideForMeResult">>();
   // Where Decide-for-me was opened from. Discover tracks `decide_for_me_triggered`
   // before navigating; every other entry point is tracked here, once per open.
   const entrySurface = route.params?.surface ?? "direct";
   const answers = route.params?.answers;
+  const requirements = route.params?.requirements;
 
   // The taste vector as it was when the screen opened. Every tap here records a taste signal
   // that moves the stored vector; reading it live would refetch the pool, restart the match
@@ -481,17 +579,14 @@ export function DecideForMeResultScreen() {
   ).current;
 
   const { history: foodHistory, openness } = useFoodHistory();
-  // The last finished load stays on screen while a wider radius loads.
   const [candidatePool, setCandidatePool] = useState<LoadedCandidates>();
-  // The radius the shown picks were found within: wider than asked when the answers needed it.
-  const shownRadius = candidatePool?.radius ?? searchRadius;
-  // Closed stalls are listed after the open ones; this hides them (the "Open now" chip).
+  const shownRadius = searchRadius;
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
   const venueCacheRef = useRef(new Map<string, VenueSummary>());
-  // Dishes the person turned down with "Not for me" are not offered again on this visit.
-  const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Rerolled dishes are skipped only for the current result visit.
+  const [seenIds, setSeenIds] = useState<ReadonlySet<string>>(() => new Set());
   const locationLatitude = effectiveLocation.latitude;
   const locationLongitude = effectiveLocation.longitude;
   useEffect(() => {
@@ -504,6 +599,7 @@ export function DecideForMeResultScreen() {
     let active = true;
     setIsLoadingCandidates(true);
     setLoadFailed(false);
+    setCandidatePool(undefined);
     loadCandidates(
       tasteVector,
       hasTasteProfile,
@@ -512,10 +608,27 @@ export function DecideForMeResultScreen() {
       { latitude: locationLatitude, longitude: locationLongitude },
       profile.maxDishBudget,
       answers,
+      requirements,
       venueCacheRef.current,
+      (entrySurface === "discover" || entrySurface === "push") && answers === undefined,
     ).then(
       (pool) => {
         if (!active) return;
+        // Seek a meal before offering a side, drink or unclassified item. Reuse the
+        // same paired snapshot, keeping explicit radius and dietary choices intact.
+        const wider = nextRadius(searchRadius);
+        if (
+          wider &&
+          !radiusChosen.current &&
+          pool.mealFirst &&
+          !pool.candidates.some((dish) => instantPickCourse(dish) === "meal") &&
+          !requirements?.buildingId &&
+          answers === undefined &&
+          (entrySurface === "discover" || entrySurface === "push")
+        ) {
+          setSearchRadius(wider);
+          return;
+        }
         setCandidatePool(pool);
         setIsLoadingCandidates(false);
       },
@@ -534,38 +647,31 @@ export function DecideForMeResultScreen() {
     isLocationApproximate,
     locationLatitude,
     locationLongitude,
+    entrySurface,
     answers,
     profile.dietaryPreferences,
     profile.maxDishBudget,
     hasTasteProfile,
+    requirements,
     reloadCount,
     searchRadius,
     tasteVector,
   ]);
-  const answerResult = useMemo(
-    () =>
-      // The quiz answers narrow the taste-ranked pool; an answer that would empty it is dropped
-      // and listed in `relaxed`, so the screen can say so.
-      answers
-        ? applyDecideAnswers(candidatePool?.candidates ?? [], answers)
-        : { dishes: candidatePool?.candidates ?? [], relaxed: [] },
-    [answers, candidatePool],
-  );
   const matchingCandidates = useMemo(() => {
     // Openness sets how often a pick is a dish they know versus something new, but a dish never
     // moves above one that matches more than a few points better: the order follows the match.
     return keepScoreOrder(
-      mixByFoodHistory(answerResult.dishes, {
+      mixByFoodHistory(candidatePool?.candidates ?? [], {
         history: foodHistory,
         openness,
         lookup: (dishId) => repository.getDishById(dishId),
       }),
       (candidate) => (hasTasteProfile ? decideTasteScore(tasteVector, candidate) : 0),
     );
-  }, [answerResult, foodHistory, hasTasteProfile, openness, repository, tasteVector]);
+  }, [candidatePool, foodHistory, hasTasteProfile, openness, repository, tasteVector]);
   const candidates = useMemo(
-    () => matchingCandidates.filter((candidate) => !dismissedIds.has(candidate.id)),
-    [dismissedIds, matchingCandidates],
+    () => matchingCandidates.filter((candidate) => !seenIds.has(candidate.id)),
+    [seenIds, matchingCandidates],
   );
   // The stored pick only counts once this visit's pool has loaded (see the clear above).
   const selectedDish = candidates.find((candidate) => candidate.id === storedPick?.id);
@@ -598,7 +704,9 @@ export function DecideForMeResultScreen() {
     isLocationApproximate || loadFailed ? undefined : (candidates[resultIndex] ?? candidates[0]);
   const dishVenueId = dish?.venueId;
   // The Supabase venue cache is partial, so fetch the stall when it is not cached.
-  const cachedVenue = dishVenueId ? repository.getVenueById(dishVenueId) : undefined;
+  const cachedVenue = dishVenueId
+    ? (candidatePool?.venues.get(dishVenueId) ?? repository.getVenueById(dishVenueId))
+    : undefined;
   const [fetchedVenue, setFetchedVenue] = useState<VenueSummary>();
 
   useEffect(() => {
@@ -670,15 +778,17 @@ export function DecideForMeResultScreen() {
     ],
   };
 
-  // Every match was turned down with "Not for me", on this visit or before (food history hides
-  // dismissed dishes too): not the same as nothing nearby.
-  const hasSeenEveryMatch = answerResult.dishes.length > 0 && candidates.length === 0;
+  const hasSeenEveryMatch =
+    !candidatePool?.incomplete && Boolean(candidatePool?.candidates.length) && !candidates.length;
   // A cold open (such as the meal-time push) waits for the server instead of saying "no match".
   const hasNoMatch =
     !isLocationApproximate &&
     !isLoadingCandidates &&
     !loadFailed &&
-    answerResult.dishes.length === 0 &&
+    candidatePool !== undefined &&
+    !candidatePool.incomplete &&
+    !candidatePool.hasUnverifiedHours &&
+    !candidatePool.candidates.length &&
     !selectedDish;
   useEffect(() => {
     if (!hasNoMatch) return;
@@ -689,6 +799,7 @@ export function DecideForMeResultScreen() {
   }, [entrySurface, hasNoMatch, shownRadius]);
 
   const pickRadius = (id: string) => {
+    radiusChosen.current = true;
     const target = Number(id);
     trackAnalyticsEvent("decide_for_me_radius_picked", {
       surface: entrySurface,
@@ -700,6 +811,7 @@ export function DecideForMeResultScreen() {
   };
 
   const widenRadius = (target: number) => {
+    radiusChosen.current = true;
     trackAnalyticsEvent("decide_for_me_radius_expanded", {
       surface: entrySurface,
       from_radius_m: shownRadius,
@@ -717,6 +829,11 @@ export function DecideForMeResultScreen() {
     widenRadius(target);
   };
 
+  const retryCandidates = () => {
+    venueCacheRef.current.clear();
+    setReloadCount((count) => count + 1);
+  };
+
   const radiusKm = (shownRadius / 1000).toFixed(1);
 
   // A new pick starts at the top of the screen and is read out, so the change is not silent.
@@ -729,29 +846,11 @@ export function DecideForMeResultScreen() {
     }
   };
 
-  const handleTryAnother = () => {
+  const advancePick = () => {
     if (!dish) return;
-    trackAnalyticsEvent("decide_reroll", { surface: entrySurface, seen: dismissedIds.size + 1 });
-    recordTasteInteraction({
-      type: "dismissed",
-      surface: "decide",
-      dish,
-      buttonId: "try_another_pick",
-    });
-    setDismissedIds((current) => new Set(current).add(dish.id));
+    setSeenIds((current) => new Set(current).add(dish.id));
     const remaining = candidates.filter((candidate) => candidate.id !== dish.id);
     if (!remaining.length) {
-      // Every match here has been seen: look further out, or say that is everything.
-      const upcomingRadius = nextRadius(shownRadius);
-      if (upcomingRadius) {
-        widenRadius(upcomingRadius);
-        showToast({
-          message: `You've seen every match within ${radiusKm} km. Looking within ${(upcomingRadius / 1000).toFixed(1)} km.`,
-          tone: "info",
-        });
-      } else {
-        showToast({ message: `You've seen every match within ${radiusKm} km.`, tone: "info" });
-      }
       setDecideForMe(undefined);
       return;
     }
@@ -763,16 +862,34 @@ export function DecideForMeResultScreen() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   };
 
+  const handleTryAnother = () => {
+    if (!dish) return;
+    trackAnalyticsEvent("decide_reroll", { surface: entrySurface, seen: seenIds.size + 1 });
+    advancePick();
+  };
+
+  const handleNotForMe = () => {
+    if (!dish) return;
+    recordTasteInteraction({ type: "dismissed", surface: "decide", dish });
+    advancePick();
+  };
+
   anotherPickRef.current = handleTryAnother;
 
-  // The quiz again from question 1; dismissed dishes stay hidden (food history keeps them 30 days).
+  // Start a new quiz and clear the visit’s reroll history.
   const startOver = () => {
-    navigation.replace("DecideForMeQuiz", {});
+    navigation.replace("DecideForMeQuiz", requirements ? { requirements } : {});
   };
 
   const changeAnswers = () => {
-    navigation.replace("DecideForMeQuiz", { answers });
+    navigation.replace("DecideForMeQuiz", { answers, ...(requirements ? { requirements } : {}) });
   };
+
+  useEffect(() => {
+    if (isLocationApproximate) recordPick?.("location");
+    else if (loadFailed) recordPick?.("error");
+    else if (!isLoadingCandidates && candidatePool && !dish) recordPick?.("empty");
+  }, [candidatePool, dish, isLoadingCandidates, isLocationApproximate, loadFailed, recordPick]);
 
   if (isLocationApproximate) {
     return (
@@ -805,9 +922,31 @@ export function DecideForMeResultScreen() {
     );
   }
 
+  const pickHeader = (
+    <View style={[styles.navOverlay, { top: insets.top, zIndex: 10 }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+        onPress={() => navigation.goBack()}
+        style={[styles.navBtn, { backgroundColor: palette.surfaceTranslucent }]}
+      >
+        <AppSymbol
+          name="chevron.backward"
+          fallback={ChevronLeft}
+          color={palette.text}
+          size={22}
+          weight="semibold"
+        />
+      </Pressable>
+      <AppText variant="h3" style={{ flex: 1, textAlign: "center", marginRight: BACK_BUTTON_SIZE }}>
+        Your pick
+      </AppText>
+    </View>
+  );
   if (!dish && isLoadingCandidates) {
     return (
-      <Screen title="Your pick">
+      <View style={{ flex: 1, backgroundColor: palette.bg, justifyContent: "center" }}>
+        {pickHeader}
         <View
           accessible
           accessibilityLabel="Finding a dish near you"
@@ -816,27 +955,54 @@ export function DecideForMeResultScreen() {
         >
           <ActivityIndicator color={palette.orange} size="large" />
         </View>
-      </Screen>
+      </View>
     );
   }
 
   if (!dish) {
     const upcomingRadius = nextRadius(shownRadius);
+    const missingDiet = candidatePool?.dietaryEvidenceMissing;
     return (
       <Screen title="Your pick">
         {/* One line says it once: the header and the buttons carry the rest. */}
         <EmptyState
           title={
-            candidatePool?.onlyClosed
-              ? `Everything within ${radiusKm} km is closed right now`
-              : candidatePool?.hasUnverifiedHours && candidatePool.candidates.length === 0
-                ? "Couldn’t verify opening hours nearby"
-                : hasSeenEveryMatch
-                  ? `You've seen every match within ${radiusKm} km`
-                  : "No match found"
+            missingDiet
+              ? "No verified dietary match nearby"
+              : candidatePool?.onlyClosed
+                ? `Matching stalls within ${radiusKm} km are closed right now`
+                : candidatePool?.hasUnverifiedHours && candidatePool.candidates.length === 0
+                  ? "Couldn’t verify opening hours nearby"
+                  : hasSeenEveryMatch
+                    ? `You've seen every match within ${radiusKm} km`
+                    : candidatePool?.incomplete
+                      ? "Couldn’t check every nearby match"
+                      : "No match found"
+          }
+          body={
+            missingDiet
+              ? "We couldn’t confirm your dietary needs from the available menus. Your preferences are still applied."
+              : undefined
           }
           icon={<MapPinBowlIllustration testID="decide-empty-art" />}
         />
+        {missingDiet && profile.dietaryPreferences.length ? (
+          <Button
+            label="View dietary preferences"
+            variant="secondary"
+            onPress={() =>
+              navigation.navigate("OnboardingStack", {
+                screen: "TasteQuiz",
+                params: { mode: "profile", initialPhase: "dietary", source: "home" },
+              })
+            }
+          />
+        ) : null}
+        {!missingDiet &&
+        !hasSeenEveryMatch &&
+        (candidatePool?.incomplete || candidatePool?.hasUnverifiedHours) ? (
+          <Button label="Try again" onPress={retryCandidates} />
+        ) : null}
         {upcomingRadius ? (
           <Button
             label={`Expand radius to ${(upcomingRadius / 1000).toFixed(1)} km`}
@@ -883,6 +1049,25 @@ export function DecideForMeResultScreen() {
   const openState = candidatePool?.openStateByVenueId.get(dish.venueId);
   const openLabel = formatOpenLabel(openState);
 
+  const openDish = () =>
+    navigation.navigate("DishDetail", {
+      dishId: dish.id,
+      source: "decide_for_me",
+      prefill: dishPrefillFrom(dish),
+    });
+  const openStall = () => {
+    recordTasteInteraction({
+      type: "food_button_click",
+      surface: "decide",
+      dish,
+      buttonId: "view_stall_details",
+    });
+    navigation.navigate("StallDetail", {
+      venueId: dish.venueId,
+      prefill: { venueId: dish.venueId, name: venue?.name || dish.venueName },
+    });
+  };
+
   const handleDirections = () => {
     trackAnalyticsEvent("directions_opened", {
       dish_id: dish.id,
@@ -921,19 +1106,18 @@ export function DecideForMeResultScreen() {
       "system_share",
     );
   };
-  const explanation = buildPickReason(
-    tasteVector,
-    dish,
-    match,
-    hasTasteProfile,
-    dishTrust === "estimated",
-  );
+  const course = candidatePool?.mealFirst ? instantPickCourse(dish) : undefined;
+  const explanation =
+    course === "side"
+      ? "Side or snack. I couldn’t confirm a main course in this selection."
+      : course === "drink"
+        ? "Drink only. I couldn’t confirm a main course in this selection."
+        : course === "unknown"
+          ? "Menu suggestion. Check the portion size before choosing it as a meal."
+          : buildPickReason(tasteVector, dish, match, hasTasteProfile, dishTrust === "estimated");
   const updatedLabel = formatDishUpdated(dish.updatedAt);
   const otherPicks = getOtherPicks(candidates, resultIndex);
   const answerChips = answers ? describeDecideAnswers(answers) : [];
-  const relaxedLabels = answerChips
-    .filter((chip) => answerResult.relaxed.includes(chip.questionId))
-    .map((chip) => chip.label);
 
   const handleOtherPick = (pick: DishDetail) => {
     trackAnalyticsEvent("decide_other_pick", {
@@ -954,30 +1138,7 @@ export function DecideForMeResultScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.bg }}>
-      {/* Navigation Overlay */}
-      <View style={[styles.navOverlay, { top: insets.top, zIndex: 10 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          onPress={() => navigation.goBack()}
-          style={[styles.navBtn, { backgroundColor: palette.surfaceTranslucent }]}
-        >
-          <AppSymbol
-            name="chevron.backward"
-            fallback={ChevronLeft}
-            color={palette.text}
-            size={22}
-            weight="semibold"
-          />
-        </Pressable>
-        <AppText
-          variant="h3"
-          style={{ flex: 1, textAlign: "center", marginRight: BACK_BUTTON_SIZE }}
-        >
-          Your pick
-        </AppText>
-      </View>
-
+      {pickHeader}
       <Animated.ScrollView
         ref={scrollRef as never}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
@@ -1013,7 +1174,10 @@ export function DecideForMeResultScreen() {
               designed
               dishName={dish.name}
               logoUrl={venue?.logoUrl}
-              style={StyleSheet.absoluteFill}
+              style={[
+                StyleSheet.absoluteFill,
+                { alignItems: "flex-end", paddingRight: spacing[4], paddingTop: insets.top },
+              ]}
               iconSize={48}
             />
           )}
@@ -1027,14 +1191,27 @@ export function DecideForMeResultScreen() {
         <View style={{ paddingHorizontal: spacing[4], gap: spacing[6], marginTop: -40 }}>
           {/* What and where come first: the name, price and stall sit above the fold. */}
           <View style={{ gap: spacing[2] }}>
-            <AppText variant="displayBold">{dish.name}</AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View dish details for ${dish.name}`}
+              onPress={openDish}
+            >
+              <AppText variant="displayBold">{dish.name}</AppText>
+            </Pressable>
             <AppText variant="h2" tone="secondary" style={{ color: palette.accentText }}>
               {formatDishPrice(dish)}
             </AppText>
             {stallLine ? (
-              <AppText variant="bodyLarge" tone="secondary">
-                {stallLine}
-              </AppText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`View stall details for ${stallLine}`}
+                hitSlop={{ top: spacing[2], bottom: spacing[2] }}
+                onPress={openStall}
+              >
+                <AppText variant="bodyLarge" tone="secondary">
+                  {stallLine}
+                </AppText>
+              </Pressable>
             ) : null}
             {distanceLabel || updatedLabel ? (
               <AppText variant="body" tone="muted">
@@ -1076,23 +1253,11 @@ export function DecideForMeResultScreen() {
                   style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
                 >
                   {answerChips.map((chip) => (
-                    <Badge
-                      key={chip.questionId}
-                      label={
-                        answerResult.relaxed.includes(chip.questionId)
-                          ? `${chip.label} (left out)`
-                          : chip.label
-                      }
-                      tone="neutral"
-                    />
+                    <Badge key={chip.questionId} label={chip.label} tone="neutral" />
                   ))}
                 </View>
               ) : null}
-              {relaxedLabels.length ? (
-                <AppText variant="bodySmall" tone="secondary">
-                  {`Nothing within ${radiusKm} km fits ${joinLabels(relaxedLabels)} as well as your other answers, so ${relaxedLabels.length === 1 ? "that answer was" : "those answers were"} left out.`}
-                </AppText>
-              ) : null}
+
               <Button
                 label={answerChips.length ? "Change answers" : "Answer a few questions"}
                 variant="ghost"
@@ -1151,6 +1316,13 @@ export function DecideForMeResultScreen() {
             <AppText variant="body" style={{ lineHeight: 22 }}>
               {explanation}
             </AppText>
+            {process.env.EXPO_PUBLIC_ORACLE_PHONE === "1" &&
+            profile.dietaryPreferences.includes("beef_free") &&
+            dish.dietaryFlags.includes("beef_free") ? (
+              <AppText variant="micro" style={{ color: palette.textSecondary }}>
+                No beef listed on the menu. Shared preparation is possible.
+              </AppText>
+            ) : null}
           </Card>
 
           {/* Taste Breakdown: only meaningful against a real profile and verified dish tags. */}
@@ -1194,26 +1366,8 @@ export function DecideForMeResultScreen() {
               }
               onPress={handleShare}
             />
-            <Button
-              label="View stall details"
-              variant="secondary"
-              onPress={() => {
-                recordTasteInteraction({
-                  type: "food_button_click",
-                  surface: "decide",
-                  dish,
-                  buttonId: "view_stall_details",
-                });
-                navigation.navigate("StallDetail", { venueId: dish.venueId });
-              }}
-            />
-            <Button
-              label="See the dish and its reviews"
-              variant="ghost"
-              onPress={() =>
-                navigation.navigate("DishDetail", { dishId: dish.id, source: "decide_for_me" })
-              }
-            />
+            <Button label="View stall details" variant="secondary" onPress={openStall} />
+            <Button label="See the dish and its reviews" variant="ghost" onPress={openDish} />
             {FEATURE_FLAGS.foodPortfolioEnabled ? (
               <Button
                 label="Ate it? Post this dish"
@@ -1294,16 +1448,18 @@ export function DecideForMeResultScreen() {
               })}
             </View>
           ) : null}
+          <Button label="Not for me" variant="ghost" onPress={handleNotForMe} />
           <FeedbackThumbs promptId="decide_pick" />
         </View>
       </Animated.ScrollView>
 
       {/* Action Dock */}
       <View
+        onLayout={recordPick ? () => recordPick("layout") : undefined}
         style={[
           styles.actionDock,
           {
-            backgroundColor: palette.surfaceTranslucent,
+            backgroundColor: palette.surface,
             borderTopColor: palette.inverseSurfaceBarely,
             paddingBottom: Math.max(insets.bottom, spacing[4]),
           },
@@ -1382,10 +1538,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   actionDock: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
     padding: 16,
     borderTopWidth: 1,
   },

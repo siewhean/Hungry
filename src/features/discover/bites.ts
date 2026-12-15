@@ -1,7 +1,8 @@
+import { meetsDecidePriceCap } from "@/features/discovery/decideForMeCandidates";
 import { isRelease01BlockedImageUrl } from "@/constants/release01";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
-import type { Bite, DataRepository, SearchResult } from "@/lib/services/types";
-import type { DishDetail, StallPost } from "@/types/domain";
+import type { Bite, DataRepository, DishPriceEvidence, SearchResult } from "@/lib/services/types";
+import type { DietaryFlag, DishDetail, StallPost } from "@/types/domain";
 import { runsPastHour } from "@/utils/operatingHours";
 
 export type DiscoverCollection =
@@ -305,17 +306,40 @@ export function searchResultToDiscoverBite(result: SearchResult, index: number):
   };
 }
 
+/** The evidence service accepts 50 unique dish IDs per call. Preserve feed order. */
+export async function withQuickBitePriceEvidence(
+  results: readonly SearchResult[],
+  read: (ids: string[]) => Promise<DishPriceEvidence[]>,
+): Promise<SearchResult[]> {
+  const ids = [...new Set(results.map(({ dish }) => dish.id))];
+  const batches: Promise<DishPriceEvidence[]>[] = [];
+  for (let offset = 0; offset < ids.length; offset += 50) {
+    batches.push(read(ids.slice(offset, offset + 50)));
+  }
+  const facts = new Map((await Promise.all(batches)).flat().map((row) => [row.id, row]));
+  return results.flatMap((result) => {
+    const price = facts.get(result.dish.id);
+    return price ? [{ ...result, dish: { ...result.dish, ...price } }] : [];
+  });
+}
+
 /**
  * The bites behind a rail's "See all": the same feed read the Discover rails use,
  * so the list holds the same stalls in the same order. `isFallback` is true when
  * the live read failed and the saved cache answered.
  */
 export async function getDiscoverFeedBites(options: {
+  maxPrice?: number;
   areaName?: string;
   latitude?: number;
   longitude?: number;
   radiusMeters: number;
-}): Promise<{ bites: Bite[]; venueHours: VenueHoursLookup; isFallback: boolean }> {
+}): Promise<{
+  bites: Bite[];
+  dishLookup: DiscoverDishLookup;
+  venueHours: VenueHoursLookup;
+  isFallback: boolean;
+}> {
   const feed = await getHungryService().discovery.listDiscoveryFeedByLocation({
     areaName: options.areaName,
     lat: options.latitude,
@@ -323,11 +347,16 @@ export async function getDiscoverFeedBites(options: {
     radiusMeters: options.radiusMeters,
     limit: DISCOVER_FEED_LIMIT,
   });
+  const readPrices = options.maxPrice !== undefined && getHungryService().discovery.getDishPriceEvidence;
+  const results = readPrices
+    ? await withQuickBitePriceEvidence(feed?.results ?? [], readPrices)
+    : feed?.results ?? [];
   const hoursByVenueId = new Map(
     (feed?.venues ?? []).map((venue) => [venue.id, venue.operatingHours] as const),
   );
   return {
-    bites: (feed?.results ?? []).map(searchResultToDiscoverBite),
+    bites: results.map(searchResultToDiscoverBite),
+    dishLookup: createFeedDishLookup(results),
     venueHours: (venueId) => hoursByVenueId.get(venueId) || undefined,
     isFallback: Boolean(feed?.isFallback),
   };
@@ -365,6 +394,23 @@ export function getDiscoverBiteDistance(
 ): number | undefined {
   const distance = bite.distanceMeters ?? repository.getDishById(bite.dishId)?.distanceMeters;
   return typeof distance === "number" && distance > 0 ? distance : undefined;
+}
+
+/** A recommendation must have evidence for each saved dietary need and any selected cap. */
+export function filterQuickBitesForRequirements(
+  bites: readonly Bite[],
+  repository: DiscoverDishLookup,
+  dietaryFlags: readonly DietaryFlag[],
+  maxPrice?: number,
+): readonly Bite[] {
+  if (dietaryFlags.length === 0 && maxPrice === undefined) return bites;
+  const now = new Date();
+  return bites.filter((bite) => {
+    const dish = repository.getDishById(bite.dishId);
+    if (dietaryFlags.some((flag) => !dish?.dietaryFlags?.includes(flag))) return false;
+    if (maxPrice === undefined) return true;
+    return !!dish && dish.price === bite.price && meetsDecidePriceCap(dish, maxPrice, now);
+  });
 }
 
 export function getDiscoverBiteCollection(
@@ -461,7 +507,9 @@ function buildDiscoverBiteCollections(
     // Every dish near the diner, photos first. The rail is called "Near you".
     quickBites: imagePriorityBites,
     budget: sortBitesByImagePriority(
-      bitesWithImages.filter((bite) => bite.price < BUDGET_PRICE_CEILING),
+      bitesWithImages.filter(
+        (bite) => bite.price > 0 && bite.price < BUDGET_PRICE_CEILING && bite.priceBasis !== "delivery",
+      ),
     ),
     // A rating only counts with some reviews behind it: one 5-star review is not "top rated".
     editorChoice: sortBitesByImagePriority(

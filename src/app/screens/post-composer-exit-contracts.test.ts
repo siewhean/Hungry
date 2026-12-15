@@ -36,3 +36,17 @@ test("Post composer exits return to the home feed instead of replaying stale bac
   );
   assert.match(overlay, /label="Finish later"[\s\S]*reset\(\);[\s\S]*onFinish\?\.\(\);/);
 });
+
+test("post completion guards success, points and failure handling across account switches", () => {
+  const composer = read("src/app/screens/post/PostComposerScreen.tsx");
+  assert.match(composer, /PostComposerScreenInner key=\{ownerId \?\? "guest"\}/);
+  assert.match(
+    composer,
+    /await publishComposerPost\([\s\S]*?\}\);\s*if \(!stillOwnsDraft\(\)\) return;/,
+  );
+  assert.match(
+    composer,
+    /await loadPostPoints\(published.id\) : null;\s*if \(!stillOwnsDraft\(\)\) return;/,
+  );
+  assert.match(composer, /catch \(error\) \{\s*if \(!stillOwnsDraft\(\)\) return;/);
+});

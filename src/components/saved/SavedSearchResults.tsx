@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
-import { AppSymbol, AppText, EmptyState, Input, Skeleton } from "@/components/ui";
+import { AppSymbol, AppText, Button, EmptyState, Input, Skeleton } from "@/components/ui";
 import type { AppSymbolName } from "@/components/ui";
 import {
   SAVED_SEARCH_GROUP_LABELS,
@@ -102,7 +102,6 @@ type ResultsProps = {
   onOpenList: (portfolio: Portfolio) => void;
   onOpenReview: (review: Review) => void;
   onClear: () => void;
-  onRetry: () => void;
 };
 
 /** Search results grouped by kind (Dishes, Stalls, Lists, Reviews), each with its count. */
@@ -113,18 +112,17 @@ export function SavedSearchResults({
   onOpenList,
   onOpenReview,
   onClear,
-  onRetry,
 }: ResultsProps) {
   const { spacing } = useHungryTheme();
   const { results } = search;
 
-  if (search.status === "error") {
+  if (search.status === "error" && results.total === 0) {
     return (
       <EmptyState
         title="Couldn't search your saved items"
         body="Check your connection and try again."
         ctaLabel="Retry"
-        onPress={onRetry}
+        onPress={search.retry}
       />
     );
   }
@@ -206,7 +204,7 @@ export function SavedSearchResults({
     return (
       <EmptyState
         title="No matches"
-        body={`Nothing you saved or reviewed matches "${search.query}".`}
+        body={`Your saved dishes, stalls, own lists and recent reviews had no match for "${search.query}".`}
         ctaLabel="Clear search"
         onPress={onClear}
       />
@@ -215,6 +213,14 @@ export function SavedSearchResults({
 
   return (
     <View style={{ gap: spacing[4] }}>
+      {search.status === "error" ? (
+        <View style={{ gap: spacing[2] }}>
+          <AppText variant="bodySmall" accessibilityLiveRegion="polite">
+            Some saved items could not be searched.
+          </AppText>
+          <Button label="Retry" variant="secondary" onPress={search.retry} />
+        </View>
+      ) : null}
       <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
         {formatSavedSearchCount(results.total)}
         {search.status === "loading" ? " so far" : ""}

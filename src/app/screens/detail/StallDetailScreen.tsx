@@ -200,7 +200,7 @@ function reportStallError(error: unknown, action: string) {
   reportError(error, { screen: "StallDetail", action });
 }
 
-function StallDetailSkeleton({ onBack }: { onBack: () => void }) {
+function StallDetailSkeleton({ onBack, name }: { onBack: () => void; name?: string }) {
   const { spacing, radii, palette } = useHungryTheme();
   const { width: screenWidth } = useWindowDimensions();
 
@@ -213,7 +213,13 @@ function StallDetailSkeleton({ onBack }: { onBack: () => void }) {
         </AppText>
         <View style={{ gap: spacing[1] }}>
           <Skeleton width={150} height={20} />
-          <Skeleton width="70%" height={34} />
+          {name ? (
+            <AppText variant="h2" numberOfLines={2}>
+              {name}
+            </AppText>
+          ) : (
+            <Skeleton width="70%" height={34} />
+          )}
           <Skeleton width="40%" height={24} />
         </View>
         <Skeleton width="100%" height={80} borderRadius={radii.lg} />
@@ -233,6 +239,7 @@ function StallDetailSkeleton({ onBack }: { onBack: () => void }) {
 
 type Props = NativeStackScreenProps<RootStackParamList, "StallDetail">;
 
+const EMPTY_DIETARY_FLAGS: string[] = [];
 const EMPTY_DISHES: DishDetail[] = [];
 
 /** "https://www.laksa.sg/menu" -> "laksa.sg/menu". */
@@ -394,6 +401,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
     venueId: string;
     dishes: DishDetail[];
     stale: boolean;
+    isSelection: boolean;
   }>();
   const [menuLoadFailed, setMenuLoadFailed] = useState(false);
   const [menuRefreshing, setMenuRefreshing] = useState(false);
@@ -545,7 +553,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const [refinements, setRefinements] = useState<{ venueId: string; data: StallRefinements }>();
   const [statusClock, setStatusClock] = useState(() => Date.now());
   const [activeMenuCategory, setActiveMenuCategory] = useState(ALL_MENU_CATEGORY);
-  const [activeDietaryFlags, setActiveDietaryFlags] = useState<string[]>([]);
+  const [selectedFlags, setActiveDietaryFlags] = useState<string[]>();
+  const activeDietaryFlags =
+    selectedFlags ??
+    (process.env.EXPO_PUBLIC_ORACLE_PHONE === "1"
+      ? profile.dietaryPreferences
+      : EMPTY_DIETARY_FLAGS);
   const [hoursExpanded, setHoursExpanded] = useState(false);
   const [menuQuery, setMenuQuery] = useState("");
   const [visibleMenuItemCount, setVisibleMenuItemCount] = useState(INITIAL_MENU_ITEM_COUNT);
@@ -631,7 +644,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
       .then((page) => {
         if (!active) return;
         const stale = "isFallback" in page && page.isFallback === true;
-        setLoadedMenu({ venueId: targetVenueId, dishes: page.dishes, stale });
+        setLoadedMenu({
+          venueId: targetVenueId,
+          dishes: page.dishes,
+          stale,
+          isSelection: "isSelection" in page && page.isSelection === true,
+        });
         setMenuNextCursor(stale ? undefined : page.nextCursor);
         setMenuRefreshing(false);
       })
@@ -1105,7 +1123,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
   };
 
   if (Boolean(venueId) && !venue && !hasLoadedVenueDetail) {
-    return <StallDetailSkeleton onBack={goBackOrHome} />;
+    const prefill = route.params?.prefill;
+    return (
+      <StallDetailSkeleton
+        onBack={goBackOrHome}
+        name={prefill?.venueId === venueId ? prefill.name : undefined}
+      />
+    );
   }
 
   if (!venue && venueLoadFailed) {
@@ -1519,8 +1543,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
             showsVerticalScrollIndicator={false}
             onScroll={onScroll}
             scrollEventThrottle={16}
-            contentContainerStyle={{
-              paddingBottom:
+            testID="stall-detail-scroll"
+            // Reserve the toolbar outside the viewport. End padding alone allows the
+            // search field and menu rows to slide underneath its floating buttons.
+            style={{
+              flex: 1,
+              marginBottom:
                 Math.max(insets.bottom, spacing[3]) + DETAIL_ACTION_BAR_CLEARANCE + spacing[4],
             }}
           >
@@ -2151,6 +2179,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                       </AppText>
                     ) : null}
                   </View>
+                  {currentMenu?.isSelection ? (
+                    <AppText variant="bodySmall" tone="secondary">
+                      Selected dishes only. The stall may offer more.
+                    </AppText>
+                  ) : null}
                   {staleMenu ? (
                     <View style={{ alignItems: "flex-start", gap: spacing[1] }}>
                       <AppText variant="bodySmall" tone="secondary">

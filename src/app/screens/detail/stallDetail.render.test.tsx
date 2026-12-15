@@ -83,6 +83,18 @@ test("STALL-V1: Back and Share sit in a raised wrapper so the hero photo cannot 
   }
 });
 
+test("the stall menu viewport ends above the floating toolbar", async () => {
+  const view = await openStall();
+  const viewport = view.container.querySelector<HTMLElement>('[data-testid="stall-detail-scroll"]');
+  const toolbar = view.container.querySelector<HTMLElement>('[data-testid="stall-action-bar"]');
+  assert.ok(viewport && toolbar);
+  assert.ok(!viewport.contains(toolbar));
+  const reserve = Number.parseFloat(viewport.style.marginBottom);
+  const toolbarBottom = Number.parseFloat(toolbar.style.bottom);
+  assert.ok(reserve > toolbarBottom + 48, "reserve the buttons and their bottom inset");
+  assert.ok(!viewport.style.paddingBottom, "the scroll viewport has no duplicate padding");
+});
+
 test("STALL-2: the hours toggle holds only the status; today and each day are their own text", async () => {
   const view = await openStall();
   const toggle = view.findByLabel(/^Opening hours, /) ?? (null as unknown as HTMLElement);
@@ -266,8 +278,13 @@ test("live stall shows the header before its independently retryable menu", asyn
   });
   restores.push(() => setServiceProvider(base));
 
-  const view = await openStall();
+  const view = await renderScreen(StallDetailScreen as never, {
+    name: "StallDetail",
+    params: { venueId: STALL, prefill: { venueId: STALL, name: venue.name } },
+  });
   assert.match(view.text(), /Loading stall/);
+  assert.ok(view.findByText(venue.name));
+  assert.ok(!view.findByLabel(`${venue.name}, copy stall name`));
   assert.deepEqual(menuCursors, []);
   getHungryService().discovery.listStallMenuPage = undefined;
   await act(async () => resolveHeader(venue));

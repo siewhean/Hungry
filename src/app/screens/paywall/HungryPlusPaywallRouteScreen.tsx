@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Image } from "react-native";
+import { Asset } from "expo-asset";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { HungryPlusPaywallScreen } from "@/features/paywall/HungryPlusPaywall";
@@ -19,8 +19,8 @@ const LAKSA_FRONT_ASSET = require("../../../../assets/rive/costumes/laksa/front.
 export function HungryPlusPaywallRouteScreen({ navigation, route }: Props) {
   const source = route.params?.source ?? "settings";
   const heroCostume = useMemo(() => {
-    const resolved = Image.resolveAssetSource(LAKSA_FRONT_ASSET);
-    return resolved?.uri ? { slug: "laksa", frontUrl: resolved.uri } : undefined;
+    const { uri } = Asset.fromModule(LAKSA_FRONT_ASSET);
+    return uri ? { slug: "laksa", frontUrl: uri } : undefined;
   }, []);
 
   const analyticsClient = useMemo<AnalyticsClient>(

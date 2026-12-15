@@ -954,50 +954,36 @@ test("an answer with nothing to filter on leaves the empty state alone", async (
   assert.match(view.text(), /No dishes/, "the empty state stays when the reading adds nothing");
 });
 
-test("parsed filters that find nothing fall back to the whole text, with a note and the chip kept (SR4-2)", async () => {
+test("an empty search preserves explicit dietary and price requirements until removed", async () => {
   const requests: CatalogPageRequest[] = [];
   stubCatalog({
     listDishes: async (request) => {
       requests.push(request);
-      // Dietary tags are sparse: only the plain text finds the dish.
-      const filtered = (request.dietaryFlags?.length ?? 0) > 0;
-      return page(filtered ? [] : [dishCard("1", { name: "Vegetarian Bee Hoon" })]);
+      const constrained = (request.dietaryFlags?.length ?? 0) > 0 || request.maxPrice !== undefined;
+      return page(constrained ? [] : [dishCard("1", { name: "Vegetarian Bee Hoon" })]);
     },
     listPlaces: async () => [],
   });
-  const view = await renderResults({ browseMode: "dishes", initialQuery: "vegetarian bee hoon" });
-  // The empty result switches to the whole text in a second step, which loads after its own pause.
-  await wait(500);
-  await wait(500);
-  const first = requests[0];
-  assert.equal(first?.query, "bee hoon");
-  assert.deepEqual(first?.dietaryFlags, ["vegetarian"]);
-  const last = requests.at(-1);
-  assert.equal(last?.query, "bee hoon", "the dish words are searched, with the filters dropped");
-  assert.deepEqual(last?.dietaryFlags, []);
-  assert.match(view.text(), /Vegetarian Bee Hoon/);
-  const note = view.findByTestId("search-parsed-relaxed-note");
-  assert.ok(note, "the note says why the results changed");
-  assert.match(note.textContent ?? "", /Nothing matched with Vegetarian/);
-  assert.match(note.textContent ?? "", /these results are for "bee hoon"/);
-  assert.ok(view.findByLabel(/^Vegetarian, from your search/), "the chip stays");
-  assert.equal(view.findByText("No dishes"), null);
-  const relaxedEvent = getTrackedAnalyticsEvents().find(
-    (event) => event.event === "search_parse_relaxed",
-  );
-  assert.equal(relaxedEvent?.properties.part_count, 1);
-  assert.equal(
-    getTrackedAnalyticsEvents().some((event) => event.event === "search_zero_results"),
-    false,
-    "a search that is retried with the whole text is not a zero-result search",
-  );
+  const view = await renderResults({
+    browseMode: "dishes",
+    initialQuery: "vegetarian bee hoon under $5",
+  });
+  await wait(1000);
+  assert.ok(requests.length > 0);
+  assert.ok(requests.every((request) =>
+    request.query === "bee hoon" &&
+    request.dietaryFlags?.includes("vegetarian") &&
+    request.maxPrice === 5
+  ));
+  assert.doesNotMatch(view.text(), /Vegetarian Bee Hoon/);
+  assert.ok(view.findByTestId("search-empty-state"));
+  assert.ok(view.findByLabel(/^Vegetarian, from your search/));
 
-  // Removing the chip searches "vegetarian" as a word, and the note goes away.
   await view.press(view.findByLabel(/^Vegetarian, from your search/));
   await wait(400);
-  assert.equal(view.findByTestId("search-parsed-relaxed-note"), null);
   assert.equal(requests.at(-1)?.query, "vegetarian bee hoon");
   assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
+  assert.equal(requests.at(-1)?.maxPrice, 5);
 });
 
 test("a halal request never displays unconfirmed matches", async () => {
@@ -1019,7 +1005,7 @@ test("a halal request never displays unconfirmed matches", async () => {
     /3 matching dishes have unconfirmed Halal status/,
   );
   assert.ok(view.findByTestId("search-empty-state"));
-  assert.ok(view.findByText("Nearest matches"));
+  assert.equal(view.findByText("Nearest matches"), null);
   assert.ok(view.findByText("Add this dish"));
 });
 

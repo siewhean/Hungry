@@ -23,7 +23,10 @@ afterEach(() => {
   resetServiceProvider();
 });
 
-function install(mode: "supabase" | "mock", options: { failFirstPage?: boolean } = {}) {
+function install(
+  mode: "supabase" | "mock",
+  options: { failFirstPage?: boolean; status?: number } = {},
+) {
   const feedRequests: DiscoveryLocationFeedRequest[] = [];
   let counts = 0;
   const mock = getServiceProvider();
@@ -36,6 +39,7 @@ function install(mode: "supabase" | "mock", options: { failFirstPage?: boolean }
         ...mock.service.discovery,
         listDiscoveryFeedByLocation: async (request) => {
           feedRequests.push(request);
+          if (options.status && feedRequests.length === 1) throw { status: options.status };
           if (options.failFirstPage && request.limit === DISCOVER_FIRST_PAGE_LIMIT) {
             throw new Error("network down");
           }
@@ -128,4 +132,35 @@ test("a picked mall reads around the mall itself, not its planning area's centre
   assert.equal(place.radiusMeters, DISCOVER_AREA_RADIUS_METERS);
   assert.ok(Math.abs(place.geoCellLatitude - coordinate.latitude) < 0.002);
   assert.ok(Math.abs(place.geoCellLongitude - coordinate.longitude) < 0.002);
+});
+
+test("Splash and Home share a single retry after a temporary server failure", async () => {
+  const reads = install("supabase", { status: 503 });
+  const args = getDiscoverReadArgs(useLocationStore.getState());
+  await Promise.all([warmHomeFeed(), loadDiscoverFirstPage(catalogRequestScope(), args)]);
+  assert.equal(reads.feedRequests.length, 2);
+  assert.deepEqual(reads.feedRequests[1], reads.feedRequests[0]);
+});
+
+for (const status of [401, 403, 429]) {
+  test(`Home does not automatically repeat HTTP ${status}`, async () => {
+    const reads = install("supabase", { status });
+    await warmHomeFeed();
+    assert.equal(reads.feedRequests.length, 1);
+  });
+}
+
+test("a GPS timeout retries the nearest named area without claiming an empty area is authoritative", async () => {
+  const reads = install("supabase", { status: 504 });
+  const args = {
+    ...getDiscoverReadArgs(useLocationStore.getState()),
+    areaName: undefined,
+    geoCellLatitude: 1.338,
+    geoCellLongitude: 103.698,
+  };
+  await assert.rejects(loadDiscoverFirstPage(catalogRequestScope(), args), { status: 504 });
+  assert.deepEqual(
+    reads.feedRequests.map((r) => r.areaName),
+    [undefined, "Pioneer"],
+  );
 });

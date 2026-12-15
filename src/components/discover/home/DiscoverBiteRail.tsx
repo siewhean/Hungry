@@ -152,14 +152,14 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           </View>
         ) : null}
         <View style={chrome.biteCardBody}>
-          <AppText variant="bodySmallBold" numberOfLines={1} style={{ color: palette.text }}>
+          <AppText variant="bodySmallBold" style={{ color: palette.text }}>
             {bite.dishName}
           </AppText>
           <AppText variant="micro" style={{ color: palette.textSecondary }} numberOfLines={1}>
             {bite.venueName}
           </AppText>
           {reason ? (
-            <AppText variant="micro" tone="accent" numberOfLines={1}>
+            <AppText variant="micro" tone="accent" numberOfLines={2}>
               {reason}
             </AppText>
           ) : null}

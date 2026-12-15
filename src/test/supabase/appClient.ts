@@ -37,6 +37,7 @@ export function installFakeSupabase() {
   };
   const functions: AppFunctionsFake = { calls: [], results: {} };
   const base = fake.client();
+  const rpcCredentials: { name: string; token: string | null }[] = [];
 
   const record =
     (method: string, result: () => object) =>
@@ -57,7 +58,7 @@ export function installFakeSupabase() {
     auth: {
       ...base.auth,
       getSession: async () => ({
-        data: { session: auth.userId ? { user: { id: auth.userId, email: auth.email } } : null },
+        data: { session: auth.userId ? { user: { id: auth.userId, email: auth.email }, access_token: `test-token:${auth.userId}` } : null },
         error: null,
       }),
       getUser: record("getUser", () => ({
@@ -83,9 +84,23 @@ export function installFakeSupabase() {
   };
   const originalLoad = internals._load;
   internals._load = function load(request: string, ...rest: unknown[]) {
-    if (request === "@supabase/supabase-js") return { createClient: () => client };
+    if (request === "@supabase/supabase-js") {
+      return {
+        createClient: (_url: string, _key: string, options?: { accessToken?: () => Promise<string> }) => {
+          const accessToken = options?.accessToken;
+          if (!accessToken) return client;
+          return {
+            ...client,
+            rpc: async (name: string, args?: Record<string, unknown>) => {
+              rpcCredentials.push({ name, token: await accessToken() });
+              return client.rpc(name, args);
+            },
+          };
+        },
+      };
+    }
     return originalLoad.call(this, request, ...rest);
   };
 
-  return { fake, auth, functions };
+  return { fake, auth, functions, rpcCredentials };
 }

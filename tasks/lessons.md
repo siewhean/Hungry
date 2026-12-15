@@ -145,3 +145,7 @@
 - In React Native Web, a Pressable rendered as a button cannot contain another button, and native-only `accessible` props should not reach raw SVG DOM nodes. Browser smoke should select the visible Stitch tab before asserting content in a non-default tab.
 
 - Exercise the hosted `extra_float_digits` setting when a pagination cursor carries a float through JSON. Check that ties survive each page and that legacy continuation uses the same score.
+
+- 13 Dec 2026 · Distinguish OCI-hosted PostgreSQL from HUNGRYDB. Check the actual device against source rows and label snapshots and estimated vectors explicitly.
+
+- When an ingredient assessment is unavailable, do not infer absence from dish names or legacy negative tags. Keep reviewed menu claims scoped to the matching item and outlet, including after enrichment.

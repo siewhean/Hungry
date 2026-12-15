@@ -105,6 +105,10 @@ To override these locally, you can use `.env.development` or modify the constant
 
 ## Project Status
 
+13 December 2026 · [Hosted private HUNGRYDB pilot](scripts/oracle-phone/README.md) verified on one iPhone for Pioneer Discover and a recommendation. Shared rollout remains closed.
+
+The [product parity integration](tasks/product-parity-acceptance.md) has a local one-tap dish flow and related constraint, contribution, merchant, catalogue and checkout safeguards. Independent mock-browser checks passed for the decision journey. The external pilot remains gated on authenticated staging, signed-device and per-workflow evidence.
+
 The local Wave 2 and 3 integration is tracked under `NOV26-WAVES-2-3` in [verification](tasks/verification.md#nov26-waves-2-3). The database smoke checks and full unit suite passed, and an iPhone simulator reached guest Home and Dish Detail. Hosted staging, native accessibility, and signed-device acceptance remain open.
 
 Home and Profile use the pre-Wave hierarchy with the new sections integrated. See [layout verification](tasks/verification.md#home-profile-layout-restore).

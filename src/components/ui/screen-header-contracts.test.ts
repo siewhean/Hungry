@@ -243,7 +243,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /const columnGap = spacing\[2\]/);
   assert.match(discover, /const rowGap = spacing\[1\.5\]/);
   assert.match(discover, /const columnCardWidth = \(cardWidth - columnGap\) \/ 2/);
-  assert.match(discover, /const maxTallCardHeight = columnCardWidth \* 1\.1/);
+  assert.match(discover, /const maxTallCardHeight = columnCardWidth \* 1\.32/);
   assert.match(
     discover,
     /const cardImageHeight = Math\.max\(0, Math\.floor\(tallCardHeight - compactCardDetailsHeight\)\)/,
@@ -379,8 +379,8 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /const quickBitePool = useMemo\([\s\S]*filterDiscoverBites\(discoverBiteCollections\.quickBites\)/,
   );
-  assert.match(discover, /const discoverRailCardWidth = screenWidth \* 0\.55/);
-  assert.match(discover, /const discoverRailImageHeight = 130/);
+  assert.match(discover, /const discoverRailCardWidth = Math\.round\(Math\.min\(screenWidth \* 0\.43, 184\)\)/);
+  assert.match(discover, /const discoverRailImageHeight = discoverRailCardWidth/);
   assert.match(
     discover,
     /const decisionCardWidth = \(screenWidth - semanticSpacing\.screenEdge \* 2 - decisionCardGap\) \/ 2/,
@@ -591,7 +591,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.doesNotMatch(discover, /import \{ DecideForMeCard \}/);
   assert.match(
     discover,
-    /\/\* Decision action chips \*\/[\s\S]*<View style=\{\{ flexDirection: "row", gap: decisionCardGap \}\}>[\s\S]*onPress=\{handleDecideForMe\}[\s\S]*Decide for me[\s\S]*<\/View>[\s\S]*navigateOnce\(navigation, "WheelStack", \{ screen: "WheelHome" \}\)[\s\S]*\{wheelCtaLabel\}/,
+    /\/\* Decision action chips \*\/[\s\S]*<View style=\{\{ flexDirection: "row", gap: decisionCardGap \}\}>[\s\S]*onPress=\{handleDecideForMe\}[\s\S]*Pick a dish now[\s\S]*<\/View>[\s\S]*navigateOnce\(navigation, "WheelStack", \{ screen: "WheelHome" \}\)[\s\S]*\{wheelCtaLabel\}/,
   );
   // HOME-X8 / HOME-26: the wheel button needs its route, and says "with friends" only when
   // party mode ships. Decide for me and the wheel sit side by side (sh, 2026-11-04 16:07Z).
@@ -602,7 +602,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(
     discover,
-    /const handleDecideForMe = \(\) => \{[\s\S]*navigation\.navigate\("DecideForMeQuiz"\)/,
+    /const handleDecideForMe = \(\) => \{[\s\S]*navigation\.navigate\("DecideForMeResult", \{\s*surface: "discover",\s*requirements:/,
   );
   assert.match(
     discover,
@@ -643,7 +643,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(
     discover,
-    /const discoverAreaCountLabel = isSupabaseDataSource[\s\S]*\? getDiscoverAreaCountLabel\(\{[\s\S]*isFeedLoaded:\s*supabaseDiscoveryFeed !== null && \(!isDiscoverFeedPartial \|\| isDiscoverFeedFirstPageOnly\),[\s\S]*isFirstPageOnly: isDiscoverFeedFirstPageOnly,[\s\S]*rpcCount: areaVenueCount,[\s\S]*: String\(areaVenues\.length\)/,
+    /const discoverAreaCountLabel = isSupabaseDataSource[\s\S]*\? getDiscoverAreaCountLabel\(\{[\s\S]*isFeedLoaded: supabaseDiscoveryFeed !== null,\s*isFirstPageOnly: sampledArea \|\| isDiscoverFeedPartial \|\| isDiscoverFeedFirstPageOnly,[\s\S]*rpcCount: sampledArea \? null : areaVenueCount,[\s\S]*: String\(areaVenues\.length\)/,
   );
   // A new area's incomplete feed cannot inherit the previously displayed total.
   assert.match(discover, /const shownCountLabel = discoverAreaCountLabel;/);
@@ -767,7 +767,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /const bitesWithImages = syncedBites[\s\S]*\.map/);
   assert.doesNotMatch(quickBites, /mockDishes/);
   assert.doesNotMatch(quickBites, /DISH_IMAGE_URLS/);
-  assert.match(quickBites, /return collectionBites\s*\.map/);
+  assert.match(quickBites, /filterQuickBitesForRequirements\([\s\S]*?return eligible\.map/);
   assert.doesNotMatch(
     quickBites,
     /collectionBites\.some\(\(collectionBite\) => collectionBite\.id === bite\.id\)/,
@@ -804,7 +804,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /quickBites: imagePriorityBites/);
   assert.match(
     discoverBites,
-    /budget: sortBitesByImagePriority\(\s*bitesWithImages\.filter\(\(bite\) => bite\.price < BUDGET_PRICE_CEILING\),?\s*\)/,
+    /budget: sortBitesByImagePriority\(\s*bitesWithImages\.filter\(\s*\(bite\) => bite\.price > 0 && bite\.price < BUDGET_PRICE_CEILING && bite\.priceBasis !== "delivery",?\s*\),?\s*\)/,
   );
   // Top rated needs a rating and some reviews behind it.
   assert.match(

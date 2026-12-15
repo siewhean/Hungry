@@ -79,6 +79,7 @@ export async function publishComposerPost(options: PublishComposerPostOptions) {
   const repository = getDataRepository();
   const service = getHungryService();
   const state = useComposerStore.getState();
+  const ownerId = useSessionStore.getState().authenticatedUserId;
   const storedProfile = useProfileStore.getState().profile;
   const guestProfile = repository.getProfile(false);
   const profile =
@@ -86,6 +87,9 @@ export async function publishComposerPost(options: PublishComposerPostOptions) {
       ? repository.getProfile(true)
       : storedProfile;
   const { dish, venueId } = await resolvePublishTarget(repository, service, options);
+  if (useSessionStore.getState().authenticatedUserId !== ownerId) {
+    throw new Error("Sign back into the account that started this draft.");
+  }
   const shouldPublishPost = options.publishMode === "both" || options.publishMode === "post";
   const shouldSubmitReview =
     options.publishMode === "review" ||
@@ -127,7 +131,10 @@ export async function publishComposerPost(options: PublishComposerPostOptions) {
       // Same rule as the review editor when no explicit Yes/No was given.
       wouldRecommend: resolveWouldRecommend(undefined, state.rating),
       clientReviewId,
-    });
+    }, ownerId ?? undefined);
+    if (useSessionStore.getState().authenticatedUserId !== ownerId) {
+      throw new Error("Sign back into the account that started this draft.");
+    }
   }
 
   if (!shouldPublishPost) {
@@ -160,6 +167,11 @@ export async function publishComposerPost(options: PublishComposerPostOptions) {
       avatarUrl: profile.avatarUrl,
     },
   });
+
+  // A completed upload belongs to the session that submitted it.
+  if (useSessionStore.getState().authenticatedUserId !== ownerId) {
+    throw new Error("Sign back into the account that started this draft.");
+  }
 
   const transformedPost = biteToStallPost(bite, {
     authorAvatarUrl: bite.authorAvatar ?? profile.avatarUrl ?? bite.photoUrl,

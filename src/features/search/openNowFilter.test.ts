@@ -57,11 +57,11 @@ test("the structured schedule wins over listed hours, as on the stall page", () 
   );
 });
 
-test("a stall whose hours are not read yet stays until they are", () => {
+test("a stall whose hours are not read yet is withheld", () => {
   const items = [stallCard("unread"), stallCard("closed")];
   assert.deepEqual(
     filterOpenNow("stalls", items, known, NOON).map((item) => item.id),
-    ["unread"],
+    [],
   );
 });
 

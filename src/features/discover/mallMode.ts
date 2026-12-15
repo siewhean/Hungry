@@ -3,6 +3,7 @@
  * "For you" (dishes ranked by their own palate) and "What's here" (every stall, filterable).
  * Pure: the screen passes the dishes and stalls it already holds.
  */
+import { tasteTrust } from "@/lib/ai/tasteTrust";
 import { rankDecideCandidates } from "@/features/discovery/decideForMeCandidates";
 import { shouldShowMatchPercent } from "@/features/discover/personalFeedback";
 import {
@@ -56,16 +57,27 @@ function joinWords(words: string[]): string {
 /** One line on why the dish suits this palate. */
 export function forYouReason(dish: DishDetail, userVector: TasteVector): string {
   if (!hasPersonalTasteProfile(userVector)) return "Popular here";
+  const trust = tasteTrust(dish);
+  if (trust === "unknown") return "";
   const sharedStrong = AXIS_NAMES.filter(
     ({ key }) => dish.tasteVector[key] >= STRONG_LEVEL && userVector[key] >= STRONG_LEVEL,
   ).map(({ label }) => label);
-  if (sharedStrong.length)
-    return `${capitalise(joinWords(sharedStrong.slice(0, 2)))}, the way you like it`;
+  if (sharedStrong.length) {
+    const flavours = joinWords(sharedStrong.slice(0, 2));
+    return trust === "estimated"
+      ? `Likely ${flavours}`
+      : `${capitalise(flavours)}, the way you like it`;
+  }
   const sharedMild = AXIS_NAMES.filter(
     ({ key }) => dish.tasteVector[key] <= MILD_LEVEL && userVector[key] <= MILD_LEVEL,
   ).map(({ label }) => label);
-  if (sharedMild.length) return `Mild on ${joinWords(sharedMild.slice(0, 2))}, as you prefer`;
-  return "Close to your palate";
+  if (sharedMild.length) {
+    const flavours = joinWords(sharedMild.slice(0, 2));
+    return trust === "estimated"
+      ? `Likely not very ${sharedMild[0]}`
+      : `Mild on ${flavours}, as you prefer`;
+  }
+  return trust === "estimated" ? "Taste may vary" : "Close to your palate";
 }
 
 function capitalise(text: string): string {
@@ -136,6 +148,7 @@ export function rankForYou(
     dish,
     matchPercent:
       hasPalate &&
+      tasteTrust(dish) === "verified" &&
       shouldShowMatchPercent({
         profileTrusted: options.profileTrusted ?? true,
         dishConfidence: dish.tasteConfidence,

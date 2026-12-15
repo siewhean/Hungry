@@ -6,6 +6,7 @@ import {
   Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +16,7 @@ import { StandardText as Text } from "@/components/ui/AppText";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import { confirmHaptic, tapHaptic } from "@/lib/haptics";
+import { WEB_LINKS } from "@/constants/links";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
@@ -177,8 +179,8 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
   heroCostume = null,
   isBetaMode = false,
   analyticsClient,
-  termsUrl = "https://hungry.app/terms",
-  privacyUrl = "https://hungry.app/privacy",
+  termsUrl = WEB_LINKS.terms,
+  privacyUrl = WEB_LINKS.privacy,
   onClose,
   onSubscribed,
 }) => {
@@ -193,8 +195,12 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
 
   const analytics = useMemo(() => createPaywallAnalytics(analyticsClient), [analyticsClient]);
 
-  const { plans, isPurchasing, isRestoring, purchasePlan, restorePurchases } =
-    useHungryPlusPurchases();
+  const canUseStore = !isBetaMode && (Platform.OS === "ios" || Platform.OS === "android");
+  const {
+    plans, isLoadingOfferings, isPurchasing, isRestoring, hasHungryPlus,
+    purchasePlan, restorePurchases, retryOfferings,
+  } = useHungryPlusPurchases(canUseStore);
+  const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? plans[0];
 
   useEffect(() => {
     analytics.trackViewed({
@@ -231,19 +237,21 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
   }, [analytics, heroCostume?.slug]);
 
   const handlePrimaryPurchase = useCallback(async () => {
+    if (!selectedPlan || isLoadingOfferings || hasHungryPlus) return;
+    const planId = selectedPlan.id;
     tapHaptic();
-    analytics.trackPurchaseStarted(selectedPlanId, source);
+    analytics.trackPurchaseStarted(planId, source);
 
-    const outcome = await purchasePlan(selectedPlanId);
+    const outcome = await purchasePlan(planId);
     if (outcome.success) {
       confirmHaptic();
-      analytics.trackPurchaseSucceeded(selectedPlanId, source);
-      onSubscribed?.(selectedPlanId);
+      analytics.trackPurchaseSucceeded(planId, source);
+      onSubscribed?.(planId);
       return;
     }
 
     analytics.trackPurchaseFailed(
-      selectedPlanId,
+      planId,
       outcome.errorMessage ?? "cancelled",
       Boolean(outcome.cancelled),
     );
@@ -251,20 +259,22 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
     if (!outcome.cancelled && outcome.errorMessage) {
       Alert.alert("Unable to complete purchase", outcome.errorMessage);
     }
-  }, [analytics, onSubscribed, purchasePlan, selectedPlanId, source]);
+  }, [analytics, hasHungryPlus, isLoadingOfferings, onSubscribed, purchasePlan, selectedPlan, source]);
 
   const handleRestore = useCallback(async () => {
     tapHaptic();
-    const active = await restorePurchases();
-    analytics.trackRestored(active);
-    if (active) {
+    const result = await restorePurchases();
+    analytics.trackRestored(result === "restored");
+    if (result === "restored") {
       Alert.alert("Hungry Plus restored", "Welcome back! Your benefits are active.");
       onSubscribed?.(selectedPlanId);
-    } else {
+    } else if (result === "not_found") {
       Alert.alert(
         "No active subscription found",
         "We could not find an active Hungry Plus entitlement for this account.",
       );
+    } else {
+      Alert.alert("Could not check purchases", "Check your connection and try again.");
     }
   }, [analytics, onSubscribed, restorePurchases, selectedPlanId]);
 
@@ -273,8 +283,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
     onClose();
   }, [analytics, onClose, source]);
 
-  const yearlyPlan = plans.find((p) => p.id === "yearly");
-  const heroCtaLabel = isBetaMode ? "Try Hungry Plus free" : "Start 7-Day Free Trial";
+  const heroCtaLabel = isBetaMode ? "Explore Hungry Plus" : "See plans";
 
   return (
     <View style={styles.root}>
@@ -337,7 +346,7 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
             />
           </View>
 
-          <Text style={styles.heroTitle}>Try Hungry Plus ✦</Text>
+          <Text style={styles.heroTitle}>Hungry Plus</Text>
           <Text style={styles.heroSubtitle}>
             Find your next favourite stall faster. Smart taste tuning, Home Screen widgets, squad
             picks, and daily Munchy outfits.
@@ -356,19 +365,11 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
             />
           </View>
 
-          <Text style={styles.heroAnchorCopy}>
-            {isBetaMode ? (
-              <>
-                <Text style={styles.boldWhite}>Free during beta. </Text>
-                Plans from {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"} after launch.
-              </>
-            ) : (
-              <>
-                <Text style={styles.boldWhite}>7 days free. </Text>
-                From {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"} after trial.
-              </>
-            )}
-          </Text>
+          {selectedPlan && !hasHungryPlus ? (
+            <Text style={styles.heroAnchorCopy}>
+              {selectedPlan.priceString} · {selectedPlan.billingSubtitle}
+            </Text>
+          ) : null}
         </LinearGradient>
 
         <Pressable
@@ -473,35 +474,44 @@ export const HungryPlusPaywall: React.FC<HungryPlusPaywallProps> = ({
               <PlanCard
                 key={plan.id}
                 plan={plan}
-                selected={plan.id === selectedPlanId}
+                selected={plan.id === selectedPlan?.id}
                 onSelect={handleSelectPlan}
               />
             ))}
           </View>
 
-          <Text style={styles.reassuranceBold}>Cancel anytime in Settings. No fees.</Text>
-          {isBetaMode ? (
-            <Text style={styles.reassuranceSub}>
-              <Text style={styles.boldWhite}>Free during beta. </Text>
-              These prices start at launch.
-            </Text>
-          ) : null}
-
           <View style={styles.bottomCtaWrap}>
-            <SpringPillButton
-              label={heroCtaLabel}
-              loading={isPurchasing}
-              onPress={handlePrimaryPurchase}
-            />
+            {hasHungryPlus ? (
+              <Text style={styles.reassuranceSub}>Hungry Plus is active.</Text>
+            ) : isLoadingOfferings ? (
+              <ActivityIndicator accessibilityLabel="Loading store plans" />
+            ) : selectedPlan ? (
+              <SpringPillButton
+                label={`Continue · ${selectedPlan.priceString}`}
+                loading={isPurchasing}
+                onPress={handlePrimaryPurchase}
+              />
+            ) : (
+              <>
+                <Text style={styles.reassuranceSub}>Store plans are currently unavailable.</Text>
+                {canUseStore ? (
+                  <SpringPillButton label="Retry store plans" onPress={retryOfferings} />
+                ) : null}
+              </>
+            )}
           </View>
 
           <View style={styles.footerLinksRow}>
-            <Pressable onPress={handleRestore} disabled={isRestoring}>
-              <Text style={styles.footerLink}>
-                {isRestoring ? "Restoring…" : "Restore Purchases"}
-              </Text>
-            </Pressable>
-            <Text style={styles.footerDot}>·</Text>
+            {canUseStore ? (
+              <>
+                <Pressable onPress={handleRestore} disabled={isRestoring || isPurchasing}>
+                  <Text style={styles.footerLink}>
+                    {isRestoring ? "Restoring…" : "Restore Purchases"}
+                  </Text>
+                </Pressable>
+                <Text style={styles.footerDot}>·</Text>
+              </>
+            ) : null}
             <Pressable onPress={() => void Linking.openURL(termsUrl)}>
               <Text style={styles.footerLink}>Terms</Text>
             </Pressable>

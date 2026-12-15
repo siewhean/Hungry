@@ -468,6 +468,20 @@ test("adjustCommunityTasteVector saves numeric axes through submit_dish_taste_ra
   assert.equal(fake.callsTo("submit_dish_taste_rating")[0].args.p_review_id, null);
 });
 
+test("the deferred dish taste write is bound to the reviewing account", async () => {
+  await rejectsWith(
+    service.ai.adjustCommunityTasteVector("dish-1", { spicy: 7.5 }, POST, OTHER),
+    /account that wrote this review/,
+  );
+  assert.equal(fake.callsTo("submit_dish_taste_rating").length, 0);
+  await service.ai.adjustCommunityTasteVector("dish-1", { spicy: 7.5 }, POST, ME);
+  assert.deepEqual(fake.callsTo("submit_dish_taste_rating")[0].args, {
+    p_dish_id: "dish-1",
+    p_rating: { spicy: 7.5 },
+    p_review_id: POST,
+  });
+});
+
 test("an offline sign-out still clears the stored session on this device (AUTH-10)", async () => {
   auth.failures.signOut = { message: "Network request failed" };
   await service.auth.signOut();

@@ -508,6 +508,7 @@ for (const extension of [
   ".jpeg",
   ".gif",
   ".webp",
+  ".riv",
   ".svg",
   ".mp3",
   ".mp4",

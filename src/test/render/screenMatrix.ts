@@ -54,6 +54,18 @@ export interface ScreenRow {
 
 export const SCREEN_MATRIX: readonly ScreenRow[] = [
   {
+    name: "HungryPlusPaywallRouteScreen",
+    file: "src/app/screens/paywall/HungryPlusPaywallRouteScreen.tsx",
+    scenario: "user",
+    expect: /Hungry Plus/,
+  },
+  {
+    name: "TasteEvalLabScreen",
+    file: "src/app/screens/dev/TasteEvalLabScreen.tsx",
+    scenario: "user",
+    expect: /HUNGRY TASTE LAB/,
+  },
+  {
     name: "SplashScreen",
     file: "src/app/screens/SplashScreen.tsx",
     scenario: "user",

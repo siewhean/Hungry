@@ -259,19 +259,26 @@ test("Excel fallback honours radius, price, open, building type, cuisine and die
     radiusMeters: 1,
   });
   assert.ok(
-    tight.items.every((item) => item.distanceMeters === undefined || item.distanceMeters <= 1),
+    tight.items.every((item) => item.distanceMeters !== undefined && item.distanceMeters <= 1),
   );
   const cheap = await excelCatalogFallbackService.listDishes({
     limit: 50,
     sort: "quality",
     maxPrice: 3,
   });
-  assert.ok(cheap.items.every((item) => (item.price ?? 0) <= 3));
+  assert.ok(cheap.items.every((item) =>
+    item.price !== undefined && item.price > 0 && item.price <= 3 &&
+    (item.priceBasis === "counter" || item.priceBasis === "menu"),
+  ));
   const [everyStall, budgetStalls] = await Promise.all([
     excelCatalogFallbackService.listVenues({ limit: 50, sort: "quality" }),
     excelCatalogFallbackService.listVenues({ limit: 50, sort: "quality", maxPrice: 3 }),
   ]);
-  assert.ok(budgetStalls.totals.venues > 0);
+  const affordableOutlets = new Set(listExcelDishes()
+    .filter((dish) => dish.price > 0 && dish.price <= 3 && (dish.priceBasis === "counter" || dish.priceBasis === "menu"))
+    .map((dish) => dish.venueId));
+  assert.ok(budgetStalls.items.every((item) => affordableOutlets.has(item.id)));
+  if (affordableOutlets.size === 0) assert.equal(budgetStalls.items.length, 0);
   assert.ok(
     budgetStalls.totals.venues < everyStall.totals.venues,
     "only stalls with a dish at or under the price are kept",
@@ -324,4 +331,14 @@ test("Excel fallback refuses an online or malformed cursor, and unknown ids", as
   assert.equal(clamped.items.length, 50, "a page is at most 50");
   await assert.rejects(excelCatalogFallbackService.getDish("no-such-dish"), /Dish not found/);
   await assert.rejects(excelCatalogFallbackService.getVenue("no-such-venue"), /Venue not found/);
+});
+
+test("offline search will not return a match when the requested radius is outside the catalogue", async () => {
+  const request = { coordinate: { latitude: 0, longitude: 0 }, radiusMeters: 100, limit: 20 };
+  const [dishes, venues] = await Promise.all([
+    excelCatalogFallbackService.listDishes(request),
+    excelCatalogFallbackService.listVenues(request),
+  ]);
+  assert.equal(dishes.items.length, 0);
+  assert.equal(venues.items.length, 0);
 });

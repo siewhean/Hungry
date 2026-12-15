@@ -8,7 +8,7 @@ import test, { before, beforeEach } from "node:test";
 
 import { installFakeSupabase } from "@/test/supabase/appClient";
 
-const { fake, auth, functions } = installFakeSupabase();
+const { fake, auth, functions, rpcCredentials } = installFakeSupabase();
 const ME = "11111111-1111-4111-8111-111111111111";
 const REVIEW_ID = "aaaaaaaa-004a-4000-8000-000000000003";
 
@@ -55,6 +55,7 @@ before(async () => {
 
 beforeEach(() => {
   fake.rpcCalls.length = 0;
+  rpcCredentials.length = 0;
   fake.queries.length = 0;
   fake.storageCalls.length = 0;
   fake.rpc = {};
@@ -76,6 +77,24 @@ const draft = {
   wouldRecommend: true,
   clientReviewId: REVIEW_ID,
 };
+
+test("submitReview rejects a draft owned by a different account before uploads or RPCs", async () => {
+  auth.userId = "22222222-2222-4222-8222-222222222222";
+  await assert.rejects(service.reviews.submitReview(draft, ME), /account that started/);
+  assert.deepEqual(fake.storageCalls, []);
+  assert.deepEqual(fake.rpcCalls, []);
+});
+
+test("submitReview keeps the original credential after an account switch during photo moderation", async () => {
+  fake.storage.createSignedUploadUrl = () => ({ data: { token: "t" }, error: null });
+  functions.results["check-photo-safety"] = () => {
+    auth.userId = "22222222-2222-4222-8222-222222222222";
+    return { data: { status: "clear" }, error: null };
+  };
+  fake.rpc.submit_review = () => ({ data: { review_id: REVIEW_ID, photos_added: 2 }, error: null });
+  await service.reviews.submitReview(draft, ME);
+  assert.deepEqual(rpcCredentials, [{ name: "submit_review", token: `test-token:${ME}` }]);
+});
 
 const missingFunction = { code: "PGRST202", message: "Could not find the function" };
 

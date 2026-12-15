@@ -1,7 +1,14 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
 import type { DecideAnswers } from "@/features/discovery/decideQuiz";
+import type { DietaryFlag } from "@/types/domain";
 import type { DishPrefill } from "@/features/detail/dishPrefill";
 import type { DishDetailSource } from "@/features/detail/dishSources";
+
+export type DecideRequirements = {
+  dietaryFlags?: DietaryFlag[];
+  maxPrice?: number;
+  buildingId?: string;
+};
 
 export type AuthStackParamList = {
   /**
@@ -181,7 +188,12 @@ export type RootStackParamList = {
   OnboardingStack: NavigatorScreenParams<OnboardingStackParamList>;
   MainTabs: NavigatorScreenParams<MainTabParamList>;
   MerchantTabs: NavigatorScreenParams<MerchantTabParamList>;
-  StallDetail: { venueId?: string; id?: string };
+  StallDetail: {
+    venueId?: string;
+    id?: string;
+    /** Display only while the full stall header is loading. */
+    prefill?: { venueId: string; name: string };
+  };
   MerchantClaimExplainer: undefined;
   /** "What did you have?" after a stall is marked visited; a system form sheet. */
   StallVisited: { venueId: string };
@@ -238,9 +250,9 @@ export type RootStackParamList = {
   BrowseStalls: undefined;
   DiscoverMap: undefined;
   /** `answers` pre-fills the quiz when "Change answers" reopens it from the result. */
-  DecideForMeQuiz: { answers?: DecideAnswers } | undefined;
+  DecideForMeQuiz: { answers?: DecideAnswers; requirements?: DecideRequirements } | undefined;
   DecideForMeResult:
-    | { surface?: "home" | "discover" | "push"; answers?: DecideAnswers }
+    | { surface?: "home" | "discover" | "push"; answers?: DecideAnswers; requirements?: DecideRequirements }
     | undefined;
   MapZoomedIn: { buildingId: string };
   ReviewStack: NavigatorScreenParams<ReviewStackParamList>;

@@ -62,6 +62,7 @@ const MERCHANT_AUTH_ROUTES = new Set([
   "/merchant/login",
   "/merchant/signup",
   "/merchant/forgot-password",
+  "/merchant/reset-password",
 ]);
 
 export default function MerchantClientLayout({ children }: { children: React.ReactNode }) {

@@ -13,6 +13,8 @@ interface ExtractionDish {
   extraction_confidence: number;
 }
 
+const OCR_STALE_AFTER_MS = 10 * 60 * 1000;
+
 const ALLOWED_OCR_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/heic", "image/webp"]);
 
 const BASE_CORS_HEADERS = {
@@ -53,53 +55,15 @@ function toJson(status: number, body: JsonObject, origin: string | null): Respon
   });
 }
 
-function normalizeName(input: string): string {
-  return input.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
 function toPriceCents(value: number | null): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
-  return Math.round(value * 100);
+  const cents = Math.round(value * 100);
+  return cents <= 2_147_483_647 ? cents : null;
 }
 
 function clampConfidence(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(1, Math.max(0, value));
-}
-
-function textToVector(text: string, price: number | null): number[] {
-  const dimensions = 32;
-  const vector = new Array<number>(dimensions + 1).fill(0);
-  const normalized = normalizeName(text);
-  for (let i = 0; i < normalized.length; i += 1) {
-    const code = normalized.charCodeAt(i);
-    vector[i % dimensions] += code / 255;
-  }
-  vector[dimensions] = price ?? 0;
-  return vector;
-}
-
-function cosineSimilarity(left: number[], right: number[]): number {
-  let dot = 0;
-  let leftMag = 0;
-  let rightMag = 0;
-  const size = Math.max(left.length, right.length);
-  for (let i = 0; i < size; i += 1) {
-    const l = left[i] ?? 0;
-    const r = right[i] ?? 0;
-    dot += l * r;
-    leftMag += l * l;
-    rightMag += r * r;
-  }
-  if (leftMag === 0 || rightMag === 0) return 0;
-  return dot / (Math.sqrt(leftMag) * Math.sqrt(rightMag));
-}
-
-function parsePrice(raw: string): number | null {
-  const match = raw.match(/(\d+(?:\.\d{1,2})?)/);
-  if (!match) return null;
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function fallbackExtract(text: string): ExtractionDish[] {
@@ -110,9 +74,10 @@ function fallbackExtract(text: string): ExtractionDish[] {
 
   const extracted: ExtractionDish[] = [];
   for (const line of lines.slice(0, 25)) {
-    const price = parsePrice(line);
-    const name = line
-      .replace(/S?\$?\s*\d+(?:\.\d{1,2})?/gi, "")
+    const priceMatch = line.match(/(?:\s+|\.{2,}|(?=S?\$))(?:S?\$\s*)?(\d+(?:\.\d{1,2})?)$/i);
+    const parsedPrice = priceMatch ? Number(priceMatch[1]) : null;
+    const price = Number.isFinite(parsedPrice) ? parsedPrice : null;
+    const name = (priceMatch ? line.slice(0, priceMatch.index) : line)
       .replace(/[.]{2,}/g, " ")
       .trim();
     if (name.length < 2) continue;
@@ -288,7 +253,7 @@ serveWithSentry("ingest-menu-photo", async (request) => {
   const { data: submission, error: submissionError } = await client
     .from("menu_photo_submissions")
     .select(
-      "id, venue_id, building_id, submitted_by, storage_bucket, storage_path, ocr_attempts, ocr_status",
+      "id, venue_id, building_id, submitted_by, storage_bucket, storage_path, ocr_attempts, ocr_status, updated_at, vision_response",
     )
     .eq("id", submissionId)
     .maybeSingle();
@@ -298,10 +263,34 @@ serveWithSentry("ingest-menu-photo", async (request) => {
   if (String(submission.submitted_by) !== callerUserId) {
     return toJson(403, { error: "forbidden_submission" }, allowedOrigin);
   }
-  if (!["pending", "failed"].includes(String(submission.ocr_status ?? "pending"))) {
+  if (["succeeded", "skipped"].includes(String(submission.ocr_status))) {
+    const count = Number(submission.vision_response?.extractedCount ?? 0);
+    return toJson(200, {
+      ok: true,
+      submissionId,
+      extracted: Number.isInteger(count) && count >= 0 ? count : 0,
+    }, allowedOrigin);
+  }
+  const attempts = Number(submission.ocr_attempts ?? 0);
+  const staleProcessing =
+    submission.ocr_status === "processing" &&
+    Date.parse(submission.updated_at) <= Date.now() - OCR_STALE_AFTER_MS;
+  if (!staleProcessing && !["pending", "failed"].includes(String(submission.ocr_status ?? "pending"))) {
     return toJson(409, { error: "submission_not_queued" }, allowedOrigin);
   }
-  if (Number(submission.ocr_attempts ?? 0) >= 3) {
+  if (attempts >= 3) {
+    if (staleProcessing) {
+      // The last worker ran out of time. Fence any late response by ending its processing state.
+      const { error } = await client
+        .from("menu_photo_submissions")
+        .update({ ocr_status: "failed", ocr_error: "Processing retry limit reached." })
+        .eq("id", submissionId)
+        .eq("submitted_by", callerUserId)
+        .eq("ocr_status", "processing")
+        .eq("ocr_attempts", attempts)
+        .eq("updated_at", submission.updated_at);
+      if (error) return toJson(500, { error: "ocr_status_update_failed" }, allowedOrigin);
+    }
     return toJson(429, { error: "ocr_retry_limit_exceeded" }, allowedOrigin);
   }
 
@@ -333,20 +322,23 @@ serveWithSentry("ingest-menu-photo", async (request) => {
   }
 
   const ocrJobId = crypto.randomUUID();
-  // race-ok: compare-and-set below, the UPDATE only matches the status and attempt count just read
-  const { data: processingSubmission, error: claimError } = await client
+  // race-ok: match the observed attempt count and, during recovery, the unchanged processing row.
+  let claim = client
     .from("menu_photo_submissions")
     .update({
       ocr_status: "processing",
-      ocr_attempts: Number(submission.ocr_attempts ?? 0) + 1,
+      ocr_attempts: attempts + 1,
       ocr_job_id: ocrJobId,
       ocr_error: null,
     })
     .eq("id", submissionId)
     .eq("submitted_by", callerUserId)
-    .in("ocr_status", ["pending", "failed"])
-    .eq("ocr_attempts", Number(submission.ocr_attempts ?? 0))
-    .lt("ocr_attempts", 3)
+    .eq("ocr_attempts", attempts)
+    .lt("ocr_attempts", 3);
+  claim = staleProcessing
+    ? claim.eq("ocr_status", "processing").eq("updated_at", submission.updated_at)
+    : claim.in("ocr_status", ["pending", "failed"]);
+  const { data: processingSubmission, error: claimError } = await claim
     .select(
       "id, venue_id, building_id, submitted_by, storage_bucket, storage_path, ocr_attempts, ocr_status",
     )
@@ -388,100 +380,43 @@ serveWithSentry("ingest-menu-photo", async (request) => {
       llmResult && llmResult.length > 0 ? llmResult : fallbackExtract(ocrText)
     ).slice(0, 50);
 
-    const { data: existingRows } = await client
-      .from("dishes_draft")
-      .select("id, name, price_cents, extraction_confidence, confidence_bumps")
-      .eq("venue_id", processingSubmission.venue_id)
-      .in("review_status", ["pending", "accepted", "edited"]);
-
-    const existing = Array.isArray(existingRows) ? existingRows : [];
-
-    // Matches against existing drafts are collected and written in one statement, and the new
-    // drafts in one insert, instead of one round trip per extracted dish.
-    const matches = new Map<string, { confidence: number; bumps: number }>();
-    const newDrafts: JsonObject[] = [];
-
-    for (const dish of extracted) {
-      const normalizedName = normalizeName(dish.name);
-      if (!normalizedName) continue;
-
-      const currentVector = textToVector(normalizedName, dish.price);
-      let bestMatch: JsonObject | null = null;
-      let bestScore = 0;
-
-      for (const row of existing) {
-        const candidateName = String(row.name ?? "");
-        const candidatePrice =
-          typeof row.price_cents === "number" ? Number(row.price_cents) / 100 : null;
-        const score = cosineSimilarity(currentVector, textToVector(candidateName, candidatePrice));
-        if (score > bestScore) {
-          bestScore = score;
-          bestMatch = row as JsonObject;
-        }
-      }
-
-      if (bestMatch && bestScore > 0.9) {
-        const matchId = String(bestMatch.id);
-        const previous = matches.get(matchId);
-        matches.set(matchId, {
-          confidence: Math.max(
-            previous?.confidence ?? Number(bestMatch.extraction_confidence ?? 0),
-            clampConfidence(dish.extraction_confidence),
-          ),
-          bumps: (previous?.bumps ?? 0) + 1,
-        });
-        continue;
-      }
-
-      newDrafts.push({
-        venue_id: processingSubmission.venue_id,
-        building_id: processingSubmission.building_id,
-        source_photo_id: processingSubmission.id,
-        name: dish.name,
-        name_normalized: normalizedName,
-        price_cents: toPriceCents(dish.price),
-        modifiers: dish.modifiers,
-        ocr_raw_text: ocrText,
-        extraction_confidence: clampConfidence(dish.extraction_confidence),
-        review_status: "pending",
-      });
+    const { data: extractedCount, error: completionError } = await client.rpc(
+      "app_finish_menu_photo_ingestion",
+      {
+        p_submission_id: submissionId,
+        p_submitted_by: callerUserId,
+        p_ocr_job_id: ocrJobId,
+        p_items: extracted.map((dish) => ({
+          name: dish.name,
+          price_cents: toPriceCents(dish.price),
+          modifiers: dish.modifiers,
+          extraction_confidence: clampConfidence(dish.extraction_confidence),
+        })),
+        p_ocr_text: ocrText,
+      },
+    );
+    if (completionError || !Number.isInteger(extractedCount)) {
+      throw completionError ?? new Error("invalid_ocr_completion_response");
     }
 
-    if (matches.size > 0) {
-      const { error: matchError } = await client.rpc("apply_menu_draft_matches", {
-        p_matches: [...matches].map(([id, match]) => ({ id, ...match })),
-      });
-      if (matchError) throw matchError;
-    }
-    if (newDrafts.length > 0) {
-      const { error: insertError } = await client.from("dishes_draft").insert(newDrafts);
-      if (insertError) throw insertError;
-    }
-
-    // A failed final update would leave the submission 'processing' forever behind a success
-    // response, so it fails the request instead (the catch reports it and marks it failed).
-    const { error: finalStatusError } = await client
-      .from("menu_photo_submissions")
-      .update({
-        ocr_status: extracted.length > 0 ? "succeeded" : "skipped",
-        processed_at: new Date().toISOString(),
-        vision_response: { textPreview: ocrText.slice(0, 1200), extractedCount: extracted.length },
-        ocr_error: null,
-      })
-      .eq("id", submissionId);
-    if (finalStatusError) throw finalStatusError;
-
-    return toJson(200, { ok: true, submissionId, extracted: extracted.length }, allowedOrigin);
+    return toJson(200, { ok: true, submissionId, extracted: extractedCount }, allowedOrigin);
   } catch (error) {
     await reportFunctionError("ingest-menu-photo", error, { stage: "ocr_pipeline" }, request);
-    await client
+    // A response can fail after the transaction commits. Never overwrite a completed or newer job.
+    const { error: statusError } = await client
       .from("menu_photo_submissions")
       .update({
         ocr_status: "failed",
         ocr_error: "Processing failed. Please try again.",
         processed_at: new Date().toISOString(),
       })
-      .eq("id", submissionId);
+      .eq("id", submissionId)
+      .eq("submitted_by", callerUserId)
+      .eq("ocr_status", "processing")
+      .eq("ocr_job_id", ocrJobId);
+    if (statusError) {
+      await reportFunctionError("ingest-menu-photo", statusError, { stage: "mark_failed" }, request);
+    }
 
     return toJson(500, { error: "ocr_pipeline_failed" }, allowedOrigin);
   }

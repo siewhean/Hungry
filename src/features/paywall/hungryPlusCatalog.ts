@@ -107,48 +107,41 @@ export interface RevenueCatPackageLike {
   };
 }
 
-/**
- * Merges live RevenueCat offering packages onto the default Hungry Plus tier catalog
- * so localized App Store / Play Store prices replace fallback SGD strings automatically.
- */
+/** Exposes only purchasable packages with a localized store price. */
 export function mapRevenueCatPackages(
   packages: readonly RevenueCatPackageLike[],
 ): HungryPlusPlan[] {
-  const byId = new Map(packages.map((pkg) => [pkg.identifier, pkg]));
+  const byId = new Map(
+    packages
+      .filter(({ product }) =>
+        Number.isFinite(product.price) &&
+        product.price > 0 &&
+        Boolean(product.priceString.trim() && product.currencyCode.trim()),
+      )
+      .map((pkg) => [pkg.identifier, pkg]),
+  );
+  const monthly = byId.get("$rc_monthly")?.product;
+  const yearly = byId.get("$rc_annual")?.product;
+  const savings = monthly && yearly && monthly.currencyCode === yearly.currencyCode
+    ? calculateSavingsPercent(monthly.price, yearly.price)
+    : 0;
 
-  const monthlyPkg = byId.get("$rc_monthly");
-  const yearlyPkg = byId.get("$rc_annual");
-
-  const liveMonthlyPrice = monthlyPkg?.product.price ?? DEFAULT_HUNGRY_PLUS_PLANS[0].priceAmount;
-  const liveYearlyPrice = yearlyPkg?.product.price ?? DEFAULT_HUNGRY_PLUS_PLANS[1].priceAmount;
-
-  const savingsPct = calculateSavingsPercent(liveMonthlyPrice, liveYearlyPrice);
-
-  return DEFAULT_HUNGRY_PLUS_PLANS.map((fallback) => {
-    const match = byId.get(fallback.rcPackageId);
-    if (!match) {
-      return { ...fallback };
-    }
+  return DEFAULT_HUNGRY_PLUS_PLANS.flatMap((tier) => {
+    const product = byId.get(tier.rcPackageId)?.product;
+    if (!product) return [];
 
     const currencySymbol =
-      match.product.priceString.replace(/[\d.,\s]+/g, "") || `${match.product.currencyCode} `;
+      product.priceString.replace(/[\d.,\s]+/g, "") || `${product.currencyCode} `;
 
-    if (fallback.id === "yearly") {
-      return {
-        ...fallback,
-        priceString: match.product.priceString,
-        priceAmount: match.product.price,
-        currencyCode: match.product.currencyCode,
-        billingSubtitle: formatMonthlyEquivalent(match.product.price, currencySymbol),
-        badgeText: savingsPct > 0 ? `Save ${savingsPct}%` : fallback.badgeText,
-      };
-    }
-
-    return {
-      ...fallback,
-      priceString: match.product.priceString,
-      priceAmount: match.product.price,
-      currencyCode: match.product.currencyCode,
-    };
+    return [{
+      ...tier,
+      priceString: product.priceString,
+      priceAmount: product.price,
+      currencyCode: product.currencyCode,
+      ...(tier.id === "yearly" && {
+        billingSubtitle: formatMonthlyEquivalent(product.price, currencySymbol),
+        badgeText: savings > 0 ? `Save ${savings}%` : undefined,
+      }),
+    }];
   });
 }

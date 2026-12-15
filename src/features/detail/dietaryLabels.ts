@@ -25,6 +25,7 @@ const DIETARY_LABELS: Partial<Record<DietaryFlag, string>> = {
 const PRIORITY: DietaryFlag[] = ["halal", "vegetarian", "vegan", "pork_free"];
 
 export function formatDietaryFlag(flag: string): string {
+  if (process.env.EXPO_PUBLIC_ORACLE_PHONE === "1" && flag === "beef_free") return "No beef listed";
   const known = DIETARY_LABELS[flag as DietaryFlag];
   if (known) return known;
   const words = flag.replace(/_/g, " ").trim();

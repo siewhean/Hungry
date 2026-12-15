@@ -27,8 +27,7 @@ export function venueIdsToRead(
 /**
  * The "Open now" filter on search results, in Singapore time and by the stall page's rule (the
  * structured schedule first, then listed hours, a merchant's closure over both). Only stalls whose
- * hours say open are kept, as on the map. A stall whose hours have not been read yet stays until
- * they are, so the list does not blank while they load.
+ * hours say open are kept. Stalls whose hours have not been read yet are withheld.
  */
 export function filterOpenNow(
   mode: BrowseMode,
@@ -41,7 +40,7 @@ export function filterOpenNow(
     // A dish with no stall behind it cannot be open.
     if (!venueId) return false;
     const venue = venues.get(venueId);
-    if (!venue) return true;
+    if (!venue) return false;
     // As on Home and the stall page, a false flag with no closure notice is a stale default.
     const isOpen = venue.isOpen || !venue.closureNotice?.trim();
     return getVenueOpenStateNow({ ...venue, isOpen }, now).status === "open";

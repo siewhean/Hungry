@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo } from "react";
 import {
   ActivityIndicator,
-  Image,
+  Platform,
   ImageSourcePropType,
   Pressable,
   StyleProp,
@@ -10,21 +10,26 @@ import {
   ViewStyle,
 } from "react-native";
 import { tapHaptic } from "@/lib/haptics";
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSequence,
   withSpring,
 } from "react-native-reanimated";
-import {
-  Fit,
-  RiveView,
-  useRiveBoolean,
-  useRiveFile,
-  useRiveNumber,
-  useRiveTrigger,
-  useViewModelInstance,
-} from "@rive-app/react-native";
+type RiveRuntime = typeof import("@rive-app/react-native");
+
+function loadRiveRuntime(): RiveRuntime | undefined {
+  if (Platform.OS === "web") return undefined;
+  try {
+    return require("@rive-app/react-native") as RiveRuntime;
+  } catch {
+    // Development clients built before the native rig can still show the static artwork.
+    return undefined;
+  }
+}
+
+const riveRuntime = loadRiveRuntime();
 
 export type MunchyMood = "happy" | "excited" | "yummy" | "surprised" | "thinking" | "winking";
 
@@ -68,8 +73,10 @@ const RiveMunchyInner: React.FC<
   Required<
     Pick<MunchyMascotProps, "rivSource" | "mood" | "lookX" | "lookY" | "size" | "interactive">
   > &
-    Pick<MunchyMascotProps, "costume" | "fallbackImage" | "onPress" | "style">
+    Pick<MunchyMascotProps, "costume" | "fallbackImage" | "onPress" | "style"> &
+    { runtime: RiveRuntime }
 > = ({
+  runtime,
   rivSource,
   fallbackImage,
   mood,
@@ -81,6 +88,7 @@ const RiveMunchyInner: React.FC<
   onPress,
   style,
 }) => {
+  const { Fit, RiveView, useRiveBoolean, useRiveFile, useRiveNumber, useRiveTrigger, useViewModelInstance } = runtime;
   const referencedAssets = useMemo(() => {
     if (!costume) {
       return undefined;
@@ -157,10 +165,11 @@ const RiveMunchyInner: React.FC<
     >
       {isLoading || !riveFile ? (
         fallbackImage ? (
-          <Image
+          <AccessibleImage
+            decorative
             source={fallbackImage}
             style={{ width: size, height: size, borderRadius: size / 2 }}
-            resizeMode="contain"
+            contentFit="contain"
           />
         ) : (
           <ActivityIndicator color="#FF8A2B" />
@@ -217,10 +226,11 @@ const FallbackMunchy: React.FC<{
     >
       <Animated.View style={[styles.fallbackWrap, animatedStyle]}>
         {fallbackImage ? (
-          <Image
+          <AccessibleImage
+            decorative
             source={fallbackImage}
             style={{ width: size, height: size, borderRadius: size / 2 }}
-            resizeMode="contain"
+            contentFit="contain"
           />
         ) : (
           <View
@@ -247,7 +257,7 @@ export const MunchyMascot: React.FC<MunchyMascotProps> = ({
   onPress,
   style,
 }) => {
-  if (!rivSource) {
+  if (!rivSource || !riveRuntime) {
     return (
       <FallbackMunchy
         fallbackImage={fallbackImage}
@@ -261,6 +271,7 @@ export const MunchyMascot: React.FC<MunchyMascotProps> = ({
 
   return (
     <RiveMunchyInner
+      runtime={riveRuntime}
       rivSource={rivSource}
       fallbackImage={fallbackImage}
       mood={mood}

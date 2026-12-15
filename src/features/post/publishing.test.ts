@@ -10,7 +10,8 @@ import { getDataRepository, getHungryService } from "@/lib/services/serviceProvi
 import { usePublishedPostStore } from "@/store/usePublishedPostStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
-import { guestProfile, userProfile } from "@/lib/services/mock/data";
+import { useSocialStore } from "@/store/useSocialStore";
+import { dishes, guestProfile, userProfile } from "@/lib/services/mock/data";
 
 test("composer publish writes a shared post visible in feed and profile sources", async () => {
   resetPublishedStallPostsForTest();
@@ -463,6 +464,53 @@ test("publish-both retry reuses the client review id so the review is not duplic
     useProfileStore.setState({ profile: userProfile });
     useComposerStore.getState().reset();
     usePublishedPostStore.getState().clearPostsForTest();
+    resetPublishedStallPostsForTest();
+  }
+});
+
+test("a completed post cannot update another account's stores after a session switch", async () => {
+  const service = getHungryService();
+  const originalPostBite = service.social.postBite;
+  const dish = dishes[0];
+  assert.ok(dish);
+  const previousSession = useSessionStore.getState();
+  const previousComposer = useComposerStore.getState();
+  const previousProfile = useProfileStore.getState();
+  const previousPosts = usePublishedPostStore.getState();
+  const previousSocial = useSocialStore.getState();
+  useSessionStore.setState({ isAuthenticated: true, authenticatedUserId: userProfile.id });
+  useProfileStore.setState({ profile: userProfile });
+  useComposerStore.setState({
+    media: [{ id: dish.id, uri: dish.imageUrl, type: "image" }],
+    rating: 4,
+  });
+  service.social.postBite = async (...args) => {
+    const bite = await originalPostBite(...args);
+    useSessionStore.setState({ isAuthenticated: false, authenticatedUserId: null });
+    useProfileStore.setState({ profile: guestProfile });
+    useComposerStore.setState({
+      pendingReviewId: guestProfile.id,
+      postCaption: guestProfile.displayName,
+    });
+    return bite;
+  };
+  try {
+    await assert.rejects(
+      publishComposerPost({ publishMode: "both", routeDishId: dish.id }),
+      /Sign back into the account/,
+    );
+    assert.equal(useProfileStore.getState().profile, guestProfile);
+    assert.equal(usePublishedPostStore.getState(), previousPosts);
+    assert.equal(useSocialStore.getState(), previousSocial);
+    assert.equal(useComposerStore.getState().pendingReviewId, guestProfile.id);
+    assert.equal(useComposerStore.getState().postCaption, guestProfile.displayName);
+  } finally {
+    service.social.postBite = originalPostBite;
+    useSessionStore.setState(previousSession);
+    useComposerStore.setState(previousComposer);
+    useProfileStore.setState(previousProfile);
+    usePublishedPostStore.setState(previousPosts);
+    useSocialStore.setState(previousSocial);
     resetPublishedStallPostsForTest();
   }
 });

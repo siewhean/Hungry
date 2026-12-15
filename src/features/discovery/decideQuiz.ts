@@ -202,13 +202,14 @@ export interface DecideAnswerResult {
 export function applyDecideAnswers(
   dishes: DishDetail[],
   answers: DecideAnswers,
+  options: { strict?: boolean } = {},
 ): DecideAnswerResult {
   let current = dishes;
   const relaxed: DecideQuestionId[] = [];
   const apply = (questionId: DecideQuestionId, keep: (dish: DishDetail) => boolean) => {
     if (!current.length) return;
     const next = current.filter(keep);
-    if (next.length) current = next;
+    if (next.length || options.strict) current = next;
     else relaxed.push(questionId);
   };
   const cuisine = findOption("cuisine", answers);

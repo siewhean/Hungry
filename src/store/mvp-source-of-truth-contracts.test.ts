@@ -186,8 +186,9 @@ test("post composer remains isolated behind the Release 0.1 post flag", () => {
   const publishing = read("src/features/post/publishing.ts");
   const swipeTabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
 
-  // The tab bar's middle button writes a review; it never opens a composer.
-  assert.match(swipeTabs, /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create"/);
+  // Reviews is gated and the tab bar does not mount the legacy composer.
+  assert.match(swipeTabs, /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Reviews"/);
+  assert.doesNotMatch(swipeTabs, /key: "Create"/);
   assert.doesNotMatch(swipeTabs, /navigate\("Post"\)|PostComposerV2/);
   assert.match(postScreen, /import \{ publishComposerPost \}/);
   assert.match(postScreen, /useComposerStore\.getState\(\)/);

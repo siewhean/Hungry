@@ -18,6 +18,8 @@ type PageProps = {
   params: Promise<{ area: string }>;
 };
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return seoAreas.map((area) => ({ area: area.slug }));
 }

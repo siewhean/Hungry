@@ -146,6 +146,7 @@ function toDishCard(
     description: dish.description,
     price: Number.isFinite(dish.price) && dish.price > 0 ? dish.price : undefined,
     priceRange: dish.priceRange || undefined,
+    priceBasis: dish.priceBasis,
     imageUrl,
     distanceMeters: distanceForVenue(dish.venueId, coordinate),
     rating: Number.isFinite(dish.rating) && dish.rating > 0 ? dish.rating : undefined,
@@ -212,6 +213,23 @@ function matchesAnyKeyword(text: string, keywords: readonly string[] | undefined
   return wanted.length === 0 || wanted.some((keyword) => text.includes(keyword));
 }
 
+function matchesDishRequirements(dish: DishDetail, request: CatalogPageRequest): boolean {
+  if (request.dietaryFlags?.some((flag) => !dish.dietaryFlags.includes(flag as DietaryFlag))) {
+    return false;
+  }
+  if (request.dietaryFlags?.includes("halal") && dish.halalStatus !== "yes") return false;
+  return request.maxPrice === undefined || (
+    (dish.priceBasis === "counter" || dish.priceBasis === "menu") &&
+    dish.price > 0 && dish.price <= request.maxPrice
+  );
+}
+
+function isWithinRequestedRadius(venueId: string, request: CatalogPageRequest): boolean {
+  if (!request.coordinate || request.radiusMeters === undefined) return true;
+  const distance = distanceForVenue(venueId, request.coordinate);
+  return distance !== undefined && distance <= request.radiusMeters;
+}
+
 function filterDishes(request: CatalogPageRequest): CatalogRawDishCard[] {
   return allDishes
     .filter((dish) => {
@@ -221,14 +239,8 @@ function filterDishes(request: CatalogPageRequest): CatalogRawDishCard[] {
       if (!queryMatches(text, request.query)) return false;
       if (!matchesAnyKeyword(normalizedText([dish.name]), request.foodKeywords)) return false;
       if (!matchesAllTags(text, request.cuisineTags)) return false;
-      if (
-        request.dietaryFlags?.length &&
-        !request.dietaryFlags.every((flag) => dish.dietaryFlags.includes(flag as DietaryFlag))
-      ) {
-        return false;
-      }
-      if (request.maxPrice !== undefined && dish.price > request.maxPrice) return false;
-      if (request.openOnly && venue && !venue.isOpen) return false;
+      if (!matchesDishRequirements(dish, request)) return false;
+      if (request.openOnly && !venue?.isOpen) return false;
       const buildingType = buildingById.get(dish.buildingId)?.type;
       if (
         request.buildingTypes?.length &&
@@ -236,13 +248,7 @@ function filterDishes(request: CatalogPageRequest): CatalogRawDishCard[] {
       ) {
         return false;
       }
-      const distance = distanceForVenue(dish.venueId, request.coordinate);
-      return !(
-        request.coordinate &&
-        request.radiusMeters !== undefined &&
-        distance !== undefined &&
-        distance > request.radiusMeters
-      );
+      return isWithinRequestedRadius(dish.venueId, request);
     })
     .map((dish) => toDishCard(dish, request.coordinate))
     .sort((left, right) => {
@@ -275,8 +281,6 @@ function filterDishes(request: CatalogPageRequest): CatalogRawDishCard[] {
 }
 
 function filterVenues(request: CatalogPageRequest): CatalogRawVenueCard[] {
-  const maxPrice = request.maxPrice;
-
   return allVenues
     .filter((venue) => {
       if (request.buildingId && venue.buildingId !== request.buildingId) return false;
@@ -291,12 +295,6 @@ function filterVenues(request: CatalogPageRequest): CatalogRawVenueCard[] {
         return false;
       }
       if (!matchesAllTags(text, request.cuisineTags)) return false;
-      if (
-        request.dietaryFlags?.length &&
-        !request.dietaryFlags.every((flag) => text.includes(flag.toLocaleLowerCase()))
-      ) {
-        return false;
-      }
       if (request.openOnly && !venue.isOpen) return false;
       const buildingType = buildingById.get(venue.buildingId)?.type;
       if (
@@ -306,16 +304,13 @@ function filterVenues(request: CatalogPageRequest): CatalogRawVenueCard[] {
         return false;
       }
       const menu = dishesByVenueId.get(venue.id) ?? [];
-      if (maxPrice !== undefined && !menu.some((dish) => dish.price <= maxPrice)) {
+      if (
+        (request.maxPrice !== undefined || request.dietaryFlags?.length) &&
+        !menu.some((dish) => matchesDishRequirements(dish, request))
+      ) {
         return false;
       }
-      const distance = distanceForVenue(venue.id, request.coordinate);
-      return !(
-        request.coordinate &&
-        request.radiusMeters !== undefined &&
-        distance !== undefined &&
-        distance > request.radiusMeters
-      );
+      return isWithinRequestedRadius(venue.id, request);
     })
     .map((venue) => toVenueCard(venue, request.coordinate))
     .sort((left, right) => {

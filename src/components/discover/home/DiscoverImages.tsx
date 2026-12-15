@@ -57,6 +57,7 @@ export function DiscoverBiteImage({
   onDisplay?: (source: string) => void;
   onSourceChange?: (source: string | undefined) => void;
 }) {
+  const { spacing } = useHungryTheme();
   const imageUrls = useMemo(
     () =>
       [bite.photoUrl, ...(bite.mediaUrls ?? [])].filter(
@@ -100,8 +101,8 @@ export function DiscoverBiteImage({
   return (
     <DiscoverDishImagePlaceholder
       accessibilityLabel={`${bite.dishName} photo unavailable`}
-      iconSize={36}
-      style={{ height, width: "100%" }}
+      iconSize={spacing[5]}
+      style={{ height: Math.min(height, spacing[12]), width: "100%" }}
     />
   );
 }

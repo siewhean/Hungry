@@ -304,9 +304,20 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   );
   const [fetchedVenueDishes, setFetchedVenueDishes] = useState<DishDetail[] | undefined>();
   const venueDishes = fetchedVenueDishes ?? cachedVenueDishes;
+  const restrictSuggestions =
+    process.env.EXPO_PUBLIC_ORACLE_PHONE === "1" && profile.dietaryPreferences.length > 0;
+  const matchingVenueDishes = useMemo(
+    () =>
+      restrictSuggestions
+        ? venueDishes.filter((item) =>
+            profile.dietaryPreferences.every((flag) => item.dietaryFlags.includes(flag)),
+          )
+        : venueDishes,
+    [restrictSuggestions, venueDishes, profile.dietaryPreferences],
+  );
   const moreFromStall = useMemo(
-    () => (dish ? getMoreFromStall(dish, venueDishes) : []),
-    [dish, venueDishes],
+    () => (dish ? getMoreFromStall(dish, matchingVenueDishes) : []),
+    [dish, matchingVenueDishes],
   );
   // "Similar <dish> nearby": the same kind of dish at other stalls around this one.
   const similarSearchPoint = useMemo(() => {
@@ -956,6 +967,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     )
       return;
 
+    const ownerId = useSessionStore.getState().authenticatedUserId;
     const pending = quickRatingWrite.current;
     const reviewId =
       pending?.dishId === dish.id && pending.userId === profile.id
@@ -965,17 +977,24 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     ratingInFlight.current = true;
     setIsRating(true);
     try {
-      await getHungryService().reviews.submitReview({
-        dishId: dish.id,
-        venueId: dish.venueId,
-        rating,
-        text: "",
-        tags: [],
-        photos: [],
-        wouldRecommend: rating >= 4,
-        clientReviewId: reviewId,
-      });
-      if (useProfileStore.getState().profile.id !== profile.id) return;
+      await getHungryService().reviews.submitReview(
+        {
+          dishId: dish.id,
+          venueId: dish.venueId,
+          rating,
+          text: "",
+          tags: [],
+          photos: [],
+          wouldRecommend: rating >= 4,
+          clientReviewId: reviewId,
+        },
+        ownerId ?? undefined,
+      );
+      if (
+        useSessionStore.getState().authenticatedUserId !== ownerId ||
+        useProfileStore.getState().profile.id !== profile.id
+      )
+        return;
       setQuickRating({ dishId: dish.id, userId: profile.id, reviewId, rating });
       refreshDish();
       setReviewsReloadKey((key) => key + 1);
@@ -1242,8 +1261,10 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             showsVerticalScrollIndicator={false}
             onScroll={onHeroScroll}
             scrollEventThrottle={16}
-            contentContainerStyle={{
-              paddingBottom:
+            testID="dish-detail-scroll"
+            style={{
+              flex: 1,
+              marginBottom:
                 Math.max(insets.bottom, spacing[3]) + DETAIL_ACTION_BAR_CLEARANCE + spacing[4],
             }}
           >
@@ -1678,7 +1699,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 </View>
               ) : null}
 
-              {similarNearby.length > 0 ? (
+              {!restrictSuggestions && similarNearby.length > 0 ? (
                 <View style={{ gap: spacing[3] }}>
                   {/* Under "More from": the same food at other stalls near this one. */}
                   <AppText variant="h2" numberOfLines={2}>
@@ -1795,7 +1816,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     })}
                   </ScrollView>
                 </View>
-              ) : moreLikeThis.length > 0 ? (
+              ) : !restrictSuggestions && moreLikeThis.length > 0 ? (
                 <MoreLikeThisRail
                   title="More like this"
                   subtitle="Other dishes nearby with a similar taste"

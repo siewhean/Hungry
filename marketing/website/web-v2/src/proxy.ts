@@ -14,6 +14,7 @@ const MERCHANT_ACCESS_COOKIE = "hungry_merchant_access_token";
 
 const merchantAuthRoutes = new Set([
   "/merchant/forgot-password",
+  "/merchant/reset-password",
   "/merchant/login",
   "/merchant/signup",
 ]);

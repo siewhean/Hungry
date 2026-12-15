@@ -34,7 +34,7 @@ import { useHungryTheme } from "@/theme";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { getHomeBitesFeed } from "@/features/home/bites";
 import type { Bite } from "@/lib/services/types";
-import { getServiceProvider } from "@/lib/services/serviceProvider";
+import { getDataRepository, getServiceProvider } from "@/lib/services/serviceProvider";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
@@ -42,6 +42,7 @@ import { sanitizeSearchQuery } from "@/lib/security/inputSanitization";
 import { reportError } from "@/lib/monitoring/reportError";
 import { groupBitesByStall, type QuickBiteStallItem } from "@/features/discover/stallGroups";
 import {
+  filterQuickBitesForRequirements,
   getDiscoverBiteCollection,
   getDiscoverBiteDistance,
   getDiscoverBites,
@@ -264,6 +265,7 @@ export function QuickBitesScreen() {
   );
   const tasteVector = useProfileStore((state) => state.profile.tasteVector);
   const dietaryPreferences = useProfileStore((state) => state.profile.dietaryPreferences);
+  const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
   const collection: DiscoverCollection = route.params?.collection ?? "quickBites";
   const mealPeriod = route.params?.mealPeriod;
   const collectionCopy = mealPeriod
@@ -286,6 +288,7 @@ export function QuickBitesScreen() {
   const [bites, setBites] = useState<Bite[]>(isSupabaseDataSource ? [] : fallbackBites);
   const [isLoading, setIsLoading] = useState(isSupabaseDataSource);
   const [venueHours, setVenueHours] = useState<VenueHoursLookup>();
+  const [feedLookup, setFeedLookup] = useState<DiscoverDishLookup>(LIVE_FEED_DISH_LOOKUP);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [fullyVisibleBiteIds, setFullyVisibleBiteIds] = useState<Set<string>>(() => new Set());
@@ -324,6 +327,7 @@ export function QuickBitesScreen() {
         if (isSupabaseDataSource) {
           setIsLoading(true);
           const feed = await getDiscoverFeedBites({
+            maxPrice: maxDishBudget,
             areaName: manualLocation,
             latitude: currentLocation.latitude,
             longitude: currentLocation.longitude,
@@ -331,6 +335,7 @@ export function QuickBitesScreen() {
           });
           if (!isActive) return;
           setBites(feed.bites);
+          setFeedLookup(feed.dishLookup);
           setVenueHours(() => feed.venueHours);
           // An empty answer from the offline cache is a failed read, not "nothing nearby".
           setLoadFailed(feed.isFallback && feed.bites.length === 0);
@@ -350,6 +355,7 @@ export function QuickBitesScreen() {
         if (!isActive) return;
         reportError(error, { surface: "quick_bites" });
         setBites(isSupabaseDataSource ? [] : fallbackBites);
+        setFeedLookup(LIVE_FEED_DISH_LOOKUP);
         setLoadFailed(isSupabaseDataSource);
         setIsLoading(false);
       }
@@ -358,7 +364,7 @@ export function QuickBitesScreen() {
     return () => {
       isActive = false;
     };
-  }, [currentLocation, fallbackBites, isSupabaseDataSource, manualLocation, reloadKey]);
+  }, [currentLocation, fallbackBites, isSupabaseDataSource, manualLocation, maxDishBudget, reloadKey]);
 
   const collectionBites = useMemo(() => {
     const all = getDiscoverBiteCollection(collection, bites, dishLookup, venueHours);
@@ -367,10 +373,14 @@ export function QuickBitesScreen() {
 
   const filteredBites = useMemo(() => {
     // The rail's own order (reviews, rating, photos) is kept: no re-sort by distance.
-    return collectionBites.map((bite) => {
-      return { ...bite, distance: getDiscoverBiteDistance(bite, dishLookup) };
-    });
-  }, [collectionBites, dishLookup]);
+    const eligible = filterQuickBitesForRequirements(
+      collectionBites,
+      isSupabaseDataSource ? feedLookup : getDataRepository(),
+      dietaryPreferences,
+      maxDishBudget,
+    );
+    return eligible.map((bite) => ({ ...bite, distance: getDiscoverBiteDistance(bite, dishLookup) }));
+  }, [collectionBites, dietaryPreferences, dishLookup, feedLookup, isSupabaseDataSource, maxDishBudget]);
 
   useEffect(() => {
     prefetchImages(

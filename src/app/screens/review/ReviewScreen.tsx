@@ -36,12 +36,7 @@ import {
   FeedErrorBoundary,
   Skeleton,
 } from "@/components/ui";
-import {
-  MediaPicker,
-  StarRating,
-  TasteRatingInput,
-  nearestTasteRatingLevel,
-} from "@/components/review";
+import { MediaPicker, StarRating, TasteRatingInput } from "@/components/review";
 import {
   ReviewPortfolioSection,
   type PortfolioEntryChoice,
@@ -68,6 +63,7 @@ import { useReviewDraftHydrated, useReviewDraftStore } from "@/store/useReviewDr
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { describePublishError, isExpectedPublishError } from "@/features/review/publishErrorCopy";
 import { normalizeReviewTags } from "@/features/review/reviewEdit";
+import { flushReviewTasteVotes } from "@/features/review/reviewTasteVotes";
 import {
   buildDishPickerRows,
   pickerRowSubtitle,
@@ -154,9 +150,16 @@ export function ReviewScreen({ navigation, route }: Props) {
   const setSubmitting = useReviewDraftStore((state) => state.setSubmitting);
   const resetDraft = useReviewDraftStore((state) => state.resetDraft);
   const ensurePendingReviewId = useReviewDraftStore((state) => state.ensurePendingReviewId);
+  const pendingReviewId = useReviewDraftStore((state) => state.pendingReviewId);
   // The saved draft loads asynchronously; acting on the route before it has would let the
   // old draft land on top of the dish the person just chose.
   const draftHydrated = useReviewDraftHydrated();
+  const ownerId = useSessionStore((state) => state.authenticatedUserId);
+  const isOffline = useUIStore((state) => state.isOffline);
+  useEffect(() => {
+    if (draftHydrated && isAuthenticated && ownerId && !isOffline) void flushReviewTasteVotes();
+  }, [draftHydrated, isAuthenticated, ownerId, isOffline]);
+
 
   // Local state
   const [query, setQuery] = useState("");
@@ -223,7 +226,6 @@ export function ReviewScreen({ navigation, route }: Props) {
   // Saved with the draft and kept per dish, so picking another dish starts blank.
   const feltTasteState = useReviewDraftStore((state) => state.feltTaste);
   const setFeltTaste = useReviewDraftStore((state) => state.setFeltTaste);
-  const clearFeltTaste = useReviewDraftStore((state) => state.clearFeltTaste);
   const feltTaste = useMemo<Partial<Record<TasteKey, number>>>(
     () => (feltTasteState.dishId === selectedDishId ? feltTasteState.values : {}),
     [feltTasteState, selectedDishId],
@@ -240,10 +242,9 @@ export function ReviewScreen({ navigation, route }: Props) {
       ]),
     ) as Partial<Record<TasteKey, number>>;
   }, [selectedDish?.tasteVector, userTasteVector]);
-  // "Add a dish": the dish also goes in your Food Portfolio diary (on by default), Public or
-  // Only me, and can be made your best of its dish type.
-  const [addToPortfolio, setAddToPortfolio] = useState(FEATURE_FLAGS.foodPortfolioEnabled);
-  const [entryVisibility, setEntryVisibility] = useState<PortfolioEntryChoice>("public");
+  // A review can have a separate portfolio copy when the reviewer opts in.
+  const [addToPortfolio, setAddToPortfolio] = useState(false);
+  const [entryVisibility, setEntryVisibility] = useState<PortfolioEntryChoice>("private");
   const [makeBest, setMakeBest] = useState(false);
   const portfolioOn = FEATURE_FLAGS.foodPortfolioEnabled && addToPortfolio;
   const profileId = useProfileStore((state) => state.profile.id);
@@ -617,10 +618,59 @@ export function ReviewScreen({ navigation, route }: Props) {
     );
   };
 
+  const hasReviewContent =
+    reviewDraftHasContent({ ...draft, videoUri: reviewVideoEnabled ? draft.videoUri : undefined }) ||
+    Object.keys(feltTaste).length > 0;
+  const isPublicSubmission = hasReviewContent || Boolean(pendingReviewId);
+
+  const handleLogTried = async () => {
+    if (!selectedDish || useReviewDraftStore.getState().isSubmitting) return;
+    const ownerId = useSessionStore.getState().authenticatedUserId;
+    setSubmitting(true);
+    try {
+      const saved = await useProfileStore.getState().setDishTried(selectedDish.id, true);
+      if (useSessionStore.getState().authenticatedUserId !== ownerId) return;
+      if (!saved) {
+        useUIStore.getState().showToast({
+          message: "Couldn't save to Tried. Try again.",
+          tone: "warning",
+        });
+        return;
+      }
+      if (!hasReviewContent) resetDraft();
+      useUIStore.getState().showToast({
+        message: hasReviewContent
+          ? "Added to Tried. Your review draft is saved."
+          : "Added to your Tried list.",
+        tone: "success",
+      });
+      cancelEditor();
+    } catch (error) {
+      if (useSessionStore.getState().authenticatedUserId === ownerId) {
+        reportError(error, { screen: "ReviewScreen", action: "log_tried" });
+        useUIStore.getState().showToast({
+          message: "Couldn't save to Tried. Try again.",
+          tone: "warning",
+        });
+      }
+    } finally {
+      if (useSessionStore.getState().authenticatedUserId === ownerId) setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (useReviewDraftStore.getState().isSubmitting) return;
     if (!selectedDish) {
       useUIStore.getState().showToast({ message: "Please select a dish first.", tone: "warning" });
+      return;
+    }
+
+    const { authenticatedUserId, isAuthenticated: signedIn } = useSessionStore.getState();
+    if (!signedIn || !authenticatedUserId) {
+      useUIStore.getState().showToast({
+        message: "Sign in again to publish this review.",
+        tone: "warning",
+      });
       return;
     }
 
@@ -633,6 +683,12 @@ export function ReviewScreen({ navigation, route }: Props) {
     const reviewTags = normalizeReviewTags(draft.selectedTags);
     // Fixed before the submit so the success modal can offer to share this exact review.
     const reviewId = ensurePendingReviewId();
+    const isCurrentAttempt = () => {
+      const session = useSessionStore.getState();
+      return session.isAuthenticated &&
+        session.authenticatedUserId === authenticatedUserId &&
+        useReviewDraftStore.getState().pendingReviewId === reviewId;
+    };
     const successPayload = {
       reviewId,
       dishId: selectedDish.id,
@@ -673,7 +729,18 @@ export function ReviewScreen({ navigation, route }: Props) {
               },
             }
           : undefined,
-      });
+      }, authenticatedUserId);
+      if (!isCurrentAttempt()) return;
+      if (Object.keys(feltTaste).length > 0) {
+        useReviewDraftStore.getState().enqueueTasteVote({
+          ownerId: authenticatedUserId,
+          dishId: selectedDish.id,
+          reviewId,
+          rating: standardTasteRating(feltTaste, userTasteVector),
+        });
+        void flushReviewTasteVotes();
+      }
+
       if (withPortfolioEntry && submitted?.portfolioPostId) {
         // The score bar follows on its own once the points land; the success sheet does not wait.
         void loadPostPoints(submitted.portfolioPostId).then((points) => {
@@ -691,6 +758,7 @@ export function ReviewScreen({ navigation, route }: Props) {
           try {
             await getHungryService().foodPortfolio.setPick(submitted.portfolioPostId, "dish_type");
           } catch (error) {
+            if (!isCurrentAttempt()) return;
             reportError(error, { screen: "ReviewScreen", action: "set_best_pick" });
             useUIStore.getState().showToast({
               message: "Posted, but we couldn't make it your best. Try again from your profile.",
@@ -700,19 +768,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         }
       }
 
-      // The felt levels go in as the dish's standard levels, undoing this reviewer's palate.
-      if (Object.keys(feltTaste).length > 0) {
-        void getHungryService()
-          .ai.adjustCommunityTasteVector(
-            selectedDish.id,
-            standardTasteRating(feltTaste, userTasteVector),
-            reviewId,
-          )
-          .catch((error: unknown) =>
-            reportError(error, { screen: "ReviewScreen", action: "adjust_taste_vector" }),
-          );
-        clearFeltTaste();
-      }
+      if (!isCurrentAttempt()) return;
 
       useProfileStore.getState().addReviewedDish(selectedDish.id);
       useProfileStore.getState().addReview(selectedDish);
@@ -748,6 +804,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         rootNavigation.navigate("MainTabs", { screen: "Reviews" });
       }
     } catch (error) {
+      if (!isCurrentAttempt()) return;
       const photosOnly = (error as { code?: string } | null)?.code === REVIEW_PHOTOS_NOT_ATTACHED;
       trackAnalyticsEvent("review_submit_failed", {
         dish_id: selectedDish.id,
@@ -767,7 +824,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         tone: "warning",
       });
     } finally {
-      setSubmitting(false);
+      if (isCurrentAttempt()) setSubmitting(false);
     }
   };
 
@@ -1040,7 +1097,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     </View>
   );
 
-  // The header Publish is the only one; the footer says why it is off and scrolls to the gap.
+  // The footer explains when the primary action is blocked and scrolls to the missing dish.
   const publishBlockedHint = missingField ? (
     <Pressable
       accessibilityRole="button"
@@ -1080,13 +1137,18 @@ export function ReviewScreen({ navigation, route }: Props) {
         }
         headerRight={
           <Button
-            label={showFullReview ? "Publish" : draft.rating > 0 ? "Save rating" : "I ate this"}
+            label={isPublicSubmission ? "Publish" : "Log privately"}
             size="sm"
             fullWidth={false}
-            onPress={handleSubmit}
+            onPress={isPublicSubmission ? handleSubmit : handleLogTried}
             loading={isSubmitting}
             disabled={Boolean(publishBlockedReason)}
-            accessibilityHint={publishBlockedReason ?? "Posts your review"}
+            accessibilityHint={
+              publishBlockedReason ??
+              (isPublicSubmission
+                ? "Publishes your review for others to see"
+                : "Saves this dish to your Tried list")
+            }
           />
         }
         footer={publishBlockedHint ?? undefined}
@@ -1098,6 +1160,20 @@ export function ReviewScreen({ navigation, route }: Props) {
           <View style={{ gap: spacing[6] }}>
             {dishSection}
             {ratingSection}
+            {isPublicSubmission && !pendingReviewId && selectedDish ? (
+              <Button
+                label="Log privately"
+                variant="secondary"
+                accessibilityHint="Saves this dish to your Tried list and keeps your review draft"
+                onPress={handleLogTried}
+                disabled={isSubmitting}
+              />
+            ) : null}
+            <AppText variant="bodySmall" tone="secondary">
+              {isPublicSubmission
+                ? "Publishing shares this review publicly."
+                : "Logging a dish adds it to your private Tried list."}
+            </AppText>
             {showFullReview ? (
               <>
                 {photoSection}
@@ -1122,16 +1198,6 @@ export function ReviewScreen({ navigation, route }: Props) {
                   if (!selectedDishId) return;
                   selectHaptic();
                   setFeltTaste(selectedDishId, key, value);
-                }}
-                onUseGuess={() => {
-                  if (!selectedDishId || !tasteSuggestions) return;
-                  selectHaptic();
-                  for (const { key } of TASTE_DIMENSIONS) {
-                    const guess = tasteSuggestions[key];
-                    if (typeof feltTaste[key] !== "number" && typeof guess === "number") {
-                      setFeltTaste(selectedDishId, key, nearestTasteRatingLevel(guess));
-                    }
-                  }
                 }}
                 visibility={entryVisibility}
                 onVisibilityChange={setEntryVisibility}

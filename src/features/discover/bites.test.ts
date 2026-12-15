@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  filterQuickBitesForRequirements,
+  withQuickBitePriceEvidence,
   getDiscoverBiteCollections,
   getDiscoverCardImage,
   isUsableDiscoverImageUrl,
 } from "@/features/discover/bites";
+import { dishes } from "@/lib/services/mock/data";
+import type { DishDetail } from "@/types/domain";
 import type { Bite } from "@/lib/services/types";
 import { readRepoFile } from "@/test/sourceContracts";
 
@@ -163,6 +167,59 @@ test("Discover source does not hardcode demo image URL fallbacks", () => {
     assert.doesNotMatch(source, /https:\/\/upload\.wikimedia\.org/);
     assert.doesNotMatch(source, /Hainanese_Chicken_Rice\.jpg/);
   }
+});
+
+test("Quick Bites requires structured diet and a usable price when constraints are selected", () => {
+  const bites = [
+    createBite({ dishId: "eligible", price: 5 }),
+    createBite({ dishId: "missing-tags", price: 3 }),
+    createBite({ dishId: "unknown-price", price: 0 }),
+    createBite({ dishId: "delivery", price: 4, priceBasis: "delivery" }),
+    createBite({ dishId: "over-cap", price: 5.01 }),
+    createBite({ dishId: "unknown-basis", price: 4 }),
+    createBite({ dishId: "undated", price: 4 }),
+    createBite({ dishId: "stale", price: 4 }),
+    createBite({ dishId: "future", price: 4 }),
+  ];
+  const lookup = {
+    getDishById: (id: string): DishDetail | undefined => {
+      const bite = bites.find((row) => row.dishId === id);
+      if (!bite || id === "missing-tags") return undefined;
+      const days = id === "stale" ? -91 : id === "future" ? 1 : -1;
+      return {
+        ...dishes[0],
+        id,
+        dietaryFlags: ["vegetarian"],
+        price: bite.price,
+        priceBasis: id === "unknown-basis" ? undefined : bite.priceBasis ?? "counter",
+        priceCheckedAt: id === "undated" ? undefined : new Date(Date.now() + days * 86400000).toISOString(),
+      };
+    },
+  };
+  assert.deepEqual(
+    filterQuickBitesForRequirements(bites, lookup, ["vegetarian"], 5).map((bite) => bite.dishId),
+    ["eligible"],
+  );
+  assert.equal(filterQuickBitesForRequirements(bites, lookup, []), bites);
+});
+
+test("Capped Quick Bites batch facts, omit unmatched dishes and update displayed prices", async () => {
+  const results = Array.from({ length: 51 }, (_, i) => ({
+    dish: { ...dishes[0], id: String(i), price: 9 },
+    score: i,
+  }));
+  const sizes: number[] = [];
+  const enriched = await withQuickBitePriceEvidence(results, async (ids) => {
+    sizes.push(ids.length);
+    return ids.filter((id) => id !== "1").map((id) => ({
+      id, price: 4, priceBasis: "menu" as const, priceCheckedAt: new Date().toISOString(),
+    }));
+  });
+  assert.deepEqual(sizes, [50, 1]);
+  assert.equal(enriched.length, 50);
+  assert.equal(enriched[1].dish.id, "2");
+  assert.equal(enriched[49].dish.price, 4);
+  assert.equal(results[50].dish.price, 9);
 });
 
 function createBite(overrides: Partial<Bite>): Bite {

@@ -38,6 +38,8 @@ import type { HungryService, RecentReviewFeedEntry } from "@/lib/services/types"
 import { useProfileStore } from "@/store/useProfileStore";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
+import { useSessionStore } from "@/store/useSessionStore";
+import { flushReviewTasteVotes } from "@/features/review/reviewTasteVotes";
 import { notifyChoiceSheetClosed, useChoiceSheetStore } from "@/store/useChoiceSheetStore";
 import { cleanup, createFakeNavigation, render, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
@@ -747,12 +749,12 @@ test("the editor opens in quick-log mode and expands to a full review (RA-1)", a
   useReviewDraftStore.getState().selectDish(first.venueId, first.id);
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   assert.ok(view.findByLabel("Cancel"), "Cancel sits in the header");
-  const quickLog = view.findByText("I ate this")?.closest("[role=button], button");
+  const quickLog = view.findByText("Log privately")?.closest("[role=button], button");
   assert.ok(quickLog, "quick log is available in the header");
   assert.notEqual(quickLog.getAttribute("aria-disabled"), "true");
   assert.equal(view.findByText("Photo (optional)"), null);
   await view.press(view.findByText("Add words or a photo"));
-  assert.ok(view.findByText("Publish"));
+  assert.ok(view.findByText("Log privately"), "expanding without adding content remains private");
   assert.ok(view.findByText("Photo (optional)"));
   assert.equal(view.findByText("Taste tags"), null, "tags are folded away");
   await view.press(view.findByLabel("Add more detail (optional)"));
@@ -820,4 +822,111 @@ test("review_feed_viewed fires once per focus, not for a preloaded tab (REV-21)"
   emit("focus");
   await view.settle();
   assert.equal(reviewEvents("review_feed_viewed").length, 2);
+});
+
+
+test("a taste vote can retry after the posted review draft is reset, without republishing", async () => {
+  const { first } = twoDishes();
+  const ownerId = useSessionStore.getState().authenticatedUserId;
+  assert.ok(ownerId);
+  const draft = useReviewDraftStore.getState();
+  draft.selectDish(first.venueId, first.id);
+  draft.setRating(4);
+  draft.setFeltTaste(first.id, "spicy", 7);
+  const { reviews, ai } = getHungryService();
+  const originalSubmit = reviews.submitReview;
+  const originalVote = ai.adjustCommunityTasteVector;
+  let submissions = 0;
+  const votes: Parameters<typeof originalVote>[] = [];
+  try {
+    reviews.submitReview = async () => {
+      submissions += 1;
+      return { portfolioPostId: null };
+    };
+    ai.adjustCommunityTasteVector = async (...args) => {
+      votes.push(args);
+      if (votes.length === 1) throw new Error("Network request failed");
+    };
+    const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+    await view.press(view.findByText("Publish"));
+    await view.settle();
+    assert.equal(submissions, 1);
+    assert.equal(useReviewDraftStore.getState().draft.selectedDishId, undefined);
+    const queued = useReviewDraftStore.getState().pendingTasteVotes;
+    assert.equal(queued.length, 1);
+    assert.deepEqual(Object.keys(queued[0].rating), ["spicy"]);
+    assert.equal(queued[0].ownerId, ownerId);
+    const options = useReviewDraftStore.persist.getOptions();
+    const persisted = options.partialize?.(useReviewDraftStore.getState());
+    assert.ok(persisted && typeof persisted === "object" && "pendingTasteVotes" in persisted);
+    assert.deepEqual(persisted.pendingTasteVotes, queued);
+    await flushReviewTasteVotes();
+    assert.equal(submissions, 1);
+    assert.equal(votes.length, 2);
+    assert.deepEqual(votes[0], votes[1]);
+    assert.deepEqual(useReviewDraftStore.getState().pendingTasteVotes, []);
+  } finally {
+    reviews.submitReview = originalSubmit;
+    ai.adjustCommunityTasteVector = originalVote;
+  }
+});
+
+test("a new account cannot replay another diner's queued votes", async () => {
+  const { first } = twoDishes();
+  const originalOwner = useSessionStore.getState().authenticatedUserId;
+  assert.ok(originalOwner);
+  useReviewDraftStore.getState().enqueueTasteVote({
+    ownerId: originalOwner,
+    dishId: first.id,
+    reviewId: "posted-review",
+    rating: { spicy: 7 },
+  });
+  const { ai } = getHungryService();
+  const originalVote = ai.adjustCommunityTasteVector;
+  let attempts = 0;
+  try {
+    ai.adjustCommunityTasteVector = async () => {
+      attempts += 1;
+    };
+    useSessionStore.getState().applyAuthStateFromSession({
+      isAuthenticated: true,
+      userId: "different-test-account",
+    });
+    await flushReviewTasteVotes();
+    assert.equal(attempts, 0);
+    assert.deepEqual(useReviewDraftStore.getState().pendingTasteVotes, []);
+  } finally {
+    ai.adjustCommunityTasteVector = originalVote;
+  }
+});
+
+
+test("an in-flight rating cannot remove its newer replacement for the same dish", async () => {
+  const ownerId = useSessionStore.getState().authenticatedUserId;
+  assert.ok(ownerId);
+  const { first } = twoDishes();
+  const { enqueueTasteVote } = useReviewDraftStore.getState();
+  const { ai } = getHungryService();
+  const originalVote = ai.adjustCommunityTasteVector;
+  const calls: string[] = [];
+  let finishInitial: () => void = () => undefined;
+  const initial = new Promise<void>((resolve) => {
+    finishInitial = resolve;
+  });
+  try {
+    ai.adjustCommunityTasteVector = async (_dishId, _rating, reviewId) => {
+      assert.ok(reviewId);
+      calls.push(reviewId);
+      if (reviewId === "old") await initial;
+    };
+    enqueueTasteVote({ ownerId, dishId: first.id, reviewId: "old", rating: { spicy: 3 } });
+    const drain = flushReviewTasteVotes();
+    enqueueTasteVote({ ownerId, dishId: first.id, reviewId: "new", rating: { spicy: 8 } });
+    finishInitial();
+    await drain;
+    assert.deepEqual(calls, ["old", "new"]);
+    assert.deepEqual(useReviewDraftStore.getState().pendingTasteVotes, []);
+  } finally {
+    ai.adjustCommunityTasteVector = originalVote;
+  }
 });

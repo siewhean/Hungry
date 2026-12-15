@@ -76,3 +76,24 @@ test("an unknown price source is ignored, not guessed", async () => {
   assert.equal(dish?.priceBasis, undefined);
   assert.equal(dish?.halalStatus, undefined);
 });
+
+test("batched recommendation price evidence requires an observation date and known price basis", async () => {
+  const { supabaseService } = await import("./supabaseService");
+  fake.tables.dishes = () => ({
+    data: [
+      { id: "counter", price: 4, price_confidence: "counter_price", price_checked_at: "2026-11-23T04:00:00Z" },
+      { id: "unknown", price: 3, price_confidence: "counter_price", price_checked_at: null },
+      { id: "invalid", price: 0, price_confidence: "listed_price", price_checked_at: "2026-11-23T04:00:00Z" },
+    ],
+    error: null,
+  });
+  const getEvidence = supabaseService.discovery.getDishPriceEvidence;
+  assert.ok(getEvidence);
+  const ids = ["counter", "unknown", "invalid"];
+  const facts = await getEvidence(ids);
+  const query = fake.queriesOn("dishes").at(-1);
+  assert.deepEqual(query?.ops.at(-1), ["in", ["id", ids]]);
+  assert.deepEqual(facts, [
+    { id: "counter", price: 4, priceBasis: "counter", priceCheckedAt: "2026-11-23T04:00:00Z" },
+  ]);
+});

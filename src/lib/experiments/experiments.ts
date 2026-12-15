@@ -259,7 +259,7 @@ export const EXPERIMENTS = {
   search_query_parsing_v1: {
     variants: ["control", "parsed"],
     fallback: "parsed",
-    status: "draft",
+    status: "concluded",
     surface: "search",
     hypothesis:
       "Reading diet and price words in a typed search as filters gives fewer zero-result searches and more result opens for multi-word queries than sending every word as text.",

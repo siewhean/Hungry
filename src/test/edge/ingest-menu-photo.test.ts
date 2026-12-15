@@ -28,7 +28,7 @@ interface Options {
   claim?: Result;
   rate?: unknown;
   rateError?: boolean;
-  existing?: Record<string, unknown>[];
+  completion?: Result;
   signed?: Result;
   imageType?: string | null;
   imageStatus?: number;
@@ -62,8 +62,8 @@ async function load(options: Options = {}) {
     options.rateError
       ? { error: { message: "down" } }
       : { data: "rate" in options ? options.rate : true };
-  supabase.tables.dishes_draft = (query) =>
-    query.ops.some(([op]) => op === "select") ? { data: options.existing ?? [] } : { data: null };
+  supabase.rpc.app_finish_menu_photo_ingestion = ({ p_items }) =>
+    options.completion ?? { data: (p_items as unknown[]).length };
   supabase.storage.createSignedUrl = () =>
     options.signed ?? { data: { signedUrl: "https://storage.test/signed.jpg" } };
 
@@ -188,13 +188,17 @@ test("ingest-menu-photo only works on the caller's own queued submission", async
     ),
     [403, "forbidden_submission"],
   );
-  for (const ocr_status of ["processing", "succeeded", "skipped"]) {
-    assert.deepEqual(
-      await status(
-        await (await load({ submission: { ...SUBMISSION, ocr_status } })).handler(ingest()),
-      ),
-      [409, "submission_not_queued"],
-    );
+  const processing = await load({ submission: { ...SUBMISSION, ocr_status: "processing" } });
+  assert.deepEqual(await status(await processing.handler(ingest())), [409, "submission_not_queued"]);
+  for (const [ocr_status, extractedCount] of [["succeeded", 2], ["skipped", 0]] as const) {
+    const completed = await load({
+      submission: { ...SUBMISSION, ocr_status, vision_response: { extractedCount } },
+    });
+    assert.deepEqual(await json(await completed.handler(ingest())), {
+      ok: true, submissionId: "sub-1", extracted: extractedCount,
+    });
+    assert.equal(completed.fetches.length, 0);
+    assert.equal(completed.supabase.callsTo("app_finish_menu_photo_ingestion").length, 0);
   }
   assert.deepEqual(
     await status(
@@ -212,6 +216,45 @@ test("ingest-menu-photo only works on the caller's own queued submission", async
     200,
     "a failed submission may be retried until the third attempt",
   );
+});
+
+test("only an unchanged expired OCR attempt can be reclaimed with a new job ID", async () => {
+  const processing = {
+    ...SUBMISSION,
+    ocr_status: "processing",
+    ocr_job_id: "former-job",
+    ocr_attempts: 1,
+    updated_at: new Date(NOW.getTime() - 10 * 60 * 1000).toISOString(),
+  };
+  const fresh = await load({ submission: { ...processing, updated_at: NOW.toISOString() } });
+  assert.deepEqual(await status(await fresh.handler(ingest())), [409, "submission_not_queued"]);
+  assert.equal(fresh.fetches.length, 0);
+
+  const denied = await load({ submission: processing, consent: false });
+  assert.deepEqual(await status(await denied.handler(ingest())), [403, "ai_search_consent_required"]);
+  assert.equal(denied.supabase.queriesOn("menu_photo_submissions").length, 1);
+
+  const lost = await load({ submission: processing, claim: { data: null } });
+  assert.deepEqual(await status(await lost.handler(ingest())), [409, "submission_not_queued"]);
+  assert.equal(lost.fetches.length, 0);
+
+  const reclaimed = await load({ submission: processing });
+  assert.equal((await reclaimed.handler(ingest())).status, 200);
+  const claim = reclaimed.supabase.queriesOn("menu_photo_submissions")[1].ops;
+  const update = claim.find(([operation]) => operation === "update")?.[1][0] as typeof processing;
+  assert.equal(update.ocr_attempts, 2);
+  assert.notEqual(update.ocr_job_id, processing.ocr_job_id);
+  assert.ok(claim.some(([operation, args]) =>
+    operation === "eq" && args[0] === "updated_at" && args[1] === processing.updated_at));
+  assert.equal(
+    reclaimed.supabase.rpcCalls.find((call) => call.name === "app_finish_menu_photo_ingestion")
+      ?.args.p_ocr_job_id,
+    update.ocr_job_id,
+  );
+  const exhausted = await load({ submission: { ...processing, ocr_attempts: 3 } });
+  assert.deepEqual(await status(await exhausted.handler(ingest())), [429, "ocr_retry_limit_exceeded"]);
+  assert.equal(finalUpdate(exhausted.supabase)?.ocr_status, "failed");
+  assert.equal(exhausted.fetches.length, 0);
 });
 
 test("ingest-menu-photo is rate limited per user and claims the submission atomically", async () => {
@@ -257,32 +300,23 @@ test("ingest-menu-photo reads the photo, runs OCR, and saves each line as a pend
     fetches[1].startsWith("https://vision.googleapis.com/v1/images:annotate?key=vision-key"),
   );
 
-  const inserts = supabase
-    .queriesOn("dishes_draft")
-    .flatMap((query) => [query.ops.find(([op]) => op === "insert")?.[1][0] ?? []].flat()) as Record<
-    string,
-    unknown
-  >[];
-  assert.equal(inserts.length, 2);
-  assert.deepEqual(
-    [
-      inserts[0].name,
-      inserts[0].name_normalized,
-      inserts[0].price_cents,
-      inserts[0].extraction_confidence,
-      inserts[0].review_status,
-    ],
-    ["Laksa", "laksa", 650, 0.72, "pending"],
-  );
-  assert.deepEqual([inserts[1].name, inserts[1].price_cents], ["Chicken Rice", 500]);
-  assert.deepEqual(
-    [inserts[0].venue_id, inserts[0].building_id, inserts[0].source_photo_id],
-    ["ven-1", "b-1", "sub-1"],
-  );
+  const completions = supabase.callsTo("app_finish_menu_photo_ingestion");
+  assert.equal(completions.length, 1);
+  const { p_submission_id, p_submitted_by, p_ocr_job_id, p_items, p_ocr_text } = completions[0].args;
+  assert.equal(p_submission_id, "sub-1");
+  assert.equal(p_submitted_by, "u1");
+  const claim = supabase.queriesOn("menu_photo_submissions")[1].ops[0][1][0] as {
+    ocr_job_id: string;
+  };
+  assert.equal(p_ocr_job_id, claim.ocr_job_id);
+  assert.deepEqual(p_items, [
+    { name: "Laksa", price_cents: 650, modifiers: [], extraction_confidence: 0.72 },
+    { name: "Chicken Rice", price_cents: 500, modifiers: [], extraction_confidence: 0.72 },
+  ]);
+  assert.match(String(p_ocr_text), /Laksa/);
+  assert.equal(supabase.queriesOn("dishes_draft").length, 0);
+  assert.equal(finalUpdate(supabase), undefined);
 
-  const done = finalUpdate(supabase)!;
-  assert.deepEqual([done.ocr_status, done.ocr_error], ["succeeded", null]);
-  assert.equal((done.vision_response as { extractedCount: number }).extractedCount, 2);
 });
 
 test("ingest-menu-photo prefers the Gemini extraction, cleans it, and falls back when it is unusable", async () => {
@@ -298,12 +332,8 @@ test("ingest-menu-photo prefers the Gemini extraction, cleans it, and falls back
   ];
   const { handler, supabase } = await load({ gemini });
   assert.equal((await json(await handler(ingest()))).extracted, 2);
-  const inserts = supabase
-    .queriesOn("dishes_draft")
-    .flatMap((query) => [query.ops.find(([op]) => op === "insert")?.[1][0] ?? []].flat()) as Record<
-    string,
-    unknown
-  >[];
+  const inserts = supabase.callsTo("app_finish_menu_photo_ingestion")[0].args.p_items as
+    Record<string, unknown>[];
   assert.deepEqual(
     [inserts[0].name, inserts[0].modifiers, inserts[0].extraction_confidence],
     ["Bak Chor Mee", ["extra vinegar"], 1],
@@ -325,69 +355,58 @@ test("ingest-menu-photo prefers the Gemini extraction, cleans it, and falls back
   }
 });
 
-test("ingest-menu-photo merges a near-duplicate dish into the existing draft instead of adding another", async () => {
-  const { handler, supabase } = await load({
-    gemini: [{ name: "Laksa", price: 6.5, extraction_confidence: 0.9 }],
-    existing: [
-      {
-        id: "draft-9",
-        name: "Laksa",
-        price_cents: 650,
-        extraction_confidence: 0.6,
-        confidence_bumps: 2,
-      },
-    ],
-  });
-  const body = await json(await handler(ingest()));
-  assert.equal(body.extracted, 1);
-  const draftQueries = supabase.queriesOn("dishes_draft");
-  assert.ok(!draftQueries.some((query) => query.ops.some(([op]) => op === "insert")));
-  assert.ok(!draftQueries.some((query) => query.ops.some(([op]) => op === "update")));
-  assert.deepEqual(
-    supabase.callsTo("apply_menu_draft_matches").map((call) => call.args),
-    [{ p_matches: [{ id: "draft-9", confidence: 0.9, bumps: 1 }] }],
-  );
-});
-
-test("ingest-menu-photo folds repeated lines for one draft into a single match", async () => {
+test("ingest-menu-photo preserves names, modifiers, and unknown prices for transactional matching", async () => {
   const { handler, supabase } = await load({
     gemini: [
-      { name: "Laksa", price: 6.5, extraction_confidence: 0.9 },
-      { name: "Laksa", price: 6.5, extraction_confidence: 0.4 },
+      { name: "Café  Laksa", price: 6.5, modifiers: ["More chili", "Egg"] },
+      { name: "Fish Soup", price: 6 },
+      { name: "Fish Soup", price: 5, modifiers: ["Large"] },
+      { name: "Fish Soup", price: null },
     ],
-    existing: [{ id: "draft-9", name: "Laksa", price_cents: 650, extraction_confidence: 0.6 }],
   });
-  assert.equal((await json(await handler(ingest()))).extracted, 2);
-  assert.deepEqual(
-    supabase.callsTo("apply_menu_draft_matches").map((call) => call.args),
-    [{ p_matches: [{ id: "draft-9", confidence: 0.9, bumps: 2 }] }],
-    "one rpc, the best confidence, two bumps",
-  );
+  assert.equal((await json(await handler(ingest()))).extracted, 4);
+  const items = supabase.callsTo("app_finish_menu_photo_ingestion")[0].args.p_items as
+    Record<string, unknown>[];
+  assert.deepEqual(items.map((row) => [row.name, row.price_cents, row.modifiers]), [
+    ["Café  Laksa", 650, ["More chili", "Egg"]],
+    ["Fish Soup", 600, []],
+    ["Fish Soup", 500, ["Large"]],
+    ["Fish Soup", null, []],
+  ]);
 });
 
-test("ingest-menu-photo writes every new draft in one insert and fails the photo if it is refused", async () => {
-  const { handler, supabase } = await load({ gemini: [] });
-  await handler(ingest());
-  const inserts = supabase
-    .queriesOn("dishes_draft")
-    .filter((query) => query.ops.some(([op]) => op === "insert"));
-  assert.equal(inserts.length, 1, "one insert for both lines, not one per dish");
-  assert.equal((inserts[0].ops.find(([op]) => op === "insert")![1][0] as unknown[]).length, 2);
-  assert.equal(supabase.callsTo("apply_menu_draft_matches").length, 0);
-
-  const refused = await load({ gemini: [] });
-  refused.supabase.tables.dishes_draft = (query) =>
-    query.ops.some(([op]) => op === "insert") ? { error: { message: "rls" } } : { data: [] };
-  const response = await refused.handler(ingest());
-  assert.equal(response.status, 500);
-  assert.equal(finalUpdate(refused.supabase)?.ocr_status, "failed");
+test("ingest-menu-photo preserves quantities and item numbers when parsing trailing prices", async () => {
+  const { handler, supabase } = await load({ visionText: "2 pcs Fish Cake $5.00\nSet 21 Laksa.....6.50" });
+  assert.equal((await handler(ingest())).status, 200);
+  const items = supabase.callsTo("app_finish_menu_photo_ingestion")[0].args.p_items as
+    Record<string, unknown>[];
+  assert.deepEqual(items.map((row) => [row.name, row.price_cents]), [
+    ["2 pcs Fish Cake", 500],
+    ["Set 21 Laksa", 650],
+  ]);
 });
 
-test("ingest-menu-photo marks a photo with no readable dishes as skipped", async () => {
+test("OCR completion failure fences its failure status to the claimed job", async () => {
+  const { handler, supabase } = await load({ completion: { error: { message: "down" } } });
+  assert.deepEqual(await status(await handler(ingest())), [500, "ocr_pipeline_failed"]);
+  const call = supabase.callsTo("app_finish_menu_photo_ingestion")[0];
+  const failedQuery = supabase.queriesOn("menu_photo_submissions").at(-1);
+  assert.ok(failedQuery);
+  assert.deepEqual(failedQuery.ops.filter(([op]) => op === "eq").map(([, args]) => args), [
+    ["id", "sub-1"],
+    ["submitted_by", "u1"],
+    ["ocr_status", "processing"],
+    ["ocr_job_id", call.args.p_ocr_job_id],
+  ]);
+  assert.equal(finalUpdate(supabase)?.ocr_status, "failed");
+  assert.equal(supabase.queriesOn("dishes_draft").length, 0);
+});
+
+test("ingest-menu-photo passes an empty extraction to the database to mark it skipped", async () => {
   const { handler, supabase } = await load({ visionText: "", gemini: [] });
-  const body = await json(await handler(ingest()));
-  assert.equal(body.extracted, 0);
-  assert.equal(finalUpdate(supabase)!.ocr_status, "skipped");
+  assert.equal((await json(await handler(ingest()))).extracted, 0);
+  assert.deepEqual(supabase.callsTo("app_finish_menu_photo_ingestion")[0].args.p_items, []);
+  assert.equal(finalUpdate(supabase), undefined);
 });
 
 test("ingest-menu-photo caps one photo at 50 dishes", async () => {

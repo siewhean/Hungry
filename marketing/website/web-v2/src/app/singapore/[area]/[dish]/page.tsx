@@ -18,6 +18,8 @@ type PageProps = {
   params: Promise<{ area: string; dish: string }>;
 };
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return dishAreaPages.map((page) => ({
     area: page.areaSlug,

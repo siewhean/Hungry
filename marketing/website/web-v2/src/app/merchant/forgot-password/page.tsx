@@ -54,7 +54,7 @@ export default function MerchantForgotPasswordPage() {
 
           <h1 className={styles.loginTitle}>Reset your password</h1>
           <p className={styles.loginSubtitle}>
-            Enter the email linked to your merchant account and we will send reset instructions.
+            Enter your merchant email. Open the reset link in this browser.
           </p>
 
           <form onSubmit={handleReset}>

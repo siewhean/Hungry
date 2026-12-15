@@ -15,12 +15,12 @@ test("stall page: Call, rating, Directions and Opening hours reach a 44pt target
     stall,
     /onPress=\{openStallMaps\}[\s\S]{0,160}hitSlop=\{\{ bottom: 10, top: 10 \}\}/,
   );
-  // The Call and rating chips are 32pt: 6pt above and below.
+  // The Call action encloses a 46pt icon, and its rating counterpart is an 84pt tile.
   assert.match(
     stall,
-    /openMerchantContact\("phone"[\s\S]{0,200}hitSlop=\{\{ bottom: 6, top: 6 \}\}/,
+    /openMerchantContact\("phone"(?:(?!<\/PressableScale>)[\s\S])*?height: 46,(?:(?!<\/PressableScale>)[\s\S])*?width: 46,/,
   );
-  assert.match(stall, /onPress=\{scrollToReviews\}\s*hitSlop=\{\{ bottom: 6, top: 6 \}\}/);
+  assert.match(stall, /onPress=\{scrollToReviews\}(?:(?!<\/PressableScale>)[\s\S])*?minHeight: 84,/);
   assert.match(
     stall,
     /onPress=\{\(\) => setHoursExpanded\(\(open\) => !open\)\}\s*hitSlop=\{\{ bottom: 10, top: 10 \}\}/,

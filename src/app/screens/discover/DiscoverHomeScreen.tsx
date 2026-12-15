@@ -1,3 +1,5 @@
+import { markPhonePickTap } from "@/lib/monitoring/phonePickTiming";
+import { isOraclePhoneArea } from "@/lib/services/oraclePhone";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -68,7 +70,7 @@ import { appendRailTail, RAIL_POOL_SIZE } from "@/features/discover/railPaging";
 import { useEndlessDishRail } from "@/features/discover/useEndlessDishRail";
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { orderHawkerClassics } from "@/features/discover/hawkerClassics";
-import { describeDietaryNeeds } from "@/features/discover/homeFilters";
+import { describeDietaryNeeds, HOME_CHEAP_PRICE_LIMIT } from "@/features/discover/homeFilters";
 import { buildBiteLabel } from "@/features/discover/biteLabel";
 import {
   dropDishesShownElsewhere,
@@ -275,9 +277,14 @@ export function DiscoverHomeScreen({
     currentPlace,
   } = useDiscoverFeed();
   const isFeedFull = supabaseFeedVenues.length >= DISCOVER_FEED_LIMIT;
+  const sampledArea = isOraclePhoneArea(
+    discoverArgs.geoCellLatitude,
+    discoverArgs.geoCellLongitude,
+  );
   const areaVenueCount = useAreaVenueCount(
     discoverArgs,
-    isSupabaseDataSource &&
+    !sampledArea &&
+      isSupabaseDataSource &&
       supabaseDiscoveryFeed !== null &&
       !supabaseDiscoveryFeed.isFallback &&
       (isFeedFull || isDiscoverFeedPartial || isDiscoverFeedFirstPageOnly),
@@ -621,8 +628,11 @@ export function DiscoverHomeScreen({
     networkReloadKey,
   );
   const tasteOrdered = useMemo(
-    () => boostNetworkBites(palateOrdered.bites, palateOrdered.reasons, networkPicks),
-    [networkPicks, palateOrdered],
+    () =>
+      rankByTaste
+        ? boostNetworkBites(palateOrdered.bites, palateOrdered.reasons, networkPicks)
+        : palateOrdered,
+    [networkPicks, palateOrdered, rankByTaste],
   );
   // A dish shows in the first rail (top to bottom) it qualifies for, not in all of them.
   const [pickedTrendingCards, quickBiteCards, editorChoiceCards, budgetCards, lateNightCards] =
@@ -1203,10 +1213,10 @@ export function DiscoverHomeScreen({
         isFallback: Boolean(supabaseDiscoveryFeed?.isFallback),
         // A partial feed supplies only a lower bound until the exact count arrives.
         isFeedLoaded: supabaseDiscoveryFeed !== null,
-        isFirstPageOnly: isDiscoverFeedPartial || isDiscoverFeedFirstPageOnly,
+        isFirstPageOnly: sampledArea || isDiscoverFeedPartial || isDiscoverFeedFirstPageOnly,
         feedVenueCount: supabaseFeedVenues.length,
         feedLimit: DISCOVER_FEED_LIMIT,
-        rpcCount: areaVenueCount,
+        rpcCount: sampledArea ? null : areaVenueCount,
       })
     : String(areaVenues.length);
   const shownCountLabel = discoverAreaCountLabel;
@@ -1552,7 +1562,7 @@ export function DiscoverHomeScreen({
   const isDietaryOnlyFilter =
     deferredDiscoverChipIds.length === 1 && deferredDiscoverChipIds[0] === "dietary";
   const filteredEmptyBody = isDietaryOnlyFilter
-    ? `Nothing nearby is confirmed ${describeDietaryNeeds(profile.dietaryPreferences)} yet. More menus are on the way.`
+    ? `No nearby menu tags match ${describeDietaryNeeds(profile.dietaryPreferences)} yet.`
     : "Try removing a filter.";
   const filteredEmptyCtaLabel = isDietaryOnlyFilter ? "Show all dishes" : "Clear filters";
   const isFilteredPageEmpty =
@@ -1570,16 +1580,27 @@ export function DiscoverHomeScreen({
     areaStallCards.length === 0 &&
     stallShowcaseCards.length === 0;
   const handleDecideForMe = () => {
+    markPhonePickTap();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     trackAnalyticsEvent("decide_for_me_triggered", {
       surface: "discover",
       location_granted: locationPermission === "granted",
       radius_m: decideInitialRadiusMeters(),
     });
-    // The quiz asks a few questions (each can be left to the app), then the result screen
-    // picks the dish with the same effective location as this feed.
     setDecideForMe(undefined);
-    navigation.navigate("DecideForMeQuiz");
+    const dietaryFlags = (["halal", "vegetarian"] as const).filter((flag) =>
+      activeDiscoverChipIds.includes(flag),
+    );
+    navigation.navigate("DecideForMeResult", {
+      surface: "discover",
+      requirements: {
+        dietaryFlags,
+        maxPrice: activeDiscoverChipIds.includes("cheap")
+          ? HOME_CHEAP_PRICE_LIMIT - 0.01
+          : undefined,
+        buildingId: inMallMode ? currentPlaceId : undefined,
+      },
+    });
   };
 
   const handleFoodStylePress = useCallback(
@@ -2417,68 +2438,31 @@ export function DiscoverHomeScreen({
         ) : null}
 
         {/* Intent Chips with Icons */}
-        <FilterChipRail
-          options={sortedChips}
-          selectedIds={activeDiscoverChipIds}
-          onSelect={toggleDiscoverChip}
-          solidSelected
-          renderLeftIcon={(chip, isActive) => (
-            <DiscoverChipIcon
-              chipId={chip.id}
-              color={isActive ? palette.textOnOrange : themeTints.secondaryText}
-            />
-          )}
-        />
-
-        {/* welcome_back_v2: mounted only once Home shows content, and exposed only while the
-            tab is on screen (tab warm-up mounts Home off-screen). */}
-        {hasDiscoverContent ? (
-          <WelcomeBackCard
-            horizontalPadding={0}
-            visible={isFocused}
-            onOpenDish={(dishId) => {
-              markCatalogTap("dish", dishId);
-              navigation.navigate("DishDetail", { dishId, source: "welcome_back" });
-            }}
-            onOpenSaved={() => navigation.navigate("Favourites")}
-            onPickArea={(area) => setManualSelection(area.name, area.coordinate)}
+        <View style={{ gap: spacing[1] }}>
+          <FilterChipRail
+            options={sortedChips}
+            selectedIds={activeDiscoverChipIds}
+            onSelect={toggleDiscoverChip}
+            solidSelected
+            renderLeftIcon={(chip, isActive) => (
+              <DiscoverChipIcon
+                chipId={chip.id}
+                color={isActive ? palette.textOnOrange : themeTints.secondaryText}
+              />
+            )}
           />
-        ) : null}
-
-        {/* The meal-picks push, offered after the first save or tried (not in onboarding). */}
-        {hasDiscoverContent && isFocused ? <MealPicksCard horizontalPadding={0} /> : null}
-
-        {/* Next stamp (or weekly goal): always something within reach. Off with the
-            achievements_loop_v1 kill switch. */}
-        {hasDiscoverContent ? (
-          <NextStampCard
-            visible={isFocused}
-            onOpenPassport={() => navigation.navigate("PassportScreen")}
-          />
-        ) : null}
-
-        {/* Sunday recap: the week's new places and the streak, only when there were some. */}
-        {hasDiscoverContent && isSignedIn ? (
-          <WeeklyRecapCard onOpenRecap={(week) => navigation.navigate("WeeklyRecap", { week })} />
-        ) : null}
-
-        {isFilteredPageEmpty ? (
-          <EmptyState
-            title="No matching results"
-            body={filteredEmptyBody}
-            icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
-            ctaLabel={filteredEmptyCtaLabel}
-            onPress={clearDiscoverFilters}
-          />
-        ) : null}
-
-        {classicsSlot === "top" ? classicsSection : null}
+          {activeDiscoverChipIds.includes("dietary") && profile.dietaryPreferences.length > 0 ? (
+            <AppText variant="micro" tone="secondary">
+              Menu tags: {describeDietaryNeeds(profile.dietaryPreferences)}. Check with the stall.
+            </AppText>
+          ) : null}
+        </View>
 
         {/* Decision action chips */}
         <View style={{ flexDirection: "row", gap: decisionCardGap }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Decide for me"
+            accessibilityLabel="Pick a dish now"
             onPress={handleDecideForMe}
             style={({ pressed }) => [
               shadows.card,
@@ -2494,7 +2478,7 @@ export function DiscoverHomeScreen({
             <View
               style={{
                 alignItems: "center",
-                backgroundColor: palette.orange,
+                backgroundColor: palette.orangeControl,
                 borderRadius: componentRadii.button,
                 flexDirection: "row",
                 gap: decisionCardInnerGap,
@@ -2534,7 +2518,7 @@ export function DiscoverHomeScreen({
                   textAlignVertical: "center",
                 }}
               >
-                Decide for me
+                Pick a dish now
               </AppText>
             </View>
           </Pressable>
@@ -2604,6 +2588,50 @@ export function DiscoverHomeScreen({
             </Pressable>
           ) : null}
         </View>
+
+        {/* welcome_back_v2: mounted only once Home shows content, and exposed only while the
+            tab is on screen (tab warm-up mounts Home off-screen). */}
+        {hasDiscoverContent ? (
+          <WelcomeBackCard
+            horizontalPadding={0}
+            visible={isFocused}
+            onOpenDish={(dishId) => {
+              markCatalogTap("dish", dishId);
+              navigation.navigate("DishDetail", { dishId, source: "welcome_back" });
+            }}
+            onOpenSaved={() => navigation.navigate("Favourites")}
+            onPickArea={(area) => setManualSelection(area.name, area.coordinate)}
+          />
+        ) : null}
+
+        {/* The meal-picks push, offered after the first save or tried (not in onboarding). */}
+        {hasDiscoverContent && isFocused ? <MealPicksCard horizontalPadding={0} /> : null}
+
+        {/* Next stamp (or weekly goal): always something within reach. Off with the
+            achievements_loop_v1 kill switch. */}
+        {hasDiscoverContent ? (
+          <NextStampCard
+            visible={isFocused}
+            onOpenPassport={() => navigation.navigate("PassportScreen")}
+          />
+        ) : null}
+
+        {/* Sunday recap: the week's new places and the streak, only when there were some. */}
+        {hasDiscoverContent && isSignedIn ? (
+          <WeeklyRecapCard onOpenRecap={(week) => navigation.navigate("WeeklyRecap", { week })} />
+        ) : null}
+
+        {isFilteredPageEmpty ? (
+          <EmptyState
+            title="No matching results"
+            body={filteredEmptyBody}
+            icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
+            ctaLabel={filteredEmptyCtaLabel}
+            onPress={clearDiscoverFilters}
+          />
+        ) : null}
+
+        {classicsSlot === "top" ? classicsSection : null}
 
         {inMallMode && currentPlace ? (
           <>
