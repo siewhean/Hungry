@@ -507,7 +507,8 @@ select pg_temp.replace_hungry_audit_anchor(
 
 -- [catch-up 2026-12-16] search_dishes patch skipped: live already has 20261127140000's version of search_dishes, so this patch's anchors no longer match.
 
-alter function public.submit_user_stall_submission(text,text,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,text) set schema app_private;
+-- [catch-up 2026-12-16] skipped: live already has this function in app_private.
+-- alter function public.submit_user_stall_submission(text,text,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,text) set schema app_private;
 alter function public.submit_user_stall_submission(text,text,text,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,text) set schema app_private;
 
 insert into supabase_migrations.schema_migrations (version, name) values ('20261118080000', 'coderabbit_database_integrity') on conflict do nothing;
@@ -4780,6 +4781,7 @@ where d.id = u.dish_id;
 insert into public.dish_images (dish_id, url, media_asset_id, sort_order)
 select dish_id, image_url, media_asset_id, 0
 from tmp_dish_r2_updates
+where exists (select 1 from public.dishes d where d.id = tmp_dish_r2_updates.dish_id) -- [catch-up 2026-12-16] skip dishes not on live
 on conflict (dish_id, sort_order) do update set
   url = excluded.url,
   media_asset_id = excluded.media_asset_id;
@@ -8510,13 +8512,13 @@ begin
       join public.dishes source on source.id = d.id
       join public.venues v on v.id = d.venue_id
       join public.buildings b on b.id = v.building_id
-      cross join lateral (select extensions.st_setsrid(extensions.st_makepoint(a.longitude,a.latitude),4326)::extensions.geography as centre) g
+      cross join lateral (select public.st_setsrid(public.st_makepoint(a.longitude,a.latitude),4326)::public.geography as centre) g
       where a.area_id = any(u.usual_areas)
         and d.price > 0 and source.price > 0 and d.price = source.price
         and v.is_open and not b.is_closed_today and nullif(btrim(v.closure_notice), '') is null
         and not public.dish_is_sold_out(source.availability_flags)
         and app_private.mealtime_open_at(v.opening_schedule, v_local)
-        and extensions.st_dwithin(d.listing_location, g.centre, 1500)
+        and public.st_dwithin(d.listing_location, g.centre, 1500)
       order by d.listing_location operator(extensions.<->) g.centre, d.rating desc, d.id
       limit 1
     ) dish
@@ -9108,7 +9110,7 @@ revoke execute on function public.submit_taste_eval_session(
 -- 4. Revoke direct anon execution on internal catalog helpers and mark rate-limited RPCs VOLATILE.
 revoke execute on function public.catalog_discovery_candidate_venues_r42(
   text,
-  extensions.geography,
+  public.geography,
   double precision,
   integer,
   text
@@ -9304,7 +9306,7 @@ begin
       join public.buildings b on b.id = v.building_id
       left join public.dish_taste_vectors dtv on dtv.dish_id = d.id
       cross join lateral (
-        select extensions.st_setsrid(extensions.st_makepoint(a.longitude, a.latitude), 4326)::extensions.geography as centre
+        select public.st_setsrid(public.st_makepoint(a.longitude, a.latitude), 4326)::public.geography as centre
       ) g
       where a.area_id = any(u.usual_areas)
         and d.price > 0
@@ -9315,7 +9317,7 @@ begin
         and nullif(btrim(v.closure_notice), '') is null
         and not public.dish_is_sold_out(source.availability_flags)
         and app_private.mealtime_open_at(v.opening_schedule, v_local)
-        and extensions.st_dwithin(d.listing_location, g.centre, 1500)
+        and public.st_dwithin(d.listing_location, g.centre, 1500)
         and (
           cardinality(u.dietary_preferences) = 0
           or coalesce(source.dietary_flags, '{}'::text[]) @> u.dietary_preferences
@@ -9441,11 +9443,11 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_user_vec extensions.vector(6);
-  v_centre extensions.geography;
+  v_centre public.geography;
   v_limit integer := least(greatest(coalesce(p_limit, 24), 1), 60);
 begin
   if p_lat is not null and p_lng is not null then
-    v_centre := extensions.st_setsrid(extensions.st_makepoint(p_lng, p_lat), 4326)::extensions.geography;
+    v_centre := public.st_setsrid(public.st_makepoint(p_lng, p_lat), 4326)::public.geography;
   end if;
 
   if v_uid is not null then
@@ -9471,7 +9473,7 @@ begin
     coalesce(d.taste_confidence, 0) as taste_confidence,
     case
       when v_centre is not null and v.location is not null
-        then extensions.st_distance(v.location, v_centre)::integer
+        then public.st_distance(v.location, v_centre)::integer
       else null
     end as distance_meters
   from public.dishes d
@@ -9499,7 +9501,7 @@ begin
     and (
       v_centre is null
       or v.location is null
-      or extensions.st_dwithin(v.location, v_centre, coalesce(p_radius_meters, 3000))
+      or public.st_dwithin(v.location, v_centre, coalesce(p_radius_meters, 3000))
     )
   order by
     case
@@ -9862,12 +9864,12 @@ set search_path = ''
 as $$
 declare
   v_user_vec extensions.vector(6);
-  v_centre extensions.geography;
+  v_centre public.geography;
   v_limit integer := least(greatest(coalesce(p_limit, 24), 1), 60);
   v_query text := nullif(btrim(p_query), '');
 begin
   if p_lat is not null and p_lng is not null then
-    v_centre := extensions.st_setsrid(extensions.st_makepoint(p_lng, p_lat), 4326)::extensions.geography;
+    v_centre := public.st_setsrid(public.st_makepoint(p_lng, p_lat), 4326)::public.geography;
   end if;
 
   if p_user_vector is not null and array_length(p_user_vector, 1) = 6 then
@@ -9897,7 +9899,7 @@ begin
     coalesce(d.taste_confidence, 0) as taste_confidence,
     case
       when v_centre is not null and v.location is not null
-        then extensions.st_distance(v.location, v_centre)::integer
+        then public.st_distance(v.location, v_centre)::integer
       else null
     end as distance_meters
   from public.dishes d
@@ -9925,7 +9927,7 @@ begin
     and (
       v_centre is null
       or v.location is null
-      or extensions.st_dwithin(v.location, v_centre, coalesce(p_radius_meters, 5000))
+      or public.st_dwithin(v.location, v_centre, coalesce(p_radius_meters, 5000))
     )
   order by
     case
