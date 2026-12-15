@@ -102,7 +102,18 @@ export function resolveFeatureFlags(
     // Google sign-in. Production opts in with EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN=1 once the Google
     // provider is configured in Supabase; iPhone shows it only alongside Sign in with Apple
     // (App Store rule 4.8), whatever this says (authProviders.ts).
-    googleSignInEnabled: surface("EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN", nonProductionSurfaceEnabled),
+    googleSignInEnabled: surface(
+      "EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN",
+      nonProductionSurfaceEnabled,
+      process.env.EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN,
+    ),
+    // Testing builds only (owner decision 2026-12-16): lets an iPhone show Google without Apple.
+    // Set it on the build command, never in an env file, and add Apple before an App Store release.
+    googleOnIosWithoutApple: surface(
+      "EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE",
+      false,
+      process.env.EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE,
+    ),
     floorplansEnabled: false,
     gamificationEnabled: nonProductionSurfaceEnabled,
     // The Hungry Passport (stamps for the stalls you have tried) shows on Profile in every
