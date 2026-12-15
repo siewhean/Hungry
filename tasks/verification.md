@@ -1,5 +1,9 @@
 # Hungry Verification
 
+### AGENT-LOG-01 · 2026-12-15 17:28 SGT
+
+Checked four branch/HEAD pairs and resolved all six app instruction pointers to the same `tasks/agent-handoff.md`. Documentation only. No app tests needed.
+
 > Current verification bundle evidence.
 > Update this file for the latest known-good state.
 

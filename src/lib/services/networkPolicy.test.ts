@@ -31,3 +31,19 @@ test("retries a catalog read after a transient failure and never retries a write
   );
   assert.equal(calls, 1);
 });
+
+test("preserves multi-byte UTF-8 characters when buffering PostgREST JSON responses", async () => {
+  const payload = JSON.stringify([{ name: "海南鸡丝 – Laksa" }]);
+  const networkFetch = createPolicyFetch(
+    async () =>
+      new Response(payload, {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      }),
+  );
+
+  const result = await networkFetch("https://example.test/rest/v1/rpc/get_dish_detail", {
+    method: "POST",
+  });
+  assert.deepEqual(await result.json(), [{ name: "海南鸡丝 – Laksa" }]);
+});

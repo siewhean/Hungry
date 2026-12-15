@@ -73,12 +73,20 @@ const IDEMPOTENT_CATALOG_RPCS = new Set([
   "search_dishes",
 ]);
 
+function getUrlPathname(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "";
+  }
+}
+
 export function createPolicyFetch(fetcher: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const request = typeof input === "object" && "method" in input ? input : undefined;
     const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
-    const path = new URL(url).pathname;
+    const path = getUrlPathname(url);
     const callerSignal = init?.signal ?? request?.signal;
     // Some service callers already manage their own cancellation or policy.
     if (callerSignal) return fetcher(input, init);
@@ -107,7 +115,7 @@ export function createPolicyFetch(fetcher: typeof fetch): typeof fetch {
           response.status !== 205 &&
           response.status !== 304
         ) {
-          response = new Response(await response.arrayBuffer(), {
+          response = new Response(await response.text(), {
             status: response.status,
             statusText: response.statusText,
             headers: response.headers,

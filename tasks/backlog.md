@@ -1,5 +1,7 @@
 # Hungry Active Backlog
 
+- [x] AGENT-LOG-01 · Shared worktree history and standing logging instructions added for staging, phone and parity agents.
+
 > Canonical active task surface.
 > Update this file first when task status changes.
 > Historical narrative stays in `tasks/session-log.md` and `tasks/todo.md`.

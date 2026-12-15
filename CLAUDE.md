@@ -1,5 +1,7 @@
 # Claude Entrypoint - Hungry
 
+> **Shared work log** — Read `~/Documents/GitHub/Hungry-main/tasks/agent-handoff.md` before work. Append a dated entry at start, after meaningful changes or checks, and before every pause or finish. Include agent, task, actual branch, checkout, HEAD, changes, evidence, progress, blockers and next steps. Use the shared file across worktrees and keep the local session log current. Never log secrets.
+
 Purpose: give Claude the smallest useful project map before it reads any large files. Keep this file stable and concise so repeated Claude sessions can reuse/cache the same prefix. Put volatile status in `tasks/backlog.md`, `tasks/verification.md`, and `tasks/session-log.md`, not here.
 
 Token design basis: Anthropic recommends placing stable reusable context first for prompt caching, using direct structured prompts, and managing long context explicitly. See:
