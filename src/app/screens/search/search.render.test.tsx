@@ -406,7 +406,11 @@ test("a food group shows its types, and picking a type narrows the group to it",
   });
   const view = await renderResults({ browseMode: "dishes" });
   await wait(400);
-  assert.equal(view.findByText("Kopi & Teh"), null, "a group's types stay hidden until it is picked");
+  assert.equal(
+    view.findByText("Kopi & Teh"),
+    null,
+    "a group's types stay hidden until it is picked",
+  );
   await view.press(view.findByText("Drinks"));
   await wait(400);
   assert.ok(requests.at(-1)?.foodKeywords?.includes("Drinks"));
@@ -432,7 +436,8 @@ test("Vegetarian is offered beside Halal and is reported only as a dietary choic
   assert.ok(requests.at(-1)?.dietaryFlags?.includes("vegetarian"));
   assert.equal(
     getTrackedAnalyticsEvents().some(
-      (event) => event.event === "search_filter_changed" && event.properties.filter === "Vegetarian",
+      (event) =>
+        event.event === "search_filter_changed" && event.properties.filter === "Vegetarian",
     ),
     false,
   );
