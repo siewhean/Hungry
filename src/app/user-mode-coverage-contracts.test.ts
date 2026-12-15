@@ -198,7 +198,7 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
   assertSourceIncludes(
     dishDetail,
     [
-      /const heroPhotos = useMemo\(\(\) => \(dish \? buildDishHeroPhotos\(dish\) : \[\]\), \[dish\]\)/,
+      /\(dish \? resolveDishHeroMedia\(dish, scopedDishReviews\) : \[\]\)/,
       /<DishTasteCard/,
       /ReviewShareSheet/,
       /toggleFavourite\(dish\)/,

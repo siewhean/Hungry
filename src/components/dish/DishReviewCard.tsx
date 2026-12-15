@@ -114,6 +114,7 @@ export function DishReviewCard({
       <CaptionPreview text={review.text} />
       <ReviewPhotoStrip
         photos={review.photos}
+        thumbnails={review.photoThumbnails}
         subject={`${dishName}, review by ${review.authorName}`}
       />
       {isOwn ? (

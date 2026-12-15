@@ -147,7 +147,7 @@ test("stall rating and price summaries come from the menu, and are absent withou
 
 test("dish detail always reads its reviews and only says 'No reviews yet' at zero", () => {
   assert.match(dishDetail, /reviews\.listRecentReviews\(\{ dishIds: \[reviewDishId\]/);
-  assert.match(dishDetail, /See all \$\{dishReviews\.length\} reviews/);
+  assert.match(dishDetail, /See all \$\{scopedDishReviews\.length\} reviews/);
   assert.match(dishDetail, /navigation\.navigate\("DishReviews", \{ dishId: dish\.id \}\)/);
   assert.match(dishDetail, /setHasMoreReviews\(entries\.length >= DISH_REVIEW_PAGE_SIZE\)/);
   // The full list pages with the createdAt cursor instead of claiming a total.

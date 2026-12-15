@@ -1799,3 +1799,8 @@ Use the smallest check that matches the change risk.
 - Render: search, discover, detail and navigation render tests 355/355 pass (typeahead now asks for the results page's 24-row page; "refining" keeps the last matches up while typing on).
 - `check:n-plus-one` ok, `audit:races` clean, eslint 0 errors (one new warning fixed: no Date.now in render).
 - Not measured here: phone timings and server timings (the cloud sandbox cannot reach api.usehungry.com). sh runs `bash ops/oci/hungry-prod/perf/time-catalog.sh` (read-only); the SQL was checked against stub functions on PG16.
+
+## 2026-12-09 PKG-1.6 dish photos, placeholders & 480w thumbnails
+
+- Unit & contract checks: `media.test.ts`, `dishPage.test.ts`, `dish-r5-contracts.test.ts`, `release01-detail-controls.test.ts`, and `./scripts/verify-package.sh` PASS.
+- Render checks: `DishDetailScreenV2.render.test.tsx`, `DishDetailR5.render.test.tsx`, `dishR5.render.test.tsx`, and `PhotoPager.render.test.tsx` PASS (verified dish-scoped review-photo hero promotion + inline-aligned `"Photo by <diner>"` badge, zero-photo `"No photo yet"` + `"Add photo"` navigation, field-kit-scoped `480w` thumbnail URIs, and full-res viewer error recovery).

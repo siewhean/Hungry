@@ -6,6 +6,7 @@ import { Utensils } from "lucide-react-native";
 import { AccessibleImage } from "@/components/ui";
 import { STALL_ROW_THUMBNAIL_SIZE } from "@/components/discover/home/homeLayout";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
+import { preferThumbnailVariantUrl } from "@/lib/services/catalog/media";
 import type { Bite } from "@/lib/services/types";
 import { useHungryTheme } from "@/theme";
 import type { VenueSummary } from "@/types/domain";
@@ -59,10 +60,14 @@ export function DiscoverBiteImage({
 }) {
   const imageUrls = useMemo(
     () =>
-      [bite.photoUrl, ...(bite.mediaUrls ?? [])].filter(
-        (imageUrl, index, imageUrls) =>
-          imageUrl.trim().length > 0 && imageUrls.indexOf(imageUrl) === index,
-      ),
+      [bite.photoUrl, ...(bite.mediaUrls ?? [])]
+        .flatMap((raw) => {
+          const trimmed = raw.trim();
+          if (!trimmed) return [];
+          const thumb = preferThumbnailVariantUrl(trimmed);
+          return thumb !== trimmed ? [thumb, trimmed] : [trimmed];
+        })
+        .filter((imageUrl, index, list) => list.indexOf(imageUrl) === index),
     [bite.mediaUrls, bite.photoUrl],
   );
   const [failedUrls, setFailedUrls] = useState<readonly string[]>([]);

@@ -330,6 +330,9 @@ function notificationsOverrides() {
 const imageStub = (props = {}) =>
   React.createElement("span", {
     "data-stub": "expo-image.Image",
+    ...(props.source && typeof props.source === "object" && typeof props.source.uri === "string"
+      ? { "data-uri": props.source.uri }
+      : {}),
     ...(props.testID ? { "data-testid": props.testID } : {}),
     ref: (el) => {
       if (el)
