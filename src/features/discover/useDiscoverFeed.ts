@@ -119,6 +119,7 @@ export function useDiscoverFeed() {
     isLoading: isSupabaseDiscoveryFeedLoading,
     isRefreshing: isDiscoverRefreshing,
     reload: reloadDiscover,
+    retry: retryDiscover,
   } = useLiveDiscoverFeed(
     isSupabaseDataSource,
     discoverArgs,
@@ -302,6 +303,7 @@ export function useDiscoverFeed() {
     discoverFeedKey,
     discoverHeaderLabel,
     reloadDiscover,
+    retryDiscover,
     areaVenues,
     allDiscoverVenues,
     areaDishPool,

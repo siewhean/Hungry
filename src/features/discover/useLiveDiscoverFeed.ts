@@ -130,6 +130,14 @@ export function useLiveDiscoverFeed(
     return () => clearTimeout(timer);
   }, [key, staleExpiresAt]);
 
+  // The inline button owns its busy indicator. Reuse the scoped first-page
+  // reader without re-rendering every Home rail or starting RefreshControl.
+  const inlineRead = useRef<{ key: string; read: () => Promise<void> } | null>(null);
+  const retry = useCallback(async () => {
+    const current = inlineRead.current;
+    if (current?.key === key && isCurrentPreview()) await current.read();
+  }, [key, isCurrentPreview]);
+
   const reload = useCallback(async () => {
     if (!enabled) return;
     setRefresh((prior) => ({ key, attempt: prior.key === key ? prior.attempt + 1 : 1 }));
@@ -172,44 +180,56 @@ export function useLiveDiscoverFeed(
       };
     }
 
-    void loadDiscoverFirstPage(scope, args, forceFresh)
-      .then(requireLiveFeed)
-      .then((feed) => {
-        if (!isCurrent()) return;
-        setState({
-          key,
-          attempt,
-          phase: feed.venues.length ? "partial" : "complete",
-          feed,
-          firstPage: feed.venues.length ? feed : undefined,
-          preview: feed.venues.length ? feed : undefined,
-          expiresAt:
-            peekDiscoverFirstPage(key)?.expiresAt ?? Date.now() + DISCOVER_FEED_CACHE_MAX_AGE_MS,
-        });
-      })
-      .catch((error: unknown) => {
-        if (!isCurrent()) return;
-        const failure = catalogReadOutcome(error);
-        if (failure === "auth") clearCachedDiscoverFeed();
-        if (failure !== "cancelled") reportError(error, { surface: "discover_home_feed" });
-        setState((prior) => {
-          const previousFeed = getGeographicFallback(prior);
-          const keep =
-            failure !== "auth" &&
-            previousFeed?.venues.length &&
-            (prior?.expiresAt ?? 0) > Date.now();
-          return {
+    const read = (fresh: boolean) =>
+      loadDiscoverFirstPage(scope, args, fresh)
+        .then(requireLiveFeed)
+        .then((feed) => {
+          if (!isCurrent()) return;
+          setState({
             key,
             attempt,
-            phase: "failed",
-            feed: keep ? { ...previousFeed, isFallback: true } : undefined,
-            expiresAt: keep ? prior?.expiresAt : undefined,
-            failure,
-          };
+            phase: feed.venues.length ? "partial" : "complete",
+            feed,
+            firstPage: feed.venues.length ? feed : undefined,
+            preview: feed.venues.length ? feed : undefined,
+            expiresAt:
+              peekDiscoverFirstPage(key)?.expiresAt ?? Date.now() + DISCOVER_FEED_CACHE_MAX_AGE_MS,
+          });
+        })
+        .catch((error: unknown) => {
+          if (!isCurrent()) return;
+          const failure = catalogReadOutcome(error);
+          if (failure === "auth") clearCachedDiscoverFeed();
+          if (failure !== "cancelled") reportError(error, { surface: "discover_home_feed" });
+          setState((prior) => {
+            if (
+              prior?.key === key &&
+              prior.attempt === attempt &&
+              prior.phase === "failed" &&
+              !prior.feed &&
+              prior.failure === failure
+            )
+              return prior;
+            const previousFeed = getGeographicFallback(prior);
+            const keep =
+              failure !== "auth" &&
+              previousFeed?.venues.length &&
+              (prior?.expiresAt ?? 0) > Date.now();
+            return {
+              key,
+              attempt,
+              phase: "failed",
+              feed: keep ? { ...previousFeed, isFallback: true } : undefined,
+              expiresAt: keep ? prior?.expiresAt : undefined,
+              failure,
+            };
+          });
         });
-      });
+    inlineRead.current = { key, read: () => read(true) };
+    void read(forceFresh);
     return () => {
       active = false;
+      inlineRead.current = null;
     };
   }, [args, attempt, enabled, isCurrentPreview, isOffline, key, scope]);
 
@@ -354,5 +374,6 @@ export function useLiveDiscoverFeed(
     isLoading: enabled && (latest?.attempt !== attempt || isLoadingWiderFeed),
     isRefreshing: enabled && attempt > 0 && latest?.attempt !== attempt,
     reload,
+    retry,
   };
 }

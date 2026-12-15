@@ -1,5 +1,15 @@
 # Hungry — Mobile Frontend
 
+Main55 restores earlier matching dishes when the paired Discover feed is exhausted and enforces dated menu price caps in Decide.
+
+Main45 shows dishes from the paired Oracle feed on Discover and keeps inline retries in place.
+
+Main42 automatically revisits eligible dishes on the paired Decide deck once fresh choices run out.
+
+Main41 updates the paired iPhone swipe deck with tap guidance, wrapped dish names and an explicit way to revisit earlier skips.
+
+The 14 Dec paired iPhone pilot uses the main Decide deck with authenticated Oracle reads near Pioneer. See tasks/verification.md for device evidence.
+
 Hungry is a dish-first food discovery app for Singapore hawker centres and food courts. Built with Expo + React Native. Mock-first for local demos, with Supabase-backed integrations staged behind release gates.
 
 ---

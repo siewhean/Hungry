@@ -1095,3 +1095,48 @@ Split PR #294 into the app change and database PR #295. The default app build ke
 - 2026-12-08 search speed step 2: Cloudflare Worker ops/cloudflare/catalog-edge-cache (60 s Singapore cache for catalog_suggest / dishes / venues pages) + VM warm-up perf/warm-catalog.{sh,sql} (cron */5). Tests: src/test/ops/catalogEdgeCache.test.ts, ociProdStack contract. Not deployed (sh runs wrangler deploy + VM cron).
 - 2026-12-08 Claude: Decide for me is now a swipe deck (no quiz, no radius chips). New features/discovery/decideDeck.ts (meal title by SG clock, tags, reason chip, session deck with undo/rerank/downrank/exploration, matchingStalls) + components/decide (DecideCard, DecideCardStack, DecideMatchView). Swipes record dish_like/dismissed once per direction (undo does not reverse server state). Discover opens DecideForMeResult directly; quiz route kept for old links. Analytics decide_swipe/decide_match_opened/decide_directions_tapped/decide_undo. Tests: decideDeck.test.ts, components/decide/decide.render.test.tsx, discover/decide.render.test.tsx rewritten; typecheck, test:render, test:coverage:update green. No DB change.
 - 2026-12-08 Claude (page speed, no DB change): Reviews first page, own reviews, follow counts/requests, followers/following lists and Saved dishes now draw from the last answer this account saw (store/useReadCacheStore persisted, account-keyed, cleared on sign-out; features/profile/useRememberedState; features/review/reviewFeedCache shares Splash's warm-up with the tab) and refresh behind it; a failed refresh keeps the shown data. Tests: useReadCacheStore.test, reviewFeedCache.test, useRememberedState.render.test, profile/rememberedReads.render.test, reviews.render.test.
+
+### 14 Dec 2026 · MAIN-DECK-38
+
+Retained the main swipe deck and existing location. The first installed bundle received undefined from the search wrapper. Returning its promise directly restored results on the iPhone. Removed temporary diagnostics and verified the re-signed build after restart.
+
+### 14 Dec 2026 · MAIN-DECK-41
+
+Fixed deck remounting, tap ownership and title sizing. Preview the skip order before animating, then apply the taste signal once. Filter previous dismissals before meal selection and allow a voluntary replay with eligibility checks. If fewer than three meals qualify, the paired deck now searches up to 2 km for variety. Independent review flagged physical motion verification and the replay restriction to earlier visits.
+
+### 15 Dec 2026 · MAIN-DECK-42
+
+Confirmed the installed Oracle deck automatically shows prior eligible picks near Pioneer without a manual replay step. Recorded the live match and QA boundaries.
+
+### 15 Dec 2026 · MAIN-DISCOVER-45
+
+Returned the Home read promise directly, retained menu choices per venue and separated Decide skips from explicit Discover hides. Moved nearby dishes before stalls on paired Home. Verified two-line titles after a cold launch. Both inline retries keep their panel in place.
+
+### 15 Dec 2026 · MAIN-55
+
+Isolated inline retries, measured device frame intervals and restored a clean build. Added strict price evidence, visit reset and hide protections. Older dismissals with unknown origin can appear as earlier picks after exhaustion. Verified Discover and Decide on iPhone 14.
+
+### 2026-12-15 17:28 SGT · AGENT-LOG-01 · Codex
+
+Added shared logging instructions to AGENTS.md and CLAUDE.md. Read and update `~/Documents/GitHub/Hungry-main/tasks/agent-handoff.md` for cross-worktree progress. Documentation only.
+
+## 2026-12-15 — GitHub publication
+
+Prepared codex/hungry-main-phone for a separate GitHub push. Staged secret scan and whitespace check passed. See the shared agent handoff for remote verification.
+
+## MAIN-PR-56 · 15 Dec 2026
+
+On codex/hungry-main-phone, capped Oracle detail reuse at pairing expiry and made the agent handoff portable. Keep mixed staging and parity work out of the active deck PR.
+
+## MAIN-PR-56 · gesture follow-up
+
+Guarded late pan events in the active Decide deck. Reproduced two left callbacks before the fix and one afterward. PR #316 remains draft.
+
+- 2026-12-15 17:44 SGT · MAIN-PR-56 · Codex, phone checkout codex/hungry-main-phone at dd57df466, draft #316 to main. Independent review confirmed pairing and swipe guards. Added interrupted pan coverage after review. All seven deck tests and Prettier passed. Device verification and CI still pending.
+
+- 2026-12-15 17:54 SGT · MAIN-PR-56 · Codex on codex/hungry-main-phone d5a62d5ba, PR #316 to main. Signed, installed and launched Main56 on iPhone 14. Repaired five failing checks for active retry, ranking and timeouts. Added meal priority and hide provenance tests. 3438 tests passed under Node 22.22.1, typecheck passed. Local coverage still flags eight unchanged files. Verify GitHub Linux coverage and device screens.
+
+### 2026-12-15 17:59 SGT · MAIN-PR-56 · Codex device QA
+- Phone checkout codex/hungry-main-phone at e38dce036, draft [#316](https://github.com/siewhean/Hungry/pull/316) to main. Main56 uses the Main55 native shell and production Hermes bundle fbb22db0595bc249e67d7e49121c74be06540815152b63b3c93fa91a8b5f8faa. Verified signing, install, launch and both current screens.
+- Independent QA confirmed two priced dishes on the HUNGRYDB replay rail and the full two-line Bento title in main56-home.png and main56-decide.png under /Users/Shared/hungry-parity-verification/oracle-ios-20261210. Both use placeholders. No weakened test assertions found. 3438 unit passes, two existing skips. Three css-what advisories remain in separate analysis tooling. No baseline or allowlist edits.
+- Next measure fresh loads, physical swipes and retry timing. Screenshots do not establish ingredient verification or motion quality.

@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import { act } from "react";
-import { AccessibilityInfo } from "react-native";
+import { applyAffinityEvent } from "@/lib/ai/foodHistory";
+import { AccessibilityInfo, Linking } from "react-native";
 
 import { DecideForMeQuizScreen } from "@/app/screens/discover/DecideForMeQuizScreen";
 import { DecideForMeResultScreen } from "@/app/screens/discover/DecideForMeResultScreen";
@@ -211,7 +212,8 @@ test("Undo brings the card back and a re-swipe the same way sends no second sign
   );
 });
 
-test("a swipe right teaches dish_like and opens the match with the stalls that sell it", async () => {
+test("a swipe right teaches dish_like and opens the match with the stalls that sell it", async (t) => {
+  const open = t.mock.method(Linking, "openURL", async () => true);
   serve([
     dish("a", "Chicken Rice", { venueName: "Tian Tian", distanceMeters: 160, price: 5 }),
     dish("b", "Chicken rice (large)", { venueName: "Ah Tai", distanceMeters: 240, price: 6 }),
@@ -244,6 +246,7 @@ test("a swipe right teaches dish_like and opens the match with the stalls that s
   await view.press(view.findByLabel(/^Ah Tai/));
   assert.ok(view.findByText("Directions · 3 min walk"));
   await view.press(view.findByText("Directions · 3 min walk"));
+  assert.equal(open.mock.callCount(), 1);
   assert.equal(events("directions_opened")[0].properties.stall_id, "venue-b");
   assert.equal(events("decide_directions_tapped")[0].properties.dish_id, "b");
   await view.press(view.findByText("See Ah Tai's menu"));
@@ -276,19 +279,33 @@ test("three left swipes on one food type push it back for the session, with a to
   ]);
   const view = await renderResult({ surface: "push" });
   for (let index = 0; index < 3; index += 1) {
+    if (index === 2)
+      assert.ok(view.findByText("Chicken Rice"), "the demotion is already previewed");
     await view.press(view.findByLabel("Not today"));
   }
   assert.match(useUIStore.getState().toast?.message ?? "", /^Got it, fewer laksa (today|tonight)$/);
   assert.ok(view.findByLabel(/^Chicken Rice at/), "the other food type comes first now");
 });
 
-test("the card animates away before the next one when Reduce Motion is off", async () => {
+test("the card animates away before the next one when Reduce Motion is off", async (t) => {
+  const animation = require("react-native-reanimated");
+  const original = animation.withTiming;
+  let finish: ((finished: boolean) => void) | undefined;
+  animation.withTiming = (value: number, _options: unknown, done?: (finished: boolean) => void) => {
+    if (done) finish = done;
+    return value;
+  };
+  t.after(() => {
+    animation.withTiming = original;
+  });
   useUIStore.setState({ reducedMotionEnabled: false });
   serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
   const view = await renderResult({ surface: "push" });
   await view.press(view.findByLabel("Not today"));
   assert.ok(view.findByLabel(/^Chicken Rice at/), "still flying off");
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 260)));
+  await view.press(view.findByLabel("Not today"));
+  assert.ok(finish);
+  await act(async () => finish?.(true));
   await view.settle();
   assert.ok(view.findByLabel(/^Laksa at/));
 });
@@ -305,7 +322,14 @@ test("a failed load says so and retries, instead of claiming no match", async ()
   assert.equal(events("decide_for_me_no_match").length, 0);
 
   fail = false;
+  let release: (dishes: DishDetail[]) => void = () => undefined;
+  serve(() => new Promise<DishDetail[]>((resolve) => (release = resolve)));
+  const panel = view.findByText("Couldn't load picks");
   await view.press(view.findByText("Try again"));
+  assert.equal(view.findByText("Couldn't load picks"), panel);
+  assert.equal(view.findByLabel("Finding a dish near you"), null);
+  await act(async () => release([dish("a", "Chicken Rice")]));
+  await view.settle();
   assert.match(view.text(), /Chicken Rice/);
 });
 
@@ -731,4 +755,178 @@ test("R5-10 the open answer is a row under the grid labelled Any is fine, not a 
   assert.equal(view.findByLabel("Decide for me"), null, "no Decide for me tile in the grid");
   await view.press(view.findByLabel("Any is fine"));
   assert.match(view.text(), /QUESTION 2 OF 4/);
+});
+
+test("paired deck reuses granted location and bundled hours, widening for an eligible meal", async (t) => {
+  const previous = process.env.EXPO_PUBLIC_ORACLE_PHONE;
+  process.env.EXPO_PUBLIC_ORACLE_PHONE = "1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_ORACLE_PHONE;
+    else process.env.EXPO_PUBLIC_ORACLE_PHONE = previous;
+  });
+  const location = { latitude: 1.338, longitude: 103.698 };
+  useLocationStore.setState({ currentLocation: location });
+  useProfileStore.setState(({ profile }) => ({
+    profile: { ...profile, dietaryPreferences: ["vegetarian"] },
+  }));
+  serve([
+    dish("side", "French Fries", { dietaryFlags: ["vegetarian"] }),
+    dish("stale", "Tofu Rice", { dietaryFlags: ["vegetarian"] }),
+    dish("unsafe", "Chicken Rice"),
+    dish("closed", "Vegetable Rice", { dietaryFlags: ["vegetarian"] }),
+    dish("near", "Mushroom Laksa", { dietaryFlags: ["vegetarian"], distanceMeters: 400 }),
+    dish("meal", "Tofu Bento", { dietaryFlags: ["vegetarian"], distanceMeters: 1600 }),
+  ]);
+  const search = discovery.searchDishes;
+  const otherDay = DAY_ORDER.find((day) => day !== getSingaporeDay(new Date()));
+  discovery.searchDishes = (async (...args: Parameters<typeof search>) =>
+    (await search(...args)).map((result) => ({
+      ...result,
+      decideEvidence: {
+        checkedAtMs: result.dish.id === "stale" ? 0 : Date.now(),
+        venue: {
+          id: result.dish.venueId,
+          name: result.dish.venueName,
+          operatingHours: result.dish.id === "closed" ? `${otherDay} 10am-11am` : "Daily 24 hours",
+          isOpen: result.dish.id !== "closed",
+        },
+      },
+    }))) as unknown as typeof search;
+  let reads = 0;
+  discovery.getVenuesByIds = async () => {
+    reads += 1;
+    return [];
+  };
+  const view = await renderResult({ surface: "discover" });
+  await view.settle();
+  assert.match(view.text(), /Mushroom Laksa/);
+  assert.match(view.text(), /Tofu Bento/);
+  assert.doesNotMatch(view.text(), /French Fries|Chicken Rice|Vegetable Rice|Tofu Rice/);
+  assert.equal(searchCalls.at(-1)?.radius, 2000);
+  assert.equal(searchCalls[0]?.latitude, location.latitude);
+  assert.equal(reads, 0);
+});
+
+test("paired replay rechecks eligibility without deleting the skipped history", async (t) => {
+  const previous = process.env.EXPO_PUBLIC_ORACLE_PHONE;
+  const saved = useProfileStore.getState();
+  process.env.EXPO_PUBLIC_ORACLE_PHONE = "1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_ORACLE_PHONE;
+    else process.env.EXPO_PUBLIC_ORACLE_PHONE = previous;
+    useProfileStore.setState({ foodHistory: saved.foodHistory, profile: saved.profile });
+  });
+  useLocationStore.setState({ currentLocation: { latitude: 1.338, longitude: 103.698 } });
+  const foodHistory = ["skip", "unsafe", "hidden"].map((dishId) =>
+    applyAffinityEvent(undefined, { dishId, signal: "dismissed", decideSkip: dishId !== "hidden" }),
+  );
+  useProfileStore.setState({
+    foodHistory,
+    profile: { ...saved.profile, maxDishBudget: 8, dietaryPreferences: ["vegetarian"] },
+  });
+  serve([
+    dish("hidden", "Hidden Bento", { dietaryFlags: ["vegetarian"], price: 6, priceBasis: "menu" }),
+    dish("skip", "Mushroom Bento", { dietaryFlags: ["vegetarian"], price: 8, priceBasis: "menu" }),
+    dish("over", "Expensive Rice", { dietaryFlags: ["vegetarian"], price: 9, priceBasis: "menu" }),
+    dish("stale", "Old Rice", { dietaryFlags: ["vegetarian"], price: 6, priceBasis: "menu" }),
+    dish("delivery", "Delivery Rice", {
+      dietaryFlags: ["vegetarian"],
+      price: 6,
+      priceBasis: "delivery",
+    }),
+    dish("missing", "Undated Rice", {
+      dietaryFlags: ["vegetarian"],
+      price: 7,
+      priceBasis: "counter",
+    }),
+    dish("unsafe", "Chicken Rice", { price: 6, priceBasis: "menu" }),
+  ]);
+  const search = discovery.searchDishes;
+  discovery.searchDishes = (async (...args: Parameters<typeof search>) =>
+    (await search(...args)).map((result) => ({
+      ...result,
+      decideEvidence: {
+        checkedAtMs: Date.now(),
+        catalogPriceCheckedAt:
+          result.dish.id === "missing"
+            ? undefined
+            : result.dish.id === "stale"
+              ? "2020-01-01"
+              : new Date().toISOString(),
+        venue: {
+          id: result.dish.venueId,
+          name: result.dish.venueName,
+          operatingHours: "Daily 24 hours",
+          isOpen: true,
+        },
+      },
+    }))) as unknown as typeof search;
+  const view = await renderResult();
+  await view.settle();
+  assert.match(view.text(), /Showing earlier picks that still match/);
+  assert.match(view.text(), /Mushroom Bento/);
+  assert.doesNotMatch(
+    view.text(),
+    /Chicken Rice|Expensive Rice|Old Rice|Delivery Rice|Undated Rice|Hidden Bento/,
+  );
+  assert.deepEqual(useProfileStore.getState().foodHistory, foodHistory);
+  const before = searchCalls.length;
+  await view.press(view.findByLabel("Not today"));
+  await view.settle();
+  assert.equal(searchCalls.length, before + 1);
+  assert.match(view.text(), /Mushroom Bento/);
+  assert.doesNotMatch(
+    view.text(),
+    /Chicken Rice|Expensive Rice|Old Rice|Delivery Rice|Undated Rice|Hidden Bento/,
+  );
+
+  await act(async () => {
+    useProfileStore.setState(({ profile }) => ({ profile: { ...profile, maxDishBudget: 7 } }));
+  });
+  await view.settle();
+  assert.doesNotMatch(view.text(), /Mushroom Bento|Undo last swipe/);
+  assert.equal(view.findByLabel("Undo"), null);
+  await act(async () => {
+    useProfileStore.setState(({ profile }) => ({ profile: { ...profile, maxDishBudget: 8 } }));
+  });
+  await view.settle();
+  await view.press(view.findByLabel("I'd eat this"));
+  assert.ok(view.findByTestId("decide-match"));
+  await act(async () => {
+    useProfileStore.setState(({ profile }) => ({
+      profile: { ...profile, dietaryPreferences: ["halal"] },
+    }));
+  });
+  await view.settle();
+  assert.equal(view.findByTestId("decide-match"), null);
+  assert.doesNotMatch(view.text(), /Mushroom Bento/);
+});
+
+test("location and account changes discard the old visit and undo history", async (t) => {
+  const previous = useSessionStore.getState().authenticatedUserId;
+  t.after(() => {
+    useSessionStore.setState({ authenticatedUserId: previous });
+  });
+  serve([dish("old1", "Chicken Rice"), dish("old2", "Laksa")]);
+  const view = await renderResult();
+  await view.press(view.findByLabel("Not today"));
+  serve([dish("new1", "Fish Soup"), dish("new2", "Mee Pok")]);
+  await act(async () => {
+    useLocationStore.setState({ currentLocation: { ...HERE, latitude: HERE.latitude + 0.01 } });
+  });
+  await view.settle();
+  assert.doesNotMatch(view.text(), /Chicken Rice|Laksa/);
+  assert.match(view.text(), /Fish Soup/);
+  await view.press(view.findByLabel("Undo"));
+  assert.doesNotMatch(view.text(), /Chicken Rice/);
+  await view.press(view.findByLabel("I'd eat this"));
+  assert.ok(view.findByTestId("decide-match"));
+  serve([dish("other", "Mushroom Bento")]);
+  await act(async () => {
+    useSessionStore.setState({ authenticatedUserId: "another-test-account" });
+  });
+  await view.settle();
+  assert.equal(view.findByTestId("decide-match"), null);
+  assert.match(view.text(), /Mushroom Bento/);
+  assert.doesNotMatch(view.text(), /Fish Soup|Mee Pok/);
 });

@@ -59,6 +59,8 @@ export interface UserDishAffinity {
   absEvidence: number;
   lastEventAt: string;
   dismissedUntil?: string;
+  /** True for a Decide skip, false for a deliberate hide, absent for older dismissals. */
+  decideSkipOnly?: boolean;
 }
 
 /**

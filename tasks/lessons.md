@@ -1,5 +1,15 @@
 # Lessons
 
+- Keep skip provenance beyond the recent-event limit. Check explicit hides before both fresh and replay ranking. Separate native frame timing from JS sample timing.
+
+- Distinguish an inline retry from a pull gesture. Keep the error content mounted and use button progress until replacement data arrives. Verify actual dish cards separately from venue counts.
+
+- Test exhausted recommendation decks with persisted dismissals and current-session swipes. Preserve dietary and inventory checks when replaying earlier choices.
+
+- Keep promoted cards keyed under a stable parent. Do not use a timer to predict native animation completion or let a touch begin inherit an earlier exit offset. Test ranking changes alongside the gesture.
+
+- Confirm the current remote main route before porting a pilot. Check the release bundle on the phone even when render tests pass.
+
 - When a Stitch screen replaces a root-level page whose native header is hidden, preserve an explicit back control and test its fallback destination; a visual reference without a back icon does not prove the app has another exit path.
 
 - Figma is the visual source of truth for any screen that already exists there; do not preserve an older in-app layout when it conflicts with the approved design.

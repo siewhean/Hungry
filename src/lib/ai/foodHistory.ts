@@ -12,7 +12,7 @@
  * The SQL twin is public.apply_affinity_event (migration 20261020080000).
  */
 
-import type { UserDishAffinity } from "@/types/domain";
+import type { TasteInteractionEvent, UserDishAffinity } from "@/types/domain";
 
 export const AFFINITY_HALF_LIFE_DAYS = 90;
 export const AFFINITY_SHRINKAGE = 2;
@@ -45,6 +45,7 @@ function decayFactor(fromMs: number, toMs: number): number {
 export interface AffinityEventInput {
   dishId: string;
   signal: AffinitySignal;
+  decideSkip?: boolean;
   at?: number;
   foodType?: string;
   venueId?: string;
@@ -63,7 +64,14 @@ export function applyAffinityEvent(
     event.signal === "dismissed"
       ? new Date(at + DISMISS_DAYS * DAY_MS).toISOString()
       : row?.dismissedUntil;
+  const decideSkipOnly =
+    event.signal === "dismissed"
+      ? row && isDismissed(row, at) && event.decideSkip
+        ? row.decideSkipOnly
+        : event.decideSkip
+      : row?.decideSkipOnly;
   return {
+    ...(decideSkipOnly !== undefined ? { decideSkipOnly } : {}),
     dishId: event.dishId,
     foodType: event.foodType ?? row?.foodType,
     venueId: event.venueId ?? row?.venueId,
@@ -83,6 +91,24 @@ export function affinityScore(row: UserDishAffinity, now = Date.now()): number {
 
 export function isDismissed(row: UserDishAffinity, now = Date.now()): boolean {
   return Boolean(row.dismissedUntil && Date.parse(row.dismissedUntil) > now);
+}
+
+/** Explicit hides stay out of both Home and automatic Decide replay. */
+export function explicitDishHides(
+  rows: readonly UserDishAffinity[],
+  events: readonly Pick<TasteInteractionEvent, "type" | "surface" | "dishId" | "createdAt">[],
+  now = Date.now(),
+): Set<string> {
+  const ids = new Set(
+    rows
+      .filter((row) => row.decideSkipOnly === false && isDismissed(row, now))
+      .map((row) => row.dishId),
+  );
+  for (const event of events) {
+    if (event.type !== "dismissed" || event.surface === "decide" || !event.dishId) continue;
+    if (Date.parse(event.createdAt) + DISMISS_DAYS * DAY_MS > now) ids.add(event.dishId);
+  }
+  return ids;
 }
 
 export function normalizeFoodType(value: string | undefined): string | undefined {
@@ -173,6 +199,14 @@ export function mergeFoodHistory(
   localRows: UserDishAffinity[],
 ): UserDishAffinity[] {
   const merged = new Map(localRows.map((row) => [row.dishId, row]));
-  for (const row of serverRows) merged.set(row.dishId, row);
+  for (const row of serverRows) {
+    const previous = merged.get(row.dishId);
+    const sameSkip =
+      previous?.decideSkipOnly !== undefined &&
+      previous.dismissedUntil &&
+      row.dismissedUntil &&
+      Date.parse(row.dismissedUntil) === Date.parse(previous.dismissedUntil);
+    merged.set(row.dishId, sameSkip ? { ...row, decideSkipOnly: previous?.decideSkipOnly } : row);
+  }
   return [...merged.values()];
 }

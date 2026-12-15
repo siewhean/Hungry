@@ -19,6 +19,9 @@ import { AppSymbol, AppText, Button } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { firstDishTimingProps } from "@/lib/analytics/firstDishTiming";
 import { reportError } from "@/lib/monitoring/reportError";
+import { catalogRequestScope, requireCurrentCatalogScope } from "@/lib/services/catalogReads";
+import { isOraclePhoneArea } from "@/lib/services/oraclePhone";
+import { isSoldOut } from "@/features/merchant/menuSections";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { findBuildingById } from "@/features/discovery/discovery";
 import {
@@ -27,6 +30,9 @@ import {
   decideTasteScore,
   keepScoreOrder,
   spreadAcrossBuildings,
+  instantPickCourse,
+  mealFirstCandidates,
+  meetsDecidePriceCap,
   preferOpenStalls,
   rankDecideCandidates,
   type OpenAwareCandidates,
@@ -56,6 +62,7 @@ import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tast
 import { getNearestSingaporeAreaWithin } from "@/lib/geo/singaporeBuildings";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import { useFoodHistory } from "@/hooks/useFoodHistory";
+import { explicitDishHides } from "@/lib/ai/foodHistory";
 import { mixByFoodHistory } from "@/lib/ai/exploration";
 import { useDiscoveryStore } from "@/store/useDiscoveryStore";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
@@ -111,7 +118,7 @@ function dishesOutsideBusiestBuilding(pool: ReadonlyMap<string, DishDetail>): nu
 const MAX_OPEN_STATE_VENUES = 50;
 
 /** The pool the deck is dealt from, and the radius it was found within. */
-type LoadedCandidates = OpenAwareCandidates & { radius: number };
+type LoadedCandidates = OpenAwareCandidates & { radius: number; replay?: boolean };
 
 /**
  * Picks come from the server search (search_dishes in Supabase mode), not the capped local
@@ -124,13 +131,16 @@ async function loadCandidates(
   radius: number,
   location: Coordinate,
   maxDishBudget?: number,
-  venueCache: Map<string, VenueSummary> = new Map(),
+  hours: Map<string, VenueSummary> = new Map(),
 ): Promise<LoadedCandidates> {
   const service = getHungryService();
+  const paired = isOraclePhoneArea(location.latitude, location.longitude);
+  const scope = paired ? catalogRequestScope() : undefined;
   // The server returns the best 50 by rating and nearness, so inside a mall they are mostly
   // that mall's dishes. A full page asks for the next one, so the area's food is in the pool too.
   const pool = new Map<string, DishDetail>();
   let cursor: { score: number; dishId: string } | undefined;
+  const seenIds = new Set<string>();
   for (let page = 0; page < DECIDE_POOL_MAX_PAGES; page += 1) {
     if (
       page >= DECIDE_POOL_PAGES &&
@@ -153,17 +163,39 @@ async function loadCandidates(
       },
       tasteVector,
     );
-    const before = pool.size;
-    for (const result of results) pool.set(result.dish.id, result.dish);
+    const before = seenIds.size;
+    results.forEach(({ dish, decideEvidence }) => {
+      seenIds.add(dish.id);
+      if (paired && maxDishBudget !== undefined) {
+        if (decideEvidence?.venue.id !== dish.venueId) return;
+        const priced = { ...dish, priceCheckedAt: decideEvidence.catalogPriceCheckedAt };
+        if (!meetsDecidePriceCap(priced, maxDishBudget, Date.now())) return;
+        pool.set(dish.id, priced);
+      } else {
+        pool.set(dish.id, dish);
+      }
+      if (paired && decideEvidence?.venue.id === dish.venueId) {
+        const age = Date.now() - decideEvidence.checkedAtMs;
+        if (age >= 0 && age <= 10 * 60_000) hours.set(dish.venueId, decideEvidence.venue);
+      }
+    });
     const last = results[results.length - 1];
     // A short page is the end; a page of dishes already seen means the backend ignores cursors.
-    if (results.length < DECIDE_POOL_SIZE || pool.size === before || !last) break;
+    if (results.length < DECIDE_POOL_SIZE || seenIds.size === before || !last) break;
     cursor = { score: last.score, dishId: last.dish.id };
   }
   // One building (the mall the diner is in) never takes more than 40% of the picks ahead of
   // the food around it.
+  const dishes = [...pool.values()];
+  const eligible = paired
+    ? dishes.filter(
+        (dish) =>
+          !isSoldOut(dish.availabilityFlags) &&
+          dietaryFlags.every((flag) => dish.dietaryFlags.includes(flag)),
+      )
+    : dishes;
   const ranked = spreadAcrossBuildings(
-    rankDecideCandidates([...pool.values()], {
+    rankDecideCandidates(eligible, {
       tasteVector,
       hasTasteProfile,
       dietaryFlags,
@@ -173,15 +205,22 @@ async function loadCandidates(
   );
   const venueIds = [...new Set(ranked.map((dish) => dish.venueId))].slice(0, MAX_OPEN_STATE_VENUES);
   // Hours are read once per visit: a wider ring only asks for the stalls not seen.
-  const unread = venueIds.filter((id) => !venueCache.has(id));
-  if (unread.length > 0) {
+  const unread = venueIds.filter((id) => !hours.has(id));
+  // The venue batch reads the legacy catalogue. Missing Oracle hours remain unknown.
+  if (!paired && unread.length > 0) {
     const venues = await service.discovery.getVenuesByIds(unread).catch((error: unknown) => {
       reportError(error, { screen: "DecideForMeResult", action: "load_venue_hours" });
       return [];
     });
-    for (const venue of venues) venueCache.set(venue.id, venue);
+    for (const venue of venues) hours.set(venue.id, venue);
   }
-  return { ...preferOpenStalls(ranked, venueCache), radius };
+  if (scope !== undefined) requireCurrentCatalogScope(scope);
+  const ordered = preferOpenStalls(ranked, hours);
+  if (!paired) return { ...ordered, radius };
+  const open = ordered.candidates.filter(
+    (dish) => ordered.openStateByVenueId.get(dish.venueId)?.status === "open",
+  );
+  return { ...ordered, candidates: open, onlyClosed: false, radius };
 }
 
 /**
@@ -191,6 +230,46 @@ async function loadCandidates(
  * The deck rules (order, undo, reasons, tags) live in features/discovery/decideDeck.ts.
  */
 export function DecideForMeResultScreen() {
+  const account = useSessionStore((state) => state.authenticatedUserId);
+  const budget = useProfileStore((state) => state.profile.maxDishBudget);
+  const dietary = useProfileStore((state) => state.profile.dietaryPreferences);
+  const currentLocation = useLocationStore((state) => state.currentLocation);
+  const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
+  const manualLocation = useLocationStore((state) => state.manualLocation);
+  const manualPlaceName = useLocationStore((state) => state.manualPlaceName);
+  const locationPermission = useLocationStore((state) => state.permission);
+  // Same effective location as the Discover feed: a manual pick wins over GPS.
+  const { coordinate: effectiveLocation, isApproximate: isLocationApproximate } =
+    getEffectiveLocation({ permission: locationPermission, currentLocation, manualCoordinate });
+  // Undo, previews and alternate stalls may only refer to the same eligibility
+  // context. Radius widening and changes to taste must preserve this visit.
+  const scope = JSON.stringify([
+    account,
+    budget,
+    [...dietary].sort(),
+    isLocationApproximate,
+    effectiveLocation.latitude,
+    effectiveLocation.longitude,
+  ]);
+  return (
+    <DecideVisit
+      key={scope}
+      effectiveLocation={effectiveLocation}
+      isLocationApproximate={isLocationApproximate}
+      manualName={manualPlaceName ?? manualLocation}
+    />
+  );
+}
+
+function DecideVisit({
+  effectiveLocation,
+  isLocationApproximate,
+  manualName,
+}: {
+  effectiveLocation: Coordinate;
+  isLocationApproximate: boolean;
+  manualName?: string | null;
+}) {
   const navigation = useNavigation<RootNavigation>();
   const repository = getDataRepository();
   const { palette, spacing } = useHungryTheme();
@@ -203,14 +282,6 @@ export function DecideForMeResultScreen() {
   const setDecideForMe = useDiscoveryStore((state) => state.setDecideForMe);
   const showToast = useUIStore((state) => state.showToast);
   const requireAccount = useRequireAccount();
-  const currentLocation = useLocationStore((state) => state.currentLocation);
-  const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
-  const manualLocation = useLocationStore((state) => state.manualLocation);
-  const manualPlaceName = useLocationStore((state) => state.manualPlaceName);
-  const locationPermission = useLocationStore((state) => state.permission);
-  // Same effective location as the Discover feed: a manual pick wins over GPS.
-  const { coordinate: effectiveLocation, isApproximate: isLocationApproximate } =
-    getEffectiveLocation({ permission: locationPermission, currentLocation, manualCoordinate });
   const [searchRadius, setSearchRadius] = useState(() =>
     // Read once, so a flag that loads later cannot move the ring mid-visit.
     decideInitialRadiusMeters({ expose: true }),
@@ -279,7 +350,8 @@ export function DecideForMeResultScreen() {
     }
     let active = true;
     setIsLoadingCandidates(true);
-    setLoadFailed(false);
+    const paired = isOraclePhoneArea(locationLatitude, locationLongitude);
+    const hours = paired ? new Map<string, VenueSummary>() : venueCacheRef.current;
     loadCandidates(
       tasteVector,
       hasTasteProfile,
@@ -287,10 +359,40 @@ export function DecideForMeResultScreen() {
       searchRadius,
       { latitude: locationLatitude, longitude: locationLongitude },
       profile.maxDishBudget,
-      venueCacheRef.current,
+      hours,
     ).then(
-      (pool) => {
+      (loaded) => {
         if (!active) return;
+        const dismissed = foodHistoryRef.current.dismissedDishIds;
+        const seen = new Set(deckRef.current.swipes.map((swipe) => swipe.dishId));
+        const wider = nextRadius(loaded.radius);
+        const { foodHistory, tasteInteractionEvents } = useProfileStore.getState();
+        const hidden = explicitDishHides(foodHistory, tasteInteractionEvents);
+        const allowed = loaded.candidates.filter((dish) => !hidden.has(dish.id));
+        const fresh = allowed.filter((dish) => !seen.has(dish.id) && !dismissed.has(dish.id));
+        // Replay only the current, fully checked Oracle pool. A recorded skip is a
+        // ranking signal, never a reason to relax location, diet or opening hours.
+        const replay = paired && !wider && !fresh.length && allowed.length > 0;
+        const pool = paired
+          ? {
+              ...loaded,
+              replay,
+              candidates: mealFirstCandidates(replay ? allowed : fresh),
+            }
+          : loaded;
+        if (
+          wider &&
+          paired &&
+          // Fill the visible stack from the same Oracle snapshot before the first skip.
+          // Once a meal is available, never extend beyond the 2 km ring for variety.
+          (!pool.candidates.some((dish) => instantPickCourse(dish) === "meal") ||
+            (wider <= 2000 && pool.candidates.length < 3))
+        ) {
+          setSearchRadius(wider);
+          return;
+        }
+        if (paired) for (const [id, venue] of hours) venueCacheRef.current.set(id, venue);
+        setLoadFailed(false);
         setCandidatePool(pool);
         setIsLoadingCandidates(false);
       },
@@ -355,7 +457,7 @@ export function DecideForMeResultScreen() {
   });
 
   // Deal the deck when a pool arrives. A wider ring keeps this visit's swipes, undo and learning,
-  // and never deals a dish already swiped.
+  // and excludes earlier swipes until a fresh Oracle read confirms exhaustion.
   useEffect(() => {
     if (!candidatePool) return;
     for (const dish of candidatePool.candidates) dishByIdRef.current.set(dish.id, dish);
@@ -366,7 +468,9 @@ export function DecideForMeResultScreen() {
     // moves above one that matches more than a few points better.
     const ordered = keepScoreOrder(
       mixByFoodHistory(candidatePool.candidates, {
-        history: foodHistoryRef.current,
+        history: candidatePool.replay
+          ? { ...foodHistoryRef.current, dismissedDishIds: new Set<string>() }
+          : foodHistoryRef.current,
         openness,
         lookup: (dishId) => repository.getDishById(dishId),
       }),
@@ -376,9 +480,16 @@ export function DecideForMeResultScreen() {
     const swiped = new Set(current.swipes.map((swipe) => swipe.dishId));
     const next = {
       ...current,
-      order: ordered.map((dish) => dish.id).filter((id) => !swiped.has(id)),
+      order: ordered.map((dish) => dish.id).filter((id) => candidatePool.replay || !swiped.has(id)),
     };
     const dealt = rerankDeck(next, rerankContext(next));
+    if (
+      candidatePool.replay &&
+      dealt.order.length > 1 &&
+      dealt.order[0] === current.swipes.at(-1)?.dishId
+    ) {
+      dealt.order = [...dealt.order.slice(1), dealt.order[0]];
+    }
     deckRef.current = dealt;
     setDeck(dealt);
     setDealtPool(candidatePool);
@@ -404,8 +515,18 @@ export function DecideForMeResultScreen() {
       logoUrl: venue?.logoUrl,
     };
   };
-  const cards = deck.order
-    .slice(0, 3)
+  // Preview the actual next choice, including a food-type demotion on this skip.
+  // swipeDeck is pure. Only handleSwipe records a taste signal or impression.
+  const skipPreview = useMemo(() => {
+    const top = dishByIdRef.current.get(deck.order[0]);
+    if (!top) return undefined;
+    const skipped = swipeDeck(deck, "left", decideFoodTypeKey(top)).state;
+    return rerankDeck(skipped, rerankContext(skipped));
+  }, [deck]);
+  const visibleOrder = skipPreview
+    ? [deck.order[0], ...skipPreview.order.slice(0, 2)]
+    : deck.order.slice(0, 3);
+  const cards = visibleOrder
     .map((dishId) => dishByIdRef.current.get(dishId))
     .filter((item): item is DishDetail => Boolean(item))
     .map(toCard);
@@ -459,7 +580,18 @@ export function DecideForMeResultScreen() {
   useEffect(() => {
     if (!candidatePool || dealtPool !== candidatePool || isLoadingCandidates || match) return;
     const current = deckRef.current;
-    if (current.order.length > 0 || current.swipes.length === 0 || !upcomingRadius) return;
+    if (current.order.length > 0 || current.swipes.length === 0) return;
+    if (!upcomingRadius) {
+      if (
+        !loadFailed &&
+        candidatePool.candidates.length &&
+        isOraclePhoneArea(locationLatitude, locationLongitude)
+      ) {
+        setIsLoadingCandidates(true);
+        setReloadCount((count) => count + 1);
+      }
+      return;
+    }
     showToast({
       message: `You've seen every pick within ${radiusKm} km. Looking within ${(upcomingRadius / 1000).toFixed(1)} km.`,
       tone: "info",
@@ -489,7 +621,10 @@ export function DecideForMeResultScreen() {
       });
     }
     // The cards still to come are reordered with the taste the swipe just moved.
-    const reranked = rerankDeck(result.state, rerankContext(result.state));
+    const reranked =
+      direction === "left" && current === deck && skipPreview
+        ? skipPreview
+        : rerankDeck(result.state, rerankContext(result.state));
     deckRef.current = reranked;
     setDeck(reranked);
     if (result.newlyDownranked) {
@@ -520,8 +655,7 @@ export function DecideForMeResultScreen() {
 
   const backToDiscover = () => navigation.navigate("MainTabs", { screen: "Discover" });
   const areaName =
-    manualPlaceName ??
-    manualLocation ??
+    manualName ??
     (isLocationApproximate
       ? undefined
       : getNearestSingaporeAreaWithin(locationLatitude, locationLongitude));
@@ -616,6 +750,7 @@ export function DecideForMeResultScreen() {
         {message("Couldn't load picks", "Check your connection and try again.")}
         <Button
           label="Try again"
+          loading={isLoadingCandidates}
           labelColor={palette.white}
           onPress={() => setReloadCount((count) => count + 1)}
         />
@@ -787,9 +922,11 @@ export function DecideForMeResultScreen() {
           cardHeight={cardHeight}
           canUndo={deck.swipes.length > 0}
           hint={
-            deck.swipes.length > 0
-              ? "Every swipe tunes the next cards"
-              : "Swipe right on what you would eat"
+            candidatePool?.replay
+              ? "Showing earlier picks that still match"
+              : deck.swipes.length > 0
+                ? "Every swipe tunes the next cards"
+                : "Swipe right on what you would eat"
           }
           onSwipe={handleSwipe}
           onUndo={handleUndo}
