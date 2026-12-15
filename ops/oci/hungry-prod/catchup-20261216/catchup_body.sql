@@ -503,79 +503,9 @@ select pg_temp.replace_hungry_audit_anchor(
     and public.catalog_menu_is_displayable(d.menu_approved_for_display, d.menu_rights_status, d.menu_source_url);$after$
 );
 
-select pg_temp.replace_hungry_audit_anchor(
-  'public.search_dishes(text,double precision,double precision,integer,text[],integer,double precision,text,text,text,text[],numeric,boolean,text[],text[])'::regprocedure,
-  $before$  candidate_ids as materialized ($before$,
-  $after$  eligible_dish_ids as not materialized (
-    select d.id
-    from dishes d
-    join venues v on v.id = d.venue_id
-    join buildings b on b.id = d.building_id
-    cross join params
-    where public.catalog_menu_is_displayable(d.menu_approved_for_display, d.menu_rights_status, d.menu_source_url)
-      and d.archived_at is null
-      and (not params.area_requested or params.area_found)
-      and (params.venue_id is null or d.venue_id = params.venue_id)
-      and (not params.open_only or (v.is_open = true and b.is_closed_today = false))
-      and (params.max_price is null or d.price <= params.max_price)
-      and (
-        cardinality(params.cuisine_patterns) = 0
-        or lower(concat_ws(' ', d.name, d.food_type, d.course, array_to_string(d.taste_tags, ' '), array_to_string(d.cuisine_tags, ' '), array_to_string(v.cuisine_tags, ' '))) ~ any (params.cuisine_patterns)
-      )
-      and (
-        cardinality(params.staple_patterns) = 0
-        or lower(concat_ws(' ', d.name, d.food_type, d.course, array_to_string(d.taste_tags, ' '), array_to_string(d.cuisine_tags, ' '), array_to_string(v.cuisine_tags, ' '))) ~ any (params.staple_patterns)
-      )
-      and (
-        cardinality(params.cuisine_tags) = 0
-        or d.cuisine_tags && params.cuisine_tags
-        or v.cuisine_tags && params.cuisine_tags
-      )
-      and (
-        cardinality(params.dietary_flags) = 0
-        or not exists (
-          -- Every requested flag must hold, each one from the dish's own flags, its venue's
-          -- tags or its dietary-flag rows. Before, one matching flag let the dish through.
-          select 1
-          from unnest(params.dietary_flags) as requested(flag)
-          where not (
-            requested.flag = any(coalesce(d.availability_flags, '{}'::text[]))
-            or requested.flag = any(coalesce(v.dietary_tags, '{}'::text[]))
-            or exists (
-              select 1
-              from dish_dietary_flags ddf
-              join dietary_flags df on df.id = ddf.dietary_flag_id
-              where ddf.dish_id = d.id
-                and df.slug::text = requested.flag
-            )
-          )
-        )
-      )
-      and (
-        params.radius_meters is null
-        or (
-          params.lat is not null
-          and params.lng is not null
-          and st_dwithin(
-            coalesce(v.location, b.location),
-            st_setsrid(st_makepoint(params.lng, params.lat), 4326)::geography,
-            params.radius_meters
-          )
-        )
-        or (
-          (params.lat is null or params.lng is null)
-          and d.distance_meters <= params.radius_meters
-        )
-      )
-  ),
-  candidate_ids as materialized ($after$
-);
+-- [catch-up 2026-12-16] search_dishes patch skipped: live already has 20261127140000's version of search_dishes, so this patch's anchors no longer match.
 
-select pg_temp.replace_hungry_audit_anchor(
-  'public.search_dishes(text,double precision,double precision,integer,text[],integer,double precision,text,text,text,text[],numeric,boolean,text[],text[])'::regprocedure,
-  $before$          and public.catalog_menu_is_displayable(d.menu_approved_for_display, d.menu_rights_status, d.menu_source_url)$before$,
-  $after$          and exists (select 1 from eligible_dish_ids eligible where eligible.id = d.id)$after$, 4
-);
+-- [catch-up 2026-12-16] search_dishes patch skipped: live already has 20261127140000's version of search_dishes, so this patch's anchors no longer match.
 
 alter function public.submit_user_stall_submission(text,text,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,text) set schema app_private;
 alter function public.submit_user_stall_submission(text,text,text,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,text) set schema app_private;

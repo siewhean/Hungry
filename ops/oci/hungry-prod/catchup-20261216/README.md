@@ -10,3 +10,7 @@ transaction, records each in `supabase_migrations.schema_migrations`, then keeps
 - `catchup_apply.sql`: the same, but commits.
 
 Take a `pg_dump` backup before `catchup_apply.sql`.
+
+In 20261118080000 the two `search_dishes` anchor patches are left out: live already has
+20261127140000's version of `search_dishes`, so those anchors no longer match (7 found, 4 expected).
+Live search keeps working as it does today; the multi-flag dietary fix from that patch is a follow-up.
