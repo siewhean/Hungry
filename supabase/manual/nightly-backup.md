@@ -1,5 +1,10 @@
 # Nightly backup and size check (package 0.3)
 
+> **Since 2026-12-08 production runs on the OCI VM.** The VM takes the nightly backup and emails
+> on failure (`ops/oci/hungry-prod/backup/run-nightly.sh`, set up in `ops/oci/hungry-prod/README.md`).
+> The GitHub workflow below no longer runs on a schedule; it can still be started by hand to take a
+> last copy of the frozen hosted project. Its `BACKUP_DB_URL` secret was never set.
+
 The Free plan keeps no backups, so `.github/workflows/nightly-backup.yml` takes one every night.
 It does two separate jobs:
 
