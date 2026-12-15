@@ -61,8 +61,12 @@ export function DishReviewsScreen({ navigation, route }: Props) {
   useEffect(() => {
     let active = true;
     if (!dishId) return () => undefined;
-    void getHungryService()
-      .discovery.getDish(dishId)
+    const { discovery } = getHungryService();
+    // Use the same authoritative detail reader as the dish page, including paired menus.
+    const request = discovery.getDishDetail
+      ? discovery.getDishDetail(dishId)
+      : discovery.getDish(dishId);
+    void request
       .then((next) => {
         if (active) setDish(next);
       })
