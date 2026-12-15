@@ -1550,3 +1550,31 @@ test("R12: one MRT station written two ways reads the same on every stall card",
   assert.match(jolly.textContent ?? "", /Pioneer MRT Station/);
   assert.doesNotMatch(view.text(), /648310|Mrt Stn/);
 });
+
+test("Discover keeps the inline retry panel mounted until the replacement arrives", async () => {
+  fake.rpc.get_discovery_feed_by_location = () => ({
+    data: null,
+    error: { message: "invalid result", code: "PGRST202" },
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  const panel = view.findByText("Couldn't load Discover");
+  assert.ok(panel);
+  const initialCalls = fake.callsTo("get_discovery_feed_by_location").length;
+  await view.press(view.findByText("Try again"));
+  await view.settle();
+  assert.equal(fake.callsTo("get_discovery_feed_by_location").length, initialCalls + 1);
+  assert.equal(view.findByText("Couldn't load Discover"), panel);
+  let release: () => void = () => undefined;
+  fake.rpc.get_discovery_feed_by_location = () =>
+    new Promise((resolve) => {
+      release = () => resolve({ data: FEED_ROWS, error: null });
+    });
+  await view.press(view.findByText("Try again"));
+  assert.equal(view.findByText("Couldn't load Discover"), panel);
+  assert.ok(view.findByLabel("Try again"));
+  assert.equal(view.findByText("Try again"), null, "button shows progress in place");
+  serveLiveFeed();
+  release();
+  await view.settle();
+  assert.doesNotMatch(view.text(), /Couldn't load Discover/);
+});

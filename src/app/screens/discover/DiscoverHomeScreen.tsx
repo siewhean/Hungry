@@ -130,7 +130,7 @@ import {
 } from "@/features/navigation/prefetch";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { resolveFoodOpenness } from "@/lib/ai/exploration";
-import { buildFoodHistory, normalizeFoodType } from "@/lib/ai/foodHistory";
+import { buildFoodHistory, explicitDishHides, normalizeFoodType } from "@/lib/ai/foodHistory";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { askChoice } from "@/store/useChoiceSheetStore";
 import { useStallHistoryStore } from "@/store/useStallHistoryStore";
@@ -273,6 +273,7 @@ export function DiscoverHomeScreen({
     discoverFeedKey,
     discoverHeaderLabel,
     reloadDiscover,
+    retryDiscover,
     areaVenues,
     allDiscoverVenues,
     areaDishPool,
@@ -487,10 +488,24 @@ export function DiscoverHomeScreen({
   const sessionActions = useFeedFeedbackStore((state) => state.sessionActions);
   const showToast = useUIStore((state) => state.showToast);
   const isOffline = useUIStore((state) => state.isOffline);
-  const dismissedDishIds = useMemo(
-    () => buildFoodHistory(foodHistoryRows).dismissedDishIds,
-    [foodHistoryRows],
-  );
+  const pairedFeed = supabaseDiscoveryFeed?.source === "HUNGRYDB";
+  const tasteInteractionEvents = useProfileStore((state) => state.tasteInteractionEvents);
+  const dismissedDishIds = useMemo(() => {
+    const hidden = buildFoodHistory(foodHistoryRows).dismissedDishIds;
+    if (!pairedFeed || !hidden.size) return hidden;
+    // A Decide skip means "not today". Keep explicit Home hides and unknown
+    // dismissals suppressed even if the same dish also appeared in Decide.
+    const skips = new Set(
+      foodHistoryRows.filter((row) => row.decideSkipOnly).map((row) => row.dishId),
+    );
+    const explicit = explicitDishHides(foodHistoryRows, tasteInteractionEvents);
+    for (const event of tasteInteractionEvents) {
+      if (event.type === "dismissed" && event.surface === "decide" && event.dishId)
+        skips.add(event.dishId);
+    }
+    for (const id of skips) if (!explicit.has(id)) hidden.delete(id);
+    return hidden;
+  }, [foodHistoryRows, pairedFeed, tasteInteractionEvents]);
   const discoverBiteCollections = useMemo(() => {
     const muted = new Set(activeMutedFoodTypes(mutedFoodTypes).map((item) => item.foodType));
     if (dismissedDishIds.size === 0 && muted.size === 0) return allBiteCollections;
@@ -544,7 +559,6 @@ export function DiscoverHomeScreen({
   // the control arm keeps photo and feed order. The experiment is read only while Home is on
   // screen, the rail has enough dishes to reorder and there is a palate to rank by.
   const skippedTasteQuiz = useSessionStore((state) => state.hasSkippedTasteQuiz);
-  const tasteInteractionEvents = useProfileStore((state) => state.tasteInteractionEvents);
   const hasTasteProfile = useMemo(
     () =>
       hasTrustedTasteProfile(profile.tasteVector, {
@@ -568,13 +582,40 @@ export function DiscoverHomeScreen({
   });
   const distanceDecay = rankByTaste && distanceDecayVariant === "decay";
   // A chip filters the whole nearby pool first; only then do the cards get cut to the rail size.
-  const quickBitePool = useMemo(
+  const freshNearby = useMemo(
     () =>
       isDiscoverFiltering
         ? filterDiscoverBites(discoverBiteCollections.quickBites)
         : discoverBiteCollections.quickBites,
     [discoverBiteCollections.quickBites, filterDiscoverBites, isDiscoverFiltering],
   );
+  // Older paired visits stored a dismissal but no surface. Only revisit those
+  // rows when all matching dishes were exhausted. Never override known Home hides.
+  const earlierNearby = useMemo(() => {
+    if (!pairedFeed || freshNearby.length || !dismissedDishIds.size) return [];
+    const explicit = explicitDishHides(foodHistoryRows, tasteInteractionEvents);
+    const matching = filterDiscoverBites(allBiteCollections.quickBites);
+    return matching.filter((bite) => {
+      const dish = getBiteDish(bite);
+      return (
+        dish &&
+        !explicit.has(dish.id) &&
+        dismissedDishIds.has(dish.id) &&
+        profile.dietaryPreferences.every((flag) => dish.dietaryFlags.includes(flag))
+      );
+    });
+  }, [
+    pairedFeed,
+    freshNearby,
+    dismissedDishIds,
+    foodHistoryRows,
+    tasteInteractionEvents,
+    filterDiscoverBites,
+    allBiteCollections.quickBites,
+    getBiteDish,
+    profile.dietaryPreferences,
+  ]);
+  const quickBitePool = freshNearby.length ? freshNearby : earlierNearby;
   // The palate Home ranks by: the saved one, nudged by what the diner did in the last half hour.
   const rankingTasteVector = useMemo(
     () =>
@@ -1024,6 +1065,7 @@ export function DiscoverHomeScreen({
   const showInitialDiscoverSkeleton =
     isSupabaseDataSource &&
     isSupabaseDiscoveryFeedLoading &&
+    !discoverLoadError &&
     (supabaseDiscoveryFeed === null || loadedDiscoverFeedKey !== discoverFeedKey);
   const shouldShowPopularFoodSkeleton =
     showPopularFoodSkeleton || showPopularFoodFilterSkeleton || showInitialDiscoverSkeleton;
@@ -1902,9 +1944,9 @@ export function DiscoverHomeScreen({
   // A diner with a palate sees the palate-ranked "Dishes near you" first, then the classics, then
   // "Most reviewed"; everyone else keeps "Most reviewed" first.
   const showNearYouRail = shouldRenderDiscoverRail(quickBiteCards.length, MIN_DISCOVER_RAIL_ITEMS);
-  const personalFirst = !inMallMode && rankByTaste && showNearYouRail;
+  const personalFirst = !inMallMode && (pairedFeed || rankByTaste) && showNearYouRail;
   const classicsSlot =
-    aboveFoldVariant === "compact" && hasFirstDishSection
+    (pairedFeed || aboveFoldVariant === "compact") && hasFirstDishSection
       ? trendingCards.length > 0 && !personalFirst
         ? "afterTrending"
         : "afterNearYou"
@@ -1913,7 +1955,13 @@ export function DiscoverHomeScreen({
     <DiscoverBiteRail
       {...discoverRailProps}
       rail="quickBites"
-      title={needsDiscoverAreaChoice ? "Dishes across Singapore" : "Dishes near you"}
+      title={
+        earlierNearby.length
+          ? "Earlier picks nearby"
+          : needsDiscoverAreaChoice
+            ? "Dishes across Singapore"
+            : "Dishes near you"
+      }
       seeAllLabel={
         needsDiscoverAreaChoice ? "See all dishes across Singapore" : "See all dishes near you"
       }
@@ -2214,7 +2262,7 @@ export function DiscoverHomeScreen({
               setNetworkReloadKey((key) => key + 1);
               void reloadDiscover();
             }}
-            refreshing={isDiscoverRefreshing}
+            refreshing={isDiscoverRefreshing && !discoverLoadError}
             tintColor={palette.orange}
           />
         }
@@ -2361,7 +2409,7 @@ export function DiscoverHomeScreen({
           >
             <View style={{ flex: 1 }}>
               <DiscoverSearchPlaceholder
-                isActive={isFocused}
+                isActive={isFocused && !discoverLoadError}
                 isNarrow={screenWidth < NARROW_SEARCH_WIDTH}
               />
             </View>
@@ -2402,9 +2450,8 @@ export function DiscoverHomeScreen({
               />
             }
             ctaLabel="Try again"
-            onPress={() => {
-              void reloadDiscover();
-            }}
+            ctaLoading={isDiscoverRefreshing}
+            onRetry={retryDiscover}
           />
         ) : supabaseDiscoveryFeed?.isFallback && !isOffline ? (
           // Keep same-area results visible during a transient interruption. Offline has its own page.

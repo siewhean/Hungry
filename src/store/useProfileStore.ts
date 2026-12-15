@@ -1296,6 +1296,7 @@ export const useProfileStore = create<ProfileState>()(
             const next = applyAffinityEvent(existing, {
               dishId: affinityDishId,
               signal: affinitySignal,
+              decideSkip: input.surface === "decide",
               foodType: dish?.foodTypeTag,
               venueId: dish?.venueId,
             });

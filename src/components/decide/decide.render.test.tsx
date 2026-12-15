@@ -168,3 +168,121 @@ test("DecideMatchView lists the stalls, selects a row and points the actions at 
   ]);
   assert.equal(decideDirectionsLabel(undefined), "Directions");
 });
+
+test("Promoting the preview keeps its title mounted and exposes both tap directions", async () => {
+  const long = "Signature Lion Mane Mushroom Rendang Bento";
+  const models = [card("a", "Laksa"), card("b", long), card("c", "Fish Soup")];
+  const stack = (offset: number) => (
+    <DecideCardStack
+      cards={models.slice(offset)}
+      cardWidth={300}
+      cardHeight={460}
+      canUndo={offset > 0}
+      hint=""
+      onSwipe={() => undefined}
+      onUndo={() => undefined}
+    />
+  );
+  const view = await render(stack(0));
+  const preview = view.findByText(long);
+  assert.ok(preview);
+  assert.ok(view.findByText("Skip"));
+  assert.ok(view.findByText("Like"));
+  await view.rerender(stack(1));
+  assert.equal(view.findByText(long), preview);
+  assert.ok(view.findByLabel(/^Signature Lion Mane Mushroom Rendang Bento at/));
+});
+
+test("A tap, cancelled drag and short drag do not commit. Left then tap then right commit once each", async () => {
+  const handler = require("react-native-gesture-handler");
+  const original = handler.Gesture;
+  type Event = { translationX: number; velocityX: number };
+  type Listener = (event: Event, success: boolean) => void;
+  const pan: Record<string, Listener> = {};
+  const tap: Record<string, Listener> = {};
+  const recorder = (callbacks: Record<string, Listener>) => ({
+    enabled() {
+      return this;
+    },
+    activeOffsetX() {
+      return this;
+    },
+    maxDistance() {
+      return this;
+    },
+    onStart(fn: Listener) {
+      callbacks.start = fn;
+      return this;
+    },
+    onUpdate(fn: Listener) {
+      callbacks.update = fn;
+      return this;
+    },
+    onEnd(fn: Listener) {
+      callbacks.end = fn;
+      return this;
+    },
+    onFinalize(fn: Listener) {
+      callbacks.finalize = fn;
+      return this;
+    },
+  });
+  handler.Gesture = {
+    Pan: () => recorder(pan),
+    Tap: () => recorder(tap),
+    Race: () => original.Pan(),
+  };
+  const swipes: string[] = [];
+  const models = [card("a", "Laksa"), card("b", "Fish Soup")];
+  const stack = (offset: number) => (
+    <DecideCardStack
+      cards={models.slice(offset)}
+      cardWidth={300}
+      cardHeight={460}
+      canUndo={offset > 0}
+      hint=""
+      onSwipe={(d) => swipes.push(d)}
+      onUndo={() => undefined}
+    />
+  );
+  const move = (translationX: number, success = true) => {
+    const event = { translationX, velocityX: 0 };
+    pan.start(event, true);
+    pan.update(event, true);
+    pan.end(event, success);
+    pan.finalize(event, success);
+  };
+  try {
+    const view = await render(stack(0));
+    tap.end({ translationX: 0, velocityX: 0 }, true);
+    move(-120, false);
+    move(-20);
+    assert.deepEqual(swipes, []);
+    move(-120);
+    assert.deepEqual(swipes, ["left"]);
+    await view.rerender(stack(1));
+    // A native pan that began on the outgoing card can finish after promotion.
+    const late = { translationX: -120, velocityX: 0 };
+    pan.update(late, true);
+    pan.end(late, true);
+    pan.finalize(late, true);
+    assert.deepEqual(swipes, ["left"], "a late pan must not dismiss the promoted card");
+    tap.end({ translationX: 0, velocityX: 0 }, true);
+    assert.deepEqual(swipes, ["left"]);
+    move(120);
+    assert.deepEqual(swipes, ["left", "right"]);
+
+    // A feed refresh can also replace the card midway through a gesture.
+    await view.rerender(stack(0));
+    pan.start(late, true);
+    pan.update(late, true);
+    await view.rerender(stack(1));
+    pan.end(late, true);
+    pan.finalize(late, true);
+    assert.deepEqual(swipes, ["left", "right"], "an interrupted swipe must not transfer");
+    move(-120);
+    assert.deepEqual(swipes, ["left", "right", "left"]);
+  } finally {
+    handler.Gesture = original;
+  }
+});

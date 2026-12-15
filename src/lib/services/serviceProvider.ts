@@ -1,3 +1,4 @@
+import { usesPhoneSample } from "./oraclePhone";
 import { similarityScore } from "@/lib/ai/similarityScore";
 import {
   CatalogAuthenticationRequiredError,
@@ -234,7 +235,7 @@ export function createResilientDiscoveryService(primary: DiscoveryService): Disc
         () => getFallback().listPopularNearby(...args),
       );
     },
-    async listDiscoveryFeedByLocation(...args) {
+    listDiscoveryFeedByLocation(...args) {
       return runStrictDiscoveryRead(() => primary.listDiscoveryFeedByLocation(...args));
     },
     async searchVenuesByLocation(...args) {
@@ -243,7 +244,9 @@ export function createResilientDiscoveryService(primary: DiscoveryService): Disc
         () => getFallback().searchVenuesByLocation(...args),
       );
     },
-    async searchDishes(...args) {
+    searchDishes(...args) {
+      if (process.env.EXPO_PUBLIC_ORACLE_PHONE === "1" && usesPhoneSample(args[0]))
+        return runStrictDiscoveryRead(() => primary.searchDishes(...args));
       return runAuthenticatedDiscoveryFallback(
         () => primary.searchDishes(...args),
         () => getFallback().searchDishes(...args),
@@ -277,14 +280,18 @@ function createSupabaseProvider(): ServiceProvider {
 
   const loadModules = () => {
     if (cachedService && cachedRepository) return;
-    const { supabaseRepository } =
+    const { supabaseRepository, withPhoneDetails } =
       require("@/lib/services/supabase/supabaseRepository") as typeof import("@/lib/services/supabase/supabaseRepository");
     const { supabaseService } =
       require("@/lib/services/supabase/supabaseService") as typeof import("@/lib/services/supabase/supabaseService");
     cachedRepository = supabaseRepository;
     cachedService = {
       ...supabaseService,
-      discovery: createResilientDiscoveryService(supabaseService.discovery),
+      discovery: createResilientDiscoveryService(
+        process.env.EXPO_PUBLIC_ORACLE_PHONE === "1"
+          ? withPhoneDetails(supabaseService.discovery)
+          : supabaseService.discovery,
+      ),
     };
   };
 
