@@ -271,6 +271,17 @@ test("A tap, cancelled drag and short drag do not commit. Left then tap then rig
     assert.deepEqual(swipes, ["left"]);
     move(120);
     assert.deepEqual(swipes, ["left", "right"]);
+
+    // A feed refresh can also replace the card midway through a gesture.
+    await view.rerender(stack(0));
+    pan.start(late, true);
+    pan.update(late, true);
+    await view.rerender(stack(1));
+    pan.end(late, true);
+    pan.finalize(late, true);
+    assert.deepEqual(swipes, ["left", "right"], "an interrupted swipe must not transfer");
+    move(-120);
+    assert.deepEqual(swipes, ["left", "right", "left"]);
   } finally {
     handler.Gesture = original;
   }
