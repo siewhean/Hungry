@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import Module from "node:module";
 import test from "node:test";
 import { dishes } from "./mock/data";
-import { phoneDishes } from "./oraclePhone";
+import { phoneDetail, phoneDishes } from "./oraclePhone";
 
 test("phone enrolment pins the host, persists only in device storage and rejects stale snapshots", async (t) => {
   const url = "https://api.usehungry.com/hungry-phone";
@@ -12,6 +12,7 @@ test("phone enrolment pins the host, persists only in device storage and rejects
   let requests = 0;
   let stale = false;
   let age = 0;
+  let expireInFlight = false;
   const modules = Module as unknown as { _load: (name: string, ...args: unknown[]) => unknown };
   const original = modules._load;
   const fetchBefore = globalThis.fetch;
@@ -48,7 +49,9 @@ test("phone enrolment pins the host, persists only in device storage and rejects
   };
   globalThis.fetch = async (path, init) => {
     requests++;
-    assert.equal(path, url + "/v1/nearby");
+    const detail = "dishId" in JSON.parse(String(init?.body));
+    assert.equal(path, url + (detail ? "/v1/detail" : "/v1/nearby"));
+    if (expireInFlight) t.mock.method(Date, "now", () => config.expires * 1000);
     assert.equal(init?.redirect, "error");
     assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer " + config.token);
     const dish = dishes[0];
@@ -108,4 +111,17 @@ test("phone enrolment pins the host, persists only in device storage and rejects
   t.mock.method(Date, "now", () => now + 121000);
   await assert.rejects(read(1.333), /pairing expired/);
   assert.equal(requests, 8);
+
+  const flag = process.env.EXPO_PUBLIC_ORACLE_PHONE;
+  t.after(() => {
+    if (flag === undefined) delete process.env.EXPO_PUBLIC_ORACLE_PHONE;
+    else process.env.EXPO_PUBLIC_ORACLE_PHONE = flag;
+  });
+  process.env.EXPO_PUBLIC_ORACLE_PHONE = "1";
+  t.mock.method(Date, "now", () => config.expires * 1000 - 1000);
+  const input = { dishId: dishes[0].id };
+  const [detail] = await phoneDetail(input);
+  assert.equal(detail.snapshotExpiresAt, config.expires * 1000);
+  expireInFlight = true;
+  await assert.rejects(phoneDetail(input), /pairing expired/);
 });

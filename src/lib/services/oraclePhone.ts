@@ -171,8 +171,9 @@ export async function phoneDishes(lat: number, lng: number, radius: number) {
 export async function phoneDetail(input: DetailRequest): Promise<Item[]> {
   if (process.env.EXPO_PUBLIC_ORACLE_PHONE !== "1") return [];
   const scope = catalogRequestScope();
-  const { items, asOf } = await fetchPage(input);
+  const { items, asOf, accessUntil } = await fetchPage(input);
   requireCurrentCatalogScope(scope);
+  if (Date.now() >= accessUntil) throw new CatalogReadError("Phone pairing expired", "contract");
   if (!items.length) return [];
   const venue =
     "venueId" in input
@@ -182,7 +183,7 @@ export async function phoneDetail(input: DetailRequest): Promise<Item[]> {
     throw new CatalogReadError("Mismatched venue", "contract");
   return items.map((row) => ({
     ...row,
-    snapshotExpiresAt: asOf * 1000 + 600000,
+    snapshotExpiresAt: Math.min(accessUntil, asOf * 1000 + 600000),
     taste_confidence: row.taste_vector ? 0.3 : 0,
   }));
 }

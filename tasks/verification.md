@@ -1819,3 +1819,7 @@ Use the smallest check that matches the change risk.
 - Render: search, discover, detail and navigation render tests 355/355 pass (typeahead now asks for the results page's 24-row page; "refining" keeps the last matches up while typing on).
 - `check:n-plus-one` ok, `audit:races` clean, eslint 0 errors (one new warning fixed: no Date.now in render).
 - Not measured here: phone timings and server timings (the cloud sandbox cannot reach api.usehungry.com). sh runs `bash ops/oci/hungry-prod/perf/time-catalog.sh` (read-only); the SQL was checked against stub functions on PG16.
+
+## MAIN-PR-56 · 15 Dec 2026
+
+Typecheck passed. 25 unit and 109 render tests passed, including expiry during detail fetch. Changed-source ESLint reported zero errors and 26 warnings. No device retest.

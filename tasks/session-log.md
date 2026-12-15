@@ -1123,3 +1123,7 @@ Added shared logging instructions to AGENTS.md and CLAUDE.md. Read and update `~
 ## 2026-12-15 — GitHub publication
 
 Prepared codex/hungry-main-phone for a separate GitHub push. Staged secret scan and whitespace check passed. See the shared agent handoff for remote verification.
+
+## MAIN-PR-56 · 15 Dec 2026
+
+On codex/hungry-main-phone, capped Oracle detail reuse at pairing expiry and made the agent handoff portable. Keep mixed staging and parity work out of the active deck PR.

@@ -1,5 +1,6 @@
 # Hungry Active Backlog
 
+- [x] MAIN-PR-56 · Bound Oracle detail reads to pairing expiry and include a portable agent handoff for the live deck.
 - [x] MAIN-55 · Paired feed recovery, explicit hides, strict Decide budget and account/location reset. Installed on iPhone 14.
 - [ ] RETRY-PERF · Investigate the isolated JavaScript gap during the scripted retry and measure a physical tap through live recovery.
 

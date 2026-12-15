@@ -1,6 +1,10 @@
 # Claude Entrypoint - Hungry
 
-> **Shared work log** — Read `~/Documents/GitHub/Hungry-main/tasks/agent-handoff.md` before work. Append a dated entry at start, after meaningful changes or checks, and before every pause or finish. Include agent, task, actual branch, checkout, HEAD, changes, evidence, progress, blockers and next steps. Use the shared file across worktrees and keep the local session log current. Never log secrets.
+> **Shared work log** — Before editing, read the latest entries in `tasks/agent-handoff.md` and verify the branch, HEAD and working tree. On this Mac also read the shared copy at `~/Documents/GitHub/Hungry-main/tasks/agent-handoff.md` when present. Append new entries to both copies when distinct. In other clones use the repository log. Preserve concurrent entries.
+>
+> Log the start of every task, each meaningful change or check, and each pause, handoff or finish. Include timestamp and timezone, task ID, agent and file ownership, checkout, actual branch and commit, changes and uncommitted work, checks and results, blockers and next action. Link any PR and record its base and status. Distinguish code, tests, device evidence, deployment and merge. Coordinators record delegated findings and independent QA. Update the local session log, backlog and verification notes. Include new handoff entries in the task PR. Never log secrets, precise locations or device identifiers.
+>
+> For Discover and Decide, check the latest `origin/main` navigation and active screen before editing. Continue on the live Home and swipe deck. Keep the retired “Your pick” pilot out of this flow.
 
 Purpose: give Claude the smallest useful project map before it reads any large files. Keep this file stable and concise so repeated Claude sessions can reuse/cache the same prefix. Put volatile status in `tasks/backlog.md`, `tasks/verification.md`, and `tasks/session-log.md`, not here.
 
