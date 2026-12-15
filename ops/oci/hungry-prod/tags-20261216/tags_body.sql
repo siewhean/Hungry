@@ -59,8 +59,10 @@ with x as (
   from public.dishes d
 ), x2 as (
   select x.*,
-    regexp_replace(t, '\m(chicken|turkey|beef|halal|mock|vegetarian|vegan|plant[- ]?based) ?(ham|bacon|sausages?|pepperoni|salami|chorizo|char ?si[eu]w|luncheon ?meat|bak ?kwa)\M', ' ', 'g') as tp,
-    regexp_replace(t, '\m(coconut ?meat|crab ?meat|meat[- ]?free|no meat|without meat)\M', ' ', 'g') as tm
+    regexp_replace(regexp_replace(t, '\m(lup|lap) ?cheong[- ]style\M', ' ', 'g'),
+      '\m(chicken|turkey|beef|halal|mock|vegetarian|vegan|plant[- ]?based) ?(chinese ?)?(ham|bacon|sausages?|pepperoni|salami|chorizo|char ?si[eu]w|luncheon ?meat|bak ?kwa|lup ?cheong|lap ?cheong)\M', ' ', 'g') as tp,
+    regexp_replace(t, '(牛奶|牛油果|牛油|牛蒡|奶牛|牛乳)', ' ', 'g') as tb,
+    regexp_replace(regexp_replace(t, '\m(coconut ?meat|crab ?meat|meat[- ]?free|no meat|without meat)\M', ' ', 'g'), '(椰肉|果肉|肉桂)', ' ', 'g') as tm
   from x
 )
 select id, venue_id, cat,
@@ -68,7 +70,7 @@ select id, venue_id, cat,
   ((tp ~ '\m(pork|bacon|hams?|prosciutto|pancetta|salami|pepperoni|chorizo|char ?si[eu]w|cha ?shu|chashu|bak ?kut ?teh|bak ?chor|lard|babi|tonkatsu|tonkotsu|luncheon ?meat|spam|siew ?yoke|sio ?bak|lup ?cheong|lap ?cheong|bak ?kwa|kway ?chap|trotters?|pork ?ribs?|spare ?ribs?|pai ?kuat|buta|kurobuta|iberico)\M'
      or tp ~ '(猪|叉烧|肉骨茶|培根|火腿|腊肠|烧肉|卤肉)' or tp ~ '\mchinese ?sausage' or (tp ~ '\mmeatball' and tp ~ '\m(pork|swedish)\M'))
    and n !~ '\m(pork[- ]?free|no pork|without pork|chicken ?ham|turkey ?ham|beef ?bacon|turkey ?bacon|chicken ?bacon|beef ?pepperoni|chicken ?pepperoni|chicken ?char ?si[eu]w|chicken ?sausage|chicken ?luncheon|chicken ?chorizo|beef ?chorizo|chicken ?salami|beef ?salami)\M') as pork,
-  ((t ~ '\m(beef|wagyu|brisket|sirloin|ribeye|rib ?eye|striploin|tenderloin|veal|oxtail|bulgogi|gyudon|gyukatsu|gyu ?don|daging|lembu|sapi|pastrami|angus|big ?mac|quarter ?pounder|bo ?kho|pho ?bo)\M' or t ~ '牛'
+  ((t ~ '\m(beef|wagyu|brisket|sirloin|ribeye|rib ?eye|striploin|tenderloin|veal|oxtail|bulgogi|gyudon|gyukatsu|gyu ?don|daging|lembu|sapi|pastrami|angus|big ?mac|quarter ?pounder|bo ?kho|pho ?bo)\M' or tb ~ '牛'
      or (t ~ '\mwhopper' and t !~ '\m(chicken|fish|plant|veggie|vegetarian) ?whopper')
      or (t ~ '\msteaks?\M' and t !~ '\m(chicken|fish|salmon|pork|tuna|cauliflower|tofu|mushroom|lamb|duck|cod|turkey|swordfish|tempeh|eggplant|portobello) ?steaks?\M'))
    and n !~ '\m(beef[- ]?free|no beef|(chicken|pork|spicy pork|tofu|mushroom|vegetarian) bulgogi)\M') as beef,
