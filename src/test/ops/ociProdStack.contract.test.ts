@@ -188,6 +188,7 @@ test("every Edge Function secret in the code has a slot in .env.functions.exampl
   );
   const injected = new Set([
     "SUPABASE_URL",
+    "SUPABASE_INTERNAL_URL",
     "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
     "SB_EXECUTION_ID",

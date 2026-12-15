@@ -1,6 +1,7 @@
 // @ts-nocheck
 /* eslint-disable import/no-unresolved */
 import { reportFunctionError, serveWithSentry } from "../_shared/sentry.ts";
+import { databaseApiUrl } from "../_shared/databaseUrl.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.52.0";
 import { timingSafeEqual } from "../_shared/timingSafeEqual.ts";
 import { TIMEOUT_MS } from "../_shared/timeouts.ts";
@@ -53,7 +54,7 @@ serveWithSentry("report-digest", async (request) => {
     return toJson(401, { error: "unauthorized" });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const supabaseUrl = databaseApiUrl();
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
   const sender = Deno.env.get("RESEND_FROM") ?? "";
