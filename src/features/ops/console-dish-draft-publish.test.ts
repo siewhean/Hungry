@@ -9,14 +9,30 @@ const DRAFT_ID = "11111111-2222-4333-8444-555555555555";
 const NOW = new Date("2026-12-16T03:00:00Z");
 const ACTOR = { email: "ops@example.test", role: "ops", userId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" };
 
-let mod: typeof import("../../../marketing/website/web-v2/src/lib/supabase/dishDrafts");
+// The website is outside the app's TypeScript project, so the module is loaded by a path
+// the type checker does not follow, and only the parts this test uses are typed here.
+const DISH_DRAFTS_MODULE = "../../../marketing/website/web-v2/src/lib/supabase/dishDrafts";
+type ReviewResult = Record<string, unknown>;
+type DishDraftsModule = {
+  DishDraftConflictError: new (...args: never[]) => Error;
+  DishDraftInvalidError: new (...args: never[]) => Error;
+  listOpenDishDrafts: () => Promise<Array<Record<string, any>>>;
+  reviewDishDraft: (
+    actor: typeof ACTOR,
+    draftId: string,
+    action: "publish" | "reject",
+    audit: (input: never) => unknown,
+    now: Date,
+  ) => Promise<ReviewResult>;
+};
+let mod: DishDraftsModule;
 const originalFetch = globalThis.fetch;
 
 before(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://db.example.test";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
-  mod = await import("../../../marketing/website/web-v2/src/lib/supabase/dishDrafts");
+  mod = (await import(DISH_DRAFTS_MODULE)) as DishDraftsModule;
 });
 
 afterEach(() => {
