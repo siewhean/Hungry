@@ -28,6 +28,7 @@ import { useLocationStore } from "@/store/useLocationStore";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSavedViewStore } from "@/store/useSavedViewStore";
+import { useSessionStore } from "@/store/useSessionStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { cleanup, render, renderScreen } from "@/test/render";
@@ -288,17 +289,40 @@ test("search results with an error offer Retry", async () => {
         query: "x",
         status: "error",
         results: { dishes: [], stalls: [], lists: [], reviews: [], total: 0 },
+        retry: () => (retried += 1),
       },
       onOpenDish: () => undefined,
       onOpenStall: () => undefined,
       onOpenList: () => undefined,
       onOpenReview: () => undefined,
       onClear: () => undefined,
-      onRetry: () => (retried += 1),
     }),
   );
   await view.press(view.findByText("Retry"));
   assert.equal(retried, 1);
+});
+
+test("partial results stay visible and retry the same search after a failure", async () => {
+  saveDishes([LAKSA.id]);
+  stubCards([LAKSA]);
+  let reads = 0;
+  stub(getHungryService().reviews, "getUserReviews", async () => {
+    reads += 1;
+    if (reads === 1) throw new Error("offline");
+    return [];
+  });
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  await view.type(view.findByLabel("Search everything you saved"), "laksa");
+  await sleep(SEARCH_WAIT_MS);
+  await view.settle();
+  assert.ok(view.findByLabel("Open Laksa at Nam Sing"));
+  assert.ok(view.findByText("Some saved items could not be searched."));
+
+  await view.press(view.findByText("Retry"));
+  await view.settle();
+  assert.equal(reads, 2);
+  assert.equal(view.findByText("Some saved items could not be searched."), null);
+  assert.ok(view.findByLabel("Open Laksa at Nam Sing"));
 });
 
 // ─── The Saved page ──────────────────────────────────────────────────────────────────────────
@@ -346,7 +370,8 @@ test("Want to try and Tried are a segmented control with counts", async () => {
 test("one search looks across dishes, lists and reviews with one read each, not one per row", async () => {
   saveDishes([LAKSA.id]);
   stubCards([LAKSA]);
-  const lists: Portfolio[] = [{ id: "l-date", name: "Date night", ownerId: "user" } as Portfolio];
+  const ownerId = useSessionStore.getState().authenticatedUserId;
+  const lists: Portfolio[] = [{ id: "l-date", name: "Date night", ownerId } as Portfolio];
   const items: Record<string, PortfolioItem[]> = {
     "l-date": [
       {
@@ -364,7 +389,11 @@ test("one search looks across dishes, lists and reviews with one read each, not 
     items,
   });
   stub(usePortfolioStore.getState(), "loadPortfolioScope", async () => undefined);
-  stub(usePortfolioStore.getState(), "loadItemsForPortfolios", async () => undefined);
+  const listReads: string[][] = [];
+  stub(getHungryService().portfolio, "getPortfolioItemsForPortfolios", async (ids) => {
+    listReads.push(ids);
+    return items;
+  });
   let reviewReads = 0;
   stub(getHungryService().reviews, "getUserReviews", async () => {
     reviewReads += 1;
@@ -397,6 +426,7 @@ test("one search looks across dishes, lists and reviews with one read each, not 
   assert.match(view.text(), /Reviews \(1\)/);
   assert.match(view.text(), /3 results/);
   assert.equal(reviewReads, 1);
+  assert.deepEqual(listReads, [["l-date"]], "one list-items read batches owned lists");
   assert.equal(searchReads().length, 1, "one detail read names every list item and review");
 
   // Typing on filters what is already in memory: no new reads.
@@ -414,13 +444,16 @@ test("one search looks across dishes, lists and reviews with one read each, not 
 test("search results open the dish, the list and the review", async () => {
   saveDishes([LAKSA.id]);
   stubCards([LAKSA]);
+  const ownerId = useSessionStore.getState().authenticatedUserId;
   usePortfolioStore.setState({
-    portfolios: [{ id: "l-laksa", name: "Laksa crawl", ownerId: "user" } as Portfolio],
+    portfolios: [{ id: "l-laksa", name: "Laksa crawl", ownerId } as Portfolio],
     scopeIds: { mine: ["l-laksa"] },
     items: { "l-laksa": [] },
   });
   stub(usePortfolioStore.getState(), "loadPortfolioScope", async () => undefined);
-  stub(usePortfolioStore.getState(), "loadItemsForPortfolios", async () => undefined);
+  stub(getHungryService().portfolio, "getPortfolioItemsForPortfolios", async () => ({
+    "l-laksa": [],
+  }));
   stub(getHungryService().reviews, "getUserReviews", async () => [
     { id: "r1", dishId: LAKSA.id, text: "Laksa was great", rating: 5 } as Review,
   ]);

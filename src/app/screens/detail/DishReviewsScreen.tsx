@@ -173,12 +173,18 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                 }}
                 withPhotos={withPhotos}
                 onToggleWithPhotos={() => setWithPhotos((current) => !current)}
-                anyPhotos={reviews.some((review) => (review.photos?.length ?? 0) > 0)}
+                anyPhotos={
+                  withPhotos ||
+                  hasMore ||
+                  reviews.some((review) => (review.photos?.length ?? 0) > 0)
+                }
                 showTools
               />
               {shown.length === 0 ? (
                 <AppText variant="bodySmall" tone="secondary">
-                  No reviews with photos yet.
+                  {hasMore
+                    ? "No photos in the reviews loaded so far."
+                    : "No reviews with photos yet."}
                 </AppText>
               ) : (
                 shown.map((review) => (

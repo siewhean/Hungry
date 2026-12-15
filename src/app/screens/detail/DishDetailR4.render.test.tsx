@@ -323,6 +323,7 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
   const all = Array.from({ length: 60 }, (_, index) =>
     review(`p${String(index).padStart(2, "0")}`, {
       createdAt: new Date(Date.UTC(2026, 9, 20, 12, 0, 0) - index * 60000).toISOString(),
+      photos: index === 55 ? ["https://example.com/p.jpg"] : [],
     }),
   );
   stub(getHungryService().reviews, "listRecentReviews", (async (options: { beforeId?: string }) => {
@@ -338,9 +339,14 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
     name: "DishReviews",
     params: { dishId: dish.id },
   });
+  await view.press(view.findByLabel("Only reviews with photos"));
+  assert.ok(view.findByText("No photos in the reviews loaded so far."));
   assert.equal(view.findByText("Review p55"), null);
   await view.press(view.findByText("Show more reviews"));
   assert.ok(view.findByText("Review p55"));
+  assert.equal(view.findByText("Review p54"), null);
+  await view.press(view.findByLabel("Only reviews with photos"));
+  assert.ok(view.findByText("Review p54"));
   assert.equal(view.findByText("Show more reviews"), null, "the short second page is the end");
 });
 

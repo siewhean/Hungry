@@ -315,7 +315,12 @@ export async function getDiscoverFeedBites(options: {
   latitude?: number;
   longitude?: number;
   radiusMeters: number;
-}): Promise<{ bites: Bite[]; venueHours: VenueHoursLookup; isFallback: boolean }> {
+}): Promise<{
+  bites: Bite[];
+  venueHours: VenueHoursLookup;
+  isFallback: boolean;
+  dishLookup: DiscoverDishLookup;
+}> {
   const feed = await getHungryService().discovery.listDiscoveryFeedByLocation({
     areaName: options.areaName,
     lat: options.latitude,
@@ -327,6 +332,7 @@ export async function getDiscoverFeedBites(options: {
     (feed?.venues ?? []).map((venue) => [venue.id, venue.operatingHours] as const),
   );
   return {
+    dishLookup: createFeedDishLookup(feed?.results ?? []),
     bites: (feed?.results ?? []).map(searchResultToDiscoverBite),
     venueHours: (venueId) => hoursByVenueId.get(venueId) || undefined,
     isFallback: Boolean(feed?.isFallback),
@@ -372,8 +378,15 @@ export function getDiscoverBiteCollection(
   bites: Bite[] = getDiscoverBites(),
   repository: DiscoverDishLookup = getDataRepository(),
   venueHours?: VenueHoursLookup,
+  requirements: readonly DishDetail["dietaryFlags"][number][] = [],
 ) {
-  return getDiscoverBiteCollections(bites, repository, venueHours)[collection];
+  const eligible = requirements.length
+    ? bites.filter((bite) => {
+        const flags = repository.getDishById(bite.dishId)?.dietaryFlags;
+        return flags && requirements.every((flag) => flags.includes(flag));
+      })
+    : bites;
+  return getDiscoverBiteCollections(eligible, repository, venueHours)[collection];
 }
 
 /** Bites from this building first; both groups keep their order. */

@@ -281,7 +281,8 @@ export function QuickBitesScreen() {
     () => (isSupabaseDataSource ? [] : getDiscoverBites()),
     [isSupabaseDataSource],
   );
-  const dishLookup = isSupabaseDataSource ? LIVE_FEED_DISH_LOOKUP : undefined;
+  const [feedLookup, setFeedLookup] = useState<DiscoverDishLookup>(LIVE_FEED_DISH_LOOKUP);
+  const dishLookup = isSupabaseDataSource ? feedLookup : undefined;
   // Live data starts empty behind a skeleton; the local cache is never shown as the answer.
   const [bites, setBites] = useState<Bite[]>(isSupabaseDataSource ? [] : fallbackBites);
   const [isLoading, setIsLoading] = useState(isSupabaseDataSource);
@@ -330,6 +331,7 @@ export function QuickBitesScreen() {
             radiusMeters: DISCOVER_AREA_RADIUS_METERS,
           });
           if (!isActive) return;
+          setFeedLookup(feed.dishLookup);
           setBites(feed.bites);
           setVenueHours(() => feed.venueHours);
           // An empty answer from the offline cache is a failed read, not "nothing nearby".
@@ -361,9 +363,15 @@ export function QuickBitesScreen() {
   }, [currentLocation, fallbackBites, isSupabaseDataSource, manualLocation, reloadKey]);
 
   const collectionBites = useMemo(() => {
-    const all = getDiscoverBiteCollection(collection, bites, dishLookup, venueHours);
+    const all = getDiscoverBiteCollection(
+      collection,
+      bites,
+      dishLookup,
+      venueHours,
+      dietaryPreferences,
+    );
     return mealPeriod ? bitesForMealPeriod(all, mealPeriod) : all;
-  }, [bites, collection, dishLookup, mealPeriod, venueHours]);
+  }, [bites, collection, dishLookup, mealPeriod, venueHours, dietaryPreferences]);
 
   const filteredBites = useMemo(() => {
     // The rail's own order (reviews, rating, photos) is kept: no re-sort by distance.

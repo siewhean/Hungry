@@ -7,6 +7,7 @@ import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Text } from "react-native";
 
+import { dishes as mockDishes } from "@/lib/services/mock/data";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
 import { clearCachedReads } from "@/store/useReadCacheStore";
@@ -191,6 +192,89 @@ test("useSavedSearch shows an error when your reviews can't be read and nothing 
   assert.match(view.text(), /^error:pizza:0/);
 });
 
+test("useSavedSearch retries the same query after both review and name failures", async () => {
+  const dish = mockDishes.find((dish) => dish.reviews?.length);
+  assert.ok(dish?.reviews?.[0]);
+  const review = { ...dish.reviews[0], dishId: dish.id };
+  let reviewReads = 0;
+  let nameReads = 0;
+  stub(getHungryService().reviews, "getUserReviews", async () => {
+    reviewReads += 1;
+    if (reviewReads === 1) throw new Error("offline");
+    return [review];
+  });
+  stub(getHungryService().discovery, "getItemDetails", async () => {
+    nameReads += 1;
+    if (nameReads === 1) throw new Error("offline");
+    return [{ dishId: dish.id, name: dish.name }];
+  });
+  const handle = { retry: () => {} };
+  const Probe = () => {
+    const search = useSavedSearch({
+      rawQuery: dish.name,
+      userId: "user",
+      dishes: [],
+      stalls: [],
+      lists: [],
+    });
+    handle.retry = search.retry;
+    return createElement(Text, null, `${search.status}:${search.query}:${search.results.total}`);
+  };
+  const view = await render(createElement(Probe));
+  await sleep(SAVED_SEARCH_DEBOUNCE_MS + 60);
+  await view.settle();
+  assert.equal(view.text(), `error:${dish.name}:0`);
+
+  handle.retry();
+  await view.settle();
+  assert.match(view.text(), /^error:/, "name lookup failure can also be retried");
+  assert.equal(nameReads, 1);
+
+  handle.retry();
+  await view.settle();
+  assert.equal(view.text(), `ready:${dish.name}:1`);
+  assert.equal(reviewReads, 3);
+  assert.equal(nameReads, 2);
+});
+
+test("useSavedSearch hides cached reviews and ignores a rejected request after switching accounts", async () => {
+  const dish = mockDishes.find((dish) => dish.reviews?.length);
+  assert.ok(dish?.reviews?.[0]);
+  const [sourceReview] = dish.reviews;
+  const review = { ...sourceReview, dishId: dish.id };
+  let rejectOldNames: (error: Error) => void = () => {};
+  stub(getHungryService().reviews, "getUserReviews", async (userId) =>
+    userId === "account-a" ? [review] : [],
+  );
+  stub(
+    getHungryService().discovery,
+    "getItemDetails",
+    () =>
+      new Promise((_, reject) => {
+        rejectOldNames = reject;
+      }),
+  );
+  const Probe = ({ userId }: { userId: string }) => {
+    const search = useSavedSearch({
+      rawQuery: review.text,
+      userId,
+      dishes: [],
+      stalls: [],
+      lists: [],
+    });
+    return createElement(Text, null, `${search.status}:${search.results.total}`);
+  };
+  const view = await render(createElement(Probe, { userId: "account-a" }));
+  await sleep(SAVED_SEARCH_DEBOUNCE_MS + 60);
+  await view.settle();
+  assert.equal(view.text(), "loading:1");
+  await view.rerender(createElement(Probe, { userId: "account-b" }));
+  assert.doesNotMatch(view.text(), /:1$/);
+  rejectOldNames(new Error("old request failed"));
+  await view.settle();
+  assert.equal(view.text(), "ready:0");
+});
+
 test("useListCovers reads the lists' items, then only the first dishes' photos, once", async () => {
   usePortfolioStore.setState({
     items: {
@@ -292,4 +376,28 @@ test("useSavedStalls keeps the remembered list when the refresh fails", async ()
   const second = await render(createElement(Probe));
   await second.settle();
   assert.equal(second.text(), "ready:2", "a failed refresh does not blank or error the page");
+});
+
+test("a failed list read keeps matching reviews searchable", async () => {
+  const review = mockDishes.find((dish) => dish.reviews?.length)?.reviews?.[0];
+  assert.ok(review);
+  stub(getHungryService().reviews, "getUserReviews", async () => [review]);
+  stub(getHungryService().portfolio, "getPortfolioItemsForPortfolios", async () => {
+    throw new Error("offline");
+  });
+  stub(getHungryService().discovery, "getItemDetails", async () => []);
+  const Probe = () => {
+    const search = useSavedSearch({
+      rawQuery: review.text,
+      userId: "owner",
+      dishes: [],
+      stalls: [],
+      lists: [{ id: "owned", ownerId: "owner", name: "List" } as Portfolio],
+    });
+    return createElement(Text, null, search.status + ":" + search.results.reviews.length);
+  };
+  const view = await render(createElement(Probe));
+  await sleep(SAVED_SEARCH_DEBOUNCE_MS + 60);
+  await view.settle();
+  assert.equal(view.text(), "error:1");
 });

@@ -2,6 +2,7 @@
 
 Hungry is a dish-first food discovery app for Singapore hawker centres and food courts. Built with Expo + React Native. Mock-first for local demos, with Supabase-backed integrations staged behind release gates.
 
+[Consumer page audit, 16 December 2026](tasks/page-audit-20261216.md) covers Search, Quick Bites, Saved and Reviews.
 ---
 
 ## Quick Reference
