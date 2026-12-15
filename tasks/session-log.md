@@ -1135,3 +1135,8 @@ Guarded late pan events in the active Decide deck. Reproduced two left callbacks
 - 2026-12-15 17:44 SGT · MAIN-PR-56 · Codex, phone checkout codex/hungry-main-phone at dd57df466, draft #316 to main. Independent review confirmed pairing and swipe guards. Added interrupted pan coverage after review. All seven deck tests and Prettier passed. Device verification and CI still pending.
 
 - 2026-12-15 17:54 SGT · MAIN-PR-56 · Codex on codex/hungry-main-phone d5a62d5ba, PR #316 to main. Signed, installed and launched Main56 on iPhone 14. Repaired five failing checks for active retry, ranking and timeouts. Added meal priority and hide provenance tests. 3438 tests passed under Node 22.22.1, typecheck passed. Local coverage still flags eight unchanged files. Verify GitHub Linux coverage and device screens.
+
+### 2026-12-15 17:59 SGT · MAIN-PR-56 · Codex device QA
+- Phone checkout codex/hungry-main-phone at e38dce036, draft [#316](https://github.com/siewhean/Hungry/pull/316) to main. Main56 uses the Main55 native shell and production Hermes bundle fbb22db0595bc249e67d7e49121c74be06540815152b63b3c93fa91a8b5f8faa. Verified signing, install, launch and both current screens.
+- Independent QA confirmed two priced dishes on the HUNGRYDB replay rail and the full two-line Bento title in main56-home.png and main56-decide.png under /Users/Shared/hungry-parity-verification/oracle-ios-20261210. Both use placeholders. No weakened test assertions found. 3438 unit passes, two existing skips. Three css-what advisories remain in separate analysis tooling. No baseline or allowlist edits.
+- Next measure fresh loads, physical swipes and retry timing. Screenshots do not establish ingredient verification or motion quality.
