@@ -59,6 +59,8 @@ export function sanitizeCatalogMediaUrl(
   const normalizedRightsStatus = rightsStatus?.trim().toLowerCase();
   const allowedRightsStatuses = new Set([
     "approved",
+    // Published by the brand on its own website; no licence on record (20261216210000).
+    "brand_official",
     "licensed",
     "owned",
     "permitted",
