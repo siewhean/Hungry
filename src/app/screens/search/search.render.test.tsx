@@ -394,6 +394,50 @@ test("the Filters sheet offers the release's common food types and sends them as
   assert.deepEqual(requests.at(-1)?.foodKeywords, []);
 });
 
+test("a food group shows its types, and picking a type narrows the group to it", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request: CatalogPageRequest) => {
+      requests.push(request);
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+    suggest: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  await wait(400);
+  assert.equal(view.findByText("Kopi & Teh"), null, "a group's types stay hidden until it is picked");
+  await view.press(view.findByText("Drinks"));
+  await wait(400);
+  assert.ok(requests.at(-1)?.foodKeywords?.includes("Drinks"));
+  await view.press(view.findByText("Kopi & Teh"));
+  await wait(400);
+  assert.deepEqual(requests.at(-1)?.foodKeywords, ["Kopi & Teh"]);
+  assert.ok(view.findByLabel("Filters and sort, 1 on"));
+});
+
+test("Vegetarian is offered beside Halal and is reported only as a dietary choice", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request: CatalogPageRequest) => {
+      requests.push(request);
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  await wait(400);
+  await view.press(view.findByText("Vegetarian"));
+  await wait(400);
+  assert.ok(requests.at(-1)?.dietaryFlags?.includes("vegetarian"));
+  assert.equal(
+    getTrackedAnalyticsEvents().some(
+      (event) => event.event === "search_filter_changed" && event.properties.filter === "Vegetarian",
+    ),
+    false,
+  );
+});
+
 test("no filters on: Filters has no badge and the summary echoes the query (SR4-6, SR4-25)", async () => {
   stubCatalog({ listDishes: async () => page([dishCard("1")]), listPlaces: async () => [] });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });

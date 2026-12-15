@@ -178,8 +178,8 @@ test("M8: one search event for guests and members; zero results only for submitt
     grid,
     /allowSearchHistory \? \{ query: committedQuery\.slice\(0, CATALOG_QUERY_MAX_CHARS\) \}/,
   );
-  // The Halal chip is reported as "dietary".
-  assert.match(grid, /filter === "Halal" \? "dietary" : filter/);
+  // Dietary chips (Halal, Vegetarian, Vegan) are reported as "dietary".
+  assert.match(grid, /filter === "Halal" \|\| filter === "Vegetarian" \|\| filter === "Vegan" \? "dietary" : filter/);
   assert.doesNotMatch(read("src/store/useSearchStore.ts"), /search_submitted/);
 });
 

@@ -521,3 +521,14 @@ test("describeMoodResults says what was understood, falling back to the dish wor
     /"soup, noodle"/,
   );
 });
+
+test("Vegetarian and Vegan chips ask for their dish flags alongside Halal", () => {
+  assert.deepEqual(parseFilterIds("Vegan,vegetarian"), ["Vegan", "Vegetarian"]);
+  const request = buildBrowseRequest({
+    query: "",
+    filters: ["Halal", "Vegetarian", "Vegan"],
+    sort: "relevance",
+    coordinate,
+  });
+  assert.deepEqual([...request.dietaryFlags].sort(), ["halal", "vegan", "vegetarian"]);
+});

@@ -12,6 +12,8 @@ export const BROWSE_ALL_FILTER = "All";
 export const BROWSE_FILTER_IDS = [
   BUDGET_FILTER,
   "Halal",
+  "Vegetarian",
+  "Vegan",
   "Japanese",
   "Western",
   "Noodles",
@@ -20,6 +22,13 @@ export const BROWSE_FILTER_IDS = [
 export type BrowseFilterId = (typeof BROWSE_FILTER_IDS)[number];
 
 export const CUISINE_FILTERS: ReadonlySet<string> = new Set(["Japanese", "Western"]);
+
+/** Dietary chips and the dish dietary flag each one asks for (dish_dietary_flags slugs). */
+export const DIETARY_FILTER_FLAGS: Readonly<Partial<Record<BrowseFilterId, string>>> = {
+  Halal: "halal",
+  Vegetarian: "vegetarian",
+  Vegan: "vegan",
+};
 
 export function isBrowseFilterId(value: string): value is BrowseFilterId {
   return (BROWSE_FILTER_IDS as readonly string[]).includes(value);
