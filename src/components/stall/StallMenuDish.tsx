@@ -7,7 +7,7 @@ import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { formatPriceWithBasis } from "@/features/detail/priceBasis";
 import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
-import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
+import { resolveThumbnailImageUrl } from "@/lib/services/catalog/media";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
 
@@ -15,11 +15,11 @@ import type { DishDetail } from "@/types/domain";
 export function getStallDishPhotos(dish: DishDetail) {
   // A menu tile only ever cycles the dish's own photos, so the image, name,
   // price and tap target always describe the same dish. URLs go through the
-  // shared catalog sanitizer so unsafe or placeholder hosts fall back to NoDishPhoto.
+  // shared catalog sanitizer (preferring 480w thumbnails) so unsafe or placeholder hosts fall back to NoDishPhoto.
   return Array.from(
     new Set(
       [dish.imageUrl, ...(dish.gallery ?? [])]
-        .map((url) => sanitizeCatalogImageUrl(url))
+        .map((url) => resolveThumbnailImageUrl(url))
         .filter((url): url is string => Boolean(url?.trim())),
     ),
   );

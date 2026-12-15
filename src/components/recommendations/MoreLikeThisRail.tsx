@@ -4,7 +4,7 @@ import { AccessibleImage, AppText, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { formatAwayLabel } from "@/features/detail/similarDishes";
 import { tapHaptic } from "@/lib/haptics";
-import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
+import { resolveThumbnailImageUrl, sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
 
@@ -56,7 +56,7 @@ export function MoreLikeThisRail({
       >
         {items.map((dish, position) => {
           const venueName = venueNameOf(dish);
-          const imageUrl = sanitizeCatalogImageUrl(dish.imageUrl);
+          const imageUrl = resolveThumbnailImageUrl(dish.imageUrl);
           const heading = mode === "stall" ? (venueName ?? dish.name) : dish.name;
           const detail = mode === "stall" ? `Try the ${dish.name}` : venueName;
           const away = formatAwayLabel(dish.distanceMeters);
