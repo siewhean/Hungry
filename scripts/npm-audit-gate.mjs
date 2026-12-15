@@ -24,6 +24,13 @@ const ALLOWLIST = {
   // rimraf and zip-stream. The 7.x line has no patched release; npm's only fix is downgrading exceljs
   // to 1.7.0. Used by data and tooling scripts with repo-controlled patterns, not in the app bundle.
   "GHSA-c6wh-w8c3-cv3g": { name: "glob", expires: "2026-12-31" },
+  // css-what <=8.0.0 (selector delimiters re-emitted; deeply nested selectors overflow the stack). The
+  // only fix is css-what 8.1.0, which is ESM-only, while css-select 5 (react-native-svg) and
+  // cheerio-select 2 (cheerio) require ^6. The app never imports react-native-svg/css, the only path
+  // into css-select, and cheerio runs only in scripts/analyze_samples.js on repo-controlled files.
+  "GHSA-4x64-245j-54h4": { name: "css-what", expires: "2027-03-31" },
+  "GHSA-2xp8-p559-r942": { name: "css-what", expires: "2027-03-31" },
+  "GHSA-9j36-46c5-8qff": { name: "css-what", expires: "2027-03-31" },
 };
 const today = new Date().toISOString().slice(0, 10);
 const entryName = (entry) => (typeof entry === "string" ? entry : entry.name);

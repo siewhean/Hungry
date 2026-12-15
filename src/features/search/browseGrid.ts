@@ -2,6 +2,7 @@ import { WEB_BASE_URL } from "@/constants/links";
 import {
   BROWSE_ALL_FILTER,
   CUISINE_FILTERS,
+  DIETARY_FILTER_FLAGS,
   BUDGET_FILTER,
   BUDGET_MAX_PRICE,
   BROWSE_FILTER_IDS,
@@ -136,7 +137,10 @@ export function buildBrowseRequest(input: BrowseRequestInput): CatalogPageReques
     ...(input.parsed?.dietary ?? []),
     ...(mood?.dietaryFlags ?? []),
   ]);
-  if (input.filters.includes("Halal")) dietaryFlags.add("halal");
+  for (const id of input.filters) {
+    const flag = DIETARY_FILTER_FLAGS[id];
+    if (flag) dietaryFlags.add(flag);
+  }
   // The Under S$6 chip and a typed cap both apply: the lower one wins.
   const caps = [
     input.filters.includes(BUDGET_FILTER) ? BUDGET_MAX_PRICE : undefined,
