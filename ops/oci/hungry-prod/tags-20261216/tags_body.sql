@@ -26,9 +26,28 @@ with pairs as (
 )
 select distinct on (venue_id) mn, postal, venue_id, name, sim
 from pairs
-where (not generic and (sim >= 0.45 or (length(vn) >= 4 and length(mn) >= 4 and (mn like '%' || vn || '%' or vn like '%' || mn || '%'))))
-   or (generic and sim >= 0.9)
+where vn !~ '^(koufu|kopitiam|food republic|foodfare|food junction|food court|kopi ?tiam|makan|hawker|canteen|coffee ?shop|eating house|market|food ?centre|cafeteria)( |$)'
+  and ((not generic and (sim >= 0.45 or (least(length(vn), length(mn)) >= 6
+         and least(length(vn), length(mn))::numeric / greatest(length(vn), length(mn)) >= 0.5
+         and (mn like '%' || vn || '%' or vn like '%' || mn || '%'))))
+   or (generic and sim >= 0.9))
 order by venue_id, sim desc;
+
+-- Chains that MUIS certifies outlet by outlet: when at least 3 outlets and 60% of a chain's Hungry
+-- stalls matched, every stall of that chain counts as certified (McDonald's, Subway and the like).
+create temp table muis_brands as
+with b as (select mn from muis_match where length(mn) >= 4 group by mn having count(*) >= 3)
+select b.mn,
+       count(*) filter (where mm.venue_id is not null) as matched, count(*) as outlets
+from b join vnorm v on v.n = b.mn or v.n like b.mn || ' %'
+left join muis_match mm on mm.venue_id = v.id
+group by b.mn
+having count(*) filter (where mm.venue_id is not null)::numeric / count(*) >= 0.6;
+
+create temp table muis_all as
+select venue_id from muis_match
+union
+select v.id from vnorm v join muis_brands b on v.n = b.mn or v.n like b.mn || ' %';
 
 -- 3. What each dish contains, from its name and description.
 --    A dish whose name says it is vegetarian, vegan or mock meat skips the meat rules.
@@ -38,22 +57,27 @@ with x as (
          lower(coalesce(d.name, '') || ' ' || coalesce(d.description, '')) as t,
          coalesce(d.food_category, '') as cat
   from public.dishes d
+), x2 as (
+  select x.*,
+    regexp_replace(t, '\m(chicken|turkey|beef|halal|mock|vegetarian|vegan|plant[- ]?based) ?(ham|bacon|sausages?|pepperoni|salami|chorizo|char ?si[eu]w|luncheon ?meat|bak ?kwa)\M', ' ', 'g') as tp,
+    regexp_replace(t, '\m(coconut ?meat|crab ?meat|meat[- ]?free|no meat|without meat)\M', ' ', 'g') as tm
+  from x
 )
 select id, venue_id, cat,
-  (n ~ '\m(vegetarian|vegan|veggie|mock|plant[- ]?based|meatless|beyond|impossible|omni ?meat|omnipork|tofu ?ham)\M' or n ~ '(素|斋)') as mock,
-  ((t ~ '\m(pork|bacon|hams?|prosciutto|pancetta|salami|pepperoni|chorizo|char ?si[eu]w|cha ?shu|chashu|bak ?kut ?teh|bak ?chor|lard|babi|tonkatsu|tonkotsu|luncheon ?meat|spam|siew ?yoke|sio ?bak|lup ?cheong|lap ?cheong|bak ?kwa|kway ?chap|trotters?|pork ?ribs?|spare ?ribs?|pai ?kuat|buta|kurobuta|iberico)\M'
-     or t ~ '(猪|叉烧|肉骨茶|培根|火腿|腊肠|烧肉|卤肉)' or t ~ '\mchinese ?sausage' or (t ~ '\mmeatball' and t ~ '\m(pork|swedish)\M'))
+  (n ~ '\m(vegetarian|vegan|veggie|mock|faux|plant[- ]?based|meat[- ]?free|meatless|beyond|impossible|omni ?meat|omnipork|tofu ?ham|soya ?(nugget|chicken|mutton))\M' or n ~ '(素|斋)') as mock,
+  ((tp ~ '\m(pork|bacon|hams?|prosciutto|pancetta|salami|pepperoni|chorizo|char ?si[eu]w|cha ?shu|chashu|bak ?kut ?teh|bak ?chor|lard|babi|tonkatsu|tonkotsu|luncheon ?meat|spam|siew ?yoke|sio ?bak|lup ?cheong|lap ?cheong|bak ?kwa|kway ?chap|trotters?|pork ?ribs?|spare ?ribs?|pai ?kuat|buta|kurobuta|iberico)\M'
+     or tp ~ '(猪|叉烧|肉骨茶|培根|火腿|腊肠|烧肉|卤肉)' or tp ~ '\mchinese ?sausage' or (tp ~ '\mmeatball' and tp ~ '\m(pork|swedish)\M'))
    and n !~ '\m(pork[- ]?free|no pork|without pork|chicken ?ham|turkey ?ham|beef ?bacon|turkey ?bacon|chicken ?bacon|beef ?pepperoni|chicken ?pepperoni|chicken ?char ?si[eu]w|chicken ?sausage|chicken ?luncheon|chicken ?chorizo|beef ?chorizo|chicken ?salami|beef ?salami)\M') as pork,
   ((t ~ '\m(beef|wagyu|brisket|sirloin|ribeye|rib ?eye|striploin|tenderloin|veal|oxtail|bulgogi|gyudon|gyukatsu|gyu ?don|daging|lembu|sapi|pastrami|angus|big ?mac|quarter ?pounder|bo ?kho|pho ?bo)\M' or t ~ '牛'
      or (t ~ '\mwhopper' and t !~ '\m(chicken|fish|plant|veggie|vegetarian) ?whopper')
      or (t ~ '\msteaks?\M' and t !~ '\m(chicken|fish|salmon|pork|tuna|cauliflower|tofu|mushroom|lamb|duck|cod|turkey|swordfish|tempeh|eggplant|portobello) ?steaks?\M'))
-   and n !~ '\m(beef[- ]?free|no beef)\M') as beef,
+   and n !~ '\m(beef[- ]?free|no beef|(chicken|pork|spicy pork|tofu|mushroom|vegetarian) bulgogi)\M') as beef,
   ((t ~ '\m(prawns?|shrimps?|crabs?|lobsters?|crayfish|langoustine|scallops?|oysters?|clams?|mussels?|lala|cockles?|sotong|squid|calamari|octopus|tako|ebi|udang|kerang|abalone|seafood|har ?g[ao]w|hae ?(mee|bee|cho|ko)|belacan|belachan|chilli ?crab|rojak|laksa|hokkien ?mee|xo ?sauce|surimi|kani|tobiko|ebiko|cuttlefish|whelk|bamboo ?clam)\M' or t ~ '(虾|蟹|蚝|蚬|鱿|贝|海鲜|龙虾)')
    and n !~ '\m(no (prawns?|shrimps?|seafood)|seafood[- ]?free|shellfish[- ]?free)\M') as shellfish,
   ((t ~ '\m(fish|salmon|tuna|cod|dory|snapper|seabass|sea ?bass|mackerel|saba|unagi|eel|anchov[a-z]*|ikan|otah|otak|sardines?|trout|tilapia|grouper|pomfret|threadfin|batang|bawal|kembung|tenggiri|fishballs?|fishcakes?|sashimi|bonito|katsuobushi|nasi ?lemak|yong ?tau ?foo|fillet-o-fish|filet-o-fish|caviar|mentaiko|ikura|hamachi|yellowtail|halibut|barramundi|seabream|sea ?bream|herring|swordfish|kingfish|maguro)\M' or t ~ '(鱼|鲑|三文鱼|金枪)')
    and n !~ '\m(fish[- ]?free|no fish)\M') as fish,
-  (t ~ '\m(chicken|ayam|mutton|lamb|kambing|duck|goose|turkey|venison|rabbit|quail|frog|meat|keema|kebab|satay|gyoza|dumplings? with (chicken|pork|beef))\M' or t ~ '(鸡|鸭|羊|肉)') as other_meat
-from x;
+  (tm ~ '\m(chicken|ayam|mutton|lamb|kambing|duck|goose|turkey|venison|rabbit|quail|frog|meat|keema|kebab|satay|gyoza|dumplings? with (chicken|pork|beef))\M' or tm ~ '(鸡|鸭|羊|肉)') as other_meat
+from x2;
 
 update dish_rules set pork = false, beef = false, shellfish = false, fish = false, other_meat = false where mock;
 
@@ -63,6 +87,10 @@ select id, (lower(name) ~ '\mvegan\M' or lower(name) ~ '\m(loving hut|veganburg|
 from public.venues
 where lower(name) ~ '\m(vegetarian|vegan|greendot|ananda bhavan|komala vilas|saravanaa bhavan|murugan idli|gokul|loving hut|veganburg|real food|afterglow|whole earth|herbivore|joie)\M'
    or name ~ '(素食|斋)';
+
+-- A vegetarian stall's "sotong" or "chicken" is mock meat.
+update dish_rules set pork = false, beef = false, shellfish = false, fish = false, other_meat = false
+where venue_id in (select id from veg_venues);
 
 -- 4. Backups of everything this script changes.
 create table if not exists app_private.venue_tags_backup_20261216 as select id, dietary_tags from public.venues;
@@ -79,7 +107,7 @@ select r.id, r.venue_id, r.pork, r.beef, r.shellfish, r.fish, r.other_meat,
        (vv.vegan is true and not (r.pork or r.beef or r.shellfish or r.fish or r.other_meat)) as vegan_stall,
        r.cat
 from dish_rules r
-left join muis_match mm on mm.venue_id = r.venue_id
+left join muis_all mm on mm.venue_id = r.venue_id
 left join veg_venues vv on vv.id = r.venue_id;
 -- A MUIS certified outlet serves no pork, so a "ham" or "pepperoni" there is chicken, turkey or beef.
 update decided set pork = false where muis;
@@ -88,9 +116,9 @@ create temp table changes (kind text, dish_id text);
 
 -- 6. Stall tags: add halal to MUIS certified stalls that lack it.
 insert into changes select 'stall_halal_added', id::text from public.venues v
-where v.id in (select venue_id from muis_match) and not ('halal' = any(coalesce(v.dietary_tags, '{}')));
+where v.id in (select venue_id from muis_all) and not ('halal' = any(coalesce(v.dietary_tags, '{}')));
 update public.venues v set dietary_tags = array_append(coalesce(v.dietary_tags, '{}'), 'halal')
-where v.id in (select venue_id from muis_match) and not ('halal' = any(coalesce(v.dietary_tags, '{}')));
+where v.id in (select venue_id from muis_all) and not ('halal' = any(coalesce(v.dietary_tags, '{}')));
 
 -- 7. Dish flags the app filters on.
 create temp table flag_ids as select slug::text as slug, id from public.dietary_flags;
@@ -144,7 +172,9 @@ where d.id = x.id and (d.muis or d.pork or d.beef or d.shellfish or d.fish or d.
 -- 9. What changed.
 \echo '== MUIS matching'
 select (select count(*) from muis) as muis_places, (select count(*) from muis_match) as stalls_matched,
-       (select count(*) from public.venues where 'halal' = any(dietary_tags) and id not in (select venue_id from muis_match)) as halal_stalls_not_on_muis_list;
+       (select count(*) from muis_brands) as certified_chains, (select count(*) from muis_all) as certified_stalls,
+       (select count(*) from public.venues where 'halal' = any(dietary_tags) and id not in (select venue_id from muis_all)) as halal_stalls_not_on_muis_list;
+select mn as chain, matched, outlets from muis_brands order by outlets desc limit 15;
 \echo '== Changes by kind'
 select kind, count(*) from changes group by 1 order by 1;
 \echo '== Samples (5 per kind)'
@@ -155,3 +185,5 @@ select kind, name from (
   left join public.venues vv on vv.id = d.venue_id
   left join public.venues v on v.id::text = c.dish_id) s
 where rn <= 5 order by kind;
+\echo '== Changes by kind (again)'
+select kind, count(*) from changes group by 1 order by 1;
