@@ -1,5 +1,7 @@
 # AGENTS.md — Hungry Agent Harness
 
+> **Shared work log** — Read `~/Documents/GitHub/Hungry-main/tasks/agent-handoff.md` before work. Append a dated entry at start, after meaningful changes or checks, and before every pause or finish. Include agent, task, actual branch, checkout, HEAD, changes, evidence, progress, blockers and next steps. Use the shared file across worktrees and keep the local session log current. Never log secrets.
+
 > **Format:** Dictionary / Table of Contents. Prose is minimal. Every entry points to a file or defines a concrete rule.
 > **Read this first.** Then follow the pointer chain to the task-specific doc.
 

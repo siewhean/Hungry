@@ -89,7 +89,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
   reason?: string;
   variant: DiscoverBiteCardVariant;
 }) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { palette, radii, spacing, typography } = useHungryTheme();
   const chrome = useDiscoverCardChrome();
   const paint = useCatalogHomeCardVisibility(measureCatalogPaint && bite.price > 0);
   const hasRating = bite.cravingCount > 0 && bite.rating > 0;
@@ -153,14 +153,20 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           </View>
         ) : null}
         <View style={chrome.biteCardBody}>
-          <AppText variant="bodySmallBold" numberOfLines={1} style={{ color: palette.text }}>
+          <AppText
+            variant="bodySmallBold"
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={{ color: palette.text, minHeight: typography.bodySmallBold.lineHeight * 2 }}
+          >
             {bite.dishName}
           </AppText>
           <AppText variant="micro" style={{ color: palette.textSecondary }} numberOfLines={1}>
             {bite.venueName}
           </AppText>
           {reason ? (
-            <AppText variant="micro" tone="accent" numberOfLines={1}>
+            <AppText variant="micro" tone="accent" numberOfLines={2}>
               {reason}
             </AppText>
           ) : null}

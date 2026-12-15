@@ -1,5 +1,16 @@
 # Hungry Active Backlog
 
+- [x] MAIN-55 · Paired feed recovery, explicit hides, strict Decide budget and account/location reset. Installed on iPhone 14.
+- [ ] RETRY-PERF · Investigate the isolated JavaScript gap during the scripted retry and measure a physical tap through live recovery.
+
+- [x] MAIN-DISCOVER-45 · Restore paired Home dishes and stabilise Discover and Decide retry layouts. iPhone cold launch verified. Physical failed-request transition still needs observation.
+
+- [x] MAIN-DECK-42 · Restore dishes after exhaustion. Paired iPhone replay verified on launch. Last-swipe reload covered in render tests.
+
+- [ ] MAIN-DECK-41 · Installed on iPhone 14. Long title, left drag and advancement observed. Verify tap arrows, right swipe and continuous motion on device. Follow up on repeated side dishes after meal exhaustion.
+
+- [x] MAIN-DECK-38 (14 Dec 2026) Restore the main swipe deck on the paired iPhone and confirm a nearby Oracle pick after relaunch.
+
 > Canonical active task surface.
 > Update this file first when task status changes.
 > Historical narrative stays in `tasks/session-log.md` and `tasks/todo.md`.

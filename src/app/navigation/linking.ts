@@ -175,7 +175,8 @@ function createAuthState(screen: string, params?: Record<string, unknown>): Link
  * whose ids copy public.dishes/venues ids.
  * Required lazily so linking stays importable without the service graph.
  */
-function isCatalogDeepLinkMode(): boolean {
+function isCatalogDeepLinkMode(id: string): boolean {
+  if (process.env.EXPO_PUBLIC_ORACLE_PHONE === "1" && /^(dsh|ven)-/.test(id)) return false;
   try {
     const { getServiceProvider } =
       require("@/lib/services/serviceProvider") as typeof import("@/lib/services/serviceProvider");
@@ -233,14 +234,14 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
   if (parts[0] === "dish") {
     const dishId = decodePathSegment(parts[1]);
     if (!dishId) return undefined;
-    return isCatalogDeepLinkMode()
+    return isCatalogDeepLinkMode(dishId)
       ? createStateOverHome("CatalogRawDetail", { kind: "dish", id: dishId })
       : createStateOverHome("DishDetail", { dishId, source: "deep_link" });
   }
   if (parts[0] === "venue" || parts[0] === "stall") {
     const venueId = decodePathSegment(parts[1]);
     if (!venueId) return undefined;
-    return isCatalogDeepLinkMode()
+    return isCatalogDeepLinkMode(venueId)
       ? createStateOverHome("CatalogRawDetail", { kind: "venue", id: venueId })
       : createStateOverHome("StallDetail", { venueId });
   }

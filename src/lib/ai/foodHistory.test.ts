@@ -89,3 +89,16 @@ test("guests: favourites and tried dishes count; server rows win on merge", () =
   assert.equal(merged.find((row) => row.dishId === "a")?.evidence, -4);
   assert.equal(merged.length, 2);
 });
+
+test("Decide skip provenance survives activity rotation without undoing a Home hide", () => {
+  const event = { dishId: "dish", signal: "dismissed" as const, at: T0, decideSkip: true };
+  const skip = applyAffinityEvent(undefined, event);
+  assert.equal(skip.decideSkipOnly, true);
+  const synced = { ...skip, decideSkipOnly: undefined };
+  assert.equal(mergeFoodHistory([synced], [skip])[0].decideSkipOnly, true);
+  const hidden = applyAffinityEvent(skip, { ...event, at: T0 + DAY, decideSkip: false });
+  assert.equal(hidden.decideSkipOnly, false);
+  assert.equal(mergeFoodHistory([hidden], [skip])[0].decideSkipOnly, false);
+  assert.equal(applyAffinityEvent(hidden, { ...event, at: T0 + DAY * 2 }).decideSkipOnly, false);
+  assert.equal(applyAffinityEvent(hidden, { ...event, at: T0 + DAY * 32 }).decideSkipOnly, true);
+});

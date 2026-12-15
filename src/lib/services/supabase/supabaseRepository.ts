@@ -1,3 +1,4 @@
+import { phoneDetail, phoneDishes, usesPhoneSample, isOraclePhoneArea } from "../oraclePhone";
 import { toHalalStatus, toPriceBasis } from "@/features/detail/priceBasis";
 import { runRecommendationPipeline } from "@/lib/ai/tasteEngine";
 import { getDistanceMetersFromBuildingId } from "@/lib/geo/distance";
@@ -14,6 +15,7 @@ import { validateOpeningSchedule } from "@/utils/openingSchedule";
 import type {
   BuildingDetail,
   DataRepository,
+  HungryService,
   DiscoveryLocationFeed,
   DiscoveryLocationFeedRequest,
   SavedDishCard,
@@ -1152,12 +1154,53 @@ async function readVenueCountInArea(
   return undefined;
 }
 
+function mapPhoneDecideEvidence(row: Row): SearchResult["decideEvidence"] {
+  // Older servers omit the override. Missing is different from an explicit null.
+  if (
+    typeof row.hours_checked_at !== "number" ||
+    !("opening_schedule" in row) ||
+    !("catalog_price_checked_at" in row) ||
+    (row.closed_until !== null &&
+      (typeof row.closed_until !== "string" || !Number.isFinite(Date.parse(row.closed_until))))
+  )
+    return undefined;
+  const venue = mapRpcVenue({
+    ...row,
+    name: row.venue_name,
+    latitude: row.lat,
+    longitude: row.lng,
+  });
+  if (row.opening_schedule !== null && !venue.openingSchedule) return undefined;
+  return {
+    checkedAtMs: row.hours_checked_at * 1000,
+    catalogPriceCheckedAt: toString(row.catalog_price_checked_at) || undefined,
+    venue: { ...venue, closedUntil: row.closed_until ?? undefined },
+  };
+}
+
 export async function searchDishesViaRpc(
   filters: SearchFilters,
   tasteProfile: TasteVector,
 ): Promise<SearchResult[] | undefined> {
   const hasLocation = typeof filters.latitude === "number" && typeof filters.longitude === "number";
   const query = filters.query.trim();
+  if (usesPhoneSample(filters)) {
+    const items = await phoneDishes(filters.latitude!, filters.longitude!, filters.radius);
+    const matches = items.filter(
+      (item) =>
+        (filters.maxPrice === undefined || item.price <= filters.maxPrice) &&
+        filters.dietaryFlags.every((flag) => toStringArray(item.dietary_flags).includes(flag)),
+    );
+    const offset = filters.cursor
+      ? matches.findIndex((item) => item.dish_id === filters.cursor?.dishId) + 1
+      : 0;
+    if (filters.cursor && !offset) return [];
+    return matches.slice(offset, offset + Math.min(50, filters.limit ?? 20)).map((row, index) => ({
+      dish: mapRpcDish(row),
+      score: matches.length - offset - index,
+      decideEvidence: mapPhoneDecideEvidence(row),
+    }));
+  }
   const rows = await rpcRows("search_dishes", {
     p_query: query || null,
     p_lat: filters.latitude ?? null,
@@ -1287,6 +1330,38 @@ export async function listDiscoveryFeedByLocationViaRpc(
     getSupabaseClient(),
     `feed:${scope}:${JSON.stringify(request)}`,
     async () => {
+      if (isOraclePhoneArea(request.lat, request.lng)) {
+        const items = await phoneDishes(request.lat!, request.lng!, request.radiusMeters ?? 3000);
+        const seen = new Set<string>();
+        const selected = items.filter((item) => {
+          if (seen.has(item.venue_id)) return false;
+          seen.add(item.venue_id);
+          return true;
+        });
+        if (request.buildingId)
+          selected.sort(
+            (a, b) =>
+              Number(b.building_id === request.buildingId) -
+              Number(a.building_id === request.buildingId),
+          );
+        // The 10-stall preview and the 100-stall full read share the same bounded snapshot.
+        const page = selected.slice(0, Math.min(request.limit ?? 50, 100));
+        const venues = page.map((item) => ({
+          ...mapRpcVenue({ ...item, name: item.venue_name, top_dish_id: item.dish_id }),
+          closedUntil: toString(item.closed_until) || undefined,
+        }));
+        // Keep menu alternatives so a venue's first item cannot hide its dietary matches.
+        const venueIds = new Set(page.map((item) => item.venue_id));
+        const menu = items.filter((item) => venueIds.has(item.venue_id));
+        const results = menu.map((item, index) => ({
+          dish: mapRpcDish(item),
+          score: menu.length - index,
+        }));
+        // The paired feed already contains verified overrides. Legacy enrichment would
+        // reintroduce unverified dietary flags from the publication database.
+        requireCurrentCatalogScope(scope);
+        return { source: "HUNGRYDB" as const, venues, results, needsEnrichment: false };
+      }
       const rows = await strictCatalogRows(
         "home",
         "get_discovery_feed_by_location",
@@ -1370,6 +1445,104 @@ export async function searchVenuesByLocationViaRpc(
     p_limit: request.limit ?? null,
   });
   return rows?.map(mapLocationSearchVenue);
+}
+
+type PhoneSelection = {
+  scope: string;
+  until: number;
+  venue: VenueSummary;
+  dishes: DishDetail[];
+};
+let recentSelection: PhoneSelection | undefined;
+
+async function readPhoneSelection(
+  input: { dishId: string } | { venueId: string },
+): Promise<PhoneSelection | undefined> {
+  if (process.env.EXPO_PUBLIC_ORACLE_PHONE !== "1") return undefined;
+  const key = "dishId" in input ? input.dishId : input.venueId;
+  if (!key.startsWith("dishId" in input ? "dsh-" : "ven-")) return undefined;
+  const scope = catalogRequestScope();
+  if (
+    recentSelection?.scope === scope &&
+    recentSelection.until > Date.now() &&
+    ("dishId" in input
+      ? recentSelection.dishes.some((dish) => dish.id === input.dishId)
+      : recentSelection.venue.id === input.venueId)
+  )
+    return recentSelection;
+
+  return shareInFlight(getSupabaseClient(), `phone-detail:${scope}:${key}`, async () => {
+    const items = await phoneDetail(input);
+    requireCurrentCatalogScope(scope);
+    const first = items[0];
+    if (!first) return undefined;
+    if (new Set(items.map((item) => item.dish_id)).size !== items.length)
+      throw new CatalogReadError("Duplicate phone dish", "contract");
+    // Addresses may already carry the postal suffix that the stall page appends.
+    const address = toString(first.address).trim();
+    const postal = toString(first.postal_code).trim();
+    const street =
+      postal && address.endsWith(postal)
+        ? address.slice(0, -postal.length).replace(/(?:,?\s*Singapore)?[,\s]*$/i, "")
+        : address;
+    const venue = mapRpcVenue({
+      ...first,
+      address: street,
+      name: first.venue_name,
+      latitude: first.lat,
+      longitude: first.lng,
+      display_image_url: first.venue_image_url,
+      image_url: undefined,
+    });
+    recentSelection = {
+      scope,
+      until: Math.min(Date.now() + 15000, Number(first.snapshotExpiresAt)),
+      venue: { ...venue, closedUntil: toString(first.closed_until) || undefined },
+      dishes: items.map((item) =>
+        mapTasteCardRow({ ...item, latitude: item.lat, longitude: item.lng }),
+      ),
+    };
+    return recentSelection;
+  });
+}
+
+/** Wrap only the paired provider, before its normal account and access checks. */
+export function withPhoneDetails(primary: HungryService["discovery"]): HungryService["discovery"] {
+  const { getDishDetail, getStallHeader, getStallLegacyMenuPage, listStallMenuPage } = primary;
+  return {
+    ...primary,
+    async getDishDetail(dishId) {
+      const scope = catalogRequestScope();
+      const selection = await readPhoneSelection({ dishId });
+      requireCurrentCatalogScope(scope);
+      if (selection) return selection.dishes.find((dish) => dish.id === dishId);
+      return getDishDetail?.(dishId);
+    },
+    async getStallHeader(venueId, options) {
+      const scope = catalogRequestScope();
+      const selection = await readPhoneSelection({ venueId });
+      requireCurrentCatalogScope(scope);
+      return selection?.venue ?? getStallHeader?.(venueId, options);
+    },
+    getStallLegacyMenuPage:
+      getStallLegacyMenuPage &&
+      (async (venueId, cursor) => {
+        const scope = catalogRequestScope();
+        const selection = !cursor && (await readPhoneSelection({ venueId }));
+        requireCurrentCatalogScope(scope);
+        if (selection) return { dishes: selection.dishes, isSelection: true };
+        return getStallLegacyMenuPage(venueId, cursor);
+      }),
+    listStallMenuPage:
+      listStallMenuPage &&
+      (async (venueId, cursor) => {
+        const scope = catalogRequestScope();
+        const selection = !cursor && (await readPhoneSelection({ venueId }));
+        requireCurrentCatalogScope(scope);
+        if (selection) return { dishes: selection.dishes, isSelection: true };
+        return listStallMenuPage(venueId, cursor);
+      }),
+  };
 }
 
 /**

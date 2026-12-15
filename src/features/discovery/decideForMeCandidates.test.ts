@@ -10,6 +10,7 @@ import { clearExperimentOverrides, setExperimentOverride } from "@/lib/experimen
 
 import {
   decideInitialRadiusMeters,
+  meetsDecidePriceCap,
   formatOpenLabel,
   getVenueOpenStateNow,
   isVenueOpenNow,
@@ -290,4 +291,23 @@ test("spreadAcrossBuildings keeps one building from taking the list, and drops n
 test("spreadAcrossBuildings leaves a list from one building as it was", () => {
   const only = [dish("a", "s", { buildingId: "mall" }), dish("b", "s", { buildingId: "mall" })];
   assert.equal(spreadAcrossBuildings(only), only);
+});
+
+test("paired budget requires positive, timely counter or menu evidence", () => {
+  const now = Date.parse("2026-12-15T00:00:00Z");
+  const item = {
+    ...dishes[0]!,
+    price: 8,
+    priceBasis: "menu" as const,
+    priceCheckedAt: new Date(now).toISOString(),
+  };
+  assert.ok(meetsDecidePriceCap(item, 8, now));
+  assert.ok(meetsDecidePriceCap({ ...item, priceBasis: "counter" }, 8, now));
+  assert.ok(!meetsDecidePriceCap(item, 7, now));
+  assert.ok(!meetsDecidePriceCap({ ...item, price: 0 }, 8, now));
+  assert.ok(!meetsDecidePriceCap({ ...item, priceBasis: "delivery" }, 8, now));
+  assert.ok(meetsDecidePriceCap({ ...item, priceCheckedAt: undefined }, undefined, now));
+  for (const priceCheckedAt of [undefined, "invalid", "2026-12-16", "2026-09-15"]) {
+    assert.ok(!meetsDecidePriceCap({ ...item, priceCheckedAt }, 8, now));
+  }
 });

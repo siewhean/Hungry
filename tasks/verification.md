@@ -1,5 +1,25 @@
 # Hungry Verification
 
+### MAIN-55 · 15 Dec 2026
+
+Main50 scripted failure, retry and failure on iPhone 14. In /Users/Shared/hungry-parity-verification/oracle-ios-20261210/retry50.json, UI thread 186 frames over 3.1 s, maximum gap 17.27 ms, none over 25 ms. 380 JS samples with constant panel position and height, one 190 ms JS gap. Main55 contains no probe. Signed Hermes SHA-256 888ec1c138bee075fee96f9081906ebf9bde18fceaa873e64cfb0e0c66ccc819. main55-home.png and main55-deck.png show Oracle dishes on the paired phone. Typecheck 0, 109 render + 56 unit passes. Independent QA scored the explicit-hide replay regression 5/5. No app-wide certification.
+
+### MAIN-DISCOVER-45 · 15 Dec 2026
+
+Verified re-signed iPhone shell and Hermes SHA-256 fc6099c35e2617088477eb8367b283f1d04b5d6462e33c5f022a807b2aa0b7c2. In /Users/Shared/hungry-parity-verification/oracle-ios-20261210 see main42-discover.png before, main45-home.png and main45-cold.png after. Pioneer with Dietary needs active showed 50 stalls, Greendot ramen and bento matching HUNGRYDB prices. Typecheck exit 0, 101 render and 21 service tests passed. Independent QA reviewed the screenshot and retry tests. No induced network failure on the phone.
+
+### MAIN-DECK-42 · 15 Dec 2026
+
+iPhone 14 app inventory confirmed Main42. Signature and bytecode comparison passed. SHA-256 8f31e892447c8961a96edac83809566265667f16cb163c652483b8207cff2c97. In /Users/Shared/hungry-parity-verification/oracle-ios-20261210, main42-lunch.png shows the Pioneer stack with the replay label. Live HUNGRYDB sample included the S$10.90 Greendot bento with beef_free flag. Typecheck exited 0. 107 render tests passed including the single-card reload and dietary exclusion. Independent review confirmed the screenshot and test results. Physical final-swipe transition unverified.
+
+### MAIN-DECK-41 · 14 Dec 2026
+
+Signed existing shell with Hermes SHA-256 cdcbcc656aaf64ee900346d5d785c7fcbbb165f21059b048bf8610df77ed4708. Typecheck exited 0, 107 render and 29 unit tests passed. Existing web renderer deprecation and Discover act warnings. In the Main38 evidence folder, main41-deck.png shows a complete two-line title. main41-settled.png shows a left drag and main41-next.png shows a different price and walking time after promotion. main41-end.png shows the replay and undo actions. The UI test runner lacks a provisioning profile and devicectl recording returned unsupported capability 1001. Static frames do not certify motion. Tap and right-swipe handlers tested in the render harness.
+
+### MAIN-DECK-38 · 14 Dec 2026
+
+Based on origin/main 3b9a6575b. Typecheck, 99 render and 23 focused unit tests passed. Re-signed existing iOS shell with updated assets and Hermes bundle SHA-256 9f8dbf02b5826a93f7fafed4a5a018151112867af90a7ac852547c6b096165bd. iPhone 14 showed the Pioneer deck twice including cold relaunch. HUNGRYDB returned the matching Greendot Jurong Point rendang bento at S$10.90 with beef_free. No ingredient certification or latency benchmark. Captures main38-check.png and main38-repeat.png in /Users/Shared/hungry-parity-verification/oracle-ios-20261210/.
+
 > Current verification bundle evidence.
 > Update this file for the latest known-good state.
 

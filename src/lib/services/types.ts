@@ -539,6 +539,12 @@ export interface ImplicitSignalInput {
 
 export interface SearchResult {
   dish: DishDetail;
+  /** Same publication read as the dish, including the merchant's closure override. */
+  decideEvidence?: {
+    venue: VenueSummary;
+    checkedAtMs: number;
+    catalogPriceCheckedAt?: string;
+  };
   score: number;
 }
 
@@ -555,6 +561,7 @@ export interface DiscoveryLocationFeedRequest {
 }
 
 export interface DiscoveryLocationFeed {
+  source?: "HUNGRYDB";
   venues: VenueSummary[];
   results: SearchResult[];
   /** True when the live read failed and these rows come from the local cache. */
@@ -645,6 +652,7 @@ export interface StallHeaderRead extends VenueSummary {
 }
 
 export interface VenueMenuPage {
+  isSelection?: boolean;
   dishes: DishDetail[];
   isFallback?: true;
   /** Set while more of the menu may exist. */
