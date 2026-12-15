@@ -100,6 +100,12 @@ import {
   recordCatalogDiagnostic,
   summarizeCatalogRequest,
 } from "@/lib/services/catalog/diagnostics";
+import {
+  FOOD_GROUP_NAMES,
+  foodGroupOf,
+  foodTypesInGroup,
+  isFoodGroup,
+} from "@/features/search/foodTypeGroups";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { selectHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -135,6 +141,10 @@ const RAW_BROWSE_FILTER_OPTIONS = [BROWSE_ALL_FILTER, ...BROWSE_FILTER_IDS]
   }));
 /** How many of the release's most common food types the Filters sheet offers. */
 const FOOD_TYPE_CHIP_COUNT = 8;
+/** Food groups offered in the Filters sheet. Noodles and Rice are already chips above. */
+const FOOD_GROUP_OPTIONS = FOOD_GROUP_NAMES.filter(
+  (group) => !RAW_BROWSE_FILTER_OPTIONS.some((option) => option.id === group),
+).map((group) => ({ id: group, label: group }));
 /** A rate-limited search can be retried after this long (the limiter counts per minute). */
 /** Wait for a pause in typing before asking the server: fewer calls, each one on a settled query. */
 const SEARCH_TYPING_DEBOUNCE_MS = 400;
@@ -142,9 +152,23 @@ const RATE_LIMIT_RETRY_MS = 10_000;
 /** "Search all Singapore" when the 3 km browse radius is empty: wide enough to cover the island. */
 const WIDE_RADIUS_METERS = 30_000;
 
-/** Religious dietary choices are reported as "dietary", not by name (privacy, like onboarding). */
+/** Dietary choices are reported as "dietary", not by name (privacy, like onboarding). */
 function analyticsFilterName(filter: string) {
-  return filter === "Halal" ? "dietary" : filter;
+  return filter === "Halal" || filter === "Vegetarian" || filter === "Vegan" ? "dietary" : filter;
+}
+
+/**
+ * Food groups whose dish types the Filters sheet shows: a group that is picked, the group of a
+ * picked type, and the Noodles or Rice chip when it is on.
+ */
+function openFoodGroups(filters: readonly string[], foodTypes: readonly string[]) {
+  const open: string[] = [];
+  const add = (group: string | null) => {
+    if (group && !open.includes(group) && foodTypesInGroup(group).length > 0) open.push(group);
+  };
+  for (const filter of filters) if (isFoodGroup(filter)) add(filter);
+  for (const label of foodTypes) add(isFoodGroup(label) ? label : foodGroupOf(label));
+  return open;
 }
 
 function BrowseGridLoadingState({ itemWidth, mode }: { itemWidth: number; mode: BrowseMode }) {
@@ -355,6 +379,16 @@ function RawCatalogBrowseGrid({
   const [foodTypes, setFoodTypes] = useState<readonly string[]>([]);
   const [foodTypeOptions, setFoodTypeOptions] = useState<readonly string[]>([]);
   const filterCount = filters.length + foodTypes.length;
+  const shownFoodGroups = useMemo(() => openFoodGroups(filters, foodTypes), [filters, foodTypes]);
+  // Popular types not already listed under an open group, so no chip shows twice.
+  const popularFoodTypes = useMemo(() => {
+    const shown = new Set(
+      shownFoodGroups.flatMap((group) => foodTypesInGroup(group)).map((t) => t.toLowerCase()),
+    );
+    return foodTypeOptions.filter(
+      (label) => !shown.has(label.toLowerCase()) && !isFoodGroup(label),
+    );
+  }, [foodTypeOptions, shownFoodGroups]);
   // "Open now" is read from each stall's hours (the stall page's rule), not sent to the catalog, so
   // it hides stalls after the page loads and never changes which page comes next.
   const [openNowOnly, setOpenNowOnly] = useState(false);
@@ -1059,12 +1093,22 @@ function RawCatalogBrowseGrid({
   const handleSelectFoodType = useCallback(
     (label: string) => {
       const selected = !foodTypes.includes(label);
-      setFoodTypes((current) =>
-        current.includes(label) ? current.filter((value) => value !== label) : [...current, label],
-      );
+      // Picking a type inside a group narrows to that type, so the group itself comes off;
+      // picking a group widens again, so its types come off.
+      const group = isFoodGroup(label) ? null : foodGroupOf(label);
+      setFoodTypes((current) => {
+        if (current.includes(label)) return current.filter((value) => value !== label);
+        const kept = current.filter((value) =>
+          group ? value.toLowerCase() !== group.toLowerCase() : foodGroupOf(value) !== label,
+        );
+        return [...kept, label];
+      });
+      if (selected && group && filters.some((filter) => filter === group)) {
+        setFilters(toggleFilterId(filters, group));
+      }
       trackAnalyticsEvent("search_filter_changed", { mode, filter: label, selected });
     },
-    [foodTypes, mode],
+    [filters, foodTypes, mode],
   );
 
   const handleSelectFilter = useCallback(
@@ -1877,11 +1921,31 @@ function RawCatalogBrowseGrid({
             selectedIds={filters.length ? filters : foodTypes.length ? [] : [BROWSE_ALL_FILTER]}
             onSelect={handleSelectFilter}
           />
-          {foodTypeOptions.length > 0 ? (
-            <>
-              <AppText variant="h2">Food type</AppText>
+          <AppText variant="h2">Food type</AppText>
+          <ChipGroup
+            options={FOOD_GROUP_OPTIONS}
+            selectedIds={foodTypes}
+            onSelect={handleSelectFoodType}
+          />
+          {shownFoodGroups.map((group) => (
+            <View key={group} style={{ gap: spacing[2] }}>
+              <AppText accessibilityRole="header" variant="h3">
+                {group}
+              </AppText>
               <ChipGroup
-                options={foodTypeOptions.map((label) => ({ id: label, label }))}
+                options={foodTypesInGroup(group).map((label) => ({ id: label, label }))}
+                selectedIds={foodTypes}
+                onSelect={handleSelectFoodType}
+              />
+            </View>
+          ))}
+          {popularFoodTypes.length > 0 ? (
+            <>
+              <AppText accessibilityRole="header" variant="h3">
+                Popular
+              </AppText>
+              <ChipGroup
+                options={popularFoodTypes.map((label) => ({ id: label, label }))}
                 selectedIds={foodTypes}
                 onSelect={handleSelectFoodType}
               />
