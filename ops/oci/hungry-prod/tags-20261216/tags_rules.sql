@@ -4,7 +4,7 @@
 create temp table dish_rules as
 with x as (
   select d.id, d.venue_id, lower(d.name) as n,
-         regexp_replace(lower(coalesce(d.name, '') || ' ' || coalesce(d.description, '')), '(川贝|红牛)', ' ', 'g') as t,
+         regexp_replace(lower(coalesce(d.name, '') || ' ' || coalesce(d.description, '')), '(川贝|红牛|squid ?game|oyster ?bay|pair(s|ing)? (well )?with [a-z ]*(seafood|fish)|perfect (for|with) [a-z ]*(seafood|fish))', ' ', 'g') as t,
          coalesce(d.food_category, '') as cat
   from public.dishes d
 ), x2 as (
