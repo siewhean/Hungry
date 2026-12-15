@@ -332,7 +332,11 @@ export async function signUpWithPassword({
   };
 }
 
-export async function sendPasswordResetEmail(email: string, redirectTo?: string) {
+export async function sendPasswordResetEmail(
+  email: string,
+  redirectTo?: string,
+  codeChallenge?: string,
+) {
   if (!isSupabasePublicConfigured()) {
     throw new Error("Supabase Auth is not configured for the Hungry website.");
   }
@@ -340,7 +344,13 @@ export async function sendPasswordResetEmail(email: string, redirectTo?: string)
   const response = await fetch(
     buildUrl("auth/v1/recover", redirectTo ? { redirect_to: redirectTo } : undefined),
     {
-      body: JSON.stringify({ email }),
+      // With a PKCE challenge the emailed link carries a one-time code instead of a session, and
+      // only the browser that holds the matching verifier cookie can exchange it.
+      body: JSON.stringify(
+        codeChallenge
+          ? { email, code_challenge: codeChallenge, code_challenge_method: "s256" }
+          : { email },
+      ),
       cache: "no-store",
       headers: {
         apikey: SUPABASE_ANON_KEY,
@@ -352,6 +362,45 @@ export async function sendPasswordResetEmail(email: string, redirectTo?: string)
 
   if (!response.ok) {
     throw new Error("Unable to send reset instructions.");
+  }
+}
+
+/** Trades the code from a password-recovery link, plus its PKCE verifier, for a short session. */
+export async function exchangePasswordRecoveryCode(code: string, verifier: string): Promise<string> {
+  if (!isSupabasePublicConfigured()) {
+    throw new Error("Supabase Auth is not configured for the Hungry website.");
+  }
+
+  const response = await fetch(buildUrl("auth/v1/token", { grant_type: "pkce" }), {
+    body: JSON.stringify({ auth_code: code, code_verifier: verifier }),
+    cache: "no-store",
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      "Content-Type": "application/json",
+    },
+    method: "POST",
+  });
+  const payload = (await readResponseBody(response)) as { access_token?: unknown } | null;
+  if (!response.ok || typeof payload?.access_token !== "string" || !payload.access_token) {
+    throw new Error("This reset link has expired or was already used.");
+  }
+  return payload.access_token;
+}
+
+/** Sets a new password for the user the recovery session belongs to. */
+export async function updateRecoveredPassword(accessToken: string, password: string): Promise<void> {
+  const response = await fetch(buildUrl("auth/v1/user"), {
+    body: JSON.stringify({ password }),
+    cache: "no-store",
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    method: "PUT",
+  });
+  if (!response.ok) {
+    throw new Error("Unable to update the password.");
   }
 }
 
