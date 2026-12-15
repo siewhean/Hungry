@@ -163,3 +163,8 @@ test("enabled apply mode runs the bounded existing-row command and records compl
 test("artifact log redaction removes configured secrets", () => {
   assert.equal(redactSecrets("url=top-secret-value", ["top-secret-value"]), "url=[REDACTED]");
 });
+
+test("every job pins ubuntu-24.04: Playwright has no Chromium for ubuntu-latest (26.04)", () => {
+  assert.equal(workflowSource.includes("ubuntu-latest"), false);
+  assert.ok(workflowSource.includes("runs-on: ubuntu-24.04"));
+});

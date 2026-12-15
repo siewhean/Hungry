@@ -183,6 +183,9 @@ services:
       # and hosted prod uses its public URL here too. Calls go out through the tunnel.
       SUPABASE_URL: ${API_EXTERNAL_URL}
       SUPABASE_PUBLIC_URL: ${API_EXTERNAL_URL}
+      # Database calls from the cron workers stay inside Docker (see _shared/databaseUrl.ts), so a
+      # Cloudflare or tunnel blip cannot fail account deletions, notifications or report digests.
+      SUPABASE_INTERNAL_URL: http://kong:8000
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
       SUPABASE_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres

@@ -19,6 +19,8 @@ if (dsn) {
     defaultIntegrations: false,
     sendDefaultPii: false,
     tracesSampleRate: 0,
+    // Messages (a 5xx a handler returned) carry the stack too, so they are not stackless.
+    attachStacktrace: true,
     beforeSend: (event) => scrubEvent(event),
   });
 }
@@ -37,6 +39,22 @@ function tagScope(scope, functionName: string, context: ErrorContext = {}) {
 }
 
 /**
+ * An error whose message is a whole HTML page (a gateway's 502 page) becomes one readable line,
+ * so the Sentry title says what happened instead of starting with <!DOCTYPE html>.
+ */
+export function readableError(error: unknown): Error {
+  const original = error instanceof Error ? error : new Error(String(error?.message ?? error));
+  const message = original.message ?? "";
+  if (!/^\s*<(!doctype|html)/i.test(message)) return original;
+  const title = message.match(/<title>([^<]*)<\/title>/i)?.[1]?.trim();
+  const readable = new Error(
+    `Upstream answered with an HTML error page${title ? `: ${title}` : ""}`,
+  );
+  readable.stack = original.stack?.replace(message, readable.message);
+  return readable;
+}
+
+/**
  * Report an error the function handled itself (a per-item failure, a failed RPC). Pass the
  * request when the handler then returns a 5xx, so the response is not reported twice. Never throws.
  */
@@ -52,9 +70,7 @@ export async function reportFunctionError(
   try {
     Sentry.withScope((scope) => {
       tagScope(scope, functionName, context);
-      Sentry.captureException(
-        error instanceof Error ? error : new Error(String(error?.message ?? error)),
-      );
+      Sentry.captureException(readableError(error));
     });
     await Sentry.flush(2000);
   } catch {

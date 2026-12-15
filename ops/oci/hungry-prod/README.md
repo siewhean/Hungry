@@ -76,8 +76,8 @@ part-way, passwords are not set and auth cannot finish its migrations.
 - **Stored URLs.** `venues.logo_url` and any other column holding `https://<ref>.supabase.co/...`
   must be rewritten to `https://api.usehungry.com/...` (scripts/db/move-project.sh did this once).
 - **Image transforms** are off (no imgproxy). Check the app does not call `/render/image`.
-- **Tooling.** `scripts/db/common.sh` (PROD_REF, pooler URL parsing), ship.sh, rehearse.sh and the
-  nightly-backup workflow still target hosted Supabase. Stage 2 changes them.
+- **Tooling.** `scripts/db/common.sh` (PROD_REF, pooler URL parsing), ship.sh and rehearse.sh still
+  target hosted Supabase. The nightly-backup workflow is now on demand only; the VM backs up nightly.
 
 ## Stage 2: backups and the restore rehearsal
 
@@ -86,10 +86,16 @@ Nothing below touches hosted prod except reads, and nothing is cut over.
 **Nightly backup (on the VM).** Needs `age` and, optionally, `rclone` on the VM.
 ```bash
 sudo dnf install -y age            # or download the age release for arm64
-mkdir -p /opt/hungry-prod/backup && cp backup/nightly.sh /opt/hungry-prod/backup/
-# crontab -e   (02:40 Singapore = 18:40 UTC)
-40 18 * * * BACKUP_AGE_PUBLIC_KEY=age1... BACKUP_RCLONE_REMOTE=oci:hungry-backups /opt/hungry-prod/backup/nightly.sh >>/var/log/hungry-backup.log 2>&1
+mkdir -p /opt/hungry-prod/backup && cp backup/nightly.sh backup/run-nightly.sh /opt/hungry-prod/backup/
+# crontab -e   (02:40 Singapore = 18:40 UTC). Replace any older line that calls nightly.sh directly.
+40 18 * * * BACKUP_AGE_PUBLIC_KEY=age1... BACKUP_RCLONE_REMOTE=oci:hungry-backups /opt/hungry-prod/backup/run-nightly.sh >>/var/log/hungry-backup.log 2>&1
 ```
+`run-nightly.sh` runs `nightly.sh` and emails the owner through Resend (the `RESEND_API_KEY` and
+`RESEND_FROM` already in `.env.functions`, sent to `REPORT_DIGEST_TO` or `BACKUP_ALERT_TO`) when the
+backup fails, when there is no off-VM copy, or when the disk is over 80% full. A clean night sends
+nothing and logs `backup-check ok`. This replaces the GitHub nightly-backup schedule, which pointed
+at the frozen hosted project. Check it once: `tail -3 /var/log/hungry-backup.log` the next morning,
+and `rclone ls oci:hungry-backups | tail -3` to see the off-VM copy.
 Use the same age public key as the GitHub nightly backup. The private key never goes on the VM.
 `BACKUP_RCLONE_REMOTE` is an off-VM copy (OCI Object Storage Always Free); without it the script warns.
 
