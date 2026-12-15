@@ -320,6 +320,22 @@ export function DiscoverHomeScreen({
         params: { mode: "profile", initialPhase: "dietary", source: "home" },
       }),
   });
+  // Home lists one featured dish per stall, so a Vegetarian chip there found almost nothing
+  // (often a drink). It opens the full vegetarian dish list near the diner instead (owner, 2026-12-16).
+  const handleDiscoverChipSelect = useCallback(
+    (chipId: string) => {
+      if (chipId === "vegetarian" && !activeDiscoverChipIds.includes("vegetarian")) {
+        navigation.navigate("SearchResults", {
+          initialFilter: "Vegetarian",
+          browseMode: "dishes",
+          source: "discover_chip",
+        });
+        return;
+      }
+      toggleDiscoverChip(chipId as Parameters<typeof toggleDiscoverChip>[0]);
+    },
+    [activeDiscoverChipIds, navigation, toggleDiscoverChip],
+  );
   const scrollRef = useRef<ScrollView>(null);
   const catalogVisibility = useCatalogHomeVisibility({
     focused: isSupabaseDataSource && isFocused,
@@ -2806,7 +2822,7 @@ export function DiscoverHomeScreen({
         <FilterChipRail
           options={sortedChips}
           selectedIds={activeDiscoverChipIds}
-          onSelect={toggleDiscoverChip}
+          onSelect={handleDiscoverChipSelect}
           solidSelected
           renderLeftIcon={(chip, isActive) => (
             <DiscoverChipIcon
