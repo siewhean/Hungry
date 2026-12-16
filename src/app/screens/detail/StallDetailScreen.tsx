@@ -62,6 +62,7 @@ import {
   ReviewReaderActions,
 } from "@/components/review";
 import { summarizeStallDietaryFlags } from "@/features/detail/dietaryLabels";
+import { HalalStatusTag } from "@/components/dish/PriceLabels";
 import { isOwnReview } from "@/features/review/reviewEdit";
 import { ensureAiSearchConsent } from "@/features/privacy/consent";
 import { StallReviewCard } from "@/components/stall/StallReviewCard";
@@ -923,6 +924,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
     [communityReviews],
   );
   const stallDietarySummary = useMemo(() => summarizeStallDietaryFlags(dishes), [dishes]);
+  // Halal shows on the stall itself: the stall's own tag (MUIS certified), or every listed dish halal.
+  const isHalalStall =
+    Boolean(venue?.dietaryTags?.includes("halal")) ||
+    stallDietarySummary.some(
+      (item) => item.flag === "halal" && item.allDishes && item.dishCount > 0,
+    );
   const menuCategoryByDishId = useMemo(() => {
     return Object.fromEntries(dishes.map((dish) => [dish.id, inferDishCategory(dish)]));
   }, [dishes]);
@@ -1602,8 +1609,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 </View>
 
                 {/* Compact pill metadata row: unit, price band, saved count */}
-                {unitLabel || priceBand || savedCountLabel ? (
+                {unitLabel || priceBand || savedCountLabel || isHalalStall ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+                    {isHalalStall ? (
+                      <View testID="stall-halal-tag">
+                        <HalalStatusTag status="yes" />
+                      </View>
+                    ) : null}
                     {unitLabel ? (
                       <View
                         style={{

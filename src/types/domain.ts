@@ -183,6 +183,8 @@ export interface VenueSummary {
   distanceMeters?: number;
   /** The catalogue's cuisine tags ("thai", "coffee_shop"); set on stalls read from the discovery feed. */
   cuisineTags?: string[];
+  /** The stall's own dietary tags ("halal" for a MUIS certified stall), from the stall header read. */
+  dietaryTags?: string[];
 }
 
 /** What the Passport needs to know about a stall to decide which stamps it counts toward. */
