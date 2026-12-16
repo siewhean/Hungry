@@ -9,6 +9,8 @@
 #   STEP=round6 bash round2.sh  (round 6: slim search list for stall search, a few minutes)
 #   STEP=undo6 bash round2.sh   (undo round 6)
 #   STEP=round7 bash round2.sh  (round 7: stall search scores each distinct dish name once)
+#   STEP=round8 bash round2.sh  (round 8: stall search checks each distinct dish name once, about a minute)
+#   STEP=undo8 bash round2.sh   (undo round 8)
 # Optional: VM=opc@<ip> VM_KEY=<path> BRANCH=<branch>
 set -euo pipefail
 STEP="${STEP:-trial}"
@@ -42,9 +44,14 @@ FILES=(
   "ops/oci/hungry-prod/speed-20261216/round7.sql"
   "supabase/migrations/20261217094000_speed_round7_stall_search_score_pairs.sql"
   "supabase/smoke/speed_round7_stall_search_score_pairs.sql"
+  "ops/oci/hungry-prod/speed-20261216/round8.sql"
+  "supabase/migrations/20261217095000_speed_round8_stall_search_names.sql"
+  "supabase/smoke/speed_round8_stall_search_names.sql"
+  "ops/oci/hungry-prod/speed-20261216/undo8.sql"
+  "supabase/rollbacks/20261217095000_speed_round8_stall_search_names.down.sql"
 )
 for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
-case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7) ;; *) echo "STEP must be trial, apply, finish, round3 to round7, or undo6" >&2; exit 1 ;; esac
+case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8) ;; *) echo "STEP must be trial, apply, finish, round3 to round8, undo6 or undo8" >&2; exit 1 ;; esac
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
 scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "
