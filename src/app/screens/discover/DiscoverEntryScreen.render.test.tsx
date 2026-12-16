@@ -130,6 +130,7 @@ function setLocation(state: Record<string, unknown> = {}) {
     manualCoordinate: undefined,
     manualLocation: undefined,
     manualPlaceName: undefined,
+    manualPlaceId: undefined,
     ...state,
   });
 }
@@ -789,6 +790,57 @@ test("H4-11: in a mall the chips filter 'For you' and 'What's here' too", async 
   // "What's here" is a section of the same page now, not a tab.
   assert.match(view.text(), /Hajjah Mariam/);
   assert.doesNotMatch(view.text(), /Tian Tian/, "What's here lists only stalls with a halal dish");
+});
+
+test("in a mall the mall's stalls are the first row, above For you", async () => {
+  serveLiveFeed();
+  setLocation({ permission: "granted" });
+  const service = m.provider.getCatalogRawService() as unknown as Record<string, unknown>;
+  service.listPlaces = async () => [
+    {
+      id: "building-1",
+      name: "Maxwell Food Centre",
+      venueCount: 4,
+      latitude: DEFAULT_LOCATION.latitude,
+      longitude: DEFAULT_LOCATION.longitude,
+    },
+  ];
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  const text = view.text();
+  const stallsRow = text.indexOf("Stalls in Maxwell Food Centre");
+  assert.ok(stallsRow >= 0, "the mall's stalls row is on Home");
+  assert.ok(stallsRow < text.indexOf("For you at Maxwell Food Centre"), "and it comes first");
+  const classics = text.indexOf("Hawker classics");
+  assert.ok(classics === -1 || stallsRow < classics, "before the classics too");
+});
+
+test("a mall picked in the location search opens Home on that mall, not a neighbour", async () => {
+  serveLiveFeed();
+  setLocation({
+    permission: "granted",
+    manualLocation: "Outram",
+    manualCoordinate: DEFAULT_LOCATION,
+    manualPlaceName: "Maxwell Food Centre",
+    manualPlaceId: "building-1",
+  });
+  const service = m.provider.getCatalogRawService() as unknown as Record<string, unknown>;
+  // Found again by position, the nearest building would be the one next door.
+  service.listPlaces = async () => [
+    {
+      id: "building-2",
+      name: "Amoy Street",
+      venueCount: 6,
+      latitude: DEFAULT_LOCATION.latitude,
+      longitude: DEFAULT_LOCATION.longitude,
+    },
+  ];
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  const text = view.text();
+  assert.match(text, /Stalls in Maxwell Food Centre/);
+  assert.doesNotMatch(text, /Stalls in Amoy Street/);
+  assert.ok(
+    text.indexOf("Stalls in Maxwell Food Centre") < text.indexOf("For you at Maxwell Food Centre"),
+  );
 });
 
 test("in a mall Home also lists the stalls around it, not only the mall's", async () => {

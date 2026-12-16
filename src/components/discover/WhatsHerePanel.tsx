@@ -72,7 +72,7 @@ export function WhatsHerePanel({ placeName, stalls, renderStalls, onSeeAll }: Wh
       {onSeeAll ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`See all stalls at ${placeName}`}
+          accessibilityLabel={`See all stalls in ${placeName}`}
           hitSlop={8}
           onPress={onSeeAll}
           style={{
@@ -83,7 +83,7 @@ export function WhatsHerePanel({ placeName, stalls, renderStalls, onSeeAll }: Wh
             minHeight: 44,
           }}
         >
-          <AppText variant="h2" style={{ flexShrink: 1 }}>{`Stalls at ${placeName}`}</AppText>
+          <AppText variant="h2" style={{ flexShrink: 1 }}>{`Stalls in ${placeName}`}</AppText>
           <AppSymbol
             name="chevron.right"
             fallback={ChevronRight}
@@ -92,7 +92,7 @@ export function WhatsHerePanel({ placeName, stalls, renderStalls, onSeeAll }: Wh
           />
         </Pressable>
       ) : (
-        <AppText variant="h2">{`Stalls at ${placeName}`}</AppText>
+        <AppText variant="h2">{`Stalls in ${placeName}`}</AppText>
       )}
       {cuisines.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>

@@ -2730,9 +2730,10 @@ export function DiscoverHomeScreen({
         onSeeAll={canOpenDiscoverCollection ? () => openDiscoverCollection("trending") : undefined}
       />
     ) : null;
-  const classicsSlot =
-    inMallMode ||
-    (!showInitialDiscoverSkeleton && hasDiscoverContent && !trendingSection && !nearYouRail)
+  // Inside a mall its stalls lead Home, so the classics come right after them.
+  const classicsSlot = inMallMode
+    ? "afterPlaceStalls"
+    : !showInitialDiscoverSkeleton && hasDiscoverContent && !trendingSection && !nearYouRail
       ? "top"
       : trendingSection && !personalFirst
         ? "afterTrending"
@@ -3169,7 +3170,35 @@ export function DiscoverHomeScreen({
 
         {inMallMode && currentPlace ? (
           <>
-            {/* In a mall, "For you" and "What's here" are two sections of the page, not two buttons. */}
+            {/* In a mall, its stalls lead the page, then "For you": two sections, not two buttons. */}
+            {isDiscoverFiltering && hereStalls.length === 0 && !isSupabaseDiscoveryFeedLoading ? (
+              <EmptyState
+                title="No matching results"
+                body="No stalls here match your filters."
+                icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
+                ctaLabel="Clear filters"
+                onPress={clearDiscoverFilters}
+              />
+            ) : (
+              <WhatsHerePanel
+                placeName={currentPlace.name}
+                stalls={hereStalls}
+                onSeeAll={() =>
+                  navigation.navigate("SearchResults", {
+                    browseMode: "stalls",
+                    placeId: currentPlace.id,
+                    placeName: currentPlace.name,
+                  })
+                }
+                renderStalls={(visibleStalls) => {
+                  const visibleIds = new Set(visibleStalls.map((stall) => stall.venue.id));
+                  return renderStallRail(
+                    unfilteredAreaStallCards.filter((card) => visibleIds.has(card.venue.id)),
+                  );
+                }}
+              />
+            )}
+            {classicsSlot === "afterPlaceStalls" ? classicsSection : null}
             <View style={{ gap: discoverContentGap }} testID="for-you-list">
               <Pressable
                 accessibilityRole="button"
@@ -3238,33 +3267,6 @@ export function DiscoverHomeScreen({
               ) : null}
             </View>
             {dietaryNearbyRail}
-            {isDiscoverFiltering && hereStalls.length === 0 && !isSupabaseDiscoveryFeedLoading ? (
-              <EmptyState
-                title="No matching results"
-                body="No stalls here match your filters."
-                icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
-                ctaLabel="Clear filters"
-                onPress={clearDiscoverFilters}
-              />
-            ) : (
-              <WhatsHerePanel
-                placeName={currentPlace.name}
-                stalls={hereStalls}
-                onSeeAll={() =>
-                  navigation.navigate("SearchResults", {
-                    browseMode: "stalls",
-                    placeId: currentPlace.id,
-                    placeName: currentPlace.name,
-                  })
-                }
-                renderStalls={(visibleStalls) => {
-                  const visibleIds = new Set(visibleStalls.map((stall) => stall.venue.id));
-                  return renderStallRail(
-                    unfilteredAreaStallCards.filter((card) => visibleIds.has(card.venue.id)),
-                  );
-                }}
-              />
-            )}
           </>
         ) : (
           <>
@@ -3591,7 +3593,7 @@ export function DiscoverHomeScreen({
                     accessibilityRole="button"
                     accessibilityLabel={
                       isUserMode && currentPlace
-                        ? `See all stalls at ${currentPlace.name}`
+                        ? `See all stalls in ${currentPlace.name}`
                         : "See all stalls"
                     }
                     hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
@@ -3618,7 +3620,7 @@ export function DiscoverHomeScreen({
                   >
                     <AppText variant="h2" style={{ color: themeTints.text, flexShrink: 1 }}>
                       {placeStallCardCount > 0 && currentPlace
-                        ? `Stalls at ${currentPlace.name}`
+                        ? `Stalls in ${currentPlace.name}`
                         : `Stalls ${discoverAreaPhrase}`}
                     </AppText>
                     <AppSymbol

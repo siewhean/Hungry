@@ -63,9 +63,16 @@ export function startCurrentPlaceLookup(
 
 /**
  * The mall, hawker centre or food court the phone is inside, or undefined. Pass null when the
- * position is not a real fix (no permission, or a manually picked area).
+ * position is not a real fix (no permission, or a manually picked area). A place the diner
+ * picked by name comes as `pinned` and is used as it is: finding it again from its position
+ * can land on a neighbouring building, or on nothing when the lookup is slow.
  */
-export function useCurrentPlace(coordinate: Coordinate | null) {
+export function useCurrentPlace(coordinate: Coordinate | null, pinned?: CatalogPlace) {
+  const lookup = useCurrentPlaceLookup(pinned ? null : coordinate);
+  return pinned ? { place: pinned, isResolving: false } : lookup;
+}
+
+function useCurrentPlaceLookup(coordinate: Coordinate | null) {
   const latitude = coordinate ? roundCoordinate(coordinate.latitude) : null;
   const longitude = coordinate ? roundCoordinate(coordinate.longitude) : null;
   const [place, setPlace] = useState<CatalogPlace | undefined>();
