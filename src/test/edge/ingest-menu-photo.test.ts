@@ -546,3 +546,31 @@ test("the simple menu parser finds the price after $, skips counts and lines wit
     ],
   );
 });
+
+test("the parser keeps names and prices from the reader's one-dish-per-line output", async () => {
+  const localOcrText = [
+    "Cheesy Chicken Meatball Pasta (Tomato Sauce) $7.80",
+    "Classic British Fish & Chips $8.80",
+    "Garlic Bread (1 pc) $1.00",
+    "Australian Sirloin Steak (Meltique Beef) - 200g $15.50",
+    "Grilled Salmon $12.50",
+  ].join("\n");
+  const { handler, supabase } = await load({ env: LOCAL_OCR, localOcrText });
+  await handler(ingest());
+  const inserts = supabase
+    .queriesOn("dishes_draft")
+    .flatMap((query) => [query.ops.find(([op]) => op === "insert")?.[1][0] ?? []].flat()) as Record<
+    string,
+    unknown
+  >[];
+  assert.deepEqual(
+    inserts.map((row) => [row.name, row.price_cents]),
+    [
+      ["Cheesy Chicken Meatball Pasta (Tomato Sauce)", 780],
+      ["Classic British Fish & Chips", 880],
+      ["Garlic Bread (1 pc)", 100],
+      ["Australian Sirloin Steak (Meltique Beef) - 200g", 1550],
+      ["Grilled Salmon", 1250],
+    ],
+  );
+});

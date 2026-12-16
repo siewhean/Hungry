@@ -1,7 +1,8 @@
 """Menu photo text reader for the ingest-menu-photo function, using Tesseract (open source).
 
 POST /ocr with the image bytes as the body and the image type as Content-Type. Returns
-{"text": "..."}. Only reachable inside the Docker network (no published port), and every request
+{"text": "...", "items": [{"name", "price"}], "mode": "layout" | "plain"}. In layout mode the text
+holds one "name $price" line per dish (see layout.py); plain mode is Tesseract's own line reading. Only reachable inside the Docker network (no published port), and every request
 must carry the shared token in the X-OCR-Token header. Free: nothing leaves the server.
 """
 import hmac
@@ -11,6 +12,9 @@ import shutil
 import subprocess
 import tempfile
 import threading
+
+import layout
+from PIL import Image
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get("OCR_TOKEN", "")
@@ -21,7 +25,7 @@ SLOTS = threading.Semaphore(int(os.environ.get("OCR_PARALLEL", "2")))
 TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
 
 
-def read_text(data: bytes, content_type: str) -> str:
+def read_text(data: bytes, content_type: str) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "in" + TYPES[content_type])
         with open(src, "wb") as f:
@@ -30,12 +34,19 @@ def read_text(data: bytes, content_type: str) -> str:
             png = os.path.join(tmp, "in.png")
             subprocess.run(["heif-convert", src, png], check=True, capture_output=True, timeout=TIMEOUT_S)
             src = png
-        # --psm 4: one column of text of varying sizes, which suits most stall menu boards.
+        try:
+            items = layout.read_menu(src, tmp, LANGS, TIMEOUT_S)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            raise subprocess.CalledProcessError(1, "layout")
+        if items:
+            return {"text": layout.as_lines(items), "mode": "layout",
+                    "items": [{"name": n, "price": p} for n, p in items]}
+        # Nothing matched by position: fall back to Tesseract's own line reading.
         out = subprocess.run(
             ["tesseract", src, "stdout", "-l", LANGS, "--psm", "4"],
             check=True, capture_output=True, timeout=TIMEOUT_S,
         )
-        return out.stdout.decode("utf-8", "replace")
+        return {"text": out.stdout.decode("utf-8", "replace"), "mode": "plain", "items": []}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -71,14 +82,14 @@ class Handler(BaseHTTPRequestHandler):
         if not SLOTS.acquire(timeout=TIMEOUT_S):
             return self._send(503, {"error": "busy"})
         try:
-            text = read_text(data, content_type)
+            result = read_text(data, content_type)
         except subprocess.TimeoutExpired:
             return self._send(504, {"error": "timeout"})
         except subprocess.CalledProcessError:
             return self._send(422, {"error": "unreadable_image"})
         finally:
             SLOTS.release()
-        self._send(200, {"text": text})
+        self._send(200, result)
 
     def log_message(self, fmt: str, *args) -> None:  # one short line per request, no image data
         print("%s %s" % (self.command, self.path), flush=True)
