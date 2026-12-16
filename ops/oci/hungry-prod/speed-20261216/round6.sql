@@ -5,8 +5,10 @@
 \set ON_ERROR_STOP on
 \timing on
 begin;
-set local lock_timeout = '10s';
+set local lock_timeout = '30s';
 set local statement_timeout = '15min';
+-- Take the locks the change needs first, so a running publish stops this at once instead of after the checks.
+lock table public.catalog_releases, public.catalog_raw_dish_cards in share row exclusive mode;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 create temp table r6_cases(n int, args text, before_result jsonb, before_ms numeric) on commit drop;
 insert into r6_cases(n, args) values
