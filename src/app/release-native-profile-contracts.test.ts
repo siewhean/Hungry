@@ -99,7 +99,7 @@ test("released config retains only nearby-discovery native permissions", () => {
   const pluginNames = (config: typeof staging) =>
     (config.plugins ?? []).map((plugin) => (Array.isArray(plugin) ? plugin[0] : plugin));
   const removedPlugins = ["expo-dev-client", "expo-video"];
-  const removedKeys = ["NSMicrophoneUsageDescription", "NSPhotoLibraryAddUsageDescription"];
+  const removedKeys = ["NSMicrophoneUsageDescription"];
 
   assert.equal(pluginNames(development).includes("expo-dev-client"), true);
   for (const config of [staging, production]) {
@@ -112,6 +112,8 @@ test("released config retains only nearby-discovery native permissions", () => {
       "android.permission.VIBRATE",
     ]);
     assert.equal(config.ios?.infoPlist?.NSLocationWhenInUseUsageDescription !== undefined, true);
+    // Save Image in the share sheet needs this message, or iOS closes the app.
+    assert.equal(config.ios?.infoPlist?.NSPhotoLibraryAddUsageDescription !== undefined, true);
     for (const plugin of removedPlugins) assert.equal(pluginNames(config).includes(plugin), false);
     // Real map and camera photos ship in released builds (owner decisions 2026-10-25).
     assert.equal(pluginNames(config).includes("@rnmapbox/maps"), true);
