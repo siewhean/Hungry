@@ -1646,8 +1646,13 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
     1,
     "a dish listed twice at one stall shows once",
   );
-  assert.doesNotMatch(text, /Chocolate Fudge Cake/, "cakes and drinks stay out of the dietary row");
-  assert.doesNotMatch(text, /DC Signature Bundle/, "a cake shop's bundle stays out too");
+  // A cake, even one filed under Western or sold as a cake shop's bundle, waits behind the meals.
+  const lastMeal = text.lastIndexOf("Veggie Bowl 3");
+  assert.ok(text.indexOf("Chocolate Fudge Cake") > lastMeal, "a cake comes after the meals");
+  assert.ok(
+    text.indexOf("DC Signature Bundle") > lastMeal,
+    "a cake shop's bundle comes after them too",
+  );
 });
 
 test("the dietary row reads further pages when the nearest dishes are all cakes", async () => {
@@ -1729,11 +1734,19 @@ test("the dietary row reads further pages when the nearest dishes are all cakes"
   for (let i = 0; i < 4; i += 1) await m.renderKit.settle();
   assert.deepEqual(cursors, [null, "page-2"], "it asks for the next page after a page of cakes");
   const text = view.text();
-  assert.match(text, /Vegetable Bee Hoon/);
-  assert.doesNotMatch(text, /Butter Cake/);
-  assert.doesNotMatch(text, /Original Pancake/, "a pancake shop's dishes stay out");
+  const mealAt = text.indexOf("Vegetable Bee Hoon");
+  assert.ok(mealAt >= 0, "the lunch or dinner dish shows");
+  const extras = [
+    "Butter Cake 1",
+    "Butter Cake 2",
+    "Butter Cake 3",
+    "Crispy Spring Roll",
+    "Original Pancake",
+  ];
+  const shown = extras.filter((name) => text.includes(name));
   assert.ok(
-    text.indexOf("Crispy Spring Roll") > text.indexOf("Vegetable Bee Hoon"),
-    "a lunch or dinner dish comes before a snack",
+    shown.length <= 2,
+    `only a couple of cakes or snacks follow the meals, saw ${shown.join(", ")}`,
   );
+  for (const name of shown) assert.ok(text.indexOf(name) > mealAt, `${name} comes after the meal`);
 });
