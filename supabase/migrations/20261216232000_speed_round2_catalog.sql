@@ -16,14 +16,24 @@
 --    (525 MB). The quality order uses catalog_raw_*_quality_score_idx.
 -- Old releases are removed by ops/oci/hungry-prod/speed-20261216/prune_releases.sql (not here:
 -- deleting hundreds of thousands of rows does not belong in a migration transaction).
--- Rollback: supabase/rollbacks/20261216230000_speed_round2_catalog.down.sql.
+-- Rollback: supabase/rollbacks/20261216232000_speed_round2_catalog.down.sql.
 
 set local lock_timeout = '10s';
 
-create index if not exists catalog_raw_dish_cards_release_location_gist
-  on public.catalog_raw_dish_cards using gist (release_id, listing_location);
-create index if not exists catalog_raw_venue_cards_release_location_gist
-  on public.catalog_raw_venue_cards using gist (release_id, listing_location);
+-- Checked first, so a re-run (or ops/oci/hungry-prod/speed-20261216/finish.sql, which builds them
+-- concurrently) takes no table lock here.
+do $idx$
+begin
+  if to_regclass('public.catalog_raw_dish_cards_release_location_gist') is null then
+    create index catalog_raw_dish_cards_release_location_gist
+      on public.catalog_raw_dish_cards using gist (release_id, listing_location);
+  end if;
+  if to_regclass('public.catalog_raw_venue_cards_release_location_gist') is null then
+    create index catalog_raw_venue_cards_release_location_gist
+      on public.catalog_raw_venue_cards using gist (release_id, listing_location);
+  end if;
+end;
+$idx$;
 
 drop index if exists public.catalog_raw_dish_cards_release_quality_idx;
 drop index if exists public.catalog_raw_venue_cards_release_quality_idx;

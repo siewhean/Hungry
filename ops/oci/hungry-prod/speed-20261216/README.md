@@ -9,7 +9,7 @@ What round2.sh does on the live database:
 1. 20261216231000_catalog_release_retention: app_private.catalog_prune_old_releases() and an hourly
    pg_cron job that keeps the active release and the newest retired one.
 2. Removes the old releases now (one per statement), then vacuums the card tables.
-3. 20261216230000_speed_round2_catalog: release-scoped location indexes on dish and stall cards,
+3. 20261216232000_speed_round2_catalog: release-scoped location indexes on dish and stall cards,
    drops two never-used indexes (525 MB), and bounds "Nearest" dish lists to the nearest 1,500 cards
    (widening when that holds fewer than 100 matches, so results and counts are unchanged).
 
@@ -18,6 +18,6 @@ Nearest 1.4 to 1.7 s became 20 to 40 ms, with identical items, cursors and count
 for 9 filter combinations. The rollback restores the function byte for byte.
 
 Run on the Mac: `STEP=trial bash round2.sh` (dry run, undone), then `STEP=apply bash round2.sh`.
-Undo: supabase/rollbacks/20261216230000_speed_round2_catalog.down.sql and
+Undo: supabase/rollbacks/20261216232000_speed_round2_catalog.down.sql and
 20261216231000_catalog_release_retention.down.sql. Removed releases cannot come back; a publish
 rebuilds the current catalog.

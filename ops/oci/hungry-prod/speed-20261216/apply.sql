@@ -22,9 +22,9 @@ vacuum (analyze) public.catalog_raw_venue_cards;
 vacuum (analyze) public.catalog_raw_dish_media;
 \echo '== 4. Location indexes, dropped unused indexes and the Nearest bound'
 begin;
-\ir 20261216230000_speed_round2_catalog.sql
+\ir 20261216232000_speed_round2_catalog.sql
 insert into supabase_migrations.schema_migrations (version, name)
-values ('20261216230000', 'speed_round2_catalog') on conflict do nothing;
+values ('20261216232000', 'speed_round2_catalog') on conflict do nothing;
 commit;
 \ir catalog_release_retention.sql
 \ir speed_round2_catalog.sql

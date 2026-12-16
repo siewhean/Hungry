@@ -1,4 +1,4 @@
--- Undoes 20261216230000_speed_round2_catalog: takes the "Nearest" bound back out of
+-- Undoes 20261216232000_speed_round2_catalog: takes the "Nearest" bound back out of
 -- catalog_raw_dishes_page, restores the two dropped indexes and drops the release-scoped location indexes.
 set local lock_timeout = '10s';
 

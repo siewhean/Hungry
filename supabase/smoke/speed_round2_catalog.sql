@@ -1,4 +1,4 @@
--- Smoke for 20261216230000_speed_round2_catalog: the bound is in place and "Nearest" still answers.
+-- Smoke for 20261216232000_speed_round2_catalog: the bound is in place and "Nearest" still answers.
 \set ON_ERROR_STOP on
 do $$
 declare

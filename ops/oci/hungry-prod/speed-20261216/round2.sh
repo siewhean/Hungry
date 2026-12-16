@@ -2,6 +2,7 @@
 # Speed round 2 on the live database. Run on your Mac:
 #   STEP=trial bash round2.sh   (applies everything in a transaction, then undoes it: a dry run)
 #   STEP=apply bash round2.sh   (applies it for real, about 10 to 15 minutes)
+#   STEP=finish bash round2.sh  (only step 4, if apply stopped there)
 # Optional: VM=opc@<ip> VM_KEY=<path> BRANCH=<branch>
 set -euo pipefail
 STEP="${STEP:-trial}"
@@ -11,15 +12,16 @@ BRANCH="${BRANCH:-claude/speed-audit}"
 RAW="https://raw.githubusercontent.com/siewhean/hungry/$BRANCH"
 TMP="$(mktemp -d)"
 FILES=(
-  "supabase/migrations/20261216230000_speed_round2_catalog.sql"
+  "supabase/migrations/20261216232000_speed_round2_catalog.sql"
   "supabase/migrations/20261216231000_catalog_release_retention.sql"
   "supabase/smoke/speed_round2_catalog.sql"
   "supabase/smoke/catalog_release_retention.sql"
   "ops/oci/hungry-prod/speed-20261216/trial.sql"
   "ops/oci/hungry-prod/speed-20261216/apply.sql"
+  "ops/oci/hungry-prod/speed-20261216/finish.sql"
 )
 for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
-case "$STEP" in trial|apply) ;; *) echo "STEP must be trial or apply" >&2; exit 1 ;; esac
+case "$STEP" in trial|apply|finish) ;; *) echo "STEP must be trial, apply or finish" >&2; exit 1 ;; esac
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
 scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "
