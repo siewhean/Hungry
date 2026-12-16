@@ -629,14 +629,25 @@ export function DiscoverHomeScreen({
   // Home shows one featured dish per stall, so the Vegetarian chip alone found almost nothing.
   // With it on, Home also reads vegetarian dishes near the diner from the catalogue (drinks are
   // left out there) and adds them to the filtered dishes (owner, 2026-12-16).
+  // A diner who saved Vegetarian (or another need) sees it as the "dietary" chip, labelled with
+  // that need, instead of the plain Vegetarian chip, so both ask the catalogue for those dishes.
   const vegetarianChipOn = activeDiscoverChipIds.includes("vegetarian");
+  const catalogDietaryFlags = useMemo(
+    () => [
+      ...new Set([
+        ...(vegetarianChipOn ? ["vegetarian"] : []),
+        ...(activeDiscoverChipIds.includes("dietary") ? profile.dietaryPreferences : []),
+      ]),
+    ],
+    [activeDiscoverChipIds, profile.dietaryPreferences, vegetarianChipOn],
+  );
   const vegetarianOnlyWithPrice = activeDiscoverChipIds.every(
     (id) => id === "vegetarian" || id === "cheap" || id === "dietary",
   );
   const vegetarianEndlessRequest = useMemo(
     () =>
       isSupabaseDataSource &&
-      vegetarianChipOn &&
+      catalogDietaryFlags.length > 0 &&
       vegetarianOnlyWithPrice &&
       !needsDiscoverAreaChoice
         ? {
@@ -646,7 +657,7 @@ export function DiscoverHomeScreen({
             },
             radiusMeters: discoverArgs.radiusMeters,
             sort: "nearby" as const,
-            dietaryFlags: ["vegetarian"],
+            dietaryFlags: catalogDietaryFlags,
             ...(activeDiscoverChipIds.includes("cheap")
               ? { maxPrice: HOME_CHEAP_PRICE_LIMIT - 0.01 }
               : {}),
@@ -654,12 +665,12 @@ export function DiscoverHomeScreen({
         : null,
     [
       activeDiscoverChipIds,
+      catalogDietaryFlags,
       discoverArgs.geoCellLatitude,
       discoverArgs.geoCellLongitude,
       discoverArgs.radiusMeters,
       isSupabaseDataSource,
       needsDiscoverAreaChoice,
-      vegetarianChipOn,
       vegetarianOnlyWithPrice,
     ],
   );
@@ -3094,8 +3105,8 @@ export function DiscoverHomeScreen({
                 {...discoverRailProps}
                 rail="quickBites"
                 resetKey={`placeVegetarian:${railResetScope}`}
-                title="Vegetarian dishes"
-                seeAllLabel="See all vegetarian dishes near you"
+                title={`${describeDietaryNeeds(catalogDietaryFlags)} dishes`}
+                seeAllLabel={`See all ${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
                 cards={placeVegetarianCards}
                 onReachEnd={moreVegetarian.loadMore}
                 isLoadingMore={moreVegetarian.isLoadingMore}
