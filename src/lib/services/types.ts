@@ -404,6 +404,8 @@ export interface Bite {
   cuisineTags?: string[];
   sectionTags?: string[];
   foodTypeTag?: string;
+  /** The dish's food group as labelled (e.g. "Bakery & Desserts", "Drinks"). */
+  foodCategory?: string;
   course?: DishDetail["course"];
   buildingType?: string;
   expiresAt: string; // ISO 8601 — Bites expire after 7 days
