@@ -70,6 +70,8 @@ import { getFoodFamilyKey } from "@/features/discover/dishCourse";
 import { appendRailTail, RAIL_PAGE_SIZE, RAIL_POOL_SIZE } from "@/features/discover/railPaging";
 import { saveRailHandoff } from "@/features/discover/railHandoff";
 import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useEndlessDishRail";
+import { useDietaryCatalogRow } from "@/features/discover/useDietaryCatalogRow";
+import { DietaryNearbyRail } from "@/components/discover/home/DietaryNearbyRail";
 import {
   appendRankedPages,
   recommendBites,
@@ -77,8 +79,7 @@ import {
 } from "@/lib/ai/recommendationEngine";
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { orderHawkerClassics } from "@/features/discover/hawkerClassics";
-import { DIETARY_FILTER_FLAGS } from "@/features/search/browseFilters";
-import { describeDietaryNeeds, HOME_CHEAP_PRICE_LIMIT } from "@/features/discover/homeFilters";
+import { describeDietaryNeeds } from "@/features/discover/homeFilters";
 import { buildBiteLabel } from "@/features/discover/biteLabel";
 import {
   dropDishesShownElsewhere,
@@ -161,7 +162,7 @@ import { useSocialStore } from "@/store/useSocialStore";
 import { decideInitialRadiusMeters } from "@/features/discovery/decideForMeCandidates";
 import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore";
 import { useHungryTheme } from "@/theme";
-import type { BuildingSummary, DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
+import type { BuildingSummary, DishDetail, VenueSummary } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { DiscoverBiteRail, DiscoverRailBadge } from "@/components/discover/home/DiscoverBiteRail";
 import { TopPicksHeroCard } from "@/components/discover/home/TopPicksHeroCard";
@@ -279,6 +280,7 @@ export function DiscoverHomeScreen({
     discoverFeedKey,
     discoverHeaderLabel,
     reloadDiscover,
+    retryDiscover,
     areaVenues,
     allDiscoverVenues,
     areaDishPool,
@@ -305,6 +307,7 @@ export function DiscoverHomeScreen({
     activeDiscoverChipSignature,
     isPopularFoodFilterPending,
     isDiscoverFiltering,
+    isChipNarrowing,
     sortedChips: baseChips,
     chipContext,
     toggleDiscoverChip,
@@ -627,72 +630,28 @@ export function DiscoverHomeScreen({
         : null,
     [endlessArea],
   );
-  // Home shows one featured dish per stall, so the Vegetarian chip alone found almost nothing.
-  // With it on, Home also reads vegetarian dishes near the diner from the catalogue (drinks are
-  // left out there) and adds them to the filtered dishes (owner, 2026-12-16).
-  // A diner who saved Vegetarian (or another need) sees it as the "dietary" chip, labelled with
-  // that need, instead of the plain Vegetarian chip, so both ask the catalogue for those dishes.
-  const vegetarianChipOn = activeDiscoverChipIds.includes("vegetarian");
-  const catalogDietaryFlags = useMemo(
-    () => [
-      ...new Set([
-        ...(vegetarianChipOn ? ["vegetarian"] : []),
-        ...(activeDiscoverChipIds.includes("dietary") ? profile.dietaryPreferences : []),
-      ]),
-    ],
-    [activeDiscoverChipIds, profile.dietaryPreferences, vegetarianChipOn],
-  );
-  const vegetarianOnlyWithPrice = activeDiscoverChipIds.every(
-    (id) => id === "vegetarian" || id === "cheap" || id === "dietary",
-  );
-  const vegetarianEndlessRequest = useMemo(
-    () =>
-      isSupabaseDataSource &&
-      catalogDietaryFlags.length > 0 &&
-      vegetarianOnlyWithPrice &&
-      !needsDiscoverAreaChoice
-        ? {
-            coordinate: {
-              latitude: discoverArgs.geoCellLatitude,
-              longitude: discoverArgs.geoCellLongitude,
-            },
-            radiusMeters: discoverArgs.radiusMeters,
-            sort: "nearby" as const,
-            dietaryFlags: catalogDietaryFlags,
-            ...(activeDiscoverChipIds.includes("cheap")
-              ? { maxPrice: HOME_CHEAP_PRICE_LIMIT - 0.01 }
-              : {}),
-          }
-        : null,
-    [
-      activeDiscoverChipIds,
-      catalogDietaryFlags,
-      discoverArgs.geoCellLatitude,
-      discoverArgs.geoCellLongitude,
-      discoverArgs.radiusMeters,
-      isSupabaseDataSource,
-      needsDiscoverAreaChoice,
-      vegetarianOnlyWithPrice,
-    ],
-  );
-  const moreVegetarian = useEndlessDishRail(vegetarianEndlessRequest);
-  const vegetarianRequestKey = vegetarianEndlessRequest
-    ? JSON.stringify(vegetarianEndlessRequest)
-    : null;
-  useEffect(() => {
-    if (vegetarianRequestKey) moreVegetarian.loadMore();
-    // Load the first page once per request; loadMore keeps its own guard.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vegetarianRequestKey]);
+  // Vegetarian chip, or saved halal, vegetarian or vegan needs: a row of those dishes near the
+  // diner from the catalogue (owner, 2026-12-16). Other saved needs make no extra read.
+  const dietaryRow = useDietaryCatalogRow({
+    enabled: isSupabaseDataSource && !needsDiscoverAreaChoice,
+    chipIds: activeDiscoverChipIds,
+    savedNeeds: profile.dietaryPreferences,
+    latitude: discoverArgs.geoCellLatitude,
+    longitude: discoverArgs.geoCellLongitude,
+    radiusMeters: discoverArgs.radiusMeters,
+    placeId: isUserMode && currentPlace ? currentPlaceId : undefined,
+  });
   const moreHawker = useEndlessDishRail(hawkerEndlessRequest);
   const moreBudgetHawker = useEndlessDishRail(budgetHawkerEndlessRequest);
   const seededHawkerAreaRef = useRef<string | null>(null);
+  const { loadFirstPage: loadFirstHawkerPage } = moreHawker;
+  const { loadFirstPage: loadFirstBudgetHawkerPage } = moreBudgetHawker;
   useEffect(() => {
     if (!endlessArea || seededHawkerAreaRef.current === discoverFeedKey) return;
     seededHawkerAreaRef.current = discoverFeedKey;
-    moreHawker.loadMore();
-    moreBudgetHawker.loadMore();
-  }, [discoverFeedKey, endlessArea, moreBudgetHawker, moreHawker]);
+    loadFirstHawkerPage();
+    loadFirstBudgetHawkerPage();
+  }, [discoverFeedKey, endlessArea, loadFirstBudgetHawkerPage, loadFirstHawkerPage]);
 
   // A chip filters the whole nearby pool first; only then do the cards get cut to the rail size.
   const quickBitePool = useMemo(() => {
@@ -847,24 +806,33 @@ export function DiscoverHomeScreen({
     () => ({ bites: varyBites(rankedTasteOrdered.bites), reasons: rankedTasteOrdered.reasons }),
     [rankedTasteOrdered, varyBites],
   );
+  // The dietary row's first screen of dishes sits above every other rail.
+  const dietaryRowFirstPage = useMemo(
+    () => dietaryRow.cards.slice(0, RAIL_PAGE_SIZE),
+    [dietaryRow.cards],
+  );
   // A dish shows in the first rail (top to bottom) it qualifies for, not in all of them.
-  const [pickedTrendingCards, quickBiteCards, editorChoiceCards, budgetCards, lateNightCards] =
+  // The names follow the order of the rails passed in: the dietary row, then the main rail
+  // (palate order), then Most reviewed. (They were swapped, which emptied the main rail.)
+  const [, quickBiteCards, pickedTrendingCards, editorChoiceCards, budgetCards, lateNightCards] =
     useMemo(
       () =>
         pickRailsWithoutRepeats(
           [
+            { bites: dietaryRowFirstPage, max: dietaryRowFirstPage.length },
             { bites: tasteOrdered.bites, max: 6, keepWhenThin: true },
             { bites: trendingPool, max: TRENDING_LIST_ROWS },
             { bites: editorChoicePool, max: 6 },
             { bites: budgetPool, max: 6 },
             { bites: lateNightPool, max: 5 },
           ],
-          isDiscoverFiltering ? 1 : MIN_DISCOVER_RAIL_ITEMS,
+          isChipNarrowing ? 1 : MIN_DISCOVER_RAIL_ITEMS,
         ),
       [
         budgetPool,
+        dietaryRowFirstPage,
         editorChoicePool,
-        isDiscoverFiltering,
+        isChipNarrowing,
         lateNightPool,
         tasteOrdered.bites,
         trendingPool,
@@ -874,14 +842,14 @@ export function DiscoverHomeScreen({
   // show; with fewer than a rail's worth left it is hidden rather than repeat the first rail.
   const trendingCards = useMemo(
     () =>
-      quickBiteCards.length >= (isDiscoverFiltering ? 1 : MIN_DISCOVER_RAIL_ITEMS)
+      quickBiteCards.length >= (isChipNarrowing ? 1 : MIN_DISCOVER_RAIL_ITEMS)
         ? dropDishesShownElsewhere(
             pickedTrendingCards,
             quickBiteCards,
-            isDiscoverFiltering ? 1 : MIN_DISCOVER_RAIL_ITEMS,
+            isChipNarrowing ? 1 : MIN_DISCOVER_RAIL_ITEMS,
           )
         : pickedTrendingCards,
-    [isDiscoverFiltering, pickedTrendingCards, quickBiteCards],
+    [isChipNarrowing, pickedTrendingCards, quickBiteCards],
   );
   // A coming-back diner after a long gap gets a new deal; leaving Home starts the gap's clock.
   useEffect(() => {
@@ -950,9 +918,10 @@ export function DiscoverHomeScreen({
   // Two rails that follow the diner: what suits this time of day, and more of a dish they saved or
   // reviewed. Both skip dishes the rails above already show, and hide when fewer than a rail's worth
   // remain.
-  const personalRailMin = isDiscoverFiltering ? 1 : MIN_DISCOVER_RAIL_ITEMS;
+  const personalRailMin = isChipNarrowing ? 1 : MIN_DISCOVER_RAIL_ITEMS;
   const mealRailCards = useMemo(() => {
     const shown = [
+      ...dietaryRowFirstPage,
       ...pickedTrendingCards,
       ...quickBiteCards,
       ...editorChoiceCards,
@@ -966,6 +935,7 @@ export function DiscoverHomeScreen({
     ).slice(0, 6);
   }, [
     budgetCards,
+    dietaryRowFirstPage,
     editorChoiceCards,
     lateNightCards,
     mealPeriod,
@@ -976,6 +946,7 @@ export function DiscoverHomeScreen({
   ]);
   const similarRail = useMemo(() => {
     const shown = [
+      ...dietaryRowFirstPage,
       ...pickedTrendingCards,
       ...quickBiteCards,
       ...editorChoiceCards,
@@ -994,6 +965,7 @@ export function DiscoverHomeScreen({
     return null;
   }, [
     budgetCards,
+    dietaryRowFirstPage,
     editorChoiceCards,
     familiarDishNames,
     lateNightCards,
@@ -1006,7 +978,6 @@ export function DiscoverHomeScreen({
   // Each row opens on the cards above and, as it is scrolled, shows more of what suits it from the
   // same feed (Netflix style); a dish never repeats inside one row.
   const biteKey = (bite: Bite) => bite.id;
-  const withChips = (bites: Bite[]) => (isDiscoverFiltering ? filterDiscoverBites(bites) : bites);
   // What the first screen of any row already shows: a row's tail never repeats it.
   const firstPageIds = useMemo(
     () =>
@@ -1274,7 +1245,7 @@ export function DiscoverHomeScreen({
   // dishes to look like a rail, so they wait for MIN_DISCOVER_RAIL_ITEMS (one dish is enough
   // once a filter has narrowed them).
   const shouldRenderDiscoverRail = (count: number, minItems = 1) =>
-    showDiscoverFilterRailSkeleton || count >= (isDiscoverFiltering ? 1 : minItems);
+    showDiscoverFilterRailSkeleton || count >= (isChipNarrowing ? 1 : minItems);
   const unfilteredAreaStallCards = useMemo(() => {
     if (isSupabaseDataSource) {
       const dishesByVenueId = new Map(
@@ -1381,6 +1352,7 @@ export function DiscoverHomeScreen({
   // rails: they open search for that dish across Singapore.
   const popularFoodTitle =
     coldStartVariant === "grouped" &&
+    // Few dishes because a chip (Dietary needs too) filtered them is not a sparse area.
     !isDiscoverFiltering &&
     !showInitialDiscoverSkeleton &&
     quickBiteCards.length < MIN_DISCOVER_RAIL_ITEMS
@@ -1551,23 +1523,14 @@ export function DiscoverHomeScreen({
     profile.maxDishBudget,
     profile.tasteVector,
   ]);
-  // The dishes the Vegetarian (or saved needs) chip reads from the catalogue get a row of their
-  // own at the top of Home, nearest first; in a mall or food centre, that place's dishes first.
-  const dietaryNearbyCards = useMemo(() => {
-    if (!vegetarianEndlessRequest) return [];
-    // Some menus list one dish twice ("Veggie Delite" and "Veggie Delite™"): show it once a stall.
-    const seen = new Set<string>();
-    const bites = moreVegetarian.bites.filter((bite) => {
-      const key = `${bite.venueId}:${bite.dishName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    if (!inMallMode) return bites;
-    const here = bites.filter((bite) => bite.buildingId === currentPlaceId);
-    const nearby = bites.filter((bite) => bite.buildingId !== currentPlaceId);
-    return [...here, ...nearby];
-  }, [currentPlaceId, inMallMode, moreVegetarian.bites, vegetarianEndlessRequest]);
+  // Fresh reviews on Home are of dishes that pass the chips (a halal diner sees halal dishes).
+  const freshReviewDishes = useMemo(
+    () =>
+      isDiscoverFiltering
+        ? areaDishPool.filter((dish) => matchesDiscoverChipSelection(dish))
+        : areaDishPool,
+    [areaDishPool, isDiscoverFiltering, matchesDiscoverChipSelection],
+  );
   const hereStalls = useMemo<HereStall[]>(() => {
     if (!inMallMode) return [];
     const dishesByVenueId = new Map<string, DishDetail[]>();
@@ -1609,10 +1572,22 @@ export function DiscoverHomeScreen({
     () =>
       inMallMode
         ? unfilteredAreaStallCards
-            .filter((card) => card.venue.buildingId !== currentPlaceId)
+            .filter(
+              (card) =>
+                card.venue.buildingId !== currentPlaceId &&
+                // With chips on, a stall stays when its featured dish passes them.
+                (!isDiscoverFiltering ||
+                  matchesDiscoverChipSelection(card.topDish, [card.venue.name])),
+            )
             .slice(0, 8)
         : [],
-    [currentPlaceId, inMallMode, unfilteredAreaStallCards],
+    [
+      currentPlaceId,
+      inMallMode,
+      isDiscoverFiltering,
+      matchesDiscoverChipSelection,
+      unfilteredAreaStallCards,
+    ],
   );
   // More to browse than the stalls in one building: sections about the diner and the moment (Just
   // for you, this hour or Late night, Popular in the area, pinned dishes, New and worth a try),
@@ -1732,7 +1707,7 @@ export function DiscoverHomeScreen({
 
   // Each building is named by its stalls' own address, not the area the diner is in.
   const nearbyPlaces = useMemo(() => {
-    if (isDiscoverFiltering) return [];
+    if (isChipNarrowing) return [];
     // A building the area list knows has its own name; otherwise the card's building is only a
     // stand-in named after the area the diner is in, which is not where the stall is.
     const knownBuildingIds = new Set(areaBuildings.map((item) => item.id));
@@ -1769,7 +1744,7 @@ export function DiscoverHomeScreen({
     areaBuildings,
     catalogDirectories,
     currentPlaceId,
-    isDiscoverFiltering,
+    isChipNarrowing,
     unfilteredAreaStallCards,
   ]);
   const prefetchAreaStall = (
@@ -1897,7 +1872,10 @@ export function DiscoverHomeScreen({
     editorChoiceCards.length === 0 &&
     budgetCards.length === 0 &&
     (!isLateNightMakanVisible || lateNightCards.length === 0) &&
-    dietaryNearbyCards.length === 0 &&
+    // The dietary row is still loading (or can be retried): Home is not empty yet.
+    !dietaryRow.isLoadingFirst &&
+    !dietaryRow.hasFailed &&
+    dietaryRow.cards.length === 0 &&
     areaStallCards.length === 0 &&
     stallShowcaseCards.length === 0;
   const handleDecideForMe = () => {
@@ -2260,50 +2238,79 @@ export function DiscoverHomeScreen({
     },
     [getBiteDish, recordTasteInteraction, showToast],
   );
-  const discoverRailProps = {
-    canSeeAll: canOpenDiscoverCollection,
-    isLoading: showDiscoverFilterRailSkeleton,
-    isVisible: isFocused,
-    layout: discoverRailLayout,
-    onBiteOptions: openBiteOptions,
-    onOpenBite: openBiteDish,
-    onPrefetchBite: prefetchBiteCard,
-    onPrefetchCollection: prefetchBiteCollectionRoute,
-    onSeeAll: openDiscoverCollection,
-  };
+  // One object for every rail, so the memoised rails only redraw when something in it changes.
+  const discoverRailProps = useMemo(
+    () => ({
+      canSeeAll: canOpenDiscoverCollection,
+      isLoading: showDiscoverFilterRailSkeleton,
+      isVisible: isFocused,
+      layout: discoverRailLayout,
+      onBiteOptions: openBiteOptions,
+      onOpenBite: openBiteDish,
+      onPrefetchBite: prefetchBiteCard,
+      onPrefetchCollection: prefetchBiteCollectionRoute,
+      onSeeAll: openDiscoverCollection,
+    }),
+    [
+      canOpenDiscoverCollection,
+      discoverRailLayout,
+      isFocused,
+      openBiteDish,
+      openBiteOptions,
+      openDiscoverCollection,
+      prefetchBiteCard,
+      prefetchBiteCollectionRoute,
+      showDiscoverFilterRailSkeleton,
+    ],
+  );
+  // Stable See all handlers, so the memoised rails are not redrawn by a new arrow each render.
+  const openMealRailCollection = useCallback(() => {
+    // The meal rail is not drawn late at night, so there is no late-night list to open.
+    if (mealPeriod !== "lateNight") openMealCollection(mealPeriod);
+  }, [mealPeriod, openMealCollection]);
+  const similarDishName = similarRail?.dishName;
+  const openSimilarRailSearch = useCallback(() => {
+    if (similarDishName) openDishSearch(similarDishName);
+  }, [openDishSearch, similarDishName]);
+  // See all on the dietary row opens the dish list with the same dietary chips.
+  const openDietaryDishList = useCallback(
+    (filter: string) =>
+      navigation.navigate("SearchResults", {
+        browseMode: "dishes",
+        initialFilter: filter,
+        source: "discover_chip",
+      }),
+    [navigation],
+  );
 
   // Keep the established ordering for the area and review rails.
   const showNearYouRail = shouldRenderDiscoverRail(quickBiteCards.length);
   const personalFirst = !inMallMode && rankByTaste && showNearYouRail;
   const railResetScope = `${discoverFeedKey}:${activeDiscoverChipSignature}:${sessionSeed}`;
-  const dietaryNearbyRail =
-    dietaryNearbyCards.length > 0 ? (
-      <DiscoverBiteRail
-        {...discoverRailProps}
-        rail="quickBites"
-        resetKey={`dietaryNearby:${railResetScope}`}
-        title={`${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
-        seeAllLabel={`See all ${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
-        cards={dietaryNearbyCards}
-        // See all opens the dish list with the same dietary filter, not the nearby dishes list.
-        onSeeAll={() => {
-          const filters = Object.entries(DIETARY_FILTER_FLAGS)
-            .filter(([, flag]) => flag && catalogDietaryFlags.includes(flag))
-            .map(([label]) => label);
-          navigation.navigate("SearchResults", {
-            browseMode: "dishes",
-            ...(filters.length ? { initialFilter: filters.join(",") } : {}),
-            source: "discover_chip",
-          });
-        }}
-        onReachEnd={moreVegetarian.loadMore}
-        isLoadingMore={moreVegetarian.isLoadingMore}
-        initialCount={RAIL_PAGE_SIZE}
-        variant="rating"
-        buttonId="dietary_nearby_bite_card"
-        getCardLabel={getBiteLabel}
-      />
-    ) : null;
+  const dietaryNearbyRail = dietaryRow.isActive ? (
+    <DietaryNearbyRail
+      canSeeAll={canOpenDiscoverCollection}
+      getCardLabel={getBiteLabel}
+      isVisible={isFocused}
+      layout={discoverRailLayout}
+      onBiteOptions={openBiteOptions}
+      onOpenBite={openBiteDish}
+      onPrefetchBite={prefetchBiteCard}
+      onPrefetchCollection={prefetchBiteCollectionRoute}
+      resetKey={`dietaryNearby:${railResetScope}`}
+      title={dietaryRow.title}
+      subtitle={dietaryRow.subtitle}
+      cards={dietaryRow.cards}
+      seeAllFilter={dietaryRow.seeAllFilter}
+      onOpenDishList={openDietaryDishList}
+      isLoadingFirst={dietaryRow.isLoadingFirst}
+      isPageLoading={showDiscoverFilterRailSkeleton}
+      hasFailed={dietaryRow.hasFailed}
+      onRetry={dietaryRow.retry}
+      onReachEnd={dietaryRow.loadMore}
+      isLoadingMore={dietaryRow.isLoadingMore}
+    />
+  ) : null;
   const nearYouRail = showNearYouRail ? (
     <DiscoverBiteRail
       {...discoverRailProps}
@@ -2658,8 +2665,8 @@ export function DiscoverHomeScreen({
       ) : null}
 
       <FreshHomeReviews
-        enabled={isFocused && !isDiscoverFiltering && !showInitialDiscoverSkeleton}
-        dishes={areaDishPool}
+        enabled={isFocused && !isChipNarrowing && !showInitialDiscoverSkeleton}
+        dishes={freshReviewDishes}
         reloadKey={networkReloadKey}
         onSeeAll={() => navigation.navigate("MainTabs", { screen: "Reviews" })}
         onOpenDish={(dishId) => {
@@ -2876,9 +2883,8 @@ export function DiscoverHomeScreen({
             }
             icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
             ctaLabel="Try again"
-            onPress={() => {
-              void reloadDiscover();
-            }}
+            // The inline retry re-reads the first page in place and keeps the button busy.
+            onRetry={retryDiscover}
           />
         ) : supabaseDiscoveryFeed?.isFallback && !isOffline ? (
           // Keep same-area results visible during a transient interruption. Offline has its own page.
@@ -3120,7 +3126,10 @@ export function DiscoverHomeScreen({
                     />
                   ))}
                 </RailScrollView>
-              ) : !isSupabaseDiscoveryFeedLoading && dietaryNearbyCards.length === 0 ? (
+              ) : !isSupabaseDiscoveryFeedLoading &&
+                !dietaryRow.isLoadingFirst &&
+                !dietaryRow.hasFailed &&
+                dietaryRow.cards.length === 0 ? (
                 <EmptyState
                   title="Nothing to suggest yet"
                   body="Adjust your dietary needs to see more."
@@ -3285,7 +3294,7 @@ export function DiscoverHomeScreen({
 
             {/* Direct Top 3 picks & post-Directions check-in above the fold */}
             {isUserMode ? <VisitCheckInBanner /> : null}
-            {isUserMode && !isDiscoverFiltering && tasteOrdered.bites.length > 0 ? (
+            {isUserMode && !isChipNarrowing && tasteOrdered.bites.length > 0 ? (
               <TopPicksHeroCard
                 mealLabel={
                   mealPeriod === "breakfast"
@@ -3365,7 +3374,7 @@ export function DiscoverHomeScreen({
             shouldRenderDiscoverRail(mealRailCards.length, personalRailMin) ? (
               <DiscoverBiteRail
                 {...discoverRailProps}
-                onSeeAll={() => openMealCollection(mealPeriod)}
+                onSeeAll={openMealRailCollection}
                 rail="quickBites"
                 resetKey={`meal:${mealPeriod}:${railResetScope}`}
                 title={MEAL_RAILS[mealPeriod].title}
@@ -3384,7 +3393,7 @@ export function DiscoverHomeScreen({
               <DiscoverBiteRail
                 {...discoverRailProps}
                 onPrefetchCollection={() => undefined}
-                onSeeAll={() => openDishSearch(similarRail.dishName)}
+                onSeeAll={openSimilarRailSearch}
                 rail="quickBites"
                 resetKey={`similar:${similarRail.dishName}:${railResetScope}`}
                 title={`More like ${toTitleCase(similarRail.dishName)}`}
@@ -3415,7 +3424,7 @@ export function DiscoverHomeScreen({
               />
             ) : null}
 
-            {networkPicks.length > 0 && !isDiscoverFiltering ? (
+            {networkPicks.length > 0 && !isChipNarrowing ? (
               <NetworkPicksSection
                 picks={networkPicks}
                 cardWidth={stallRailCardWidth}
@@ -3434,7 +3443,7 @@ export function DiscoverHomeScreen({
               />
             ) : null}
 
-            {!isDiscoverFiltering ? (
+            {!isChipNarrowing ? (
               <WeeklyBoardCard
                 enabled={isUserMode && isSignedIn && FEATURE_FLAGS.foodPortfolioEnabled}
                 followCount={followedCount}
@@ -3445,7 +3454,7 @@ export function DiscoverHomeScreen({
               />
             ) : null}
 
-            {!isDiscoverFiltering &&
+            {!isChipNarrowing &&
             isUserMode &&
             isSignedIn &&
             peopleLinksEnabled() &&

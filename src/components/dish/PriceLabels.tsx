@@ -66,16 +66,37 @@ export function PriceBasisTag({ basis, form = "short" }: PriceBasisTagProps) {
   );
 }
 
+type HalalStatusTagProps = {
+  status: HalalStatus;
+  /** Replaces the visible words, e.g. "Halal certified" on a MUIS certified stall. */
+  label?: string;
+  /** Replaces what a screen reader hears, e.g. "Halal certified by MUIS". */
+  accessibilityLabel?: string;
+  /** Pill sized like its neighbours in a row of small pills (the stall header). */
+  compact?: boolean;
+};
+
 /**
- * Dish page only (owner rule): halal (solid green with the halal mark), not halal (grey
- * outline) or not confirmed (dashed amber, so unknown never looks like "no").
+ * Halal (solid green with the halal mark), not halal (grey outline) or not confirmed (dashed
+ * amber, so unknown never looks like "no"). The solid fill has its own text colour so the label
+ * reads at 4.5:1 or more in both themes.
  */
-export function HalalStatusTag({ status }: { status: HalalStatus }) {
+export function HalalStatusTag({
+  status,
+  label,
+  accessibilityLabel,
+  compact = false,
+}: HalalStatusTagProps) {
   const { palette, radii, spacing } = useHungryTheme();
   const copy = halalStatusCopy(status);
   const style =
     status === "yes"
-      ? { bg: palette.success, border: palette.success, text: palette.textOnPrimary, dashed: false }
+      ? {
+          bg: palette.halalFill,
+          border: palette.halalFill,
+          text: palette.textOnHalal,
+          dashed: false,
+        }
       : status === "no"
         ? {
             bg: palette.surface,
@@ -84,12 +105,13 @@ export function HalalStatusTag({ status }: { status: HalalStatus }) {
             dashed: false,
           }
         : { bg: palette.surface, border: palette.warning, text: palette.warningText, dashed: true };
+  const text = label ?? copy.tag;
   return (
     <View
       testID={`halal-status-${status}`}
       accessible
       accessibilityRole="text"
-      accessibilityLabel={copy.tag}
+      accessibilityLabel={accessibilityLabel ?? text}
       style={{
         alignItems: "center",
         alignSelf: "flex-start",
@@ -97,20 +119,24 @@ export function HalalStatusTag({ status }: { status: HalalStatus }) {
         borderColor: style.border,
         borderRadius: radii.pill,
         borderStyle: style.dashed ? "dashed" : "solid",
-        borderWidth: 1.5,
+        // Compact pills sit beside borderless pills, so they match their height.
+        borderWidth: compact && !style.dashed ? 0 : 1.5,
         flexDirection: "row",
         gap: spacing[1],
-        paddingHorizontal: spacing[2],
-        paddingVertical: spacing[0.5],
+        paddingHorizontal: compact ? spacing[3] : spacing[2],
+        paddingVertical: compact ? spacing[1] : spacing[0.5],
       }}
     >
       <AppSymbol
         name={status === "yes" ? "halal" : status === "no" ? "notHalal" : "halalUnknown"}
-        size={status === "yes" ? 18 : 14}
+        size={compact ? 13 : status === "yes" ? 18 : 14}
         color={style.text}
       />
-      <AppText variant="bodySmall" style={{ color: style.text, fontWeight: "800" }}>
-        {copy.tag}
+      <AppText
+        variant={compact ? "micro" : "bodySmall"}
+        style={{ color: style.text, fontWeight: compact ? "700" : "800" }}
+      >
+        {text}
       </AppText>
     </View>
   );

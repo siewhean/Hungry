@@ -59,3 +59,18 @@ test("halal status: yes, no and not confirmed read differently", async () => {
   const unknown = await render(createElement(HalalStatusTag, { status: "unknown" }));
   assert.match(unknown.container.textContent ?? "", /Halal not confirmed/);
 });
+
+test("the stall's halal tag is compact, says certified and names MUIS to screen readers", async () => {
+  const view = await render(
+    createElement(HalalStatusTag, {
+      status: "yes",
+      compact: true,
+      label: "Halal certified",
+      accessibilityLabel: "Halal certified by MUIS",
+    }),
+  );
+  const tag = view.container.querySelector('[data-testid="halal-status-yes"]');
+  assert.ok(tag);
+  assert.match(view.container.textContent ?? "", /Halal certified/);
+  assert.equal(tag?.getAttribute("aria-label"), "Halal certified by MUIS");
+});

@@ -30,10 +30,13 @@ test("MascotCustomisationScreen shows progress for locked costumes and Wear butt
   assert.match(view.text(), /Classic Munchy/);
   assert.match(view.text(), /Original Munchy/);
 
-  // Tap Laksa tile -> shows 3 / 20 distinct Laksa dishes tried & Find Laksa nearby CTA (never Hungry+ unlock)
+  // Tap Laksa tile -> shows "3 of 20 different Laksa dishes tried" & Find Laksa nearby CTA (never Hungry+ unlock)
   await view.press(view.findByTestId("mascot-tile-laksa"));
   assert.match(view.text(), /Singapore Noodle Collection/);
-  assert.match(view.text(), /3 \/ 20 distinct Laksa dishes tried/);
+  assert.match(view.text(), /3 of 20 different Laksa dishes tried/);
+  // Tiles say "3 of 20", never the terse "3/20", and the tile reports its selected state.
+  assert.doesNotMatch(view.text(), /\d+\/20/);
+  assert.ok(view.findByLabel("Laksa outfit, 3 of 20 dishes tried"));
   assert.ok(view.findByTestId("mascot-find-nearby-button"));
   assert.doesNotMatch(view.text(), /Hungry\+/);
 

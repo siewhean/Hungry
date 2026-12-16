@@ -169,10 +169,25 @@ export function useLiveDiscoverFeed(
     return () => clearTimeout(timer);
   }, [key, staleExpiresAt]);
 
+  // An inline "Try again" re-reads the first page in place: the button shows its own busy state,
+  // without starting pull-to-refresh or re-rendering every Home rail. It resolves when the read
+  // settles, so the caller can keep the button busy until then.
+  const inlineRead = useRef<{ key: string; read: () => Promise<void> } | null>(null);
   const reload = useCallback(async () => {
     if (!enabled) return;
     setRefresh((prior) => ({ key, attempt: prior.key === key ? prior.attempt + 1 : 1 }));
   }, [enabled, key]);
+
+  const retry = useCallback(async () => {
+    const current = inlineRead.current;
+    if (current?.key === key && isCurrentPreview()) {
+      await current.read();
+      return;
+    }
+    // No inline read for this place yet (the first read never started): fall back to a reload,
+    // so "Try again" always does something.
+    await reload();
+  }, [key, isCurrentPreview, reload]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -211,85 +226,103 @@ export function useLiveDiscoverFeed(
       };
     }
 
-    void loadDiscoverFirstPage(scope, args, forceFresh)
-      .then(requireLiveFeed)
-      .then((feed) => {
-        if (!isCurrent()) return;
-        if (feed.venues.length > 0) {
-          saveDiscoverSnapshot(key, feed);
-          prefetchFeedDishImages(feed);
-          if (getAppEnvironment() === "staging") {
-            try {
-              void safeAsyncStorage.removeItem(STAGING_DISCOVER_ERROR_KEY)?.catch(() => undefined);
-            } catch {
-              // Diagnostic cleanup must never affect feed loading.
+    const read = (fresh: boolean) =>
+      loadDiscoverFirstPage(scope, args, fresh)
+        .then(requireLiveFeed)
+        .then((feed) => {
+          if (!isCurrent()) return;
+          if (feed.venues.length > 0) {
+            saveDiscoverSnapshot(key, feed);
+            prefetchFeedDishImages(feed);
+            if (getAppEnvironment() === "staging") {
+              try {
+                void safeAsyncStorage
+                  .removeItem(STAGING_DISCOVER_ERROR_KEY)
+                  ?.catch(() => undefined);
+              } catch {
+                // Diagnostic cleanup must never affect feed loading.
+              }
             }
           }
-        }
-        setState({
-          key,
-          attempt,
-          phase: feed.venues.length ? "partial" : "complete",
-          feed,
-          firstPage: feed.venues.length ? feed : undefined,
-          preview: feed.venues.length ? feed : undefined,
-          expiresAt:
-            peekDiscoverFirstPage(key)?.expiresAt ?? Date.now() + DISCOVER_FEED_CACHE_MAX_AGE_MS,
-        });
-      })
-      .catch((error: unknown) => {
-        if (!isCurrent()) return;
-        const failure = catalogReadOutcome(error);
-        if (failure === "auth") clearCachedDiscoverFeed();
-        if (failure !== "cancelled") {
-          reportError(error, { surface: "discover_home_feed" });
-          if (getAppEnvironment() === "staging") {
-            try {
-              const fields =
-                typeof error === "object" && error ? (error as Record<string, unknown>) : {};
-              const diagnostic = JSON.stringify({
-                at: new Date().toISOString(),
-                failure,
-                status:
-                  error instanceof CatalogReadError
-                    ? (error.status ?? null)
-                    : (fields.status ?? null),
-                code:
-                  error instanceof CatalogReadError ? (error.code ?? null) : (fields.code ?? null),
-                name: error instanceof Error ? error.name : typeof error,
-                message: error instanceof Error ? error.message : String(error),
-                host: catalogProjectHost() ?? null,
-                isOffline,
-                areaName: args.areaName ?? null,
-                lat: args.geoCellLatitude,
-                lng: args.geoCellLongitude,
-              });
-              void safeAsyncStorage
-                .setItem(STAGING_DISCOVER_ERROR_KEY, diagnostic)
-                ?.catch(() => undefined);
-            } catch {
-              // Diagnostic logging must never affect failure handling.
-            }
-          }
-        }
-        setState((prior) => {
-          const previousFeed = getGeographicFallback(prior);
-          const keep =
-            failure !== "auth" &&
-            previousFeed?.venues.length &&
-            (prior?.expiresAt ?? 0) > Date.now();
-          return {
+          setState({
             key,
             attempt,
-            phase: "failed",
-            feed: keep ? { ...previousFeed, isFallback: true } : undefined,
-            expiresAt: keep ? prior?.expiresAt : undefined,
-            failure,
-          };
+            phase: feed.venues.length ? "partial" : "complete",
+            feed,
+            firstPage: feed.venues.length ? feed : undefined,
+            preview: feed.venues.length ? feed : undefined,
+            expiresAt:
+              peekDiscoverFirstPage(key)?.expiresAt ?? Date.now() + DISCOVER_FEED_CACHE_MAX_AGE_MS,
+          });
+        })
+        .catch((error: unknown) => {
+          if (!isCurrent()) return;
+          const failure = catalogReadOutcome(error);
+          if (failure === "auth") clearCachedDiscoverFeed();
+          if (failure !== "cancelled") {
+            reportError(error, { surface: "discover_home_feed" });
+            if (getAppEnvironment() === "staging") {
+              try {
+                const fields =
+                  typeof error === "object" && error ? (error as Record<string, unknown>) : {};
+                const diagnostic = JSON.stringify({
+                  at: new Date().toISOString(),
+                  failure,
+                  status:
+                    error instanceof CatalogReadError
+                      ? (error.status ?? null)
+                      : (fields.status ?? null),
+                  code:
+                    error instanceof CatalogReadError
+                      ? (error.code ?? null)
+                      : (fields.code ?? null),
+                  name: error instanceof Error ? error.name : typeof error,
+                  message: error instanceof Error ? error.message : String(error),
+                  host: catalogProjectHost() ?? null,
+                  isOffline,
+                  areaName: args.areaName ?? null,
+                  lat: args.geoCellLatitude,
+                  lng: args.geoCellLongitude,
+                });
+                void safeAsyncStorage
+                  .setItem(STAGING_DISCOVER_ERROR_KEY, diagnostic)
+                  ?.catch(() => undefined);
+              } catch {
+                // Diagnostic logging must never affect failure handling.
+              }
+            }
+          }
+          setState((prior) => {
+            // An inline retry that fails the same way keeps the same state, so the error
+            // panel does not flicker.
+            if (
+              prior?.key === key &&
+              prior.attempt === attempt &&
+              prior.phase === "failed" &&
+              !prior.feed &&
+              prior.failure === failure
+            )
+              return prior;
+            const previousFeed = getGeographicFallback(prior);
+            const keep =
+              failure !== "auth" &&
+              previousFeed?.venues.length &&
+              (prior?.expiresAt ?? 0) > Date.now();
+            return {
+              key,
+              attempt,
+              phase: "failed",
+              feed: keep ? { ...previousFeed, isFallback: true } : undefined,
+              expiresAt: keep ? prior?.expiresAt : undefined,
+              failure,
+            };
+          });
         });
-      });
+    inlineRead.current = { key, read: () => read(true) };
+    void read(forceFresh);
     return () => {
       active = false;
+      inlineRead.current = null;
     };
   }, [args, attempt, enabled, isCurrentPreview, isOffline, key, scope]);
 
@@ -438,5 +471,6 @@ export function useLiveDiscoverFeed(
     isLoading: enabled && (latest?.attempt !== attempt || isLoadingWiderFeed),
     isRefreshing: enabled && attempt > 0 && latest?.attempt !== attempt,
     reload,
+    retry,
   };
 }

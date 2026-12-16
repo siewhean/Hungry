@@ -20,6 +20,16 @@ interface TopPicksHeroCardProps {
   onSwipeMore: () => void;
 }
 
+/** The middle of every taste scale: what a dish with no taste data is explained from. */
+const NEUTRAL_DISH = {
+  tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
+  tasteConfidence: 0,
+} as const;
+
+function formatPrice(price: number): string | null {
+  return price > 0 ? `S$${price.toFixed(2)}` : null;
+}
+
 function formatDistanceLabel(distanceMeters?: number): string | null {
   if (
     typeof distanceMeters !== "number" ||
@@ -55,21 +65,24 @@ export function TopPicksHeroCard({
     const safeOffset = heroOffset % bites.length;
     return [...bites.slice(safeOffset), ...bites.slice(0, safeOffset)].slice(0, 3);
   }, [bites, heroOffset]);
+  // Why each pick suits the diner, worked out once per set of picks rather than on every render.
+  const explanations = useMemo(
+    () =>
+      orderedPicks.map((bite) =>
+        explainDishForPalate(
+          dishById.get(bite.dishId) ?? { ...NEUTRAL_DISH, rating: bite.rating },
+          profile,
+        ),
+      ),
+    [dishById, orderedPicks, profile],
+  );
 
   if (orderedPicks.length === 0) return null;
 
   const hero = orderedPicks[0];
   const runners = orderedPicks.slice(1, 3);
-  const heroDish = dishById.get(hero.dishId);
   const heroDistance = formatDistanceLabel(hero.distanceMeters);
-  const explanation = explainDishForPalate(
-    heroDish ?? {
-      tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
-      tasteConfidence: 0,
-      rating: hero.rating,
-    },
-    profile,
-  );
+  const explanation = explanations[0];
 
   return (
     <View
@@ -92,11 +105,18 @@ export function TopPicksHeroCard({
           <View style={{ flex: 1 }}>
             <AppText variant="h3">Your Top 3 for {mealLabel}</AppText>
             <AppText numberOfLines={1} tone="secondary" variant="micro">
-              Picked for your taste palette — tap & go
+              Picked for your taste. Tap one to see it.
             </AppText>
           </View>
         </View>
-        <Pressable onPress={onSwipeMore} hitSlop={8} accessibilityRole="button">
+        <Pressable
+          onPress={onSwipeMore}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Swipe more"
+          accessibilityHint="Opens more picks to swipe through"
+          style={{ justifyContent: "center", minHeight: 44 }}
+        >
           <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
             Swipe more
           </AppText>
@@ -180,20 +200,20 @@ export function TopPicksHeroCard({
       {runners.length > 0 ? (
         <View style={{ gap: spacing[1.5] }}>
           {runners.map((bite, index) => {
-            const dish = dishById.get(bite.dishId);
-            const why = explainDishForPalate(
-              dish ?? {
-                tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
-                tasteConfidence: 0,
-                rating: bite.rating,
-              },
-              profile,
-            );
+            const why = explanations[index + 1];
+            const price = formatPrice(bite.price);
             return (
               <PressableScale
                 key={bite.dishId}
                 onPress={() => onOpenBite(bite)}
                 accessibilityRole="button"
+                accessibilityLabel={[
+                  `Pick ${index + 2}: ${bite.dishName} at ${bite.venueName}`,
+                  why.headline,
+                  price,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
                 style={{
                   alignItems: "center",
                   backgroundColor: palette.bgSoft,
@@ -218,9 +238,9 @@ export function TopPicksHeroCard({
                     {why.headline} · {bite.venueName}
                   </AppText>
                 </View>
-                {bite.price > 0 ? (
+                {price ? (
                   <AppText style={[HOME_PRICE_STYLE, { color: palette.textMuted }]} variant="micro">
-                    S${bite.price.toFixed(2)}
+                    {price}
                   </AppText>
                 ) : null}
               </PressableScale>

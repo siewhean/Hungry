@@ -41,10 +41,12 @@ test("core-only builds keep detail controls read-only despite targeted feature o
     /showDeferredDetailControls\s*\? "Be the first to add one\."\s*: "Reviews from diners will appear here when available\."/,
   );
 
+  // One "Add photo" on a dish with no photo: the hero placeholder's, behind the same gate.
   assert.match(
     dish,
-    /heroPhotos\.length === 0 &&\s*showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled \? \(\s*<Button\s*label="Add photo"/,
+    /onAddPhoto=\{\s*showDeferredDetailControls &&\s*\(FEATURE_FLAGS\.foodPortfolioEnabled \|\| FEATURE_FLAGS\.reviewCreationEnabled\)\s*\? addDishPhoto/,
   );
+  assert.doesNotMatch(dish, /<Button\s*label="Add photo"/);
   assert.match(
     dish,
     /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(!hasReviewed \|\| currentQuickRating\) \? \([\s\S]*?>Rate this dish</,
@@ -67,7 +69,7 @@ test("core-only builds keep detail controls read-only despite targeted feature o
   // Existing reviews stay available even if a stall has no published dishes.
   assert.match(
     stall,
-    /\{showDeferredDetailControls && \(!stallIsEmpty \|\| communityReviews.length > 0\) \? \(\s*<View onLayout=\{handleReviewsSectionLayout\} style=\{\{ gap: spacing\[4\] \}\}>\s*<AppText variant="h2">Reviews<\/AppText>/,
+    /\{showDeferredDetailControls && \(!stallIsEmpty \|\| communityReviews.length > 0\) \? \(\s*<View onLayout=\{handleReviewsSectionLayout\} style=\{\{ gap: spacing\[4\] \}\}>\s*<AppText(?: accessibilityRole="header")? variant="h2">\s*Reviews\s*<\/AppText>/,
   );
   assert.doesNotMatch(stall, /ctaLabel: "Write a review"/);
   assert.match(

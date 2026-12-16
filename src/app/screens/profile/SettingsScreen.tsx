@@ -724,17 +724,20 @@ export function SettingsScreen() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection editorial title="Hungry+">
-        <SettingsRow
-          {...neutralRow}
-          label="Hungry+ Membership"
-          description="Widgets, adaptive taste decks, and daily Tingkat crates."
-          icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
-          type="navigation"
-          onPress={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}
-          isLast
-        />
-      </SettingsSection>
+      {/* Hungry+ has no shipped perk yet: the row stays out of production (featureFlags.ts). */}
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+        <SettingsSection editorial title="Hungry+">
+          <SettingsRow
+            {...neutralRow}
+            label="Hungry+"
+            description="Coming soon. Nothing is for sale yet."
+            icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
+            type="navigation"
+            onPress={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}
+            isLast
+          />
+        </SettingsSection>
+      ) : null}
 
       {/* Always open: it does not fold, and it sits above Notifications. */}
       <SettingsSection editorial title={t("settings.section.taste")}>

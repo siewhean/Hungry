@@ -10,6 +10,16 @@ export interface DishPalateExplanation {
   chips: string[];
   /** Verified-only percentage match (null when taste tags are unverified or user has no palate). */
   matchPercent: number | null;
+  /**
+   * True when the headline says nothing about this diner's palate (a rating line, or "Balanced
+   * pick near you"). Callers with a better reason of their own, like Decide's chip, use theirs.
+   */
+  generic: boolean;
+  /**
+   * True when a rating line stands for a dish nobody has reviewed yet (reviewCount 0): it has no
+   * rating or popularity to speak of, so a page should not show that headline as a claim.
+   */
+  unrated: boolean;
 }
 
 type TasteAxis = keyof TasteVector;
@@ -83,6 +93,8 @@ export function explainDishForPalate(
             : "Popular local pick",
       chips: [],
       matchPercent: null,
+      generic: true,
+      unrated: dish.reviewCount === 0,
     };
   }
 
@@ -103,6 +115,8 @@ export function explainDishForPalate(
       headline,
       chips: [AXIS_CHIP[first], AXIS_CHIP[second]],
       matchPercent,
+      generic: false,
+      unrated: false,
     };
   }
 
@@ -112,6 +126,8 @@ export function explainDishForPalate(
       headline: SINGLE_HEADLINES[only],
       chips: [AXIS_CHIP[only]],
       matchPercent,
+      generic: false,
+      unrated: false,
     };
   }
 
@@ -120,6 +136,8 @@ export function explainDishForPalate(
       headline: "Mild, easy on the spice",
       chips: ["Mild spice"],
       matchPercent,
+      generic: false,
+      unrated: false,
     };
   }
 
@@ -128,6 +146,8 @@ export function explainDishForPalate(
       headline: "Matches your taste palette",
       chips: [],
       matchPercent,
+      generic: false,
+      unrated: false,
     };
   }
 
@@ -135,5 +155,7 @@ export function explainDishForPalate(
     headline: "Balanced pick near you",
     chips: [],
     matchPercent,
+    generic: true,
+    unrated: false,
   };
 }

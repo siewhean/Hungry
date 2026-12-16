@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { PriceWithBasis } from "@/components/dish/PriceLabels";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 
 import { AccessibleImage, AppText } from "@/components/ui";
 import { PressableScale } from "@/components/ui/PressableScale";
@@ -76,7 +76,12 @@ type MenuDishProps = {
   onPress: (dish: DishDetail) => void;
   /** Close to the diner's palate (features/detail/menuPalate). */
   likelyMatch?: boolean;
+  /** Reduce Motion is on: photos appear without a fade. Read once by the screen, not per row. */
+  reduceMotion?: boolean;
 };
+
+/** Photo fade-in, off under Reduce Motion. */
+const PHOTO_FADE_MS = 180;
 
 function LikelyMatchLabel() {
   const { palette } = useHungryTheme();
@@ -135,10 +140,15 @@ function StallPickLabel({ onPhoto = false }: { onPhoto?: boolean }) {
   );
 }
 
-export function StallMenuDishCard({
+/**
+ * Memoised: the menu can hold hundreds of tiles and the stall page re-renders on every review,
+ * filter or page load. With a stable onPress a tile only re-renders when its own dish changes.
+ */
+export const StallMenuDishCard = memo(function StallMenuDishCard({
   dish,
   onPress,
   likelyMatch = false,
+  reduceMotion = false,
   width,
   isLeftColumn: _isLeftColumn,
 }: MenuDishProps & {
@@ -183,7 +193,7 @@ export function StallMenuDishCard({
             style={imageStyle}
             contentFit="cover"
             placeholder={dish.blurhash}
-            transition={180}
+            transition={reduceMotion ? 0 : PHOTO_FADE_MS}
           />
         ) : (
           <NoDishPhoto dishName={dish.name} style={imageStyle} />
@@ -231,7 +241,7 @@ export function StallMenuDishCard({
       </View>
     </PressableScale>
   );
-}
+});
 
 /** Thumbnail size when a list row has a photo. */
 const ROW_THUMBNAIL = 56;
@@ -240,7 +250,12 @@ const ROW_THUMBNAIL = 56;
  * A full-width menu row: name and description on the left, price on the right, a small
  * photo only when the dish has one. Used when most of a menu has no photos.
  */
-export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDishProps) {
+export const StallMenuDishRow = memo(function StallMenuDishRow({
+  dish,
+  onPress,
+  likelyMatch = false,
+  reduceMotion = false,
+}: MenuDishProps) {
   const { palette, radii, spacing } = useHungryTheme();
   const photo = useMemo(() => getStallDishPhotos(dish)[0], [dish]);
   const soldOut = isSoldOut(dish.availabilityFlags);
@@ -275,7 +290,15 @@ export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDis
           </AppText>
         ) : null}
         {dish.mustOrder || featured || likelyMatch || dish.reviewCount > 0 ? (
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+          // Wraps at large text sizes instead of pushing the price off the row.
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: spacing[2],
+            }}
+          >
             {likelyMatch ? <LikelyMatchLabel /> : null}
             {featured ? <StallPickLabel /> : null}
             {dish.mustOrder ? <MustOrderChip /> : null}
@@ -297,9 +320,9 @@ export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDis
           style={{ borderRadius: radii.md, height: ROW_THUMBNAIL, width: ROW_THUMBNAIL }}
           contentFit="cover"
           placeholder={dish.blurhash}
-          transition={180}
+          transition={reduceMotion ? 0 : PHOTO_FADE_MS}
         />
       ) : null}
     </Pressable>
   );
-}
+});

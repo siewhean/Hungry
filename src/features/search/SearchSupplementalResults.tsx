@@ -34,7 +34,9 @@ export function SearchSupplementalResults({
   const { palette, spacing } = useHungryTheme();
   const [result, setResult] = useState<SupplementalResult>();
   const [loadingMore, setLoadingMore] = useState(false);
-  const [appendFailed, setAppendFailed] = useState(false);
+  // The query a "Load more" failed for: a new query starts with a plain button, not Retry.
+  const [appendFailedFor, setAppendFailedFor] = useState<string | null>(null);
+  const appendFailed = appendFailedFor === `${segment}:${query}`;
   const [retry, setRetry] = useState(0);
   const current = result?.query === query && result.segment === segment ? result : undefined;
   const person = current?.person;
@@ -75,7 +77,7 @@ export function SearchSupplementalResults({
     const cursor = current?.reviews?.nextCursor;
     if (loadingMore || !cursor || !current) return;
     setLoadingMore(true);
-    setAppendFailed(false);
+    setAppendFailedFor(null);
     try {
       const service = getHungryService().reviews;
       const page = query
@@ -97,7 +99,7 @@ export function SearchSupplementalResults({
       });
     } catch (error) {
       reportError(error, { surface: "search", action: "load_more_reviews" });
-      setAppendFailed(true);
+      setAppendFailedFor(`${segment}:${query}`);
     } finally {
       setLoadingMore(false);
     }

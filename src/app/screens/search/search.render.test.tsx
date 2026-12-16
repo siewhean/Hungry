@@ -1757,3 +1757,231 @@ test("Open now hides stalls whose hours say closed, once the hours are read (1.3
     discovery.getVenuesByIds = originalRead;
   }
 });
+
+/** Reads a prop the results grid passes to FlashList (the jsdom stub never scrolls). */
+function gridProp<T>(view: RenderResult, name: string): T {
+  const node = view.container.querySelector('[data-stub="FlashList"]') as unknown as Record<
+    string,
+    unknown
+  >;
+  assert.ok(node, "the grid renders");
+  const fiberKey = Object.keys(node).find((key) => key.startsWith("__reactFiber$"));
+  let fiber = fiberKey
+    ? (node[fiberKey] as { memoizedProps?: Record<string, unknown>; return?: unknown })
+    : undefined;
+  while (fiber && typeof fiber.memoizedProps?.[name] !== "function") {
+    fiber = fiber.return as typeof fiber;
+  }
+  const value = fiber?.memoizedProps?.[name] as T | undefined;
+  assert.ok(value, `the grid has ${name}`);
+  return value;
+}
+
+test("one scroll that fires both the scroll and end-reached calls reads the next page once", async () => {
+  const requests: CatalogPageRequest[] = [];
+  let releasePage: (() => void) | undefined;
+  stubCatalog({
+    listDishes: async (request) => {
+      requests.push({ ...request });
+      if (!request.cursor) return { ...page([dishCard("1")]), nextCursor: "c1" };
+      // The next page is slow, so both calls land while it is still loading.
+      await new Promise<void>((resolve) => {
+        releasePage = resolve;
+      });
+      return { ...page([dishCard("2")]), nextCursor: undefined };
+    },
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  const onScroll = gridProp<(event: unknown) => void>(view, "onScroll");
+  const onEndReached = gridProp<() => void>(view, "onEndReached");
+  const nearEnd = {
+    nativeEvent: {
+      contentOffset: { y: 400 },
+      contentSize: { height: 1000 },
+      layoutMeasurement: { height: 600 },
+    },
+  };
+  await act(async () => {
+    onScroll(nearEnd);
+    onEndReached();
+    onEndReached();
+  });
+  assert.equal(requests.filter((request) => request.cursor === "c1").length, 1);
+  await act(async () => releasePage?.());
+  await view.settle();
+  assert.match(view.text(), /Dish 2/);
+  // A stale call for the page that already arrived reads nothing.
+  await act(async () => onEndReached());
+  assert.equal(requests.filter((request) => request.cursor === "c1").length, 1);
+});
+
+test("every filter shows as selected, stays on for the next page and a new query, and Clear all resets it", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request) => {
+      requests.push({ ...request });
+      return request.cursor
+        ? page([dishCard("2")])
+        : { ...page([dishCard("1")]), nextCursor: "c1" };
+    },
+    listPlaces: async () => [],
+    suggest: async () => [{ kind: "food_type", label: "Brand New Type" }],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "curry" });
+  await wait(400);
+  for (const label of ["Vegetarian", "Vegan", "Under S$6", "Rice"]) {
+    await view.press(view.findByText(label));
+  }
+  await view.press(view.findByText("Drinks"));
+  await view.press(view.findByText("Brand New Type"));
+  await view.press(view.findByText("Open now"));
+  await wait(400);
+  await view.settle();
+
+  // react-native-web drops aria-selected on buttons, so the selected state is read from the rail:
+  // every filter that is on shows there as a selected chip with a Remove label.
+  for (const label of [
+    "Vegetarian",
+    "Vegan",
+    "Under S$6",
+    "Rice",
+    "Drinks",
+    "Brand New Type",
+    "Open now",
+  ]) {
+    assert.ok(view.findByLabel(`Remove ${label} filter`), `${label} shows as on`);
+  }
+  assert.ok(view.findByLabel("7 filters on. Clear all filters"));
+
+  const first = requests.at(-1);
+  assert.deepEqual(first?.dietaryFlags, ["vegetarian", "vegan"]);
+  assert.equal(first?.maxPrice, 6);
+  assert.ok(first?.foodKeywords?.includes("rice"));
+  assert.ok(first?.foodKeywords?.includes("Drinks"));
+  assert.ok(first?.foodKeywords?.includes("Brand New Type"), "an unlisted type still filters");
+
+  // Next page keeps every filter.
+  await reachEnd(view);
+  const next = requests.find((request) => request.cursor === "c1");
+  assert.ok(next, "the next page was read");
+  assert.deepEqual(next.dietaryFlags, first?.dietaryFlags);
+  assert.equal(next.maxPrice, 6);
+  assert.deepEqual(next.foodKeywords, first?.foodKeywords);
+
+  // A new query keeps every filter too.
+  await view.type(view.findByTestId("browse-results-search-input"), "laksa");
+  await wait(500);
+  await view.settle();
+  const typed = requests.at(-1);
+  assert.equal(typed?.query, "laksa");
+  assert.deepEqual(typed?.dietaryFlags, first?.dietaryFlags);
+  assert.equal(typed?.maxPrice, 6);
+  assert.deepEqual(typed?.foodKeywords, first?.foodKeywords);
+  assert.ok(view.findByLabel("Remove Open now filter"));
+
+  // Clear all, from the chip rail, turns every filter off.
+  const clear = Array.from(view.container.querySelectorAll('[role="button"]')).find((element) =>
+    /^Clear all \(\d+\)$/.test(element.textContent ?? ""),
+  ) as HTMLElement | undefined;
+  await view.press(clear ?? null);
+  await wait(500);
+  await view.settle();
+  const cleared = requests.at(-1);
+  assert.deepEqual(cleared?.dietaryFlags, []);
+  assert.equal(cleared?.maxPrice, undefined);
+  assert.deepEqual(cleared?.foodKeywords, []);
+  assert.equal(view.findByLabel("Remove Open now filter"), null);
+  assert.equal(view.findByLabel(/filters on\. Clear all filters/), null);
+  assert.ok(view.findByLabel("Filters and sort"));
+  assert.equal(view.findByLabel("Remove Vegetarian filter"), null);
+});
+
+test("typed filters count in the summary and Clear all removes them", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request) => {
+      requests.push({ ...request });
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "vegan laksa" });
+  await wait(400);
+  await view.settle();
+  assert.ok(requests.at(-1)?.dietaryFlags?.includes("vegan"));
+  assert.ok(view.findByLabel("1 filter on. Clear all filters"));
+  await view.press(view.findByLabel("1 filter on. Clear all filters"));
+  await wait(400);
+  await view.settle();
+  assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
+});
+
+test("the Filters sheet opens one food group at a time and its headings are headers", async () => {
+  stubCatalog({
+    listDishes: async () => page([dishCard("1")]),
+    listPlaces: async () => [],
+    suggest: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  await wait(400);
+  const headers = Array.from(view.container.querySelectorAll('[role="heading"]')).map(
+    (element) => element.textContent,
+  );
+  for (const heading of ["Filters", "Food type", "Hours", "Sort by"]) {
+    assert.ok(headers.includes(heading), `${heading} is a header`);
+  }
+  await view.press(view.findByText("Drinks"));
+  await view.press(view.findByText("Rice"));
+  await wait(400);
+  // Rice was picked last, so its types show and Drinks folds away.
+  assert.ok(view.findByText("Chicken Rice"));
+  assert.equal(view.findByText("Kopi & Teh"), null);
+  const drinks = view.findByLabel("Drinks types");
+  assert.equal(drinks?.getAttribute("aria-expanded"), "false");
+  await view.press(drinks);
+  assert.ok(view.findByText("Kopi & Teh"));
+  assert.equal(view.findByText("Chicken Rice"), null);
+  assert.equal(view.findByLabel("Drinks types")?.getAttribute("aria-expanded"), "true");
+  // Closing the open group leaves them all closed.
+  await view.press(view.findByLabel("Drinks types"));
+  assert.equal(view.findByText("Kopi & Teh"), null);
+  assert.equal(view.findByText("Chicken Rice"), null);
+});
+
+test("every sort option reaches the request, reads as checked and survives Clear all", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request) => {
+      requests.push({ ...request });
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await wait(400);
+  const radio = (label: string) =>
+    Array.from(view.container.querySelectorAll('[role="radio"]')).find(
+      (element) => element.textContent === label,
+    ) as HTMLElement | undefined;
+  for (const [label, sort] of [
+    ["Nearest", "nearby"],
+    ["Top rated", "quality"],
+    ["Price: low to high", "price"],
+    ["Best match", "relevance"],
+  ] as const) {
+    await view.press(radio(label) ?? null);
+    await wait(100);
+    await view.settle();
+    assert.equal(requests.at(-1)?.sort, sort, label);
+    assert.equal(radio(label)?.getAttribute("aria-checked"), "true", `${label} is checked`);
+  }
+  await view.press(radio("Top rated") ?? null);
+  await view.press(view.findByText("Halal"));
+  await wait(400);
+  await view.press(view.findByLabel("1 filter on. Clear all filters"));
+  await wait(400);
+  await view.settle();
+  assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
+  assert.equal(requests.at(-1)?.sort, "quality", "the sort is not a filter and stays");
+});

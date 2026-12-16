@@ -22,14 +22,17 @@ export interface MascotState {
   equippedCostumeSlug: NoodleCostumeSlug | null;
   triedDishIdsByCostume: Partial<Record<NoodleCostumeSlug, string[]>>;
   unlockedSlugs: NoodleCostumeSlug[];
+  /** The unlock the celebration modal shows now (the head of pendingUnlockQueue). */
   pendingUnlockSlug: NoodleCostumeSlug | null;
+  /** Every unlock still waiting for its celebration, oldest first, so none is lost. */
+  pendingUnlockQueue: NoodleCostumeSlug[];
   /** Records a distinct dish try for all matching noodle costumes. Never checks Hungry+. */
   recordDishTry: (dish: DishCostumeMatchInput) => NoodleCostumeSlug[];
   /** Equips an unlocked costume (or null for Classic). Rejects locked costumes. */
   equipCostume: (slug: NoodleCostumeSlug | null) => boolean;
   /** Hydrates wardrobe state from server or historical tries. */
   hydrateWardrobe: (data: MascotWardrobeHydration) => void;
-  /** Dismisses the celebratory unlock modal. */
+  /** Dismisses the current unlock celebration and moves on to the next one, if any. */
   dismissUnlockModal: () => void;
   /** Resets wardrobe state on sign-out. */
   reset: () => void;
@@ -40,6 +43,7 @@ const INITIAL_STATE = {
   triedDishIdsByCostume: {} as Partial<Record<NoodleCostumeSlug, string[]>>,
   unlockedSlugs: [] as NoodleCostumeSlug[],
   pendingUnlockSlug: null as NoodleCostumeSlug | null,
+  pendingUnlockQueue: [] as NoodleCostumeSlug[],
 };
 
 async function syncMascotTryRemote(slug: NoodleCostumeSlug, dishId: string): Promise<void> {
@@ -82,10 +86,16 @@ export const useMascotStore = create<MascotState>()(
         });
         if (result.matchedSlugs.length === 0) return [];
 
+        // One dish can unlock two costumes at once: queue both so each gets its celebration.
+        const queue = [...current.pendingUnlockQueue];
+        for (const slug of result.newlyUnlocked) {
+          if (!queue.includes(slug)) queue.push(slug);
+        }
         set({
           triedDishIdsByCostume: result.nextTriedDishIdsByCostume,
           unlockedSlugs: result.nextUnlockedSlugs,
-          pendingUnlockSlug: result.newlyUnlocked[0] ?? current.pendingUnlockSlug,
+          pendingUnlockQueue: queue,
+          pendingUnlockSlug: queue[0] ?? null,
         });
 
         for (const slug of result.matchedSlugs) {
@@ -138,7 +148,11 @@ export const useMascotStore = create<MascotState>()(
           };
         });
       },
-      dismissUnlockModal: () => set({ pendingUnlockSlug: null }),
+      dismissUnlockModal: () =>
+        set((state) => {
+          const rest = state.pendingUnlockQueue.slice(1);
+          return { pendingUnlockQueue: rest, pendingUnlockSlug: rest[0] ?? null };
+        }),
       reset: () => set({ ...INITIAL_STATE }),
     }),
     {
