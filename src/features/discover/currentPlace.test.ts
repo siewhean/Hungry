@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { CatalogPlace } from "@/lib/services/catalog";
-import { isStillInPlace, startCurrentPlaceLookup } from "./currentPlace";
+import { isStillInPlace, pickedPlaceSuccessor, startCurrentPlaceLookup } from "./currentPlace";
 import { preferBuildingBites } from "./bites";
 import type { Bite } from "@/lib/services/types";
 
@@ -79,4 +79,18 @@ test("cancelling a place lookup discards its result and stops its timer", async 
   resolveResult([jem]);
   await new Promise<void>((resolve) => setImmediate(resolve));
   t.mock.timers.tick(3_000);
+});
+
+test("a picked mall stays itself, and a merged-away pick moves to the same-named place", () => {
+  const picked = { id: "b-old", name: "Northpoint City", venueCount: 0 };
+  const merged = { id: "b-kept", name: "Northpoint City ", venueCount: 120 };
+  const neighbour = { id: "b-next", name: "Yishun Park Hawker Centre", venueCount: 40 };
+  assert.equal(pickedPlaceSuccessor(picked, []), undefined, "no answer keeps the pick");
+  assert.equal(
+    pickedPlaceSuccessor(picked, [neighbour, { ...picked, venueCount: 80 }]),
+    undefined,
+    "the pick still exists",
+  );
+  assert.equal(pickedPlaceSuccessor(picked, [neighbour, merged]), merged);
+  assert.equal(pickedPlaceSuccessor(picked, [neighbour]), undefined, "never a neighbour");
 });
