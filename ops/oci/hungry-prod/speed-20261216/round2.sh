@@ -3,6 +3,7 @@
 #   STEP=trial bash round2.sh   (applies everything in a transaction, then undoes it: a dry run)
 #   STEP=apply bash round2.sh   (applies it for real, about 10 to 15 minutes)
 #   STEP=finish bash round2.sh  (only step 4, if apply stopped there)
+#   STEP=round3 bash round2.sh  (round 3: stall search uses its indexes, a few seconds)
 # Optional: VM=opc@<ip> VM_KEY=<path> BRANCH=<branch>
 set -euo pipefail
 STEP="${STEP:-trial}"
@@ -19,9 +20,12 @@ FILES=(
   "ops/oci/hungry-prod/speed-20261216/trial.sql"
   "ops/oci/hungry-prod/speed-20261216/apply.sql"
   "ops/oci/hungry-prod/speed-20261216/finish.sql"
+  "ops/oci/hungry-prod/speed-20261216/round3.sql"
+  "supabase/migrations/20261217090000_speed_round3_stall_search.sql"
+  "supabase/smoke/speed_round3_stall_search.sql"
 )
 for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
-case "$STEP" in trial|apply|finish) ;; *) echo "STEP must be trial, apply or finish" >&2; exit 1 ;; esac
+case "$STEP" in trial|apply|finish|round3) ;; *) echo "STEP must be trial, apply, finish or round3" >&2; exit 1 ;; esac
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
 scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "
