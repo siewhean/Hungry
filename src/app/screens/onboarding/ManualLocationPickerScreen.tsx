@@ -187,7 +187,12 @@ export function ManualLocationPickerScreen({ navigation, route }: Props) {
   const confirm = () => {
     if (!selected) return;
     selectHaptic();
-    setManualSelection(selected.areaName, selected.coordinate, selected.placeName);
+    setManualSelection(
+      selected.areaName,
+      selected.coordinate,
+      selected.placeName,
+      selected.placeId,
+    );
     finish(`You are at ${selected.placeName ?? selected.areaName}.`);
   };
   const chooseCurrentLocation = async () => {

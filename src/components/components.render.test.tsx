@@ -832,7 +832,7 @@ test("WhatsHerePanel filters stalls by food type only, and clears the filter", a
         ),
     }),
   );
-  assert.match(view.text(), /Stalls at Maxwell/);
+  assert.match(view.text(), /Stalls in Maxwell/);
   assert.match(view.text(), /2 stalls/);
   await view.press(view.findByLabel("Noodles filter"));
   assert.match(view.text(), /1 stall/);

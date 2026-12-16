@@ -13,6 +13,8 @@ interface LocationState {
   manualCoordinate?: Coordinate;
   /** The mall, hawker centre or food court the diner searched for, shown as "You are at …". */
   manualPlaceName?: string;
+  /** The catalogue id of that place, when it came from the catalogue, so Home opens on it. */
+  manualPlaceId?: string;
   gpsBadgeState: "live" | "manual" | "denied";
   /** When the GPS fix in currentLocation was taken (ms since epoch). */
   lastLocationFixAt?: number;
@@ -25,8 +27,16 @@ interface LocationState {
   refreshLocation: (options?: { force?: boolean }) => Promise<boolean>;
   denyLocation: () => void;
   setManualLocation: (label: string) => void;
-  /** `label` is the planning area; `placeName` names a searched mall or food centre in it. */
-  setManualSelection: (label: string, coordinate: Coordinate, placeName?: string) => void;
+  /**
+   * `label` is the planning area; `placeName` names a searched mall or food centre in it and
+   * `placeId` is its catalogue id, when it has one.
+   */
+  setManualSelection: (
+    label: string,
+    coordinate: Coordinate,
+    placeName?: string,
+    placeId?: string,
+  ) => void;
   /** Drops the manual pick and returns to device location (fresh fix when allowed). */
   clearManualLocation: () => Promise<void>;
   /** Re-reads the OS permission without prompting, e.g. when the app returns to the foreground. */
@@ -127,6 +137,7 @@ export const useLocationStore = create<LocationState>()(
       currentLocation: defaultLocation,
       manualLocation: undefined,
       manualPlaceName: undefined,
+      manualPlaceId: undefined,
       manualCoordinate: undefined,
       gpsBadgeState: "live",
       grantLocation: async (options) => {
@@ -169,6 +180,7 @@ export const useLocationStore = create<LocationState>()(
             // A GPS fix replaces any manual pick, so the old area label goes with its coordinate.
             manualLocation: undefined,
             manualPlaceName: undefined,
+            manualPlaceId: undefined,
             manualCoordinate: undefined,
             lastLocationFixAt: Date.now(),
           });
@@ -252,14 +264,16 @@ export const useLocationStore = create<LocationState>()(
         set({
           manualLocation: normalizeManualLocationLabel(label),
           manualPlaceName: undefined,
+          manualPlaceId: undefined,
           manualCoordinate: undefined,
           gpsBadgeState: "manual",
         }),
-      setManualSelection: (label, coordinate, placeName) => {
+      setManualSelection: (label, coordinate, placeName, placeId) => {
         // The OS permission is unchanged; a manual pick only overrides the coordinate.
         set({
           manualLocation: normalizeManualLocationLabel(label),
           manualPlaceName: normalizeManualLocationLabel(placeName),
+          manualPlaceId: placeName ? placeId : undefined,
           manualCoordinate: coordinate,
           currentLocation: coordinate,
           gpsBadgeState: "manual",
@@ -276,6 +290,7 @@ export const useLocationStore = create<LocationState>()(
         set({
           manualLocation: undefined,
           manualPlaceName: undefined,
+          manualPlaceId: undefined,
           manualCoordinate: undefined,
           gpsBadgeState: granted ? "live" : "denied",
           ...(granted ? {} : { currentLocation: defaultLocation, lastLocationFixAt: undefined }),
@@ -315,6 +330,7 @@ export const useLocationStore = create<LocationState>()(
           currentLocation: defaultLocation,
           manualLocation: undefined,
           manualPlaceName: undefined,
+          manualPlaceId: undefined,
           manualCoordinate: undefined,
           gpsBadgeState: "live",
           lastLocationFixAt: undefined,
@@ -335,6 +351,7 @@ export const useLocationStore = create<LocationState>()(
               manualLocation: state.manualLocation,
               manualCoordinate: state.manualCoordinate,
               manualPlaceName: state.manualPlaceName,
+              manualPlaceId: state.manualPlaceId,
             }),
         gpsBadgeState: state.permission === "granted" ? "live" : state.gpsBadgeState,
         lastLocationFixAt: state.lastLocationFixAt,
@@ -349,6 +366,7 @@ export const useLocationStore = create<LocationState>()(
           manualLocation: undefined,
           manualCoordinate: undefined,
           manualPlaceName: undefined,
+          manualPlaceId: undefined,
           gpsBadgeState: "live",
         };
       },
