@@ -90,16 +90,27 @@ SQL
   ping)
     "${SSH[@]}" "${DB[*]}" <<'SQL'
 \pset format unaligned
+\pset footer off
 select net.http_post(
   url := (select decrypted_secret from vault.decrypted_secrets where name = 'notification_worker_url'),
   headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization',
     'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'notification_worker_token')),
-  body := jsonb_build_object('limit', 1)
+  body := jsonb_build_object('limit', 1),
+  timeout_milliseconds := 60000
 ) as request_id \gset
-select pg_sleep(8);
-select 'Worker answered: HTTP ' || coalesce(status_code::text, 'none') || ' ' || left(coalesce(content::text, error_msg, ''), 200)
+select set_config('ping.id', :'request_id', false) as waiting_for_request;
+-- Wait up to 65 seconds for the answer (a first call after a restart can be slow).
+do $$ begin
+  for i in 1..65 loop
+    exit when exists (select 1 from net._http_response where id = current_setting('ping.id')::bigint);
+    perform pg_sleep(1);
+  end loop;
+end $$;
+select 'Worker answered: HTTP ' || coalesce(status_code::text, 'none') || ' ' || left(coalesce(content::text, error_msg, ''), 300)
 from net._http_response where id = :request_id;
 SQL
+    echo "Recent worker log lines:"
+    "${SSH[@]}" "docker logs --since 15m hungry-prod-functions 2>&1 | grep -i -E 'send-notifications|error|timeout' | tail -15" || true
     ;;
   *) echo "Use trial, apply, worker, vault or ping." >&2; exit 2 ;;
 esac
