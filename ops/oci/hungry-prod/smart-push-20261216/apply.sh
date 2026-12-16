@@ -7,11 +7,12 @@
 #   ... worker    (copies send-notifications and _shared/databaseUrl.ts to the VM, keeps the old copy in
 #                  /opt/hungry-prod/backups, restarts the functions container; other functions are left alone)
 #   ... vault     (stores the worker URL and token in Vault so the 10 minute job calls send-notifications)
+#   ... ping      (calls the worker once from the database, the way the 10 minute job does, and shows its answer)
 # Undo for apply: supabase/rollbacks/20261216230000_smart_mealtime_push.down.sql, then delete the ledger row.
 # Live keeps PostGIS (and maybe pgvector) in another schema than the migration names, so the schema names
 # are read from the database and substituted, as catchup-20261216 did.
 set -euo pipefail
-MODE="${1:?trial, apply, worker or vault}"
+MODE="${1:?trial, apply, worker, vault or ping}"
 VM="${VM:-opc@129.146.6.204}"
 VM_KEY="${VM_KEY:-$HOME/.ssh/matchday-c5-staging-oracle.key}"
 REF="${REF:-origin/claude/smart-meal-push}"
@@ -86,5 +87,19 @@ select vault.update_secret(id, :'url') from vault.secrets where name = 'notifica
 select 'Vault set: ' || string_agg(name, ', ' order by name) from vault.secrets where name like 'notification_worker_%';
 SQL
     ;;
-  *) echo "Use trial, apply, worker or vault." >&2; exit 2 ;;
+  ping)
+    "${SSH[@]}" "${DB[*]}" <<'SQL'
+\pset format unaligned
+select net.http_post(
+  url := (select decrypted_secret from vault.decrypted_secrets where name = 'notification_worker_url'),
+  headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization',
+    'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'notification_worker_token')),
+  body := jsonb_build_object('limit', 1)
+) as request_id \gset
+select pg_sleep(8);
+select 'Worker answered: HTTP ' || coalesce(status_code::text, 'none') || ' ' || left(coalesce(content::text, error_msg, ''), 200)
+from net._http_response where id = :request_id;
+SQL
+    ;;
+  *) echo "Use trial, apply, worker, vault or ping." >&2; exit 2 ;;
 esac
