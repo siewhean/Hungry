@@ -11,6 +11,7 @@ import { useSocialStore } from "@/store/useSocialStore";
 import type { DishDetail, StallPost } from "@/types/domain";
 import { useComposerStore, type MediaItem, type PublishMode } from "./useComposerStore";
 import { reportError } from "@/lib/monitoring/reportError";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 
 export interface PublishComposerPostOptions {
   publishMode: PublishMode;
@@ -128,6 +129,7 @@ export async function publishComposerPost(options: PublishComposerPostOptions) {
       wouldRecommend: resolveWouldRecommend(undefined, state.rating),
       clientReviewId,
     });
+    noteReviewWritten();
   }
 
   if (!shouldPublishPost) {

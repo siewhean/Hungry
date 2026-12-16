@@ -47,3 +47,27 @@ test("preserves multi-byte UTF-8 characters when buffering PostgREST JSON respon
   });
   assert.deepEqual(await result.json(), [{ name: "海南鸡丝 – Laksa" }]);
 });
+
+test("never sends a read again after it ran out of time or the server cancelled it", async () => {
+  let calls = 0;
+  const slowFetch = createPolicyFetch(async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ code: "57014" }), { status: 500 });
+  });
+  const result = await slowFetch("https://example.test/rest/v1/rpc/catalog_raw_dishes_page", {
+    method: "POST",
+  });
+  assert.equal(result.status, 500);
+  assert.equal(calls, 1);
+
+  calls = 0;
+  const gatewayFetch = createPolicyFetch(async () => {
+    calls += 1;
+    return calls === 1 ? new Response("", { status: 503 }) : new Response("ok");
+  });
+  const retried = await gatewayFetch("https://example.test/rest/v1/rpc/get_dish_detail", {
+    method: "POST",
+  });
+  assert.equal(await retried.text(), "ok");
+  assert.equal(calls, 2);
+});

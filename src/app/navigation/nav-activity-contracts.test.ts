@@ -140,7 +140,10 @@ test("activity routes remain feature-gated and the inbox has no messages tab", (
   assert.match(activityStore, /name: "hungry-activity-v1"/);
   assert.match(activityStore, /readActivityIds/);
   assert.match(activityStore, /dbActivityEvents/);
-  assert.match(activityStore, /fetchActivityEvents: \(\) => Promise<void>/);
+  assert.match(
+    activityStore,
+    /fetchActivityEvents: \(options\?: \{ maxAgeMs\?: number \}\) => Promise<void>/,
+  );
   assert.match(
     activityStore,
     /getActivityUnreadCount\(get\(\)\.readActivityIds, \[[\s\S]*\.\.\.get\(\)\.dbActivityEvents,[\s\S]*\.\.\.get\(\)\.activityUpdates/,

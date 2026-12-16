@@ -21,7 +21,7 @@ test("detail screens hydrate specific Supabase records before showing not-found 
   assert.doesNotMatch(dishDetailV2, /hasLoadedVenueDetail/);
 
   assert.match(stallDetail, /discovery\.getStallHeader\(venueId,/);
-  assert.match(stallDetail, /const targetVenueId = venue\?\.id;/);
+  assert.match(stallDetail, /const targetVenueId = venue\?\.id \?\? \(venueId \|\| undefined\);/);
   assert.match(
     stallDetail,
     /const firstPage =\s*listStallMenuPage\?\.\(targetVenueId\)\s*\?\?\s*discovery\.getStallLegacyMenuPage\?\.\(targetVenueId\)/,

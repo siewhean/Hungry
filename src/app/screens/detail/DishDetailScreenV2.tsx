@@ -143,6 +143,7 @@ import { firstDishTimingProps } from "@/lib/analytics/firstDishTiming";
 import { getBuildingById } from "@/lib/geo/singaporeBuildings";
 import { formatFullStallAddress, getStallPin } from "@/features/detail/stallLocation";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
+import { getReviewWriteCount, noteReviewWritten } from "@/features/review/reviewWrites";
 
 /** Reviews shown on the page; "See all" opens the full list. */
 const DISH_REVIEW_PREVIEW_COUNT = 3;
@@ -150,6 +151,8 @@ const DISH_REVIEW_PREVIEW_COUNT = 3;
 const DESCRIPTION_EXPANDABLE_CHARS = 160;
 /** The page reads one page of a dish's reviews, newest first: the preview and the summary. */
 const DISH_REVIEW_PAGE_SIZE = 50;
+/** A return to the page sooner than this keeps the dish and reviews already on screen. */
+const DISH_REFOCUS_REFRESH_MS = 60_000;
 /** Below this confidence a dish's taste vector is too weak to show as fact. */
 const MIN_DISPLAY_TASTE_CONFIDENCE = 0.3;
 /** Other dishes from the same stall shown under "More from this stall". */
@@ -194,7 +197,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const dish = hydratedDish?.id === dishId ? hydratedDish : cachedDish;
   // What the card knew can paint a preview while the authoritative dish arrives.
   const prefill = route.params?.prefill;
-  const readVenueId = dish?.venueId;
+  // The card that opened the page already names the stall, so the stall reads start with the
+  // dish read instead of waiting for it (speed audit 2026-12-16).
+  const readVenueId = dish?.venueId ?? prefill?.venueId;
   const { componentCornerCurve, componentRadii, palette, radii, spacing, shadows } =
     useHungryTheme();
   const { width } = useWindowDimensions();
@@ -442,13 +447,21 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   }, [discovery, dishId, dishRefreshKey, readsLocalData, reportPaint]);
 
   // The first focus is the mount, which already loads everything.
+  // Coming back within a minute (a quick look at the stall, then back) reuses what is on screen;
+  // a longer absence, such as writing a review, reads the dish and its reviews again.
   const hasFocusedRef = useRef(false);
+  const lastFocusReadAt = useRef(Date.now());
+  const reviewWritesSeen = useRef(getReviewWriteCount());
   useFocusEffect(
     useCallback(() => {
       if (!hasFocusedRef.current) {
         hasFocusedRef.current = true;
         return;
       }
+      const wroteReview = getReviewWriteCount() !== reviewWritesSeen.current;
+      if (!wroteReview && Date.now() - lastFocusReadAt.current < DISH_REFOCUS_REFRESH_MS) return;
+      reviewWritesSeen.current = getReviewWriteCount();
+      lastFocusReadAt.current = Date.now();
       setDishRefreshKey((key) => key + 1);
       setReviewsReloadKey((key) => key + 1);
     }, []),
@@ -621,7 +634,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   }, [hoursVenueId]);
 
   // The cached dish carries no reviews, so always read them from the reviews service.
-  const reviewDishId = dish?.id;
+  // Reviews start with the dish read, from the id the page opened with.
+  const reviewDishId = dish?.id ?? (dishId || undefined);
   useEffect(() => {
     let active = true;
     if (!reviewDishId) {
@@ -1073,6 +1087,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
         wouldRecommend: rating >= 4,
         clientReviewId: reviewId,
       });
+      noteReviewWritten();
       if (useProfileStore.getState().profile.id !== profile.id) return;
       setQuickRating({ dishId: dish.id, userId: profile.id, reviewId, rating });
       refreshDish();
