@@ -21,18 +21,13 @@ import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import {
   CatalogReadError,
-  catalogProjectHost,
   catalogReadOutcome,
   catalogRequestScope,
   type CatalogReadFailure,
 } from "@/lib/services/catalogReads";
-import { getAppEnvironment } from "@/lib/services/supabase/client";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
-import { safeAsyncStorage } from "@/store/persistStorage";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
-
-const STAGING_DISCOVER_ERROR_KEY = "@hungry/staging-last-discover-error";
 
 type FeedState = {
   key: string;
@@ -218,13 +213,6 @@ export function useLiveDiscoverFeed(
         if (feed.venues.length > 0) {
           saveDiscoverSnapshot(key, feed);
           prefetchFeedDishImages(feed);
-          if (getAppEnvironment() === "staging") {
-            try {
-              void safeAsyncStorage.removeItem(STAGING_DISCOVER_ERROR_KEY)?.catch(() => undefined);
-            } catch {
-              // Diagnostic cleanup must never affect feed loading.
-            }
-          }
         }
         setState({
           key,
@@ -241,37 +229,7 @@ export function useLiveDiscoverFeed(
         if (!isCurrent()) return;
         const failure = catalogReadOutcome(error);
         if (failure === "auth") clearCachedDiscoverFeed();
-        if (failure !== "cancelled") {
-          reportError(error, { surface: "discover_home_feed" });
-          if (getAppEnvironment() === "staging") {
-            try {
-              const fields =
-                typeof error === "object" && error ? (error as Record<string, unknown>) : {};
-              const diagnostic = JSON.stringify({
-                at: new Date().toISOString(),
-                failure,
-                status:
-                  error instanceof CatalogReadError
-                    ? (error.status ?? null)
-                    : (fields.status ?? null),
-                code:
-                  error instanceof CatalogReadError ? (error.code ?? null) : (fields.code ?? null),
-                name: error instanceof Error ? error.name : typeof error,
-                message: error instanceof Error ? error.message : String(error),
-                host: catalogProjectHost() ?? null,
-                isOffline,
-                areaName: args.areaName ?? null,
-                lat: args.geoCellLatitude,
-                lng: args.geoCellLongitude,
-              });
-              void safeAsyncStorage
-                .setItem(STAGING_DISCOVER_ERROR_KEY, diagnostic)
-                ?.catch(() => undefined);
-            } catch {
-              // Diagnostic logging must never affect failure handling.
-            }
-          }
-        }
+        if (failure !== "cancelled") reportError(error, { surface: "discover_home_feed" });
         setState((prior) => {
           const previousFeed = getGeographicFallback(prior);
           const keep =
