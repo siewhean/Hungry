@@ -250,6 +250,10 @@ export type DiscoverHomeScreenProps = {
   onLiveFeedReady?: () => void;
 };
 
+/** The dietary row keeps reading pages until it has this many proper dishes… */
+const DIETARY_ROW_MIN_MEALS = 12;
+/** …or has read this many pages. */
+const DIETARY_ROW_MAX_PAGES = 8;
 const TREAT_FOOD_GROUPS = new Set(["Bakery & Desserts", "Drinks"]);
 
 /** A cake, pastry, dessert or drink, by its labelled food group (or its type's group). */
@@ -1579,6 +1583,16 @@ export function DiscoverHomeScreen({
     const nearby = bites.filter((bite) => bite.buildingId !== currentPlaceId);
     return [...here, ...nearby];
   }, [currentPlaceId, inMallMode, moreVegetarian.bites, vegetarianEndlessRequest]);
+  // The nearest dishes for a need can be mostly cakes and drinks (a bakery next door), which the
+  // row leaves out: keep reading pages until it has enough proper dishes or has read a few pages.
+  useEffect(() => {
+    if (!vegetarianEndlessRequest || !moreVegetarian.hasMore || moreVegetarian.isLoadingMore)
+      return;
+    if (moreVegetarian.pages.length === 0) return;
+    if (dietaryNearbyCards.length >= DIETARY_ROW_MIN_MEALS) return;
+    if (moreVegetarian.pages.length >= DIETARY_ROW_MAX_PAGES) return;
+    moreVegetarian.loadMore();
+  }, [dietaryNearbyCards.length, moreVegetarian, vegetarianEndlessRequest]);
   const hereStalls = useMemo<HereStall[]>(() => {
     if (!inMallMode) return [];
     const dishesByVenueId = new Map<string, DishDetail[]>();

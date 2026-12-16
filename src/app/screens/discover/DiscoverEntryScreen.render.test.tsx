@@ -1640,3 +1640,78 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
   );
   assert.doesNotMatch(text, /Chocolate Fudge Cake/, "cakes and drinks stay out of the dietary row");
 });
+
+test("the dietary row reads further pages when the nearest dishes are all cakes", async () => {
+  setLocation({ permission: "granted" });
+  const { useSessionStore } = await import("@/store/useSessionStore");
+  useSessionStore.setState({
+    isAuthenticated: true,
+    authDataSource: "supabase",
+    authenticatedUserId: "11111111-1111-4111-8111-111111111111",
+  } as never);
+  serveLiveFeed(BIG_FEED_ROWS);
+  const cursors: unknown[] = [];
+  const card = (id: string, name: string, cake: boolean) => ({
+    release_id: "rel",
+    id,
+    venue_id: `bk-${id}`,
+    building_id: "building-1",
+    name,
+    venue_name: `Stall ${id}`,
+    building_name: "Maxwell Food Centre",
+    building_type: "hawker_centre",
+    description: null,
+    price: 5,
+    price_range: null,
+    image_url: null,
+    distance_meters: 100,
+    rating: 4.5,
+    review_count: 3,
+    cuisine_tags: [],
+    dietary_flags: ["vegetarian"],
+    is_open: true,
+    verification_status: "verified",
+    menu_rights_status: "merchant_owned",
+    media_rights_status: "unverified",
+    menu_source_url: null,
+    media_source_url: null,
+    updated_at: "2026-10-20T00:00:00Z",
+    food_type: cake ? "Cakes & Tarts" : "Noodles (Other)",
+    food_category: cake ? "Bakery & Desserts" : "Noodles",
+  });
+  fake.rpc.catalog_raw_dishes_page = (args) => {
+    if (!(args.p_dietary_flags as string[] | undefined)?.length) {
+      return {
+        data: {
+          items: [],
+          next_cursor: null,
+          release_id: "rel",
+          match_count: 0,
+          totals: { venues: 0, dishes: 0 },
+        },
+        error: null,
+      };
+    }
+    cursors.push(args.p_cursor);
+    const second = args.p_cursor === "page-2";
+    return {
+      data: {
+        items: second
+          ? [card("m1", "Vegetable Bee Hoon", false)]
+          : [1, 2, 3].map((i) => card(`c${i}`, `Butter Cake ${i}`, true)),
+        next_cursor: second ? null : "page-2",
+        release_id: "rel",
+        match_count: 4,
+        totals: { venues: 1, dishes: 1 },
+      },
+      error: null,
+    };
+  };
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.press(view.findByLabel("Vegetarian"));
+  for (let i = 0; i < 4; i += 1) await m.renderKit.settle();
+  assert.deepEqual(cursors, [null, "page-2"], "it asks for the next page after a page of cakes");
+  const text = view.text();
+  assert.match(text, /Vegetable Bee Hoon/);
+  assert.doesNotMatch(text, /Butter Cake/);
+});
