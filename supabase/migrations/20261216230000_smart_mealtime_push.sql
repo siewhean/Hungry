@@ -16,7 +16,10 @@
 --    After 10 in a row, with none opened in 14 days, meal picks pause (mealtime_suggestions off,
 --    mealtime_auto_paused_at set) and one last push says so. Turning meal picks back on in
 --    Settings starts a fresh count.
--- 6. Bug fix: the version in 20261214090000 read user_taste_vectors.taste_vector and
+-- 6. Only lunch and dinner are pushed, as the app's preview says (PUSHED_MEALS). Diet uses the
+--    catalog card's dietary_flags and the dish's halal status, as search does; dishes has no
+--    dietary_flags or meal_slots column on live.
+-- 7. Bug fix: the version in 20261214090000 read user_taste_vectors.taste_vector and
 --    dish_taste_vectors.taste_vector, but both columns are named "vector" (staging and the old
 --    hosted copy checked 2026-12-16), and it used <=> unqualified under an empty search_path.
 --    Each run raised an error, which stopped invoke_notification_worker() before it called the
@@ -183,6 +186,10 @@ begin
   if p_meal not in ('breakfast', 'lunch', 'dinner', 'supper') then
     raise exception 'invalid mealtime' using errcode = '22023';
   end if;
+  -- Lunch and dinner only, as the app says (src/features/onboarding/mealTimes.ts PUSHED_MEALS).
+  if p_meal not in ('lunch', 'dinner') then
+    return 0;
+  end if;
 
   -- Opted-in diners whose push for this meal is due now, with their unopened count.
   if to_regclass('pg_temp.mealtime_due') is null then
@@ -324,15 +331,17 @@ begin
         and not public.dish_is_sold_out(source.availability_flags)
         and app_private.mealtime_open_at(v.opening_schedule, v_local)
         and extensions.st_dwithin(d.listing_location, g.centre, 1500)
+        -- Diet, as catalog_raw_dishes_page reads it (20261128121000): the card's flags cover every
+        -- need but halal, and halal is the dish's own status, else the card or the stall's tag.
+        and coalesce(d.dietary_flags, '{}'::text[]) @> array_remove(u.dietary_preferences, 'halal')
         and (
-          cardinality(u.dietary_preferences) = 0
-          or coalesce(source.dietary_flags, '{}'::text[]) @> u.dietary_preferences
-        )
-        and (
-          p_meal <> 'breakfast'
-          or source.meal_slots is null
-          or cardinality(source.meal_slots) = 0
-          or 'breakfast' = any(source.meal_slots)
+          not ('halal' = any(u.dietary_preferences))
+          or case source.dietary_status -> 'flags' ->> 'halal'
+            when 'yes' then true
+            when 'no' then false
+            else coalesce(d.dietary_flags, '{}'::text[]) @> array['halal']::text[]
+              or coalesce(v.dietary_tags, '{}'::text[]) @> array['halal']::text[]
+          end
         )
         -- Not a dish they dismissed or rated down.
         and not exists (

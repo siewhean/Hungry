@@ -27,6 +27,11 @@ test("the meal picks push reads the taste columns that exist", () => {
 
 test("the meal pick fits the diner and does not repeat", () => {
   const migration = read(MIGRATION);
+  // Only lunch and dinner, as the app's preview says.
+  assert.match(migration, /if p_meal not in \('lunch', 'dinner'\) then\s+return 0;/);
+  // Diet comes from the catalog card and the dish's halal status; dishes has no dietary_flags.
+  assert.doesNotMatch(migration, /source\.dietary_flags|source\.meal_slots/);
+  assert.match(migration, /@> array_remove\(u\.dietary_preferences, 'halal'\)/);
   assert.match(migration, /u\.max_dish_budget is null or d\.price <= u\.max_dish_budget/);
   assert.match(migration, /f\.dismissed_until > now\(\) or f\.evidence < 0/);
   assert.match(migration, /recent\.created_at >= now\(\) - interval '7 days'/);
