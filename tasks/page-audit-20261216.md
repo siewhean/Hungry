@@ -30,3 +30,19 @@ A separate reviewer checked the implementation and identified lost reviews on li
 The unit run passed 3,439 tests with two skipped. The focused render runs passed 171 Saved, Search and review cases plus 67 Discover cases. TypeScript and Prettier passed. ESLint reported 23 warnings and no errors. React emitted act warnings in the test harness. These are local results using shared dependencies. No app build, hosted deployment or physical-device checks were performed for this revision.
 
 **Assessment** — Functional improvement demonstrated on all five pages. Retain the December 9 scores as historical references. Updated release ratings remain unverified. Next, test a signed build with delayed and interrupted requests, compare results to verified catalogue facts, and run the frozen accessibility and competitor tasks.
+
+## Physical iPhone follow-up · 16 December
+
+Device integration 9577bd7dc combines #316 and #323. The diagnostic builds used temporary navigation links into the real screens. The final installed Main59 excludes these links. It reuses the signed native shell with a newly compiled Hermes bundle. Screenshots are local under /Users/Shared/hungry-parity-verification/oracle-ios-20261210.
+
+| Page | Observed on iPhone | Source boundary |
+| --- | --- | --- |
+| Quick Bites | 14 dishes. Both previously clipped names fit in h57bites59.png. | Paired HUNGRYDB nearby feed. Placeholder images and clipped stall chip remain. |
+| Search | Over 100 laksa results. Halal and under S$5 remained selected at zero matches. | Raw catalog service. No proof of HUNGRYDB reads. |
+| Saved | Empty saved list with Discover action. | Account data. No populated list verified. |
+| Reviews | Empty review feed with previously visited places. | Account and review APIs. No populated feed verified. |
+| Dish Reviews | h57dish58.png shows Earl Grey Milk Tea instead of an anonymous header. No written reviews. | Paired Oracle dish metadata, separate review service. |
+
+A separate read-only Oracle query counted 159,612 menu items including 934 names containing laksa. This is an inventory check only. The paired endpoint offers nearby and detail reads. Full database-backed search needs a query API. Saved and written reviews require authenticated per-viewer records and access checks. No user data was migrated.
+
+Independent QA graded evidence for title wrapping and dish identification 4/5 only. Verify Dynamic Type, VoiceOver, longer titles, populated histories and recovery before reassessment. No overall score increase is certified.
