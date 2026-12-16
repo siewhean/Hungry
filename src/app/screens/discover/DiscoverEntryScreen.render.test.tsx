@@ -1706,7 +1706,15 @@ test("the dietary row reads further pages when the nearest dishes are all cakes"
     return {
       data: {
         items: second
-          ? [card("m1", "Vegetable Bee Hoon", false)]
+          ? [
+              {
+                ...card("s1", "Crispy Spring Roll", false),
+                food_type: "Snacks & Sides",
+                food_category: "Snacks & Sides",
+              },
+              card("m1", "Vegetable Bee Hoon", false),
+              { ...card("p1", "Original Pancake", false), venue_name: "Munchi Pancakes" },
+            ]
           : [1, 2, 3].map((i) => card(`c${i}`, `Butter Cake ${i}`, true)),
         next_cursor: second ? null : "page-2",
         release_id: "rel",
@@ -1723,4 +1731,9 @@ test("the dietary row reads further pages when the nearest dishes are all cakes"
   const text = view.text();
   assert.match(text, /Vegetable Bee Hoon/);
   assert.doesNotMatch(text, /Butter Cake/);
+  assert.doesNotMatch(text, /Original Pancake/, "a pancake shop's dishes stay out");
+  assert.ok(
+    text.indexOf("Crispy Spring Roll") > text.indexOf("Vegetable Bee Hoon"),
+    "a lunch or dinner dish comes before a snack",
+  );
 });
