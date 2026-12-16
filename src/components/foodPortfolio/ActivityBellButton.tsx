@@ -13,6 +13,9 @@ import { getServiceProvider } from "@/lib/services/serviceProvider";
 import { useActivityStore } from "@/store/useActivityStore";
 import { useHungryTheme } from "@/theme";
 
+/** The bell reuses an activity list read this recently (the inbox always reads afresh). */
+const BELL_REFRESH_MS = 30_000;
+
 /**
  * The Activity bell for your own Profile header: who followed, liked or commented. With Home
  * on Discover the social feed's bell is hidden, so the Food Portfolio puts it here. The count
@@ -42,9 +45,9 @@ export function ActivityBellButton({ viewerId, size }: { viewerId: string; size:
   useFocusEffect(
     useCallback(() => {
       if (mode === "mock") return undefined;
-      void fetchActivityEvents();
+      void fetchActivityEvents({ maxAgeMs: BELL_REFRESH_MS });
       const subscription = AppState.addEventListener("change", (nextState) => {
-        if (nextState === "active") void fetchActivityEvents();
+        if (nextState === "active") void fetchActivityEvents({ maxAgeMs: BELL_REFRESH_MS });
       });
       return () => subscription.remove();
     }, [fetchActivityEvents, mode]),
