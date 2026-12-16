@@ -159,6 +159,7 @@ function QuickBiteGridCard({
       onPressIn={() => onPrefetch(item)}
       ratingLabel={rating}
       title={item.dishName}
+      titleLines={3}
       width={itemWidth}
     >
       <QuickBiteImagePlaceholder height={itemWidth * PHOTO_GRID_CARD_RATIO} />
