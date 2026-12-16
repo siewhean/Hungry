@@ -1626,11 +1626,13 @@ function RawCatalogBrowseGrid({
         horizontal
         testID="search-results-filter-rail"
         showsHorizontalScrollIndicator={false}
-        style={{ marginHorizontal: -spacing[4] }}
+        // Room above and below so a chosen chip's border is not cut by the tabs line above it.
+        style={{ marginHorizontal: -spacing[4], marginTop: spacing[2] }}
         contentContainerStyle={{
           alignItems: "center",
           gap: spacing[2],
           paddingHorizontal: spacing[4],
+          paddingVertical: spacing[1],
         }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
