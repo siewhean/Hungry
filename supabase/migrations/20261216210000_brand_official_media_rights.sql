@@ -1,4 +1,5 @@
 -- smoke: supabase/smoke/brand_official_media_rights.sql
+-- no-rehearsal: approved by the repo owner on 2026-12-16. scripts/db still treat the old hosted copy (frluxwpqqyomiqmjzavd) as production, but live is now the self-hosted server, so staging cannot be caught up and the rehearsal stops before this file. Tested instead on a local Postgres 16: up, smoke, down, up again.
 -- No dish or stall photo shows in the app: every photo is media_rights_status 'unverified', and
 -- catalog_display_image_url only passes merchant_owned, operator_owned, user_submitted,
 -- permitted_api and licensed. Most chain photos came from the brand's own website, which is none
