@@ -2,8 +2,10 @@
  * useLifecycleStore — the signed-in user's lifecycle state for this app session.
  *
  * recordAppOpen() runs on launch and when the app returns to the foreground.
- * It calls the server at most once per Singapore day, then tags every later
- * PostHog event with lifecycle_state so funnels and retention can be split by it.
+ * It calls the server at most once every 30 minutes, so the meal picks push knows
+ * the person opened Hungry recently (user_activity_days.last_seen_at), and tags
+ * every later PostHog event with lifecycle_state so funnels and retention can be
+ * split by it. The lifecycle_state_recorded event is sent once per Singapore day.
  */
 
 import { create } from "zustand";
@@ -13,10 +15,15 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { LifecycleSnapshot } from "@/types/domain";
 
+/** How often a foreground refreshes "last seen" on the server. */
+export const APP_OPEN_REFRESH_MS = 30 * 60 * 1000;
+
 interface LifecycleStoreState {
   snapshot: LifecycleSnapshot | null;
   /** Singapore date the visit was last recorded for. */
   recordedDate: string | null;
+  /** When the visit was last sent to the server (ms since epoch). */
+  recordedAt: number | null;
   /** The welcome back card was closed this app session. */
   welcomeBackDismissed: boolean;
   /** welcome_back_shown was sent this app session; a remount of the card does not resend it. */
@@ -42,18 +49,24 @@ function registerLifecycleProperty(state: LifecycleSnapshot["state"]) {
 export const useLifecycleStore = create<LifecycleStoreState>()((set, get) => ({
   snapshot: null,
   recordedDate: null,
+  recordedAt: null,
   welcomeBackDismissed: false,
   welcomeBackShown: false,
 
   recordAppOpen: async () => {
     const today = singaporeDateKey();
-    if (get().recordedDate === today) return;
-    set({ recordedDate: today });
+    const now = Date.now();
+    const { recordedDate: previousDate, recordedAt: previousAt } = get();
+    if (previousDate === today && previousAt !== null && now - previousAt < APP_OPEN_REFRESH_MS) {
+      return;
+    }
+    const firstToday = previousDate !== today;
+    set({ recordedDate: today, recordedAt: now });
     try {
       const snapshot = await getHungryService().lifecycle.recordAppOpen();
       if (get().recordedDate !== today) return;
       set({ snapshot });
-      if (!snapshot) return;
+      if (!snapshot || !firstToday) return;
       registerLifecycleProperty(snapshot.state);
       trackAnalyticsEvent("lifecycle_state_recorded", {
         lifecycle_state: snapshot.state,
@@ -61,7 +74,9 @@ export const useLifecycleStore = create<LifecycleStoreState>()((set, get) => ({
       });
     } catch {
       // Try again on the next foreground.
-      if (get().recordedDate === today) set({ recordedDate: null });
+      if (get().recordedDate === today && get().recordedAt === now) {
+        set({ recordedDate: previousDate, recordedAt: previousAt });
+      }
     }
   },
 
@@ -73,6 +88,7 @@ export const useLifecycleStore = create<LifecycleStoreState>()((set, get) => ({
     set({
       snapshot: null,
       recordedDate: null,
+      recordedAt: null,
       welcomeBackDismissed: false,
       welcomeBackShown: false,
     }),

@@ -68,3 +68,6 @@ tasks/Roadmap/Database/excel-source-quality-audit-*.json
 
 # Open-data enrichment response cache (scripts/enrich_from_open_data.py)
 data/open_data_cache/
+
+# Firebase config for Android push; EAS adds it from the GOOGLE_SERVICES_JSON file variable.
+android/app/google-services.json
