@@ -255,11 +255,17 @@ const SKIPS: [string, Scenario, string][] = [
     "stale",
   ],
   [
-    "a meal-time suggestion for someone who already opened the app today",
+    "a meal-time suggestion for someone who opened the app in the last three hours",
     {
       jobs: [job({ category: "mealtime", dish_id: null })],
       prefs: [{ user_id: "u1", mealtime_suggestions: true }],
-      activeToday: [{ user_id: "u1" }],
+      activeToday: [
+        {
+          user_id: "u1",
+          first_seen_at: new Date(NOON_SGT.getTime() - 6 * 3600 * 1000).toISOString(),
+          last_seen_at: new Date(NOON_SGT.getTime() - 3600 * 1000).toISOString(),
+        },
+      ],
     },
     "already_active",
   ],
@@ -489,4 +495,48 @@ test("send-notifications retries a failed send until the third attempt, then giv
     expo: () => new Error("network down"),
   });
   assert.equal(network.body.unknown, 1, "uncertain requests are not sent again");
+});
+
+test("send-notifications still sends a meal pick when the last visit was over three hours ago", async () => {
+  const { pushes } = await run({
+    jobs: [job({ category: "mealtime", dish_id: null, title: "Lunch idea: Laksa" })],
+    prefs: [{ user_id: "u1", mealtime_suggestions: true }],
+    activeToday: [
+      {
+        user_id: "u1",
+        first_seen_at: new Date(NOON_SGT.getTime() - 5 * 3600 * 1000).toISOString(),
+        last_seen_at: null,
+      },
+    ],
+  });
+  assert.equal(pushes.length, 1);
+  assert.equal((pushes[0].messages[0] as { channelId?: string }).channelId, "meal-picks");
+});
+
+test("send-notifications sends the meal picks pause notice with only the master switch on", async () => {
+  const { pushes, supabase } = await run({
+    jobs: [
+      job({
+        category: "mealtime_paused",
+        dish_id: null,
+        title: "We'll pause meal picks for now",
+        body: "Turn them back on anytime in Settings.",
+      }),
+    ],
+    // Meal picks were just switched off by the pause, and the week's cap is already used.
+    prefs: [{ user_id: "u1", mealtime_suggestions: false }],
+    recentSent: [{ user_id: "u1" }, { user_id: "u1" }, { user_id: "u1" }],
+    dishes: [],
+  });
+  assert.equal(pushes.length, 1);
+  assert.equal((pushes[0].messages[0] as { channelId?: string }).channelId, "meal-picks");
+  assert.equal(outcomes(supabase)[0].status, "accepted");
+});
+
+test("send-notifications puts social pushes on their own Android channel", async () => {
+  const { pushes } = await run({
+    jobs: [job({ category: "social_like_digest", dish_id: null })],
+    prefs: [{ user_id: "u1", social_activity: true }],
+  });
+  assert.equal((pushes[0].messages[0] as { channelId?: string }).channelId, "social");
 });
