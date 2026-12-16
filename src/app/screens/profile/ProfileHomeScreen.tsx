@@ -968,36 +968,39 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 >
                   {profile.displayName}
                 </AppText>
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
-                  }
-                  haptic
-                  onPress={() => setQuickPlusVisible(true)}
-                  style={{
-                    backgroundColor: isHungryPlusMember
-                      ? palette.orangeControl
-                      : palette.orangeLight,
-                    borderColor: isHungryPlusMember ? palette.orangeControl : palette.orange,
-                    borderWidth: 1,
-                    borderRadius: radii.pill,
-                    paddingHorizontal: spacing[2.5],
-                    paddingVertical: spacing[1],
-                    minHeight: 32,
-                    justifyContent: "center",
-                  }}
-                >
-                  <AppText
-                    variant="micro"
+                {/* Hungry+ ships no perk yet, so production builds never offer it (featureFlags.ts). */}
+                {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
+                    }
+                    haptic
+                    onPress={() => setQuickPlusVisible(true)}
                     style={{
-                      color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
-                      fontWeight: "700",
+                      backgroundColor: isHungryPlusMember
+                        ? palette.orangeControl
+                        : palette.orangeLight,
+                      borderColor: isHungryPlusMember ? palette.orangeControl : palette.orange,
+                      borderWidth: 1,
+                      borderRadius: radii.pill,
+                      paddingHorizontal: spacing[2.5],
+                      paddingVertical: spacing[1],
+                      minHeight: 32,
+                      justifyContent: "center",
                     }}
                   >
-                    + PLUS
-                  </AppText>
-                </PressableScale>
+                    <AppText
+                      variant="micro"
+                      style={{
+                        color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
+                        fontWeight: "700",
+                      }}
+                    >
+                      + PLUS
+                    </AppText>
+                  </PressableScale>
+                ) : null}
               </View>
               {profileHandle ? (
                 <AppText variant="bodySmall" tone="secondary">
@@ -1119,7 +1122,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                     onPress={() => navigation.navigate("Following")}
                   />
                 </View>
-              ) : (
+              ) : FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
                 <HeroBentoStatCard
                   title="HUNGRY+"
                   value={isHungryPlusMember ? "Active" : "Free"}
@@ -1127,7 +1130,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                   iconColor={palette.orangeText}
                   onPress={() => setQuickPlusVisible(true)}
                 />
-              )}
+              ) : null}
             </View>
           </View>
 
@@ -1252,7 +1255,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           <AppSymbol color={palette.textMuted} name="chevronRight" size={18} />
         </Pressable>
         <HungryPlusQuickSheet
-          visible={quickPlusVisible}
+          visible={FEATURE_FLAGS.hungryPlusPaywallEnabled && quickPlusVisible}
           onClose={() => setQuickPlusVisible(false)}
           onSeeHungryPlus={() =>
             rootNavigation.navigate("HungryPlusPaywall", { source: "profile" })

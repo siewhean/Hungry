@@ -8,6 +8,8 @@ const paywall = read("src/features/paywall/HungryPlusPaywall.tsx");
 const hook = read("src/features/paywall/useHungryPlusPurchases.ts");
 const route = read("src/app/screens/paywall/HungryPlusPaywallRouteScreen.tsx");
 const settings = read("src/app/screens/profile/SettingsScreen.tsx");
+const profileHome = read("src/app/screens/profile/ProfileHomeScreen.tsx");
+const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
 
 test("RevenueCat is configured once, at app start or on first use, through one module", () => {
   assert.match(read("App.tsx"), /configureRevenueCat\(\);/);
@@ -38,6 +40,9 @@ test("outside the beta the paywall shows renewal terms and never promises a free
   assert.match(paywall, /getRenewalTerms\(selectedPlan\)/);
   assert.match(paywall, /getPurchaseButtonLabel\(selectedPlan\)/);
   assert.doesNotMatch(paywall, /Start 7-Day Free Trial|"Start Free Trial"/);
+  // Outside the beta the price lines come from the store, never a hard-coded trial.
+  assert.doesNotMatch(paywall, /7 days free|after trial\./);
+  assert.match(paywall, /getPlanPriceLine\(selectedPlan\)/);
   assert.match(paywall, /selectedPlan\.id !== "lifetime"/);
 });
 
@@ -51,4 +56,23 @@ test("the paywall, its Settings row and quick sheet are behind a flag that is of
 
 test("footer links are 44pt targets", () => {
   assert.match(paywall, /footerLinkBtn: \{\s+minHeight: 44,/);
+});
+
+test("Profile's PLUS pill, Hungry+ tile and quick sheet, and the tab tour are off in production", () => {
+  assert.match(
+    profileHome,
+    /FEATURE_FLAGS\.hungryPlusPaywallEnabled \? \(\s+<PressableScale[\s\S]{0,200}Explore Hungry\+/,
+  );
+  assert.match(
+    profileHome,
+    /FEATURE_FLAGS\.hungryPlusPaywallEnabled \? \(\s+<HeroBentoStatCard\s+title="HUNGRY\+"/,
+  );
+  assert.match(
+    profileHome,
+    /visible=\{FEATURE_FLAGS\.hungryPlusPaywallEnabled && quickPlusVisible\}/,
+  );
+  assert.match(
+    tabs,
+    /FEATURE_FLAGS\.hungryPlusPaywallEnabled \? <HungryPlusTourOverlay \/> : null/,
+  );
 });

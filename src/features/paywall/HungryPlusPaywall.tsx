@@ -32,6 +32,7 @@ import { useMascotStore } from "@/store/useMascotStore";
 import { useHungryTheme } from "@/theme";
 import { AnalyticsClient, createPaywallAnalytics } from "./hungryPlusAnalytics";
 import {
+  getPlanPriceLine,
   getPurchaseButtonLabel,
   getRenewalTerms,
   HUNGRY_PLUS_PERKS,
@@ -336,6 +337,8 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
     ? "Activate Hungry+ Beta"
     : getPurchaseButtonLabel(selectedPlan);
 
+  // Beta only: what each plan will cost once the beta ends. Outside the beta the price line comes
+  // from getPlanPriceLine, which never promises a free trial the store has not offered.
   const selectedPlanTrialLine =
     selectedPlan.id === "yearly"
       ? `Yearly plan (${selectedPlan.priceString}/yr) after free beta.`
@@ -481,12 +484,9 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
                 Plans from {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"} after launch.
               </>
             ) : (
-              <>
-                <AppText variant="bodySmallBold" style={{ color: pt.text.primary }}>
-                  7 days free.{" "}
-                </AppText>
-                From {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"} after trial.
-              </>
+              // What is charged, from the store. A trial shows only when the store says this
+              // account can take it (App Store rule 3.1.2).
+              getPlanPriceLine(yearlyPlan ?? selectedPlan)
             )}
           </AppText>
         </LinearGradient>
@@ -721,7 +721,7 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
                 {selectedPlanTrialLine}
               </>
             ) : (
-              selectedPlanTrialLine
+              getPlanPriceLine(selectedPlan)
             )}
           </AppText>
           {/* The standard renewal terms sit next to the button whenever something can be bought. */}

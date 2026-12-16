@@ -543,7 +543,8 @@ export function SwipeableTabNavigator() {
       ) : (
         <CustomSwipeTabNavigator />
       )}
-      <HungryPlusTourOverlay />
+      {/* The Hungry+ tour is off with Hungry+ itself in production (featureFlags.ts). */}
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled ? <HungryPlusTourOverlay /> : null}
     </>
   );
 }
