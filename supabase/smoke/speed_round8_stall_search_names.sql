@@ -1,5 +1,6 @@
 -- Smoke for 20261217095000_speed_round8_stall_search_names: the per-name table matches the active
--- release's slim search rows, stall search reads it, and answers.
+-- release's dish cards, stall search reads it, and answers. (It compared with the round 6 slim search
+-- rows until round 10 retired them; the dish cards are what both copy.)
 \set ON_ERROR_STOP on
 do $$
 declare v_release uuid; v_names bigint; v_diff bigint;
@@ -13,15 +14,15 @@ begin
     (select n.name, n.food_type, n.venue_ids from public.catalog_dish_search_names n where n.release_id = v_release
      except
      select t.name, t.food_type, array_agg(distinct t.venue_id order by t.venue_id)
-     from public.catalog_dish_search_terms t where t.release_id = v_release group by t.name, t.food_type)
+     from public.catalog_raw_dish_cards t where t.release_id = v_release group by t.name, t.food_type)
     union all
     (select t.name, t.food_type, array_agg(distinct t.venue_id order by t.venue_id)
-     from public.catalog_dish_search_terms t where t.release_id = v_release group by t.name, t.food_type
+     from public.catalog_raw_dish_cards t where t.release_id = v_release group by t.name, t.food_type
      except
      select n.name, n.food_type, n.venue_ids from public.catalog_dish_search_names n where n.release_id = v_release)
   ) d;
   if v_diff <> 0 then
-    raise exception 'per-name table differs from the dish search rows of the active release in % rows', v_diff;
+    raise exception 'per-name table differs from the dish cards of the active release in % rows', v_diff;
   end if;
   raise notice 'active release: % distinct dish names', v_names;
 end $$;

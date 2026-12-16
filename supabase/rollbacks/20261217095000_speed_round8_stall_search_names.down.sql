@@ -1,5 +1,15 @@
 -- Undoes 20261217095000_speed_round8_stall_search_names: restores the stall search body saved just
 -- before round 8 changed it, then removes the per-name table, its triggers and helpers.
+-- Round 7's stall search (restored below) reads the round 6 slim search table, which round 10
+-- retires: refuse while it is retired (undo round 10 first).
+do $$
+begin
+  if to_regclass('public.catalog_dish_search_terms') is null
+     or exists (select 1 from pg_trigger where tgrelid = 'public.catalog_raw_dish_cards'::regclass
+                  and tgname like 'catalog_dish_search_terms%' and tgenabled = 'D') then
+    raise exception 'round 10 retired the slim search table that round 7 reads: undo round 10 first';
+  end if;
+end $$;
 do $$
 declare v_def text;
 begin
