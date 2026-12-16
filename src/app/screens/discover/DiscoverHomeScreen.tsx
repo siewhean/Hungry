@@ -255,17 +255,34 @@ const DIETARY_ROW_MIN_MEALS = 12;
 /** …or has read this many pages. */
 const DIETARY_ROW_MAX_PAGES = 8;
 const TREAT_FOOD_GROUPS = new Set(["Bakery & Desserts", "Drinks"]);
+/** Groups people eat for lunch or dinner; the dietary row shows these first. */
+const MEAL_FOOD_GROUPS = new Set([
+  "Mains",
+  "Rice",
+  "Noodles",
+  "Local Favourites",
+  "Western",
+  "Asian",
+  "Soups & Hotpot",
+  "Sets & Bundles",
+]);
+
+/** A lunch or dinner dish by its labelled food group (or its type's group). */
+export function isMealBite(bite: Pick<Bite, "foodCategory" | "foodTypeTag">): boolean {
+  const group = bite.foodCategory ?? (bite.foodTypeTag ? foodGroupOf(bite.foodTypeTag) : null);
+  return group ? MEAL_FOOD_GROUPS.has(group) : false;
+}
 
 /** Names that are plainly a sweet treat, whatever group the dish was filed under. */
 const TREAT_NAME =
-  /\b(?:cheese ?cakes?|cupcakes?|cakes?|chiffon|swiss rolls?|tarts?|muffins?|brownies?|cookies?|donuts?|doughnuts?|waffles?|ice ?cream|gelato|sundaes?|puddings?|macarons?|tiramisu|mochi|mille ?crepes?|kueh lapis|ondeh)\b|蛋糕|冰淇淋/i;
+  /\b(?:cheese ?cakes?|cupcakes?|cakes?|chiffon|swiss rolls?|tarts?|muffins?|brownies?|cookies?|donuts?|doughnuts?|waffles?|ice ?cream|gelato|sundaes?|puddings?|macarons?|tiramisu|mochi|mille ?crepes?|kueh lapis|ondeh|min jiang kueh|apam balik|ban chang kueh|peanut pancakes?)\b|蛋糕|冰淇淋/i;
 /** Savoury dishes whose names still say "cake", like carrot cake or fish cake. */
 const SAVOURY_CAKE_NAME =
   /\b(?:carrot|fish|radish|yam|crab|potato|prawn|oyster|turnip|chai tow)\s?cakes?\b|萝卜糕|菜头粿|鱼饼/i;
 
 /** Stalls that mainly sell cakes, bakes or desserts, like Polar Puffs & Cakes or a gelato bar. */
 const TREAT_STALL_NAME =
-  /\b(?:cakes?|bakery|bakes|bakehouse|p[aâ]tisserie|desserts?|gelato|gelateria|ice ?cream|creamery|donuts?|doughnuts?|confectionery|chocolatier)\b/i;
+  /\b(?:cakes?|bakery|bakes|bakehouse|p[aâ]tisserie|desserts?|gelato|gelateria|ice ?cream|creamery|donuts?|doughnuts?|confectionery|chocolatier|pancakes?|waffles?)\b/i;
 
 /**
  * A cake, pastry, dessert or drink: by its labelled food group (or its type's group), its name,
@@ -1587,8 +1604,9 @@ export function DiscoverHomeScreen({
   ]);
   // The dishes the Vegetarian (or saved needs) chip reads from the catalogue get a row of their
   // own at the top of Home, nearest first; in a mall or food centre, that place's dishes first.
-  const dietaryNearbyCards = useMemo(() => {
-    if (!vegetarianEndlessRequest) return [];
+  const { dietaryNearbyCards, dietaryNearbyMealCount } = useMemo(() => {
+    if (!vegetarianEndlessRequest)
+      return { dietaryNearbyCards: [] as Bite[], dietaryNearbyMealCount: 0 };
     // Some menus list one dish twice ("Veggie Delite" and "Veggie Delite™"): show it once a stall.
     const seen = new Set<string>();
     // Proper dishes, not cakes or drinks: a dietary need asks what the diner can eat for a meal.
@@ -1599,10 +1617,18 @@ export function DiscoverHomeScreen({
       seen.add(key);
       return true;
     });
-    if (!inMallMode) return bites;
-    const here = bites.filter((bite) => bite.buildingId === currentPlaceId);
-    const nearby = bites.filter((bite) => bite.buildingId !== currentPlaceId);
-    return [...here, ...nearby];
+    // Lunch and dinner dishes first; snacks and unlabelled dishes only after them.
+    const lunchOrDinner = bites.filter((bite) => isMealBite(bite));
+    const ordered = [...lunchOrDinner, ...bites.filter((bite) => !isMealBite(bite))];
+    if (!inMallMode) {
+      return { dietaryNearbyCards: ordered, dietaryNearbyMealCount: lunchOrDinner.length };
+    }
+    const here = ordered.filter((bite) => bite.buildingId === currentPlaceId);
+    const nearby = ordered.filter((bite) => bite.buildingId !== currentPlaceId);
+    return {
+      dietaryNearbyCards: [...here, ...nearby],
+      dietaryNearbyMealCount: lunchOrDinner.length,
+    };
   }, [currentPlaceId, inMallMode, moreVegetarian.bites, vegetarianEndlessRequest]);
   // The nearest dishes for a need can be mostly cakes and drinks (a bakery next door), which the
   // row leaves out: keep reading pages until it has enough proper dishes or has read a few pages.
@@ -1610,10 +1636,10 @@ export function DiscoverHomeScreen({
     if (!vegetarianEndlessRequest || !moreVegetarian.hasMore || moreVegetarian.isLoadingMore)
       return;
     if (moreVegetarian.pages.length === 0) return;
-    if (dietaryNearbyCards.length >= DIETARY_ROW_MIN_MEALS) return;
+    if (dietaryNearbyMealCount >= DIETARY_ROW_MIN_MEALS) return;
     if (moreVegetarian.pages.length >= DIETARY_ROW_MAX_PAGES) return;
     moreVegetarian.loadMore();
-  }, [dietaryNearbyCards.length, moreVegetarian, vegetarianEndlessRequest]);
+  }, [dietaryNearbyMealCount, moreVegetarian, vegetarianEndlessRequest]);
   const hereStalls = useMemo<HereStall[]>(() => {
     if (!inMallMode) return [];
     const dishesByVenueId = new Map<string, DishDetail[]>();
