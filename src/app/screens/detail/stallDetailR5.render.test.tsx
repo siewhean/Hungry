@@ -74,7 +74,13 @@ test("R5-STALL-1: review writing stays inline with secondary presentation", () =
 test("a stall with no photo still opens on a hero band, shorter than a photo's (source contract)", () => {
   const stall = readRepoFile("src/app/screens/detail/StallDetailScreen.tsx");
   assert.match(stall, /Math\.min\(screenWidth, 480\)/);
-  assert.match(stall, /Math\.min\(screenWidth \* 0\.33, 124\)/);
+  // M1: the band sits under the status bar, so its height is the safe area plus 110pt and
+  // StallHeroFallback pads its top by the same inset.
+  assert.match(stall, /: insets\.top \+ 110;/);
+  assert.match(
+    readRepoFile("src/components/stall/StallHeroFallback.tsx"),
+    /paddingTop: insets\.top/,
+  );
   assert.match(stall, /<DetailHeroFade scrollY=\{heroScrollY\} height=\{heroHeight\}>/);
   assert.doesNotMatch(stall, /hasHero/, "no branch drops the hero");
 });

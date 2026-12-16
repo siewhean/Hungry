@@ -25,3 +25,12 @@ test("Quick Bites header is the search header with Dishes and Stalls tabs", () =
   // The cards are the shared picture card, so the Budget and Search pages look alike.
   assert.match(source, /<PhotoGridCard/);
 });
+
+test("Quick Bites wraps dish names while keeping the full accessible label", () => {
+  const source = read("src/app/screens/discover/QuickBitesScreen.tsx");
+  assert.match(source, /title=\{item\.dishName\}\s+titleLines=\{3\}/);
+  assert.match(source, /Open \$\{item\.dishName\} at \$\{item\.venueName\}/);
+  const card = read("src/components/discover/PhotoGridCard.tsx");
+  assert.match(card, /numberOfLines=\{titleLines\}\s*>\s*\{title\}/);
+  assert.match(card, /titleLines = 1/);
+});

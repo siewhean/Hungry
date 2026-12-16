@@ -51,6 +51,9 @@ export const colors = {
     success: "#4F7E17",
     successText: "#4F7E17",
     successSoft: "#F0FDF4",
+    /** The solid halal tag: white on deep green, 4.85:1. */
+    halalFill: "#4F7E17",
+    textOnHalal: "#FFFFFF",
     warning: "#8A4D00",
     warningText: "#8A4D00",
     warningSoft: "#FFFBEB",
@@ -151,6 +154,9 @@ export const colors = {
     success: "#4ADE80",
     successText: "#4ADE80",
     successSoft: "rgba(74, 222, 128, 0.1)",
+    /** The solid halal tag: near-black on bright green, 11.0:1 (white on it was 1.7:1). */
+    halalFill: "#4ADE80",
+    textOnHalal: "#0D0F14",
     warning: "#F59E0B",
     warningText: "#FCD34D",
     warningSoft: "rgba(245, 158, 11, 0.1)",

@@ -256,7 +256,12 @@ test("repo wiring exposes validation, import, smoke checks, and app discovery RP
   assert.match(liveFeedSource, /listDiscoveryFeedByLocation\(/);
   assert.match(quickBitesSource, /getServiceProvider\(\)\.mode\s+===\s+"supabase"/);
   // See all reads the same feed RPC as the Discover rails, so the two lists agree.
-  assert.match(quickBitesSource, /getDiscoverFeedBites\(\{/);
+  // QuickBites keeps the feed's dish rows too, so the diner's dietary needs can filter the list.
+  assert.match(
+    quickBitesSource,
+    /getHungryService\(\)\.discovery\.listDiscoveryFeedByLocation\(\{/,
+  );
+  assert.match(quickBitesSource, /limit:\s+DISCOVER_FEED_LIMIT/);
   assert.match(discoverBitesSource, /getHungryService\(\)\.discovery\.listDiscoveryFeedByLocation/);
   assert.match(discoverBitesSource, /lat:\s+options\.latitude/);
 });

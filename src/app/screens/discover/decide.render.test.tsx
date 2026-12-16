@@ -282,13 +282,27 @@ test("three left swipes on one food type push it back for the session, with a to
   assert.ok(view.findByLabel(/^Chicken Rice at/), "the other food type comes first now");
 });
 
-test("the card animates away before the next one when Reduce Motion is off", async () => {
+test("the card animates away before the next one when Reduce Motion is off", async (t) => {
+  // The next card comes in only when the exit animation reports it finished.
+  const animation = require("react-native-reanimated");
+  const original = animation.withTiming;
+  let finish: ((finished: boolean) => void) | undefined;
+  animation.withTiming = (value: number, _options: unknown, done?: (finished: boolean) => void) => {
+    if (done) finish = done;
+    return value;
+  };
+  t.after(() => {
+    animation.withTiming = original;
+  });
   useUIStore.setState({ reducedMotionEnabled: false });
   serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
   const view = await renderResult({ surface: "push" });
   await view.press(view.findByLabel("Not today"));
   assert.ok(view.findByLabel(/^Chicken Rice at/), "still flying off");
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 260)));
+  // A second press while the card leaves sends nothing more.
+  await view.press(view.findByLabel("Not today"));
+  assert.ok(finish);
+  await act(async () => finish?.(true));
   await view.settle();
   assert.ok(view.findByLabel(/^Laksa at/));
 });
@@ -305,7 +319,15 @@ test("a failed load says so and retries, instead of claiming no match", async ()
   assert.equal(events("decide_for_me_no_match").length, 0);
 
   fail = false;
+  let release: (dishes: DishDetail[]) => void = () => undefined;
+  serve(() => new Promise<DishDetail[]>((resolve) => (release = resolve)));
+  const panel = view.findByText("Couldn't load picks");
   await view.press(view.findByText("Try again"));
+  // The retry keeps the panel up with a busy button instead of flashing the loading page.
+  assert.equal(view.findByText("Couldn't load picks"), panel);
+  assert.equal(view.findByLabel("Finding a dish near you"), null);
+  await act(async () => release([dish("a", "Chicken Rice")]));
+  await view.settle();
   assert.match(view.text(), /Chicken Rice/);
 });
 
@@ -731,4 +753,30 @@ test("R5-10 the open answer is a row under the grid labelled Any is fine, not a 
   assert.equal(view.findByLabel("Decide for me"), null, "no Decide for me tile in the grid");
   await view.press(view.findByLabel("Any is fine"));
   assert.match(view.text(), /QUESTION 2 OF 4/);
+});
+
+test("a sold-out dish is never dealt, and a drink waits until no meal is left", async () => {
+  serve([
+    dish("kopi", "Kopi O", { course: "drink" }),
+    dish("gone", "Chicken Rice", { availabilityFlags: ["sold_out"] }),
+    dish("meal", "Fish Soup"),
+  ]);
+  const view = await renderResult({ surface: "push" });
+  assert.ok(view.findByLabel(/^Fish Soup at/));
+  assert.doesNotMatch(view.text(), /Chicken Rice|Kopi O/);
+});
+
+test("a palate line that says nothing about the diner gives way to the chip's own reason", async () => {
+  useSessionStore.setState({ hasSkippedTasteQuiz: false });
+  useProfileStore.setState((state) => ({
+    profile: {
+      ...state.profile,
+      tasteVector: { sweet: 2, spicy: 5, sour: 9, salty: 2, rich: 2, aromatic: 2 },
+    },
+  }));
+  serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
+  const view = await renderResult({ surface: "push" });
+  // This palate shares no strong taste with the dish, so the palate line would be generic.
+  assert.ok(view.findByLabel(/^Chicken Rice at Chicken Rice Stall\. Close by and a good fit\./));
+  assert.doesNotMatch(view.text(), /Balanced pick near you/);
 });

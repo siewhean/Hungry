@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { HungryPlusPaywallScreen } from "@/features/paywall/HungryPlusPaywall";
 import { HungryPlusWelcomeSplash } from "@/features/paywall/HungryPlusWelcomeSplash";
 import type { AnalyticsClient } from "@/features/paywall/hungryPlusAnalytics";
@@ -34,6 +35,14 @@ export function HungryPlusPaywallRouteScreen({ navigation, route }: Props) {
     }),
     [],
   );
+
+  // Hungry+ has no shipped perk yet, so production builds never show it (featureFlags.ts). A deep
+  // link that still lands here goes straight back.
+  const paywallEnabled = FEATURE_FLAGS.hungryPlusPaywallEnabled;
+  useEffect(() => {
+    if (!paywallEnabled && navigation.canGoBack()) navigation.goBack();
+  }, [navigation, paywallEnabled]);
+  if (!paywallEnabled) return null;
 
   if (showWelcomeSplash) {
     return (

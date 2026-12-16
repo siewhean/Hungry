@@ -3,6 +3,7 @@ import { View } from "react-native";
 
 import { AppSymbol, AppText, Button } from "@/components/ui";
 import { successHaptic } from "@/lib/haptics";
+import { reportError } from "@/lib/monitoring/reportError";
 import { useMascotStore } from "@/store/useMascotStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -40,6 +41,10 @@ export function VisitCheckInBanner() {
       completeVisitCheckIn();
       successHaptic();
       showToast({ message: `Marked ${pendingVisit.dishName} as tried.`, tone: "success" });
+    } catch (error) {
+      // The banner stays up so the diner can try again; the failure is said, not swallowed.
+      reportError(error, { surface: "visit_checkin_banner", action: "mark_tried" });
+      showToast({ message: "Couldn't mark it as tried. Try again.", tone: "warning" });
     } finally {
       setBusy(false);
     }

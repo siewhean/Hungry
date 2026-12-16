@@ -124,6 +124,9 @@ export function SegmentedPillControl<T extends string = string>({
             accessibilityRole="tab"
             accessibilityLabel={option.accessibilityLabel ?? option.label}
             accessibilityState={{ selected }}
+            // react-native-web drops accessibilityState.selected on a pressable, so the web build
+            // and the render tests read the selected tab from aria-selected.
+            aria-selected={selected}
             onPress={() => {
               if (!selected) {
                 selectHaptic();

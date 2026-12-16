@@ -45,7 +45,12 @@ import { useHungryTheme } from "@/theme";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { getHomeBitesFeed } from "@/features/home/bites";
 import type { Bite } from "@/lib/services/types";
-import { getDataRepository, getServiceProvider } from "@/lib/services/serviceProvider";
+import {
+  getDataRepository,
+  getHungryService,
+  getServiceProvider,
+} from "@/lib/services/serviceProvider";
+import type { CatalogPageRequest, CatalogRawDishCard } from "@/lib/services/catalog";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
@@ -55,11 +60,13 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { groupBitesByStall, type QuickBiteStallItem } from "@/features/discover/stallGroups";
 import {
   BUDGET_PRICE_CEILING,
+  DISCOVER_FEED_LIMIT,
   TOP_RATED_MIN_RATING,
+  createFeedDishLookup,
   getDiscoverBiteCollection,
   getDiscoverBiteDistance,
   getDiscoverBites,
-  getDiscoverFeedBites,
+  searchResultToDiscoverBite,
   type DiscoverCollection,
   type DiscoverDishLookup,
   type VenueHoursLookup,
@@ -68,14 +75,82 @@ import { getRailHandoff } from "@/features/discover/railHandoff";
 import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useEndlessDishRail";
 import { MEAL_RAILS, bitesForMealPeriod } from "@/features/discover/personalRails";
 import { resolveFoodOpenness } from "@/lib/ai/exploration";
+import { isDishSafe } from "@/lib/ai/dietaryGate";
 import { appendRankedPages, recommendBites } from "@/lib/ai/recommendationEngine";
 import type { DishDetail } from "@/types/domain";
 
 /**
  * Live bites already carry the feed's name, price, rating, photo and distance, so the rails
- * look nothing up: the synchronous repository would download whole tables to answer.
+ * look nothing up: the synchronous repository would download whole tables to answer. Until the
+ * feed lands nothing is known; after that the feed's own dish rows answer (see loadLiveFeed).
  */
 const LIVE_FEED_DISH_LOOKUP: DiscoverDishLookup = { getDishById: () => undefined };
+
+/**
+ * The same feed read the Discover rails use (one get_discovery_feed_by_location call), kept with
+ * its dish rows. The rows carry the dietary flags, so a diner's needs can filter the live list:
+ * without them every bite was unknown and a halal or vegetarian diner saw nothing at all.
+ */
+async function loadLiveFeed(options: {
+  areaName?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusMeters: number;
+}): Promise<{
+  bites: Bite[];
+  venueHours: VenueHoursLookup;
+  isFallback: boolean;
+  dishLookup: DiscoverDishLookup;
+}> {
+  const feed = await getHungryService().discovery.listDiscoveryFeedByLocation({
+    areaName: options.areaName,
+    lat: options.latitude,
+    lng: options.longitude,
+    radiusMeters: options.radiusMeters,
+    limit: DISCOVER_FEED_LIMIT,
+  });
+  const results = feed?.results ?? [];
+  const hoursByVenueId = new Map(
+    (feed?.venues ?? []).map((venue) => [venue.id, venue.operatingHours] as const),
+  );
+  return {
+    bites: results.map(searchResultToDiscoverBite),
+    venueHours: (venueId) => hoursByVenueId.get(venueId) || undefined,
+    isFallback: Boolean(feed?.isFallback),
+    dishLookup: createFeedDishLookup(results),
+  };
+}
+
+type EndlessRequest = Omit<CatalogPageRequest, "cursor" | "limit">;
+
+/** The dietary tags the catalogue indexes; asking it for any other would return nothing. */
+const SERVER_DIETARY_FLAGS = new Set(["halal", "vegetarian", "vegan"]);
+
+/**
+ * The catalogue pages behind the feed ask the server for the needs it indexes, so a page is not
+ * mostly dishes the diner cannot eat. Vegan is the stricter tag: asking for vegetarian too would
+ * miss vegan dishes not also tagged vegetarian. Every need is still checked on each card
+ * (`meetsDietaryNeeds`), because the cards become bites with no flags of their own.
+ */
+export function withDietaryNeeds(
+  request: EndlessRequest | null,
+  needs: readonly string[],
+): EndlessRequest | null {
+  if (!request || needs.length === 0) return request;
+  let flags = [...new Set([...(request.dietaryFlags ?? []), ...needs])].filter((flag) =>
+    SERVER_DIETARY_FLAGS.has(flag),
+  );
+  if (flags.includes("vegan")) flags = flags.filter((flag) => flag !== "vegetarian");
+  return flags.length ? { ...request, dietaryFlags: flags } : request;
+}
+
+/** True when a catalogue card carries every dietary need, the same rule as isDishSafe. */
+export function meetsDietaryNeeds(
+  card: Pick<CatalogRawDishCard, "dietaryFlags">,
+  needs: readonly string[],
+): boolean {
+  return needs.every((flag) => card.dietaryFlags.includes(flag));
+}
 
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
 type QuickBitesRoute = RouteProp<RootStackParamList, "QuickBites">;
@@ -179,6 +254,7 @@ const QuickBiteGridCard = React.memo(
         onPressIn={() => onPrefetch(item)}
         ratingLabel={rating}
         title={item.dishName}
+        titleLines={3}
         width={itemWidth}
       >
         <QuickBiteImagePlaceholder height={itemWidth * PHOTO_GRID_CARD_RATIO} />
@@ -327,7 +403,8 @@ export function QuickBitesScreen() {
     () => (isSupabaseDataSource ? [] : getDiscoverBites()),
     [isSupabaseDataSource],
   );
-  const dishLookup = isSupabaseDataSource ? LIVE_FEED_DISH_LOOKUP : undefined;
+  const [feedLookup, setFeedLookup] = useState<DiscoverDishLookup>(LIVE_FEED_DISH_LOOKUP);
+  const dishLookup = isSupabaseDataSource ? feedLookup : undefined;
   // Seed immediately with Home's exact dishes when opened from a Home rail chevron.
   const [bites, setBites] = useState<Bite[]>(() =>
     seedBites.length > 0 ? seedBites : isSupabaseDataSource ? [] : fallbackBites,
@@ -371,13 +448,14 @@ export function QuickBitesScreen() {
       try {
         if (isSupabaseDataSource) {
           if (seedBites.length === 0) setIsLoading(true);
-          const feed = await getDiscoverFeedBites({
+          const feed = await loadLiveFeed({
             areaName: manualLocation,
             latitude: currentLocation.latitude,
             longitude: currentLocation.longitude,
             radiusMeters: DISCOVER_AREA_RADIUS_METERS,
           });
           if (!isActive) return;
+          setFeedLookup(feed.dishLookup);
           setBites(feed.bites);
           setVenueHours(() => feed.venueHours);
           // An empty answer from the offline cache is a failed read, not "nothing nearby".
@@ -434,7 +512,18 @@ export function QuickBitesScreen() {
     return { ...base, sort: "quality" as const };
   }, [collection, currentLocation, handoff, isSupabaseDataSource, mealPeriod]);
 
-  const endlessRail = useEndlessDishRail(endlessRequest);
+  // Catalogue cards are checked against every need before they become flagless bites.
+  const dietaryKeep = useMemo(
+    () => ({
+      keep: (card: CatalogRawDishCard) => meetsDietaryNeeds(card, dietaryPreferences),
+      keepKey: dietaryPreferences.join(","),
+    }),
+    [dietaryPreferences],
+  );
+  const endlessRail = useEndlessDishRail(
+    withDietaryNeeds(endlessRequest, dietaryPreferences),
+    dietaryKeep,
+  );
   const hawkerEndlessRequest = useMemo(() => {
     if (!isSupabaseDataSource || mealPeriod) return null;
     if (collection !== "quickBites" && collection !== "budget") return null;
@@ -449,7 +538,10 @@ export function QuickBitesScreen() {
       ...(collection === "budget" ? { maxPrice: BUDGET_PRICE_CEILING - 0.01 } : {}),
     };
   }, [collection, currentLocation, isSupabaseDataSource, mealPeriod]);
-  const hawkerEndlessRail = useEndlessDishRail(hawkerEndlessRequest);
+  const hawkerEndlessRail = useEndlessDishRail(
+    withDietaryNeeds(hawkerEndlessRequest, dietaryPreferences),
+    dietaryKeep,
+  );
   const [maxScrolledIndex, setMaxScrolledIndex] = useState(0);
   const quickBiteDishMap = useMemo(() => {
     const map = new Map<string, DishDetail>();
@@ -477,8 +569,15 @@ export function QuickBitesScreen() {
     }).bites;
 
     // Keep Home's exact seedBites first in exact order, then append the rest of the area feed.
-    const seedIds = new Set(seedBites.map((bite) => bite.dishId));
-    const merged: Bite[] = [...seedBites];
+    // A seed the feed knows to clash with the diner's needs is left out, like any other dish.
+    const safeSeeds = dietaryPreferences.length
+      ? seedBites.filter((bite) => {
+          const dish = dishLookup?.getDishById(bite.dishId);
+          return !dish || isDishSafe(dish, dietaryPreferences);
+        })
+      : seedBites;
+    const seedIds = new Set(safeSeeds.map((bite) => bite.dishId));
+    const merged: Bite[] = [...safeSeeds];
     for (const bite of rankedArea) {
       if (seedIds.has(bite.dishId)) continue;
       seedIds.add(bite.dishId);
@@ -531,7 +630,9 @@ export function QuickBitesScreen() {
     () =>
       appendRankedPages(baseBites, orderedPages, quickBiteDishMap, {
         tasteVector,
-        dietaryFlags: dietaryPreferences,
+        // Every page card already met the diner's needs (dietaryKeep), and the bites carry no
+        // flags to check again here: gating them on a missing dish would drop every one.
+        dietaryFlags: [],
         openness: foodOpenness,
         enableDistanceDecay: false,
         sessionSeed,
@@ -543,7 +644,6 @@ export function QuickBitesScreen() {
     [
       baseBites,
       coursePolicy,
-      dietaryPreferences,
       quickBiteDishMap,
       foodOpenness,
       mealPeriod,

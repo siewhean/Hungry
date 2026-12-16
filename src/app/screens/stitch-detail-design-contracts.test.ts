@@ -9,9 +9,15 @@ const dish = readRepoFile("src/app/screens/detail/DishDetailScreenV2.tsx");
 test("Stitch stall layout keeps catalogue and review evidence dynamic", () => {
   assert.match(stall, /<DetailCollapsingHeader/);
   // The whole menu is titled "Menu", not "Signature dishes" (STALL-10).
-  assert.match(stall, /<AppText variant="h2">Menu<\/AppText>/);
+  assert.match(
+    stall,
+    /<AppText(?: accessibilityRole="header")? variant="h2">\s*Menu\s*<\/AppText>/,
+  );
   assert.doesNotMatch(stall, /Signature dishes/);
-  assert.match(stall, /<AppText variant="h2">Reviews<\/AppText>/);
+  assert.match(
+    stall,
+    /<AppText(?: accessibilityRole="header")? variant="h2">\s*Reviews\s*<\/AppText>/,
+  );
   assert.doesNotMatch(stall, /Community Highlights/);
   assert.match(stall, /ratingSummary\s*\?/);
   // Menu tiles and rows live in StallMenuDish.

@@ -362,48 +362,33 @@ export function ReviewFeedScreen({
   const isFocused = useIsFocused();
   const showToast = useUIStore((state) => state.showToast);
 
-  const initialWarmCache = useMemo(
-    () => (serviceProviderMode === "mock" ? null : getCachedReviewFeedPage()),
-    // Read once on mount so cached warm reviews render with zero skeleton delay.
-
-    [],
-  );
-  const initialWarmItems = useMemo(
-    () =>
-      initialWarmCache?.page.entries.map((entry) => ({
-        review: entry.review,
-        dish: repository.getDishById(entry.dishId),
-        dishId: entry.dishId,
-        dishName: entry.dishName,
-        venueName: entry.venueName,
-        venueId: entry.venueId,
-        interactionId: makeReviewInteractionId(entry.dishId, entry.review.id, 0),
-      })) ?? null,
-
-    [],
-  );
-
   const [chipId, setChipId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  // The last first page this account saw fills the grid at once; the load on first focus then
-  // replaces it with the server's answer.
-  const rememberedFeed = useMemo(
-    () => (serviceProviderMode === "mock" ? undefined : readRememberedReviewFeed(viewerId)),
+  // The grid starts from what is already on the device, so it never waits on a skeleton when a
+  // page is at hand: Splash's warm page first (it is this launch's server answer), otherwise the
+  // last first page this account saw. A warm page keeps its fetch time, so first focus only tops
+  // it up once it is stale; a remembered page counts as never loaded, so first focus replaces it.
+  const initialSeed = useMemo(() => {
+    if (serviceProviderMode === "mock") return null;
+    const warm = getCachedReviewFeedPage();
+    if (warm) return warm;
+    const remembered = readRememberedReviewFeed(viewerId);
+    return remembered ? { page: remembered, fetchedAt: 0 } : null;
     // Read once, when the tab mounts.
-
-    [],
-  );
+  }, []);
   const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(() =>
-    rememberedFeed ? rememberedFeed.entries.map((entry) => toFeedItem(repository, entry)) : null,
+    initialSeed ? initialSeed.page.entries.map((entry) => toFeedItem(repository, entry)) : null,
   );
   const [serviceLoadFailed, setServiceLoadFailed] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  /** Bumped by "Try again" after a failed search, so the same query is asked again. */
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [searchState, setSearchState] = useState<ReviewSearchState | null>(null);
   const searchLoadIdRef = useRef(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(
-    rememberedFeed?.hasMore ?? false,
+    initialSeed?.page.hasMore ?? false,
   );
   // Bumped when saved blocks load or a report/block succeeds, so the feed re-filters.
   const [safetyFilterVersion, setSafetyFilterVersion] = useState(0);
@@ -412,14 +397,14 @@ export function ReviewFeedScreen({
   /** True while reviews from the service are on screen (a failed refresh keeps them). */
   const hasLoadedItemsRef = useRef(false);
   hasLoadedItemsRef.current = (serviceReviewItems?.length ?? 0) > 0;
-  const lastServiceLoadAtRef = useRef(initialWarmCache?.fetchedAt ?? 0);
+  const lastServiceLoadAtRef = useRef(initialSeed?.fetchedAt ?? 0);
   /** Where the next older page starts: the last raw row of the last page, not the last shown. */
   const feedCursorRef = useRef<{ before: string; beforeId: string } | undefined>(
-    rememberedFeed?.nextCursor,
+    initialSeed?.page.nextCursor,
   );
   /** Newest created_at loaded, so a refocus asks only for newer reviews. */
   const newestCreatedAtRef = useRef<string | undefined>(
-    rememberedFeed?.entries[0]?.review.createdAt,
+    initialSeed?.page.entries[0]?.review.createdAt,
   );
   const searchBarWidth = screenWidth - spacing[8];
   const tileSize = (screenWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
@@ -506,8 +491,9 @@ export function ReviewFeedScreen({
           showToast({ message: "Could not load more reviews.", tone: "warning" });
           return;
         }
-        // A failed top-up keeps what is on screen.
-        if (mode !== "replace") return;
+        // A failed top-up keeps what is on screen. With nothing on screen it is a failed load:
+        // say so and offer a retry rather than leaving the skeleton up.
+        if (mode === "prepend" && hasLoadedItemsRef.current) return;
         if (hasLoadedItemsRef.current) {
           // A failed pull-to-refresh keeps the grid and says so; the error state is only for
           // an empty grid.
@@ -596,8 +582,9 @@ export function ReviewFeedScreen({
     const timer = setTimeout(() => setDebouncedQuery(trimmedQuery), REVIEW_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [trimmedQuery]);
-  // Clearing the box shows the grid at once, without waiting out the debounce.
-  const activeQuery = trimmedQuery ? debouncedQuery : "";
+  // Clearing the box shows the grid at once, without waiting out the debounce. Until the debounce
+  // catches up with what is typed, no server query is in force, so a stale answer never shows.
+  const activeQuery = trimmedQuery === debouncedQuery ? debouncedQuery : "";
   const serverSearching =
     serviceProviderMode !== "mock" && activeQuery.length >= REVIEW_SEARCH_MIN_LENGTH;
 
@@ -635,7 +622,7 @@ export function ReviewFeedScreen({
     return () => {
       searchLoadIdRef.current += 1;
     };
-  }, [activeQuery, serverSearching, toServiceFeedItem]);
+  }, [activeQuery, searchAttempt, serverSearching, toServiceFeedItem]);
 
   const loadMoreSearchResults = useCallback(async () => {
     const current = searchState;
@@ -830,7 +817,24 @@ export function ReviewFeedScreen({
     tasteVector,
     trimmedQuery,
   ]);
-  const searchHasMore = Boolean(serverSearchItems && searchState?.hasMore);
+  // A search that has not answered yet, or that failed, is not "no matches": the grid and the
+  // count wait for the server, and a failure offers a retry of the same query.
+  const wantsSearch =
+    serviceProviderMode !== "mock" && trimmedQuery.length >= REVIEW_SEARCH_MIN_LENGTH;
+  const searchFailed =
+    wantsSearch && searchState?.query === trimmedQuery && searchState.status === "failed";
+  const searchPending = wantsSearch && !searchFailed && !serverSearchItems;
+  const searchHasMore = serverSearchItems ? Boolean(searchState?.hasMore) : hasMoreServiceReviews;
+  const canDisplayResultCount =
+    !searchPending &&
+    !searchFailed &&
+    (filteredReviews.length > 0 ||
+      (!searchHasMore &&
+        (serverSearchItems !== null || (!isServiceFeedLoading && !serviceLoadFailed))));
+  const retrySearch = useCallback(() => {
+    setSearchState(null);
+    setSearchAttempt((attempt) => attempt + 1);
+  }, []);
   const railReviews = useMemo(() => filteredReviews.map((item) => item.review), [filteredReviews]);
 
   // review_tile_labels_v1: exposure only once a focused, non-empty live grid is on screen (the
@@ -1048,11 +1052,22 @@ export function ReviewFeedScreen({
           />
         ) : null}
 
-        <ReviewSearchQuerySummary
-          query={searchQuery}
-          count={filteredReviews.length}
-          hasMore={searchHasMore}
-        />
+        {searchFailed && filteredReviews.length ? (
+          <AppText
+            variant="micro"
+            tone="secondary"
+            accessibilityLiveRegion="polite"
+            style={{ paddingHorizontal: spacing[1] }}
+          >
+            Couldn&apos;t search all reviews. Showing matches from loaded reviews.
+          </AppText>
+        ) : canDisplayResultCount ? (
+          <ReviewSearchQuerySummary
+            query={searchQuery}
+            count={filteredReviews.length}
+            hasMore={searchHasMore}
+          />
+        ) : null}
       </View>
 
       {/* Photo grid */}
@@ -1110,26 +1125,38 @@ export function ReviewFeedScreen({
               ) : null
             }
             ListEmptyComponent={
-              serviceLoadFailed ? (
+              searchPending ? (
+                <AppText
+                  variant="bodySmall"
+                  tone="secondary"
+                  accessibilityLiveRegion="polite"
+                  style={{ padding: spacing[4], textAlign: "center" }}
+                >
+                  Searching reviews…
+                </AppText>
+              ) : searchFailed ? (
+                <EmptyState
+                  title="Couldn't search reviews"
+                  body="Check your connection and try again."
+                  ctaLabel="Try again"
+                  onPress={retrySearch}
+                />
+              ) : serviceLoadFailed && !serverSearchItems ? (
                 <EmptyState
                   title="Couldn't load reviews"
                   body="Check your connection and try again."
                   ctaLabel="Try again"
                   onPress={handleRetry}
                 />
-              ) : searchQuery ? (
+              ) : trimmedQuery && searchHasMore ? (
                 <EmptyState
-                  title="No reviews found"
-                  body={
-                    serverSearchItems
-                      ? "Try a different dish, stall or taste."
-                      : searchState?.status === "failed"
-                        ? "Couldn't search every review. Showing the latest ones only."
-                        : serverSearching
-                          ? "Searching every review…"
-                          : "Try a different search term."
-                  }
+                  title="No matches in the reviews loaded so far"
+                  ctaLabel="Show more reviews"
+                  ctaLoading={isLoadingMore}
+                  onPress={() => void handleLoadMore()}
                 />
+              ) : trimmedQuery ? (
+                <EmptyState title="No reviews found" body="Try a different dish, stall or taste." />
               ) : activeChip && activeChip.kind !== "all" && allReviews.length > 0 ? (
                 <EmptyState
                   title={

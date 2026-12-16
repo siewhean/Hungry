@@ -156,7 +156,13 @@ export function DecideCard({
             {reason}
           </AppText>
         </View>
-        <AppText variant="h1" numberOfLines={2} style={{ color: palette.textOnDark }}>
+        <AppText
+          variant={dish.name.length > 36 || width < 280 ? "h2" : "h1"}
+          numberOfLines={4}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={{ color: palette.textOnDark }}
+        >
           {dish.name}
         </AppText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>

@@ -1,4 +1,5 @@
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -9,6 +10,7 @@ import {
 } from "react-native";
 import Animated, {
   runOnJS,
+  useAnimatedReaction,
   useAnimatedScrollHandler,
   useSharedValue,
 } from "react-native-reanimated";
@@ -17,7 +19,15 @@ import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useCallback, useEffect, useState, useRef, useMemo, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  useMemo,
+  type ReactNode,
+} from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -109,10 +119,19 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { openMerchantProfileLink, openTrustedMapsUrl } from "@/lib/security/safeLinking";
 import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
 import {
+  activeSectionIndex,
   ALL_MENU_CATEGORY,
-  compareMenuCategories,
-  inferDishCategory,
+  allListedFoodHalal,
+  countMenuSectionRows,
+  groupMenuSections,
+  isHalalCertifiedStall,
+  menuSectionRowKey,
+  rowsThroughSection,
+  sliceMenuSections,
+  type MenuSection,
 } from "@/features/detail/menuCategory";
+import { MenuSectionBar } from "@/components/stall/MenuSectionBar";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
   buildStallMapsUrl,
   formatDistanceFromUser,
@@ -176,6 +195,12 @@ const STALL_REVIEW_PAGE_SIZE = 10;
 /** Photos in the hero pager: owner cover, stall photo, dish photos, then review photos. */
 const HERO_PHOTO_LIMIT = 8;
 const MENU_GRID_COLUMNS = 2;
+/** The collapsed title bar's height below the safe area (DetailCollapsingHeader). */
+const COLLAPSED_HEADER_HEIGHT = 60;
+/** The section bar pinned under the title bar while the diner reads the menu. */
+const PINNED_SECTION_BAR_HEIGHT = 60;
+/** After a tap on a section, scroll updates wait this long so the chip does not flicker. */
+const SECTION_TAP_LOCK_MS = 900;
 type StallMenuCursor = VenueMenuCursor | string;
 
 /**
@@ -299,6 +324,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const nearMenuEnd = useSharedValue(false);
   const loadMoreMenuItemsRef = useRef<() => void>(() => undefined);
   const loadMoreMenuItems = useCallback(() => loadMoreMenuItemsRef.current(), []);
+  // One stable callback for every menu row, so the memoised rows do not re-render each time
+  // the page does. The ref is pointed at the current handler on every render.
+  const openMenuDishRef = useRef<(dish: DishDetail) => void>(() => undefined);
+  const openMenuDish = useCallback((dish: DishDetail) => openMenuDishRef.current(dish), []);
+  const selectMenuSectionRef = useRef<(key: string) => void>(() => undefined);
+  const onSelectMenuSection = useCallback((key: string) => selectMenuSectionRef.current(key), []);
   const onScroll = useAnimatedScrollHandler((event) => {
     heroScrollY.value = event.contentOffset.y;
     const reached = event.contentOffset.y + event.layoutMeasurement.height >= menuLoadAt.value;
@@ -438,6 +469,50 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
   const { width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
+  // Where content meets the collapsed title bar: section jumps land just below it.
+  const collapsedHeaderHeight = insets.top + COLLAPSED_HEADER_HEIGHT;
+
+  // Which part of the page is being read, worked out on the UI thread from the scroll offset.
+  // React state changes only when the part changes, never per scroll event.
+  // Tops (in the scroll content) of the Menu and Reviews sections, for the jump pills.
+  const jumpTops = useSharedValue<number[]>([]);
+  // Tops of the menu's drawn section headers, and where the section bar pins (from, to).
+  const menuSectionTops = useSharedValue<number[]>([]);
+  const menuBarZone = useSharedValue<number[]>([Number.POSITIVE_INFINITY, 0]);
+  const [activeJumpIndex, setActiveJumpIndex] = useState(-1);
+  const [activeMenuSectionKey, setActiveMenuSectionKey] = useState<string>();
+  const [menuBarPinned, setMenuBarPinned] = useState(false);
+  const shownMenuSectionKeysRef = useRef<string[]>([]);
+  const sectionTapLockRef = useRef<{ key: string; until: number } | null>(null);
+  const followMenuSection = useCallback((index: number) => {
+    const lock = sectionTapLockRef.current;
+    if (lock && Date.now() < lock.until) return;
+    const keys = shownMenuSectionKeysRef.current;
+    setActiveMenuSectionKey(keys[Math.max(0, Math.min(index, keys.length - 1))]);
+  }, []);
+  useAnimatedReaction(
+    () => activeSectionIndex(jumpTops.value, heroScrollY.value + collapsedHeaderHeight + 8),
+    (index, previous) => {
+      if (index !== previous) runOnJS(setActiveJumpIndex)(index);
+    },
+    [collapsedHeaderHeight],
+  );
+  useAnimatedReaction(
+    () => {
+      const line = heroScrollY.value + collapsedHeaderHeight;
+      const zone = menuBarZone.value;
+      return {
+        index: activeSectionIndex(menuSectionTops.value, line + PINNED_SECTION_BAR_HEIGHT + 8),
+        pinned: line >= zone[0] && line + PINNED_SECTION_BAR_HEIGHT < zone[1],
+      };
+    },
+    (current, previous) => {
+      if (current.index !== previous?.index) runOnJS(followMenuSection)(current.index);
+      if (current.pinned !== previous?.pinned) runOnJS(setMenuBarPinned)(current.pinned);
+    },
+    [collapsedHeaderHeight],
+  );
   const shareSheetRef = useRef<BottomSheetModal>(null);
   const incrementShare = useSocialStore((state) => state.incrementShare);
   const [isSubmittingMenuPhoto, setIsSubmittingMenuPhoto] = useState(false);
@@ -550,12 +625,19 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const [activeMenuCategory, setActiveMenuCategory] = useState(ALL_MENU_CATEGORY);
   const [activeDietaryFlags, setActiveDietaryFlags] = useState<string[]>([]);
   const [hoursExpanded, setHoursExpanded] = useState(false);
-  const [activeJumpTab, setActiveJumpTab] = useState<"overview" | "menu" | "reviews">("overview");
   const [menuQuery, setMenuQuery] = useState("");
   const [visibleMenuItemCount, setVisibleMenuItemCount] = useState(INITIAL_MENU_ITEM_COUNT);
   const contentBodyLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const menuSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const reviewsSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
+  // The menu's nested layout, each y relative to its parent: the block under the Menu heading,
+  // the sectioned list inside it, the inline section bar, and each section header in the list.
+  const menuDishesLayoutRef = useRef<{ y: number; height: number } | null>(null);
+  const menuGroupsYRef = useRef<number | null>(null);
+  const inlineSectionBarYRef = useRef<number | null>(null);
+  const sectionHeaderYRef = useRef(new Map<string, number>());
+  // A tapped section that was not drawn yet: scroll to it once its header has laid out.
+  const pendingSectionScrollRef = useRef<string | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
   const trackedStallViewId = useRef<string | null>(null);
   const trackedPromotionEvents = useRef<Set<string>>(new Set());
@@ -920,30 +1002,40 @@ export function StallDetailScreen({ navigation, route }: Props) {
     () => deriveStallCommunityReviews(reviewEntries, reviewEntries.length),
     [reviewEntries],
   );
-  // "Photos from reviews" rail: newest reviews first, at most 12 photos.
+  // "Photos from reviews" rail: newest reviews first, at most 12 photos. Tiles load the small
+  // copies (photoThumbnails) and full screen opens the originals.
+  const reviewThumbnailsById = useMemo(
+    () => new Map(reviewEntries.map((entry) => [entry.review.id, entry.review.photoThumbnails])),
+    [reviewEntries],
+  );
+  const stallReviewPhotoPairs = useMemo(
+    () =>
+      communityReviews
+        .flatMap((review) =>
+          review.photos.map((url, index) => ({
+            url,
+            thumbnail: reviewThumbnailsById.get(review.reviewId)?.[index] ?? "",
+          })),
+        )
+        .slice(0, 12),
+    [communityReviews, reviewThumbnailsById],
+  );
   const stallReviewPhotos = useMemo(
-    () => communityReviews.flatMap((review) => review.photos).slice(0, 12),
-    [communityReviews],
+    () => stallReviewPhotoPairs.map((pair) => pair.url),
+    [stallReviewPhotoPairs],
+  );
+  const stallReviewThumbnails = useMemo(
+    () => stallReviewPhotoPairs.map((pair) => pair.thumbnail),
+    [stallReviewPhotoPairs],
   );
   const stallDietarySummary = useMemo(() => summarizeStallDietaryFlags(dishes), [dishes]);
-  // Halal shows on the stall itself: the stall's own tag (MUIS certified), or every listed dish halal.
-  const isHalalStall =
-    Boolean(venue?.dietaryTags?.includes("halal")) ||
-    stallDietarySummary.some(
-      (item) => item.flag === "halal" && item.allDishes && item.dishCount > 0,
-    );
-  const menuCategoryByDishId = useMemo(() => {
-    return Object.fromEntries(dishes.map((dish) => [dish.id, inferDishCategory(dish)]));
-  }, [dishes]);
-  const menuCategories = useMemo(() => {
-    const categorySet = new Set(Object.values(menuCategoryByDishId));
-    const sortedCategories = [...categorySet].sort(compareMenuCategories);
-    return [ALL_MENU_CATEGORY, ...sortedCategories];
-  }, [menuCategoryByDishId]);
-  // The server returns the menu in search-rank order, which reads as random on a menu:
-  // group by category (the chip order), then A-Z within it. Dishes the stall features go
-  // first (R4-2) unless they are sold out, so "Stall's pick" is something the diner can order.
-  // With a trusted palate, dishes close to it are tagged "Likely a match" and lead their category.
+  // The green tag is the stall's own MUIS certification, read from the stall row. Dishes never
+  // turn it on: a few loaded dishes marked halal are not a certificate.
+  const isHalalStall = isHalalCertifiedStall(venue?.dietaryTags);
+  // Every page of the menu is in: section counts are final and menu-wide notes can be shown.
+  const menuComplete = menuStatus === "ready" && !menuNextCursor && !staleMenu;
+  const allFoodHalal = !isHalalStall && allListedFoodHalal(dishes, menuComplete);
+  // With a trusted palate, dishes close to it are tagged "Likely a match" and lead their section.
   const skippedTasteQuiz = useSessionStore((state) => state.hasSkippedTasteQuiz);
   const tasteInteractionEvents = useProfileStore((state) => state.tasteInteractionEvents);
   const palate = useMemo(
@@ -963,48 +1055,92 @@ export function StallDetailScreen({ navigation, route }: Props) {
     ],
   );
   const likelyMatchIds = useMemo(() => likelyMatchDishIds(dishes, palate), [dishes, palate]);
-  const orderedMenuDishes = useMemo(() => {
-    return [...dishes].sort(
-      (left, right) =>
-        Number(isStallsPick(right.availabilityFlags)) -
-          Number(isStallsPick(left.availabilityFlags)) ||
-        compareMenuCategories(
-          menuCategoryByDishId[left.id] ?? "",
-          menuCategoryByDishId[right.id] ?? "",
-        ) ||
-        Number(likelyMatchIds.has(right.id)) - Number(likelyMatchIds.has(left.id)) ||
-        left.name.localeCompare(right.name),
-    );
-  }, [dishes, likelyMatchIds, menuCategoryByDishId]);
+  // Inside a section: dishes the stall features first (R4-2) unless sold out, so "Stall's pick"
+  // is something the diner can order, then likely matches, then A to Z. The server's order is
+  // search rank, which reads as random on a menu.
+  const compareMenuDishes = useCallback(
+    (left: DishDetail, right: DishDetail) =>
+      Number(isStallsPick(right.availabilityFlags)) -
+        Number(isStallsPick(left.availabilityFlags)) ||
+      Number(likelyMatchIds.has(right.id)) - Number(likelyMatchIds.has(left.id)) ||
+      left.name.localeCompare(right.name),
+    [likelyMatchIds],
+  );
+  // Every section of the loaded menu, for the filter sheet. Sections grow as pages load.
+  const allMenuSections = useMemo(
+    () => groupMenuSections(dishes, { compareDishes: compareMenuDishes }),
+    [compareMenuDishes, dishes],
+  );
+  const menuCategories = useMemo(
+    () => [ALL_MENU_CATEGORY, ...allMenuSections.map((section) => section.title)],
+    [allMenuSections],
+  );
   const trimmedMenuQuery = menuQuery.trim().toLowerCase();
-  const filteredMenuDishes = useMemo(() => {
-    const inCategory =
-      activeMenuCategory === ALL_MENU_CATEGORY
-        ? orderedMenuDishes
-        : orderedMenuDishes.filter((dish) => menuCategoryByDishId[dish.id] === activeMenuCategory);
+  // Search and dietary needs narrow the dishes first; the sections are then built from what is
+  // left, so a header never sits over an empty section.
+  const menuMatchingDishes = useMemo(() => {
     // Every picked dietary need must be on the dish.
     const forDiet = activeDietaryFlags.length
-      ? inCategory.filter((dish) =>
+      ? dishes.filter((dish) =>
           activeDietaryFlags.every((flag) =>
             (dish.dietaryFlags ?? []).some((value) => value === flag),
           ),
         )
-      : inCategory;
+      : dishes;
     return trimmedMenuQuery
       ? forDiet.filter((dish) => dish.name.toLowerCase().includes(trimmedMenuQuery))
       : forDiet;
-  }, [
-    activeDietaryFlags,
-    activeMenuCategory,
-    menuCategoryByDishId,
-    orderedMenuDishes,
-    trimmedMenuQuery,
-  ]);
-  const visibleMenuDishes = useMemo(
-    () => filteredMenuDishes.slice(0, visibleMenuItemCount),
-    [filteredMenuDishes, visibleMenuItemCount],
+  }, [activeDietaryFlags, dishes, trimmedMenuQuery]);
+  const matchingMenuSections = useMemo(
+    () => groupMenuSections(menuMatchingDishes, { compareDishes: compareMenuDishes }),
+    [compareMenuDishes, menuMatchingDishes],
   );
-  const hasMoreMenuItems = visibleMenuDishes.length < filteredMenuDishes.length;
+  // "All" shows every section under its header; a picked section shows just that one.
+  const menuSections = useMemo<MenuSection<DishDetail>[]>(
+    () =>
+      activeMenuCategory === ALL_MENU_CATEGORY
+        ? matchingMenuSections
+        : matchingMenuSections.filter((section) => section.title === activeMenuCategory),
+    [activeMenuCategory, matchingMenuSections],
+  );
+  const showMenuSectionHeaders = menuSections.length >= 2;
+  // Dishes the filters leave, each once (a Popular dish is also in its own section).
+  const filteredMenuDishes = useMemo(() => {
+    const seen = new Set<string>();
+    return menuSections
+      .flatMap((section) => section.dishes)
+      .filter((dish) => (seen.has(dish.id) ? false : (seen.add(dish.id), true)));
+  }, [menuSections]);
+  const menuRowCount = useMemo(() => countMenuSectionRows(menuSections), [menuSections]);
+  // The page draws the menu a batch at a time; sections past the batch wait for the scroll.
+  const visibleMenuSections = useMemo(
+    () => sliceMenuSections(menuSections, visibleMenuItemCount),
+    [menuSections, visibleMenuItemCount],
+  );
+  const visibleMenuDishCount = useMemo(
+    () =>
+      new Set(visibleMenuSections.flatMap((section) => section.dishes.map((dish) => dish.id))).size,
+    [visibleMenuSections],
+  );
+  const hasMoreMenuItems = Math.min(visibleMenuItemCount, menuRowCount) < menuRowCount;
+  // The drawn section headers, in page order (none when there is one section: no headers).
+  const shownMenuSectionKeys = useMemo(
+    () => (showMenuSectionHeaders ? visibleMenuSections.map((section) => section.key) : []),
+    [showMenuSectionHeaders, visibleMenuSections],
+  );
+  // Read by the scroll follower; set before any layout event of this render arrives.
+  useLayoutEffect(() => {
+    shownMenuSectionKeysRef.current = shownMenuSectionKeys;
+  }, [shownMenuSectionKeys]);
+  const menuSectionBarItems = useMemo(
+    () => menuSections.map(({ key, title }) => ({ key, title })),
+    [menuSections],
+  );
+  const selectedMenuSectionKey = menuSectionBarItems.some(
+    (item) => item.key === activeMenuSectionKey,
+  )
+    ? activeMenuSectionKey
+    : menuSectionBarItems[0]?.key;
   // List rows when most of the menu has no photo, tiles when it does (R4-STALL-5).
   const menuAsList = useMemo(() => shouldUseMenuList(dishes), [dishes]);
   // The next menu page is read when the diner reaches the end of what is loaded, or filters
@@ -1185,7 +1321,8 @@ export function StallDetailScreen({ navigation, route }: Props) {
   // shorter brand band with the stall's logo or initials, so a stall nobody has added to yet
   // looks like every other stall page and not like a bare form.
   const hasPhotos = heroPhotos.length > 0;
-  const heroHeight = hasPhotos ? Math.min(screenWidth, 480) : Math.min(screenWidth * 0.33, 124);
+  // Without photos the band starts under the status bar, so it is the safe area plus 110pt.
+  const heroHeight = hasPhotos ? Math.min(screenWidth, 480) : insets.top + 110;
   const headerFadeHeight = heroHeight;
   const unit = venue.unitNumber?.trim();
   const unitLabel = unit && /^\d/.test(unit) ? `#${unit}` : unit;
@@ -1262,6 +1399,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
           tone: points > 0 ? "success" : "info",
         });
       }
+    } catch (error) {
+      reportStallError(error, "check_in_again");
+      showToast({ message: "Couldn't check you in. Try again.", tone: "error" });
     } finally {
       setIsCheckingIn(false);
     }
@@ -1356,45 +1496,137 @@ export function StallDetailScreen({ navigation, route }: Props) {
     nearMenuEnd.value = false;
   };
 
+  // Where the sectioned list starts in the scroll content, once every parent has laid out.
+  const menuGroupsTop = () => {
+    const body = contentBodyLayoutRef.current;
+    const menu = menuSectionLayoutRef.current;
+    const block = menuDishesLayoutRef.current;
+    const groups = menuGroupsYRef.current;
+    if (!body || !menu || !block || groups === null) return undefined;
+    return body.y + menu.y + block.y + groups;
+  };
+
+  // Hands the UI thread the tops it compares the scroll offset with: Menu and Reviews for the
+  // jump pills, each drawn section header, and the stretch where the section bar pins.
+  const syncScrollTargets = () => {
+    const body = contentBodyLayoutRef.current;
+    const menu = menuSectionLayoutRef.current;
+    const reviews = reviewsSectionLayoutRef.current;
+    if (body && menu) {
+      jumpTops.value = [body.y + menu.y, reviews ? body.y + reviews.y : Number.POSITIVE_INFINITY];
+    }
+    const groupsTop = menuGroupsTop();
+    const block = menuDishesLayoutRef.current;
+    const barY = inlineSectionBarYRef.current;
+    if (groupsTop === undefined) {
+      menuSectionTops.value = [];
+      menuBarZone.value = [Number.POSITIVE_INFINITY, 0];
+      return;
+    }
+    menuSectionTops.value = shownMenuSectionKeys.map((key) => {
+      const y = sectionHeaderYRef.current.get(key);
+      return y === undefined ? Number.POSITIVE_INFINITY : groupsTop + y;
+    });
+    menuBarZone.value =
+      body && menu && block && barY !== null
+        ? [body.y + menu.y + block.y + barY, body.y + menu.y + menu.height]
+        : [Number.POSITIVE_INFINITY, 0];
+  };
+
   const handleContentBodyLayout = (event: LayoutChangeEvent) => {
     const { y, height } = event.nativeEvent.layout;
     contentBodyLayoutRef.current = { y, height };
     syncMenuLoadAt();
+    syncScrollTargets();
     headerLayout(staleVenue);
   };
 
   const handleReviewsSectionLayout = (event: LayoutChangeEvent) => {
     const { y, height } = event.nativeEvent.layout;
     reviewsSectionLayoutRef.current = { y, height };
+    syncScrollTargets();
+  };
+
+  const scrollToY = (y: number) => {
+    scrollRef.current?.scrollTo({ y: Math.max(0, y), animated: !reduceMotion });
   };
 
   const scrollToOverview = () => {
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    scrollToY(0);
   };
 
   const scrollToMenu = () => {
     const offset = sectionScrollOffset(
       contentBodyLayoutRef.current,
       menuSectionLayoutRef.current,
-      insets.top + 60,
+      collapsedHeaderHeight,
     );
-    if (offset !== undefined) scrollRef.current?.scrollTo({ y: offset, animated: true });
+    if (offset !== undefined) scrollToY(offset);
   };
 
   const scrollToReviews = () => {
     const offset = sectionScrollOffset(
       contentBodyLayoutRef.current,
       reviewsSectionLayoutRef.current,
-      insets.top + 60,
+      collapsedHeaderHeight,
     );
-    if (offset !== undefined) scrollRef.current?.scrollTo({ y: offset, animated: true });
+    if (offset !== undefined) scrollToY(offset);
   };
 
   const handleMenuSectionLayout = (event: LayoutChangeEvent) => {
     const { y, height } = event.nativeEvent.layout;
     menuSectionLayoutRef.current = { y, height };
     syncMenuLoadAt();
+    syncScrollTargets();
     if (menuStatus === "ready") menuLayout(dishes.length === 0, staleMenu);
+  };
+
+  const handleMenuDishesLayout = (event: LayoutChangeEvent) => {
+    const { y, height } = event.nativeEvent.layout;
+    menuDishesLayoutRef.current = { y, height };
+    syncScrollTargets();
+  };
+
+  const handleMenuGroupsLayout = (event: LayoutChangeEvent) => {
+    menuGroupsYRef.current = event.nativeEvent.layout.y;
+    syncScrollTargets();
+  };
+
+  const handleInlineSectionBarLayout = (event: LayoutChangeEvent) => {
+    inlineSectionBarYRef.current = event.nativeEvent.layout.y;
+    syncScrollTargets();
+  };
+
+  // Puts a section's header just below the title bar and the pinned section bar.
+  const scrollToMenuSectionHeader = (key: string) => {
+    const groupsTop = menuGroupsTop();
+    const y = sectionHeaderYRef.current.get(key);
+    if (groupsTop === undefined || y === undefined) return false;
+    scrollToY(groupsTop + y - collapsedHeaderHeight - PINNED_SECTION_BAR_HEIGHT);
+    return true;
+  };
+
+  const handleSectionHeaderLayout = (key: string, event: LayoutChangeEvent) => {
+    sectionHeaderYRef.current.set(key, event.nativeEvent.layout.y);
+    syncScrollTargets();
+    if (pendingSectionScrollRef.current === key) {
+      pendingSectionScrollRef.current = null;
+      // The rows above have laid out in the same pass, so the header's place is final.
+      requestAnimationFrame(() => scrollToMenuSectionHeader(key));
+    }
+  };
+
+  selectMenuSectionRef.current = (key: string) => {
+    sectionTapLockRef.current = { key, until: Date.now() + SECTION_TAP_LOCK_MS };
+    setActiveMenuSectionKey(key);
+    // A section past the drawn batch: draw through it first, then scroll once it is laid out.
+    const needed = rowsThroughSection(menuSections, key);
+    if (needed > visibleMenuItemCount) {
+      pendingSectionScrollRef.current = key;
+      setVisibleMenuItemCount(needed);
+      return;
+    }
+    if (!scrollToMenuSectionHeader(key)) pendingSectionScrollRef.current = key;
   };
 
   // Called from the scroll handler when the diner nears the end of the loaded menu.
@@ -1406,7 +1638,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
     setVisibleMenuItemCount((current) =>
       current !== visibleMenuItemCount
         ? current
-        : Math.min(current + MENU_ITEM_BATCH_SIZE, filteredMenuDishes.length),
+        : Math.min(current + MENU_ITEM_BATCH_SIZE, menuRowCount),
     );
   };
 
@@ -1436,7 +1668,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
     });
   };
 
-  const openMenuDish = (activeDish: DishDetail) => {
+  openMenuDishRef.current = (activeDish: DishDetail) => {
     trackAnalyticsEvent("stall_menu_dish_opened", {
       stall_id: venue.id,
       dish_id: activeDish.id,
@@ -1491,7 +1723,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
         // Without a known status the disabled button would still read "Claim this stall".
         setClaimStatus((current) => (current === "none" ? "submitted" : current));
         showToast({
-          message: `You have already submitted a claim for ${venue.name}.`,
+          message: `You have already submitted a claim for ${displayName}.`,
           tone: "info",
         });
       } else {
@@ -1504,6 +1736,60 @@ export function StallDetailScreen({ navigation, route }: Props) {
       setIsSubmittingClaim(false);
     }
   };
+
+  // A section's size beside its header. While pages are still loading it can only grow, so it
+  // reads "12+" and "12 dishes so far" until the whole menu is in.
+  const menuSectionCountText = (section: MenuSection<DishDetail>) => {
+    const total = menuSections.find((item) => item.key === section.key)?.dishes.length ?? 0;
+    return menuComplete ? String(total) : `${total}+`;
+  };
+  const menuSectionHeaderLabel = (section: MenuSection<DishDetail>) => {
+    const total = menuSections.find((item) => item.key === section.key)?.dishes.length ?? 0;
+    const noun = total === 1 ? "dish" : "dishes";
+    return `${section.title}, ${total} ${noun}${menuComplete ? "" : " so far"}`;
+  };
+  const menuCardWidth = (screenWidth - spacing[4] * 2 - spacing[3]) / MENU_GRID_COLUMNS;
+  // One section's dishes: list rows in a card, or photo tiles two to a row. A Popular dish also
+  // shows in its own section, so row keys carry the section key.
+  const renderMenuSectionRows = (section: MenuSection<DishDetail>) =>
+    menuAsList ? (
+      <View
+        style={[
+          {
+            backgroundColor: palette.surface,
+            borderColor: palette.border,
+            borderRadius: radii.xl,
+            borderWidth: StyleSheet.hairlineWidth,
+            overflow: "hidden",
+          },
+          componentCornerCurve,
+        ]}
+      >
+        {section.dishes.map((dish) => (
+          <StallMenuDishRow
+            key={menuSectionRowKey(section.key, dish.id)}
+            dish={dish}
+            onPress={openMenuDish}
+            likelyMatch={likelyMatchIds.has(dish.id)}
+            reduceMotion={reduceMotion}
+          />
+        ))}
+      </View>
+    ) : (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[3] }}>
+        {section.dishes.map((dish, index) => (
+          <StallMenuDishCard
+            key={menuSectionRowKey(section.key, dish.id)}
+            dish={dish}
+            width={menuCardWidth}
+            isLeftColumn={index % MENU_GRID_COLUMNS === 0}
+            onPress={openMenuDish}
+            likelyMatch={likelyMatchIds.has(dish.id)}
+            reduceMotion={reduceMotion}
+          />
+        ))}
+      </View>
+    );
 
   return (
     <FeedErrorBoundary
@@ -1586,11 +1872,19 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     />
                   ) : null}
                   <View style={{ flex: 1, gap: spacing[1] }}>
+                    {/* The page's heading. Copying the name is a long press (or the screen
+                        reader's "Copy stall name" action), so a tap on the title does nothing
+                        surprising and the heading is announced as a heading. */}
                     <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${venue.name}, copy stall name`}
-                      accessibilityHint="Copies the stall name"
-                      onPress={() => void copyStallName()}
+                      accessibilityRole="header"
+                      accessibilityLabel={displayName}
+                      accessibilityHint="Long press to copy the stall name"
+                      accessibilityActions={[{ name: "copy", label: "Copy stall name" }]}
+                      onAccessibilityAction={(event) => {
+                        if (event.nativeEvent.actionName === "copy") void copyStallName();
+                      }}
+                      onLongPress={() => void copyStallName()}
+                      testID="stall-title"
                     >
                       <AppText variant="h1">{displayName}</AppText>
                     </Pressable>
@@ -1613,11 +1907,33 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 </View>
 
                 {/* Compact pill metadata row: unit, price band, saved count */}
-                {unitLabel || priceBand || savedCountLabel || isHalalStall ? (
+                {unitLabel || priceBand || savedCountLabel || isHalalStall || allFoodHalal ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
                     {isHalalStall ? (
                       <View testID="stall-halal-tag">
-                        <HalalStatusTag status="yes" />
+                        <HalalStatusTag
+                          status="yes"
+                          compact
+                          label="Halal certified"
+                          accessibilityLabel="Halal certified by MUIS"
+                        />
+                      </View>
+                    ) : allFoodHalal ? (
+                      // Softer than the certified tag: what the listed dishes say, not a certificate.
+                      <View
+                        testID="stall-halal-dishes-note"
+                        accessible
+                        accessibilityLabel="All listed dishes are marked halal. Not a halal certificate."
+                        style={{
+                          backgroundColor: palette.bgSoft,
+                          borderRadius: radii.pill,
+                          paddingHorizontal: spacing[3],
+                          paddingVertical: spacing[1],
+                        }}
+                      >
+                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
+                          All listed dishes halal
+                        </AppText>
                       </View>
                     ) : null}
                     {unitLabel ? (
@@ -1831,14 +2147,18 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   </AppText>
                 ) : null}
 
-                {/* Circular Quick-Action Row (Dolores Park / Apple Maps style) */}
+                {/* Circular Quick-Action Row (Dolores Park / Apple Maps style). Share lives in the
+                    top bar, so at most four actions: they fit a 375pt phone, and wrap to a second
+                    line at the largest text sizes instead of running off the screen. */}
                 {!stallIsEmpty ? (
                   <View
                     style={{
                       flexDirection: "row",
+                      flexWrap: "wrap",
                       gap: spacing[2],
                       justifyContent: "space-around",
                       paddingTop: spacing[1],
+                      rowGap: spacing[3],
                     }}
                   >
                     <PressableScale
@@ -1948,33 +2268,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         </AppText>
                       </PressableScale>
                     ) : null}
-
-                    {showDeferredDetailControls ? (
-                      <PressableScale
-                        accessibilityRole="button"
-                        accessibilityLabel={`Share ${displayName}`}
-                        onPress={openShareSheet}
-                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                      >
-                        <View
-                          style={{
-                            alignItems: "center",
-                            backgroundColor: palette.bgSoft,
-                            borderColor: palette.border,
-                            borderRadius: radii.pill,
-                            borderWidth: StyleSheet.hairlineWidth,
-                            height: 46,
-                            justifyContent: "center",
-                            width: 46,
-                          }}
-                        >
-                          <ShareSymbol color={palette.text} size={19} />
-                        </View>
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          Share
-                        </AppText>
-                      </PressableScale>
-                    ) : null}
                   </View>
                 ) : null}
 
@@ -1983,15 +2276,32 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   <SegmentedPillControl
                     glass
                     options={[
-                      { value: "overview", label: "Overview" },
-                      { value: "menu", label: "Menu" },
+                      {
+                        value: "overview",
+                        label: "Overview",
+                        accessibilityLabel: "Jump to Overview",
+                      },
+                      { value: "menu", label: "Menu", accessibilityLabel: "Jump to Menu" },
                       ...(showDeferredDetailControls
-                        ? [{ value: "reviews" as const, label: "Reviews" }]
+                        ? [
+                            {
+                              value: "reviews" as const,
+                              label: "Reviews",
+                              accessibilityLabel: "Jump to Reviews",
+                            },
+                          ]
                         : []),
                     ]}
-                    value={activeJumpTab}
+                    // The pill of the part being read is selected, followed from the scroll
+                    // position: Overview above the menu, then Menu, then Reviews.
+                    value={
+                      activeJumpIndex >= 1 && showDeferredDetailControls
+                        ? "reviews"
+                        : activeJumpIndex >= 0
+                          ? "menu"
+                          : "overview"
+                    }
                     onChange={(tab) => {
-                      setActiveJumpTab(tab);
                       if (tab === "overview") scrollToOverview();
                       else if (tab === "menu") scrollToMenu();
                       else if (tab === "reviews") scrollToReviews();
@@ -2111,7 +2421,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         alignItems: "center",
                       }}
                     >
-                      <AppText variant="h2">Menu</AppText>
+                      <AppText accessibilityRole="header" variant="h2">
+                        Menu
+                      </AppText>
                       {menuStatus === "ready" &&
                       dishes.length > 0 &&
                       (menuCategories.length > 2 || stallDietarySummary.length > 0) ? (
@@ -2133,7 +2445,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     {filteredMenuDishes.length > 0 &&
                     (menuFilterActive || hasMoreMenuItems || Boolean(menuNextCursor)) ? (
                       <AppText variant="bodySmall" tone="secondary">
-                        Showing {visibleMenuDishes.length} of {filteredMenuDishes.length}
+                        Showing {visibleMenuDishCount} of {filteredMenuDishes.length}
                         {menuNextCursor ? "+" : ""} items
                       </AppText>
                     ) : null}
@@ -2175,7 +2487,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                       />
                     </Card>
                   ) : dishes.length > 0 ? (
-                    <View style={{ gap: spacing[4] }}>
+                    <View onLayout={handleMenuDishesLayout} style={{ gap: spacing[4] }}>
                       {menuQuery.length > 0 ||
                       dishes.length > MENU_SEARCH_MIN_ITEMS ||
                       (usesStallMenuPages && menuNextCursor) ? (
@@ -2188,49 +2500,51 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           autoCorrect={false}
                         />
                       ) : null}
-                      {visibleMenuDishes.length > 0 ? (
+                      {/* The menu's sections: a tap jumps to one. Pinned under the title bar
+                          once the diner scrolls into the menu (see the overlay below). */}
+                      {showMenuSectionHeaders ? (
+                        <View onLayout={handleInlineSectionBarLayout}>
+                          <MenuSectionBar
+                            sections={menuSectionBarItems}
+                            activeKey={selectedMenuSectionKey}
+                            onSelect={onSelectMenuSection}
+                            reduceMotion={reduceMotion}
+                          />
+                        </View>
+                      ) : null}
+                      {visibleMenuSections.length > 0 ? (
                         <View
+                          onLayout={handleMenuGroupsLayout}
                           testID={menuAsList ? "stall-menu-list" : "stall-menu-grid"}
-                          style={
-                            menuAsList
-                              ? [
-                                  {
-                                    backgroundColor: palette.surface,
-                                    borderColor: palette.border,
-                                    borderRadius: radii.xl,
-                                    borderWidth: StyleSheet.hairlineWidth,
-                                    overflow: "hidden",
-                                  },
-                                  componentCornerCurve,
-                                ]
-                              : {
-                                  flexDirection: "row",
-                                  flexWrap: "wrap",
-                                  gap: spacing[3],
-                                }
-                          }
+                          style={{ gap: spacing[5] }}
                         >
-                          {visibleMenuDishes.map((dish, index) =>
-                            menuAsList ? (
-                              <StallMenuDishRow
-                                key={dish.id}
-                                dish={dish}
-                                onPress={openMenuDish}
-                                likelyMatch={likelyMatchIds.has(dish.id)}
-                              />
-                            ) : (
-                              <StallMenuDishCard
-                                key={dish.id}
-                                dish={dish}
-                                width={
-                                  (screenWidth - spacing[4] * 2 - spacing[3]) / MENU_GRID_COLUMNS
-                                }
-                                isLeftColumn={index % MENU_GRID_COLUMNS === 0}
-                                onPress={openMenuDish}
-                                likelyMatch={likelyMatchIds.has(dish.id)}
-                              />
-                            ),
-                          )}
+                          {visibleMenuSections.map((section) => (
+                            <View key={section.key} style={{ gap: spacing[3] }}>
+                              {showMenuSectionHeaders ? (
+                                <View
+                                  onLayout={(event) =>
+                                    handleSectionHeaderLayout(section.key, event)
+                                  }
+                                  accessible
+                                  accessibilityRole="header"
+                                  accessibilityLabel={menuSectionHeaderLabel(section)}
+                                  testID={`stall-menu-section-${section.key}`}
+                                  style={{
+                                    alignItems: "baseline",
+                                    flexDirection: "row",
+                                    flexWrap: "wrap",
+                                    gap: spacing[2],
+                                  }}
+                                >
+                                  <AppText variant="h3">{section.title}</AppText>
+                                  <AppText variant="bodySmall" tone="muted">
+                                    {menuSectionCountText(section)}
+                                  </AppText>
+                                </View>
+                              ) : null}
+                              {renderMenuSectionRows(section)}
+                            </View>
+                          ))}
                         </View>
                       ) : menuNextCursor && menuPageStatus !== "error" ? (
                         <Skeleton width="100%" height={72} borderRadius={radii.lg} />
@@ -2245,6 +2559,28 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           </AppText>
                         </Card>
                       )}
+                      {/* More pages are on their way: the sections above may still grow. */}
+                      {visibleMenuSections.length > 0 &&
+                      !hasMoreMenuItems &&
+                      menuNextCursor &&
+                      menuPageStatus !== "error" ? (
+                        <View
+                          accessibilityLiveRegion="polite"
+                          testID="stall-menu-loading-more"
+                          style={{
+                            alignItems: "center",
+                            flexDirection: "row",
+                            gap: spacing[2],
+                            justifyContent: "center",
+                            minHeight: 44,
+                          }}
+                        >
+                          <ActivityIndicator color={palette.textMuted} />
+                          <AppText variant="bodySmall" tone="secondary">
+                            Loading more of the menu
+                          </AppText>
+                        </View>
+                      ) : null}
                       {menuPageStatus === "error" ? (
                         <Card
                           style={{ padding: spacing[4], alignItems: "center", gap: spacing[2] }}
@@ -2287,7 +2623,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
               )}
               {showDeferredDetailControls && activePromotions.length > 0 ? (
                 <View style={{ gap: spacing[3] }}>
-                  <AppText variant="h2">Active promotions</AppText>
+                  <AppText accessibilityRole="header" variant="h2">
+                    Active promotions
+                  </AppText>
                   {activePromotions.map((promotion) => (
                     <CustomerPromotionCard
                       key={promotion.id}
@@ -2333,7 +2671,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
               {/* Reading reviews does not depend on whether writing them is switched on. */}
               {showDeferredDetailControls && (!stallIsEmpty || communityReviews.length > 0) ? (
                 <View onLayout={handleReviewsSectionLayout} style={{ gap: spacing[4] }}>
-                  <AppText variant="h2">Reviews</AppText>
+                  <AppText accessibilityRole="header" variant="h2">
+                    Reviews
+                  </AppText>
                   {FEATURE_FLAGS.reviewCreationEnabled && !stallIsEmpty ? (
                     <Button
                       label="Write a review"
@@ -2364,6 +2704,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           </AppText>
                           <ReviewPhotoStrip
                             photos={stallReviewPhotos}
+                            thumbnails={stallReviewThumbnails}
                             subject={`${displayName}, from reviews`}
                             size={96}
                           />
@@ -2382,6 +2723,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                             venueId={venue.id}
                             isOwn={isOwn}
                             followable={peopleLinksEnabled()}
+                            photoThumbnails={reviewThumbnailsById.get(review.reviewId)}
                             onOpenAuthor={() =>
                               navigation.navigate("UserProfile", {
                                 authorId: review.authorId,
@@ -2527,6 +2869,35 @@ export function StallDetailScreen({ navigation, route }: Props) {
               <ReportProblemLink venueId={venue.id} subjectName={displayName} />
             </View>
           </Animated.ScrollView>
+          {/* The section bar pinned under the title bar while the diner reads the menu, so a
+              section is one tap away from anywhere in a long menu. It follows the scroll. */}
+          {menuBarPinned && showMenuSectionHeaders && !stallIsEmpty ? (
+            <View
+              testID="stall-menu-section-bar-pinned"
+              style={{
+                backgroundColor: palette.bg,
+                borderBottomColor: palette.border,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                elevation: 9,
+                height: PINNED_SECTION_BAR_HEIGHT,
+                justifyContent: "center",
+                left: 0,
+                paddingHorizontal: spacing[4],
+                position: "absolute",
+                right: 0,
+                top: collapsedHeaderHeight,
+                zIndex: 9,
+              }}
+            >
+              <MenuSectionBar
+                sections={menuSectionBarItems}
+                activeKey={selectedMenuSectionKey}
+                onSelect={onSelectMenuSection}
+                reduceMotion={reduceMotion}
+                testID="stall-menu-section-bar-floating"
+              />
+            </View>
+          ) : null}
           {venue ? (
             <StallInteractionBar
               layout="sticky"

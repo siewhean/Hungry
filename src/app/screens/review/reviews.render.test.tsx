@@ -860,3 +860,90 @@ test("review_feed_viewed fires once per focus, not for a preloaded tab (REV-21)"
   await view.settle();
   assert.equal(reviewEvents("review_feed_viewed").length, 2);
 });
+
+test("search distinguishes pending and failed requests from no matches, and retries the same query", async () => {
+  const queries: string[] = [];
+  let fail!: () => void;
+  useLiveReviews({
+    listRecentReviewsPage: async () => ({ entries: [], hasMore: false }),
+    searchReviewsPage: async ({ query }) => {
+      queries.push(query);
+      if (queries.length === 1)
+        return new Promise<never>((_, reject) => {
+          fail = () => reject(new Error("offline"));
+        });
+      return { entries: [], hasMore: false };
+    },
+  });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  await view.press(view.findByLabel("Search reviews"));
+  await view.type(view.container.querySelector("input"), "soup");
+  assert.ok(view.findByText("Searching reviews…"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  assert.equal(view.findByText("No reviews found"), null);
+  assert.equal(view.findByText("0 results"), null);
+  await captureReportedErrors(async () => {
+    await act(async () => fail());
+  });
+  assert.ok(view.findByText("Couldn't search reviews"));
+  assert.equal(view.findByText("No reviews found"), null);
+  await view.press(view.findByText("Try again"));
+  await view.settle();
+  assert.deepEqual(queries, ["soup", "soup"]);
+  assert.ok(view.findByText("No reviews found"));
+});
+
+test("a warm page from launch fills the grid at once, and first focus only tops it up when stale", async () => {
+  const { clearReviewFeedWarmCache, setCachedReviewFeedPage } =
+    await import("@/features/review/warmReviewFeed");
+  const calls: unknown[] = [];
+  useLiveReviews({
+    listRecentReviewsPage: async (options) => {
+      calls.push(options);
+      return { entries: [], hasMore: false };
+    },
+  });
+  setCachedReviewFeedPage({ entries: [entry("r-warm", "user-emma")], hasMore: false }, undefined, {
+    persist: false,
+  });
+  try {
+    const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
+    assert.ok(view.findByTestId("review-tile-r-warm"), "the warm review shows with no skeleton");
+    assert.deepEqual(calls, [], "a fresh warm page is not read again on first focus");
+  } finally {
+    clearReviewFeedWarmCache();
+  }
+});
+
+test("a failed top-up with nothing on screen is an error with Try again, not an endless skeleton", async () => {
+  const { clearReviewFeedWarmCache, setCachedReviewFeedPage } =
+    await import("@/features/review/warmReviewFeed");
+  let fail = true;
+  useLiveReviews({
+    listRecentReviewsPage: async () => {
+      if (fail) throw new Error("offline");
+      return { entries: [entry("r-back", "user-emma")], hasMore: false };
+    },
+  });
+  // An empty warm page from long ago: first focus asks only for newer reviews ("prepend").
+  setCachedReviewFeedPage({ entries: [], hasMore: false }, undefined, {
+    fetchedAt: Date.now() - 24 * 60 * 60 * 1000,
+    persist: false,
+  });
+  try {
+    let view!: Awaited<ReturnType<typeof renderScreen>>;
+    await captureReportedErrors(async () => {
+      view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
+      await view.settle();
+    });
+    assert.ok(view.findByText("Couldn't load reviews"));
+    fail = false;
+    await view.press(view.findByText("Try again"));
+    await view.settle();
+    assert.ok(view.findByTestId("review-tile-r-back"));
+  } finally {
+    clearReviewFeedWarmCache();
+  }
+});

@@ -47,3 +47,30 @@ test("explainDishForPalate explains mild preference clearly", () => {
   assert.equal(result.headline, "Mild, easy on the spice");
   assert.deepEqual(result.chips, ["Mild spice"]);
 });
+
+test("explainDishForPalate flags the rating line of a dish nobody has reviewed", () => {
+  const unrated = { ...LAKSA, tasteConfidence: 0, rating: 0, reviewCount: 0 };
+  const result = explainDishForPalate(unrated, null);
+  assert.equal(result.unrated, true);
+  assert.equal(result.generic, true);
+  // An unknown count is not "nobody reviewed it".
+  assert.equal(explainDishForPalate({ ...unrated, reviewCount: undefined }, null).unrated, false);
+  assert.equal(
+    explainDishForPalate({ ...LAKSA, reviewCount: 12 }, null).headline,
+    "Top-rated crowd favourite",
+  );
+});
+
+test("explainDishForPalate marks palate headlines as specific and the fallbacks as generic", () => {
+  assert.equal(explainDishForPalate(LAKSA, SPICY_USER).generic, false);
+  const flat = {
+    ...LAKSA,
+    tasteVector: { sweet: 1, spicy: 6, sour: 1, salty: 6, rich: 6, aromatic: 6 },
+  };
+  const balanced = explainDishForPalate(flat, {
+    hasSkippedTasteQuiz: false,
+    tasteVector: { sweet: 9, spicy: 5, sour: 9, salty: 2, rich: 2, aromatic: 2 },
+  });
+  assert.equal(balanced.headline, "Balanced pick near you");
+  assert.equal(balanced.generic, true);
+});

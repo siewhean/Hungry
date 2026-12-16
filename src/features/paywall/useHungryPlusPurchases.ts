@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
 import Purchases, { CustomerInfo, PurchasesError, PurchasesPackage } from "react-native-purchases";
+import { reportError } from "@/lib/monitoring/reportError";
+import { configureRevenueCat, isRevenueCatConfigured } from "./revenueCat";
 import { useHungryPlusStore } from "@/store/useHungryPlusStore";
 import {
   DEFAULT_HUNGRY_PLUS_PLANS,
@@ -35,25 +36,19 @@ function isPurchasesError(err: unknown): err is PurchasesError {
   return typeof err === "object" && err !== null && "userCancelled" in err;
 }
 
-let revenueCatConfigured = false;
-
+// Configured once at app start (App.tsx) through revenueCat.ts, which skips web, Expo Go and a
+// build without a key. Calling it again here is safe: it only configures once.
 function ensureRevenueCatConfigured(): boolean {
-  if (revenueCatConfigured) return true;
-  const apiKey =
-    Platform.OS === "ios"
-      ? process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY
-      : process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
-  if (!apiKey || typeof Purchases.configure !== "function") {
-    return false;
-  }
-  try {
-    Purchases.configure({ apiKey });
-    revenueCatConfigured = true;
-    return true;
-  } catch {
-    return false;
-  }
+  return isRevenueCatConfigured() || configureRevenueCat();
 }
+
+/** What a diner sees when the store fails: never a raw SDK or developer message. */
+export const HUNGRY_PLUS_FRIENDLY_ERRORS = {
+  plans: "Hungry+ plans can't load right now. Try again later.",
+  unavailable: "Hungry+ isn't available to buy yet.",
+  purchase: "The purchase didn't go through. You weren't charged. Try again.",
+  restore: "Couldn't check your purchases. Try again.",
+} as const;
 
 /**
  * Wraps RevenueCat (react-native-purchases) offerings, purchase execution,
@@ -79,6 +74,7 @@ export function useHungryPlusPurchases(options?: {
   }, [storedIsMember]);
 
   const packagesRef = useRef<Map<string, PurchasesPackage>>(new Map());
+  const busyRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -108,8 +104,8 @@ export function useHungryPlusPurchases(options?: {
         }
       } catch (err) {
         if (!mounted) return;
-        const message = err instanceof Error ? err.message : "Unable to load store plans.";
-        setErrorMessage(message);
+        reportError(err, { area: "hungry_plus_offerings" });
+        setErrorMessage(HUNGRY_PLUS_FRIENDLY_ERRORS.plans);
       } finally {
         if (mounted) {
           setIsLoadingOfferings(false);
@@ -127,23 +123,25 @@ export function useHungryPlusPurchases(options?: {
     async (planId: PlanId): Promise<PurchaseOutcome> => {
       const selectedPlan = plans.find((p) => p.id === planId);
       if (!selectedPlan) {
-        return { success: false, errorMessage: "Selected plan is unavailable." };
+        return { success: false, errorMessage: HUNGRY_PLUS_FRIENDLY_ERRORS.unavailable };
+      }
+
+      // During the beta nothing is sold: the pass is switched on here, and the store is never
+      // asked, even when a store package exists.
+      if (isBetaMode) {
+        activateBetaPass(planId);
+        setHasHungryPlus(true);
+        return { success: true };
       }
 
       const rcPackage = packagesRef.current.get(selectedPlan.rcPackageId);
       if (!rcPackage) {
-        if (isBetaMode) {
-          activateBetaPass(planId);
-          setHasHungryPlus(true);
-          return { success: true };
-        }
-        return {
-          success: false,
-          errorMessage:
-            "Store package not configured yet. Verify RevenueCat offerings in App Store Connect / Play Console.",
-        };
+        return { success: false, errorMessage: HUNGRY_PLUS_FRIENDLY_ERRORS.unavailable };
       }
 
+      // A second tap while the store sheet is opening must not start a second purchase.
+      if (busyRef.current) return { success: false, cancelled: true };
+      busyRef.current = true;
       setIsPurchasing(true);
       setErrorMessage(null);
       try {
@@ -156,10 +154,11 @@ export function useHungryPlusPurchases(options?: {
         if (isPurchasesError(err) && err.userCancelled) {
           return { success: false, cancelled: true };
         }
-        const message = err instanceof Error ? err.message : "Purchase failed. Please try again.";
-        setErrorMessage(message);
-        return { success: false, errorMessage: message };
+        reportError(err, { area: "hungry_plus_purchase" });
+        setErrorMessage(HUNGRY_PLUS_FRIENDLY_ERRORS.purchase);
+        return { success: false, errorMessage: HUNGRY_PLUS_FRIENDLY_ERRORS.purchase };
       } finally {
+        busyRef.current = false;
         setIsPurchasing(false);
       }
     },
@@ -167,6 +166,9 @@ export function useHungryPlusPurchases(options?: {
   );
 
   const restorePurchases = useCallback(async (): Promise<boolean> => {
+    // Restore and purchase never run together.
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setIsRestoring(true);
     setErrorMessage(null);
     try {
@@ -182,10 +184,11 @@ export function useHungryPlusPurchases(options?: {
       syncRevenueCatEntitlement(active);
       return active;
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not restore purchases.";
-      setErrorMessage(message);
+      reportError(err, { area: "hungry_plus_restore" });
+      setErrorMessage(HUNGRY_PLUS_FRIENDLY_ERRORS.restore);
       return false;
     } finally {
+      busyRef.current = false;
       setIsRestoring(false);
     }
   }, [syncRevenueCatEntitlement]);
