@@ -76,6 +76,7 @@ import {
   StallMenuDishCard,
   StallMenuDishRow,
 } from "@/components/stall/StallMenuDish";
+import { prefetchImages } from "@/features/navigation/prefetch";
 import { MenuFilterDropdown } from "@/components/stall/MenuFilterDropdown";
 import {
   deriveStallCommunityReviews,
@@ -174,6 +175,8 @@ const MENU_SEARCH_MIN_ITEMS = 20;
 const STALL_REVIEW_PAGE_SIZE = 10;
 /** Photos in the hero pager: owner cover, stall photo, dish photos, then review photos. */
 const HERO_PHOTO_LIMIT = 8;
+/** Menu dish photos warmed when the menu arrives (a page is 20 dishes). */
+const MENU_PHOTO_PREFETCH_LIMIT = 40;
 const MENU_GRID_COLUMNS = 2;
 type StallMenuCursor = VenueMenuCursor | string;
 
@@ -1066,6 +1069,14 @@ export function StallDetailScreen({ navigation, route }: Props) {
 
   // Derived once per input change, not on every scroll batch or review page.
   const ratingSummary = useMemo(() => summarizeStallRating(dishes), [dishes]);
+  // Menu photos load into the image cache as soon as the menu arrives, so they are ready by the
+  // time the user scrolls down to them.
+  useEffect(() => {
+    prefetchImages(
+      dishes.map((dish) => sanitizeCatalogImageUrl(getStallDishPhotos(dish)[0])),
+      MENU_PHOTO_PREFETCH_LIMIT,
+    );
+  }, [dishes]);
   const priceBand = useMemo(() => formatStallPriceBand(dishes), [dishes]);
   // Owner cover, then the stall photo, then each dish's photo, then review photos.
   const heroPhotos = useMemo(
