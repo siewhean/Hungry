@@ -33,6 +33,8 @@ export function catalogDishToBite(card: CatalogRawDishCard): Bite {
     ...(card.cuisineTags.length ? { cuisineTags: card.cuisineTags } : {}),
     ...(card.sectionTags.length ? { sectionTags: card.sectionTags } : {}),
     ...(card.buildingType ? { buildingType: card.buildingType } : {}),
+    ...(card.foodType ? { foodTypeTag: card.foodType } : {}),
+    ...(card.foodCategory ? { foodCategory: card.foodCategory } : {}),
     expiresAt: createdAt,
     createdAt,
   };

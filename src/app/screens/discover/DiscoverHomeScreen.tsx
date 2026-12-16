@@ -147,6 +147,7 @@ import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefet
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import type { CatalogPlace } from "@/lib/services/catalog";
 import type { Bite } from "@/lib/services/types";
+import { foodGroupOf } from "@/features/search/foodTypeGroups";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import {
   CatalogHomeVisibility,
@@ -250,6 +251,14 @@ export type DiscoverHomeScreenProps = {
   /** Called once the live feed has real content on screen. */
   onLiveFeedReady?: () => void;
 };
+
+const TREAT_FOOD_GROUPS = new Set(["Bakery & Desserts", "Drinks"]);
+
+/** A cake, pastry, dessert or drink, by its labelled food group (or its type's group). */
+export function isTreatBite(bite: Pick<Bite, "foodCategory" | "foodTypeTag">): boolean {
+  const group = bite.foodCategory ?? (bite.foodTypeTag ? foodGroupOf(bite.foodTypeTag) : null);
+  return group ? TREAT_FOOD_GROUPS.has(group) : false;
+}
 
 export function DiscoverHomeScreen({
   onLiveFeedReady,
@@ -1558,7 +1567,9 @@ export function DiscoverHomeScreen({
     if (!vegetarianEndlessRequest) return [];
     // Some menus list one dish twice ("Veggie Delite" and "Veggie Delite™"): show it once a stall.
     const seen = new Set<string>();
-    const bites = moreVegetarian.bites.filter((bite) => {
+    // Proper dishes, not cakes or drinks: a dietary need asks what the diner can eat for a meal.
+    const meals = moreVegetarian.bites.filter((bite) => !isTreatBite(bite));
+    const bites = meals.filter((bite) => {
       const key = `${bite.venueId}:${bite.dishName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")}`;
       if (seen.has(key)) return false;
       seen.add(key);

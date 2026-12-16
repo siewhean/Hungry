@@ -103,6 +103,9 @@ export interface CatalogRawDishCard {
   cuisineTags: string[];
   dietaryFlags: string[];
   sectionTags: string[];
+  /** The dish's food type and group as labelled (e.g. "Cakes & Tarts", "Bakery & Desserts"). */
+  foodType?: string;
+  foodCategory?: string;
   isOpen?: boolean;
   verificationStatus: CatalogVerificationStatus;
   menuRightsStatus: string;
@@ -580,6 +583,8 @@ function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Cat
     cuisineTags: asStringArray(row.cuisine_tags),
     dietaryFlags: asStringArray(row.dietary_flags),
     sectionTags: asStringArray(row.section_tags),
+    foodType: asString(row.food_type),
+    foodCategory: asString(row.food_category),
     isOpen: asBoolean(row.is_open),
     verificationStatus: verificationStatus(row.verification_status),
     menuRightsStatus: asString(row.menu_rights_status) ?? "unverified",
