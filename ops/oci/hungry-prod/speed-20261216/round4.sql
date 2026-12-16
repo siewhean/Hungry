@@ -6,6 +6,8 @@
 begin;
 set local lock_timeout = '10s';
 set local statement_timeout = '5min';
+-- The search functions refuse callers with no app role; act as a guest for the before and after checks.
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
 create temp table r4_cases(n int, args text, before_result jsonb, after_result jsonb) on commit drop;
 insert into r4_cases(n, args) values
  (1, $$p_query => 'chicken rice', p_lat => 1.3404, p_lng => 103.7090, p_sort => 'relevance', p_limit => 24$$),
