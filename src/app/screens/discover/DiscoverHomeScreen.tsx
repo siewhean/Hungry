@@ -696,17 +696,8 @@ export function DiscoverHomeScreen({
   // A chip filters the whole nearby pool first; only then do the cards get cut to the rail size.
   const quickBitePool = useMemo(() => {
     if (!isDiscoverFiltering) return discoverBiteCollections.quickBites;
-    const filtered = filterDiscoverBites(discoverBiteCollections.quickBites);
-    if (!vegetarianEndlessRequest || moreVegetarian.bites.length === 0) return filtered;
-    const seen = new Set(filtered.map((bite) => bite.dishId));
-    return [...filtered, ...moreVegetarian.bites.filter((bite) => !seen.has(bite.dishId))];
-  }, [
-    discoverBiteCollections.quickBites,
-    filterDiscoverBites,
-    isDiscoverFiltering,
-    moreVegetarian.bites,
-    vegetarianEndlessRequest,
-  ]);
+    return filterDiscoverBites(discoverBiteCollections.quickBites);
+  }, [discoverBiteCollections.quickBites, filterDiscoverBites, isDiscoverFiltering]);
   // The palate Home ranks by: the saved one, nudged by what the diner did in the last half hour.
   const rankingTasteVector = useMemo(
     () =>
@@ -1559,10 +1550,11 @@ export function DiscoverHomeScreen({
     profile.maxDishBudget,
     profile.tasteVector,
   ]);
-  // In a mall or food centre Home shows "For you" and "What's here" instead of the rails, so the
-  // vegetarian dishes read from the catalogue get their own row there, this place's first.
-  const placeVegetarianCards = useMemo(() => {
-    if (!inMallMode || !vegetarianEndlessRequest) return [];
+  // The dishes the Vegetarian (or saved needs) chip reads from the catalogue get a row of their
+  // own at the top of Home, nearest first; in a mall or food centre, that place's dishes first.
+  const dietaryNearbyCards = useMemo(() => {
+    if (!vegetarianEndlessRequest) return [];
+    if (!inMallMode) return moreVegetarian.bites;
     const here = moreVegetarian.bites.filter((bite) => bite.buildingId === currentPlaceId);
     const nearby = moreVegetarian.bites.filter((bite) => bite.buildingId !== currentPlaceId);
     return [...here, ...nearby];
@@ -1896,6 +1888,7 @@ export function DiscoverHomeScreen({
     editorChoiceCards.length === 0 &&
     budgetCards.length === 0 &&
     (!isLateNightMakanVisible || lateNightCards.length === 0) &&
+    dietaryNearbyCards.length === 0 &&
     areaStallCards.length === 0 &&
     stallShowcaseCards.length === 0;
   const handleDecideForMe = () => {
@@ -2274,6 +2267,23 @@ export function DiscoverHomeScreen({
   const showNearYouRail = shouldRenderDiscoverRail(quickBiteCards.length);
   const personalFirst = !inMallMode && rankByTaste && showNearYouRail;
   const railResetScope = `${discoverFeedKey}:${activeDiscoverChipSignature}:${sessionSeed}`;
+  const dietaryNearbyRail =
+    dietaryNearbyCards.length > 0 ? (
+      <DiscoverBiteRail
+        {...discoverRailProps}
+        rail="quickBites"
+        resetKey={`dietaryNearby:${railResetScope}`}
+        title={`${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
+        seeAllLabel={`See all ${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
+        cards={dietaryNearbyCards}
+        onReachEnd={moreVegetarian.loadMore}
+        isLoadingMore={moreVegetarian.isLoadingMore}
+        initialCount={RAIL_PAGE_SIZE}
+        variant="rating"
+        buttonId="dietary_nearby_bite_card"
+        getCardLabel={getBiteLabel}
+      />
+    ) : null;
   const nearYouRail = showNearYouRail ? (
     <DiscoverBiteRail
       {...discoverRailProps}
@@ -3090,7 +3100,7 @@ export function DiscoverHomeScreen({
                     />
                   ))}
                 </RailScrollView>
-              ) : !isSupabaseDiscoveryFeedLoading && placeVegetarianCards.length === 0 ? (
+              ) : !isSupabaseDiscoveryFeedLoading && dietaryNearbyCards.length === 0 ? (
                 <EmptyState
                   title="Nothing to suggest yet"
                   body="Adjust your dietary needs to see more."
@@ -3100,22 +3110,7 @@ export function DiscoverHomeScreen({
                 />
               ) : null}
             </View>
-            {placeVegetarianCards.length > 0 ? (
-              <DiscoverBiteRail
-                {...discoverRailProps}
-                rail="quickBites"
-                resetKey={`placeVegetarian:${railResetScope}`}
-                title={`${describeDietaryNeeds(catalogDietaryFlags)} dishes`}
-                seeAllLabel={`See all ${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
-                cards={placeVegetarianCards}
-                onReachEnd={moreVegetarian.loadMore}
-                isLoadingMore={moreVegetarian.isLoadingMore}
-                initialCount={RAIL_PAGE_SIZE}
-                variant="rating"
-                buttonId="place_vegetarian_bite_card"
-                getCardLabel={getBiteLabel}
-              />
-            ) : null}
+            {dietaryNearbyRail}
             {isDiscoverFiltering && hereStalls.length === 0 && !isSupabaseDiscoveryFeedLoading ? (
               <EmptyState
                 title="No matching results"
@@ -3146,6 +3141,7 @@ export function DiscoverHomeScreen({
           </>
         ) : (
           <>
+            {dietaryNearbyRail}
             {personalFirst ? nearYouRail : null}
             {personalFirst && classicsSlot === "afterNearYou" ? classicsSection : null}
             {trendingSection}

@@ -1566,3 +1566,43 @@ test("R12: one MRT station written two ways reads the same on every stall card",
   assert.match(jolly.textContent ?? "", /Pioneer MRT Station/);
   assert.doesNotMatch(view.text(), /648310|Mrt Stn/);
 });
+
+test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in their own row at the top", async () => {
+  setLocation({ permission: "granted" });
+  const { useSessionStore } = await import("@/store/useSessionStore");
+  useSessionStore.setState({ isAuthenticated: true, authDataSource: "supabase", authenticatedUserId: "11111111-1111-4111-8111-111111111111" } as never);
+  serveLiveFeed(BIG_FEED_ROWS);
+  const vegCalls: Record<string, unknown>[] = [];
+  fake.rpc.catalog_raw_dishes_page = (args) => {
+    if ((args.p_dietary_flags as string[] | undefined)?.length) vegCalls.push(args);
+    const veg = (args.p_dietary_flags as string[] | undefined)?.includes("vegetarian");
+    return {
+      data: {
+        items: veg
+          ? [1, 2, 3].map((i) => ({
+              release_id: "rel", id: `veg-${i}`, venue_id: `vv-${i}`, building_id: "building-1",
+              name: `Veggie Bowl ${i}`, venue_name: `Green Stall ${i}`, building_name: "Maxwell Food Centre",
+              building_type: "hawker_centre", description: null, price: 5, price_range: null, image_url: null,
+              distance_meters: 100, rating: 4.5, review_count: 3, cuisine_tags: ["local"],
+              dietary_flags: ["vegetarian"], is_open: true, verification_status: "verified",
+              menu_rights_status: "merchant_owned", media_rights_status: "unverified",
+              menu_source_url: null, media_source_url: null, updated_at: "2026-10-20T00:00:00Z", food_type: "Rice",
+            }))
+          : [],
+        next_cursor: null, release_id: "rel", match_count: 3, totals: { venues: 1, dishes: 1 },
+      },
+      error: null,
+    };
+  };
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.press(view.findByLabel("Vegetarian"));
+  await m.renderKit.settle();
+  await m.renderKit.settle();
+  assert.equal(vegCalls.length, 1);
+  assert.deepEqual(vegCalls[0].p_dietary_flags, ["vegetarian"]);
+  const text = view.text();
+  const rowAt = text.indexOf("Vegetarian dishes near you");
+  assert.ok(rowAt >= 0, "the vegetarian row should show");
+  assert.ok(text.indexOf("Veggie Bowl 1") > rowAt, "its dishes sit in that row");
+  assert.doesNotMatch(text, /No matching results/);
+});
