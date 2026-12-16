@@ -84,7 +84,8 @@ test("supabase service prefers live recommendation RPC with mock-compatible fall
 
   assert.match(source, /async function getLiveTasteRecommendations/i);
   assert.match(source, /client\.rpc\("get_taste_recommendations"/);
-  assert.match(source, /refreshSupabaseRepositoryCache\(\)/);
+  // No whole-catalog download to fill id-only replies (speed audit 2026-12-16).
+  assert.match(source, /return mapRecommendationRpcRows\(rows\);/);
   assert.match(getSlate, /getLiveTasteRecommendations\(client, request, profile\)/);
   assert.match(
     getSlate,

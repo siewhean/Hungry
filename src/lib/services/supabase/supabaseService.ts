@@ -2531,13 +2531,11 @@ async function getLiveTasteRecommendations(
   if (!Array.isArray(data)) return undefined;
 
   const rows = data as Row[];
-  let mapped = mapRecommendationRpcRows(rows);
-  // Only an id-only reply needs the full catalog to be turned into dishes.
-  if (rows.length > 0 && mapped.length === 0 && rows[0]?.venue_name === undefined) {
-    await refreshSupabaseRepositoryCache();
-    mapped = mapRecommendationRpcRows(rows);
-  }
-  return mapped;
+  // The reply carries each card. An id-only reply (a database from before the card columns) used
+  // to download every venue, building, taste vector and dietary flag on the server to fill the
+  // cards in: up to 2.4 s of database time per call (speed audit 2026-12-16). Those rows are
+  // left out instead.
+  return mapRecommendationRpcRows(rows);
 }
 
 function toCoreFeedbackType(
@@ -5575,9 +5573,9 @@ export const supabaseService: HungryService = {
         throw error;
       }
 
-      // The post is live: return now. Refreshing the whole catalog only matters for later
-      // detail lookups, so it runs in the background instead of keeping the spinner up.
-      void refreshSupabaseRepositoryCache().catch(() => undefined);
+      // The post is live: return now. The whole catalog is no longer downloaded again after a
+      // post (it read every venue, building and dish flag on the server; detail pages read their
+      // own records).
 
       const primaryMediaUrl = media.displayUrls[0] ?? draft.photoUrl;
 

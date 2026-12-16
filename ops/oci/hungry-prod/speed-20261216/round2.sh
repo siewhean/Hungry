@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Speed round 2 on the live database. Run on your Mac:
+#   STEP=trial bash round2.sh   (applies everything in a transaction, then undoes it: a dry run)
+#   STEP=apply bash round2.sh   (applies it for real, about 10 to 15 minutes)
+# Optional: VM=opc@<ip> VM_KEY=<path> BRANCH=<branch>
+set -euo pipefail
+STEP="${STEP:-trial}"
+VM="${VM:-opc@129.146.6.204}"
+VM_KEY="${VM_KEY:-$HOME/.ssh/matchday-c5-staging-oracle.key}"
+BRANCH="${BRANCH:-claude/speed-audit}"
+RAW="https://raw.githubusercontent.com/siewhean/hungry/$BRANCH"
+TMP="$(mktemp -d)"
+FILES=(
+  "supabase/migrations/20261216230000_speed_round2_catalog.sql"
+  "supabase/migrations/20261216231000_catalog_release_retention.sql"
+  "supabase/smoke/speed_round2_catalog.sql"
+  "supabase/smoke/catalog_release_retention.sql"
+  "ops/oci/hungry-prod/speed-20261216/trial.sql"
+  "ops/oci/hungry-prod/speed-20261216/apply.sql"
+)
+for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
+case "$STEP" in trial|apply) ;; *) echo "STEP must be trial or apply" >&2; exit 1 ;; esac
+ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
+scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
+ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "
+  set -e
+  busy=\$(docker exec hungry-prod-db psql -U postgres -d postgres -XAtc \"select count(*) from public.catalog_releases where status = 'building'\")
+  if [ \"\$busy\" != 0 ]; then echo 'A publish is running right now. Wait for it to finish, then run this again.'; exit 1; fi
+  docker exec hungry-prod-db rm -rf /tmp/speed-round2
+  docker cp /tmp/speed-round2 hungry-prod-db:/tmp/speed-round2
+  docker exec -w /tmp/speed-round2 hungry-prod-db psql -U postgres -d postgres -X -f $STEP.sql
+"
+rm -rf "$TMP"
