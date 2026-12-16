@@ -37,6 +37,8 @@ with s as (
   from pg_stat_statements
   where dbid = (select oid from pg_database where datname = current_database())
     and userid in (select oid from pg_roles where rolname in ('authenticator','anon','authenticated'))
+    -- The catalog warm-up job (a do block) is not an app call.
+    and query !~* '^\s*do\s'
 )
 select call,
        sum(calls) as calls,

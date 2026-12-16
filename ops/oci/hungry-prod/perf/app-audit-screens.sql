@@ -98,7 +98,7 @@ select pg_temp.audit_run(array[
   '25', 'Search', 'dishes: nearby sort',        $q$select public.catalog_raw_dishes_page(p_lat => 1.3404, p_lng => 103.7090, p_sort => 'nearby', p_limit => 24)$q$, '500',
   '26', 'Search', 'stalls: chicken rice',       $q$select public.catalog_raw_venues_page(p_query => 'chicken rice', p_lat => 1.3404, p_lng => 103.7090, p_sort => 'relevance', p_limit => 24)$q$, '500',
   '27', 'Search', 'map view (Jurong West)',     $q$select public.catalog_raw_map_view(1.330, 103.695, 1.352, 103.725, 15, null, 1.3404, 103.7090)$q$, '500',
-  '28', 'Search', 'taste picks',                $q$select count(*) from public.get_taste_recommendations('home', array_fill(0.5::double precision, array[8]), '{}', null, 1.3404, 103.7090, 5000, '{}', 20)$q$, '500',
+  '28', 'Search', 'taste picks',                $q$select count(*) from public.get_taste_recommendations('home', array_fill(0.5::double precision, array[6]), '{}', null, 1.3404, 103.7090, 5000, '{}', 20)$q$, '500',
   -- Stall page
   '30', 'Stall page', 'header',                 $q$select * from public.get_stall_header((select venue_id from audit_ids))$q$, '300',
   '31', 'Stall page', 'first menu page',        $q$select * from public.get_stall_menu_page((select venue_id from audit_ids), null, 20)$q$, '300',
