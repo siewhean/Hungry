@@ -1610,8 +1610,9 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
               menu_source_url: null,
               media_source_url: null,
               updated_at: "2026-10-20T00:00:00Z",
-              food_type: i === 5 ? "Cakes & Tarts" : "Rice",
-              food_category: i === 5 ? "Bakery & Desserts" : "Rice",
+              // Filed under Western, as some cakes were: its name still marks it as a treat.
+              food_type: i === 5 ? "Western (Other)" : "Rice",
+              food_category: i === 5 ? "Western" : "Rice",
             }))
           : [],
         next_cursor: null,
