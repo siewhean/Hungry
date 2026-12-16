@@ -28,7 +28,8 @@ const REMOVED_INFO_PLIST_KEYS = [
   "NSLocationAlwaysAndWhenInUseUsageDescription",
   "NSFaceIDUsageDescription",
   "NSMicrophoneUsageDescription",
-  "NSPhotoLibraryAddUsageDescription",
+  // NSPhotoLibraryAddUsageDescription stays: the share sheet offers Save Image, and iOS ends an
+  // app that saves to Photos without this message.
   "UIBackgroundModes",
   "CADisableMinimumFrameDurationOnPhone",
 ];

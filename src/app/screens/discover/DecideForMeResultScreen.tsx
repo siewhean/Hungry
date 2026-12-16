@@ -26,9 +26,11 @@ import {
   DECIDE_RADIUS_STEPS_METERS,
   decideTasteScore,
   keepScoreOrder,
+  mealFirstCandidates,
   spreadAcrossBuildings,
   preferOpenStalls,
   rankDecideCandidates,
+  withoutSoldOut,
   type OpenAwareCandidates,
 } from "@/features/discovery/decideForMeCandidates";
 import {
@@ -163,15 +165,18 @@ async function loadCandidates(
     cursor = { score: last.score, dishId: last.dish.id };
   }
   // One building (the mall the diner is in) never takes more than 40% of the picks ahead of
-  // the food around it.
-  const ranked = spreadAcrossBuildings(
-    rankDecideCandidates([...pool.values()], {
-      tasteVector,
-      hasTasteProfile,
-      dietaryFlags,
-      radiusMeters: radius,
-      maxDishBudget,
-    }),
+  // the food around it. A sold-out dish is never dealt, and meals lead: a drink or a side is
+  // dealt only when the ring holds nothing else.
+  const ranked = mealFirstCandidates(
+    spreadAcrossBuildings(
+      rankDecideCandidates(withoutSoldOut([...pool.values()]), {
+        tasteVector,
+        hasTasteProfile,
+        dietaryFlags,
+        radiusMeters: radius,
+        maxDishBudget,
+      }),
+    ),
   );
   const venueIds = [...new Set(ranked.map((dish) => dish.venueId))].slice(0, MAX_OPEN_STATE_VENUES);
   // Hours are read once per visit: a wider ring only asks for the stalls not seen.
@@ -281,7 +286,7 @@ export function DecideForMeResultScreen() {
     }
     let active = true;
     setIsLoadingCandidates(true);
-    setLoadFailed(false);
+    // A retry keeps the failure panel up, its button busy, until the new answer lands.
     loadCandidates(
       tasteVector,
       hasTasteProfile,
@@ -293,6 +298,7 @@ export function DecideForMeResultScreen() {
     ).then(
       (pool) => {
         if (!active) return;
+        setLoadFailed(false);
         setCandidatePool(pool);
         setIsLoadingCandidates(false);
       },
@@ -402,7 +408,9 @@ export function DecideForMeResultScreen() {
     });
     return {
       dish,
-      reason: hasTasteProfile ? palate.headline : chipReason,
+      // A palate line that says nothing about this diner ("Balanced pick near you") gives way to
+      // the chip's own reason (saved, liked, new for you, popular nearby).
+      reason: hasTasteProfile && !palate.generic ? palate.headline : chipReason,
       tags: decideCardTags(dish, openStateRef.current.get(dish.venueId)),
       stallName: venue?.name || dish.venueName,
       logoUrl: venue?.logoUrl,
@@ -623,6 +631,7 @@ export function DecideForMeResultScreen() {
         {message("Couldn't load picks", "Check your connection and try again.")}
         <Button
           label="Try again"
+          loading={isLoadingCandidates}
           labelColor={palette.white}
           onPress={() => setReloadCount((count) => count + 1)}
         />

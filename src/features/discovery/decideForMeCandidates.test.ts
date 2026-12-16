@@ -12,8 +12,12 @@ import {
   decideInitialRadiusMeters,
   formatOpenLabel,
   getVenueOpenStateNow,
+  instantPickCourse,
   isVenueOpenNow,
   keepScoreOrder,
+  mealFirstCandidates,
+  meetsDecidePriceCap,
+  withoutSoldOut,
   minutesUntilOpening,
   preferOpenStalls,
   rankDecideCandidates,
@@ -297,4 +301,66 @@ test("spreadAcrossBuildings keeps one building from taking the list, and drops n
 test("spreadAcrossBuildings leaves a list from one building as it was", () => {
   const only = [dish("a", "s", { buildingId: "mall" }), dish("b", "s", { buildingId: "mall" })];
   assert.equal(spreadAcrossBuildings(only), only);
+});
+
+test("a hard price cap needs a positive, recent counter or menu price", () => {
+  const now = Date.parse("2026-12-15T00:00:00Z");
+  const item = {
+    ...dishes[0]!,
+    price: 8,
+    priceBasis: "menu" as const,
+    priceCheckedAt: new Date(now).toISOString(),
+  };
+  assert.ok(meetsDecidePriceCap(item, 8, now));
+  assert.ok(meetsDecidePriceCap({ ...item, priceBasis: "counter" }, 8, now));
+  assert.ok(!meetsDecidePriceCap(item, 7, now));
+  assert.ok(!meetsDecidePriceCap({ ...item, price: 0 }, 8, now));
+  assert.ok(!meetsDecidePriceCap({ ...item, priceBasis: "delivery" }, 8, now));
+  assert.ok(meetsDecidePriceCap({ ...item, priceCheckedAt: undefined }, undefined, now));
+  for (const priceCheckedAt of [undefined, "invalid", "2026-12-16", "2026-09-15"]) {
+    assert.ok(!meetsDecidePriceCap({ ...item, priceCheckedAt }, 8, now));
+  }
+});
+
+test("instant picks read the declared course first, then the name, then the food type", () => {
+  for (const [name, course, foodTypeTag, expected] of [
+    ["Coffee", "main_course", "", "meal"],
+    ["Rice", "beverages", "", "drink"],
+    ["Noodles", "starter", "", "side"],
+    ["Extra rice", "", "", "side"],
+    ["Fish and chips", "", "", "meal"],
+    ["Iced tea", "", "", "drink"],
+    ["Fries", "", "", "side"],
+    ["Chicken rice", "", "", "meal"],
+    ["", "", "Coffee", "drink"],
+    ["", "", "Pastries", "side"],
+    ["", "", "Rice bowls", "meal"],
+    ["", "", "", "unknown"],
+  ]) {
+    assert.equal(instantPickCourse({ name, course, foodTypeTag }), expected);
+  }
+});
+
+test("meals and dishes of unknown course lead in taste order; sides, then drinks, only when alone", () => {
+  const make = (id: string, course: string) =>
+    dish(id, baseVenue.id, { course, name: "", foodTypeTag: "" });
+  const drink = make("drink", "drink");
+  const side = make("side", "side");
+  const unknown = make("unknown", "");
+  const first = make("first", "meal");
+  const second = make("second", "main");
+  assert.deepEqual(mealFirstCandidates([drink, first, side, unknown, second]), [
+    first,
+    unknown,
+    second,
+  ]);
+  assert.deepEqual(mealFirstCandidates([drink, side]), [side]);
+  assert.deepEqual(mealFirstCandidates([drink]), [drink]);
+  assert.deepEqual(mealFirstCandidates([]), []);
+});
+
+test("a sold-out dish is never dealt", () => {
+  const open = dish("open", baseVenue.id, { availabilityFlags: [] });
+  const gone = dish("gone", baseVenue.id, { availabilityFlags: ["sold_out"] });
+  assert.deepEqual(withoutSoldOut([gone, open]), [open]);
 });

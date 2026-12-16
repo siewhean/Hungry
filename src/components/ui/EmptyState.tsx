@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, useRef, type ReactNode } from "react";
 import { Alert, Share, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 
@@ -20,6 +20,8 @@ interface EmptyStateProps {
   body?: string;
   icon?: ReactNode;
   ctaLabel?: string;
+  ctaLoading?: boolean;
+  onRetry?: () => Promise<void>;
   onPress?: () => void;
   errorMessage?: string;
   sendErrorLabel?: string;
@@ -32,6 +34,8 @@ export function EmptyState({
   body,
   icon,
   ctaLabel,
+  ctaLoading,
+  onRetry,
   onPress,
   errorMessage,
   sendErrorLabel,
@@ -39,6 +43,19 @@ export function EmptyState({
   onSendError,
 }: EmptyStateProps) {
   const { spacing, palette } = useHungryTheme();
+  const [retrying, setRetrying] = useState(false);
+  const pending = useRef(false);
+  const retry = async () => {
+    if (pending.current || !onRetry) return;
+    pending.current = true;
+    setRetrying(true);
+    try {
+      await onRetry();
+    } finally {
+      pending.current = false;
+      setRetrying(false);
+    }
+  };
   const renderIcon = icon ?? (
     <AppSymbol name="info" size={34} weight="regular" color={palette.textSecondary} />
   );
@@ -88,7 +105,13 @@ export function EmptyState({
           {errorMessage}
         </AppText>
       ) : null}
-      {ctaLabel ? <Button label={ctaLabel} onPress={onPress} /> : null}
+      {ctaLabel ? (
+        <Button
+          label={ctaLabel}
+          loading={ctaLoading || retrying}
+          onPress={onRetry ? retry : onPress}
+        />
+      ) : null}
       {resolvedOnSendError ? (
         <Button
           label={sendErrorLabel ?? "Send error"}

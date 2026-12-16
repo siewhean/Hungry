@@ -39,9 +39,15 @@ test("no screen offers Google or Apple sign-in unless the provider flag is on", 
   assert.match(read("src/app/screens/auth/AuthProviderButtons.tsx"), /getEnabledAuthProviders\(\)/);
   const providers = read("src/app/screens/auth/authProviders.ts");
   assert.match(providers, /flags\.oauthProvidersEnabled/);
+  // iPhone shows Google only next to Apple; the testing-only override is ignored in production
+  // (featureFlags.ts).
   assert.match(
     providers,
-    /flags\.googleSignInEnabled && \(platform !== "ios" \|\| flags\.oauthProvidersEnabled\)/,
+    /iosAllowsGoogle = flags\.oauthProvidersEnabled \|\| flags\.googleOnIosWithoutApple === true/,
+  );
+  assert.match(
+    providers,
+    /flags\.googleSignInEnabled && \(platform !== "ios" \|\| iosAllowsGoogle\)/,
   );
   for (const file of ["LoginScreen", "SignUpScreen"]) {
     assert.match(read(`src/app/screens/auth/${file}.tsx`), /<AuthProviderButtons/, file);
@@ -54,6 +60,6 @@ test("no screen offers Google or Apple sign-in unless the provider flag is on", 
   // Google opts in per build; production stays off until it is configured.
   assert.match(
     read("src/constants/featureFlags.ts"),
-    /googleSignInEnabled: surface\("EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN", nonProductionSurfaceEnabled\)/,
+    /googleSignInEnabled: surface\(\s*"EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN",\s*nonProductionSurfaceEnabled,/,
   );
 });

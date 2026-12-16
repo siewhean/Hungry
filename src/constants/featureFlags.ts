@@ -74,6 +74,12 @@ export function resolveFeatureFlags(
   // surface. Set EXPO_PUBLIC_ENABLE_SLIDER_ONBOARDING=0 to fall back to the original flow.
   const sliderOnboardingEnabled = surface("EXPO_PUBLIC_ENABLE_SLIDER_ONBOARDING", true);
 
+  const appleSignInOptIn = surface(
+    "EXPO_PUBLIC_ENABLE_APPLE_SIGN_IN",
+    false,
+    process.env.EXPO_PUBLIC_ENABLE_APPLE_SIGN_IN,
+  );
+
   return {
     appEnv,
     // Narrow Release 0.1 core-only surface (read-only detail, release profile,
@@ -98,7 +104,10 @@ export function resolveFeatureFlags(
     catalogDiagnosticsEnabled: appEnv !== "production",
     mockMapboxEnabled: enabled(env, "EXPO_PUBLIC_MOCK_MAPBOX_ENABLED"),
     commentsEnabled: nonProductionSurfaceEnabled,
-    oauthProvidersEnabled: nonProductionSurfaceEnabled,
+    // Sign in with Apple (shown with Google, App Store rule 4.8). Off in production until the
+    // Supabase Apple provider is configured; a release build opts in with
+    // EXPO_PUBLIC_ENABLE_APPLE_SIGN_IN=1.
+    oauthProvidersEnabled: nonProductionSurfaceEnabled || appleSignInOptIn,
     // Google sign-in. Production opts in with EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN=1 once the Google
     // provider is configured in Supabase; iPhone shows it only alongside Sign in with Apple
     // (App Store rule 4.8), whatever this says (authProviders.ts).
@@ -108,11 +117,22 @@ export function resolveFeatureFlags(
       process.env.EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN,
     ),
     // Testing builds only (owner decision 2026-12-16): lets an iPhone show Google without Apple.
-    // Set it on the build command, never in an env file, and add Apple before an App Store release.
-    googleOnIosWithoutApple: surface(
-      "EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE",
-      false,
-      process.env.EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE,
+    // Set it on the build command, never in an env file. A production build ignores it, so an
+    // App Store release can never offer Google without Sign in with Apple (rule 4.8).
+    googleOnIosWithoutApple:
+      appEnv !== "production" &&
+      surface(
+        "EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE",
+        false,
+        process.env.EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE,
+      ),
+    // The Hungry+ paywall and its Settings row. No Hungry+ perk ships yet, so it stays out of
+    // production; a build opts in with EXPO_PUBLIC_ENABLE_HUNGRY_PLUS=1 once perks and store
+    // products are live.
+    hungryPlusPaywallEnabled: surface(
+      "EXPO_PUBLIC_ENABLE_HUNGRY_PLUS",
+      nonProductionSurfaceEnabled,
+      process.env.EXPO_PUBLIC_ENABLE_HUNGRY_PLUS,
     ),
     floorplansEnabled: false,
     gamificationEnabled: nonProductionSurfaceEnabled,

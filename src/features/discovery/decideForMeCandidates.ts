@@ -3,6 +3,7 @@ import { filterSafeDishes } from "@/lib/ai/dietaryGate";
 import { hasPersonalTasteProfile, tasteMatchPercent } from "@/lib/ai/tasteEngine";
 import { tasteWeight } from "@/lib/ai/tasteTrust";
 import { getClosureLabel, isClosureActive } from "@/features/merchant/closure";
+import { isSoldOut } from "@/features/merchant/menuSections";
 import { getScheduleOpenState, hasWeeklyHours } from "@/utils/openingSchedule";
 import { getSingaporeMinutes, getVenueOpenState, type OpenState } from "@/utils/operatingHours";
 import type { DietaryFlag, DishDetail, TasteVector, VenueSummary } from "@/types/domain";
@@ -209,4 +210,106 @@ export function formatOpenLabel(state: OpenState | undefined): string | undefine
   if (state.status === "open") return ["Open now", state.detail].filter(Boolean).join(" · ");
   if (!state.detail) return "Closed";
   return /^closed/i.test(state.detail) ? state.detail : `Closed · ${state.detail}`;
+}
+
+/** A budget cap holds only on dated counter or menu prices, never an estimated delivery price. */
+export const DECIDE_PRICE_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+
+/**
+ * True when a dish fits a hard price cap: a positive counter or menu price at or under the cap,
+ * checked within the last 90 days. No cap lets every dish through.
+ */
+export function meetsDecidePriceCap(
+  dish: Pick<DishDetail, "price" | "priceBasis" | "priceCheckedAt">,
+  maxPrice: number | undefined,
+  nowMs: number,
+): boolean {
+  if (maxPrice === undefined) return true;
+  if (dish.priceBasis !== "counter" && dish.priceBasis !== "menu") return false;
+  const age = nowMs - Date.parse(dish.priceCheckedAt ?? "");
+  return (
+    Number.isFinite(dish.price) &&
+    dish.price > 0 &&
+    dish.price <= maxPrice &&
+    age >= 0 &&
+    age <= DECIDE_PRICE_MAX_AGE_MS
+  );
+}
+
+export type InstantPickCourse = "meal" | "side" | "drink" | "unknown";
+
+/**
+ * What a dish is as a pick for "what should I eat": a meal, a side or a drink. A declared course
+ * wins, then the dish name, then its food type. Course data is often missing, so only positive
+ * signals count; price and portion are never guessed from.
+ */
+export function instantPickCourse({
+  course,
+  name,
+  foodTypeTag,
+}: Pick<DishDetail, "course" | "name" | "foodTypeTag">): InstantPickCourse {
+  const declared = course?.trim().toLowerCase().replace(/[_-]/g, " ");
+  if (declared && /^(main|mains|main course|main dish|entree|meal)$/.test(declared)) return "meal";
+  if (declared && /^(drink|beverage)s?$/.test(declared)) return "drink";
+  if (declared && /^(side|side dish|snack|starter|appetizer|dessert)s?$/.test(declared))
+    return "side";
+
+  const title = name.trim().toLowerCase();
+  if (
+    /^(?:extra |add[ -]?on |plain |white |steamed |jasmine |fragrant )?rice$|^(?:add[ -]?on|extra|mini)\b/.test(
+      title,
+    )
+  )
+    return "side";
+  if (
+    /\b(?:bento|combo|meal|set meal|value set|platter|rice bowl|donburi|ramen|udon|soba|laksa|biryani|briyani|nasi|mee|mian|noodles?|kway teow|bee hoon|hor fun|pad thai|phad thai|fish soup|bak kut teh|fish (?:and|&) chips|chicken chop|steak|pizza|burger|pasta|spaghetti|lasagn[ae]|sandwich|burrito|shawarma|hotpot|porridge|congee|don)\b/.test(
+      title,
+    )
+  )
+    return "meal";
+  if (
+    /\b(?:kopi|coffee|latte|milk tea|iced tea|teh tarik|lemon tea|cola|soda|juice|smoothie|frappe|water)\b/.test(
+      title,
+    )
+  )
+    return "drink";
+  if (
+    /\b(?:fries|ice cream|cake|puff|maki|nigiri|edamame|gyoza|nuggets|chips|wings|kani|gunkan)\b/.test(
+      title,
+    )
+  )
+    return "side";
+  if (/\brice\b|\bset$/.test(title)) return "meal";
+  const category = foodTypeTag?.toLowerCase() ?? "";
+  if (/\b(?:beverages?|drinks?|tea|coffee|juices?)\b/.test(category)) return "drink";
+  if (/\b(?:sides?|snacks?|desserts?|cakes?|pastries|appetizers?|sushi|sashimi)\b/.test(category))
+    return "side";
+  if (
+    /\b(?:burgers|pizza|noodles|pasta|nasi|biryani|bento|rice bowls|chicken rice|fried rice|sandwiches)\b/.test(
+      category,
+    )
+  )
+    return "meal";
+  return "unknown";
+}
+
+/**
+ * Decide answers "what should I eat", so meals lead. Meals and dishes of unknown course (most of
+ * the catalogue has no course yet) stay in their taste order; sides and drinks are dealt only
+ * when nothing else is left in the ring, sides before drinks.
+ */
+export function mealFirstCandidates(candidates: DishDetail[]): DishDetail[] {
+  const course = (dish: DishDetail) => instantPickCourse(dish);
+  const main = candidates.filter((dish) => {
+    const kind = course(dish);
+    return kind === "meal" || kind === "unknown";
+  });
+  if (main.length) return main;
+  const sides = candidates.filter((dish) => course(dish) === "side");
+  return sides.length ? sides : candidates;
+}
+
+/** A sold-out dish cannot be the answer to "what should I eat now". */
+export function withoutSoldOut(dishes: DishDetail[]): DishDetail[] {
+  return dishes.filter((dish) => !isSoldOut(dish.availabilityFlags));
 }

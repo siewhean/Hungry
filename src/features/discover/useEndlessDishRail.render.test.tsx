@@ -126,3 +126,103 @@ test("a catalogue dish becomes a rail card with its price, rating and photo", ()
   assert.equal(bare.photoUrl, "");
   assert.equal(bare.price, 0);
 });
+
+test("Try again reads a failed page again, and so does switching the row off and on", async () => {
+  const service = getCatalogRawService();
+  const original = service.listDishes;
+  let calls = 0;
+  let fail = true;
+  service.listDishes = async () => {
+    calls += 1;
+    if (fail) throw new Error("timeout");
+    return { items: [card("a")], releaseId: "r1", totals: { venues: 0, dishes: 0 } };
+  };
+  try {
+    const request: Omit<CatalogPageRequest, "cursor" | "limit"> = { sort: "quality" };
+    let latest: ReturnType<typeof useEndlessDishRail> | undefined;
+    function Probe({ on }: { on: boolean }) {
+      latest = useEndlessDishRail(on ? request : null);
+      return null;
+    }
+    const view = await render(<Probe on />);
+    latest!.loadFirstPage();
+    await settle();
+    assert.equal(latest!.hasFailed, true);
+    assert.equal(latest!.hasMore, false);
+    latest!.retry();
+    await settle();
+    assert.equal(calls, 2);
+    // Off and on again: a fresh try.
+    await view.rerender(<Probe on={false} />);
+    await view.rerender(<Probe on />);
+    fail = false;
+    latest!.loadFirstPage();
+    await settle();
+    assert.equal(calls, 3);
+    assert.equal(latest!.hasFailed, false);
+    assert.deepEqual(
+      latest!.bites.map((bite) => bite.dishId),
+      ["a"],
+    );
+  } finally {
+    service.listDishes = original;
+  }
+});
+
+test("the first page loads once: switching the row off and on does not read more pages", async () => {
+  const stub = stubPages([{ items: [card("a")], nextCursor: "c1" }, { items: [card("b")] }]);
+  try {
+    const request = { sort: "nearby" as const };
+    let latest: ReturnType<typeof useEndlessDishRail> | undefined;
+    function Probe({ on }: { on: boolean }) {
+      latest = useEndlessDishRail(on ? request : null);
+      return null;
+    }
+    const view = await render(<Probe on />);
+    latest!.loadFirstPage();
+    await settle();
+    await view.rerender(<Probe on={false} />);
+    await view.rerender(<Probe on />);
+    latest!.loadFirstPage();
+    await settle();
+    assert.equal(stub.requests.length, 1);
+    assert.deepEqual(
+      latest!.bites.map((bite) => bite.dishId),
+      ["a"],
+    );
+  } finally {
+    stub.restore();
+  }
+});
+
+test("keep drops catalogue dishes that miss a need the catalogue cannot be asked for", async () => {
+  const stub = stubPages([
+    {
+      items: [
+        card("a", { dietaryFlags: ["halal", "nut_free"] }),
+        card("b", { dietaryFlags: ["halal"] }),
+      ],
+    },
+  ]);
+  try {
+    let latest: ReturnType<typeof useEndlessDishRail> | undefined;
+    const request = { sort: "nearby" as const, dietaryFlags: ["halal"] };
+    function Probe() {
+      latest = useEndlessDishRail(request, {
+        keep: (item) => item.dietaryFlags.includes("nut_free"),
+        keepKey: "nut_free",
+      });
+      return null;
+    }
+    await render(<Probe />);
+    latest!.loadFirstPage();
+    await settle();
+    assert.deepEqual(
+      latest!.bites.map((bite) => bite.dishId),
+      ["a"],
+    );
+    assert.equal(latest!.hasLoaded, true);
+  } finally {
+    stub.restore();
+  }
+});

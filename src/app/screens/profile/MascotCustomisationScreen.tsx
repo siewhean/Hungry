@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
@@ -11,9 +11,11 @@ import {
   PressableScale,
   SegmentedPillControl,
 } from "@/components/ui";
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { getCostumeProgress } from "@/features/mascot/costumeUnlocks";
 import {
   COSTUME_UNLOCK_TARGET,
+  costumePreviewFor,
   SINGAPORE_NOODLE_COLLECTION_01,
 } from "@/features/paywall/munchyCostumes";
 import type { NoodleCostumeSlug } from "@/features/paywall/munchyCostumeMeta";
@@ -40,11 +42,11 @@ const MOODS: readonly { id: MunchyMood; label: string }[] = [
  * Profile > Munchy Wardrobe:
  * - 220pt live Rive Munchy stage + 6 mood pills
  * - Wear/Remove for Classic or unlocked costumes
- * - Distinct-dish progress bar (X / 20) + "Find <Dish> nearby" CTA for locked costumes
- * - 3-column All | Unlocked | In Progress grid using lightweight preview-dark.webp thumbnails
+ * - Distinct-dish progress bar (X of 20) + "Find <Dish> nearby" CTA for locked costumes
+ * - 3-column All | Unlocked | In Progress grid using lightweight thumbnails that suit the theme
  */
 export function MascotCustomisationScreen({ navigation }: Props) {
-  const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
+  const { colorScheme, componentCornerCurve, palette, radii, spacing } = useHungryTheme();
   const equippedCostumeSlug = useMascotStore((state) => state.equippedCostumeSlug);
   const triedDishIdsByCostume = useMascotStore((state) => state.triedDishIdsByCostume);
   const unlockedSlugs = useMascotStore((state) => state.unlockedSlugs);
@@ -99,6 +101,9 @@ export function MascotCustomisationScreen({ navigation }: Props) {
           costumeSlug={selectedSlug}
           mood={selectedMood}
           size={220}
+          accessibilityLabel={
+            selectedCostume ? `Munchy wearing the ${selectedCostume.name} outfit` : "Classic Munchy"
+          }
           testID="mascot-stage-rive"
         />
 
@@ -129,6 +134,8 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 key={mood.id}
                 accessibilityRole="button"
                 haptic
+                accessibilityLabel={`${mood.label} mood`}
+                accessibilityState={{ selected: active }}
                 onPress={() => {
                   setSelectedMood(mood.id);
                 }}
@@ -185,16 +192,31 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         ) : selectedCostume && selectedProgress ? (
           <View style={{ gap: spacing[2.5], width: "100%" }}>
             <View style={{ gap: spacing[1] }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <AppText variant="bodySmallBold">
-                  {selectedProgress.count} / {COSTUME_UNLOCK_TARGET} distinct {selectedCostume.name}{" "}
-                  dishes tried
+              {/* Wraps on a 375pt phone or at large text instead of squeezing both labels. */}
+              <View
+                style={{
+                  columnGap: spacing[2],
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                }}
+              >
+                <AppText variant="bodySmallBold" style={{ flexShrink: 1 }}>
+                  {selectedProgress.count} of {COSTUME_UNLOCK_TARGET} different{" "}
+                  {selectedCostume.name} dishes tried
                 </AppText>
                 <AppText tone="secondary" variant="micro">
                   {selectedProgress.remaining} more to unlock
                 </AppText>
               </View>
               <View
+                accessibilityRole="progressbar"
+                accessibilityLabel={`${selectedCostume.name} outfit progress`}
+                accessibilityValue={{
+                  min: 0,
+                  max: COSTUME_UNLOCK_TARGET,
+                  now: Math.min(COSTUME_UNLOCK_TARGET, selectedProgress.count),
+                }}
                 style={{
                   backgroundColor: palette.bgSoft,
                   borderRadius: radii.pill,
@@ -250,6 +272,8 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         {filter === "all" ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={`Classic Munchy, ${equippedCostumeSlug === null ? "wearing" : "unlocked"}`}
+            accessibilityState={{ selected: selectedSlug === null }}
             onPress={() => setSelectedSlug(null)}
             style={{
               alignItems: "center",
@@ -291,6 +315,14 @@ export function MascotCustomisationScreen({ navigation }: Props) {
             <Pressable
               key={costume.slug}
               accessibilityRole="button"
+              accessibilityLabel={`${costume.name} outfit, ${
+                wearing
+                  ? "wearing"
+                  : progress.unlocked
+                    ? "unlocked"
+                    : `${progress.count} of ${COSTUME_UNLOCK_TARGET} dishes tried`
+              }`}
+              accessibilityState={{ selected }}
               onPress={() => {
                 tapHaptic();
                 setSelectedSlug(costume.slug);
@@ -307,15 +339,16 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 width: "31.5%",
               }}
             >
-              <Image
-                source={costume.previewImage}
+              <AccessibleImage
+                decorative
+                source={costumePreviewFor(costume, colorScheme) as never}
                 style={{
                   width: 64,
                   height: 64,
                   borderRadius: 32,
                   opacity: progress.unlocked ? 1 : 0.7,
                 }}
-                resizeMode="contain"
+                contentFit="contain"
               />
               <AppText numberOfLines={1} variant="micro" style={{ fontWeight: "700" }}>
                 {costume.name}
@@ -328,7 +361,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                   ? "Wearing"
                   : progress.unlocked
                     ? "Unlocked"
-                    : `${progress.count}/${COSTUME_UNLOCK_TARGET}`}
+                    : `${progress.count} of ${COSTUME_UNLOCK_TARGET}`}
               </AppText>
             </Pressable>
           );

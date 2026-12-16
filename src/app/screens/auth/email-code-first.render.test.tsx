@@ -98,10 +98,14 @@ test("Login leads with email and password, without an emailed code, and uses the
 
   const loginSource = readFileSync("src/app/screens/auth/LoginScreen.tsx", "utf8");
   assert.doesNotMatch(loginSource, /keyboardType="email-address"/);
-  assert.doesNotMatch(loginSource, /textContentType="emailAddress"/);
-  assert.doesNotMatch(loginSource, /textContentType="password"/);
   assert.match(loginSource, /keyboardType="default"/);
-  assert.match(loginSource, /textContentType="none"/);
+  // The default keyboard stays (owner decision 2026-12-09), but password managers and iCloud
+  // Keychain can fill both fields again, as on Sign up and Forgot password.
+  assert.match(loginSource, /textContentType="emailAddress"/);
+  assert.match(loginSource, /autoComplete="email"/);
+  assert.match(loginSource, /textContentType="password"/);
+  assert.match(loginSource, /autoComplete="current-password"/);
+  assert.doesNotMatch(loginSource, /textContentType="none"/);
 });
 
 test("an emailed code signs in: send, check your email, type the code, signed in", async () => {

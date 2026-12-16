@@ -31,6 +31,7 @@ import { useHungryTheme } from "@/theme";
 import type { AuthStackParamList } from "./AuthStack";
 import { AuthProviderButtons } from "./AuthProviderButtons";
 import { AuthScreenShell } from "./AuthScreenShell";
+import { AuthTermsNotice } from "./AuthTermsNotice";
 import { EmailSuggestionHint, useEmailSuggestion } from "./EmailSuggestion";
 import { ProfileSyncFailureBanner } from "./ProfileSyncFailureBanner";
 import { AUTH_EYE_BUTTON_STYLE } from "./authEyeButton";
@@ -182,6 +183,9 @@ export function LoginScreen({ navigation, route }: Props) {
         compact
         footer={
           <View style={{ alignItems: "center", gap: spacing[2] }}>
+            {/* Apple and Google sign-in here can create an account, so Login shows the same
+                Terms and Privacy notice as Sign up. */}
+            <AuthTermsNotice prefix={AUTH_COPY.emailCode.termsPrefix} />
             <View
               testID="login-footer"
               style={{
@@ -236,8 +240,8 @@ export function LoginScreen({ navigation, route }: Props) {
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="default"
-                  textContentType="none"
-                  autoComplete="off"
+                  textContentType="emailAddress"
+                  autoComplete="email"
                   returnKeyType="next"
                   submitBehavior="submit"
                   onSubmitEditing={() => passwordRef.current?.focus()}
@@ -281,8 +285,8 @@ export function LoginScreen({ navigation, route }: Props) {
                     label={AUTH_COPY.login.passwordLabel}
                     keyboardType="default"
                     secureTextEntry={!showPassword}
-                    textContentType="none"
-                    autoComplete="off"
+                    textContentType="password"
+                    autoComplete="current-password"
                     returnKeyType="go"
                     onSubmitEditing={() => void handleLogin()}
                     value={value}

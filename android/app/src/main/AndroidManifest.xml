@@ -37,6 +37,26 @@
         <data android:scheme="hungry"/>
         <data android:scheme="exp+hungry-mobile"/>
       </intent-filter>
+      <!-- Android App Links for usehungry.com share links. Kept in step with
+           expo.android.intentFilters in app.json, because android/ is committed and
+           prebuild does not copy them across. Verified against /.well-known/assetlinks.json. -->
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/dish/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/stall/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/venue/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/post/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/review/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/portfolio/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/user/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:path="/reviews"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/u/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/i/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/join/"/>
+        <data android:scheme="https" android:host="usehungry.com" android:path="/home"/>
+      </intent-filter>
     </activity>
   </application>
 </manifest>

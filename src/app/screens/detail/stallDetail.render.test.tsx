@@ -271,12 +271,12 @@ test("live stall shows the header before its independently retryable menu", asyn
   assert.deepEqual(menuCursors, []);
   getHungryService().discovery.listStallMenuPage = undefined;
   await act(async () => resolveHeader(venue));
-  assert.ok(view.findByLabel(`${venue.name}, copy stall name`));
+  assert.ok(view.findByTestId("stall-title"));
   assert.ok(view.findByLabel("Loading menu"));
   assert.deepEqual(menuCursors, [undefined]);
 
   await act(async () => rejectMenu(new Error("network request failed")));
-  assert.ok(view.findByLabel(`${venue.name}, copy stall name`));
+  assert.ok(view.findByTestId("stall-title"));
   assert.match(view.text(), /Couldn't load this stall's menu/);
   await view.press(view.findByText("Retry"));
   assert.match(view.text(), /1\+ items/);
@@ -341,7 +341,7 @@ test("recent stall and menu snapshots stay visible with independent retry and un
 
   await view.press(view.findByLabel("Retry stall details"));
   assert.equal(headerReads, 2);
-  assert.ok(view.findByLabel(`${venue.name}, copy stall name`));
+  assert.ok(view.findByTestId("stall-title"));
   await act(async () => resolveHeader(venue));
   assert.doesNotMatch(view.text(), /Showing recently loaded stall details/);
   assert.match(view.text(), /Current availability is unknown/);
@@ -615,15 +615,40 @@ test("STALL-X7: with nothing to go back to, the stall page goes to the Home tab 
   assert.deepEqual(call?.args, ["MainTabs", { screen: "Discover" }]);
 });
 
-test("STALL-LOC1: tapping the stall name copies it and says Copied", async () => {
+/**
+ * A long press as react-native-web sees one: the mouse held down past the long-press delay,
+ * then released (react-native-web ignores long presses from the keyboard).
+ */
+async function longPress(view: Awaited<ReturnType<typeof openStall>>, target: HTMLElement | null) {
+  assert.ok(target, "long press target");
+  await act(async () => {
+    target.dispatchEvent(
+      new window.MouseEvent("mousedown", { bubbles: true, button: 0, buttons: 1 }),
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 650));
+  });
+  await act(async () => {
+    target.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true, button: 0 }));
+  });
+  await view.settle();
+}
+
+test("STALL-LOC1 / M2: the stall name is the page heading; a long press copies it and says Copied", async () => {
   const copied: string[] = [];
   override(Clipboard, "setStringAsync", (async (value: string) => {
     copied.push(value);
     return true;
   }) as typeof Clipboard.setStringAsync);
   const view = await openStall();
-  await view.press(view.findByLabel("Tian Tian Chicken Rice, copy stall name"));
-  await view.settle();
+  const title = view.findByTestId("stall-title");
+  assert.equal(title?.getAttribute("role"), "heading");
+  assert.equal(title?.getAttribute("aria-label"), "Tian Tian Chicken Rice");
+  // A plain tap on the heading copies nothing.
+  await view.press(title);
+  assert.deepEqual(copied, []);
+  await longPress(view, title);
   assert.deepEqual(copied, ["Tian Tian Chicken Rice"]);
   assert.equal(useUIStore.getState().toast?.message, "Copied");
 });
@@ -633,8 +658,7 @@ test("STALL-LOC1: a failed copy says so instead of claiming Copied", async () =>
     throw new Error("clipboard unavailable");
   }) as typeof Clipboard.setStringAsync);
   const view = await openStall();
-  await view.press(view.findByLabel("Tian Tian Chicken Rice, copy stall name"));
-  await view.settle();
+  await longPress(view, view.findByTestId("stall-title"));
   assert.match(useUIStore.getState().toast?.message ?? "", /Couldn't copy/);
 });
 

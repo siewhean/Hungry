@@ -1,21 +1,19 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
-import { isLateNightDish, isLateNightHour } from "@/features/discover/bites";
+import { isLateNightHour } from "@/features/discover/bites";
 import {
-  getHomeCategory,
-  matchesHomeCategory,
-  type HomeCategoryId,
-} from "@/features/discover/homeCategories";
+  HOME_INTENT_CHIPS,
+  isHomeChipNarrowing,
+  isHomeFilterOn,
+  matchesHomeChips,
+  type CategoryChipId,
+} from "@/features/discover/homeChipFilter";
 import {
   cannotTakeSpice,
   fitChipsToDiner,
   type HomeChipContext,
 } from "@/features/discover/homeChips";
-import {
-  getDietaryChipA11yLabel,
-  getDietaryChipLabel,
-  HOME_CHEAP_PRICE_LIMIT,
-} from "@/features/discover/homeFilters";
+import { getDietaryChipA11yLabel, getDietaryChipLabel } from "@/features/discover/homeFilters";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -23,7 +21,6 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import type { DishDetail } from "@/types/domain";
 import { getSingaporeHour } from "@/utils/operatingHours";
-import { foodGroupOf } from "@/features/search/foodTypeGroups";
 
 /** The chips under the search bar. */
 export type DiscoverChipId =
@@ -35,31 +32,11 @@ export type DiscoverChipId =
   | "vegetarian"
   | CategoryChipId;
 
-/** Chips that keep one kind of food: the dish or stall names it. */
-const CATEGORY_CHIP_IDS = [
-  "noodles",
-  "rice",
-  "soup",
-  "dessert",
-  "drinks",
-  "breakfast",
-  "western",
-] as const satisfies readonly HomeCategoryId[];
-type CategoryChipId = (typeof CATEGORY_CHIP_IDS)[number];
-const isCategoryChip = (id: DiscoverChipId): id is CategoryChipId =>
-  (CATEGORY_CHIP_IDS as readonly string[]).includes(id);
-
+/** The chips after Dietary needs, in their usual order (defined with their rules). */
 export const INTENT_CHIPS: readonly {
   id: Exclude<DiscoverChipId, "dietary">;
   label: string;
-}[] = [
-  { id: "spicy", label: "Spicy" },
-  { id: "halal", label: "Halal" },
-  { id: "late", label: "Late night" },
-  { id: "cheap", label: "Under S$5" },
-  { id: "vegetarian", label: "Vegetarian" },
-  ...CATEGORY_CHIP_IDS.map((id) => ({ id, label: getHomeCategory(id).chipLabel })),
-] as const;
+}[] = HOME_INTENT_CHIPS;
 
 type UseDiscoverFiltersOptions = {
   /** Opening hours of a stall, for the late-night chip. */
@@ -110,8 +87,10 @@ export function useDiscoverFilters({
   const deferredDiscoverChipSignature = deferredDiscoverChipIds.join("|");
   // Filtering is local and instant: the skeleton only covers the deferred re-render.
   const isPopularFoodFilterPending = activeDiscoverChipSignature !== deferredDiscoverChipSignature;
-  // Dietary preferences stay active silently without collapsing curated Home rails.
-  const isDiscoverFiltering = deferredDiscoverChipIds.some((id) => id !== "dietary");
+  // Every chip filters what it names, Dietary needs included (homeChipFilter.ts).
+  const isDiscoverFiltering = isHomeFilterOn(deferredDiscoverChipIds);
+  // Dietary needs alone filters quietly: the curated rails keep their usual size and sections.
+  const isChipNarrowing = isHomeChipNarrowing(deferredDiscoverChipIds);
 
   // One Singapore-time hour for the chip order and the late-night rail, refreshed on focus.
   const [currentHour, setCurrentHour] = useState(() => getSingaporeHour());
@@ -206,65 +185,14 @@ export function useDiscoverFilters({
     ],
   );
   const matchesDiscoverChipSelection = useCallback(
-    (dish?: DishDetail, textParts: string[] = []) => {
-      if (!deferredDiscoverChipSet.size) {
-        return true;
-      }
-      let cachedHaystack: string | null = null;
-      const getLateNightHaystack = () => {
-        if (cachedHaystack !== null) {
-          return cachedHaystack;
-        }
-
-        cachedHaystack = [
-          dish?.name,
-          dish?.venueName,
-          dish?.tasteTags.join(" "),
-          dish?.priceRange,
-          ...textParts,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        return cachedHaystack;
-      };
-
-      return Array.from(deferredDiscoverChipSet).every((chipId) => {
-        if (chipId === "dietary") {
-          if (!dish) return false;
-          // Saved needs must all hold.
-          return profile.dietaryPreferences.every((flag) => dish.dietaryFlags.includes(flag));
-        }
-        if (chipId === "halal") {
-          // Structured flag only: text matching let "non-halal" through.
-          return Boolean(dish?.dietaryFlags.includes("halal"));
-        }
-        if (chipId === "spicy") {
-          return (
-            Boolean(dish && dish.tasteVector.spicy >= 6) || getLateNightHaystack().includes("spicy")
-          );
-        }
-        if (chipId === "late") {
-          // Same rule as the late-night rail: the stall's hours run past 22:00.
-          return isLateNightDish(dish, getVenueHours(dish?.venueId));
-        }
-        if (chipId === "cheap") {
-          return Boolean(dish && dish.price > 0 && dish.price < HOME_CHEAP_PRICE_LIMIT);
-        }
-        if (chipId === "vegetarian") {
-          // Structured flag only, like Halal: "vegetarian" in a name is not a promise. Drinks are
-          // left out so the chip shows food, as the dish list does (owner, 2026-12-16).
-          return Boolean(
-            dish?.dietaryFlags.includes("vegetarian") &&
-            !(dish.foodTypeTag && foodGroupOf(dish.foodTypeTag) === "Drinks"),
-          );
-        }
-        if (isCategoryChip(chipId)) {
-          return matchesHomeCategory(chipId, getLateNightHaystack());
-        }
-        return true;
-      });
-    },
+    (dish?: DishDetail, textParts: string[] = []) =>
+      deferredDiscoverChipSet.size === 0 ||
+      matchesHomeChips(deferredDiscoverChipSet, dish, {
+        dietaryPreferences: profile.dietaryPreferences,
+        // Hours are only looked up when the late-night chip needs them.
+        venueHours: deferredDiscoverChipSet.has("late") ? getVenueHours(dish?.venueId) : undefined,
+        textParts,
+      }),
     [deferredDiscoverChipSet, getVenueHours, profile.dietaryPreferences],
   );
 
@@ -281,6 +209,7 @@ export function useDiscoverFilters({
     activeDiscoverChipSignature,
     isPopularFoodFilterPending,
     isDiscoverFiltering,
+    isChipNarrowing,
     sortedChips,
     chipContext,
     toggleDiscoverChip,

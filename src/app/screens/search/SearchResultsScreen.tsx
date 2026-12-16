@@ -55,6 +55,15 @@ import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import { PHOTO_GRID_CARD_RATIO, PhotoGridCard } from "@/components/discover/PhotoGridCard";
 import { filterOpenNow, venueIdsToRead } from "@/features/search/openNowFilter";
+import { createPageLoadGate } from "@/features/search/pageLoadGate";
+import {
+  NO_OPEN_FOOD_GROUP,
+  appliedFilterCount,
+  appliedFilterSummary,
+  expandedFoodGroup,
+  planTasteRail,
+  withinPriceCap,
+} from "@/features/search/searchFilterState";
 import type { VenueSummary } from "@/types/domain";
 import {
   BROWSE_ALL_FILTER,
@@ -396,17 +405,21 @@ function RawCatalogBrowseGrid({
   // Food types picked from the release's most common ones, on top of the chips.
   const [foodTypes, setFoodTypes] = useState<readonly string[]>([]);
   const [foodTypeOptions, setFoodTypeOptions] = useState<readonly string[]>([]);
+  // The food group whose types the Filters sheet lists; only one is open at a time.
+  const [openFoodGroup, setOpenFoodGroup] = useState<string | null>(null);
   const filterCount = filters.length + foodTypes.length;
   const shownFoodGroups = useMemo(() => openFoodGroups(filters, foodTypes), [filters, foodTypes]);
-  // Popular types not already listed under an open group, so no chip shows twice.
+  const expandedGroup = expandedFoodGroup(shownFoodGroups, openFoodGroup);
+  // Popular types not already listed under the open group, so no chip shows twice. A type the
+  // release offers that is not in the hand-kept group list still shows here and still works.
   const popularFoodTypes = useMemo(() => {
     const shown = new Set(
-      shownFoodGroups.flatMap((group) => foodTypesInGroup(group)).map((t) => t.toLowerCase()),
+      (expandedGroup ? foodTypesInGroup(expandedGroup) : []).map((t) => t.toLowerCase()),
     );
     return foodTypeOptions.filter(
       (label) => !shown.has(label.toLowerCase()) && !isFoodGroup(label),
     );
-  }, [foodTypeOptions, shownFoodGroups]);
+  }, [expandedGroup, foodTypeOptions]);
   // "Open now" is read from each stall's hours (the stall page's rule), not sent to the catalog, so
   // it hides stalls after the page loads and never changes which page comes next.
   const [openNowOnly, setOpenNowOnly] = useState(false);
@@ -437,6 +450,7 @@ function RawCatalogBrowseGrid({
   const [retryAvailableAt, setRetryAvailableAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const requestVersion = useRef(0);
+  const pageGateRef = useRef(createPageLoadGate());
   const rawSearchInputRef = useRef<TextInput | null>(null);
   const releaseIdRef = useRef<string | undefined>(undefined);
   const listRef = useRef<FlashListRef<BrowseItem>>(null);
@@ -646,6 +660,14 @@ function RawCatalogBrowseGrid({
       if (!isAuthenticated || supplementalSearch) return;
       const startedAt = Date.now();
       const version = requestVersion.current;
+      // One next-page read at a time, and never the same page twice: the scroll and end-reached
+      // callbacks can both fire for one scroll, and each read counts against the rate limit.
+      if (append) {
+        if (!cursor || !pageGateRef.current.tryStart(version, cursor)) return;
+      } else {
+        pageGateRef.current.reset();
+      }
+      let pageArrived = false;
       if (append) setIsLoadingMore(true);
       else setIsLoading(true);
       setError(null);
@@ -676,6 +698,7 @@ function RawCatalogBrowseGrid({
         // repeats a row across pages.
         setItems((current) => (append ? appendUniqueById(current, page.items) : page.items));
         setNextCursor(page.nextCursor);
+        pageArrived = true;
         releaseIdRef.current = page.releaseId || undefined;
         setIsOfflineCopy(page.releaseId === CATALOG_OFFLINE_RELEASE_ID);
         recordCatalogDiagnostic({
@@ -766,6 +789,7 @@ function RawCatalogBrowseGrid({
           });
         }
       } finally {
+        if (append && cursor) pageGateRef.current.finish(version, cursor, pageArrived);
         if (requestVersion.current === version) {
           setIsLoading(false);
           setIsLoadingMore(false);
@@ -1167,10 +1191,20 @@ function RawCatalogBrowseGrid({
     [segment, updateSearchText],
   );
 
+  // Clear all: every chip, food type and Open now, and the filters read out of the typed text
+  // (their words stay in the search box and are searched as plain words). The sort is kept.
   const clearFilters = useCallback(() => {
     setFilters([]);
     setFoodTypes([]);
-  }, []);
+    setOpenNowOnly(false);
+    setOpenNowFailed(false);
+    setOpenFoodGroup(null);
+    const keys = parsedKey ? parsedKey.split("|") : [];
+    if (keys.length > 0) {
+      setDismissedParts((current) => [...current, ...keys.filter((key) => !current.includes(key))]);
+    }
+    trackAnalyticsEvent("search_filter_changed", { mode, filter: "all", selected: false });
+  }, [mode, parsedKey]);
 
   const handleToggleOpenNow = useCallback(() => {
     trackAnalyticsEvent("search_filter_changed", {
@@ -1198,6 +1232,8 @@ function RawCatalogBrowseGrid({
       if (selected && group && filters.some((filter) => filter === group)) {
         setFilters(toggleFilterId(filters, group));
       }
+      // The group just picked (or the group of the type just picked) is the one left open.
+      if (selected) setOpenFoodGroup(isFoodGroup(label) ? label : group);
       trackAnalyticsEvent("search_filter_changed", { mode, filter: label, selected });
     },
     [filters, foodTypes, mode],
@@ -1208,6 +1244,8 @@ function RawCatalogBrowseGrid({
       if (filter === BROWSE_ALL_FILTER) setFoodTypes([]);
       const next = toggleFilterId(filters, filter);
       setFilters(next);
+      // Turning on the Noodles or Rice chip opens its types in the sheet.
+      if (isFoodGroup(filter) && next.some((id) => id === filter)) setOpenFoodGroup(filter);
       trackAnalyticsEvent("search_filter_changed", {
         mode,
         filter: analyticsFilterName(filter),
@@ -1433,7 +1471,21 @@ function RawCatalogBrowseGrid({
     loadMoreFailed,
     loadPage,
   ]);
+  // Both the scroll handler and FlashList's end-reached call come through here; loadPage's gate
+  // drops the second call for a page that is already being read.
+  const requestNextPage = useCallback(() => {
+    if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
+      void loadPage(nextCursor, true);
+    }
+  }, [isLoading, isLoadingMore, loadMoreFailed, loadPage, nextCursor]);
   const isRefreshing = isLoading && items.length > 0;
+  // Everything filtering the list right now, the typed-text filters included.
+  const appliedCount = appliedFilterCount({
+    filters,
+    foodTypes,
+    openNow: openNowOnly,
+    parsedPartCount: parsed.parts.length,
+  });
   const summary =
     matchCount !== undefined && !error && loadedKey === requestKey
       ? describeResultsSummary({
@@ -1515,22 +1567,50 @@ function RawCatalogBrowseGrid({
     () => ({ latitude: liveLatitude, longitude: liveLongitude }),
     [liveLatitude, liveLongitude],
   );
-  const hasConfirmedHalalFilter = filters.includes("Halal") || parsed.dietary.includes("halal");
-  const effectiveSearchDietary = useMemo(() => {
-    const merged = new Set(dietaryPreferences);
-    for (const flag of parsed.dietary) merged.add(flag);
-    return Array.from(merged);
-  }, [dietaryPreferences, parsed.dietary]);
-  const tasteSearch = useTasteSearch(
-    mode === "dishes" && !place && !hasConfirmedHalalFilter ? trustedPalate : undefined,
+  // The rail keeps to every dietary chip (Vegetarian, Vegan), the typed dietary words and the
+  // diner's saved needs, and to the price cap. It hides itself under Halal, Open now, a place or
+  // a food type, which the taste slate cannot apply.
+  const tasteRailPlan = useMemo(
+    () =>
+      planTasteRail({
+        mode,
+        inPlace: Boolean(place),
+        openNow: openNowActive,
+        filters,
+        foodTypes,
+        parsedDietary: parsed.dietary,
+        parsedMaxPrice: parsed.maxPrice,
+        preferences: dietaryPreferences,
+      }),
+    [
+      dietaryPreferences,
+      filters,
+      foodTypes,
+      mode,
+      openNowActive,
+      parsed.dietary,
+      parsed.maxPrice,
+      place,
+    ],
+  );
+  const tasteSearchDietary = tasteRailPlan.dietary;
+  const tasteSearchDietaryKey = tasteSearchDietary.join(",");
+  // A stable array while the flags are the same, so the slate is not read again on every render.
+  const effectiveSearchDietary = useMemo(() => tasteSearchDietary, [tasteSearchDietaryKey]);
+  const tasteSearchResults = useTasteSearch(
+    tasteRailPlan.show ? trustedPalate : undefined,
     canonicalizeSearchTypo(parsed.text || query) || query,
     tasteSearchPoint,
     effectiveSearchDietary,
   );
+  const tasteSearch = useMemo(
+    () => withinPriceCap(tasteSearchResults, tasteRailPlan.maxPrice),
+    [tasteRailPlan.maxPrice, tasteSearchResults],
+  );
   const listHeader = (
     <View style={{ gap: spacing[3], paddingHorizontal: spacing[4], paddingBottom: spacing[2] }}>
       {/* Hidden under Open now: its dishes are not checked against the stalls' hours. */}
-      {tasteSearch.length >= 3 && !openNowActive ? (
+      {tasteRailPlan.show && tasteSearch.length >= 3 ? (
         <MoreLikeThisRail
           title="Closest to your taste"
           subtitle={`"${query}" dishes ranked by what you like`}
@@ -1637,6 +1717,13 @@ function RawCatalogBrowseGrid({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
+        {appliedCount > 0 ? (
+          <Chip
+            label={`Clear all (${appliedCount})`}
+            accessibilityLabel={`${appliedFilterSummary(appliedCount)}. Clear all filters`}
+            onPress={clearFilters}
+          />
+        ) : null}
         <ParsedQueryChips parts={parsed.parts} onRemove={handleRemoveParsedPart} />
         {filters.map((filter) => (
           <Chip
@@ -1887,7 +1974,9 @@ function RawCatalogBrowseGrid({
         ) : null}
         {supplementalSearch ? (
           <SearchSupplementalResults
-            key={`${segment}:${typedQuery}`}
+            // Keyed on the segment only: a new query is read inside the component, so typing does
+            // not remount it (and drop its scroll position) on every keystroke.
+            key={segment}
             segment={segment}
             query={typedQuery}
             onOpenReview={(reviewId) => navigation.navigate("ReviewDetail", { reviewId })}
@@ -1921,21 +2010,16 @@ function RawCatalogBrowseGrid({
               numColumns={2}
               scrollEventThrottle={250}
               onScroll={(event) => {
-                if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
                 const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
                 if (
                   layoutMeasurement.height > 0 &&
                   contentSize.height - (contentOffset.y + layoutMeasurement.height) <
                     layoutMeasurement.height * 3
                 ) {
-                  void loadPage(nextCursor, true);
+                  requestNextPage();
                 }
               }}
-              onEndReached={() => {
-                if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
-                  void loadPage(nextCursor, true);
-                }
-              }}
+              onEndReached={requestNextPage}
               onEndReachedThreshold={1.5}
               renderItem={renderItem}
               ListHeaderComponent={listHeader}
@@ -2081,30 +2165,91 @@ function RawCatalogBrowseGrid({
         <BottomSheetScrollView
           contentContainerStyle={{ gap: spacing[3], paddingBottom: insets.bottom + spacing[4] }}
         >
-          <AppText variant="h2">Filters</AppText>
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "space-between",
+            }}
+          >
+            <AppText accessibilityRole="header" variant="h2">
+              Filters
+            </AppText>
+            {appliedCount > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${appliedFilterSummary(appliedCount)}. Clear all filters`}
+                onPress={clearFilters}
+                style={{
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: 44,
+                  minWidth: 44,
+                  paddingHorizontal: spacing[2],
+                }}
+              >
+                <AppText
+                  variant="bodySmall"
+                  style={{ color: palette.orangeText, fontWeight: "600" }}
+                >
+                  {`Clear all (${appliedCount})`}
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
           <ChipGroup
             options={RAW_BROWSE_FILTER_OPTIONS}
             selectedIds={filters.length ? filters : foodTypes.length ? [] : [BROWSE_ALL_FILTER]}
             onSelect={handleSelectFilter}
           />
-          <AppText variant="h2">Food type</AppText>
+          <AppText accessibilityRole="header" variant="h2">
+            Food type
+          </AppText>
           <ChipGroup
             options={FOOD_GROUP_OPTIONS}
             selectedIds={foodTypes}
             onSelect={handleSelectFoodType}
           />
-          {shownFoodGroups.map((group) => (
-            <View key={group} style={{ gap: spacing[2] }}>
-              <AppText accessibilityRole="header" variant="h3">
-                {group}
-              </AppText>
-              <ChipGroup
-                options={foodTypesInGroup(group).map((label) => ({ id: label, label }))}
-                selectedIds={foodTypes}
-                onSelect={handleSelectFoodType}
-              />
-            </View>
-          ))}
+          {/* One group's types at a time: the sheet stays short on small phones. Each picked group
+              is a heading that opens or closes its list. */}
+          {shownFoodGroups.map((group) => {
+            const open = group === expandedGroup;
+            const types = foodTypesInGroup(group);
+            const picked = types.filter((type) => foodTypes.includes(type)).length;
+            return (
+              <View key={group} style={{ gap: spacing[2] }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${group} types${picked ? `, ${picked} picked` : ""}`}
+                  accessibilityState={{ expanded: open }}
+                  aria-expanded={open}
+                  onPress={() => setOpenFoodGroup(open ? NO_OPEN_FOOD_GROUP : group)}
+                  style={{
+                    alignItems: "center",
+                    flexDirection: "row",
+                    gap: spacing[2],
+                    minHeight: 44,
+                  }}
+                >
+                  <AppText variant="h3" style={{ flex: 1 }}>
+                    {picked ? `${group} (${picked})` : group}
+                  </AppText>
+                  <AppSymbol
+                    name={open ? "chevronUp" : "chevronDown"}
+                    color={palette.textMuted}
+                    size={16}
+                  />
+                </Pressable>
+                {open ? (
+                  <ChipGroup
+                    options={types.map((label) => ({ id: label, label }))}
+                    selectedIds={foodTypes}
+                    onSelect={handleSelectFoodType}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
           {popularFoodTypes.length > 0 ? (
             <>
               <AppText accessibilityRole="header" variant="h3">
@@ -2117,13 +2262,17 @@ function RawCatalogBrowseGrid({
               />
             </>
           ) : null}
-          <AppText variant="h2">Hours</AppText>
+          <AppText accessibilityRole="header" variant="h2">
+            Hours
+          </AppText>
           <ChipGroup
             options={[{ id: "open_now", label: "Open now" }]}
             selectedIds={openNowOnly ? ["open_now"] : []}
             onSelect={handleToggleOpenNow}
           />
-          <AppText variant="h2">Sort by</AppText>
+          <AppText accessibilityRole="header" variant="h2">
+            Sort by
+          </AppText>
           <View>
             {BROWSE_SORT_OPTIONS.map((option) => {
               const selected = option.id === sort;

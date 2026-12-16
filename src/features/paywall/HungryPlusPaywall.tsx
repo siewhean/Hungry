@@ -31,7 +31,13 @@ import { openTrustedExternalUrl } from "@/lib/security/safeLinking";
 import { useMascotStore } from "@/store/useMascotStore";
 import { useHungryTheme } from "@/theme";
 import { AnalyticsClient, createPaywallAnalytics } from "./hungryPlusAnalytics";
-import { HUNGRY_PLUS_PERKS, HungryPlusPlan, PlanId } from "./hungryPlusCatalog";
+import {
+  getPurchaseButtonLabel,
+  getRenewalTerms,
+  HUNGRY_PLUS_PERKS,
+  HungryPlusPlan,
+  PlanId,
+} from "./hungryPlusCatalog";
 import { getHungryPlusTheme, HungryPlusTheme } from "./hungryPlusTokens";
 import { COSTUME_UNLOCK_TARGET, SINGAPORE_NOODLE_COLLECTION_01 } from "./munchyCostumes";
 import type { NoodleCostumeSlug } from "./munchyCostumeMeta";
@@ -323,12 +329,12 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
     onClose();
   }, [analytics, onClose, source]);
 
-  const heroCtaLabel = isBetaMode ? "Try Hungry+ free" : "Start 7-Day Free Trial";
+  // Outside the beta the button never promises "free": the price line and renewal terms say what
+  // is charged (App Store rule 3.1.2).
+  const heroCtaLabel = isBetaMode ? "Try Hungry+ free" : "See plans";
   const bottomCtaLabel = isBetaMode
     ? "Activate Hungry+ Beta"
-    : selectedPlanId === "lifetime"
-      ? `Unlock Lifetime · ${selectedPlan.priceString}`
-      : "Start Free Trial";
+    : getPurchaseButtonLabel(selectedPlan);
 
   const selectedPlanTrialLine =
     selectedPlan.id === "yearly"
@@ -697,9 +703,12 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
             ))}
           </View>
 
-          <AppText variant="bodyBold" style={{ color: pt.text.primary, textAlign: "center" }}>
-            Cancel anytime in Settings. No fees.
-          </AppText>
+          {/* Lifetime is one payment, so it has no cancel line. */}
+          {selectedPlan.id !== "lifetime" ? (
+            <AppText variant="bodyBold" style={{ color: pt.text.primary, textAlign: "center" }}>
+              Cancel anytime in your App Store or Google Play settings.
+            </AppText>
+          ) : null}
           <AppText
             variant="bodySmall"
             style={{ color: pt.text.secondary, textAlign: "center", maxWidth: 320 }}
@@ -715,6 +724,15 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
               selectedPlanTrialLine
             )}
           </AppText>
+          {/* The standard renewal terms sit next to the button whenever something can be bought. */}
+          {!isBetaMode ? (
+            <AppText
+              variant="bodySmall"
+              style={{ color: pt.text.secondary, textAlign: "center", maxWidth: 320 }}
+            >
+              {getRenewalTerms(selectedPlan)}
+            </AppText>
+          ) : null}
 
           <View style={styles.bottomCtaWrap}>
             <PressableScale

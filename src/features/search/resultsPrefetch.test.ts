@@ -6,6 +6,7 @@ import test, { afterEach } from "node:test";
 import { buildBrowseRequest, normalizeQuery } from "./browseGrid";
 import { parseFilterIds } from "./browseFilters";
 import { parseSearchQuery } from "./queryParser";
+import { applySingaporeSearchScope, parseSingaporeSearchScope } from "./singaporeSearchScope";
 import { buildOpeningResultsRequest, prefetchOpeningResults } from "./resultsPrefetch";
 import type { CatalogPageRequest } from "@/lib/services/catalog";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
@@ -15,8 +16,9 @@ const at = { latitude: 1.34, longitude: 103.709 };
 /** What the results page sends when it opens for `text` with `category` (its first load). */
 function resultsPageOpening(text: string, category?: string): CatalogPageRequest {
   const parsed = parseSearchQuery(normalizeQuery(text));
-  return buildBrowseRequest({
-    query: parsed.text,
+  const scope = parseSingaporeSearchScope(parsed.text);
+  const request = buildBrowseRequest({
+    query: scope.terms,
     filters: parseFilterIds(category),
     sort: "relevance",
     coordinate: at,
@@ -27,6 +29,7 @@ function resultsPageOpening(text: string, category?: string): CatalogPageRequest
     foodTypes: [],
     mood: undefined,
   });
+  return applySingaporeSearchScope(request, scope, false);
 }
 
 test("the typeahead asks for exactly the results page's first page", () => {
@@ -36,6 +39,7 @@ test("the typeahead asks for exactly the results page's first page", () => {
     ["halal laksa under $5", undefined],
     ["mee pok", "Noodles"],
     ["prata", "Halal"],
+    ["laksa near bedok", undefined],
   ] as const) {
     assert.deepEqual(
       buildOpeningResultsRequest({ text, category, coordinate: at }),
@@ -64,7 +68,9 @@ test("the results page still opens with the inputs the prefetch assumes", () => 
     screen,
     /initialFilter=\{route\.params\?\.initialFilter \?\? route\.params\?\.foodTypeTag\}/,
   );
-  assert.match(screen, /const query = parsed\.text;/);
+  assert.match(screen, /parseSingaporeSearchScope\(parsed\.text\)/);
+  assert.match(screen, /const query = singaporeScope\.terms;/);
+  assert.match(screen, /applySingaporeSearchScope\(\s*buildBrowseRequest\(/);
   assert.match(screen, /roundCoordinate\(effectiveCoordinate\.latitude\)/);
 });
 

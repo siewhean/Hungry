@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { act } from "react";
+import { Linking } from "react-native";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { DishDetailScreenV2 } from "@/app/screens/detail/DishDetailScreenV2";
@@ -24,6 +25,7 @@ import { NEUTRAL_TASTE_VECTOR } from "@/constants/taste";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
+import { useVisitCheckInStore } from "@/store/useVisitCheckInStore";
 import { cleanup, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 import type { DishDetail, Review } from "@/types/domain";
@@ -336,6 +338,7 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
   const all = Array.from({ length: 60 }, (_, index) =>
     review(`p${String(index).padStart(2, "0")}`, {
       createdAt: new Date(Date.UTC(2026, 9, 20, 12, 0, 0) - index * 60000).toISOString(),
+      photos: index === 55 ? ["https://example.com/p.jpg"] : [],
     }),
   );
   stub(getHungryService().reviews, "listRecentReviews", (async (options: { beforeId?: string }) => {
@@ -351,9 +354,15 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
     name: "DishReviews",
     params: { dishId: dish.id },
   });
+  // The photo filter stays on offer while more pages may hold photos, and says so.
+  await view.press(view.findByLabel("Only reviews with photos"));
+  assert.ok(view.findByText("No photos in the reviews loaded so far."));
   assert.equal(view.findByText("Review p55"), null);
   await view.press(view.findByText("Show more reviews"));
   assert.ok(view.findByText("Review p55"));
+  assert.equal(view.findByText("Review p54"), null);
+  await view.press(view.findByLabel("Only reviews with photos"));
+  assert.ok(view.findByText("Review p54"));
   assert.equal(view.findByText("Show more reviews"), null, "the short second page is the end");
 });
 
@@ -616,4 +625,118 @@ test("a long stall name on the stall card may take two lines (V6)", async () => 
   );
   assert.ok(name, "the stall name is clamped");
   assert.match(name.outerHTML, /line-clamp: 2/);
+});
+
+// ─── UI review fixes (M2, M7, M8, M9) ─────────────────────────────────────────────────
+
+async function openWith(over: Partial<DishDetail>) {
+  const base = pickDish();
+  const dish = { ...base, ...over };
+  stub(getDataRepository(), "getDishById", ((id: string) =>
+    id === dish.id ? dish : undefined) as never);
+  const view = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dish.id, source: "home" },
+  });
+  return { dish, view };
+}
+
+test("the dish name is the page's heading, and the sections below are headings too", async () => {
+  stubReviews([]);
+  const { dish, view } = await openWith({});
+  const headings = [...view.container.querySelectorAll('[role="heading"]')].map(
+    (node) => node.textContent,
+  );
+  assert.equal(headings[0], dish.name);
+  assert.ok(headings.includes("Reviews"));
+});
+
+test("a dish nobody has rated makes no 'Popular local pick' claim", async () => {
+  stubReviews([]);
+  setPalate(false);
+  const { view } = await openWith({ rating: 0, reviewCount: 0, tasteConfidence: 0 });
+  assert.doesNotMatch(view.text(), /Popular local pick|Highly rated nearby/);
+});
+
+test("the dietary notice names the unmet needs in words, and halal status yes meets halal", async () => {
+  stubReviews([]);
+  const profile = useProfileStore.getState().profile;
+  useProfileStore.setState({ profile: { ...profile, dietaryPreferences: ["halal", "pork_free"] } });
+  const { view } = await openWith({ dietaryFlags: [], halalStatus: "yes" });
+  const notice = view.findByTestId("dish-detail-dietary-warning");
+  assert.ok(notice);
+  assert.match(notice.textContent ?? "", /Not confirmed as Pork-free\./);
+  assert.doesNotMatch(notice.textContent ?? "", /pork_free|Halal/);
+  await cleanup();
+  const { view: halalOnly } = await openWith({ dietaryFlags: ["pork_free"], halalStatus: "yes" });
+  assert.equal(halalOnly.findByTestId("dish-detail-dietary-warning"), null);
+});
+
+test("after a quick rating the review editor is offered once, not twice", async () => {
+  stubReviews([]);
+  stub(getHungryService().reviews, "submitReview", (async () => ({
+    portfolioPostId: null,
+  })) as never);
+  const { view } = await open();
+  assert.ok(view.findByTestId("dish-inline-review"));
+  await view.press(view.findByLabel("Rate 4 stars"));
+  assert.ok(view.findByText("Add words or a photo"));
+  assert.equal(view.findByTestId("dish-inline-review"), null);
+});
+
+test("Directions opens the stall's own map listing, like the stall page, and records the visit", async () => {
+  stubReviews([]);
+  const opened: string[] = [];
+  stub(Linking, "openURL", (async (url: string) => {
+    opened.push(url);
+    return true;
+  }) as never);
+  const { view } = await open();
+  await view.press(view.findByTestId("dish-detail-directions"));
+  await view.settle();
+  assert.equal(opened.length, 1);
+  const query = decodeURIComponent(new URL(opened[0]).searchParams.get("query") ?? "");
+  // The stall page's search (name, then building and postcode when known).
+  assert.match(opened[0], /^https:\/\/www\.google\.com\/maps\/search\//);
+  assert.match(query, /^Tian Tian Chicken Rice/);
+  assert.ok(useVisitCheckInStore.getState().pendingVisit, "the visit check-in still starts");
+  useVisitCheckInStore.getState().reset();
+});
+
+test("Dish Reviews resolves the selected dish through the detail reader even with no comments", async () => {
+  const dish = pickDish();
+  const { discovery } = getHungryService();
+  const reads: string[] = [];
+  stub(discovery, "getDishDetail", (async (id: string) => {
+    reads.push(id);
+    return dish;
+  }) as never);
+  stub(discovery, "getDish", (async () => undefined) as never);
+  stubReviews([]);
+  const view = await renderScreen(DishReviewsScreen as never, {
+    name: "DishReviews",
+    params: { dishId: dish.id },
+  });
+  assert.deepEqual(reads, [dish.id]);
+  assert.ok(view.text().includes(dish.name));
+  assert.match(view.text(), /No written reviews yet/);
+});
+
+test("Dish Reviews keeps the written reviews when the detail reader fails", async () => {
+  const dish = pickDish();
+  stub(getHungryService().discovery, "getDishDetail", (async () => {
+    throw new Error("offline");
+  }) as never);
+  stubReviews([review("retained")]);
+  const original = console.error;
+  console.error = () => undefined;
+  try {
+    const view = await renderScreen(DishReviewsScreen as never, {
+      name: "DishReviews",
+      params: { dishId: dish.id },
+    });
+    assert.match(view.text(), /Review retained/);
+  } finally {
+    console.error = original;
+  }
 });

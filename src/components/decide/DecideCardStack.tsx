@@ -2,7 +2,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
-  FadeIn,
+  withDelay,
+  withSequence,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -126,9 +127,10 @@ function DeckLayer({
 
   return (
     <Animated.View
-      entering={reduceMotion ? undefined : FadeIn.duration(180)}
       style={[{ height, position: "absolute", width }, layerStyle]}
-      pointerEvents={index === 0 ? "auto" : "none"}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
     >
       <DecideCard card={card} width={width} height={height} />
       {index === 0 ? (
@@ -147,6 +149,11 @@ function DeckLayer({
 
 const absoluteFill = { bottom: 0, left: 0, position: "absolute", right: 0, top: 0 } as const;
 
+/**
+ * One of the round buttons under the deck. Its label is also printed under it, so the buttons
+ * read as Skip, Undo and Like at a glance and the deck never needs a drag (WCAG 2.5.7). The
+ * printed label is the button's own accessible name, so screen readers do not hear it twice.
+ */
 function RoundButton({
   label,
   hint,
@@ -164,31 +171,41 @@ function RoundButton({
   filled?: boolean;
   children: ReactNode;
 }) {
-  const { palette, radii } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      hitSlop={size < 52 ? 6 : 0}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        alignItems: "center",
-        backgroundColor: filled ? palette.orangeControl : palette.inverseSurfaceSoft,
-        borderColor: filled ? palette.orangeControl : palette.inverseSurfaceStrong,
-        borderRadius: radii.pill,
-        borderWidth: 1,
-        height: size,
-        justifyContent: "center",
-        opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
-        transform: [{ scale: pressed ? 0.96 : 1 }],
-        width: size,
-      })}
-    >
-      {children}
-    </Pressable>
+    <View style={{ alignItems: "center", gap: spacing[1] }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={size < 52 ? 6 : 0}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          alignItems: "center",
+          backgroundColor: filled ? palette.orangeControl : palette.inverseSurfaceSoft,
+          borderColor: filled ? palette.orangeControl : palette.inverseSurfaceStrong,
+          borderRadius: radii.pill,
+          borderWidth: 1,
+          height: size,
+          justifyContent: "center",
+          opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+          transform: [{ scale: pressed ? 0.96 : 1 }],
+          width: size,
+        })}
+      >
+        {children}
+      </Pressable>
+      <AppText
+        variant="micro"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ color: palette.inverseTextMuted, opacity: disabled ? 0.4 : 1 }}
+      >
+        {label}
+      </AppText>
+    </View>
   );
 }
 
@@ -197,7 +214,7 @@ function RoundButton({
  * "Not today" or "I'd eat this" cue), the two cards behind peek out and straighten toward the
  * front as it is dragged. Letting go past 30% of the width, or with a flick, sends it off;
  * otherwise it springs back. Under Reduce Motion nothing tilts or springs: a committed card is
- * replaced at once and the next one fades in. The X, Undo and heart buttons below, and the
+ * replaced at once. The X, Undo and heart buttons below, and the
  * card's screen-reader actions, do the same as the swipes.
  */
 export function DecideCardStack({
@@ -218,25 +235,36 @@ export function DecideCardStack({
   onSwipe: (direction: DecideSwipeDirection) => void;
   onUndo: () => void;
 }) {
-  const { palette, spacing } = useHungryTheme();
+  const { palette, spacing, radii } = useHungryTheme();
   const reduceMotion = useReduceMotion();
   const dragX = useSharedValue(0);
   const dragOwner = useSharedValue("");
-  const exitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const panOwner = useSharedValue("");
+  const guidance = useSharedValue(0);
+  const locked = useSharedValue(false);
   const exiting = useRef(false);
   const top = cards[0];
   const topKey = top?.dish.id ?? "";
   const threshold = cardWidth * DECIDE_COMMIT_SHARE;
+  const activeKey = useRef(topKey);
 
-  useEffect(
-    () => () => {
-      if (exitTimer.current) clearTimeout(exitTimer.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    activeKey.current = topKey;
+    exiting.current = false;
+    locked.value = false;
+    guidance.value = 0;
+    return () => {
+      activeKey.current = "";
+    };
+  }, [topKey, guidance, locked]);
+
+  const finish = (direction: DecideSwipeDirection) => {
+    if (activeKey.current === topKey && exiting.current) onSwipe(direction);
+  };
 
   const commit = (direction: DecideSwipeDirection) => {
-    if (!topKey || exiting.current) return;
+    if (!topKey || topKey !== activeKey.current || exiting.current) return;
+    guidance.value = 0;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (reduceMotion) {
       dragOwner.value = "";
@@ -245,15 +273,18 @@ export function DecideCardStack({
       return;
     }
     exiting.current = true;
+    locked.value = true;
     dragOwner.value = topKey;
-    dragX.value = withTiming((direction === "right" ? 1 : -1) * cardWidth * 1.6, {
-      duration: DECIDE_EXIT_MS,
-    });
-    // The swipe is handed on after the card has left; the card behind is already in front.
-    exitTimer.current = setTimeout(() => {
-      exiting.current = false;
-      onSwipe(direction);
-    }, DECIDE_EXIT_MS);
+    // Advance only when the UI thread has actually finished the exit.
+    dragX.value = withTiming(
+      (direction === "right" ? 1 : -1) * cardWidth * 1.6,
+      {
+        duration: DECIDE_EXIT_MS,
+      },
+      (finished) => {
+        if (finished) runOnJS(finish)(direction);
+      },
+    );
   };
 
   const undo = () => {
@@ -266,13 +297,20 @@ export function DecideCardStack({
   const pan = Gesture.Pan()
     .enabled(Boolean(topKey))
     .activeOffsetX([-10, 10])
-    .onBegin(() => {
+    .onStart(() => {
+      if (locked.value) return;
+      guidance.value = 0;
+      dragX.value = 0;
       dragOwner.value = topKey;
+      panOwner.value = topKey;
     })
     .onUpdate((event) => {
-      dragX.value = event.translationX;
+      if (!locked.value && panOwner.value === topKey) dragX.value = event.translationX;
     })
-    .onEnd((event) => {
+    .onEnd((event, success) => {
+      // Native callbacks can outlive the card that received onStart.
+      if (!success || locked.value || panOwner.value !== topKey) return;
+      panOwner.value = "";
       const far = Math.abs(event.translationX) > threshold;
       const flick =
         Math.abs(event.velocityX) > COMMIT_VELOCITY &&
@@ -283,65 +321,108 @@ export function DecideCardStack({
         return;
       }
       dragX.value = reduceMotion ? 0 : withSpring(0, { damping: 18, stiffness: 220 });
+    })
+    .onFinalize((_event, success) => {
+      if (panOwner.value !== topKey) return;
+      panOwner.value = "";
+      if (!success && !locked.value && dragOwner.value === topKey) dragX.value = 0;
     });
 
+  const tap = Gesture.Tap()
+    .maxDistance(10)
+    .onEnd((_event, success) => {
+      if (!success || locked.value) return;
+      guidance.value = 0;
+      guidance.value = withSequence(
+        withTiming(1, { duration: reduceMotion ? 0 : 180 }),
+        withDelay(1100, withTiming(0, { duration: reduceMotion ? 0 : 180 })),
+      );
+    });
+  const leftHint = useAnimatedStyle(() => ({
+    opacity: guidance.value,
+    transform: [{ translateX: reduceMotion ? 0 : (1 - guidance.value) * spacing[4] }],
+  }));
+  const rightHint = useAnimatedStyle(() => ({
+    opacity: guidance.value,
+    transform: [{ translateX: reduceMotion ? 0 : (guidance.value - 1) * spacing[4] }],
+  }));
+  const hintStyle = {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: spacing[1],
+    backgroundColor: palette.navy,
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[2],
+    borderRadius: radii.pill,
+  };
   const visible = cards.slice(0, 3);
   return (
     <View style={{ alignItems: "center", gap: spacing[5] }}>
       <View style={{ height: cardHeight + 24, width: cardWidth + 30 }} testID="decide-card-stack">
+        {/* Keep the same native view and card identity when a rear layer becomes the front. */}
         {visible
           .map((card, index) => ({ card, index }))
           .reverse()
-          .map(({ card, index }) =>
-            index === 0 ? (
-              <GestureDetector key={card.dish.id} gesture={pan}>
-                <View
-                  accessible
-                  accessibilityLabel={decideCardLabel(card)}
-                  accessibilityHint="Swipe right if you would eat it, left to skip. Actions are available."
-                  accessibilityActions={[
-                    { name: "like", label: "I'd eat this" },
-                    { name: "dismiss", label: "Not today" },
-                  ]}
-                  onAccessibilityAction={(event) => {
-                    if (event.nativeEvent.actionName === "like") onSwipe("right");
-                    if (event.nativeEvent.actionName === "dismiss") onSwipe("left");
-                  }}
-                  style={{ height: cardHeight, position: "absolute", width: cardWidth }}
-                  testID="decide-top-card"
-                >
-                  <DeckLayer
-                    card={card}
-                    index={0}
-                    topKey={topKey}
-                    dragX={dragX}
-                    dragOwner={dragOwner}
-                    width={cardWidth}
-                    height={cardHeight}
-                    reduceMotion={reduceMotion}
-                  />
-                </View>
-              </GestureDetector>
-            ) : (
+          .map(({ card, index }) => (
+            <DeckLayer
+              key={card.dish.id}
+              card={card}
+              index={index}
+              topKey={topKey}
+              dragX={dragX}
+              dragOwner={dragOwner}
+              width={cardWidth}
+              height={cardHeight}
+              reduceMotion={reduceMotion}
+            />
+          ))}
+        {top && (
+          <GestureDetector gesture={Gesture.Race(pan, tap)}>
+            <View
+              accessible
+              collapsable={false}
+              accessibilityLabel={decideCardLabel(top)}
+              accessibilityHint="Tap for arrows. Swipe right if you would eat it, left to skip. Actions are available."
+              accessibilityActions={[
+                { name: "like", label: "I'd eat this" },
+                { name: "dismiss", label: "Not today" },
+              ]}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === "like") commit("right");
+                if (event.nativeEvent.actionName === "dismiss") commit("left");
+              }}
+              style={{ height: cardHeight, position: "absolute", width: cardWidth }}
+              testID="decide-top-card"
+            >
               <View
-                key={card.dish.id}
+                pointerEvents="none"
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
-                style={{ height: cardHeight, position: "absolute", width: cardWidth }}
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  padding: spacing[3],
+                  marginTop: spacing[5],
+                }}
               >
-                <DeckLayer
-                  card={card}
-                  index={index}
-                  topKey={topKey}
-                  dragX={dragX}
-                  dragOwner={dragOwner}
-                  width={cardWidth}
-                  height={cardHeight}
-                  reduceMotion={reduceMotion}
-                />
+                <Animated.View style={[hintStyle, leftHint]}>
+                  <View style={{ transform: [{ rotate: "180deg" }] }}>
+                    <AppSymbol name="forward" color={palette.textOnDark} size={18} />
+                  </View>
+                  <AppText variant="bodySmallBold" style={{ color: palette.textOnDark }}>
+                    Skip
+                  </AppText>
+                </Animated.View>
+                <Animated.View style={[hintStyle, rightHint]}>
+                  <AppText variant="bodySmallBold" style={{ color: palette.textOnDark }}>
+                    Like
+                  </AppText>
+                  <AppSymbol name="forward" color={palette.textOnDark} size={18} />
+                </Animated.View>
               </View>
-            ),
-          )}
+            </View>
+          </GestureDetector>
+        )}
       </View>
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[6] }}>
         <RoundButton

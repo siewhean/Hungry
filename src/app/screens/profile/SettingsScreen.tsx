@@ -726,17 +726,20 @@ export function SettingsScreen() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection editorial title="Hungry+">
-        <SettingsRow
-          {...neutralRow}
-          label="Hungry+ Membership"
-          description="Widgets, adaptive taste decks, and daily Tingkat crates."
-          icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
-          type="navigation"
-          onPress={() => setQuickPlusVisible(true)}
-          isLast
-        />
-      </SettingsSection>
+      {/* Hungry+ has no shipped perk yet: the row stays out of production (featureFlags.ts). */}
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+        <SettingsSection editorial title="Hungry+">
+          <SettingsRow
+            {...neutralRow}
+            label="Hungry+ Membership"
+            description="Coming soon. Nothing is for sale yet."
+            icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
+            type="navigation"
+            onPress={() => setQuickPlusVisible(true)}
+            isLast
+          />
+        </SettingsSection>
+      ) : null}
 
       {/* Always open: it does not fold, and it sits above Notifications. */}
       <SettingsSection editorial title={t("settings.section.taste")}>
@@ -1277,7 +1280,7 @@ export function SettingsScreen() {
         onClose={() => setVisibilitySheetVisible(false)}
       />
       <HungryPlusQuickSheet
-        visible={quickPlusVisible}
+        visible={FEATURE_FLAGS.hungryPlusPaywallEnabled && quickPlusVisible}
         onClose={() => setQuickPlusVisible(false)}
         onSeeHungryPlus={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}
       />

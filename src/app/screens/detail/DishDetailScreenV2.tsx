@@ -42,6 +42,7 @@ import {
 import { DetailCollapsingHeader } from "@/components/detail/DetailCollapsingHeader";
 import { DishTasteCard } from "@/components/dish/DishTasteCard";
 import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
+import { formatDietaryFlag } from "@/features/detail/dietaryLabels";
 import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
 import { useVisitCheckInStore } from "@/store/useVisitCheckInStore";
 import { PhotoPager } from "@/components/dish/PhotoPager";
@@ -113,6 +114,7 @@ import {
   Dialog,
   EmptyState,
   FeedErrorBoundary,
+  Skeleton,
 } from "@/components/ui";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
@@ -141,7 +143,11 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { firstDishTimingProps } from "@/lib/analytics/firstDishTiming";
 import { getBuildingById } from "@/lib/geo/singaporeBuildings";
-import { formatFullStallAddress, getStallPin } from "@/features/detail/stallLocation";
+import {
+  buildStallMapsUrl,
+  formatFullStallAddress,
+  getStallPin,
+} from "@/features/detail/stallLocation";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
 
 /** Reviews shown on the page; "See all" opens the full list. */
@@ -871,11 +877,17 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     palette.detailHeroGradientMid,
     palette.bg,
   ];
+  const ratingCountLabel = `${dish.reviewCount} ${dish.reviewCount === 1 ? "rating" : "ratings"}`;
   const dishPriceShown = formatPriceWithBasis(dish, "long");
   const dishPrice = dishPriceShown.text;
   // The halal status line replaces the halal chip, so halal is not shown twice.
   const halalStatus = dish.halalStatus ?? "unknown";
   const dietaryChipFlags = dish.dietaryFlags.filter((flag) => flag !== "halal");
+  // The diner's needs this dish is not confirmed to meet. A dish whose halal status is "yes"
+  // meets a halal need even when the flag list leaves it out.
+  const unmetDietaryNeeds = profile.dietaryPreferences.filter(
+    (flag) => !dish.dietaryFlags.includes(flag) && !(flag === "halal" && halalStatus === "yes"),
+  );
   const shareReviewTarget: ReviewShareTarget = {
     kind: "dish",
     reviewId: `dish-${dish.id}`,
@@ -998,6 +1010,17 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       return;
     }
     navigation.navigate("ReviewStack", params);
+  };
+
+  // The one "Add photo" on a dish with no photo (the hero placeholder's). It goes to the food
+  // portfolio post when that is on, otherwise to the review composer's photo step.
+  const addDishPhoto = () => {
+    if (FEATURE_FLAGS.foodPortfolioEnabled) {
+      trackAnalyticsEvent("food_portfolio_post_tapped", { source: "dish_hero_placeholder" });
+      navigation.navigate("Post", { dishId: dish.id, venueId: dish.venueId });
+      return;
+    }
+    handleReview({ openPhoto: true });
   };
 
   const openReviewComposer = () => {
@@ -1394,16 +1417,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   dishName={dish.name}
                   height={heroHeight}
                   onAddPhoto={
-                    showDeferredDetailControls && FEATURE_FLAGS.foodPortfolioEnabled
-                      ? () => {
-                          trackAnalyticsEvent("food_portfolio_post_tapped", {
-                            source: "dish_hero_placeholder",
-                          });
-                          navigation.navigate("Post", {
-                            dishId: dish.id,
-                            venueId: dish.venueId,
-                          });
-                        }
+                    showDeferredDetailControls &&
+                    (FEATURE_FLAGS.foodPortfolioEnabled || FEATURE_FLAGS.reviewCreationEnabled)
+                      ? addDishPhoto
                       : undefined
                   }
                 />
@@ -1419,7 +1435,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               }}
             >
               <View style={{ gap: spacing[3] }}>
-                <AppText variant="h1" style={{ fontSize: 28, lineHeight: 34 }}>
+                <AppText variant="h1" accessibilityRole="header">
                   {dish.name}
                 </AppText>
 
@@ -1538,7 +1554,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       <View
                         accessible
                         accessibilityRole="text"
-                        accessibilityLabel={`Rated ${ratingSummary.average.toFixed(1)} out of 5 from ${dish.reviewCount} ratings`}
+                        accessibilityLabel={`Rated ${ratingSummary.average.toFixed(1)} out of 5 from ${ratingCountLabel}`}
                         style={{ gap: spacing[0.5] }}
                       >
                         <View
@@ -1550,7 +1566,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                           <RatingStarSymbol color={palette.starStroke} size={17} />
                         </View>
                         <AppText variant="micro" tone="secondary">
-                          ({dish.reviewCount} ratings)
+                          ({ratingCountLabel})
                         </AppText>
                       </View>
                     ) : (
@@ -1573,23 +1589,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     ) : null}
                   </View>
                 </View>
-
-                {heroPhotos.length === 0 &&
-                showDeferredDetailControls &&
-                FEATURE_FLAGS.reviewCreationEnabled ? (
-                  <Button
-                    label="Add photo"
-                    variant="secondary"
-                    fullWidth={false}
-                    onPress={() =>
-                      handleReview({
-                        openPhoto: true,
-                        existingReviewId: currentQuickRating?.reviewId,
-                        initialRating: currentQuickRating?.rating,
-                      })
-                    }
-                  />
-                ) : null}
 
                 {dish.description?.trim() ? (
                   (descriptionTruncates ??
@@ -1696,9 +1695,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     style={{ flex: 1 }}
                     testID="dish-detail-directions"
                     onPress={() => {
-                      const query = encodeURIComponent(
-                        `${venueName} ${venue.address ?? venue.postalCode ?? "Singapore"}`,
-                      );
                       useVisitCheckInStore.getState().recordDirectionsTap({
                         dishId: dish.id,
                         venueId: venue.id,
@@ -1706,8 +1702,22 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         venueName,
                         tags: dish.tasteTags,
                       });
+                      // The stall page's link: name, building and postcode land on the stall's
+                      // own listing; the pin is used only when there is no place to search by.
                       void openTrustedMapsUrl(
-                        `https://www.google.com/maps/search/?api=1&query=${query}`,
+                        buildStallMapsUrl(
+                          {
+                            name: venueName,
+                            buildingName: venue.buildingName ?? building?.name,
+                            address:
+                              venue.address ??
+                              (building as { address?: string } | undefined)?.address,
+                            postalCode:
+                              venue.postalCode ??
+                              (building as { postalCode?: string } | undefined)?.postalCode,
+                          },
+                          similarSearchPoint,
+                        ),
                       );
                     }}
                   />
@@ -1742,8 +1752,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 </View>
               ) : null}
 
-              {profile.dietaryPreferences.length > 0 &&
-              !profile.dietaryPreferences.every((flag) => dish.dietaryFlags.includes(flag)) ? (
+              {unmetDietaryNeeds.length > 0 ? (
                 <View
                   testID="dish-detail-dietary-warning"
                   style={[
@@ -1759,14 +1768,19 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 >
                   <AppText variant="bodySmallBold">Dietary notice</AppText>
                   <AppText tone="secondary" variant="bodySmall">
-                    Not confirmed to match all your dietary preferences (
-                    {profile.dietaryPreferences.join(", ")}).
+                    Not confirmed as{" "}
+                    {unmetDietaryNeeds.map((flag) => formatDietaryFlag(flag)).join(", ")}. Check
+                    with the stall before you order.
                   </AppText>
                 </View>
               ) : null}
 
               {(() => {
                 const palateWhy = explainDishForPalate(dish, profile);
+                // A rating line for a dish nobody has reviewed claims a popularity it has not
+                // earned, so it is left out (the taste chips, if any, still show).
+                const showHeadline = Boolean(palateWhy.headline) && !palateWhy.unrated;
+                if (!showHeadline && palateWhy.chips.length === 0) return null;
                 return (
                   <View
                     style={{
@@ -1776,7 +1790,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       gap: spacing[1.5],
                     }}
                   >
-                    <Badge label={palateWhy.headline} tone="amber" />
+                    {showHeadline ? <Badge label={palateWhy.headline} tone="amber" /> : null}
                     {palateWhy.chips.map((chip) => (
                       <Badge key={chip} label={chip} tone="neutral" />
                     ))}
@@ -1837,7 +1851,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               {moreFromStall.length > 0 ? (
                 <View style={{ gap: spacing[3] }}>
                   <View style={{ gap: spacing[0.5] }}>
-                    <AppText variant="h2" numberOfLines={1}>
+                    <AppText variant="h2" accessibilityRole="header" numberOfLines={1}>
                       More from this stall
                     </AppText>
                     <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
@@ -1905,7 +1919,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               {similarNearby.length > 0 ? (
                 <View style={{ gap: spacing[3] }}>
                   {/* Under "More from": the same food at other stalls near this one. */}
-                  <AppText variant="h2" numberOfLines={2}>
+                  <AppText variant="h2" accessibilityRole="header" numberOfLines={2}>
                     {`Other ${similarDishHeading} stalls nearby`}
                   </AppText>
                   <ScrollView
@@ -2044,7 +2058,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               ) : null}
 
               <View style={{ gap: spacing[3] }}>
-                <AppText variant="h2">Reviews</AppText>
+                <AppText variant="h2" accessibilityRole="header">
+                  Reviews
+                </AppText>
                 {showDeferredDetailControls &&
                 FEATURE_FLAGS.reviewCreationEnabled &&
                 (!hasReviewed || currentQuickRating) ? (
@@ -2107,7 +2123,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     ) : null}
                   </View>
                 ) : null}
-                {showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled ? (
+                {/* After a quick rating, "Add words or a photo" above is the one way on, so the
+                    same review editor is not offered twice. */}
+                {showDeferredDetailControls &&
+                FEATURE_FLAGS.reviewCreationEnabled &&
+                !currentQuickRating ? (
                   <Button
                     label={rateItCta && !hasReviewed ? "Add a rating or photo" : "Write a review"}
                     onPress={() => handleReview()}
@@ -2116,11 +2136,24 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   />
                 ) : null}
                 {scopedReviewsStatus === "loading" ? (
-                  <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-                    <ActivityIndicator color={palette.orange} />
-                    <AppText variant="bodySmall" tone="secondary">
-                      Loading reviews...
-                    </AppText>
+                  // Review-shaped placeholders, so the list does not jump in under a spinner.
+                  <View
+                    accessible
+                    accessibilityRole="progressbar"
+                    accessibilityLabel="Loading reviews"
+                    testID="dish-reviews-loading"
+                    style={{ gap: spacing[3] }}
+                  >
+                    {[0, 1].map((row) => (
+                      <View key={row} style={{ flexDirection: "row", gap: spacing[3] }}>
+                        <Skeleton width={36} height={36} borderRadius={radii.pill} />
+                        <View style={{ flex: 1, gap: spacing[1.5] }}>
+                          <Skeleton width="40%" height={12} />
+                          <Skeleton height={12} />
+                          <Skeleton width="70%" height={12} />
+                        </View>
+                      </View>
+                    ))}
                   </View>
                 ) : scopedReviewsStatus === "error" ? (
                   <View style={{ gap: spacing[2] }}>

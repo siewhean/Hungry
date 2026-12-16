@@ -8,6 +8,7 @@ import { AppBody } from "@/app/AppBody";
 import { isAnalyticsEnabled } from "@/lib/analytics";
 import { installOfflineErrorGuard } from "@/lib/monitoring/offlineErrorGuard";
 import { markCatalogAppStart } from "@/lib/monitoring/catalogPerformance";
+import { configureRevenueCat } from "@/features/paywall/revenueCat";
 import {
   isUsageBreadcrumb,
   sanitizeSentryBreadcrumb,
@@ -46,6 +47,10 @@ if (shouldEnableSentry && !sentryInitialized && !globalForSentry.__hungrySentryI
 
 // An uncaught "no connection" error must not close the app.
 installOfflineErrorGuard();
+
+// RevenueCat needs configure() before any offerings or purchase call. It is skipped on web, in
+// Expo Go and when this build has no RevenueCat key for the platform.
+configureRevenueCat();
 
 function AppContent() {
   return (
