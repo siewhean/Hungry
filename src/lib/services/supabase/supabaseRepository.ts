@@ -142,17 +142,23 @@ export function isCatalogMenuDisplayable(row: Row): boolean {
   );
 }
 
+/** Mirrors `public.catalog_display_image_url` (20261216210000 adds brand_official). */
+const DISPLAYABLE_MEDIA_RIGHTS_STATUSES = [
+  "merchant_owned",
+  "operator_owned",
+  "user_submitted",
+  "permitted_api",
+  "licensed",
+  "brand_official",
+];
+
 function catalogDisplayImageUrl(row: Row, urlKey = "image_url"): string {
   const url = toString(row[urlKey]).trim();
   if (!url) return "";
   const rightsStatus = toString(row.media_rights_status, "unverified");
   const sourceUrl = toString(row.media_source_url);
   if (!toBool(row.media_approved_for_display)) return "";
-  if (
-    !["merchant_owned", "operator_owned", "user_submitted", "permitted_api", "licensed"].includes(
-      rightsStatus,
-    )
-  ) {
+  if (!DISPLAYABLE_MEDIA_RIGHTS_STATUSES.includes(rightsStatus)) {
     return "";
   }
   if (url.toLowerCase().includes("images.unsplash.com")) return "";
