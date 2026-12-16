@@ -87,6 +87,7 @@ import {
   type BrowseSortId,
   type StallRow,
 } from "@/features/search/browseGrid";
+import { usePrefetchAhead } from "@/lib/images/usePrefetchAhead";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import {
   CATALOG_OFFLINE_RELEASE_ID,
@@ -1383,6 +1384,10 @@ function RawCatalogBrowseGrid({
     () => (mode === "stalls" ? mergeStallOutlets(openItems as CatalogRawVenueCard[]) : openItems),
     [openItems, mode],
   );
+  // Photos of the cards just below the screen load before the user scrolls to them.
+  const prefetchAhead = usePrefetchAhead(rows, (item) => [
+    mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow),
+  ]);
   useEffect(() => {
     if (!openNowActive) return;
     const unread = venueIdsToRead(mode, items, openNowVenuesRef.current);
@@ -1938,6 +1943,8 @@ function RawCatalogBrowseGrid({
               }}
               onEndReachedThreshold={1.5}
               renderItem={renderItem}
+              onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
+              viewabilityConfig={prefetchAhead.viewabilityConfig}
               ListHeaderComponent={listHeader}
               ListEmptyComponent={
                 // The loading grid is edge to edge like the results; messages keep side padding.

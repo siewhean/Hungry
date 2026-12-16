@@ -61,6 +61,7 @@ import {
   setCachedReviewFeedPage,
   subscribeWarmReviewFeed,
 } from "@/features/review/warmReviewFeed";
+import { usePrefetchAhead } from "@/lib/images/usePrefetchAhead";
 import {
   buildReviewExploreChips,
   filterReviewExplore,
@@ -961,6 +962,10 @@ export function ReviewFeedScreen({
     ],
   );
 
+  // Tiles just below the screen load their photos before the user scrolls to them.
+  const prefetchAhead = usePrefetchAhead(filteredReviews, (item) => [
+    item.review.photoThumbnails?.[0] || item.review.photos[0],
+  ]);
   const keyExtractor = useCallback((item: ReviewFeedItem) => item.interactionId, []);
   // Before any review exists the tab lists the places the diner has been, to review first.
   const visitedForReview = useVisitedStalls(allReviews.length === 0 && !searchQuery);
@@ -1075,6 +1080,8 @@ export function ReviewFeedScreen({
             columnWrapperStyle={{ gap: GRID_GAP }}
             keyExtractor={keyExtractor}
             renderItem={renderItem}
+            onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
+            viewabilityConfig={prefetchAhead.viewabilityConfig}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               gap: GRID_GAP,
