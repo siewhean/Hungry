@@ -14,6 +14,17 @@ config.resolver.assetExts = [
   "riv",
 ];
 
+// Never allow Metro to resolve or bundle local .env* files as JavaScript modules.
+const existingBlockList = config.resolver.blockList;
+config.resolver.blockList = [
+  ...(Array.isArray(existingBlockList)
+    ? existingBlockList
+    : existingBlockList
+      ? [existingBlockList]
+      : []),
+  /[\\/]\.env(\..+)?$/,
+];
+
 config.transformer.babelTransformerPath = path.join(
   __dirname,
   "scripts/metro-babel-transformer.cjs",
