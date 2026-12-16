@@ -34,6 +34,7 @@ export function PhotoGridCard({
   subtitle,
   testID,
   title,
+  titleLines = 1,
   width,
 }: {
   accessibilityLabel: string;
@@ -56,6 +57,7 @@ export function PhotoGridCard({
   subtitle?: string;
   testID?: string;
   title: string;
+  titleLines?: 1 | 3;
   width: number;
 }) {
   const { palette } = useHungryTheme();
@@ -112,7 +114,7 @@ export function PhotoGridCard({
         <AppText
           variant="bodySmallBold"
           style={{ color: palette.white, marginBottom: 2 }}
-          numberOfLines={1}
+          numberOfLines={titleLines}
         >
           {title}
         </AppText>
