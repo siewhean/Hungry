@@ -2276,10 +2276,20 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   <SegmentedPillControl
                     glass
                     options={[
-                      { value: "overview", label: "Overview" },
-                      { value: "menu", label: "Menu" },
+                      {
+                        value: "overview",
+                        label: "Overview",
+                        accessibilityLabel: "Jump to Overview",
+                      },
+                      { value: "menu", label: "Menu", accessibilityLabel: "Jump to Menu" },
                       ...(showDeferredDetailControls
-                        ? [{ value: "reviews" as const, label: "Reviews" }]
+                        ? [
+                            {
+                              value: "reviews" as const,
+                              label: "Reviews",
+                              accessibilityLabel: "Jump to Reviews",
+                            },
+                          ]
                         : []),
                     ]}
                     // The pill of the part being read is selected, followed from the scroll
