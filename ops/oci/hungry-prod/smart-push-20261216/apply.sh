@@ -4,12 +4,14 @@
 #   git fetch origin claude/smart-meal-push
 #   bash <(git show origin/claude/smart-meal-push:ops/oci/hungry-prod/smart-push-20261216/apply.sh) trial
 #   ... apply     (backs up the database first, then applies in one transaction and records the ledger row)
+#   ... worker    (copies send-notifications and _shared/databaseUrl.ts to the VM, keeps the old copy in
+#                  /opt/hungry-prod/backups, restarts the functions container; other functions are left alone)
 #   ... vault     (stores the worker URL and token in Vault so the 10 minute job calls send-notifications)
 # Undo for apply: supabase/rollbacks/20261216230000_smart_mealtime_push.down.sql, then delete the ledger row.
 # Live keeps PostGIS (and maybe pgvector) in another schema than the migration names, so the schema names
 # are read from the database and substituted, as catchup-20261216 did.
 set -euo pipefail
-MODE="${1:?trial, apply or vault}"
+MODE="${1:?trial, apply, worker or vault}"
 VM="${VM:-opc@129.146.6.204}"
 VM_KEY="${VM_KEY:-$HOME/.ssh/matchday-c5-staging-oracle.key}"
 REF="${REF:-origin/claude/smart-meal-push}"
@@ -49,6 +51,21 @@ case "$MODE" in
     { echo "begin;"; build_sql; echo "commit;"; } | "${SSH[@]}" "${DB[*]}"
     echo "Applied 20261216230000 on live."
     ;;
+  worker)
+    git archive "$REF" supabase/functions/send-notifications/index.ts supabase/functions/_shared/databaseUrl.ts \
+      | "${SSH[@]}" 'set -e
+        D=/opt/hungry-prod/volumes/functions
+        B=/opt/hungry-prod/backups/send-notifications-before-smart-push-20261216
+        T="$(mktemp -d)"
+        tar -xf - -C "$T"
+        mkdir -p /opt/hungry-prod/backups
+        rm -rf "$B" && cp -a "$D/send-notifications" "$B"
+        cp "$T/supabase/functions/send-notifications/index.ts" "$D/send-notifications/index.ts"
+        [ -f "$D/_shared/databaseUrl.ts" ] || cp "$T/supabase/functions/_shared/databaseUrl.ts" "$D/_shared/databaseUrl.ts"
+        rm -rf "$T"
+        cd /opt/hungry-prod && docker compose restart functions >/dev/null
+        echo "send-notifications updated (old copy in $B); functions restarted."'
+    ;;
   vault)
     # The token is read on the VM from .env.functions and handed to psql as an environment variable
     # (\getenv): it is never printed or put on a command line. The URL is the functions container on
@@ -69,5 +86,5 @@ select vault.update_secret(id, :'url') from vault.secrets where name = 'notifica
 select 'Vault set: ' || string_agg(name, ', ' order by name) from vault.secrets where name like 'notification_worker_%';
 SQL
     ;;
-  *) echo "Use trial, apply or vault." >&2; exit 2 ;;
+  *) echo "Use trial, apply, worker or vault." >&2; exit 2 ;;
 esac
