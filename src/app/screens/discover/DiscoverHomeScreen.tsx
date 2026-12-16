@@ -263,15 +263,24 @@ const TREAT_NAME =
 const SAVOURY_CAKE_NAME =
   /\b(?:carrot|fish|radish|yam|crab|potato|prawn|oyster|turnip|chai tow)\s?cakes?\b|萝卜糕|菜头粿|鱼饼/i;
 
-/** A cake, pastry, dessert or drink, by its labelled food group (or its type's group) or its name. */
+/** Stalls that mainly sell cakes, bakes or desserts, like Polar Puffs & Cakes or a gelato bar. */
+const TREAT_STALL_NAME =
+  /\b(?:cakes?|bakery|bakes|bakehouse|p[aâ]tisserie|desserts?|gelato|gelateria|ice ?cream|creamery|donuts?|doughnuts?|confectionery|chocolatier)\b/i;
+
+/**
+ * A cake, pastry, dessert or drink: by its labelled food group (or its type's group), its name,
+ * or a stall that mainly sells them (a cake shop's "DC Signature Bundle" is still a cake).
+ */
 export function isTreatBite(
-  bite: Pick<Bite, "foodCategory" | "foodTypeTag"> & { dishName?: string },
+  bite: Pick<Bite, "foodCategory" | "foodTypeTag"> & { dishName?: string; venueName?: string },
 ): boolean {
   const group = bite.foodCategory ?? (bite.foodTypeTag ? foodGroupOf(bite.foodTypeTag) : null);
   if (group && TREAT_FOOD_GROUPS.has(group)) return true;
   // Some cakes and ice creams were filed under Western, Asian or Local Favourites.
   const name = bite.dishName ?? "";
-  return TREAT_NAME.test(name) && !SAVOURY_CAKE_NAME.test(name);
+  if (TREAT_NAME.test(name) && !SAVOURY_CAKE_NAME.test(name)) return true;
+  const stall = bite.venueName ?? "";
+  return TREAT_STALL_NAME.test(stall) && !SAVOURY_CAKE_NAME.test(stall);
 }
 
 export function DiscoverHomeScreen({

@@ -1583,15 +1583,22 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
     return {
       data: {
         items: veg
-          ? [1, 2, 3, 4, 5].map((i) => ({
+          ? [1, 2, 3, 4, 5, 6].map((i) => ({
               release_id: "rel",
               id: `veg-${i}`,
               venue_id: `vv-${i === 4 ? 1 : i}`,
               building_id: "building-1",
               // The 4th repeats the 1st stall's dish with a trademark sign, as some menus do; the 5th is a cake.
               name:
-                i === 4 ? "Veggie Bowl 1™" : i === 5 ? "Chocolate Fudge Cake" : `Veggie Bowl ${i}`,
-              venue_name: `Green Stall ${i}`,
+                i === 4
+                  ? "Veggie Bowl 1™"
+                  : i === 5
+                    ? "Chocolate Fudge Cake"
+                    : i === 6
+                      ? "DC Signature Bundle"
+                      : `Veggie Bowl ${i}`,
+              // The 6th is a cake shop's bundle: only the stall's name says it is a cake.
+              venue_name: i === 6 ? "Polar Puffs & Cakes" : `Green Stall ${i}`,
               building_name: "Maxwell Food Centre",
               building_type: "hawker_centre",
               description: null,
@@ -1640,6 +1647,7 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
     "a dish listed twice at one stall shows once",
   );
   assert.doesNotMatch(text, /Chocolate Fudge Cake/, "cakes and drinks stay out of the dietary row");
+  assert.doesNotMatch(text, /DC Signature Bundle/, "a cake shop's bundle stays out too");
 });
 
 test("the dietary row reads further pages when the nearest dishes are all cakes", async () => {
