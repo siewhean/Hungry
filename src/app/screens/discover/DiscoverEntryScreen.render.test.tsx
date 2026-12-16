@@ -524,6 +524,29 @@ test("HOME-X7: QuickBites on Supabase lists the live feed only and never reads t
   assert.deepEqual(fullTableReads(), []);
 });
 
+test("Quick Bites requires every saved flag before grouping dishes by stall", async () => {
+  serveLiveFeed();
+  m.useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["halal"] },
+  }));
+  const view = await m.renderKit.renderScreen(m.QuickBitesScreen as never, {
+    name: "QuickBites",
+    params: { collection: "quickBites", latitude: 1.2813, longitude: 103.8458 },
+  });
+  assert.match(view.text(), /Nasi Padang/);
+  assert.doesNotMatch(view.text(), /Chicken Rice|Fish Porridge|Beancurd/);
+  await view.press(view.findByLabel("Show stalls"));
+  assert.match(view.text(), /Hajjah Mariam/);
+  assert.doesNotMatch(view.text(), /Tian Tian|Zhen Zhen|Lao Ban/);
+  m.useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["halal", "vegan"] },
+  }));
+  await view.settle();
+  assert.doesNotMatch(view.text(), /Hajjah Mariam|Nasi Padang|Chicken Rice/);
+  assert.equal(fake.callsTo("get_discovery_feed_by_location").length, 1);
+  assert.deepEqual(fullTableReads(), []);
+});
+
 // ---- Round four, phase 1 (home-plan.md): filters, stall rows, refresh, tab press, impressions.
 
 /** Prod-shaped row: the stall has no menu yet (26 of 29,611 prod venues have dishes). */

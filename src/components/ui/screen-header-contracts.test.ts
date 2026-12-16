@@ -823,7 +823,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /const lateNight = syncedBites/);
   assert.match(
     quickBites,
-    /getDiscoverBiteCollection\(collection, bites, dishLookup, venueHours\)/,
+    /getDiscoverBiteCollection\(\s*collection,\s*bites,\s*dishLookup,\s*venueHours,\s*dietaryPreferences,?\s*\)/,
   );
   // The footer carousel repeated the grid above it.
   assert.doesNotMatch(quickBites, /renderFoodCarousel|carousel-\$\{bite\.id\}/);

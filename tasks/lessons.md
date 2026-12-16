@@ -143,3 +143,5 @@
 - In React Native Web, a Pressable rendered as a button cannot contain another button, and native-only `accessible` props should not reach raw SVG DOM nodes. Browser smoke should select the visible Stitch tab before asserting content in a non-default tab.
 
 - Exercise the hosted `extra_float_digits` setting when a pagination cursor carries a float through JSON. Check that ties survive each page and that legacy continuation uses the same score.
+
+- PAGE-57 · Test each Saved read failing in isolation. Keep successful sources visible and distinguish unloaded review pages from an empty result.

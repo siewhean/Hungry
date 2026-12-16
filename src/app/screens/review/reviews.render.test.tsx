@@ -846,3 +846,37 @@ test("review_feed_viewed fires once per focus, not for a preloaded tab (REV-21)"
   await view.settle();
   assert.equal(reviewEvents("review_feed_viewed").length, 2);
 });
+
+test("search distinguishes pending and failed requests from no matches, and retries the same query", async () => {
+  const queries: string[] = [];
+  let fail!: () => void;
+  useLiveReviews({
+    listRecentReviewsPage: async () => ({ entries: [], hasMore: false }),
+    searchReviewsPage: async ({ query }) => {
+      queries.push(query);
+      if (queries.length === 1)
+        return new Promise<never>((_, reject) => {
+          fail = () => reject(new Error("offline"));
+        });
+      return { entries: [], hasMore: false };
+    },
+  });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  await view.press(view.findByLabel("Search reviews"));
+  await view.type(view.container.querySelector("input"), "soup");
+  assert.ok(view.findByText("Searching reviews…"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  assert.equal(view.findByText("No reviews found"), null);
+  assert.equal(view.findByText("0 results"), null);
+  await captureReportedErrors(async () => {
+    await act(async () => fail());
+  });
+  assert.ok(view.findByText("Couldn't search reviews"));
+  assert.equal(view.findByText("No reviews found"), null);
+  await view.press(view.findByText("Try again"));
+  await view.settle();
+  assert.deepEqual(queries, ["soup", "soup"]);
+  assert.ok(view.findByText("No reviews found"));
+});

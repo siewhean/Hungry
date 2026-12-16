@@ -160,6 +160,19 @@ test("a signed-out grid says to sign in instead of an empty Retry (SEARCH-3)", a
   });
 });
 
+test("adding a dietary requirement immediately hides cards from the previous search", async () => {
+  stubCatalog({
+    listDishes: async (request) => page(request.dietaryFlags?.length ? [] : [dishCard("1")]),
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await wait(300);
+  assert.match(view.text(), /Dish 1/);
+  await view.type(view.findByTestId("browse-results-search-input"), "halal noodles");
+  assert.doesNotMatch(view.text(), /Dish 1/);
+  await wait(500);
+  assert.ok(view.findByTestId("search-empty-state"));
+});
+
 test("a one-letter query clears the old results (SEARCH-X3)", async () => {
   stubCatalog({ listDishes: async () => page([dishCard("1")]) });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
@@ -916,7 +929,7 @@ test("an answer with nothing to filter on leaves the empty state alone", async (
   assert.match(view.text(), /No dishes/, "the empty state stays when the reading adds nothing");
 });
 
-test("parsed filters that find nothing fall back to the whole text, with a note and the chip kept (SR4-2)", async () => {
+test("parsed filters remain active until the diner explicitly removes a chip (SR4-2)", async () => {
   const requests: CatalogPageRequest[] = [];
   stubCatalog({
     listDishes: async (request) => {
@@ -928,33 +941,17 @@ test("parsed filters that find nothing fall back to the whole text, with a note 
     listPlaces: async () => [],
   });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "vegetarian bee hoon" });
-  // The empty result switches to the whole text in a second step, which loads after its own pause.
+  // Wait through another debounce window to catch an automatic unfiltered retry.
   await wait(500);
   await wait(500);
   const first = requests[0];
   assert.equal(first?.query, "bee hoon");
   assert.deepEqual(first?.dietaryFlags, ["vegetarian"]);
-  const last = requests.at(-1);
-  assert.equal(last?.query, "bee hoon", "the dish words are searched, with the filters dropped");
-  assert.deepEqual(last?.dietaryFlags, []);
-  assert.match(view.text(), /Vegetarian Bee Hoon/);
-  const note = view.findByTestId("search-parsed-relaxed-note");
-  assert.ok(note, "the note says why the results changed");
-  assert.match(note.textContent ?? "", /Nothing matched with Vegetarian/);
-  assert.match(note.textContent ?? "", /these results are for "bee hoon"/);
-  assert.ok(view.findByLabel(/^Vegetarian, from your search/), "the chip stays");
-  assert.equal(view.findByText("No dishes"), null);
-  const relaxedEvent = getTrackedAnalyticsEvents().find(
-    (event) => event.event === "search_parse_relaxed",
-  );
-  assert.equal(relaxedEvent?.properties.part_count, 1);
-  assert.equal(
-    getTrackedAnalyticsEvents().some((event) => event.event === "search_zero_results"),
-    false,
-    "a search that is retried with the whole text is not a zero-result search",
-  );
+  for (const request of requests) assert.deepEqual(request.dietaryFlags, ["vegetarian"]);
+  assert.doesNotMatch(view.text(), /Vegetarian Bee Hoon/);
+  assert.ok(view.findByTestId("search-empty-state"));
+  assert.ok(view.findByLabel(/^Vegetarian, from your search/));
 
-  // Removing the chip searches "vegetarian" as a word, and the note goes away.
   await view.press(view.findByLabel(/^Vegetarian, from your search/));
   await wait(400);
   assert.equal(view.findByTestId("search-parsed-relaxed-note"), null);
@@ -962,7 +959,7 @@ test("parsed filters that find nothing fall back to the whole text, with a note 
   assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
 });
 
-test('SR5-1: "halal laksa under $5" with no halal tags relaxes to the dish words, never the raw text', async () => {
+test('SR5-1: "halal laksa under $5" with no tags keeps both requirements', async () => {
   const requests: CatalogPageRequest[] = [];
   stubCatalog({
     listDishes: async (request) => {
@@ -981,14 +978,13 @@ test('SR5-1: "halal laksa under $5" with no halal tags relaxes to the dish words
   await wait(500);
   await wait(500);
   assert.equal(requests[0]?.query, "laksa");
-  assert.equal(requests.at(-1)?.query, "laksa", "the raw text 'under 5' words are never sent");
-  assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
-  assert.equal(requests.at(-1)?.maxPrice, undefined);
-  const note = view.findByTestId("search-parsed-relaxed-note");
-  assert.ok(note);
-  assert.match(note.textContent ?? "", /Nothing matched with Halal, Under S\$5/);
-  assert.match(note.textContent ?? "", /these results are for "laksa"/);
-  assert.match(view.text(), /Laksa/);
+  for (const request of requests) {
+    assert.equal(request.query, "laksa");
+    assert.deepEqual(request.dietaryFlags, ["halal"]);
+    assert.equal(request.maxPrice, 5);
+  }
+  assert.ok(view.findByTestId("search-empty-state"));
+  assert.equal(view.findByTestId("search-taste-rail"), null);
 });
 
 test("SR5-1: when even the dish words find nothing there is no claim, just the empty state", async () => {
@@ -1010,6 +1006,10 @@ test("SR5-1: when even the dish words find nothing there is no claim, just the e
   assert.match(view.text(), /No matches found/);
   assert.ok(view.findByLabel(/^Halal, from your search/), "the chips stay");
   assert.ok(view.findByLabel("Search Chicken Rice"), "popular searches are offered");
+  await view.press(view.findByLabel("Search Chicken Rice"));
+  await wait(400);
+  assert.ok(view.findByLabel(/^Halal, from your search/));
+  assert.ok(view.findByLabel(/^Under S\$5, from your search/));
 });
 
 test("parsed filters that find results keep the filtered search and show no note", async () => {

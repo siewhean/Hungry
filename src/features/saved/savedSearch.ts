@@ -108,7 +108,7 @@ export function searchSaved(input: {
 
 /** Ids of every dish and stall a search needs a name for, for one `getItemDetails` read. */
 export function collectSearchNameIds(input: {
-  lists: readonly Portfolio[];
+  lists: readonly Pick<Portfolio, "id">[];
   itemsByList: Readonly<Record<string, readonly PortfolioItem[] | undefined>>;
   reviews: readonly Review[];
 }): { dishIds: string[]; stallIds: string[] } {

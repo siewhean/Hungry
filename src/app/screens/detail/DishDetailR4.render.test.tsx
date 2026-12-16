@@ -323,6 +323,7 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
   const all = Array.from({ length: 60 }, (_, index) =>
     review(`p${String(index).padStart(2, "0")}`, {
       createdAt: new Date(Date.UTC(2026, 9, 20, 12, 0, 0) - index * 60000).toISOString(),
+      photos: index === 55 ? ["https://example.com/p.jpg"] : [],
     }),
   );
   stub(getHungryService().reviews, "listRecentReviews", (async (options: { beforeId?: string }) => {
@@ -338,9 +339,14 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
     name: "DishReviews",
     params: { dishId: dish.id },
   });
+  await view.press(view.findByLabel("Only reviews with photos"));
+  assert.ok(view.findByText("No photos in the reviews loaded so far."));
   assert.equal(view.findByText("Review p55"), null);
   await view.press(view.findByText("Show more reviews"));
   assert.ok(view.findByText("Review p55"));
+  assert.equal(view.findByText("Review p54"), null);
+  await view.press(view.findByLabel("Only reviews with photos"));
+  assert.ok(view.findByText("Review p54"));
   assert.equal(view.findByText("Show more reviews"), null, "the short second page is the end");
 });
 
@@ -604,4 +610,36 @@ test("a long stall name on the stall card may take two lines (V6)", async () => 
   );
   assert.ok(name, "the stall name is clamped");
   assert.match(name.outerHTML, /line-clamp: 2/);
+});
+
+test("Dish Reviews resolves the selected dish through the detail reader even with no comments", async () => {
+  const dish = pickDish();
+  const { discovery } = getHungryService();
+  const reads: string[] = [];
+  stub(discovery, "getDishDetail", async (id) => {
+    reads.push(id);
+    return dish;
+  });
+  stub(discovery, "getDish", async () => undefined);
+  stubReviews([]);
+  const view = await renderScreen(DishReviewsScreen as never, {
+    name: "DishReviews",
+    params: { dishId: dish.id },
+  });
+  assert.deepEqual(reads, [dish.id]);
+  assert.ok(view.text().includes(dish.name));
+  assert.match(view.text(), /No written reviews yet/);
+});
+
+test("Dish Reviews retains written reviews when the detail reader fails", async () => {
+  const dish = pickDish();
+  stub(getHungryService().discovery, "getDishDetail", async () => {
+    throw new Error("offline");
+  });
+  stubReviews([review("retained")]);
+  const view = await renderScreen(DishReviewsScreen as never, {
+    name: "DishReviews",
+    params: { dishId: dish.id },
+  });
+  assert.match(view.text(), /Review retained/);
 });

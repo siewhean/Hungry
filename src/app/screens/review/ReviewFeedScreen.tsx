@@ -360,6 +360,7 @@ export function ReviewFeedScreen() {
     rememberedFeed ? rememberedFeed.entries.map((entry) => toFeedItem(repository, entry)) : null,
   );
   const [serviceLoadFailed, setServiceLoadFailed] = useState(false);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [searchState, setSearchState] = useState<ReviewSearchState | null>(null);
   const searchLoadIdRef = useRef(0);
@@ -517,7 +518,7 @@ export function ReviewFeedScreen() {
     return () => clearTimeout(timer);
   }, [trimmedQuery]);
   // Clearing the box shows the grid at once, without waiting out the debounce.
-  const activeQuery = trimmedQuery ? debouncedQuery : "";
+  const activeQuery = trimmedQuery === debouncedQuery ? debouncedQuery : "";
   const serverSearching =
     serviceProviderMode !== "mock" && activeQuery.length >= REVIEW_SEARCH_MIN_LENGTH;
 
@@ -555,7 +556,7 @@ export function ReviewFeedScreen() {
     return () => {
       searchLoadIdRef.current += 1;
     };
-  }, [activeQuery, serverSearching, toServiceFeedItem]);
+  }, [activeQuery, searchAttempt, serverSearching, toServiceFeedItem]);
 
   const loadMoreSearchResults = useCallback(async () => {
     const current = searchState;
@@ -750,7 +751,18 @@ export function ReviewFeedScreen() {
     tasteVector,
     trimmedQuery,
   ]);
-  const searchHasMore = Boolean(serverSearchItems && searchState?.hasMore);
+  const wantsSearch =
+    serviceProviderMode !== "mock" && trimmedQuery.length >= REVIEW_SEARCH_MIN_LENGTH;
+  const searchFailed =
+    wantsSearch && searchState?.query === trimmedQuery && searchState.status === "failed";
+  const searchPending = wantsSearch && !searchFailed && !serverSearchItems;
+  const searchHasMore = serverSearchItems ? Boolean(searchState?.hasMore) : hasMoreServiceReviews;
+  const canDisplayResultCount =
+    !searchPending &&
+    !searchFailed &&
+    (filteredReviews.length > 0 ||
+      (!searchHasMore &&
+        (serverSearchItems !== null || (!isServiceFeedLoading && !serviceLoadFailed))));
   const railReviews = useMemo(() => filteredReviews.map((item) => item.review), [filteredReviews]);
 
   // review_tile_labels_v1: exposure only once a focused, non-empty live grid is on screen (the
@@ -957,11 +969,17 @@ export function ReviewFeedScreen() {
           />
         ) : null}
 
-        <ReviewSearchQuerySummary
-          query={searchQuery}
-          count={filteredReviews.length}
-          hasMore={searchHasMore}
-        />
+        {searchFailed && filteredReviews.length ? (
+          <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
+            Couldn&apos;t search all reviews. Showing matches from loaded reviews.
+          </AppText>
+        ) : canDisplayResultCount ? (
+          <ReviewSearchQuerySummary
+            query={searchQuery}
+            count={filteredReviews.length}
+            hasMore={searchHasMore}
+          />
+        ) : null}
       </View>
 
       {/* Photo grid */}
@@ -1019,26 +1037,35 @@ export function ReviewFeedScreen() {
               ) : null
             }
             ListEmptyComponent={
-              serviceLoadFailed ? (
+              searchPending ? (
+                <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
+                  Searching reviews…
+                </AppText>
+              ) : searchFailed ? (
+                <EmptyState
+                  title="Couldn't search reviews"
+                  body="Check your connection and try again."
+                  ctaLabel="Try again"
+                  onPress={() => {
+                    setSearchState(null);
+                    setSearchAttempt((attempt) => attempt + 1);
+                  }}
+                />
+              ) : serviceLoadFailed && !serverSearchItems ? (
                 <EmptyState
                   title="Couldn't load reviews"
                   body="Check your connection and try again."
                   ctaLabel="Try again"
                   onPress={handleRetry}
                 />
-              ) : searchQuery ? (
+              ) : searchHasMore ? (
                 <EmptyState
-                  title="No reviews found"
-                  body={
-                    serverSearchItems
-                      ? "Try a different dish, stall or taste."
-                      : searchState?.status === "failed"
-                        ? "Couldn't search every review. Showing the latest ones only."
-                        : serverSearching
-                          ? "Searching every review…"
-                          : "Try a different search term."
-                  }
+                  title="No matches in the reviews loaded so far"
+                  ctaLabel={isLoadingMore ? "Loading reviews…" : "Show more reviews"}
+                  onPress={() => void handleLoadMore()}
                 />
+              ) : trimmedQuery ? (
+                <EmptyState title="No reviews found" body="Try a different dish, stall or taste." />
               ) : activeChip && activeChip.kind !== "all" && allReviews.length > 0 ? (
                 <EmptyState
                   title={

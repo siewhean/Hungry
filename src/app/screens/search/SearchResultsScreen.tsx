@@ -45,7 +45,6 @@ import { ResultsNotes, type ResultsNote } from "@/features/search/ResultsNotes";
 import { SaveHeartButton } from "@/features/search/SaveHeartButton";
 import { SearchEmptyState } from "@/features/search/SearchEmptyState";
 import { parseSearchQuery, type ParsedQueryPart } from "@/features/search/queryParser";
-import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import { PHOTO_GRID_CARD_RATIO, PhotoGridCard } from "@/components/discover/PhotoGridCard";
 import { filterOpenNow, venueIdsToRead } from "@/features/search/openNowFilter";
@@ -367,7 +366,7 @@ function RawCatalogBrowseGrid({
   const [widenedScope, setWidenedScope] = useState<string | null>(null);
   const [items, setItems] = useState<BrowseItem[]>([]);
   const [matchCount, setMatchCount] = useState<number | undefined>();
-  const [nextCursor, setNextCursor] = useState<string | undefined>();
+  const [pageCursor, setNextCursor] = useState<string | undefined>();
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -400,7 +399,7 @@ function RawCatalogBrowseGrid({
   // Filters read out of the typed text ("halal laksa under $5"). A chip the user removed puts its
   // words back into the search text; the removal lasts while those words are still typed.
   const [dismissedParts, setDismissedParts] = useState<readonly string[]>([]);
-  const parsedFromText = useMemo(
+  const parsed = useMemo(
     () => parseSearchQuery(typedQuery, new Set(dismissedParts)),
     [dismissedParts, typedQuery],
   );
@@ -415,34 +414,13 @@ function RawCatalogBrowseGrid({
       return kept.length === current.length ? current : kept;
     });
   }, []);
-  // Exposed only when the parser changes a query of 2+ words; the fallback is the parsed reading.
-  const parseVariant = useExperimentVariant("search_query_parsing_v1", {
-    enabled: parsedFromText.parts.length > 0 && typedQuery.includes(" "),
-  });
-  const parsed = useMemo(
-    () =>
-      parseVariant === "control"
-        ? { text: typedQuery, dietary: [], maxPrice: undefined, parts: [] }
-        : parsedFromText,
-    [parseVariant, parsedFromText, typedQuery],
-  );
+  // A recognized budget or dietary requirement stays active until the diner removes it.
   const parsedKey = parsed.parts.map((part) => part.key).join("|");
-  // Tags are sparse, so "vegetarian bee hoon" can find nothing as a filtered search while the dish
-  // is there. When the parsed reading has no results, the dish words ("bee hoon") are searched with
-  // the parsed filters dropped; the chips stay, and removing one starts over. The raw text is never
-  // sent: "under" and "5" from "laksa under $5" would be words that must match.
-  const [relaxedScope, setRelaxedScope] = useState<string | undefined>();
-  const relaxScope = JSON.stringify([mode, typedQuery, filters, foodTypes, place?.id, parsedKey]);
-  const relaxed = relaxedScope === relaxScope;
   const query = parsed.text;
-  const requestParsedKey = relaxed ? `${parsedKey}!` : parsedKey;
   const parsedFilters = useMemo(
-    () =>
-      relaxed
-        ? { dietary: [], maxPrice: undefined }
-        : { dietary: parsed.dietary, maxPrice: parsed.maxPrice },
-    // The key stands for the parts: a new array with the same parts must not reload the grid.
-    [requestParsedKey],
+    () => ({ dietary: parsed.dietary, maxPrice: parsed.maxPrice }),
+    // Keep request identity stable across equivalent parses.
+    [parsedKey],
   );
   // Plain-language searches ("something soupy and not too spicy") match no dish name. When a
   // submitted query finds nothing, Claude reads dish words, a price cap and dietary needs out of it
@@ -458,7 +436,7 @@ function RawCatalogBrowseGrid({
       : undefined;
   const moodKey = mood ? typedQuery : "";
   const tooShort = isTooShortQuery(query);
-  const widenScope = JSON.stringify([mode, query, filters, foodTypes, place?.id, requestParsedKey]);
+  const widenScope = JSON.stringify([mode, query, filters, foodTypes, place?.id, parsedKey]);
   const widenRadius = widenedScope === widenScope;
 
   // A link or a new navigation with other params replaces what the grid shows.
@@ -489,7 +467,7 @@ function RawCatalogBrowseGrid({
     filters,
     foodTypes,
     place?.id,
-    requestParsedKey,
+    parsedKey,
     sort,
     widenRadius,
     moodKey,
@@ -527,7 +505,7 @@ function RawCatalogBrowseGrid({
         longitude,
         widenRadius,
         place?.id,
-        requestParsedKey,
+        parsedKey,
         moodKey,
       ]),
     [
@@ -537,7 +515,7 @@ function RawCatalogBrowseGrid({
       longitude,
       mode,
       moodKey,
-      requestParsedKey,
+      parsedKey,
       place?.id,
       query,
       sort,
@@ -545,6 +523,8 @@ function RawCatalogBrowseGrid({
     ],
   );
 
+  // A cursor from the previous filters must never be appended to the next query.
+  const nextCursor = loadedKey === requestKey ? pageCursor : undefined;
   const loadPage = useCallback(
     async (cursor?: string, append = false) => {
       if (!isAuthenticated) return;
@@ -824,10 +804,10 @@ function RawCatalogBrowseGrid({
       Keyboard.dismiss();
       trackAnalyticsEvent("search_place_selected", { mode });
       setItems([]);
-      updateSearchText("");
+      updateSearchText(parsed.parts.map((part) => part.source).join(" "));
       setPlace(next);
     },
-    [mode, updateSearchText],
+    [mode, parsed.parts, updateSearchText],
   );
   const clearPlace = useCallback(() => {
     setItems([]);
@@ -840,29 +820,12 @@ function RawCatalogBrowseGrid({
   // Switching tab or filter clears the grid a moment before the new request starts: until the
   // results for this request land, show the loading grid, never "no matches".
   const showLoadingGrid = isLoading || (!error && !tooShort && loadedKey !== requestKey);
-  // The parsed filters found nothing: search the whole typed text instead (see `relaxed` above).
-  // With no dish words left ("halal" alone) there is nothing to relax to: the empty state shows.
-  const willRelax =
-    hasNoResults &&
-    !relaxed &&
-    parsed.parts.length > 0 &&
-    parsed.text.length >= CATALOG_QUERY_MIN_CHARS;
-  useEffect(() => {
-    if (!willRelax) return;
-    setRelaxedScope(relaxScope);
-    trackAnalyticsEvent("search_parse_relaxed", {
-      mode,
-      part_count: parsed.parts.length,
-      search_id: searchIdRef.current,
-    });
-  }, [mode, parsed.parts.length, relaxScope, willRelax]);
-
   // A submitted plain-language query with no results: ask Claude what it means, once per text.
   // Typing pauses never ask (the daily allowance is small); Enter or a suggestion does.
   const moodAskedRef = useRef("");
   const moodAskable =
     hasNoResults &&
-    !willRelax &&
+    parsed.parts.length === 0 &&
     !mood &&
     isAuthenticated &&
     filterCount === 0 &&
@@ -907,7 +870,7 @@ function RawCatalogBrowseGrid({
     return () => clearTimeout(timer);
   }, [query, recordCommittedQuery, resultsSettled]);
   useEffect(() => {
-    if (!hasNoResults || willRelax || !committedQuery) return;
+    if (!hasNoResults || !committedQuery) return;
     if (committedQuery.toLowerCase() !== typedQuery.toLowerCase()) return;
     if (loggedZeroKeyRef.current === requestKey) return;
     loggedZeroKeyRef.current = requestKey;
@@ -919,16 +882,7 @@ function RawCatalogBrowseGrid({
       query_length: committedQuery.length,
       search_id: searchIdRef.current,
     });
-  }, [
-    allowSearchHistory,
-    committedQuery,
-    filters,
-    hasNoResults,
-    mode,
-    requestKey,
-    typedQuery,
-    willRelax,
-  ]);
+  }, [allowSearchHistory, committedQuery, filters, hasNoResults, mode, requestKey, typedQuery]);
 
   // "Did you mean": the closest food type for a typed query with no results. With filters on,
   // the filters are the likelier cause, so "Clear filters" is offered instead.
@@ -960,6 +914,7 @@ function RawCatalogBrowseGrid({
 
   // An empty Dishes tab can still have stalls with that name (and the other way round): one
   // single-row count request tells the empty state to offer the other tab.
+  const unrestricted = !filterCount && !parsed.parts.length && !openNowOnly && !mood;
   const otherMode: BrowseMode = mode === "dishes" ? "stalls" : "dishes";
   const [otherModeCount, setOtherModeCount] = useState<{
     count: number;
@@ -967,7 +922,12 @@ function RawCatalogBrowseGrid({
     query: string;
   } | null>(null);
   useEffect(() => {
-    if (!hasNoResults || willRelax || !allowModeSwitch || query.length < CATALOG_QUERY_MIN_CHARS) {
+    if (
+      !hasNoResults ||
+      !unrestricted ||
+      !allowModeSwitch ||
+      query.length < CATALOG_QUERY_MIN_CHARS
+    ) {
       return;
     }
     let active = true;
@@ -997,7 +957,16 @@ function RawCatalogBrowseGrid({
     return () => {
       active = false;
     };
-  }, [allowModeSwitch, coordinate, hasNoResults, otherMode, place?.id, query, service, willRelax]);
+  }, [
+    allowModeSwitch,
+    coordinate,
+    hasNoResults,
+    otherMode,
+    place?.id,
+    query,
+    service,
+    unrestricted,
+  ]);
 
   // Android reads the hint's live region; iOS needs it announced.
   useEffect(() => {
@@ -1319,14 +1288,6 @@ function RawCatalogBrowseGrid({
 
   // One note shows at a time, most important first. The location note is a chip in the rail below.
   const notes: ResultsNote[] = [];
-  // Claimed only when there are results to claim it for; an empty fallback shows the empty state.
-  if (relaxed && loadedKey === requestKey && !isLoading && items.length > 0) {
-    notes.push({
-      id: "relaxed",
-      testID: "search-parsed-relaxed-note",
-      text: `Nothing matched with ${parsed.parts.map((part) => part.label).join(", ")}, so these results are for "${query}". Remove a chip to search without it.`,
-    });
-  }
   if (mood && loadedKey === requestKey && !isLoading && items.length > 0) {
     notes.push({
       id: "mood",
@@ -1367,8 +1328,10 @@ function RawCatalogBrowseGrid({
     () => ({ latitude: liveLatitude, longitude: liveLongitude }),
     [liveLatitude, liveLongitude],
   );
+  // A taste request cannot enforce all the grid filters. Hide stale results too.
+  const canShowTasteRail = mode === "dishes" && !place && unrestricted;
   const tasteSearch = useTasteSearch(
-    mode === "dishes" && !place ? trustedPalate : undefined,
+    canShowTasteRail ? trustedPalate : undefined,
     query,
     tasteSearchPoint,
     dietaryPreferences,
@@ -1376,7 +1339,7 @@ function RawCatalogBrowseGrid({
   const listHeader = (
     <View style={{ gap: spacing[3], paddingHorizontal: spacing[4], paddingBottom: spacing[2] }}>
       {/* Hidden under Open now: its dishes are not checked against the stalls' hours. */}
-      {tasteSearch.length >= 3 && !openNowActive ? (
+      {canShowTasteRail && tasteSearch.length >= 3 ? (
         <MoreLikeThisRail
           title="Closest to your taste"
           subtitle={`"${query}" dishes ranked by what you like`}
@@ -1736,7 +1699,7 @@ function RawCatalogBrowseGrid({
         >
           <FlashList
             ref={listRef}
-            data={rows}
+            data={loadedKey === requestKey ? rows : []}
             keyExtractor={(item) => item.id}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
@@ -1811,6 +1774,7 @@ function RawCatalogBrowseGrid({
                     query={query}
                     suggestedQuery={suggestedQuery}
                     otherMode={
+                      unrestricted &&
                       otherModeCount &&
                       otherModeCount.mode === otherMode &&
                       otherModeCount.query === query &&
@@ -1825,8 +1789,9 @@ function RawCatalogBrowseGrid({
                       (label) => label.toLowerCase() !== query.toLowerCase(),
                     )}
                     onSearch={(text) => {
-                      updateSearchText(text);
-                      recordCommittedQuery(text, {
+                      const next = [text, ...parsed.parts.map((part) => part.source)].join(" ");
+                      updateSearchText(next);
+                      recordCommittedQuery(next, {
                         recordTaste: true,
                         remember: true,
                         source: "results",
