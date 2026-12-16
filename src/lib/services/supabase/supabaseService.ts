@@ -36,6 +36,7 @@ import {
   getInlineMerchantReads,
   getSavedDishCardsViaRpc,
   getVenueByIdViaRpc,
+  getVenueDietaryTags,
   invalidateVenueDetail,
   getVenueClosuresViaRpc,
   getVenuesByIdsViaRpc,
@@ -4273,7 +4274,11 @@ export const supabaseService: HungryService = {
       if (!options?.legacy) return getStallHeaderViaRpc(id);
       const scope = catalogRequestScope();
       try {
-        return await getVenueByIdViaRpc(id);
+        const [venue, dietaryTags] = await Promise.all([
+          getVenueByIdViaRpc(id),
+          getVenueDietaryTags(id),
+        ]);
+        return venue && dietaryTags?.length ? { ...venue, dietaryTags } : venue;
       } catch (error) {
         requireCurrentCatalogScope(scope);
         const cached = getCachedLegacyStallHeader(id, error);

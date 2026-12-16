@@ -1752,6 +1752,28 @@ export async function getInlineMerchantReads(venueId: string): Promise<
  * Undefined means "no such stall". Throws when the configured RPC failed, so a
  * network error is never shown as "Stall not found".
  */
+/**
+ * The stall's own dietary tags ("halal" for a MUIS certified stall), read straight from the stall row.
+ * The older stall read (get_venue_detail) does not carry them. Undefined when the read fails, so the
+ * stall page simply shows no tag.
+ */
+export async function getVenueDietaryTags(venueId: string): Promise<string[] | undefined> {
+  if (!isSupabaseConfigured()) return undefined;
+  const client = getSupabaseClient();
+  if (!client) return undefined;
+  try {
+    const { data, error } = await client
+      .from("venues")
+      .select("dietary_tags")
+      .eq("id", venueId)
+      .maybeSingle();
+    if (error || !data) return undefined;
+    return toStringArray((data as Row).dietary_tags);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function getVenueByIdViaRpc(venueId: string): Promise<VenueSummary | undefined> {
   const scope = catalogRequestScope();
   const rows = await getVenueDetailRows(venueId);
