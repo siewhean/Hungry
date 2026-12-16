@@ -196,8 +196,8 @@ export function FeaturedVisitorsScreen() {
           accessibilityLabel="Reload featured visitors"
           onPress={loadVisitors}
           style={{
-            minHeight: 40,
-            minWidth: 40,
+            minHeight: 44,
+            minWidth: 44,
             borderRadius: componentRadii.iconButton,
             alignItems: "center",
             justifyContent: "center",
@@ -321,7 +321,7 @@ export function FeaturedVisitorsScreen() {
                         leftIcon={
                           <Pin
                             size={15}
-                            color={isPinned ? palette.textSecondary : palette.textOnDark}
+                            color={isPinned ? palette.textSecondary : palette.textOnPrimary}
                           />
                         }
                         onPress={() => handlePin(candidate)}

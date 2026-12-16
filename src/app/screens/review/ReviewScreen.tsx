@@ -68,6 +68,7 @@ import { useReviewDraftHydrated, useReviewDraftStore } from "@/store/useReviewDr
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { describePublishError, isExpectedPublishError } from "@/features/review/publishErrorCopy";
 import { normalizeReviewTags } from "@/features/review/reviewEdit";
+import { invalidateReviewFeedCache } from "@/features/review/warmReviewFeed";
 import {
   buildDishPickerRows,
   pickerRowSubtitle,
@@ -647,6 +648,14 @@ export function ReviewScreen({ navigation, route }: Props) {
 
     const reviewText = sanitizeFreeText(draft.text, REVIEW_TEXT_MAX_LENGTH);
     const withPortfolioEntry = portfolioOn && Boolean(draft.photos[0]);
+    const isPrivateDiaryOnly = withPortfolioEntry && entryVisibility === "private";
+    if (portfolioOn && entryVisibility === "private" && !draft.photos[0]) {
+      useUIStore.getState().showToast({
+        message: "Add a photo to keep a private Only me diary entry.",
+        tone: "warning",
+      });
+      return;
+    }
     setSubmitting(true);
     try {
       const profile = useProfileStore.getState().profile;
@@ -675,6 +684,7 @@ export function ReviewScreen({ navigation, route }: Props) {
             }
           : undefined,
       });
+      if (!isPrivateDiaryOnly) invalidateReviewFeedCache();
       if (withPortfolioEntry && submitted?.portfolioPostId) {
         const { usePublishedPostStore } =
           require("@/store/usePublishedPostStore") as typeof import("@/store/usePublishedPostStore");
@@ -737,6 +747,8 @@ export function ReviewScreen({ navigation, route }: Props) {
       // One confirmation: the success modal.
       useUIStore.getState().showReviewSuccess({
         ...successPayload,
+        reviewId: isPrivateDiaryOnly ? undefined : successPayload.reviewId,
+        visibility: isPrivateDiaryOnly ? "private" : "public",
         // For the share card on the confirmation.
         text: reviewText,
         tags: reviewTags,

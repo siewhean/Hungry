@@ -58,6 +58,7 @@ import {
 import { REVIEW_SEARCH_MIN_LENGTH, reviewMatchesQuery } from "@/features/review/reviewSearch";
 import {
   getCachedReviewFeedPage,
+  getReviewFeedCacheVersion,
   setCachedReviewFeedPage,
   subscribeWarmReviewFeed,
 } from "@/features/review/warmReviewFeed";
@@ -393,8 +394,10 @@ export function ReviewFeedScreen({
 
     [],
   );
-  const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(() =>
-    rememberedFeed ? rememberedFeed.entries.map((entry) => toFeedItem(repository, entry)) : null,
+  const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(
+    () =>
+      initialWarmItems ??
+      (rememberedFeed ? rememberedFeed.entries.map((entry) => toFeedItem(repository, entry)) : null),
   );
   const [serviceLoadFailed, setServiceLoadFailed] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -403,7 +406,7 @@ export function ReviewFeedScreen({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(
-    rememberedFeed?.hasMore ?? false,
+    initialWarmItems ? initialWarmCache?.page.hasMore ?? false : rememberedFeed?.hasMore ?? false,
   );
   // Bumped when saved blocks load or a report/block succeeds, so the feed re-filters.
   const [safetyFilterVersion, setSafetyFilterVersion] = useState(0);
@@ -412,14 +415,17 @@ export function ReviewFeedScreen({
   /** True while reviews from the service are on screen (a failed refresh keeps them). */
   const hasLoadedItemsRef = useRef(false);
   hasLoadedItemsRef.current = (serviceReviewItems?.length ?? 0) > 0;
-  const lastServiceLoadAtRef = useRef(initialWarmCache?.fetchedAt ?? 0);
+  const lastServiceLoadAtRef = useRef(initialWarmItems ? (initialWarmCache?.fetchedAt ?? 0) : 0);
+  const loadedFeedVersionRef = useRef(getReviewFeedCacheVersion());
   /** Where the next older page starts: the last raw row of the last page, not the last shown. */
   const feedCursorRef = useRef<{ before: string; beforeId: string } | undefined>(
-    rememberedFeed?.nextCursor,
+    initialWarmItems ? initialWarmCache?.page.nextCursor : rememberedFeed?.nextCursor,
   );
   /** Newest created_at loaded, so a refocus asks only for newer reviews. */
   const newestCreatedAtRef = useRef<string | undefined>(
-    rememberedFeed?.entries[0]?.review.createdAt,
+    initialWarmItems
+      ? initialWarmCache?.page.entries[0]?.review.createdAt
+      : rememberedFeed?.entries[0]?.review.createdAt,
   );
   const searchBarWidth = screenWidth - spacing[8];
   const tileSize = (screenWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
@@ -560,6 +566,13 @@ export function ReviewFeedScreen({
       trackAnalyticsEvent("review_feed_viewed", { source: "tab" });
       if (serviceProviderMode === "mock") {
         setServiceReviewItems(null);
+        return undefined;
+      }
+      const currentVersion = getReviewFeedCacheVersion();
+      if (currentVersion !== loadedFeedVersionRef.current) {
+        loadedFeedVersionRef.current = currentVersion;
+        lastServiceLoadAtRef.current = 0;
+        void loadServiceReviews("prepend");
         return undefined;
       }
       if (lastServiceLoadAtRef.current === 0) {

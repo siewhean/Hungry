@@ -29,7 +29,7 @@ export function nextRankGoal(
 ): NextRankGoal | null {
   if (myRank === 1) return null;
   const target = myRank
-    ? rows.find((row) => row.rank === myRank - 1)
+    ? rows.filter((row) => row.score > myPoints).at(-1)
     : rows.filter((row) => !row.isMe).at(-1);
   if (!target) return null;
   const pointsNeeded = Math.max(1, target.score - myPoints + 1);

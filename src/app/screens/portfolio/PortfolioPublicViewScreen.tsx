@@ -5,9 +5,11 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
-import { AccessibleImage, AppText, Button, Card } from "@/components/ui";
+import { AccessibleImage, AppText, Button, Card, Skeleton } from "@/components/ui";
+import { webShareUrl } from "@/constants/links";
 import { runListMutation } from "@/features/checklistPortfolio/runListMutation";
 import { buildMapsSearchUrl } from "@/features/detail/stallLocation";
+import { shareLink } from "@/features/share/messagingShare";
 import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
 import { useProfileStore } from "@/store/useProfileStore";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -136,44 +138,94 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
       </View>
 
       {!portfolio ? (
-        <Card>
-          <AppText variant="h3">
-            {loadState === "loading"
-              ? "Loading list…"
-              : loadState === "error"
-                ? "Couldn't load this list"
-                : "List not found"}
-          </AppText>
-          {loadState === "missing" ? (
-            <AppText variant="bodySmall" tone="secondary">
-              It may be private now or no longer on Hungry.
+        loadState === "loading" ? (
+          <View style={{ gap: spacing[3] }}>
+            <Skeleton width="100%" height={120} borderRadius={radii.lg} />
+            <Skeleton width="100%" height={84} borderRadius={radii.lg} />
+            <Skeleton width="100%" height={84} borderRadius={radii.lg} />
+          </View>
+        ) : (
+          <Card>
+            <AppText variant="h3">
+              {loadState === "error" ? "Couldn't load this list" : "List not found"}
             </AppText>
-          ) : null}
-          {loadState === "error" ? (
-            <>
+            {loadState === "missing" ? (
               <AppText variant="bodySmall" tone="secondary">
-                Check your connection and try again.
+                It may be private now or no longer on Hungry.
               </AppText>
-              <Button
-                label="Retry"
-                variant="secondary"
-                onPress={() => setReloadKey((key) => key + 1)}
-              />
-            </>
-          ) : null}
-        </Card>
+            ) : null}
+            {loadState === "error" ? (
+              <>
+                <AppText variant="bodySmall" tone="secondary">
+                  Check your connection and try again.
+                </AppText>
+                <Button
+                  label="Retry"
+                  variant="secondary"
+                  onPress={() => setReloadKey((key) => key + 1)}
+                />
+              </>
+            ) : null}
+          </Card>
+        )
       ) : (
         <>
           <Card>
-            <AppText variant="h2">{portfolio.name}</AppText>
-            <AppText variant="bodySmall" tone="secondary">
-              {[
-                `${portfolio.items.length} pick${portfolio.items.length === 1 ? "" : "s"}`,
-                portfolio.ownerDisplayName ? `by ${portfolio.ownerDisplayName}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </AppText>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: spacing[2],
+              }}
+            >
+              <AppText variant="h2" style={{ flex: 1 }}>
+                {portfolio.name}
+              </AppText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Share ${portfolio.name}`}
+                onPress={() =>
+                  void shareLink(
+                    {
+                      kind: "portfolio",
+                      id: portfolio.id,
+                      message: `Check out ${portfolio.name} on Hungry`,
+                      url: webShareUrl("portfolio", portfolio.id),
+                    },
+                    "system_share",
+                  )
+                }
+                style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
+              >
+                <AppSymbol name="share" size={20} color={palette.accentText} />
+              </Pressable>
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
+              <AppText variant="bodySmall" tone="secondary">
+                {`${portfolio.items.length} pick${portfolio.items.length === 1 ? "" : "s"}`}
+                {portfolio.ownerDisplayName && !portfolio.ownerId
+                  ? ` · by ${portfolio.ownerDisplayName}`
+                  : ""}
+              </AppText>
+              {portfolio.ownerDisplayName && portfolio.ownerId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${portfolio.ownerDisplayName}'s Food Portfolio`}
+                  onPress={() =>
+                    navigation.navigate("UserProfile", {
+                      authorId: portfolio.ownerId,
+                      authorName: portfolio.ownerDisplayName,
+                    })
+                  }
+                  style={{ justifyContent: "center", minHeight: 44, paddingHorizontal: spacing[1] }}
+                >
+                  <AppText variant="bodySmallBold" tone="accent">
+                    {` · by ${portfolio.ownerDisplayName}`}
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
             {portfolio.description ? (
               <AppText variant="body" tone="secondary">
                 {portfolio.description}

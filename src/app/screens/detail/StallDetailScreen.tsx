@@ -78,6 +78,7 @@ import {
   StallMenuDishRow,
 } from "@/components/stall/StallMenuDish";
 import { MenuFilterDropdown } from "@/components/stall/MenuFilterDropdown";
+import { isPromotablePublicReview } from "@/features/detail/dishPage";
 import {
   deriveStallCommunityReviews,
   STALL_COMMUNITY_REVIEW_LIMIT,
@@ -920,9 +921,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
     () => deriveStallCommunityReviews(reviewEntries, reviewEntries.length),
     [reviewEntries],
   );
-  // "Photos from reviews" rail: newest reviews first, at most 12 photos.
+  // "Photos from reviews" rail: newest public/approved reviews first, at most 12 photos.
   const stallReviewPhotos = useMemo(
-    () => communityReviews.flatMap((review) => review.photos).slice(0, 12),
+    () =>
+      communityReviews
+        .filter((review) => isPromotablePublicReview(review))
+        .flatMap((review) => review.photos)
+        .slice(0, 12),
     [communityReviews],
   );
   const stallDietarySummary = useMemo(() => summarizeStallDietaryFlags(dishes), [dishes]);
@@ -1180,6 +1185,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
       : openInfo.statusLabel;
   const websiteLink = (merchantProfile?.socialLinks ?? []).find(
     (link) => link.platform === "website" && link.url.trim(),
+  );
+  const instagramLink = (merchantProfile?.socialLinks ?? []).find(
+    (link) => link.platform === "instagram" && link.url.trim(),
+  );
+  const facebookLink = (merchantProfile?.socialLinks ?? []).find(
+    (link) => link.platform === "facebook" && link.url.trim(),
   );
   // Square on a phone (capped on a tablet) so the photos show tall. With none the page still opens on a hero: a
   // shorter brand band with the stall's logo or initials, so a stall nobody has added to yet
@@ -1615,6 +1626,28 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 {/* Compact pill metadata row: unit, price band, saved count */}
                 {unitLabel || priceBand || savedCountLabel || isHalalStall ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+                    {merchantProfile?.isVerified ? (
+                      <View
+                        testID="stall-verified-owner-badge"
+                        style={{
+                          alignItems: "center",
+                          backgroundColor: palette.successSoft,
+                          borderRadius: radii.pill,
+                          flexDirection: "row",
+                          gap: spacing[1],
+                          paddingHorizontal: spacing[3],
+                          paddingVertical: spacing[1],
+                        }}
+                      >
+                        <AppSymbol name="done" size={12} color={palette.successText} />
+                        <AppText
+                          variant="micro"
+                          style={{ color: palette.successText, fontWeight: "700" }}
+                        >
+                          Verified owner
+                        </AppText>
+                      </View>
+                    ) : null}
                     {isHalalStall ? (
                       <View testID="stall-halal-tag">
                         <HalalStatusTag status="yes" />
@@ -1920,6 +1953,62 @@ export function StallDetailScreen({ navigation, route }: Props) {
                       </PressableScale>
                     ) : null}
 
+                    {instagramLink ? (
+                      <PressableScale
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open ${displayName} on Instagram`}
+                        onPress={() =>
+                          openMerchantWebLink(instagramLink.platform, instagramLink.url)
+                        }
+                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
+                      >
+                        <View
+                          style={{
+                            alignItems: "center",
+                            backgroundColor: palette.bgSoft,
+                            borderColor: palette.border,
+                            borderRadius: radii.pill,
+                            borderWidth: StyleSheet.hairlineWidth,
+                            height: 46,
+                            justifyContent: "center",
+                            width: 46,
+                          }}
+                        >
+                          <AppSymbol name="camera" color={palette.text} size={19} />
+                        </View>
+                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
+                          Instagram
+                        </AppText>
+                      </PressableScale>
+                    ) : null}
+
+                    {facebookLink ? (
+                      <PressableScale
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open ${displayName} on Facebook`}
+                        onPress={() => openMerchantWebLink(facebookLink.platform, facebookLink.url)}
+                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
+                      >
+                        <View
+                          style={{
+                            alignItems: "center",
+                            backgroundColor: palette.bgSoft,
+                            borderColor: palette.border,
+                            borderRadius: radii.pill,
+                            borderWidth: StyleSheet.hairlineWidth,
+                            height: 46,
+                            justifyContent: "center",
+                            width: 46,
+                          }}
+                        >
+                          <AppSymbol name="share" color={palette.text} size={19} />
+                        </View>
+                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
+                          Facebook
+                        </AppText>
+                      </PressableScale>
+                    ) : null}
+
                     {merchantProfile?.contactEmail ? (
                       <PressableScale
                         accessibilityRole="link"
@@ -2041,6 +2130,14 @@ export function StallDetailScreen({ navigation, route }: Props) {
                       testID="stall-empty-add-dish"
                     />
                   ) : null}
+                  {FEATURE_FLAGS.foodPortfolioEnabled && !stallIsEmpty ? (
+                    <Button
+                      label="Add a dish here"
+                      variant="secondary"
+                      onPress={() => openWriteReview()}
+                      testID="stall-add-dish-here"
+                    />
+                  ) : null}
                   {/* The header names the centre and unit; this adds the street and postcode. */}
                   {streetAddress ? (
                     <View
@@ -2064,7 +2161,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         accessibilityHint="Opens the stall in Google Maps"
                         onPress={openStallMaps}
                         style={({ pressed }) => [
-                          { minHeight: 36, justifyContent: "center", opacity: pressed ? 0.75 : 1 },
+                          { minHeight: 44, justifyContent: "center", opacity: pressed ? 0.75 : 1 },
                         ]}
                       >
                         <AppText variant="bodySmall" tone="secondary">
@@ -2313,7 +2410,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   ))}
                 </View>
               ) : null}
-              {showDeferredDetailControls && FEATURE_FLAGS.socialFeedEnabled ? (
+              {showDeferredDetailControls ? (
                 <PopularVisitorsSection venueId={venue.id} horizontalPadding={0} />
               ) : null}
               {/* People you follow who posted here: opens their dishes from this stall. */}
@@ -2431,7 +2528,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 </View>
               ) : null}
               {/* Keep the ownership action a quiet text row. */}
-              {showDeferredDetailControls && FEATURE_FLAGS.merchantClaimCtaEnabled ? (
+              {showDeferredDetailControls &&
+              FEATURE_FLAGS.merchantClaimCtaEnabled &&
+              !merchantProfile?.isVerified ? (
                 <View
                   style={{
                     alignItems: "center",

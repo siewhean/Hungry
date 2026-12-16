@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -13,6 +13,7 @@ import {
   sortReviews,
   type ReviewSort,
 } from "@/features/detail/dishReviewSummary";
+import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useDishReviewActions } from "@/features/detail/useDishReviewActions";
 import { isOwnReview } from "@/features/review/reviewEdit";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -39,6 +40,7 @@ export function DishReviewsScreen({ navigation, route }: Props) {
   const dishId = route.params?.dishId ?? "";
   const profile = useProfileStore((state) => state.profile);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
+  const requireAccount = useRequireAccount();
   const showToast = useUIStore((state) => state.showToast);
   const [dish, setDish] = useState<DishDetail>();
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -79,11 +81,12 @@ export function DishReviewsScreen({ navigation, route }: Props) {
     if (!dishId) return () => undefined;
     setStatus("loading");
     getHungryService()
-      .reviews.listRecentReviews({ dishIds: [dishId], limit: PAGE_SIZE })
-      .then((entries) => {
+      .reviews.listRecentReviewsPage({ dishIds: [dishId], limit: PAGE_SIZE })
+      .then((page) => {
         if (!active) return;
-        setReviews(entries.map((entry) => entry.review));
-        setHasMore(entries.length === PAGE_SIZE);
+        setReviews(page.entries.map((entry) => entry.review));
+        setHasMore(page.hasMore);
+        nextCursorRef.current = page.nextCursor;
         setStatus("ready");
       })
       .catch((error) => {
@@ -95,27 +98,33 @@ export function DishReviewsScreen({ navigation, route }: Props) {
     };
   }, [dishId, reloadKey]);
 
+  const nextCursorRef = useRef<{ before: string; beforeId: string } | undefined>(undefined);
+
   const loadMore = () => {
+    const cursor = nextCursorRef.current;
     const last = reviews[reviews.length - 1];
-    if (!last?.createdAt || isLoadingMore) return;
+    const before = cursor?.before ?? last?.createdAt;
+    const beforeId = cursor?.beforeId ?? last?.id;
+    if (!before || isLoadingMore) return;
     setIsLoadingMore(true);
     getHungryService()
-      .reviews.listRecentReviews({
+      .reviews.listRecentReviewsPage({
         dishIds: [dishId],
         limit: PAGE_SIZE,
         // Both cursor parts: reviews sharing the boundary timestamp are not skipped.
-        before: last.createdAt,
-        beforeId: last.id,
+        before,
+        beforeId,
       })
-      .then((entries) => {
+      .then((page) => {
         setReviews((current) => {
           const known = new Set(current.map((review) => review.id));
           return [
             ...current,
-            ...entries.map((entry) => entry.review).filter((review) => !known.has(review.id)),
+            ...page.entries.map((entry) => entry.review).filter((review) => !known.has(review.id)),
           ];
         });
-        setHasMore(entries.length === PAGE_SIZE);
+        setHasMore(page.hasMore);
+        nextCursorRef.current = page.nextCursor;
       })
       .catch((error) => {
         reportError(error, { screen: "DishReviews", action: "load_more_reviews", dishId });
@@ -168,11 +177,20 @@ export function DishReviewsScreen({ navigation, route }: Props) {
               ctaLabel={dishId ? "Write a review" : undefined}
               onPress={
                 dishId
-                  ? () =>
+                  ? () => {
+                      if (
+                        !requireAccount("Sign in to review this dish.", {
+                          name: "ReviewStack",
+                          params: { screen: "ReviewMain", params: { dishId } },
+                        })
+                      ) {
+                        return;
+                      }
                       navigation.navigate("ReviewStack", {
                         screen: "ReviewMain",
                         params: { dishId },
-                      })
+                      });
+                    }
                   : undefined
               }
             />

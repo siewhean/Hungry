@@ -32,7 +32,8 @@ import {
 } from "@/features/detail/similarDishes";
 import { useMoreLikeThis } from "@/features/recommendations/moreLikeThis";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
-import { isSoldOut } from "@/features/merchant/menuSections";
+import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
+import { CustomerPromotionCard } from "@/components/promotion/CustomerPromotionCard";
 import { DeliveryButtonRow } from "@/components/dish/DeliveryPlatformButton";
 import {
   DETAIL_ACTION_BAR_CLEARANCE,
@@ -120,6 +121,7 @@ import { useHungryTheme } from "@/theme";
 import { ReviewShareSheet, type ReviewShareTarget } from "@/app/screens/review/ReviewShareSheet";
 import type {
   DishDetail,
+  MerchantPromotion,
   OpeningSchedule,
   PublicMerchantProfile,
   Review,
@@ -345,6 +347,26 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     [dish, readsLocalData, repository],
   );
   const [fetchedVenueDishes, setFetchedVenueDishes] = useState<DishDetail[] | undefined>();
+  const [activePromotions, setActivePromotions] = useState<MerchantPromotion[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (!dish?.venueId || !dish?.id) {
+      setActivePromotions([]);
+      return undefined;
+    }
+    const listPromos = getHungryService().discovery?.listActivePromotionsForTarget;
+    if (!listPromos) return undefined;
+    void listPromos({ venueId: dish.venueId, dishId: dish.id })
+      .then((promos: MerchantPromotion[]) => {
+        if (active) setActivePromotions(promos);
+      })
+      .catch(() => {
+        if (active) setActivePromotions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dish?.id, dish?.venueId]);
   const venueDishes = fetchedVenueDishes ?? cachedVenueDishes;
   const moreFromStall = useMemo(
     () => (dish ? getMoreFromStall(dish, venueDishes) : []),
@@ -810,6 +832,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     : (openInfo?.statusLabel ?? "Hours not confirmed");
   const deliveryLinks = venue?.deliveryLinks ?? [];
   const isDishSoldOut = isSoldOut(dish.availabilityFlags);
+  const isDishStallsPick = isStallsPick(dish.availabilityFlags);
+  const closureNoticeText = venue?.closureNotice || merchantProfile?.temporaryClosure || undefined;
   const building = venue ? getBuildingById(venue.buildingId) : undefined;
   const stallAddress = venue
     ? formatFullStallAddress(venue, {
@@ -1446,6 +1470,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       </AppText>
                     </View>
                   ) : null}
+                  {isDishStallsPick ? (
+                    <View testID="dish-detail-stalls-pick">
+                      <Badge label="Stall's pick" tone="orange" />
+                    </View>
+                  ) : null}
                   {isDishSoldOut ? (
                     <View
                       accessible
@@ -1721,7 +1750,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 </View>
               ) : null}
 
-              {venue?.closureNotice ? (
+              {closureNoticeText ? (
                 <View
                   testID="dish-detail-closure-warning"
                   style={[
@@ -1737,8 +1766,16 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 >
                   <AppText variant="bodySmallBold">Closure notice</AppText>
                   <AppText tone="secondary" variant="bodySmall">
-                    {venue.closureNotice}
+                    {closureNoticeText}
                   </AppText>
+                </View>
+              ) : null}
+
+              {activePromotions.length > 0 ? (
+                <View style={{ gap: spacing[2] }} testID="dish-detail-promotions">
+                  {activePromotions.map((promo) => (
+                    <CustomerPromotionCard key={promo.id} promotion={promo} />
+                  ))}
                 </View>
               ) : null}
 
@@ -2110,6 +2147,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 {showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled ? (
                   <Button
                     label={rateItCta && !hasReviewed ? "Add a rating or photo" : "Write a review"}
+                    accessibilityLabel="Write a review"
                     onPress={() => handleReview()}
                     variant="secondary"
                     testID="dish-inline-review"

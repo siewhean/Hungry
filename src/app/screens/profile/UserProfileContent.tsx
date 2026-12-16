@@ -5,7 +5,15 @@ import { FoodPortfolioSection } from "@/components/foodPortfolio/FoodPortfolioSe
 import { FavouriteDishesRow } from "@/components/profile/FavouriteDishesRow";
 import { ProfileReviewCard } from "@/components/profile/ProfileReviewCard";
 import { ProfileStatRow, type ProfileStat } from "@/components/profile/ProfileStatRow";
-import { AccessibleImage, AppSymbol, AppText, Avatar, Button, EmptyState } from "@/components/ui";
+import {
+  AccessibleImage,
+  AppSymbol,
+  AppText,
+  Avatar,
+  Button,
+  EmptyState,
+  SegmentedControl,
+} from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { FollowPillButton } from "@/components/social/FollowPillButton";
@@ -415,7 +423,7 @@ export function UserProfileContent({
   const [tasteMatch, setTasteMatch] = useState<number | null>(null);
   useEffect(() => {
     setTasteMatch(null);
-    if (!resolvedAuthorId || !canReadContent) return;
+    if (!resolvedAuthorId || !canReadContent || !isViewerSignedIn) return;
     let isMounted = true;
     void getHungryService()
       .profile.getTasteMatch(resolvedAuthorId)
@@ -428,7 +436,7 @@ export function UserProfileContent({
     return () => {
       isMounted = false;
     };
-  }, [canReadContent, resolvedAuthorId]);
+  }, [canReadContent, isViewerSignedIn, resolvedAuthorId]);
   const memberSince =
     publicProfile?.id === resolvedAuthorId && publicProfile?.createdAt
       ? formatMemberSince(publicProfile.createdAt)
@@ -615,7 +623,7 @@ export function UserProfileContent({
           </View>
 
           <View style={{ flex: 1, gap: spacing[1] }}>
-            <AppText variant="displaySm" numberOfLines={2}>
+            <AppText variant="displaySm" accessibilityRole="header" numberOfLines={2}>
               {authorName}
             </AppText>
             {authorBio ? (
@@ -644,7 +652,6 @@ export function UserProfileContent({
                 accessibilityRole="button"
                 accessibilityLabel={`${tasteMatchLabel(tasteMatch)} with your taste`}
                 accessibilityHint={`Compares your palate with ${authorName}'s`}
-                hitSlop={{ top: 12, bottom: 12 }}
                 onPress={() =>
                   rootNavigation.navigate("TasteCompare", {
                     userId: resolvedAuthorId,
@@ -657,6 +664,7 @@ export function UserProfileContent({
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 4,
+                  minHeight: 44,
                 }}
               >
                 <AppSymbol name="tasteFingerprint" size={14} color={palette.accentText} />
@@ -711,7 +719,7 @@ export function UserProfileContent({
                   alignItems: "center",
                   flexDirection: "row",
                   gap: spacing[2],
-                  minHeight: 32,
+                  minHeight: 44,
                 }}
               >
                 <AppSymbol name="people" size={16} color={palette.textSecondary} />
@@ -734,6 +742,8 @@ export function UserProfileContent({
                 }
                 icon={<LockHeartIllustration testID="private-profile-art" />}
               />
+            ) : publicProfileStatus === "loading" ? (
+              <ProfileGridSkeleton />
             ) : (
               <View style={{ gap: spacing[4], marginTop: spacing[2] }}>
                 {/* Their posted dishes, top three and stalls (Food Portfolio flag). */}
@@ -751,61 +761,15 @@ export function UserProfileContent({
                 />
                 <AppText variant="h2">{activeTab === "posts" ? "Posts" : "Reviews"}</AppText>
                 {showPosts() ? (
-                  <View
-                    accessibilityRole="tablist"
-                    style={{
-                      alignSelf: "stretch",
-                      flexDirection: "row",
-                      borderWidth: 1,
-                      borderRadius: componentRadii.button,
-                      borderColor: palette.border,
-                      backgroundColor: palette.surface,
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Pressable
-                      accessibilityRole="tab"
-                      accessibilityLabel="Show posts"
-                      accessibilityState={{ selected: activeTab === "posts" }}
-                      onPress={() => setActiveTab("posts")}
-                      style={{
-                        flex: 1,
-                        paddingVertical: spacing[2],
-                        alignItems: "center",
-                        backgroundColor: activeTab === "posts" ? palette.orange : "transparent",
-                      }}
-                    >
-                      <AppText
-                        style={{
-                          fontWeight: activeTab === "posts" ? 700 : 500,
-                          color: activeTab === "posts" ? palette.textOnOrange : palette.text,
-                        }}
-                      >
-                        Posts
-                      </AppText>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="tab"
-                      accessibilityLabel="Show reviews"
-                      accessibilityState={{ selected: activeTab === "reviews" }}
-                      onPress={() => setActiveTab("reviews")}
-                      style={{
-                        flex: 1,
-                        paddingVertical: spacing[2],
-                        alignItems: "center",
-                        backgroundColor: activeTab === "reviews" ? palette.orange : "transparent",
-                      }}
-                    >
-                      <AppText
-                        style={{
-                          fontWeight: activeTab === "reviews" ? 700 : 500,
-                          color: activeTab === "reviews" ? palette.textOnOrange : palette.text,
-                        }}
-                      >
-                        Reviews
-                      </AppText>
-                    </Pressable>
-                  </View>
+                  <SegmentedControl
+                    accessibilityLabel="Profile content tabs"
+                    options={[
+                      { value: "posts", label: "Posts", accessibilityLabel: "Show posts" },
+                      { value: "reviews", label: "Reviews", accessibilityLabel: "Show reviews" },
+                    ]}
+                    value={activeTab}
+                    onChange={setActiveTab}
+                  />
                 ) : null}
 
                 {activeItemsCount > 0 ? (

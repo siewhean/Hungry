@@ -962,6 +962,7 @@ export interface PortfolioItem {
 /** A public list as anyone with the link sees it (get_public_portfolio). */
 export interface PublicPortfolio {
   id: string;
+  ownerId?: string;
   name: string;
   description?: string;
   ownerDisplayName?: string;

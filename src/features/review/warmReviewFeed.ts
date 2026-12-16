@@ -33,7 +33,20 @@ interface InFlightReviewPage {
 let cachedPage: CachedReviewPage | null = null;
 let inFlightPage: InFlightReviewPage | null = null;
 let hydratingSnapshot: Promise<void> | null = null;
+let feedCacheVersion = 0;
 const listeners = new Set<() => void>();
+
+export function getReviewFeedCacheVersion(): number {
+  return feedCacheVersion;
+}
+
+export function invalidateReviewFeedCache(): void {
+  feedCacheVersion += 1;
+  cachedPage = null;
+  inFlightPage = null;
+  hydratingSnapshot = null;
+  notifyListeners();
+}
 
 function notifyListeners(): void {
   for (const listener of listeners) {

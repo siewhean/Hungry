@@ -379,7 +379,7 @@ export function DishEditorScreen() {
           <View style={{ gap: spacing[2] }}>
             <InlineBanner
               tone="info"
-              message="Verify your stall to edit dishes that diners already see. You can still remove this dish."
+              message="Verify your stall to edit dishes that diners already see."
             />
             <Button
               label="Open verification"
@@ -394,6 +394,8 @@ export function DishEditorScreen() {
 
         <View
           pointerEvents={isLockedLive ? "none" : "auto"}
+          accessibilityElementsHidden={isLockedLive}
+          importantForAccessibility={isLockedLive ? "no-hide-descendants" : "auto"}
           style={{ gap: spacing[5], opacity: isLockedLive ? 0.6 : 1 }}
         >
           <MerchantImageField
@@ -550,7 +552,7 @@ export function DishEditorScreen() {
             style={{ marginTop: spacing[4] }}
           />
         )}
-        {dishId ? (
+        {dishId && !isLockedLive ? (
           <Button
             label="Remove from menu"
             variant="destructive"

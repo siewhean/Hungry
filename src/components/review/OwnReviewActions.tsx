@@ -40,8 +40,12 @@ export function OwnReviewActions({ review, onUpdated, onDeleted }: OwnReviewActi
   const save = async () => {
     setIsSaving(true);
     try {
-      await getHungryService().reviews.updateReview(review.id, { rating, text });
-      onUpdated({ rating, text: text.trim() });
+      const nextRating = rating >= 1 && rating <= 5 ? rating : undefined;
+      await getHungryService().reviews.updateReview(review.id, {
+        ...(nextRating !== undefined ? { rating: nextRating } : {}),
+        text,
+      });
+      onUpdated({ rating: nextRating ?? review.rating, text: text.trim() });
       setIsEditing(false);
       showToast({ message: "Review updated.", tone: "success" });
     } catch (error) {
@@ -58,15 +62,12 @@ export function OwnReviewActions({ review, onUpdated, onDeleted }: OwnReviewActi
     setConfirmDelete(false);
     setIsSaving(true);
     try {
-      await getHungryService().reviews.deleteReview(review.id);
+      await getHungryService().reviews.deleteReview(review.id, {
+        deleteLinkedPost: Boolean(entryId),
+      });
       markReviewDeletedForSession(review.id);
       onDeleted();
-      const entry = entryId
-        ? (await deleteLinked("review", entryId))
-          ? "deleted"
-          : "failed"
-        : "kept";
-      showToast(linkedDeleteMessage("review", entry));
+      showToast(linkedDeleteMessage("review", entryId ? "deleted" : "kept"));
     } catch (error) {
       if (!isExpectedPublishError(error)) {
         reportError(error, { action: "delete_own_review", reviewId: review.id });
@@ -94,7 +95,7 @@ export function OwnReviewActions({ review, onUpdated, onDeleted }: OwnReviewActi
               label="Save"
               size="sm"
               loading={isSaving}
-              disabled={rating < 1}
+              disabled={rating < 1 && text.trim().length === 0}
               onPress={() => void save()}
             />
             <Button

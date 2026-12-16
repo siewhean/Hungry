@@ -103,6 +103,8 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "WeeklyRecap",
   "MissionsScreen",
   "PortfolioPublicView",
+  "Leaderboard",
+  "FollowingFeed",
   "AdminPortfolioFlags",
   "Offline",
   "NotFound",
@@ -134,6 +136,8 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "PassportScreen",
   "WeeklyRecap",
   "MissionsScreen",
+  "Leaderboard",
+  "FollowingFeed",
   "AdminPortfolioFlags",
 ]);
 

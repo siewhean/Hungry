@@ -113,9 +113,13 @@ export function ReviewSuccessModal({ onOpenHistory, onOpenReview }: ReviewSucces
                   <AppSymbol name="done" color={palette.success} size={28} />
                 </View>
                 <View style={{ flex: 1, gap: spacing[1] }}>
-                  <AppText variant="h3">Review posted</AppText>
+                  <AppText variant="h3">
+                    {payload?.visibility === "private" ? "Saved to your diary" : "Review posted"}
+                  </AppText>
                   <AppText tone="secondary">
-                    Thanks for sharing. It is now on {payload?.dishName ?? "this dish"}
+                    {payload?.visibility === "private"
+                      ? `Only you can see this entry for ${payload?.dishName ?? "this dish"}`
+                      : `Thanks for sharing. It is now on ${payload?.dishName ?? "this dish"}`}
                     {payload?.venueName ? ` · ${payload.venueName}` : ""}
                   </AppText>
                 </View>
@@ -139,9 +143,14 @@ export function ReviewSuccessModal({ onOpenHistory, onOpenReview }: ReviewSucces
             </View>
 
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
-              <Badge label={`${payload?.rating ?? 0}/5 rating`} tone="orange" />
+              {payload?.rating && payload.rating > 0 ? (
+                <Badge label={`${payload.rating}/5 rating`} tone="orange" />
+              ) : null}
               {payload?.tagCount ? (
-                <Badge label={`${payload.tagCount} taste tags`} tone="amber" />
+                <Badge
+                  label={`${payload.tagCount} ${payload.tagCount === 1 ? "taste tag" : "taste tags"}`}
+                  tone="amber"
+                />
               ) : null}
               {/* Points exist only where gamification is on; never show a made-up score. */}
               {FEATURE_FLAGS.gamificationEnabled && payload?.pointsEarned ? (

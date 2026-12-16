@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { ProfileGridSkeleton } from "@/app/screens/profile/ProfileGridSkeleton";
 import {
   AccessibleImage,
   AppSymbol,
@@ -8,6 +9,7 @@ import {
   Button,
   EmptyState,
   SegmentedControl,
+  Skeleton,
 } from "@/components/ui";
 import { ProfileStatRow, STAT_UNAVAILABLE } from "@/components/profile/ProfileStatRow";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
@@ -29,6 +31,7 @@ import { useBoardRank } from "@/features/leaderboard/boardRanks";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import type { Bite, PortfolioDiaryEntry } from "@/lib/services/types";
 import { askChoice } from "@/store/useChoiceSheetStore";
+import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 
@@ -116,6 +119,8 @@ function PostTile({
             alignItems: "center",
             justifyContent: "center",
             backgroundColor: palette.surface,
+            borderColor: palette.border,
+            borderWidth: 1,
           }}
         >
           <AppSymbol name="profilePrivate" size={13} color={palette.textSecondary} />
@@ -184,12 +189,17 @@ export function FoodPortfolioSection({
   reloadKey = 0,
 }: FoodPortfolioSectionProps) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const showToast = useUIStore((state) => state.showToast);
   const portfolio = useFoodPortfolio(userId, FEATURE_FLAGS.foodPortfolioEnabled, reloadKey);
   const [tab, setTab] = useState<PortfolioTab>("diary");
   const [isEditing, setIsEditing] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
-  const boardRank = useBoardRank(userId, isSelf, FEATURE_FLAGS.foodPortfolioEnabled);
+  const boardRank = useBoardRank(
+    userId,
+    isSelf,
+    FEATURE_FLAGS.foodPortfolioEnabled && isAuthenticated,
+  );
 
   if (!FEATURE_FLAGS.foodPortfolioEnabled) return null;
 
@@ -332,7 +342,7 @@ export function FoodPortfolioSection({
                   : `Open ${dishName} at ${post.venueName || "this stall"}${onlyMe ? ", Only me" : ""}`
               }
               onlyMe={onlyMe}
-              selectedIndex={isSelf && place ? place - 1 : undefined}
+              selectedIndex={place ? place - 1 : undefined}
               onPress={isEditing && ownActions ? ownActions : () => openPost(post, "grid")}
               onLongPress={ownActions}
               testID={`food-portfolio-tile-${post.id}`}
@@ -345,7 +355,9 @@ export function FoodPortfolioSection({
 
   const diaryBody =
     portfolio.entriesState === "loading" && entries.length === 0 ? (
-      <View testID="food-portfolio-loading" style={{ minHeight: 120 }} />
+      <View testID="food-portfolio-loading">
+        <ProfileGridSkeleton />
+      </View>
     ) : portfolio.entriesState === "failed" && entries.length === 0 ? (
       <EmptyState
         title="Couldn't load dishes"
@@ -391,7 +403,11 @@ export function FoodPortfolioSection({
 
   const stallsBody =
     portfolio.stallsState === "loading" ? (
-      <View style={{ minHeight: 120 }} />
+      <View style={{ gap: spacing[2] }}>
+        <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+        <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+        <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+      </View>
     ) : portfolio.stallsState === "failed" ? (
       <EmptyState
         title="Couldn't load stalls"
@@ -485,22 +501,30 @@ export function FoodPortfolioSection({
               const pick = picks.topThree.find((item) => item.place === index + 1);
               if (pick) {
                 return (
-                  <View
-                    key={pick.post.id}
-                    style={{
-                      flex: 1,
-                      aspectRatio: 1,
-                      borderRadius: componentRadii.card,
-                      overflow: "hidden",
-                    }}
-                  >
-                    <PostTile
-                      post={pick.post}
-                      label={`Number ${pick.place}: open ${pick.post.dishName || "dish"} at ${pick.post.venueName || "this stall"}`}
-                      selectedIndex={index}
-                      onPress={() => openPost(pick.post, "top_three")}
-                      testID={`food-portfolio-top-${pick.post.id}`}
-                    />
+                  <View key={pick.post.id} style={{ flex: 1, gap: spacing[1] }}>
+                    <View
+                      style={{
+                        aspectRatio: 1,
+                        borderRadius: componentRadii.card,
+                        overflow: "hidden",
+                      }}
+                    >
+                      <PostTile
+                        post={pick.post}
+                        label={`Number ${pick.place}: open ${pick.post.dishName || "dish"} at ${pick.post.venueName || "this stall"}`}
+                        selectedIndex={index}
+                        onPress={() => openPost(pick.post, "top_three")}
+                        testID={`food-portfolio-top-${pick.post.id}`}
+                      />
+                    </View>
+                    <AppText variant="micro" numberOfLines={1} style={{ fontWeight: "700" }}>
+                      {pick.post.dishName || "Dish"}
+                    </AppText>
+                    {pick.post.venueName ? (
+                      <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                        {pick.post.venueName}
+                      </AppText>
+                    ) : null}
                   </View>
                 );
               }
@@ -520,9 +544,12 @@ export function FoodPortfolioSection({
           <AppText variant="h3" accessibilityRole="header">
             {isSelf ? "My bests" : "Bests"}
           </AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -spacing[1] }}>
             {picks.bests.map((best) => (
-              <View key={best.foodType} style={{ width: "31%", gap: spacing[1] }}>
+              <View
+                key={best.foodType}
+                style={{ width: "33.333%", paddingHorizontal: spacing[1], paddingBottom: spacing[2], gap: spacing[1] }}
+              >
                 <View
                   style={{
                     aspectRatio: 1,
@@ -537,7 +564,10 @@ export function FoodPortfolioSection({
                     testID={`food-portfolio-best-${best.post.id}`}
                   />
                 </View>
-                <AppText variant="micro" tone="secondary" numberOfLines={2}>
+                <AppText variant="micro" numberOfLines={1} style={{ fontWeight: "700" }}>
+                  {best.post.dishName || "Dish"}
+                </AppText>
+                <AppText variant="micro" tone="secondary" numberOfLines={1}>
                   {`Best ${dishTypeWords(best.foodType)}`}
                 </AppText>
               </View>

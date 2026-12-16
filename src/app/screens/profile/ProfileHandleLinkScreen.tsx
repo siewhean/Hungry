@@ -1,8 +1,9 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useState } from "react";
+import { View } from "react-native";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AppText, Button } from "@/components/ui";
+import { AppText, Button, Skeleton } from "@/components/ui";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { findPublicProfileByHandle, type PublicHandleProfile } from "@/lib/services/profileHandle";
 import { rememberProfileInvite } from "@/features/profile/pendingProfileIdentity";
@@ -90,9 +91,9 @@ export function ProfileHandleLinkScreen({ navigation, route }: Props) {
           <Button label="Retry" onPress={() => setAttempt((value) => value + 1)} />
         </>
       ) : target === undefined ? (
-        <AppText accessibilityRole="text">
-          {invite ? "Opening invite…" : "Opening profile…"}
-        </AppText>
+        <View accessibilityLabel={invite ? "Opening invite…" : "Opening profile…"}>
+          <Skeleton width="100%" height={120} />
+        </View>
       ) : target === null ? (
         <AppText>{invite ? "This invite is unavailable." : "This profile is unavailable."}</AppText>
       ) : (

@@ -1,4 +1,5 @@
 import { repairCatalogueText } from "@/lib/services/catalogText";
+import { invalidateReviewFeedCache } from "@/features/review/warmReviewFeed";
 import { recordStoreReviewDish } from "@/lib/storeReview/storeReview";
 import type {
   PostgrestError,
@@ -3779,7 +3780,7 @@ function mapPromotion(row: Row): MerchantPromotion {
     promotionalPrice: asNumber(row.promotional_price),
     finalPrice: asNumber(row.final_price),
     discountPercentage: asNumber(row.discount_percentage),
-    isAvailable: asBoolean(row.is_available) ?? status === "active",
+    isAvailable: asBoolean(row.is_available) ?? (status === "active" || status === "scheduled"),
     createdAt: asString(row.created_at) ?? new Date().toISOString(),
     analytics,
   };
@@ -4637,7 +4638,7 @@ export const supabaseService: HungryService = {
       const { data, error } = await client
         .from("reviews")
         .select(
-          "id,user_id,dish_id,venue_id,author_name,rating,created_at,text,tags,would_recommend,edited_at",
+          "id,user_id,dish_id,venue_id,author_name,rating,created_at,text,tags,would_recommend,merchant_reply_text,merchant_replied_at,helpful_count,edited_at",
         )
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
@@ -4694,6 +4695,26 @@ export const supabaseService: HungryService = {
       const client = requireSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!userId) throw new Error("You must be signed in to submit reviews.");
+
+      // "Only me" entries never create a public reviews row; publish as a private diary post only.
+      if (draft.portfolio?.visibility === "private" && draft.photos[0]) {
+        const privatePost = await supabaseService.social.postBite({
+          dishId: draft.dishId,
+          venueId: draft.venueId,
+          photoUrl: draft.photos[0],
+          mediaUrls: [draft.photos[0]],
+          mediaType: "photo",
+          mediaTypes: ["photo"],
+          caption: draft.portfolio.caption || draft.text,
+          tags: normalizeReviewTags(draft.tags),
+          tasteStamp: draft.portfolio.tasteStamp,
+          rating: draft.rating ?? 0,
+          author: draft.portfolio.author,
+          clientPostId: draft.clientReviewId,
+          visibility: "private",
+        });
+        return { portfolioPostId: privatePost.id };
+      }
 
       // The id is fixed before any write so photos can upload first and a
       // retry resumes the same review instead of duplicating it.
@@ -4937,30 +4958,40 @@ export const supabaseService: HungryService = {
       }
     },
 
-    async deleteReview(reviewId) {
+    async deleteReview(reviewId, options) {
       const client = requireSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!userId) throw new Error("You must be signed in to delete a review.");
       // Read the photo paths first: review_photos rows go with the review (cascade).
       const { data: photoRows } = await client
         .from("review_photos")
-        .select("storage_bucket,storage_path")
+        .select("storage_bucket,storage_path,thumb_path")
         .eq("review_id", reviewId);
-      const { data, error } = await client
-        .from("reviews")
-        .delete()
-        .eq("id", reviewId)
-        .eq("user_id", userId)
-        .select("id");
-      if (error) throw error;
-      if (!Array.isArray(data) || data.length === 0) {
+      const { data: rpcDeleted, error: rpcError } = await client.rpc("delete_review", {
+        p_review_id: reviewId,
+        p_delete_post: Boolean(options?.deleteLinkedPost),
+      });
+      if (isMissingBackendObjectError(rpcError)) {
+        const { data, error } = await client
+          .from("reviews")
+          .delete()
+          .eq("id", reviewId)
+          .eq("user_id", userId)
+          .select("id");
+        if (error) throw error;
+        if (!Array.isArray(data) || data.length === 0) {
+          throw new Error("Review not found, or it isn't yours to delete.");
+        }
+      } else if (rpcError) {
+        throw rpcError;
+      } else if (rpcDeleted !== true) {
         throw new Error("Review not found, or it isn't yours to delete.");
       }
       // Best effort: storage policies allow removing only the author's own prefix.
       const ownPrefix = `${userId}/`;
       const paths = (Array.isArray(photoRows) ? (photoRows as Row[]) : [])
         .filter((row) => asString(row.storage_bucket) === "review-media")
-        .map((row) => asString(row.storage_path))
+        .flatMap((row) => [asString(row.storage_path), asString(row.thumb_path)])
         .filter((path): path is string => Boolean(path?.startsWith(ownPrefix)));
       if (paths.length > 0) {
         const { error: removeError } = await client.storage.from("review-media").remove(paths);
@@ -5521,6 +5552,7 @@ export const supabaseService: HungryService = {
         dish_id: draft.dishId,
         venue_id: draft.venueId,
         building_id: venue?.buildingId ?? dish?.buildingId ?? null,
+        visibility: draft.visibility === "private" ? "private" : "public",
       };
 
       // A client post id makes a retry resume this post instead of creating a second one.
@@ -6413,7 +6445,9 @@ export const supabaseService: HungryService = {
 
   leaderboard: {
     async getVisibility() {
-      const { data, error } = await requireSupabaseClient().rpc("get_leaderboard_visibility");
+      const client = requireSupabaseClient();
+      if (!(await getCurrentSupabaseUserId())) return true;
+      const { data, error } = await client.rpc("get_leaderboard_visibility");
       if (error) throw error;
       return data === true;
     },
@@ -7610,29 +7644,36 @@ export const supabaseService: HungryService = {
     async toggleSoldOut(outletId, dishId, soldOut) {
       const client = requireSupabaseClient();
       const outlet = await requireLinkedMerchantOutlet(client, outletId);
-      // One atomic UPDATE; the catalog trigger refreshes the diner card, so no full cache reload.
-      return setMerchantDishFlag(client, outlet, dishId, "sold_out", soldOut);
+      const updated = await setMerchantDishFlag(client, outlet, dishId, "sold_out", soldOut);
+      const venueId = asString(outlet.venue_id);
+      if (venueId) void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      return updated;
     },
 
     async setDishesSoldOut(outletId, dishIds, soldOut) {
       const client = requireSupabaseClient();
       const outlet = await requireLinkedMerchantOutlet(client, outletId);
       if (dishIds.length === 0) return [];
+      const venueId = asString(outlet.venue_id) ?? "";
       // One UPDATE for the whole list; a dish the caller cannot edit is simply left out.
       const { data, error } = await client.rpc("merchant_set_dishes_availability_flag", {
         p_dish_ids: dishIds,
-        p_venue_id: asString(outlet.venue_id) ?? "",
+        p_venue_id: venueId,
         p_flag: "sold_out",
         p_enabled: soldOut,
       });
       if (error) throw error;
+      if (venueId) void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
       return Array.isArray(data) ? data.filter((id): id is string => typeof id === "string") : [];
     },
 
     async toggleFeatured(outletId, dishId, featured) {
       const client = requireSupabaseClient();
       const outlet = await requireLinkedMerchantOutlet(client, outletId);
-      return setMerchantDishFlag(client, outlet, dishId, "featured", featured);
+      const updated = await setMerchantDishFlag(client, outlet, dishId, "featured", featured);
+      const venueId = asString(outlet.venue_id);
+      if (venueId) void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      return updated;
     },
 
     async getOCRDrafts(outletId) {
@@ -7893,6 +7934,7 @@ export const supabaseService: HungryService = {
         })
         .eq("id", interactionId);
       if (error) throw error;
+      invalidateReviewFeedCache();
     },
 
     async removeInteractionReply(interactionId) {
@@ -7901,6 +7943,7 @@ export const supabaseService: HungryService = {
         .update({ merchant_reply_text: null, merchant_replied_at: null })
         .eq("id", interactionId);
       if (error) throw error;
+      invalidateReviewFeedCache();
     },
 
     async reportInteraction(interactionId, reason) {
@@ -8130,7 +8173,9 @@ export const supabaseService: HungryService = {
           promotional_price: validatedPromo.promotionalPrice ?? null,
           final_price: validatedPromo.finalPrice ?? validatedPromo.promotionalPrice ?? null,
           discount_percentage: validatedPromo.discountPercentage ?? null,
-          is_available: validatedPromo.isAvailable ?? validatedPromo.status === "active",
+          is_available:
+            validatedPromo.isAvailable ??
+            (validatedPromo.status === "active" || validatedPromo.status === "scheduled"),
           // Counters are server-only (analytics events increment them); the column defaults apply.
         })
         .select("*")
@@ -9111,6 +9156,7 @@ export const supabaseService: HungryService = {
       const items = Array.isArray(row.items) ? (row.items as Row[]) : [];
       return {
         id: String(row.id),
+        ownerId: typeof row.owner_id === "string" ? row.owner_id : undefined,
         name: String(row.name ?? ""),
         description: typeof row.description === "string" ? row.description : undefined,
         ownerDisplayName:

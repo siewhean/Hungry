@@ -305,6 +305,18 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
       code ? { screen: "WheelHome", params: { code } } : { screen: "WheelHome" },
     );
   }
+  if (path === "activity" && FEATURE_FLAGS.activityEnabled) {
+    return createStateOverHome("ActivityInbox");
+  }
+  if (path === "follow-requests" && FEATURE_FLAGS.followConnectionsEnabled) {
+    return createStateOverHome("FollowRequests");
+  }
+  if (path === "following" && FEATURE_FLAGS.foodPortfolioEnabled) {
+    return createStateOverHome("FollowingFeed");
+  }
+  if (path === "leaderboard" && FEATURE_FLAGS.foodPortfolioEnabled) {
+    return createStateOverHome("Leaderboard");
+  }
   return undefined;
 }
 
@@ -349,6 +361,8 @@ const PUBLIC_GUEST_LINK_ROUTES = new Set([
   "CatalogRawDetail",
   "Reviews",
   "ReviewDetail",
+  "PortfolioPublicView",
+  "ActivityPostDetail",
   "UserProfile",
   "HandleLink",
 ]);

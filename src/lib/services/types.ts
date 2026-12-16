@@ -428,6 +428,8 @@ export interface BiteDraft {
   author?: Pick<UserProfile, "id" | "displayName" | "avatarUrl">;
   /** Client-made post id reused across retries, so a retry resumes the post instead of duplicating it. */
   clientPostId?: string;
+  /** Diary visibility: defaults to "public"; "private" creates an Only me diary entry without a public review. */
+  visibility?: "public" | "private";
 }
 
 // ─── AI / Recommendation Types ────────────────────────────────────────────────
@@ -1303,7 +1305,7 @@ export interface HungryService {
     /** Edits the signed-in author's own review. Throws when it is not theirs or the text is refused. */
     updateReview(reviewId: string, patch: UpdateReviewInput): Promise<void>;
     /** Deletes the signed-in author's own review and its photos; it stops counting in the dish rating. */
-    deleteReview(reviewId: string): Promise<void>;
+    deleteReview(reviewId: string, options?: { deleteLinkedPost?: boolean }): Promise<void>;
   };
 
   // Profile

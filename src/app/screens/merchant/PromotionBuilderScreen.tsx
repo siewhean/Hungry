@@ -673,14 +673,6 @@ export function PromotionBuilderScreen() {
                 disabled={isSaving}
               />
             ) : null}
-            {runtimeStatus === "scheduled" ? (
-              <Button
-                label="Move to drafts"
-                variant="secondary"
-                onPress={handleMoveToDrafts}
-                disabled={isSaving}
-              />
-            ) : null}
             <Button
               label="Duplicate"
               variant="secondary"

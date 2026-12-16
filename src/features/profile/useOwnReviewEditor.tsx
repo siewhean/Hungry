@@ -57,15 +57,10 @@ export function useOwnReviewEditor(options: {
   const removeReview = useCallback(
     async (review: Review, entryId: string | null) => {
       try {
-        await deleteOwnReview(review.id);
+        await deleteOwnReview(review.id, { deleteLinkedPost: Boolean(entryId) });
         markReviewDeletedForSession(review.id);
         onDeleted(review.id);
-        const entry = entryId
-          ? (await deleteLinked("review", entryId))
-            ? "deleted"
-            : "failed"
-          : "kept";
-        showToast(linkedDeleteMessage("review", entry));
+        showToast(linkedDeleteMessage("review", entryId ? "deleted" : "kept"));
       } catch (error) {
         // A text-filter refusal or the rate limit is an expected outcome, not a fault.
         if (!isExpectedPublishError(error)) {
@@ -97,12 +92,12 @@ export function useOwnReviewEditor(options: {
   const saveReview = useCallback(
     async ({ text, rating }: { text: string; rating?: number }) => {
       if (!editing) return;
-      const patch = {
+      const nextPatch: { text: string; rating?: number } = {
         text: sanitizeFreeText(text, REVIEW_TEXT_MAX_LENGTH),
-        rating: rating ?? editing.rating,
+        ...(rating && rating >= 1 && rating <= 5 ? { rating } : {}),
       };
       try {
-        await updateOwnReview(editing.id, patch);
+        await updateOwnReview(editing.id, nextPatch);
       } catch (error) {
         if (!isExpectedPublishError(error)) {
           reportError(error, { action: "update_own_review", reviewId: editing.id });
@@ -111,7 +106,7 @@ export function useOwnReviewEditor(options: {
         throw error;
       }
       // The card shows "Edited" straight away, as it will after the next read.
-      onUpdated({ ...editing, ...patch, editedAt: new Date().toISOString() });
+      onUpdated({ ...editing, ...nextPatch, editedAt: new Date().toISOString() });
       setEditing(null);
       showToast({ message: "Review updated.", tone: "success" });
     },

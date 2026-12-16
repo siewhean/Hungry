@@ -142,7 +142,7 @@ export function VerificationCentreScreen({ navigation }: Props) {
             ]}
           >
             <ShieldCheck size={32} color={palette.success} />
-            <AppText variant="h3" style={{ color: palette.success, marginTop: spacing[2] }}>
+            <AppText variant="h3" style={{ color: palette.successText, marginTop: spacing[2] }}>
               Verified outlet
             </AppText>
             <AppText style={{ color: palette.text, marginTop: spacing[1], textAlign: "center" }}>
@@ -189,7 +189,7 @@ export function VerificationCentreScreen({ navigation }: Props) {
             ]}
           >
             <AlertCircle size={32} color={palette.error} />
-            <AppText variant="h3" style={{ color: palette.error, marginTop: spacing[2] }}>
+            <AppText variant="h3" style={{ color: palette.errorText, marginTop: spacing[2] }}>
               Verification rejected
             </AppText>
             <AppText style={{ color: palette.text, marginTop: spacing[1], textAlign: "center" }}>

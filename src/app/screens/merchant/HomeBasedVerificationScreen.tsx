@@ -10,6 +10,7 @@ import {
   X,
 } from "@/components/ui/appSymbolIcons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHungryTheme } from "@/theme";
 import {
@@ -54,6 +55,7 @@ function loadImagePickerModule(): ImagePickerModule | null {
 
 export function HomeBasedVerificationScreen({ navigation }: Props) {
   const { componentRadii, palette, spacing, radii } = useHungryTheme();
+  const insets = useSafeAreaInsets();
   const setAccount = useMerchantStore((state) => state.setAccount);
   const activeOutlet = useMerchantStore(getActiveOutlet);
 
@@ -394,7 +396,7 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
 
       <View
         style={[
-          { padding: spacing[4], borderTopWidth: 1, paddingBottom: 32 },
+          { padding: spacing[4], borderTopWidth: 1, paddingBottom: Math.max(insets.bottom, spacing[4]) },
           { borderTopColor: palette.border, backgroundColor: palette.bg },
         ]}
       >

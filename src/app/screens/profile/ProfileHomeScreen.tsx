@@ -239,7 +239,6 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     rootNavigation.navigate("ReviewStack", { screen: "ReviewMain" });
   }, [rootNavigation]);
   // 76 inside the 80pt ring and its 2pt border on each side.
-  const avatarSize = spacing[20] - 4;
   const avatarInitials = useMemo(
     () =>
       profile.displayName
@@ -967,36 +966,38 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 >
                   {profile.displayName}
                 </AppText>
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
-                  }
-                  haptic
-                  onPress={() => setQuickPlusVisible(true)}
-                  style={{
-                    backgroundColor: isHungryPlusMember
-                      ? palette.orangeControl
-                      : palette.orangeLight,
-                    borderColor: isHungryPlusMember ? palette.orangeControl : palette.orange,
-                    borderWidth: 1,
-                    borderRadius: radii.pill,
-                    paddingHorizontal: spacing[2.5],
-                    paddingVertical: spacing[1],
-                    minHeight: 32,
-                    justifyContent: "center",
-                  }}
-                >
-                  <AppText
-                    variant="micro"
+                {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
+                    }
+                    haptic
+                    onPress={() => setQuickPlusVisible(true)}
                     style={{
-                      color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
-                      fontWeight: "700",
+                      backgroundColor: isHungryPlusMember
+                        ? palette.orangeControl
+                        : palette.orangeLight,
+                      borderColor: isHungryPlusMember ? palette.orangeControl : palette.orange,
+                      borderWidth: 1,
+                      borderRadius: radii.pill,
+                      paddingHorizontal: spacing[2.5],
+                      paddingVertical: spacing[1],
+                      minHeight: 32,
+                      justifyContent: "center",
                     }}
                   >
-                    + PLUS
-                  </AppText>
-                </PressableScale>
+                    <AppText
+                      variant="micro"
+                      style={{
+                        color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
+                        fontWeight: "700",
+                      }}
+                    >
+                      + PLUS
+                    </AppText>
+                  </PressableScale>
+                ) : null}
               </View>
               {profileHandle ? (
                 <AppText variant="bodySmall" tone="secondary">
@@ -1082,6 +1083,36 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 onPress={handleReviewsCardPress}
               />
             </View>
+            {FEATURE_FLAGS.followConnectionsEnabled ? (
+              <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
+                <HeroBentoStatCard
+                  title="FOLLOWERS"
+                  value={followersValue === null ? "–" : String(followersValue)}
+                  accessibilityLabel={
+                    followersValue === STAT_UNAVAILABLE
+                      ? "Followers, unavailable"
+                      : followersValue === 1
+                        ? "Follower 1"
+                        : `Followers ${followersValue ?? 0}`
+                  }
+                  icon="profile"
+                  iconColor={palette.textSecondary}
+                  onPress={() => navigation.navigate("Followers")}
+                />
+                <HeroBentoStatCard
+                  title="FOLLOWING"
+                  value={followingValue === null ? "–" : String(followingValue)}
+                  accessibilityLabel={
+                    followingValue === STAT_UNAVAILABLE
+                      ? "Following, unavailable"
+                      : `Following ${followingValue ?? 0}`
+                  }
+                  icon="following"
+                  iconColor={palette.textSecondary}
+                  onPress={() => navigation.navigate("Following")}
+                />
+              </View>
+            ) : null}
             <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
               <HeroBentoStatCard
                 title="WARDROBE"
@@ -1091,34 +1122,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 iconColor={palette.warningText}
                 onPress={() => rootNavigation.navigate("MascotCustomisation")}
               />
-              {FEATURE_FLAGS.followConnectionsEnabled ? (
-                <View style={{ flex: 1, flexDirection: "row", gap: spacing[2] }}>
-                  <HeroBentoStatCard
-                    title="FOLLOWERS"
-                    value={followersValue === null ? "–" : String(followersValue)}
-                    accessibilityLabel={
-                      followersValue === STAT_UNAVAILABLE
-                        ? "Followers, unavailable"
-                        : `Followers ${followersValue ?? 0}`
-                    }
-                    icon="profile"
-                    iconColor={palette.textSecondary}
-                    onPress={() => navigation.navigate("Followers")}
-                  />
-                  <HeroBentoStatCard
-                    title="FOLLOWING"
-                    value={followingValue === null ? "–" : String(followingValue)}
-                    accessibilityLabel={
-                      followingValue === STAT_UNAVAILABLE
-                        ? "Following, unavailable"
-                        : `Following ${followingValue ?? 0}`
-                    }
-                    icon="following"
-                    iconColor={palette.textSecondary}
-                    onPress={() => navigation.navigate("Following")}
-                  />
-                </View>
-              ) : (
+              {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
                 <HeroBentoStatCard
                   title="HUNGRY+"
                   value={isHungryPlusMember ? "Active" : "Free"}
@@ -1126,13 +1130,9 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                   iconColor={palette.orangeText}
                   onPress={() => setQuickPlusVisible(true)}
                 />
-              )}
+              ) : null}
             </View>
           </View>
-
-          {stats.length && false ? (
-            <ProfileStatRow stats={stats} testID="profile-follow-counts" />
-          ) : null}
           {followRequestLabel ? (
             <Pressable
               accessibilityRole="button"
@@ -1249,13 +1249,15 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           </View>
           <AppSymbol color={palette.textMuted} name="chevronRight" size={18} />
         </Pressable>
-        <HungryPlusQuickSheet
-          visible={quickPlusVisible}
-          onClose={() => setQuickPlusVisible(false)}
-          onSeeHungryPlus={() =>
-            rootNavigation.navigate("HungryPlusPaywall", { source: "profile" })
-          }
-        />
+        {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+          <HungryPlusQuickSheet
+            visible={quickPlusVisible}
+            onClose={() => setQuickPlusVisible(false)}
+            onSeeHungryPlus={() =>
+              rootNavigation.navigate("HungryPlusPaywall", { source: "profile" })
+            }
+          />
+        ) : null}
 
         {/* What you ate comes first: your reviews, with the photos you posted. */}
         <View style={{ gap: spacing[4] }}>

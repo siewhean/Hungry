@@ -1893,3 +1893,12 @@ Use the smallest check that matches the change risk.
 - `node scripts/test-render.mjs src/app/screens/search/search.render.test.tsx src/app/screens/profile/profile.render.test.tsx`: **89/89 PASS** (68/68 + 21/21).
 - `node scripts/test-render.mjs src/app/screens/detail/stallDetail.render.test.tsx`: **PASS**; earlier phase suites (`accessibility-contrast.test.ts` 7/7, `insideMainTabs.test.ts` 5/5, `price-typography.test.ts` 13/13, `HungryPlusPaywall.render.test.tsx` 3/3, `MascotCustomisationScreen.render.test.tsx`, `onboardingFlow.render.test.tsx` 15/15) **PASS**.
 - Static audits: 0 hardcoded hex colors in `src/features/paywall/`, 0 invalid `scale:` properties in `CraveScreen.tsx`, 0 `"Hungry+"` copy in `MascotCustomisationScreen.tsx`.
+
+
+## 2026-12-16 Cross-User Visibility, Portfolio, Leaderboard, Reviews & Merchant Fixes
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing unrelated `v7.15.*`, `WeeklyPicksRail.render.test.tsx`, `startupPerfEntry.ts`, `catalogInvalidationBus.ts`, `catalogPublicationBypass`, `mission-account-regressions`, `social-wheel-current-main-regressions`, `useLiveDiscoverFeed.ts`): **0 errors**.
+- `npm run check:rate-limits`: **PASS** (10/10 rate-limit tests + contract pass).
+- Unit & contract suites (`node --import tsx --test` on `cross-user-visibility-migration-contracts.test.ts`, `leaderboard-migration-contracts.test.ts`, `food-portfolio-migration-contracts.test.ts`, `crossUserReviewsVisibility.test.ts`, `crossUserMerchantVisibility.test.ts`, `dishReviewSummary.test.ts`): **32/32 PASS** (plus 10/10 `check:rate-limits` tests).
+- Render suites (`node scripts/test-render.mjs`): `FoodPortfolioSection.render.test.tsx` **PASS**, `LeaderboardScreen.render.test.tsx` **9/9 PASS**, `merchant-r4-phase2.render.test.tsx` **28/28 PASS**, `profile.render.test.tsx` **PASS**.
+- Static hygiene: `git diff -- src/` verified **0** new `lucide-react-native` imports or hardcoded hex colors.

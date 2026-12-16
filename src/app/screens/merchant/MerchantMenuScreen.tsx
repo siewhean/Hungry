@@ -427,14 +427,18 @@ export function MerchantMenuScreen() {
                   onPress: () => void handleToggleFeatured(dishDialog.dish),
                 },
               ]),
-          {
-            text: "Remove from menu",
-            style: "destructive" as const,
-            onPress: () => {
-              keepDishDialogOpen.current = true;
-              setDishDialog({ dish: dishDialog.dish, confirmDelete: true });
-            },
-          },
+          ...(activeOutlet?.verification?.status !== "verified" && !dishDialog.dish.isMerchantDraft
+            ? []
+            : [
+                {
+                  text: "Remove from menu",
+                  style: "destructive" as const,
+                  onPress: () => {
+                    keepDishDialogOpen.current = true;
+                    setDishDialog({ dish: dishDialog.dish, confirmDelete: true });
+                  },
+                },
+              ]),
           { text: "Cancel", style: "cancel" as const },
         ];
 

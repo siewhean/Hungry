@@ -5,8 +5,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useHungryTheme } from "@/theme";
 import { AccessibleImage, AppSymbol, AppText } from "../ui";
 
-/** Photos sit on black in both themes. */
-const VIEWER_BACKGROUND = "#000000";
 /** How far a pinch can enlarge a photo. */
 const PHOTO_MAX_ZOOM = 4;
 
@@ -30,7 +28,7 @@ export function ReviewPhotoViewer({
   onClose,
   onPhotoError,
 }: ReviewPhotoViewerProps) {
-  const { palette } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const { width, height } = useWindowDimensions();
   const [index, setIndex] = useState(initialIndex);
   const listRef = useRef<FlatList<string> | null>(null);
@@ -43,17 +41,24 @@ export function ReviewPhotoViewer({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <SafeAreaView style={{ flex: 1, backgroundColor: VIEWER_BACKGROUND }}>
+      <SafeAreaView
+        accessibilityViewIsModal
+        style={{ flex: 1, backgroundColor: palette.mediaBackdrop }}
+      >
         <View
           style={{
             alignItems: "center",
             flexDirection: "row",
             justifyContent: "space-between",
-            paddingHorizontal: 16,
-            paddingVertical: 8,
+            paddingHorizontal: spacing[4],
+            paddingVertical: spacing[2],
           }}
         >
-          <AppText variant="bodySmallBold" style={{ color: palette.white }}>
+          <AppText
+            variant="bodySmallBold"
+            accessibilityLiveRegion="polite"
+            style={{ color: palette.white }}
+          >
             {`${Math.min(index + 1, photos.length)} of ${photos.length}`}
           </AppText>
           <Pressable

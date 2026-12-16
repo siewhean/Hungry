@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useShallow } from "zustand/react/shallow";
@@ -17,6 +17,7 @@ import {
   type ListLoadState,
 } from "@/features/checklistPortfolio/listLoadState";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
+import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { PortfolioType, PortfolioVisibility } from "@/types/domain";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -89,7 +90,10 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
       navigation.goBack();
     } catch (error) {
       reportError(error, { screen: "PortfolioEditScreen", action: "update_list" });
-      Alert.alert("List update failed", listErrorMessage(error, "Please refresh and try again."));
+      useUIStore.getState().showToast({
+        message: listErrorMessage(error, "Please refresh and try again."),
+        tone: "error",
+      });
     } finally {
       setIsSaving(false);
     }

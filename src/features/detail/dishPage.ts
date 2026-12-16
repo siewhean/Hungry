@@ -23,12 +23,14 @@ export function buildDishHeroPhotos(dish: DishDetail): string[] {
   return Array.from(new Set(photos)).slice(0, DISH_HERO_PHOTO_LIMIT);
 }
 
-function isPromotablePublicReview(review: Review): boolean {
+export function isPromotablePublicReview(review: {
+  moderationState?: string;
+  visibility?: string;
+}): boolean {
   if (review.moderationState === "hidden" || review.moderationState === "removed") {
     return false;
   }
-  const maybeVisibility = (review as { visibility?: string }).visibility;
-  if (maybeVisibility && maybeVisibility !== "public") {
+  if (review.visibility && review.visibility !== "public") {
     return false;
   }
   return true;

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ProfileStackParamList } from "@/app/navigation/navigationTypes";
 import { PortfolioCard } from "@/components/portfolio";
-import { AppText, Button, Card, Input, UnderlineTabs } from "@/components/ui";
+import { AppText, Button, Card, Input, Skeleton, UnderlineTabs } from "@/components/ui";
 import { useShallow } from "zustand/react/shallow";
 
 import { resolveListItemCount } from "@/features/checklistPortfolio/listLabels";
@@ -176,11 +176,11 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
           <Button label="Retry" variant="secondary" onPress={() => void load()} />
         </Card>
       ) : !isLoaded ? (
-        <Card>
-          <AppText variant="body" tone="secondary">
-            Loading lists...
-          </AppText>
-        </Card>
+        <View style={{ gap: spacing[3] }}>
+          <Skeleton width="100%" height={84} />
+          <Skeleton width="100%" height={84} />
+          <Skeleton width="100%" height={84} />
+        </View>
       ) : visiblePortfolios.length === 0 ? (
         <Card>
           <AppText variant="h3">No lists here yet</AppText>

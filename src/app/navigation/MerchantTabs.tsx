@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FindYourStall } from "@/components/merchant/FindYourStall";
 import { MerchantClaimsPanel } from "@/components/merchant/MerchantClaimsPanel";
-import { AppBottomTabItem, AppText, Button, Screen } from "@/components/ui";
+import { AppBottomTabItem, AppText, Button, GlassSurface, Screen } from "@/components/ui";
 import { resolveMerchantAccess, VERIFIED_ONLY_SCREENS } from "@/features/merchant/merchantGuards";
 import { useMerchantDialog } from "@/features/merchant/useMerchantDialog";
 import { prefetchMerchantTab, preloadRoute } from "@/features/navigation/prefetch";
@@ -380,11 +380,12 @@ function MerchantTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   }
 
   return (
-    <View
+    <GlassSurface
+      variant="elevated"
+      borderRadius={0}
       style={[
         styles.tabBarContainer,
         {
-          backgroundColor: palette.bg,
           height: componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[2]),
           paddingBottom: tabBarBottomPadding(insets.bottom, spacing[2]),
           paddingTop: spacing[2],
@@ -463,7 +464,7 @@ function MerchantTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
           />
         );
       })}
-    </View>
+    </GlassSurface>
   );
 }
 

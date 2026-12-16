@@ -298,7 +298,26 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
       if (requireSignIn()) void toggleLike(post.id);
     },
     save: () => {
-      if (requireSignIn()) void toggleSave(post.id);
+      if (!requireSignIn()) return;
+      const linkedDishId = post.dishIds?.[0];
+      if (!FEATURE_FLAGS.socialFeedEnabled && linkedDishId) {
+        const targetDish =
+          dishes.find((item) => item.id === linkedDishId) ??
+          getDataRepository().getDishById(linkedDishId);
+        if (targetDish) {
+          void useProfileStore
+            .getState()
+            .toggleFavourite(targetDish, { surface: "activity_post_detail" })
+            .then((saved) => {
+              useUIStore.getState().showToast({
+                message: saved ? "Saved dish to your list." : "Removed dish from Saved.",
+                tone: "success",
+              });
+            });
+          return;
+        }
+      }
+      void toggleSave(post.id);
     },
     share: () => {
       const title = dishName ?? post.authorName;

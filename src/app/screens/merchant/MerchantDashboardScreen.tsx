@@ -437,8 +437,10 @@ export function MerchantDashboardScreen() {
           message:
             choice.kind === "open"
               ? "You are open again. Diners see your normal hours."
-              : `Done. Diners see "${getClosureLabel(choice.closedUntil) ?? "Closed"}".`,
-          tone: "success",
+              : !activeOutlet.isLive
+                ? `Saved "${getClosureLabel(choice.closedUntil) ?? "Closed"}". Verify your stall so diners can see your status.`
+                : `Done. Diners see "${getClosureLabel(choice.closedUntil) ?? "Closed"}".`,
+          tone: choice.kind !== "open" && !activeOutlet.isLive ? "warning" : "success",
         });
         setIsClosurePanelOpen(false);
       } catch (e) {
@@ -608,13 +610,13 @@ export function MerchantDashboardScreen() {
     outletStatus === "open" || outletStatus === "live"
       ? palette.success
       : outletStatus === "closed"
-        ? palette.warning
+        ? palette.warningText
         : palette.textMuted;
   const statusBg =
     outletStatus === "open" || outletStatus === "live"
       ? palette.successSoft
       : outletStatus === "closed"
-        ? palette.amber + "20"
+        ? palette.warningSoft
         : palette.bgSoft;
   const profileGaps =
     activeOutlet && summary ? getMerchantProfileGaps(activeOutlet, summary, { contactKnown }) : [];
@@ -623,7 +625,7 @@ export function MerchantDashboardScreen() {
   const analyticsDisclosure = getDataTrustDisclosure("merchantAnalytics");
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top", "left", "right"]}>
       <ScrollView
         contentContainerStyle={{ padding: spacing[4], gap: spacing[6] }}
         refreshControl={

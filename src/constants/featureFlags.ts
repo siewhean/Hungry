@@ -129,6 +129,7 @@ export function resolveFeatureFlags(
     // can bring it back with `EXPO_PUBLIC_ENABLE_STALL_FOLLOW=1`.
     stallFollowEnabled: surface("EXPO_PUBLIC_ENABLE_STALL_FOLLOW", false),
     storiesEnabled: nonProductionSurfaceEnabled,
+    hungryPlusPaywallEnabled: nonProductionSurfaceEnabled,
     merchantClaimCtaEnabled: nonProductionSurfaceEnabled,
     merchantCentreEnabled: nonProductionSurfaceEnabled,
     // iOS uses the system tab bar with edge swipes. Android and web keep the custom tab bar.

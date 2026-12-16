@@ -323,19 +323,24 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
     onClose();
   }, [analytics, onClose, source]);
 
-  const heroCtaLabel = isBetaMode ? "Try Hungry+ free" : "Start 7-Day Free Trial";
+  const heroCtaLabel = isBetaMode ? "Try Hungry+ free" : "Subscribe to Hungry+";
   const bottomCtaLabel = isBetaMode
     ? "Activate Hungry+ Beta"
     : selectedPlanId === "lifetime"
       ? `Unlock Lifetime · ${selectedPlan.priceString}`
-      : "Start Free Trial";
+      : `Subscribe · ${selectedPlan.priceString}`;
 
-  const selectedPlanTrialLine =
-    selectedPlan.id === "yearly"
+  const selectedPlanTrialLine = isBetaMode
+    ? selectedPlan.id === "yearly"
       ? `Yearly plan (${selectedPlan.priceString}/yr) after free beta.`
       : selectedPlan.id === "monthly"
         ? `Monthly plan (${selectedPlan.priceString}/mo) after free beta.`
-        : `One-time Lifetime unlock (${selectedPlan.priceString}) after free beta.`;
+        : `One-time Lifetime unlock (${selectedPlan.priceString}) after free beta.`
+    : selectedPlan.id === "yearly"
+      ? `Billed yearly (${selectedPlan.priceString}/yr). Cancel anytime.`
+      : selectedPlan.id === "monthly"
+        ? `Billed monthly (${selectedPlan.priceString}/mo). Cancel anytime.`
+        : `One-time purchase (${selectedPlan.priceString}) for lifetime access.`;
 
   return (
     <View
@@ -477,9 +482,9 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
             ) : (
               <>
                 <AppText variant="bodySmallBold" style={{ color: pt.text.primary }}>
-                  7 days free.{" "}
+                  Cancel anytime.{" "}
                 </AppText>
-                From {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"} after trial.
+                Plans from {yearlyPlan?.billingSubtitle ?? "S$2.50 a month"}.
               </>
             )}
           </AppText>

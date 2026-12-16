@@ -543,7 +543,7 @@ export function SwipeableTabNavigator() {
       ) : (
         <CustomSwipeTabNavigator />
       )}
-      <HungryPlusTourOverlay />
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled ? <HungryPlusTourOverlay /> : null}
     </>
   );
 }

@@ -17,11 +17,12 @@ import {
   Button,
   Chip,
   EmptyState,
+  FormSwitchRow,
   IconButton,
   ListRow,
   SegmentedControl,
+  Skeleton,
 } from "@/components/ui";
-import { AnimatedSwitch } from "@/components/ui/AnimatedSwitch";
 import { useFollowPress } from "@/features/profile/useFollowPress";
 import { rankCardModel } from "@/features/foodPortfolio/shareCards";
 import {
@@ -39,6 +40,7 @@ import {
   shouldPinOwnRow,
   summaryRankFor,
 } from "@/features/leaderboard/leaderboardDisplay";
+import { leagueGoalLabel, leaguePlaceLabel } from "@/features/leaderboard/leagues";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -50,6 +52,7 @@ import type {
   LeaderboardRow,
   LeaderboardScope,
   LeaderboardSummary,
+  LeagueStatus,
   PortfolioPointsEntry,
 } from "@/lib/services/types";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -113,7 +116,7 @@ function Podium({
               style={{
                 alignItems: "center",
                 alignSelf: "stretch",
-                backgroundColor: first ? palette.orangeControl : palette.amber,
+                backgroundColor: first ? palette.orangeControl : palette.bgSoft,
                 borderTopLeftRadius: componentRadii.card,
                 borderTopRightRadius: componentRadii.card,
                 height: PODIUM_STEP_HEIGHT[index],
@@ -326,6 +329,7 @@ export function LeaderboardScreen({ navigation }: Props) {
   const [reloadKey, setReloadKey] = useState(0);
   const [summary, setSummary] = useState<LeaderboardSummary | null>(null);
   const [movement, setMovement] = useState<LeaderboardMovement | null>(null);
+  const [leagueStatus, setLeagueStatus] = useState<LeagueStatus | null>(null);
   const [points, setPoints] = useState<PortfolioPointsEntry[]>([]);
   const trackedRef = useRef(false);
   const [isSharingRank, setIsSharingRank] = useState(false);
@@ -391,6 +395,14 @@ export function LeaderboardScreen({ navigation }: Props) {
         if (isActive) setPoints(result);
       })
       .catch((error) => reportError(error, { screen: "Leaderboard", action: "load_points" }));
+    if (service.leaderboard.getMyLeagueStatus) {
+      void service.leaderboard
+        .getMyLeagueStatus()
+        .then((result) => {
+          if (isActive) setLeagueStatus(result ?? null);
+        })
+        .catch(() => undefined);
+    }
     return () => {
       isActive = false;
     };
@@ -426,10 +438,21 @@ export function LeaderboardScreen({ navigation }: Props) {
       authorAvatarUrl: row.avatarUrl,
     });
 
-  const ownRank = visibleOnBoard === false ? null : summaryRankFor(summary, board, period);
+  const ownRowInList = rows.find((row) => row.isMe);
+  const ownRank =
+    visibleOnBoard === false
+      ? null
+      : scope === "following"
+        ? (ownRowInList?.rank ?? summaryRankFor(summary, board, period))
+        : summaryRankFor(summary, board, period);
   const rankCard = visibleOnBoard === false ? null : rankCardModel(summary);
   const movementText = visibleOnBoard === false ? null : movementLabel(movement);
-  const ownScore = board === "trending" ? null : period === "week" ? summary?.weekPoints : null;
+  const ownScore =
+    board === "trending"
+      ? (ownRowInList?.score ?? null)
+      : period === "week"
+        ? summary?.weekPoints
+        : summary?.totalPoints;
   const cardStyle = {
     backgroundColor: palette.surface,
     borderRadius: componentRadii.card,
@@ -516,25 +539,32 @@ export function LeaderboardScreen({ navigation }: Props) {
             }
           />
         </View>
+        {leagueStatus ? (
+          <View style={cardStyle} testID="leaderboard-league-banner">
+            <AppText variant="bodyBold">{leaguePlaceLabel(leagueStatus)}</AppText>
+            <AppText variant="bodySmall" tone="secondary">
+              {leagueGoalLabel(leagueStatus)}
+            </AppText>
+          </View>
+        ) : null}
         {visibleOnBoard !== null ? (
           <View style={{ gap: spacing[1] }}>
             <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
+              pointerEvents={savingVisibility ? "none" : "auto"}
+              style={{ opacity: savingVisibility ? 0.6 : 1 }}
             >
-              <AppText variant="body">Show me on leaderboards</AppText>
-              <AnimatedSwitch
-                accessibilityLabel="Show me on leaderboards"
+              <FormSwitchRow
+                label="Show me on leaderboards"
                 value={visibleOnBoard}
-                disabled={savingVisibility}
                 onValueChange={(visible) => void changeVisibility(visible)}
               />
             </View>
             {visibilityError ? (
-              <AppText variant="bodySmall" accessibilityLiveRegion="polite">
+              <AppText
+                variant="bodySmall"
+                accessibilityLiveRegion="polite"
+                style={{ color: palette.errorText }}
+              >
                 Could not update visibility. Try again.
               </AppText>
             ) : null}
@@ -558,7 +588,12 @@ export function LeaderboardScreen({ navigation }: Props) {
         ) : null}
 
         {state === "loading" && rows.length === 0 ? (
-          <View testID="leaderboard-loading" style={{ minHeight: 240 }} />
+          <View testID="leaderboard-loading" style={{ gap: spacing[2] }}>
+            <Skeleton width="100%" height={84} borderRadius={componentRadii.card} />
+            <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+            <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+            <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+          </View>
         ) : state === "failed" ? (
           <EmptyState
             title="Couldn't load the leaderboard"

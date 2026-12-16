@@ -16,6 +16,8 @@ interface StarRatingProps {
   showDescriptor?: boolean;
   /** Centres the stars and the line under them (the review editor). */
   centered?: boolean;
+  /** Allows tapping the active star again (or decrementing) to clear back to 0. */
+  allowClear?: boolean;
 }
 
 export function StarRating({
@@ -26,6 +28,7 @@ export function StarRating({
   fullWidth = false,
   showDescriptor = false,
   centered = false,
+  allowClear = true,
 }: StarRatingProps) {
   const { palette } = useHungryTheme();
 
@@ -35,7 +38,7 @@ export function StarRating({
     if (event.nativeEvent.actionName === "increment") {
       onChange?.(Math.min(max, value + 1));
     } else if (event.nativeEvent.actionName === "decrement") {
-      onChange?.(Math.max(1, value - 1));
+      onChange?.(Math.max(allowClear ? 0 : 1, value - 1));
     }
   };
 
@@ -90,8 +93,9 @@ export function StarRating({
             importantForAccessibility="no-hide-descendants"
             accessibilityElementsHidden
             onPress={() => {
-              if (starValue !== value) selectHaptic();
-              onChange?.(starValue);
+              const nextValue = allowClear && starValue === value ? 0 : starValue;
+              if (nextValue !== value) selectHaptic();
+              onChange?.(nextValue);
             }}
             hitSlop={8}
             style={styles.hitArea}
