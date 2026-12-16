@@ -95,25 +95,33 @@ function cosineSimilarity(left: number[], right: number[]): number {
   return dot / (Math.sqrt(leftMag) * Math.sqrt(rightMag));
 }
 
-function parsePrice(raw: string): number | null {
-  const match = raw.match(/(\d+(?:\.\d{1,2})?)/);
-  if (!match) return null;
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
+// A price on a menu line: the number after "$" first, then a number with cents, then a whole
+// number that ends the line ("Laksa 6"). A count such as "2 pc" earlier in the line is not a price.
+const PRICE_PATTERNS = [/S?\$\s*(\d+(?:\.\d{1,2})?)/i, /(\d+\.\d{2})(?!\d)/, /(\d+)\s*$/];
+
+function findPrice(raw: string): { value: number; token: string } | null {
+  for (const pattern of PRICE_PATTERNS) {
+    const match = raw.match(pattern);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (Number.isFinite(value)) return { value, token: match[0] };
+  }
+  return null;
 }
 
 function fallbackExtract(text: string): ExtractionDish[] {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length >= 3);
+    .filter((line) => line.length >= 3 && /[A-Za-z\u4e00-\u9fff]/.test(line));
 
   const extracted: ExtractionDish[] = [];
-  for (const line of lines.slice(0, 25)) {
-    const price = parsePrice(line);
-    const name = line
-      .replace(/S?\$?\s*\d+(?:\.\d{1,2})?/gi, "")
-      .replace(/[.]{2,}/g, " ")
+  for (const line of lines.slice(0, 50)) {
+    const found = findPrice(line);
+    const price = found?.value ?? null;
+    const name = (found ? line.replace(found.token, " ") : line)
+      .replace(/[.]{2,}|[_|]+/g, " ")
+      .replace(/\s+/g, " ")
       .trim();
     if (name.length < 2) continue;
     extracted.push({
@@ -156,6 +164,27 @@ async function runVision(visionApiKey: string, imageBase64: string): Promise<str
   return typeof text === "string" ? text : "";
 }
 
+// Open-source reader on the same server (Tesseract, see ops/oci/hungry-prod/ocr). Used when no
+// Google Vision key is set, so reading a menu photo costs nothing and the photo stays on the server.
+async function runLocalOcr(
+  ocrUrl: string,
+  ocrToken: string,
+  imageBytes: Uint8Array,
+  contentType: string,
+): Promise<string> {
+  const response = await fetch(`${ocrUrl.replace(/\/+$/, "")}/ocr`, {
+    signal: AbortSignal.timeout(TIMEOUT_MS.vision),
+    method: "POST",
+    headers: { "Content-Type": contentType, "X-OCR-Token": ocrToken },
+    body: imageBytes,
+  });
+  if (!response.ok) {
+    throw new Error(`Local OCR request failed: ${response.status}`);
+  }
+  const payload = (await response.json()) as JsonObject;
+  return typeof payload.text === "string" ? payload.text : "";
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
   const chunks: string[] = [];
@@ -165,11 +194,12 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(chunks.join(""));
 }
 
-function assertValidOcrImageType(response: Response): void {
+function assertValidOcrImageType(response: Response): string {
   const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (!contentType || !ALLOWED_OCR_IMAGE_TYPES.has(contentType)) {
     throw new Error(`invalid_ocr_image_type:${contentType ?? "missing"}`);
   }
+  return contentType;
 }
 
 async function runLlmExtraction(apiKey: string, text: string): Promise<ExtractionDish[] | null> {
@@ -251,12 +281,15 @@ serveWithSentry("ingest-menu-photo", async (request) => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const visionApiKey = Deno.env.get("GOOGLE_CLOUD_VISION_API_KEY") ?? "";
   const llmApiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
+  const ocrUrl = Deno.env.get("OCR_URL") ?? "";
+  const ocrToken = Deno.env.get("OCR_TOKEN") ?? "";
+  const useLocalOcr = !visionApiKey && Boolean(ocrUrl && ocrToken);
   if (!supabaseUrl || !serviceRoleKey || !anonKey) {
     console.error("ingest-menu-photo missing Supabase environment");
     return toJson(500, { error: "missing_supabase_env" }, allowedOrigin);
   }
-  if (!visionApiKey) {
-    console.error("ingest-menu-photo missing Google Vision API key");
+  if (!visionApiKey && !useLocalOcr) {
+    console.error("ingest-menu-photo has no Google Vision key and no local OCR reader");
     return toJson(500, { error: "missing_vision_api_key" }, allowedOrigin);
   }
 
@@ -369,11 +402,12 @@ serveWithSentry("ingest-menu-photo", async (request) => {
     if (!imageResponse.ok) {
       throw new Error(`image_fetch_failed:${imageResponse.status}`);
     }
-    assertValidOcrImageType(imageResponse);
+    const imageType = assertValidOcrImageType(imageResponse);
     const imageBytes = new Uint8Array(await imageResponse.arrayBuffer());
-    const imageBase64 = bytesToBase64(imageBytes);
 
-    const ocrText = await runVision(visionApiKey, imageBase64);
+    const ocrText = useLocalOcr
+      ? await runLocalOcr(ocrUrl, ocrToken, imageBytes, imageType)
+      : await runVision(visionApiKey, bytesToBase64(imageBytes));
     // The AI step is optional: if it times out, fall back to the plain OCR text parse.
     const llmResult = await runLlmExtraction(llmApiKey, ocrText).catch(async (llmError) => {
       await reportFunctionError(
