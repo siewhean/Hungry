@@ -256,10 +256,22 @@ const DIETARY_ROW_MIN_MEALS = 12;
 const DIETARY_ROW_MAX_PAGES = 8;
 const TREAT_FOOD_GROUPS = new Set(["Bakery & Desserts", "Drinks"]);
 
-/** A cake, pastry, dessert or drink, by its labelled food group (or its type's group). */
-export function isTreatBite(bite: Pick<Bite, "foodCategory" | "foodTypeTag">): boolean {
+/** Names that are plainly a sweet treat, whatever group the dish was filed under. */
+const TREAT_NAME =
+  /\b(?:cheese ?cakes?|cupcakes?|cakes?|chiffon|swiss rolls?|tarts?|muffins?|brownies?|cookies?|donuts?|doughnuts?|waffles?|ice ?cream|gelato|sundaes?|puddings?|macarons?|tiramisu|mochi|mille ?crepes?|kueh lapis|ondeh)\b|蛋糕|冰淇淋/i;
+/** Savoury dishes whose names still say "cake", like carrot cake or fish cake. */
+const SAVOURY_CAKE_NAME =
+  /\b(?:carrot|fish|radish|yam|crab|potato|prawn|oyster|turnip|chai tow)\s?cakes?\b|萝卜糕|菜头粿|鱼饼/i;
+
+/** A cake, pastry, dessert or drink, by its labelled food group (or its type's group) or its name. */
+export function isTreatBite(
+  bite: Pick<Bite, "foodCategory" | "foodTypeTag"> & { dishName?: string },
+): boolean {
   const group = bite.foodCategory ?? (bite.foodTypeTag ? foodGroupOf(bite.foodTypeTag) : null);
-  return group ? TREAT_FOOD_GROUPS.has(group) : false;
+  if (group && TREAT_FOOD_GROUPS.has(group)) return true;
+  // Some cakes and ice creams were filed under Western, Asian or Local Favourites.
+  const name = bite.dishName ?? "";
+  return TREAT_NAME.test(name) && !SAVOURY_CAKE_NAME.test(name);
 }
 
 export function DiscoverHomeScreen({
