@@ -1,6 +1,6 @@
 -- Hides dishes listed twice at the same stall (same name once symbols, spaces and case are
 -- ignored, and the same price), e.g. "Veggie Delite" and "Veggie Delite™" at each Subway.
--- One copy stays: the one with the most reviews, then a photo, then the ™/® name, then the oldest.
+-- One copy stays: the one with the most reviews, then a photo, then the ™/® name, then a name not in capitals, then the oldest.
 -- The others get archived_at and menu_approved_for_display = false, which every Home, stall,
 -- dish and catalogue read already treats as removed. Old values are kept for the undo script.
 set statement_timeout = 0;
@@ -12,6 +12,7 @@ select d.id, d.venue_id, d.name, d.price,
          order by coalesce(d.review_count, 0) desc,
                   (d.image_url is not null and d.image_url <> '') desc,
                   (d.name ~ '[™®]') desc,
+                  (d.name <> upper(d.name)) desc,
                   d.created_at nulls last, d.id
        ) as rank_in_group,
        count(*) over (
