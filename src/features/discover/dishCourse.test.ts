@@ -132,3 +132,38 @@ test("getFoodFamilyKey groups similar dishes together and repairs mis-tagged cha
     "mala xiang guo",
   );
 });
+
+test("classifyDishCourse reads the Dec 2026 food groups and keeps bread and snacks behind meals", () => {
+  assert.equal(
+    classifyDishCourse({ dishName: "DC Signature Bundle", foodCategory: "Bakery & Desserts" }),
+    "dessert",
+  );
+  assert.equal(
+    classifyDishCourse({ dishName: "Crispy Spring Roll", foodCategory: "Snacks & Sides" }),
+    "dessert",
+  );
+  assert.equal(classifyDishCourse({ dishName: "Iced Lemon Tea", foodCategory: "Drinks" }), "drink");
+  assert.equal(classifyDishCourse({ dishName: "Butter Sugar Bread" }), "dessert");
+  assert.equal(classifyDishCourse({ dishName: "Kaya Toast" }), "dessert");
+  assert.equal(classifyDishCourse({ dishName: "Kaya Toast Set" }), "food");
+  assert.equal(
+    classifyDishCourse({ dishName: "Hainanese Chicken Rice", foodCategory: "Rice" }),
+    "food",
+  );
+  assert.equal(
+    classifyDishCourse({ dishName: "Fried Carrot Cake", foodCategory: "Snacks & Sides" }),
+    "food",
+  );
+  assert.equal(
+    classifyDishCourse({ dishName: "Cocoa Bun", foodTypeTag: "Bread & Pastries" }),
+    "dessert",
+  );
+  assert.equal(classifyDishCourse({ dishName: "Teh Peng", foodTypeTag: "Kopi & Teh" }), "drink");
+});
+
+test("classifyDishCourse keeps toast and buns as food at breakfast", () => {
+  assert.equal(
+    classifyDishCourse({ dishName: "Kaya Toast" }, undefined, { breadIsMeal: true }),
+    "food",
+  );
+});
