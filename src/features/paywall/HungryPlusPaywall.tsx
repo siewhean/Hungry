@@ -418,7 +418,9 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
               mood={heroMood}
               costume={previewCostumeSlug ? null : heroCostume}
               costumeSlug={previewCostumeSlug}
-              size={200}
+              size={232}
+              entrance="hop"
+              showShadow
               interactive
               onPress={handleHeroMascotTap}
             />

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { Pressable, ScrollView, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 
+import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { railSnapProps } from "@/components/discover/home/homeLayout";
 import { StallRailCard } from "@/components/discover/home/StallRailCard";
 import { AppSymbol, AppText } from "@/components/ui";
@@ -37,7 +38,7 @@ export function NetworkPicksSection({
   onOpen: (pick: NetworkStallPick, position: number) => void;
 }) {
   const { palette, semanticSpacing, spacing } = useHungryTheme();
-  const shown = useMemo(() => picks.slice(0, NETWORK_PICKS_SHOWN), [picks]);
+  const shown = useMemo(() => [...picks], [picks]);
   const targets = useMemo(() => shown.map((pick) => ({ stallId: pick.venueId })), [shown]);
   const { details } = useItemDetailsState(targets);
   const repository = getServiceProvider().mode === "supabase" ? undefined : getDataRepository();
@@ -77,14 +78,15 @@ export function NetworkPicksSection({
           {networkSectionTitle(shown)}
         </AppText>
       )}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
+      <PagedRailScrollView
+        items={cards}
+        initialCount={NETWORK_PICKS_SHOWN}
+        infiniteLoop
+        resetKey="network-picks"
         style={scrollStyle}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         {...railSnapProps(cardWidth, spacing[3])}
-      >
-        {cards.map(({ pick, name, imageUrl, logoUrl }, index) => {
+        renderItem={({ pick, name, imageUrl, logoUrl }, index) => {
           const reason = networkPickReason(pick);
           return (
             <View key={pick.venueId} testID={`home-network-pick-${pick.venueId}`}>
@@ -99,8 +101,8 @@ export function NetworkPicksSection({
               />
             </View>
           );
-        })}
-      </ScrollView>
+        }}
+      />
     </View>
   );
 }

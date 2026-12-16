@@ -98,7 +98,10 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         <MunchyMascot
           costumeSlug={selectedSlug}
           mood={selectedMood}
-          size={220}
+          size={240}
+          showAura
+          entrance="hop"
+          interactive
           testID="mascot-stage-rive"
         />
 
@@ -307,16 +310,27 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 width: "31.5%",
               }}
             >
-              <Image
-                source={costume.previewImage}
+              <View
                 style={{
-                  width: 64,
-                  height: 64,
-                  borderRadius: 32,
-                  opacity: progress.unlocked ? 1 : 0.7,
+                  width: 72,
+                  height: 72,
+                  borderRadius: 36,
+                  overflow: "hidden",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
-                resizeMode="contain"
-              />
+              >
+                <Image
+                  source={costume.previewImage}
+                  style={{
+                    width: 72,
+                    height: 72,
+                    opacity: progress.unlocked ? 1 : 0.7,
+                    transform: [{ scale: 1.22 }],
+                  }}
+                  resizeMode="contain"
+                />
+              </View>
               <AppText numberOfLines={1} variant="micro" style={{ fontWeight: "700" }}>
                 {costume.name}
               </AppText>

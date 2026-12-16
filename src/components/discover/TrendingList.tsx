@@ -17,6 +17,8 @@ interface TrendingListProps {
   onPrefetch?: (bite: Bite) => void;
   onSeeAll?: () => void;
   onReachEnd?: () => void;
+  hasMore?: boolean;
+  infiniteLoop?: boolean;
   resetKey?: string;
   /** Cards shown before scrolling; the rest of `bites` appear as the row is scrolled. */
   initialCount?: number;
@@ -86,6 +88,8 @@ export function TrendingList({
   onPrefetch,
   onSeeAll,
   onReachEnd,
+  hasMore = false,
+  infiniteLoop = true,
   resetKey,
   initialCount,
 }: TrendingListProps) {
@@ -126,6 +130,8 @@ export function TrendingList({
         initialCount={initialCount ?? MAX_ROWS}
         resetKey={resetKey ?? title}
         onReachEnd={onReachEnd}
+        hasMore={hasMore}
+        infiniteLoop={infiniteLoop}
         style={{ marginLeft: -semanticSpacing.screenEdge, width: screenWidth }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         {...railSnapProps(CARD_WIDTH, spacing[3])}

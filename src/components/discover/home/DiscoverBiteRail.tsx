@@ -219,6 +219,8 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   canSeeAll,
   cards,
   getCardLabel,
+  hasMore = false,
+  infiniteLoop = true,
   initialCount,
   isLoading,
   isLoadingMore = false,
@@ -259,6 +261,8 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   onPrefetchCollection: (collection: DiscoverCollection) => void;
   /** Every card is on show and the diner nears the end: fetch more for the row. */
   onReachEnd?: () => void;
+  hasMore?: boolean;
+  infiniteLoop?: boolean;
   onSeeAll: (collection: DiscoverCollection) => void;
   rail: DiscoverCollection;
   /** Reason line per dish id, for a palate-ordered rail. */
@@ -392,6 +396,8 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           initialCount={initialCount ?? RAIL_PAGE_SIZE}
           resetKey={resetKey ?? rail}
           onReachEnd={onReachEnd}
+          hasMore={hasMore}
+          infiniteLoop={infiniteLoop}
           style={scrollStyle}
           contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
           {...railSnapProps(layout.cardWidth, spacing[4])}

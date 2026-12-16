@@ -53,7 +53,14 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
             componentCornerCurve,
           ]}
         >
-          <MunchyMascot costumeSlug={costume.slug} mood="excited" size={180} />
+          <MunchyMascot
+            costumeSlug={costume.slug}
+            mood="excited"
+            size={212}
+            entrance="hop"
+            showAura
+            interactive
+          />
           <AppText style={{ textAlign: "center" }} variant="h2">
             You unlocked {costume.name} Munchy!
           </AppText>

@@ -1054,7 +1054,13 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
               onPress={() => rootNavigation.navigate("MascotCustomisation")}
               style={{ alignItems: "center", justifyContent: "center", gap: spacing[1] }}
             >
-              <MunchyEquippedAvatar size={96} mood="happy" interactive={false} />
+              <MunchyEquippedAvatar
+                size={132}
+                mood="happy"
+                interactive={false}
+                showAura
+                entrance="hop"
+              />
               <Badge
                 label={`${unlockedCostumeCount}/${SINGAPORE_NOODLE_COLLECTION_01_META.length}`}
                 tone="orange"
@@ -1236,7 +1242,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             padding: spacing[4],
           }}
         >
-          <MunchyEquippedAvatar size={56} mood="happy" interactive={false} />
+          <MunchyEquippedAvatar size={72} mood="happy" interactive={false} showShadow={false} />
           <View style={{ flex: 1, gap: 2 }}>
             <AppText variant="bodyBold">Munchy Wardrobe</AppText>
             <AppText tone="secondary" variant="bodySmall">

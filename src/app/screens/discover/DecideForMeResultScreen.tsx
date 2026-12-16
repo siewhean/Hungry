@@ -618,7 +618,7 @@ export function DecideForMeResultScreen() {
     return shell(
       <>
         <View style={{ alignItems: "center" }}>
-          <MunchyEquippedAvatar size={80} mood="surprised" interactive={false} />
+          <MunchyEquippedAvatar size={124} mood="surprised" showAura interactive />
         </View>
         {message("Couldn't load picks", "Check your connection and try again.")}
         <Button
@@ -741,7 +741,7 @@ export function DecideForMeResultScreen() {
         accessibilityLiveRegion="polite"
         style={{ alignItems: "center", gap: spacing[3], paddingVertical: spacing[8] }}
       >
-        <MunchyEquippedAvatar size={80} mood="thinking" interactive={false} />
+        <MunchyEquippedAvatar size={124} mood="thinking" showAura interactive />
         <ActivityIndicator color={palette.orange} size="large" />
       </View>,
     );
@@ -752,7 +752,7 @@ export function DecideForMeResultScreen() {
     return shell(
       <>
         <View style={{ alignItems: "center" }}>
-          <MunchyEquippedAvatar size={80} mood="surprised" interactive={false} />
+          <MunchyEquippedAvatar size={124} mood="surprised" showAura interactive />
         </View>
         {message(
           seenEverything ? `You've seen every pick within ${radiusKm} km` : "No match found",

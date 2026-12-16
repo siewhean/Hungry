@@ -17,6 +17,8 @@ export type NoodleCostumeSlug =
 export const COSTUME_UNLOCK_TARGET = 20;
 
 export const BASE_MUNCHY_RIV = require("../../../assets/rive/munchy.riv") as number;
+export const BASE_MUNCHY_PREVIEW =
+  require("../../../assets/rive/munchy_reference_happy.webp") as ImageSourcePropType;
 
 export interface NoodleCostumeDefinition {
   slug: NoodleCostumeSlug;

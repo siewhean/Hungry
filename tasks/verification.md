@@ -1902,3 +1902,13 @@ Use the smallest check that matches the change risk.
 - Unit & contract suites (`node --import tsx --test` on `cross-user-visibility-migration-contracts.test.ts`, `leaderboard-migration-contracts.test.ts`, `food-portfolio-migration-contracts.test.ts`, `crossUserReviewsVisibility.test.ts`, `crossUserMerchantVisibility.test.ts`, `dishReviewSummary.test.ts`): **32/32 PASS** (plus 10/10 `check:rate-limits` tests).
 - Render suites (`node scripts/test-render.mjs`): `FoodPortfolioSection.render.test.tsx` **PASS**, `LeaderboardScreen.render.test.tsx` **9/9 PASS**, `merchant-r4-phase2.render.test.tsx` **28/28 PASS**, `profile.render.test.tsx` **PASS**.
 - Static hygiene: `git diff -- src/` verified **0** new `lucide-react-native` imports or hardcoded hex colors.
+
+
+## 2026-12-17 Endless Home Rows, Top 3 Hero Fix & Nudge-Style Munchy Overhaul
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing baseline): **0 errors** in touched files (1 pre-existing merge conflict marker in `ReviewScreen.tsx` untouched).
+- `npx tsx --test src/features/discover/railPaging.test.ts`: **5/5 PASS**.
+- `npm run test:render -- src/components/discover/home/PagedRailScrollView.render.test.tsx`: **5/5 PASS** (including new `infiniteLoop` wrapping test).
+- `npm run test:render -- src/app/screens/profile/MascotCustomisationScreen.render.test.tsx src/components/recommendations/MoreLikeThisRail.render.test.tsx src/features/paywall/HungryPlusPaywall.render.test.tsx`: **7/7 PASS**.
+- `npm run test:render -- src/app/screens/profile/profile.render.test.tsx src/components/discover/home/homeSections.render.test.tsx`: **37/37 PASS**.
+- Static hygiene check (`git diff`): **0** new hardcoded hex colors or raw `lucide-react-native` imports.

@@ -56,7 +56,8 @@ test("Supabase social publish goes through publish_post after the photo check, n
   assert.doesNotMatch(postBite, /from\("posts"\)/);
   assert.doesNotMatch(postBite, /from\("post_media"\)/);
   assert.match(postBite, /isMissingBackendObjectError\(error\)[\s\S]*publishPostWithoutRpc/);
-  assert.match(postBite, /refreshSupabaseRepositoryCache/);
+  // A post no longer downloads the whole catalog again (speed audit 2026-12-16).
+  assert.doesNotMatch(postBite, /refreshSupabaseRepositoryCache/);
   assert.doesNotMatch(postBite, /from\("bites"\)/);
   assert.doesNotMatch(postBite, /"bites-media"/);
   // The fallback for a backend without publish_post: draft, media rows, then published.

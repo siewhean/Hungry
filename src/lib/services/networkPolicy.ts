@@ -42,6 +42,23 @@ export function isRetryableNetworkError(error: unknown): boolean {
   );
 }
 
+/**
+ * Whether a read is worth sending again at once. A dropped connection or a gateway hiccup is.
+ * A read that ran out of time is not: the database is still working on (or has just cancelled)
+ * the same query, so sending it again only doubles the load and the wait. Before 2026-12-16 a
+ * slow search was sent three times, which the server logged as cancelled requests (499).
+ */
+export function isRetryableReadFailure(error: unknown): boolean {
+  if (error instanceof RequestTimeoutError) return false;
+  const failure = error as { status?: number; code?: string; message?: string } | null;
+  if (failure?.code === "57014") return false;
+  if (typeof failure?.status === "number") return [502, 503, 504].includes(failure.status);
+  return isRetryableNetworkError(error);
+}
+
+/** One extra try after a dropped connection; slow reads are never repeated. */
+const READ_ATTEMPTS = 2;
+
 export async function readWithNetworkPolicy<T>(
   request: (signal: AbortSignal) => Promise<T> | PromiseLike<T>,
 ): Promise<T> {
@@ -49,7 +66,7 @@ export async function readWithNetworkPolicy<T>(
     try {
       return await withNetworkTimeout(request, READ_TIMEOUT_MS);
     } catch (error) {
-      if (attempt >= 2 || !isRetryableNetworkError(error)) throw error;
+      if (attempt >= READ_ATTEMPTS - 1 || !isRetryableReadFailure(error)) throw error;
       await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt + Math.random() * 100));
     }
   }

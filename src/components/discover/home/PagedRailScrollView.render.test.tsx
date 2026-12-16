@@ -74,3 +74,23 @@ test("growing items or changing initialCount without changing resetKey reveals n
   assert.match(view.text(), /Dish 4/);
   assert.doesNotMatch(view.text(), /Dish 5\b/);
 });
+
+test("when infiniteLoop is enabled and shown exceeds items.length, items wrap seamlessly", async () => {
+  const shortItems = ["Alpha", "Beta", "Gamma", "Delta"];
+  const view = await render(
+    createElement(PagedRailScrollView<string>, {
+      items: shortItems,
+      initialCount: 8,
+      pageSize: 4,
+      infiniteLoop: true,
+      hasMore: false,
+      resetKey: "loop-test",
+      renderItem: (name: string) => createElement(Text, { key: name }, name),
+    }),
+  );
+  // With initialCount=8 and 4 items, infiniteLoop wraps all 4 items twice cleanly.
+  const alphaMatches = view.text().match(/Alpha/g) ?? [];
+  const deltaMatches = view.text().match(/Delta/g) ?? [];
+  assert.equal(alphaMatches.length, 2);
+  assert.equal(deltaMatches.length, 2);
+});

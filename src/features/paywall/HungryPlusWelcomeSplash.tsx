@@ -71,7 +71,9 @@ export function HungryPlusWelcomeSplash({
             fallbackImage={munchyFallbackImage}
             costumeSlug={equippedCostumeSlug}
             mood="excited"
-            size={200}
+            size={224}
+            entrance="hop"
+            showAura
             interactive
           />
         </Animated.View>
@@ -121,8 +123,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   stage: {
-    width: 224,
-    height: 224,
+    width: 248,
+    height: 248,
     alignItems: "center",
     justifyContent: "center",
   },

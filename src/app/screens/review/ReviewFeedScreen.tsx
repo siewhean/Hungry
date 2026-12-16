@@ -62,6 +62,7 @@ import {
   setCachedReviewFeedPage,
   subscribeWarmReviewFeed,
 } from "@/features/review/warmReviewFeed";
+import { usePrefetchAhead } from "@/lib/images/usePrefetchAhead";
 import {
   buildReviewExploreChips,
   filterReviewExplore,
@@ -397,7 +398,9 @@ export function ReviewFeedScreen({
   const [serviceReviewItems, setServiceReviewItems] = useState<ReviewFeedItem[] | null>(
     () =>
       initialWarmItems ??
-      (rememberedFeed ? rememberedFeed.entries.map((entry) => toFeedItem(repository, entry)) : null),
+      (rememberedFeed
+        ? rememberedFeed.entries.map((entry) => toFeedItem(repository, entry))
+        : null),
   );
   const [serviceLoadFailed, setServiceLoadFailed] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -406,7 +409,9 @@ export function ReviewFeedScreen({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(
-    initialWarmItems ? initialWarmCache?.page.hasMore ?? false : rememberedFeed?.hasMore ?? false,
+    initialWarmItems
+      ? (initialWarmCache?.page.hasMore ?? false)
+      : (rememberedFeed?.hasMore ?? false),
   );
   // Bumped when saved blocks load or a report/block succeeds, so the feed re-filters.
   const [safetyFilterVersion, setSafetyFilterVersion] = useState(0);
@@ -974,6 +979,10 @@ export function ReviewFeedScreen({
     ],
   );
 
+  // Tiles just below the screen load their photos before the user scrolls to them.
+  const prefetchAhead = usePrefetchAhead(filteredReviews, (item) => [
+    item.review.photoThumbnails?.[0] || item.review.photos[0],
+  ]);
   const keyExtractor = useCallback((item: ReviewFeedItem) => item.interactionId, []);
   // Before any review exists the tab lists the places the diner has been, to review first.
   const visitedForReview = useVisitedStalls(allReviews.length === 0 && !searchQuery);
@@ -1088,6 +1097,8 @@ export function ReviewFeedScreen({
             columnWrapperStyle={{ gap: GRID_GAP }}
             keyExtractor={keyExtractor}
             renderItem={renderItem}
+            onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
+            viewabilityConfig={prefetchAhead.viewabilityConfig}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               gap: GRID_GAP,

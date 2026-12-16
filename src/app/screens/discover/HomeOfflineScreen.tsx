@@ -148,7 +148,7 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
     >
       <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
         <View accessibilityRole="alert" style={{ alignItems: "center", gap: spacing[3] }}>
-          <MunchyEquippedAvatar size={72} mood="thinking" interactive={false} />
+          <MunchyEquippedAvatar size={120} mood="thinking" showAura interactive />
           <View
             style={{
               alignItems: "center",

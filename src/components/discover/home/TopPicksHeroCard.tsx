@@ -1,9 +1,15 @@
 import { useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
-import { DiscoverBiteImage } from "@/components/discover/home/DiscoverImages";
 import { HOME_PRICE_STYLE } from "@/components/discover/home/homeLayout";
-import { AppSymbol, AppText, Badge, Button, PressableScale } from "@/components/ui";
+import {
+  AccessibleImage,
+  AppSymbol,
+  AppText,
+  Badge,
+  Button,
+  PressableScale,
+} from "@/components/ui";
 import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
 import type { Bite } from "@/lib/services/types";
@@ -33,6 +39,14 @@ function formatDistanceLabel(distanceMeters?: number): string | null {
     : `${(distanceMeters / 1000).toFixed(1)} km`;
 }
 
+function resolveBitePhoto(
+  bite: Bite,
+  dishById: ReadonlyMap<string, DishDetail>,
+): string | undefined {
+  const url = bite.photoUrl || dishById.get(bite.dishId)?.imageUrl;
+  return url && url.trim().length > 0 ? url : undefined;
+}
+
 /**
  * Direct above-the-fold decision card on Home:
  * surfaces the #1 pick + 2 runner-ups, why it fits your Taste Palette in plain English,
@@ -46,21 +60,39 @@ export function TopPicksHeroCard({
   onDirections,
   onSwipeMore,
 }: TopPicksHeroCardProps) {
-  const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
+  const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
   const profile = useProfileStore((state) => state.profile);
   const [heroOffset, setHeroOffset] = useState(0);
 
-  const orderedPicks = useMemo(() => {
+  const photoOrderedBites = useMemo(() => {
     if (bites.length === 0) return [];
-    const safeOffset = heroOffset % bites.length;
-    return [...bites.slice(safeOffset), ...bites.slice(0, safeOffset)].slice(0, 3);
-  }, [bites, heroOffset]);
+    const withPhoto: Bite[] = [];
+    const withoutPhoto: Bite[] = [];
+    for (const bite of bites) {
+      if (resolveBitePhoto(bite, dishById)) {
+        withPhoto.push(bite);
+      } else {
+        withoutPhoto.push(bite);
+      }
+    }
+    return [...withPhoto, ...withoutPhoto];
+  }, [bites, dishById]);
+
+  const orderedPicks = useMemo(() => {
+    if (photoOrderedBites.length === 0) return [];
+    const safeOffset = heroOffset % photoOrderedBites.length;
+    return [
+      ...photoOrderedBites.slice(safeOffset),
+      ...photoOrderedBites.slice(0, safeOffset),
+    ].slice(0, 3);
+  }, [heroOffset, photoOrderedBites]);
 
   if (orderedPicks.length === 0) return null;
 
   const hero = orderedPicks[0];
   const runners = orderedPicks.slice(1, 3);
   const heroDish = dishById.get(hero.dishId);
+  const heroPhoto = resolveBitePhoto(hero, dishById);
   const heroDistance = formatDistanceLabel(hero.distanceMeters);
   const explanation = explainDishForPalate(
     heroDish ?? {
@@ -88,8 +120,8 @@ export function TopPicksHeroCard({
     >
       <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
         <View style={{ alignItems: "center", flexDirection: "row", flex: 1, gap: spacing[2] }}>
-          <MunchyEquippedAvatar size={40} mood="yummy" interactive={false} />
-          <View style={{ flex: 1 }}>
+          <MunchyEquippedAvatar size={56} mood="yummy" interactive={false} />
+          <View style={{ flex: 1, minWidth: 0 }}>
             <AppText variant="h3">Your Top 3 for {mealLabel}</AppText>
             <AppText numberOfLines={1} tone="secondary" variant="micro">
               Picked for your taste palette — tap & go
@@ -114,12 +146,73 @@ export function TopPicksHeroCard({
         accessibilityLabel={`${hero.dishName} at ${hero.venueName}`}
         style={{
           backgroundColor: palette.bgSoft,
-          borderRadius: radii.lg,
+          borderColor: palette.border,
+          borderRadius: componentRadii.card,
+          borderWidth: 1,
           overflow: "hidden",
+          width: "100%",
         }}
       >
-        <View style={{ height: 156, width: "100%", overflow: "hidden" }}>
-          <DiscoverBiteImage bite={hero} height={156} />
+        <View
+          style={{
+            height: 184,
+            width: "100%",
+            overflow: "hidden",
+            position: "relative",
+            backgroundColor: palette.orangeLight,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {heroPhoto ? (
+            <AccessibleImage
+              source={{ uri: heroPhoto }}
+              contentFit="cover"
+              style={{ width: "100%", height: "100%" }}
+              decorative
+            />
+          ) : (
+            <View style={{ alignItems: "center", gap: spacing[1] }}>
+              <AppSymbol name="noPhoto" size={32} color={palette.orangeText} />
+              <AppText variant="micro" style={{ color: palette.orangeText }}>
+                Photo coming soon
+              </AppText>
+            </View>
+          )}
+          <View
+            style={{
+              position: "absolute",
+              top: spacing[2.5],
+              left: spacing[2.5],
+              backgroundColor: palette.orange,
+              borderRadius: radii.pill,
+              paddingHorizontal: spacing[2.5],
+              paddingVertical: spacing[1],
+            }}
+          >
+            <AppText variant="micro" style={{ color: palette.textOnOrange, fontWeight: "800" }}>
+              #1 Pick
+            </AppText>
+          </View>
+          {hero.price > 0 ? (
+            <View
+              style={{
+                position: "absolute",
+                top: spacing[2.5],
+                right: spacing[2.5],
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                borderWidth: 1,
+                borderRadius: radii.pill,
+                paddingHorizontal: spacing[2.5],
+                paddingVertical: spacing[1],
+              }}
+            >
+              <AppText style={[HOME_PRICE_STYLE, { color: palette.text }]} variant="micro">
+                S${hero.price.toFixed(2)}
+              </AppText>
+            </View>
+          ) : null}
         </View>
         <View style={{ gap: spacing[1.5], padding: spacing[3] }}>
           <View
@@ -140,19 +233,20 @@ export function TopPicksHeroCard({
           </View>
           <View
             style={{
-              alignItems: "baseline",
+              alignItems: "center",
               flexDirection: "row",
               justifyContent: "space-between",
               gap: spacing[2],
             }}
           >
-            <AppText numberOfLines={1} style={{ flex: 1 }} variant="h3">
+            <AppText numberOfLines={2} style={{ flex: 1, minWidth: 0 }} variant="h3">
               {hero.dishName}
             </AppText>
-            {hero.price > 0 ? (
-              <AppText style={[HOME_PRICE_STYLE, { color: palette.text }]} variant="bodySmallBold">
-                S${hero.price.toFixed(2)}
-              </AppText>
+            {hero.rating > 0 ? (
+              <View style={{ alignItems: "center", flexDirection: "row", gap: 3 }}>
+                <AppSymbol name="rating" size={14} color={palette.ratingStar} />
+                <AppText variant="bodySmallBold">{hero.rating.toFixed(1)}</AppText>
+              </View>
             ) : null}
           </View>
           <AppText numberOfLines={1} tone="secondary" variant="bodySmall">
@@ -162,20 +256,23 @@ export function TopPicksHeroCard({
         </View>
       </PressableScale>
 
-      <View style={{ flexDirection: "row", gap: spacing[2] }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], width: "100%" }}>
         <Button
+          fullWidth={false}
           label="Directions"
           leftIcon={<AppSymbol color={palette.textOnPrimary} name="location" size={16} />}
           onPress={() => onDirections(hero)}
-          size="sm"
-          style={{ flex: 1 }}
+          size="md"
+          style={{ flex: 1, minWidth: 0 }}
           testID="top-picks-directions"
         />
-        {bites.length > 1 ? (
+        {photoOrderedBites.length > 1 ? (
           <Button
+            fullWidth={false}
             label="Swap pick"
-            onPress={() => setHeroOffset((prev) => (prev + 1) % bites.length)}
-            size="sm"
+            onPress={() => setHeroOffset((prev) => (prev + 1) % photoOrderedBites.length)}
+            size="md"
+            style={{ flexShrink: 0 }}
             testID="top-picks-swap"
             variant="secondary"
           />
@@ -186,6 +283,7 @@ export function TopPicksHeroCard({
         <View style={{ gap: spacing[1.5] }}>
           {runners.map((bite, index) => {
             const dish = dishById.get(bite.dishId);
+            const thumbPhoto = resolveBitePhoto(bite, dishById);
             const why = explainDishForPalate(
               dish ?? {
                 tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
@@ -195,40 +293,92 @@ export function TopPicksHeroCard({
               profile,
             );
             return (
-              <PressableScale
+              <View
                 key={bite.dishId}
-                onPress={() => onOpenBite(bite)}
-                accessibilityRole="button"
                 style={{
                   alignItems: "center",
                   backgroundColor: palette.bgSoft,
+                  borderColor: palette.border,
                   borderRadius: radii.md,
+                  borderWidth: 1,
                   flexDirection: "row",
                   gap: spacing[2.5],
-                  paddingHorizontal: spacing[3],
-                  paddingVertical: spacing[2],
+                  padding: spacing[2],
                 }}
               >
-                <AppText
-                  style={{ color: palette.orangeText, fontWeight: "800" }}
-                  variant="bodySmallBold"
+                <PressableScale
+                  onPress={() => onOpenBite(bite)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`#${index + 2} ${bite.dishName} at ${bite.venueName}`}
+                  style={{
+                    alignItems: "center",
+                    flex: 1,
+                    flexDirection: "row",
+                    gap: spacing[2.5],
+                    minWidth: 0,
+                  }}
                 >
-                  #{index + 2}
-                </AppText>
-                <View style={{ flex: 1 }}>
-                  <AppText numberOfLines={1} variant="bodySmallBold">
-                    {bite.dishName}
-                  </AppText>
-                  <AppText numberOfLines={1} tone="secondary" variant="micro">
-                    {why.headline} · {bite.venueName}
-                  </AppText>
-                </View>
-                {bite.price > 0 ? (
-                  <AppText style={[HOME_PRICE_STYLE, { color: palette.textMuted }]} variant="micro">
-                    S${bite.price.toFixed(2)}
-                  </AppText>
-                ) : null}
-              </PressableScale>
+                  <View
+                    style={{
+                      alignItems: "center",
+                      backgroundColor: palette.orangeLight,
+                      borderRadius: radii.md,
+                      height: 56,
+                      justifyContent: "center",
+                      overflow: "hidden",
+                      width: 56,
+                    }}
+                  >
+                    {thumbPhoto ? (
+                      <AccessibleImage
+                        source={{ uri: thumbPhoto }}
+                        contentFit="cover"
+                        style={{ width: "100%", height: "100%" }}
+                        decorative
+                      />
+                    ) : (
+                      <AppSymbol name="noPhoto" size={20} color={palette.orangeText} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                    <AppText numberOfLines={1} variant="bodySmallBold">
+                      <AppText style={{ color: palette.orangeText }} variant="bodySmallBold">
+                        #{index + 2}{" "}
+                      </AppText>
+                      {bite.dishName}
+                    </AppText>
+                    <AppText numberOfLines={1} tone="secondary" variant="micro">
+                      {bite.venueName}
+                      {bite.price > 0 ? ` · S$${bite.price.toFixed(2)}` : ""}
+                    </AppText>
+                    <AppText
+                      numberOfLines={1}
+                      style={{ color: palette.orangeText }}
+                      variant="micro"
+                    >
+                      {why.headline}
+                    </AppText>
+                  </View>
+                </PressableScale>
+                <PressableScale
+                  onPress={() => onDirections(bite)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Directions to ${bite.dishName}`}
+                  hitSlop={4}
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                    borderRadius: radii.pill,
+                    borderWidth: 1,
+                    height: 44,
+                    justifyContent: "center",
+                    width: 44,
+                  }}
+                >
+                  <AppSymbol color={palette.orangeText} name="location" size={18} />
+                </PressableScale>
+              </View>
             );
           })}
         </View>

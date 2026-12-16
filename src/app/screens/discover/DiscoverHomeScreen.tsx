@@ -1186,12 +1186,24 @@ export function DiscoverHomeScreen({
         : null,
     [endlessArea, mealPeriod],
   );
+  const similarEndlessRequest = useMemo(
+    () =>
+      endlessArea && similarRail
+        ? {
+            ...endlessArea,
+            sort: "quality" as const,
+            foodKeywords: [similarRail.dishName],
+          }
+        : null,
+    [endlessArea, similarRail],
+  );
   const moreNearby = useEndlessDishRail(nearbyEndlessRequest);
   const moreTopRated = useEndlessDishRail(topRatedEndlessRequest);
   const moreBudget = useEndlessDishRail(budgetEndlessRequest);
   const moreTrending = useEndlessDishRail(topRatedEndlessRequest);
   const moreMeal = useEndlessDishRail(mealEndlessRequest);
   const moreLateNight = useEndlessDishRail(nearbyEndlessRequest);
+  const moreSimilar = useEndlessDishRail(similarEndlessRequest);
 
   const appendRankedPagesTail = useCallback(
     (
@@ -1301,6 +1313,10 @@ export function DiscoverHomeScreen({
         ? railTail(similarRail.cards, bitesLikeDish(tasteOrdered.bites, similarRail.dishName))
         : [],
     [railTail, similarRail, tasteOrdered.bites],
+  );
+  const similarRailEndlessCards = useMemo(
+    () => appendRankedPagesTail(similarRailPagedCards, moreSimilar.pages, "foodFirst"),
+    [appendRankedPagesTail, moreSimilar.pages, similarRailPagedCards],
   );
   const foodOpenness = profile.tasteProfile?.foodOpenness;
   const unfilteredPopularFoodStyleItems = useMemo(
@@ -2411,6 +2427,7 @@ export function DiscoverHomeScreen({
           });
         }}
         onReachEnd={moreVegetarian.loadMore}
+        hasMore={moreVegetarian.hasMore}
         isLoadingMore={moreVegetarian.isLoadingMore}
         initialCount={RAIL_PAGE_SIZE}
         variant="rating"
@@ -2434,6 +2451,7 @@ export function DiscoverHomeScreen({
         moreNearby.loadMore();
         moreHawker.loadMore();
       }}
+      hasMore={moreNearby.hasMore || moreHawker.hasMore}
       isLoadingMore={moreNearby.isLoadingMore}
       initialCount={quickBiteCards.length || RAIL_PAGE_SIZE}
       reasons={tasteOrdered.reasons}
@@ -2479,25 +2497,28 @@ export function DiscoverHomeScreen({
           </View>
         </RailScrollView>
       ) : popularFoodStyleItems.length ? (
-        <RailScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
+        <PagedRailScrollView
+          items={popularFoodStyleItems}
+          initialCount={10}
+          infiniteLoop
+          resetKey={`classics:${railResetScope}`}
           style={edgeToEdgeHorizontalScrollStyle}
-          contentContainerStyle={{ ...edgeToEdgeRailContent, flexGrow: 0 }}
-        >
-          <View style={foodStyleRowStyle}>
-            {popularFoodStyleItems.map((item) => (
-              <PopularFoodStyleItem
-                key={item.id}
-                item={item}
-                isFavourite={favouriteFoodStyleIds.includes(item.id)}
-                onPrefetch={prefetchFoodStyle}
-                onPress={handleFoodStylePress}
-                onToggleFavourite={toggleFoodStyleFavourite}
-              />
-            ))}
-          </View>
-        </RailScrollView>
+          contentContainerStyle={{
+            gap: spacing[2],
+            paddingLeft: Math.max(0, semanticSpacing.screenEdge - FOOD_STYLE_RAIL_INSET),
+            paddingRight: semanticSpacing.screenEdge,
+          }}
+          renderItem={(item) => (
+            <PopularFoodStyleItem
+              key={item.id}
+              item={item}
+              isFavourite={favouriteFoodStyleIds.includes(item.id)}
+              onPrefetch={prefetchFoodStyle}
+              onPress={handleFoodStylePress}
+              onToggleFavourite={toggleFoodStyleFavourite}
+            />
+          )}
+        />
       ) : null}
     </View>
   );
@@ -2522,6 +2543,7 @@ export function DiscoverHomeScreen({
     <PagedRailScrollView
       items={cards}
       initialCount={STALL_RAIL_FIRST_PAGE}
+      infiniteLoop
       resetKey={isDiscoverFiltering ? "filtered" : "all"}
       style={edgeToEdgeHorizontalScrollStyle}
       contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
@@ -2585,6 +2607,7 @@ export function DiscoverHomeScreen({
         subtitle="A little further out, and close to your taste"
         items={worthTheTrip}
         mode="dish"
+        infiniteLoop
         cardWidth={discoverRailCardWidth}
         venueNameOf={(dish) => dish.venueName}
         testID="home-worth-the-trip"
@@ -2670,14 +2693,15 @@ export function DiscoverHomeScreen({
                 size={20}
               />
             </Pressable>
-            <RailScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
+            <PagedRailScrollView
+              items={nearbyPlaces}
+              initialCount={8}
+              infiniteLoop
+              resetKey={`places:${railResetScope}`}
               style={edgeToEdgeHorizontalScrollStyle}
               contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
               {...railSnapProps(stallRailCardWidth, spacing[3])}
-            >
-              {nearbyPlaces.map(({ building, stallCount, distanceMeters }) => (
+              renderItem={({ building, stallCount, distanceMeters }) => (
                 <StallRailCard
                   key={building.id}
                   name={building.name}
@@ -2699,8 +2723,8 @@ export function DiscoverHomeScreen({
                     })
                   }
                 />
-              ))}
-            </RailScrollView>
+              )}
+            />
           </View>
         ) : null}
       </>
@@ -2714,6 +2738,7 @@ export function DiscoverHomeScreen({
         initialCount={TRENDING_LIST_ROWS}
         resetKey={`trending:${railResetScope}`}
         onReachEnd={moreTrending.loadMore}
+        hasMore={moreTrending.hasMore}
         onOpen={(bite) => {
           trackAnalyticsEvent("discover_card_opened", {
             surface: "home",
@@ -3200,13 +3225,14 @@ export function DiscoverHomeScreen({
                 />
               </Pressable>
               {forYouPicks.length ? (
-                <RailScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
+                <PagedRailScrollView
+                  items={forYouPicks}
+                  initialCount={8}
+                  infiniteLoop
+                  resetKey={`forYou:${railResetScope}`}
                   style={edgeToEdgeHorizontalScrollStyle}
                   contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
-                >
-                  {forYouPicks.map((pick, index) => (
+                  renderItem={(pick, index) => (
                     <ForYouCard
                       key={pick.dish.id}
                       pick={pick}
@@ -3225,8 +3251,8 @@ export function DiscoverHomeScreen({
                         });
                       }}
                     />
-                  ))}
-                </RailScrollView>
+                  )}
+                />
               ) : !isSupabaseDiscoveryFeedLoading && dietaryNearbyCards.length === 0 ? (
                 <EmptyState
                   title="Nothing to suggest yet"
@@ -3285,6 +3311,7 @@ export function DiscoverHomeScreen({
               initialCount={TRENDING_LIST_ROWS}
               resetKey={`trending-mall:${railResetScope}`}
               onReachEnd={moreTrending.loadMore}
+              hasMore={moreTrending.hasMore}
               onOpen={(bite) => {
                 trackAnalyticsEvent("discover_card_opened", {
                   surface: "home",
@@ -3439,6 +3466,7 @@ export function DiscoverHomeScreen({
                 seeAllLabel="See all top rated dishes"
                 cards={editorChoiceEndlessCards}
                 onReachEnd={moreTopRated.loadMore}
+                hasMore={moreTopRated.hasMore}
                 isLoadingMore={moreTopRated.isLoadingMore}
                 initialCount={RAIL_PAGE_SIZE}
                 variant="topRated"
@@ -3460,6 +3488,7 @@ export function DiscoverHomeScreen({
                   moreBudget.loadMore();
                   moreBudgetHawker.loadMore();
                 }}
+                hasMore={moreBudget.hasMore || moreBudgetHawker.hasMore}
                 isLoadingMore={moreBudget.isLoadingMore}
                 initialCount={RAIL_PAGE_SIZE}
                 variant="price"
@@ -3479,6 +3508,7 @@ export function DiscoverHomeScreen({
                 seeAllLabel={MEAL_RAILS[mealPeriod].seeAllLabel}
                 cards={mealRailEndlessCards}
                 onReachEnd={moreMeal.loadMore}
+                hasMore={moreMeal.hasMore}
                 isLoadingMore={moreMeal.isLoadingMore}
                 initialCount={RAIL_PAGE_SIZE}
                 variant="rating"
@@ -3496,7 +3526,10 @@ export function DiscoverHomeScreen({
                 resetKey={`similar:${similarRail.dishName}:${railResetScope}`}
                 title={`More like ${toTitleCase(similarRail.dishName)}`}
                 seeAllLabel={`See dishes like ${similarRail.dishName}`}
-                cards={similarRailPagedCards}
+                cards={similarRailEndlessCards}
+                onReachEnd={moreSimilar.loadMore}
+                hasMore={moreSimilar.hasMore}
+                isLoadingMore={moreSimilar.isLoadingMore}
                 initialCount={RAIL_PAGE_SIZE}
                 variant="rating"
                 buttonId="similar_dish_bite_card"
@@ -3514,6 +3547,7 @@ export function DiscoverHomeScreen({
                 seeAllLabel="See all late night eats"
                 cards={lateNightEndlessCards}
                 onReachEnd={moreLateNight.loadMore}
+                hasMore={moreLateNight.hasMore}
                 isLoadingMore={moreLateNight.isLoadingMore}
                 initialCount={RAIL_PAGE_SIZE}
                 variant="price"

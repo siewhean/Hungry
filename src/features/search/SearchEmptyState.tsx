@@ -68,7 +68,7 @@ export function SearchEmptyState({
       <EmptyState
         title="No matches found"
         body={body}
-        icon={<MunchyEquippedAvatar size={72} mood="thinking" interactive={false} />}
+        icon={<MunchyEquippedAvatar size={120} mood="thinking" showAura interactive />}
       />
       <View style={{ alignItems: "center", gap: spacing[2] }}>
         {suggestedQuery ? (

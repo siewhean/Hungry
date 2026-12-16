@@ -31,6 +31,12 @@ export type AccessibleImageProps = (MeaningfulImageProps | DecorativeImageProps)
   fallback?: ReactNode;
 };
 
+/**
+ * Photos stay decoded in memory as well as on disk, so one that was prefetched (or seen a moment
+ * ago) shows at once when it scrolls into view instead of being read and decoded from disk again.
+ */
+const DEFAULT_CACHE_POLICY = "memory-disk" as const;
+
 /** How long a photo takes to fade in when the caller gave a fallback. */
 const FALLBACK_FADE_MS = 150;
 
@@ -103,6 +109,7 @@ function PlainAccessibleImage(props: AccessibleImageProps) {
       <Image
         source={resolvedSource}
         {...imageProps}
+        cachePolicy={imageProps.cachePolicy ?? DEFAULT_CACHE_POLICY}
         recyclingKey={imageProps.recyclingKey ?? resolvedUri}
         accessible={false}
         accessibilityElementsHidden
@@ -123,6 +130,7 @@ function PlainAccessibleImage(props: AccessibleImageProps) {
     <Image
       source={resolvedSource}
       {...imageProps}
+      cachePolicy={imageProps.cachePolicy ?? DEFAULT_CACHE_POLICY}
       recyclingKey={imageProps.recyclingKey ?? resolvedUri}
       accessible
       accessibilityLabel={accessibilityLabel}
