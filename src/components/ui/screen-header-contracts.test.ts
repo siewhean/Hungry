@@ -849,7 +849,8 @@ test("Discover collapses empty rails and offers pull-to-refresh plus one error s
   assert.doesNotMatch(discover, /Sparkles/);
   assert.match(
     discover,
-    /const shouldRenderDiscoverRail = \(count: number, minItems = 1\) =>\s*showDiscoverFilterRailSkeleton \|\| count >= \(isDiscoverFiltering \? 1 : minItems\)/,
+    // Dietary needs alone filters without shrinking rails; any other chip lets one dish fill a rail.
+    /const shouldRenderDiscoverRail = \(count: number, minItems = 1\) =>\s*showDiscoverFilterRailSkeleton \|\| count >= \(isChipNarrowing \? 1 : minItems\)/,
   );
   for (const cards of ["quickBiteCards", "editorChoiceCards", "budgetCards", "areaStallCards"]) {
     assert.match(discover, new RegExp(`shouldRenderDiscoverRail\\(${cards}\\.length[,)]`));

@@ -112,6 +112,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   const headerActionSize = spacing[8] + spacing[2.5];
   const profile = useProfileStore((state) => state.profile);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
+  // Subscribed, so the wardrobe card updates when a costume unlocks.
+  const unlockedCostumeCount = useMascotStore((state) => state.unlockedSlugs.length);
   // A restored session can be signed in before its profile loads; the placeholder id is not a uuid.
   const hasAccountProfile = isAuthenticated && profile.id !== "guest-user";
   // Home is Discover, so the social feed's bell is hidden; the Food Portfolio puts it here.
@@ -1067,7 +1069,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Open Munchy Wardrobe"
+          accessibilityLabel={`Munchy Wardrobe, ${unlockedCostumeCount} of ${SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle costumes unlocked`}
+          accessibilityHint="Opens your Munchy outfits"
           onPress={() => rootNavigation.navigate("MascotCustomisation")}
           testID="profile-munchy-wardrobe-card"
           style={{
@@ -1085,8 +1088,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           <View style={{ flex: 1, gap: 2 }}>
             <AppText variant="bodyBold">Munchy Wardrobe</AppText>
             <AppText tone="secondary" variant="bodySmall">
-              {useMascotStore.getState().unlockedSlugs.length} /{" "}
-              {SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle costumes unlocked
+              {unlockedCostumeCount} of {SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle costumes
+              unlocked
             </AppText>
             <AppText tone="accent" variant="micro">
               Customise outfit & mood

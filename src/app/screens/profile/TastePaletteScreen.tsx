@@ -168,6 +168,8 @@ export function TastePaletteScreen({ navigation }: Props) {
                 setTasteVector(undoVector);
                 setUndoVector(null);
               }}
+              hitSlop={8}
+              style={{ justifyContent: "center", minHeight: 44 }}
               testID="taste-palette-undo"
             >
               <AppText style={{ color: colors.orangeText }} variant="bodySmallBold">
@@ -176,51 +178,63 @@ export function TastePaletteScreen({ navigation }: Props) {
             </Pressable>
           ) : null}
         </View>
-        {tastePalette.axes.map((axis) => (
-          <View key={axis.key} style={{ gap: spacing[1] }}>
-            <LevelBar label={axis.label} level={axis.level} word={axis.word} />
-            <View style={{ flexDirection: "row", gap: spacing[2], justifyContent: "flex-end" }}>
-              <Pressable
-                accessibilityLabel={`Decrease ${axis.label}`}
-                accessibilityRole="button"
-                disabled={axis.level <= 0}
-                onPress={() => {
-                  setUndoVector({ ...vector });
-                  setTasteVector({ ...vector, [axis.key]: Math.max(0, axis.level - 1) });
-                }}
-                style={{
-                  alignItems: "center",
-                  backgroundColor: colors.bgSoft,
-                  borderRadius: componentRadii.button,
-                  height: 32,
-                  justifyContent: "center",
-                  minWidth: 44,
-                }}
-              >
-                <AppText variant="bodyBold">-</AppText>
-              </Pressable>
-              <Pressable
-                accessibilityLabel={`Increase ${axis.label}`}
-                accessibilityRole="button"
-                disabled={axis.level >= 10}
-                onPress={() => {
-                  setUndoVector({ ...vector });
-                  setTasteVector({ ...vector, [axis.key]: Math.min(10, axis.level + 1) });
-                }}
-                style={{
-                  alignItems: "center",
-                  backgroundColor: colors.bgSoft,
-                  borderRadius: componentRadii.button,
-                  height: 32,
-                  justifyContent: "center",
-                  minWidth: 44,
-                }}
-              >
-                <AppText variant="bodyBold">+</AppText>
-              </Pressable>
+        {tastePalette.axes.map((axis) => {
+          const setLevel = (level: number) => {
+            const next = Math.max(0, Math.min(10, level));
+            if (next === axis.level) return;
+            setUndoVector({ ...vector });
+            setTasteVector({ ...vector, [axis.key]: next });
+          };
+          const stepButtonStyle = {
+            alignItems: "center" as const,
+            backgroundColor: colors.bgSoft,
+            borderRadius: componentRadii.button,
+            height: 44,
+            justifyContent: "center" as const,
+            width: 44,
+          };
+          return (
+            // One adjustable control per axis: VoiceOver and TalkBack swipe up or down to change
+            // it and hear the new value, instead of finding two unlabelled +/- buttons.
+            <View
+              key={axis.key}
+              accessible
+              accessibilityRole="adjustable"
+              accessibilityLabel={axis.label}
+              accessibilityValue={{ min: 0, max: 10, now: axis.level, text: axis.word }}
+              accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === "increment") setLevel(axis.level + 1);
+                if (event.nativeEvent.actionName === "decrement") setLevel(axis.level - 1);
+              }}
+              style={{ gap: spacing[1] }}
+            >
+              <LevelBar label={axis.label} level={axis.level} word={axis.word} />
+              <View style={{ flexDirection: "row", gap: spacing[2], justifyContent: "flex-end" }}>
+                <Pressable
+                  accessibilityLabel={`Decrease ${axis.label}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: axis.level <= 0 }}
+                  disabled={axis.level <= 0}
+                  onPress={() => setLevel(axis.level - 1)}
+                  style={[stepButtonStyle, { opacity: axis.level <= 0 ? 0.4 : 1 }]}
+                >
+                  <AppText variant="bodyBold">-</AppText>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={`Increase ${axis.label}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: axis.level >= 10 }}
+                  disabled={axis.level >= 10}
+                  onPress={() => setLevel(axis.level + 1)}
+                  style={[stepButtonStyle, { opacity: axis.level >= 10 ? 0.4 : 1 }]}
+                >
+                  <AppText variant="bodyBold">+</AppText>
+                </Pressable>
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
 
       {tastePalette.loves.length > 0 ? (

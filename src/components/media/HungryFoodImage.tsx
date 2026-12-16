@@ -1,8 +1,12 @@
 import React from "react";
-import { StyleSheet, View, Text, StyleProp, ImageStyle } from "react-native";
+import { View, StyleProp, ImageStyle } from "react-native";
 import { Image } from "expo-image";
-import { ImageVariant } from "@/types/media";
+
+import { AppText } from "@/components/ui";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { getMediaCacheKey } from "@/lib/media/mediaResolver";
+import { useHungryTheme } from "@/theme";
+import { ImageVariant } from "@/types/media";
 
 export interface HungryFoodImageProps {
   assetId: string;
@@ -18,14 +22,20 @@ export interface HungryFoodImageProps {
   showAiBadge?: boolean;
 }
 
+/** The fade a photo comes in with; none under Reduce Motion. */
+export const HUNGRY_FOOD_IMAGE_FADE_MS = 150;
+/** The "Illustration" badge grows with the text size, but no more than this, so it stays a tag. */
+const AI_BADGE_MAX_FONT_SCALE = 1.3;
+
 /**
  * Production-ready HungryFoodImage component.
  * Features:
  * - Deterministic, non-colliding memory-disk caching via cacheKey
- * - Fast WebP delivery with smooth fade transitions
+ * - Fast WebP delivery with a short fade (none under Reduce Motion)
  * - Thumbhash placeholders
  * - Transparent AI illustrative disclosure badge when requested
  * - Never throws or breaks parent screens on image failure
+ * Colours come from the theme, so the placeholder and badge follow light and dark mode.
  */
 export function HungryFoodImage({
   assetId,
@@ -40,10 +50,20 @@ export function HungryFoodImage({
   borderRadius = 12,
   showAiBadge = false,
 }: HungryFoodImageProps) {
+  const { palette, spacing, radii } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const cacheKey = getMediaCacheKey(assetId, variant, version);
 
   return (
-    <View style={[styles.container, { borderRadius, aspectRatio }]}>
+    <View
+      style={{
+        overflow: "hidden",
+        backgroundColor: palette.bgSoft,
+        position: "relative",
+        borderRadius,
+        aspectRatio,
+      }}
+    >
       <Image
         source={{
           uri: url,
@@ -54,7 +74,7 @@ export function HungryFoodImage({
         placeholderContentFit="cover"
         cachePolicy="memory-disk"
         recyclingKey={`${assetId}:${variant}:${version}`}
-        transition={150}
+        transition={reduceMotion ? 0 : HUNGRY_FOOD_IMAGE_FADE_MS}
         accessibilityLabel={accessibilityLabel}
         style={[
           { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
@@ -63,33 +83,26 @@ export function HungryFoodImage({
         ]}
       />
       {showAiBadge && isAiGenerated && (
-        <View style={styles.aiBadge}>
-          <Text style={styles.aiBadgeText}>Illustration</Text>
+        <View
+          style={{
+            position: "absolute",
+            bottom: spacing[1.5],
+            right: spacing[1.5],
+            backgroundColor: palette.mediaScrimStrong,
+            paddingHorizontal: spacing[1.5],
+            paddingVertical: spacing[0.5],
+            borderRadius: radii.sm,
+          }}
+        >
+          <AppText
+            variant="micro"
+            maxFontSizeMultiplier={AI_BADGE_MAX_FONT_SCALE}
+            style={{ color: palette.textOnDark }}
+          >
+            Illustration
+          </AppText>
         </View>
       )}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    overflow: "hidden",
-    backgroundColor: "#F3F4F6",
-    position: "relative",
-  },
-  aiBadge: {
-    position: "absolute",
-    bottom: 6,
-    right: 6,
-    backgroundColor: "rgba(0, 0, 0, 0.65)",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  aiBadgeText: {
-    color: "#FFFFFF",
-    fontFamily: "Nunito_600SemiBold",
-    fontSize: 10,
-    letterSpacing: 0.2,
-  },
-});

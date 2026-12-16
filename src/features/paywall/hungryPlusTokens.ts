@@ -21,6 +21,8 @@ export interface HungryPlusTheme {
     primary: string;
     primaryControl: string;
     primarySoft: string;
+    /** Accent-coloured text that meets contrast on the canvas and on primarySoft. */
+    text: string;
     amber: string;
     amberLight: string;
     statusFast: string;
@@ -85,6 +87,7 @@ export function getHungryPlusTheme(
       primary: palette.orange,
       primaryControl: palette.orangeControl,
       primarySoft: palette.orangeLight,
+      text: palette.accentText,
       amber: palette.amber,
       amberLight: palette.amberLight,
       statusFast: palette.statusFast,

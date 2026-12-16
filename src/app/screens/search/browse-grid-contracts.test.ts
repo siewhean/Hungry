@@ -22,10 +22,14 @@ test("Browse Dishes and Stalls page the active catalog service with a loading st
     /const loadingLabel = mode === "dishes" \? "Finding dishes" : "Finding stalls"/,
   );
   assert.match(source, /accessibilityLabel=\{loadingLabel\}/);
+  // Both load-more triggers go through one guarded callback, and loadPage's gate drops a second
+  // read of the page already in flight.
+  assert.match(source, /onEndReached=\{requestNextPage\}/);
   assert.match(
     source,
-    /onEndReached=\{\(\) => \{\s*if \(nextCursor && !isLoadingMore && !isLoading && !(loadMoreFailed|loadMoreError)\)/,
+    /const requestNextPage = useCallback\(\(\) => \{\s*if \(nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed\)/,
   );
+  assert.match(source, /pageGateRef\.current\.tryStart\(version, cursor\)/);
 });
 
 test("Browse grid cards open the matching catalog record", () => {

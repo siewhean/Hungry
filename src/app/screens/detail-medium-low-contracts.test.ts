@@ -201,6 +201,12 @@ test("detail-L15/L22/L23: copy and dead ends", () => {
   assert.doesNotMatch(offline, /queued|will be sent when/i);
   assert.match(raw, /goBackOrHome/);
   assert.match(raw, /Open stall page/);
-  assert.match(dish, /<AppText variant="h2">Reviews<\/AppText>/);
-  assert.match(stall, /<AppText variant="h2">Reviews<\/AppText>/);
+  assert.match(
+    dish,
+    /<AppText variant="h2"(?: accessibilityRole="header")?>\s*Reviews\s*<\/AppText>/,
+  );
+  assert.match(
+    stall,
+    /<AppText(?: accessibilityRole="header")? variant="h2">\s*Reviews\s*<\/AppText>/,
+  );
 });

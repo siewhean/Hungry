@@ -61,8 +61,12 @@ export function DishReviewsScreen({ navigation, route }: Props) {
   useEffect(() => {
     let active = true;
     if (!dishId) return () => undefined;
-    void getHungryService()
-      .discovery.getDish(dishId)
+    const { discovery } = getHungryService();
+    // Use the same authoritative detail reader as the dish page, including paired menus.
+    const request = discovery.getDishDetail
+      ? discovery.getDishDetail(dishId)
+      : discovery.getDish(dishId);
+    void request
       .then((next) => {
         if (active) setDish(next);
       })
@@ -173,12 +177,18 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                 }}
                 withPhotos={withPhotos}
                 onToggleWithPhotos={() => setWithPhotos((current) => !current)}
-                anyPhotos={reviews.some((review) => (review.photos?.length ?? 0) > 0)}
+                anyPhotos={
+                  withPhotos ||
+                  hasMore ||
+                  reviews.some((review) => (review.photos?.length ?? 0) > 0)
+                }
                 showTools
               />
               {shown.length === 0 ? (
                 <AppText variant="bodySmall" tone="secondary">
-                  No reviews with photos yet.
+                  {hasMore
+                    ? "No photos in the reviews loaded so far."
+                    : "No reviews with photos yet."}
                 </AppText>
               ) : (
                 shown.map((review) => (

@@ -1,7 +1,7 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PriceBasisTag } from "@/components/dish/PriceLabels";
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, type LayoutChangeEvent } from "react-native";
 import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
@@ -72,6 +72,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
   getCardLabel,
   imageHeight,
   measureCatalogPaint,
+  onMeasure,
   onOpen,
   onOptions,
   onPrefetch,
@@ -83,6 +84,8 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
   getCardLabel: (bite: Bite) => string;
   imageHeight: number;
   measureCatalogPaint: boolean;
+  /** The card's drawn height, so the loading card at the row's end matches it. */
+  onMeasure?: (height: number) => void;
   onOpen: (bite: Bite, buttonId: string) => void;
   /** Long press (or the "More options" screen reader action) on the card. */
   onOptions?: (bite: Bite) => void;
@@ -105,11 +108,20 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
     [bite, onOptions],
   );
 
+  const paintLayout = paint?.onLayout;
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      paintLayout?.();
+      onMeasure?.(event.nativeEvent.layout.height);
+    },
+    [onMeasure, paintLayout],
+  );
+
   return (
     <View
       ref={paint?.ref}
-      collapsable={!paint}
-      onLayout={paint?.onLayout}
+      collapsable={!paint && !onMeasure}
+      onLayout={paint || onMeasure ? handleLayout : undefined}
       style={{ width: cardWidth }}
     >
       <PressableScale
@@ -234,6 +246,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   reasons,
   resetKey,
   seeAllLabel,
+  subtitle,
   title,
   titleBadge,
   variant,
@@ -266,11 +279,21 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   /** Changes only when the rail should reset back to card 0 (e.g. area, chips, session refresh). */
   resetKey?: string;
   seeAllLabel: string;
+  /** A short line under the title (the needs a dietary row applies). */
+  subtitle?: string;
   title: string;
   titleBadge?: ReactNode;
   variant: DiscoverBiteCardVariant;
 }) {
   const { palette, radii, semanticSpacing, spacing } = useHungryTheme();
+  // The first card's drawn height, for the loading card at the row's end. Until a card has been
+  // drawn the loading card is the photo's height.
+  const [cardHeight, setCardHeight] = useState<number>();
+  const handleMeasureCard = useCallback((height: number) => {
+    setCardHeight((current) =>
+      current !== undefined && Math.abs(current - height) < 1 ? current : height,
+    );
+  }, []);
   const impressionSentRef = useRef(false);
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
@@ -319,9 +342,16 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   );
   const titleRow = (
     <>
-      <AppText variant="h2" style={{ color: palette.text, flexShrink: 1 }}>
-        {title}
-      </AppText>
+      <View style={{ flexShrink: 1 }}>
+        <AppText variant="h2" numberOfLines={2} style={{ color: palette.text }}>
+          {title}
+        </AppText>
+        {subtitle ? (
+          <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+            {subtitle}
+          </AppText>
+        ) : null}
+      </View>
       {titleBadge}
     </>
   );
@@ -400,7 +430,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
               ? () => (
                   <Skeleton
                     width={layout.cardWidth}
-                    height={layout.imageHeight + 76}
+                    height={cardHeight ?? layout.imageHeight}
                     borderRadius={radii.xl}
                   />
                 )
@@ -415,6 +445,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
               getCardLabel={getCardLabel}
               imageHeight={layout.imageHeight}
               measureCatalogPaint={index < 3}
+              onMeasure={index === 0 ? handleMeasureCard : undefined}
               onOpen={handleOpenBite}
               onOptions={onBiteOptions}
               onPrefetch={onPrefetchBite}

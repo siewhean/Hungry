@@ -12,23 +12,53 @@ export type DishCostumeMatchInput = Pick<DishSummary, "id" | "name"> & {
   dishType?: string;
 };
 
+/** Lower-case words only: punctuation and hyphens become spaces ("Char-Kway-Teow" -> "char kway teow"). */
+function normaliseWords(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const TOKEN_PATTERNS = new Map<string, RegExp>();
+
+/**
+ * A token matches as a whole phrase, with an optional plural "s"/"es" on its last word, so
+ * "bcm" never matches inside another word and "fishball noodle" still matches "Fishball Noodles".
+ */
+function tokenPattern(token: string): RegExp {
+  const key = normaliseWords(token);
+  let pattern = TOKEN_PATTERNS.get(key);
+  if (!pattern) {
+    pattern = new RegExp(`(?:^| )${escapeRegExp(key)}(?:e?s)?(?= |$)`);
+    TOKEN_PATTERNS.set(key, pattern);
+  }
+  return pattern;
+}
+
 /**
  * Matches a dish's name, category/dishType, and tags against the 12 Singapore Noodle Collection 01
- * costumes using case-insensitive token matching.
+ * costumes. Each field is matched on its own, by whole words, case-insensitively.
  */
 export function matchDishToCostumeSlugs(dish: DishCostumeMatchInput): NoodleCostumeSlug[] {
-  const haystack = [dish.name, dish.dishType, dish.category, ...(dish.tags ?? [])]
+  const fields = [dish.name, dish.dishType, dish.category, ...(dish.tags ?? [])]
     .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-    .join(" ")
-    .toLowerCase();
+    .map(normaliseWords)
+    .filter((value) => value.length > 0);
 
-  if (!haystack) return [];
+  if (fields.length === 0) return [];
 
   const matched: NoodleCostumeSlug[] = [];
   for (const costume of SINGAPORE_NOODLE_COLLECTION_01_META) {
-    if (costume.matchTokens.some((token) => haystack.includes(token.toLowerCase()))) {
-      matched.push(costume.slug);
-    }
+    const hit = costume.matchTokens.some((token) => {
+      const pattern = tokenPattern(token);
+      return fields.some((field) => pattern.test(field));
+    });
+    if (hit) matched.push(costume.slug);
   }
   return matched;
 }

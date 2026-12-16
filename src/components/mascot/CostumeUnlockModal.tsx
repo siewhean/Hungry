@@ -13,11 +13,14 @@ interface CostumeUnlockModalProps {
 
 /**
  * Celebratory modal shown when a diner tries 20 distinct dishes of a Singapore Noodle type
- * and unlocks a new Munchy costume.
+ * and unlocks a new Munchy costume. Unlocks queue up: closing one shows the next.
  */
 export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) {
   const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
   const pendingUnlockSlug = useMascotStore((state) => state.pendingUnlockSlug);
+  const waitingAfterThis = useMascotStore((state) =>
+    Math.max(0, state.pendingUnlockQueue.length - 1),
+  );
   const equipCostume = useMascotStore((state) => state.equipCostume);
   const dismissUnlockModal = useMascotStore((state) => state.dismissUnlockModal);
 
@@ -26,11 +29,17 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
   if (!costume) return null;
 
   return (
-    <Modal animationType="fade" onRequestClose={dismissUnlockModal} transparent visible>
+    <Modal
+      key={pendingUnlockSlug}
+      animationType="fade"
+      onRequestClose={dismissUnlockModal}
+      transparent
+      visible
+    >
       <View
         style={{
           alignItems: "center",
-          backgroundColor: "rgba(10, 14, 23, 0.72)",
+          backgroundColor: palette.overlay,
           flex: 1,
           justifyContent: "center",
           padding: spacing[5],
@@ -53,8 +62,14 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
             componentCornerCurve,
           ]}
         >
-          <MunchyMascot costumeSlug={costume.slug} mood="excited" size={180} />
-          <AppText style={{ textAlign: "center" }} variant="h2">
+          <MunchyMascot
+            costumeSlug={costume.slug}
+            mood="excited"
+            size={180}
+            interactive={false}
+            accessibilityLabel={`Munchy wearing the ${costume.name} outfit`}
+          />
+          <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h2">
             You unlocked {costume.name} Munchy!
           </AppText>
           <AppText style={{ textAlign: "center" }} tone="secondary" variant="bodySmall">
@@ -78,6 +93,12 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
               }}
               testID="costume-unlock-wardrobe"
               variant="secondary"
+            />
+            <Button
+              label={waitingAfterThis > 0 ? "Next unlock" : "Later"}
+              onPress={dismissUnlockModal}
+              testID="costume-unlock-later"
+              variant="ghost"
             />
           </View>
         </View>

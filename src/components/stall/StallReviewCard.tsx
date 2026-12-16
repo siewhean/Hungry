@@ -26,6 +26,8 @@ type Props = {
   onRemoved: () => void;
   /** Follows are on: a Follow pill beside an author you do not follow yet. */
   followable?: boolean;
+  /** Small copies of the review's photos, same order: tiles load these, full screen the originals. */
+  photoThumbnails?: readonly string[];
 };
 
 /**
@@ -41,6 +43,7 @@ export function StallReviewCard({
   onUpdated,
   onRemoved,
   followable = false,
+  photoThumbnails,
 }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   return (
@@ -119,6 +122,7 @@ export function StallReviewCard({
         <View style={{ marginTop: spacing[2] }}>
           <ReviewPhotoStrip
             photos={review.photos}
+            thumbnails={photoThumbnails}
             subject={`${review.dishName}, review by ${review.authorName}`}
           />
         </View>

@@ -527,6 +527,37 @@ test("HOME-X7: QuickBites on Supabase lists the live feed only and never reads t
   assert.deepEqual(fullTableReads(), []);
 });
 
+test("QuickBites on Supabase keeps a halal diner's halal feed dish and hides the rest", async () => {
+  serveLiveFeed();
+  m.useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["halal"] },
+  }));
+  const view = await m.renderKit.renderScreen(m.QuickBitesScreen as never, {
+    name: "QuickBites",
+    params: { collection: "quickBites", latitude: 1.2813, longitude: 103.8458 },
+  });
+  await view.settle();
+  // The feed's own dish rows carry the flags, so the live list is filtered, not emptied.
+  assert.match(view.text(), /Nasi Padang/);
+  assert.doesNotMatch(view.text(), /Chicken Rice/);
+  assert.equal(fake.callsTo("get_discovery_feed_by_location").length, 1);
+  assert.deepEqual(fullTableReads(), []);
+});
+
+test("QuickBites asks the catalogue only for the needs it indexes and checks every need on each card", async () => {
+  const { withDietaryNeeds, meetsDietaryNeeds } = await import("./QuickBitesScreen");
+  const base = { radiusMeters: 1000, sort: "quality" as const };
+  assert.equal(withDietaryNeeds(null, ["halal"]), null);
+  assert.equal(withDietaryNeeds(base, []), base);
+  assert.deepEqual(withDietaryNeeds(base, ["halal", "pork_free"])?.dietaryFlags, ["halal"]);
+  assert.deepEqual(withDietaryNeeds(base, ["vegetarian", "vegan"])?.dietaryFlags, ["vegan"]);
+  // A need the catalogue cannot be asked for leaves the request alone; the card check does it.
+  assert.equal(withDietaryNeeds(base, ["nut_free"]), base);
+  assert.ok(meetsDietaryNeeds({ dietaryFlags: ["halal", "pork_free"] }, ["halal", "pork_free"]));
+  assert.ok(!meetsDietaryNeeds({ dietaryFlags: ["halal"] }, ["halal", "pork_free"]));
+  assert.ok(meetsDietaryNeeds({ dietaryFlags: [] }, []));
+});
+
 // ---- Round four, phase 1 (home-plan.md): filters, stall rows, refresh, tab press, impressions.
 
 /** Prod-shaped row: the stall has no menu yet (26 of 29,611 prod venues have dishes). */
@@ -1570,7 +1601,11 @@ test("R12: one MRT station written two ways reads the same on every stall card",
 test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in their own row at the top", async () => {
   setLocation({ permission: "granted" });
   const { useSessionStore } = await import("@/store/useSessionStore");
-  useSessionStore.setState({ isAuthenticated: true, authDataSource: "supabase", authenticatedUserId: "11111111-1111-4111-8111-111111111111" } as never);
+  useSessionStore.setState({
+    isAuthenticated: true,
+    authDataSource: "supabase",
+    authenticatedUserId: "11111111-1111-4111-8111-111111111111",
+  } as never);
   serveLiveFeed(BIG_FEED_ROWS);
   const vegCalls: Record<string, unknown>[] = [];
   fake.rpc.catalog_raw_dishes_page = (args) => {
@@ -1580,17 +1615,38 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
       data: {
         items: veg
           ? [1, 2, 3, 4].map((i) => ({
-              release_id: "rel", id: `veg-${i}`, venue_id: `vv-${i === 4 ? 1 : i}`, building_id: "building-1",
+              release_id: "rel",
+              id: `veg-${i}`,
+              venue_id: `vv-${i === 4 ? 1 : i}`,
+              building_id: "building-1",
               // The 4th repeats the 1st stall's dish with a trademark sign, as some menus do.
-              name: i === 4 ? "Veggie Bowl 1™" : `Veggie Bowl ${i}`, venue_name: `Green Stall ${i}`, building_name: "Maxwell Food Centre",
-              building_type: "hawker_centre", description: null, price: 5, price_range: null, image_url: null,
-              distance_meters: 100, rating: 4.5, review_count: 3, cuisine_tags: ["local"],
-              dietary_flags: ["vegetarian"], is_open: true, verification_status: "verified",
-              menu_rights_status: "merchant_owned", media_rights_status: "unverified",
-              menu_source_url: null, media_source_url: null, updated_at: "2026-10-20T00:00:00Z", food_type: "Rice",
+              name: i === 4 ? "Veggie Bowl 1™" : `Veggie Bowl ${i}`,
+              venue_name: `Green Stall ${i}`,
+              building_name: "Maxwell Food Centre",
+              building_type: "hawker_centre",
+              description: null,
+              price: 5,
+              price_range: null,
+              image_url: null,
+              distance_meters: 100,
+              rating: 4.5,
+              review_count: 3,
+              cuisine_tags: ["local"],
+              dietary_flags: ["vegetarian"],
+              is_open: true,
+              verification_status: "verified",
+              menu_rights_status: "merchant_owned",
+              media_rights_status: "unverified",
+              menu_source_url: null,
+              media_source_url: null,
+              updated_at: "2026-10-20T00:00:00Z",
+              food_type: "Rice",
             }))
           : [],
-        next_cursor: null, release_id: "rel", match_count: 3, totals: { venues: 1, dishes: 1 },
+        next_cursor: null,
+        release_id: "rel",
+        match_count: 3,
+        totals: { venues: 1, dishes: 1 },
       },
       error: null,
     };
@@ -1606,5 +1662,9 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
   assert.ok(rowAt >= 0, "the vegetarian row should show");
   assert.ok(text.indexOf("Veggie Bowl 1") > rowAt, "its dishes sit in that row");
   assert.doesNotMatch(text, /No matching results/);
-  assert.equal(text.split("Veggie Bowl 1").length - 1, 1, "a dish listed twice at one stall shows once");
+  assert.equal(
+    text.split("Veggie Bowl 1").length - 1,
+    1,
+    "a dish listed twice at one stall shows once",
+  );
 });

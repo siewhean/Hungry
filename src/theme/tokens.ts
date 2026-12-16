@@ -51,6 +51,9 @@ export const colors = {
     success: "#4F7E17",
     successText: "#4F7E17",
     successSoft: "#F0FDF4",
+    /** The solid halal tag: white on deep green, 4.85:1. */
+    halalFill: "#4F7E17",
+    textOnHalal: "#FFFFFF",
     warning: "#8A4D00",
     warningText: "#8A4D00",
     warningSoft: "#FFFBEB",
@@ -147,6 +150,9 @@ export const colors = {
     success: "#4ADE80",
     successText: "#4ADE80",
     successSoft: "rgba(74, 222, 128, 0.1)",
+    /** The solid halal tag: near-black on bright green, 11.0:1 (white on it was 1.7:1). */
+    halalFill: "#4ADE80",
+    textOnHalal: "#0D0F14",
     warning: "#F59E0B",
     warningText: "#FCD34D",
     warningSoft: "rgba(245, 158, 11, 0.1)",
@@ -185,7 +191,9 @@ export const colors = {
     imageLabelBorder: "rgba(255, 255, 255, 0.16)",
     detailHeroGradientStart: "rgba(21, 27, 37, 0)",
     detailHeroGradientMid: "rgba(21, 27, 37, 0.7)",
-    detailHeaderSurface: "#242F40",
+    // Translucent like the light theme, so the iOS blur behind the bar shows through. White text
+    // on it over a white photo still composites to about #3E4857 (over 9:1).
+    detailHeaderSurface: "rgba(36, 47, 64, 0.88)",
     detailHeaderBorder: "#2D3748",
     detailImageOverlay: "rgba(0, 0, 0, 0.74)",
     detailImageBadgeSurface: "rgba(0, 0, 0, 0.46)",
