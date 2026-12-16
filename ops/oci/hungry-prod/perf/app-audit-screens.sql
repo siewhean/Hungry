@@ -126,6 +126,17 @@ select pg_temp.audit_run(array[
   '80', 'Leaderboard', 'trending board',        $q$select count(*) from public.get_leaderboard('trending', 'week', 'everyone', 50)$q$, '300',
   '81', 'Leaderboard', 'active board',          $q$select count(*) from public.get_leaderboard('active', 'week', 'everyone', 50)$q$, '300'
 ], 6);
+
+-- The same catalog reads with the query compiler (JIT) off for this transaction only, to see how
+-- much of their time is compile time. Nothing changes for the app.
+set local jit = off;
+select pg_temp.audit_run(array[
+  '90', 'JIT test', 'nearby rail, jit off',      $q$select public.catalog_raw_dishes_page(p_lat => 1.3404, p_lng => 103.7090, p_radius_meters => 5000, p_sort => 'quality', p_limit => 12)$q$, '500',
+  '91', 'JIT test', 'vegetarian chip, jit off',  $q$select public.catalog_raw_dishes_page(p_lat => 1.3404, p_lng => 103.7090, p_radius_meters => 5000, p_dietary_flags => array['vegetarian'], p_sort => 'quality', p_limit => 24)$q$, '500',
+  '92', 'JIT test', 'dishes: noodle, jit off',   $q$select public.catalog_raw_dishes_page(p_query => 'noodle', p_lat => 1.3404, p_lng => 103.7090, p_sort => 'relevance', p_limit => 24)$q$, '500',
+  '93', 'JIT test', 'discovery feed 100, jit off', $q$select count(*) from public.get_discovery_feed_by_location(p_lat => 1.3404, p_lng => 103.7090, p_radius_meters => 3000, p_limit => 100)$q$, '800'
+], 6);
+reset jit;
 reset role;
 
 \echo
