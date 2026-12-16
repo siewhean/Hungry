@@ -17,7 +17,21 @@ import { FavouriteDishesRow } from "@/components/profile/FavouriteDishesRow";
 import { ProfileReviewCard } from "@/components/profile/ProfileReviewCard";
 import { ProfileStatRow, STAT_UNAVAILABLE } from "@/components/profile/ProfileStatRow";
 import { TasteRadar } from "@/components/profile/TasteRadar";
-import { AccessibleImage, AppSymbol, AppText, Button, EmptyState } from "@/components/ui";
+import {
+  AccessibleImage,
+  AppSymbol,
+  AppText,
+  Badge,
+  Button,
+  CircularGlassButton,
+  EmptyState,
+  HeroBentoStatCard,
+  PressableScale,
+  SegmentedPillControl,
+} from "@/components/ui";
+import { HungryPlusQuickSheet } from "@/features/paywall/HungryPlusQuickSheet";
+import { getOwnProfileHandle } from "@/lib/services/profileHandle";
+import { useHungryPlusStore } from "@/store/useHungryPlusStore";
 import { ShareLinkCard } from "@/components/social";
 import { PassportCard } from "@/components/gamification/PassportCard";
 import { FoodCredBadge } from "@/components/gamification/FoodCredBadge";
@@ -106,7 +120,8 @@ type ProfileHomeProps = {
 
 /** Your own profile. Other people's profiles are UserProfileScreen / UserProfileContent. */
 export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
-  const { colorScheme, componentRadii, palette, spacing, radii, shadows } = useHungryTheme();
+  const { colorScheme, componentRadii, componentSizes, palette, spacing, radii, shadows } =
+    useHungryTheme();
   // On a 320pt phone the title steps down a size and Share shows its icon alone.
   const compactTasteHeader = useWindowDimensions().width < 360;
   const headerActionSize = spacing[8] + spacing[2.5];
@@ -608,6 +623,27 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     setIsTasteShareSheetOpen(false);
   }, []);
 
+  const [quickPlusVisible, setQuickPlusVisible] = useState(false);
+  const [profileHandle, setProfileHandle] = useState<string | null>(null);
+  const isHungryPlusMember = useHungryPlusStore((state) => state.isMember);
+  const unlockedCostumeCount = useMascotStore((state) => state.unlockedSlugs.length);
+
+  useEffect(() => {
+    if (!hasAccountProfile) {
+      setProfileHandle(null);
+      return;
+    }
+    let active = true;
+    void getOwnProfileHandle(profile.id)
+      .then((result) => {
+        if (active) setProfileHandle(result);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [hasAccountProfile, profile.id]);
+
   if (!isAuthenticated) {
     // A guest keeps their place: Sign in opens Login on top, and Back or "Not now" returns here.
     return (
@@ -639,6 +675,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       ? STAT_UNAVAILABLE
       : followCounts
         ? followCounts.followersCount
+        : null;
+  const followingValue =
+    followCounts === "unavailable"
+      ? STAT_UNAVAILABLE
+      : followCounts
+        ? followCounts.followingCount
         : null;
   const stats = [
     FEATURE_FLAGS.favouritesEnabled
@@ -820,49 +862,57 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       showBack={false}
       testID="profile-home-screen"
       headerRight={
-        <View style={{ alignItems: "center", flexDirection: "row" }}>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
           {showActivityBell ? (
             <ActivityBellButton viewerId={profile.id} size={headerActionSize} />
           ) : null}
-          <Pressable
+          <CircularGlassButton
+            icon="streak"
+            accessibilityLabel="Open Munchy Wardrobe"
+            onPress={() => rootNavigation.navigate("MascotCustomisation")}
+          />
+          <PressableScale
             testID="profile-menu"
             accessibilityRole="button"
             accessibilityLabel={
               followRequestLabel ? `Open settings, ${followRequestLabel}` : "Open settings"
             }
+            haptic
             onPressIn={() => preloadRoute(navigation, "Settings")}
             onPress={() => navigation.navigate("Settings")}
-            // 42pt square; 2pt of slop makes the target at least 44pt (round six).
             hitSlop={2}
             style={{
               alignItems: "center",
-              height: headerActionSize,
+              height: componentSizes.touchTarget,
               justifyContent: "center",
-              width: headerActionSize,
+              width: componentSizes.touchTarget,
+              backgroundColor: palette.surfaceRaised,
+              borderColor: palette.border,
+              borderWidth: 1,
+              borderRadius: radii.pill,
             }}
           >
-            <AppSymbol name="settings" size={24} weight="regular" color={palette.text} />
+            <AppSymbol name="settings" size={20} weight="regular" color={palette.text} />
             {followRequestLabel ? (
               <View
                 testID="profile-menu-badge"
                 style={{
                   alignItems: "center",
-                  // accentText on white is 5.9:1 (the orange fill was 3.7:1 under 11pt text).
-                  backgroundColor: colorScheme === "dark" ? palette.orange : palette.accentText,
+                  backgroundColor: palette.orangeControl,
                   borderRadius: radii.pill,
                   height: 18,
                   justifyContent: "center",
                   minWidth: 18,
                   paddingHorizontal: 4,
                   position: "absolute",
-                  right: 0,
-                  top: 0,
+                  right: -2,
+                  top: -2,
                 }}
               >
                 <AppText
                   variant="micro"
                   style={{
-                    color: palette.textOnOrange,
+                    color: palette.textOnPrimary,
                     fontSize: 11,
                     fontWeight: "700",
                     lineHeight: 14,
@@ -872,7 +922,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 </AppText>
               </View>
             ) : null}
-          </Pressable>
+          </PressableScale>
         </View>
       }
     >
@@ -884,61 +934,75 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             {
               backgroundColor: palette.surface,
               borderRadius: componentRadii.card,
+              borderColor: palette.border,
+              borderWidth: 1,
               gap: spacing[4],
               padding: spacing[4],
             },
           ]}
         >
-          {/* Profile Header Block */}
+          {/* Nudge-style Profile Header Block: bold displayName + PLUS pill + @handle left, floating Munchy right */}
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: spacing[4],
+              gap: spacing[3],
               marginBottom: 0,
             }}
           >
-            <View style={{ position: "relative" }}>
-              <View
-                style={[
-                  shadows.card,
-                  {
-                    alignItems: "center",
-                    backgroundColor: palette.orangeLight,
-                    borderRadius: radii.pill,
-                    height: spacing[20],
-                    justifyContent: "center",
-                    width: spacing[20],
-                    borderWidth: 2,
-                    borderColor: palette.surface,
-                  },
-                ]}
-              >
-                {profile.avatarUrl && !avatarFailed ? (
-                  <AccessibleImage
-                    source={{ uri: profile.avatarUrl }}
-                    accessibilityLabel={`${profile.displayName} profile photo`}
-                    style={{
-                      borderRadius: radii.pill,
-                      height: avatarSize,
-                      width: avatarSize,
-                    }}
-                    contentFit="cover"
-                    onError={() => setAvatarFailed(true)}
-                  />
-                ) : (
-                  <AppText variant="h1" style={{ color: palette.orange }}>
-                    {avatarInitials}
-                  </AppText>
-                )}
-              </View>
-            </View>
-
             <View style={{ flex: 1, gap: spacing[1] }}>
-              {/* Two lines at full size, so large text is not shrunk back down. */}
-              <AppText variant="h1" numberOfLines={2} style={{ color: palette.text }}>
-                {profile.displayName}
-              </AppText>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: spacing[2],
+                }}
+              >
+                <AppText
+                  variant="h1"
+                  accessibilityRole="header"
+                  numberOfLines={2}
+                  style={{ color: palette.text }}
+                >
+                  {profile.displayName}
+                </AppText>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
+                  }
+                  haptic
+                  onPress={() => setQuickPlusVisible(true)}
+                  style={{
+                    backgroundColor: isHungryPlusMember
+                      ? palette.orangeControl
+                      : palette.orangeLight,
+                    borderColor: isHungryPlusMember ? palette.orangeControl : palette.orange,
+                    borderWidth: 1,
+                    borderRadius: radii.pill,
+                    paddingHorizontal: spacing[2.5],
+                    paddingVertical: spacing[1],
+                    minHeight: 32,
+                    justifyContent: "center",
+                  }}
+                >
+                  <AppText
+                    variant="micro"
+                    style={{
+                      color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
+                      fontWeight: "700",
+                    }}
+                  >
+                    + PLUS
+                  </AppText>
+                </PressableScale>
+              </View>
+              {profileHandle ? (
+                <AppText variant="bodySmall" tone="secondary">
+                  @{profileHandle}
+                </AppText>
+              ) : null}
               {profile.bio ? (
                 <AppText variant="bodySmall" tone="secondary" testID="profile-bio">
                   {profile.bio}
@@ -950,7 +1014,14 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 </AppText>
               ) : null}
               {gamificationEnabled ? <FoodCredBadge size="sm" /> : null}
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: spacing[2],
+                  marginTop: spacing[1],
+                }}
+              >
                 <Button
                   label="Edit"
                   variant="secondary"
@@ -974,10 +1045,94 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 ) : null}
               </View>
             </View>
+
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Open Munchy Wardrobe"
+              haptic
+              onPress={() => rootNavigation.navigate("MascotCustomisation")}
+              style={{ alignItems: "center", justifyContent: "center", gap: spacing[1] }}
+            >
+              <MunchyEquippedAvatar size={96} mood="happy" interactive={false} />
+              <Badge
+                label={`${unlockedCostumeCount}/${SINGAPORE_NOODLE_COLLECTION_01_META.length}`}
+                tone="orange"
+              />
+            </PressableScale>
           </View>
 
-          {/* One stat row: Saved opens the one place for saved dishes, stalls and lists. */}
-          {stats.length ? <ProfileStatRow stats={stats} testID="profile-follow-counts" /> : null}
+          {/* 2x2 Overview Bento Grid */}
+          <View style={{ gap: spacing[2.5] }}>
+            <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
+              <HeroBentoStatCard
+                title="SAVED"
+                value={String(savedCount ?? 0)}
+                accessibilityLabel={
+                  savedCount === null ? "Saved, unavailable" : `Saved ${savedCount}`
+                }
+                icon="saved"
+                iconColor={palette.saved}
+                onPress={() => rootNavigation.navigate("MainTabs", { screen: "Saved" })}
+              />
+              <HeroBentoStatCard
+                title="REVIEWS"
+                value={String(ownReviewCount ?? 0)}
+                icon="review"
+                iconColor={palette.orangeText}
+                onPress={handleReviewsCardPress}
+              />
+            </View>
+            <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
+              <HeroBentoStatCard
+                title="WARDROBE"
+                value={`${unlockedCostumeCount}/${SINGAPORE_NOODLE_COLLECTION_01_META.length}`}
+                subtitle="20 dishes / costume"
+                icon="streak"
+                iconColor={palette.warningText}
+                onPress={() => rootNavigation.navigate("MascotCustomisation")}
+              />
+              {FEATURE_FLAGS.followConnectionsEnabled ? (
+                <View style={{ flex: 1, flexDirection: "row", gap: spacing[2] }}>
+                  <HeroBentoStatCard
+                    title="FOLLOWERS"
+                    value={followersValue === null ? "–" : String(followersValue)}
+                    accessibilityLabel={
+                      followersValue === STAT_UNAVAILABLE
+                        ? "Followers, unavailable"
+                        : `Followers ${followersValue ?? 0}`
+                    }
+                    icon="profile"
+                    iconColor={palette.textSecondary}
+                    onPress={() => navigation.navigate("Followers")}
+                  />
+                  <HeroBentoStatCard
+                    title="FOLLOWING"
+                    value={followingValue === null ? "–" : String(followingValue)}
+                    accessibilityLabel={
+                      followingValue === STAT_UNAVAILABLE
+                        ? "Following, unavailable"
+                        : `Following ${followingValue ?? 0}`
+                    }
+                    icon="following"
+                    iconColor={palette.textSecondary}
+                    onPress={() => navigation.navigate("Following")}
+                  />
+                </View>
+              ) : (
+                <HeroBentoStatCard
+                  title="HUNGRY+"
+                  value={isHungryPlusMember ? "Active" : "Free"}
+                  icon="passport"
+                  iconColor={palette.orangeText}
+                  onPress={() => setQuickPlusVisible(true)}
+                />
+              )}
+            </View>
+          </View>
+
+          {stats.length && false ? (
+            <ProfileStatRow stats={stats} testID="profile-follow-counts" />
+          ) : null}
           {followRequestLabel ? (
             <Pressable
               accessibilityRole="button"
@@ -1085,8 +1240,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           <View style={{ flex: 1, gap: 2 }}>
             <AppText variant="bodyBold">Munchy Wardrobe</AppText>
             <AppText tone="secondary" variant="bodySmall">
-              {useMascotStore.getState().unlockedSlugs.length} /{" "}
-              {SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle costumes unlocked
+              {unlockedCostumeCount} / {SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle costumes
+              unlocked
             </AppText>
             <AppText tone="accent" variant="micro">
               Customise outfit & mood
@@ -1094,6 +1249,13 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           </View>
           <AppSymbol color={palette.textMuted} name="chevronRight" size={18} />
         </Pressable>
+        <HungryPlusQuickSheet
+          visible={quickPlusVisible}
+          onClose={() => setQuickPlusVisible(false)}
+          onSeeHungryPlus={() =>
+            rootNavigation.navigate("HungryPlusPaywall", { source: "profile" })
+          }
+        />
 
         {/* What you ate comes first: your reviews, with the photos you posted. */}
         <View style={{ gap: spacing[4] }}>
@@ -1120,63 +1282,26 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             ) : null}
           </View>
           {socialFeedEnabled ? (
-            <View
-              accessibilityRole="tablist"
-              style={{
-                alignSelf: "stretch",
-                flexDirection: "row",
-                borderWidth: 1,
-                borderRadius: radii.pill,
-                borderColor: palette.border,
-                backgroundColor: palette.surface,
-                overflow: "hidden",
-              }}
-            >
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityLabel="Show profile posts"
-                accessibilityState={{ selected: activeShareTab === "posts" }}
-                onPress={() => setActiveShareTab("posts")}
-                style={{
-                  flex: 1,
-                  paddingVertical: spacing[2],
-                  alignItems: "center",
-                  backgroundColor: activeShareTab === "posts" ? palette.orange : "transparent",
-                }}
-              >
-                <AppText
-                  style={{
-                    fontWeight: activeShareTab === "posts" ? 700 : 500,
-                    color: activeShareTab === "posts" ? palette.textOnOrange : palette.text,
-                  }}
-                >
-                  Posts
-                </AppText>
-              </Pressable>
-              {FEATURE_FLAGS.reviewCreationEnabled ? (
-                <Pressable
-                  accessibilityRole="tab"
-                  accessibilityLabel="Show profile reviews"
-                  accessibilityState={{ selected: activeShareTab === "reviews" }}
-                  onPress={() => setActiveShareTab("reviews")}
-                  style={{
-                    flex: 1,
-                    paddingVertical: spacing[2],
-                    alignItems: "center",
-                    backgroundColor: activeShareTab === "reviews" ? palette.orange : "transparent",
-                  }}
-                >
-                  <AppText
-                    style={{
-                      fontWeight: activeShareTab === "reviews" ? 700 : 500,
-                      color: activeShareTab === "reviews" ? palette.textOnOrange : palette.text,
-                    }}
-                  >
-                    Reviews
-                  </AppText>
-                </Pressable>
-              ) : null}
-            </View>
+            <SegmentedPillControl
+              options={[
+                {
+                  label: "Posts",
+                  value: "posts" as const,
+                  accessibilityLabel: "Show profile posts",
+                },
+                ...(FEATURE_FLAGS.reviewCreationEnabled
+                  ? [
+                      {
+                        label: "Reviews",
+                        value: "reviews" as const,
+                        accessibilityLabel: "Show profile reviews",
+                      },
+                    ]
+                  : []),
+              ]}
+              value={activeShareTab}
+              onChange={setActiveShareTab}
+            />
           ) : null}
           {activeShareTab === "posts" ? (
             sortedProfilePosts.length ? (

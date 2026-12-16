@@ -3,7 +3,7 @@ import { View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button } from "@/components/ui";
+import { AppText, Button, StaggeredEntrance } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
 import {
@@ -36,7 +36,7 @@ function DinerCard({ name, felt }: { name: string; felt: number }) {
       }}
     >
       <AppText variant="bodyBold">{name}</AppText>
-      <AppText variant="h1">{felt}/10</AppText>
+      <AppText variant="displaySm">{felt}/10</AppText>
       <AppText variant="micro" tone="secondary">
         feels it as
       </AppText>
@@ -67,8 +67,12 @@ export function OnboardingPalateIntroScreen({ navigation }: Props) {
         A laksa is {LAKSA_STANDARD}/10 spicy for everyone. How it feels depends on the person.
       </AppText>
       <View style={{ flexDirection: "row", gap: spacing[3] }}>
-        <DinerCard name={SENSITIVE_DINER.name} felt={laksaFeltBy(SENSITIVE_DINER.level)} />
-        <DinerCard name={TOLERANT_DINER.name} felt={laksaFeltBy(TOLERANT_DINER.level)} />
+        <StaggeredEntrance index={0} style={{ flex: 1 }}>
+          <DinerCard name={SENSITIVE_DINER.name} felt={laksaFeltBy(SENSITIVE_DINER.level)} />
+        </StaggeredEntrance>
+        <StaggeredEntrance index={1} style={{ flex: 1 }}>
+          <DinerCard name={TOLERANT_DINER.name} felt={laksaFeltBy(TOLERANT_DINER.level)} />
+        </StaggeredEntrance>
       </View>
       <AppText variant="body" tone="secondary">
         Your picks help us learn what tastes right to you.

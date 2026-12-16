@@ -6,15 +6,26 @@ import Animated, { FadeIn, FadeInUp, FadeOut, FadeOutDown } from "react-native-r
 import { CircleCheck, CircleAlert, TriangleAlert, Info } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
+import { colors } from "@/theme/tokens";
 import { useUIStore } from "@/store/useUIStore";
 import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
 import { AppText } from "./AppText";
+import { SwipeAwayView } from "./SwipeAwayView";
 
 export function FloatingToast() {
   const toast = useUIStore((state) => state.toast);
   const clearToast = useUIStore((state) => state.clearToast);
-  const { componentSizes, motion, palette, radii, shadows, spacing, zIndex, reducedMotion } =
-    useHungryTheme();
+  const {
+    colorScheme,
+    componentSizes,
+    motion,
+    palette,
+    radii,
+    shadows,
+    spacing,
+    zIndex,
+    reducedMotion,
+  } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const tone = toast?.tone ?? "info";
 
@@ -42,16 +53,19 @@ export function FloatingToast() {
   const toastBottom =
     componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[2]) + spacing[2];
 
-  // A compact inverted pill (dark on light, light on dark): the tone shows in the icon, not a border.
+  // Inverted pill (dark #1A2E44 on light mode, light #F7FAFC on dark mode):
+  // pair with high-contrast opposite-scheme semantic inks so icons and action labels exceed 4.5:1.
+  const invertedPalette = colorScheme === "light" ? colors.dark : colors.light;
   const toneConfig = {
-    success: { icon: CircleCheck, color: palette.success },
-    warning: { icon: TriangleAlert, color: palette.warning },
-    error: { icon: CircleAlert, color: palette.error },
-    info: { icon: Info, color: palette.info },
-  }[tone] || { icon: Info, color: palette.info };
+    success: { icon: CircleCheck, color: invertedPalette.statusFast },
+    warning: { icon: TriangleAlert, color: invertedPalette.warningText },
+    error: { icon: CircleAlert, color: invertedPalette.errorText },
+    info: { icon: Info, color: invertedPalette.infoText },
+  }[tone] || { icon: Info, color: invertedPalette.infoText };
   const toastBackgroundColor = toast.backgroundColor ?? palette.text;
   const toastTextColor = toast.textColor ?? palette.bg;
   const toastIconColor = toast.iconColor ?? toneConfig.color;
+  const toastActionColor = invertedPalette.orangeText;
   const toastBorderWidth = toast.borderWidth ?? (toast.borderColor ? 1 : 0);
 
   const Icon = toneConfig.icon;
@@ -62,74 +76,84 @@ export function FloatingToast() {
       style={[styles.wrapper, { bottom: toastBottom, zIndex: zIndex.toast }]}
     >
       <Animated.View
-        // It rises in from the tab bar and sinks back the way it came; with Reduce Motion it only fades.
-        entering={reducedMotion ? FadeIn.duration(motion.toast) : FadeInUp.duration(motion.toast)}
+        // It rises in from the tab bar and sinks back faster; with Reduce Motion it only fades.
+        entering={
+          reducedMotion ? FadeIn.duration(motion.toastExit) : FadeInUp.duration(motion.toast)
+        }
         exiting={
-          reducedMotion ? FadeOut.duration(motion.toast) : FadeOutDown.duration(motion.toast)
+          reducedMotion
+            ? FadeOut.duration(motion.toastExit)
+            : FadeOutDown.duration(motion.toastExit)
         }
       >
-        {(() => {
-          const toastStyle = [
-            shadows.floating,
-            {
-              backgroundColor: toastBackgroundColor,
-              ...(toast.borderColor
-                ? { borderColor: toast.borderColor, borderWidth: toastBorderWidth }
-                : {}),
-              opacity: 1,
-              alignSelf: "center" as const,
-              maxWidth: "100%" as const,
-              borderRadius: radii.pill,
-              paddingHorizontal: spacing[4],
-              paddingVertical: spacing[2],
-              flexDirection: "row" as const,
-              alignItems: "center" as const,
-              gap: spacing[2],
-            },
-          ];
-          const content = (
-            <>
-              <Icon size={18} color={toastIconColor} />
-              <AppText style={{ color: toastTextColor, fontWeight: "700", flexShrink: 1 }}>
-                {toast.message}
-              </AppText>
-            </>
-          );
-          // With an action the toast is a plain alert box: a button inside a pressable would
-          // nest two buttons (invalid on web), so only the action button is pressable.
-          if (toast.action) {
-            const action = toast.action;
-            return (
-              <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={toastStyle}>
-                {content}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={action.label}
-                  hitSlop={8}
-                  onPress={() => {
-                    clearToast();
-                    action.onPress();
-                  }}
-                  style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing[2] }}
-                >
-                  <AppText style={{ color: palette.orange, fontWeight: "700" }}>
-                    {action.label}
-                  </AppText>
-                </Pressable>
-              </View>
+        <SwipeAwayView onDismiss={clearToast}>
+          {(() => {
+            const toastStyle = [
+              shadows.floating,
+              {
+                backgroundColor: toastBackgroundColor,
+                ...(toast.borderColor
+                  ? { borderColor: toast.borderColor, borderWidth: toastBorderWidth }
+                  : {}),
+                opacity: 1,
+                alignSelf: "center" as const,
+                maxWidth: "100%" as const,
+                borderRadius: radii.pill,
+                paddingHorizontal: spacing[4],
+                paddingVertical: spacing[2],
+                flexDirection: "row" as const,
+                alignItems: "center" as const,
+                gap: spacing[2],
+              },
+            ];
+            const content = (
+              <>
+                <Icon size={18} color={toastIconColor} />
+                <AppText style={{ color: toastTextColor, fontWeight: "700", flexShrink: 1 }}>
+                  {toast.message}
+                </AppText>
+              </>
             );
-          }
-          return (
-            <Pressable
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              onPress={clearToast}
-              style={toastStyle}
-            >
-              {content}
-            </Pressable>
-          );
-        })()}
+            // With an action the toast is a plain alert box: a button inside a pressable would
+            // nest two buttons (invalid on web), so only the action button is pressable.
+            if (toast.action) {
+              const action = toast.action;
+              return (
+                <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={toastStyle}>
+                  {content}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={action.label}
+                    hitSlop={8}
+                    onPress={() => {
+                      clearToast();
+                      action.onPress();
+                    }}
+                    style={{
+                      minHeight: 44,
+                      justifyContent: "center",
+                      paddingHorizontal: spacing[2],
+                    }}
+                  >
+                    <AppText style={{ color: toastActionColor, fontWeight: "700" }}>
+                      {action.label}
+                    </AppText>
+                  </Pressable>
+                </View>
+              );
+            }
+            return (
+              <Pressable
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                onPress={clearToast}
+                style={toastStyle}
+              >
+                {content}
+              </Pressable>
+            );
+          })()}
+        </SwipeAwayView>
       </Animated.View>
     </View>
   );

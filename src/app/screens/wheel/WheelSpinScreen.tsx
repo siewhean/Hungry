@@ -407,7 +407,7 @@ export function WheelSpinScreen({ navigation }: Props) {
                 flexDirection: "row",
                 alignItems: "center",
                 gap: spacing[3],
-                backgroundColor: canSpin ? palette.orange : palette.bgSoft,
+                backgroundColor: canSpin ? palette.orangeControl : palette.bgSoft,
                 paddingHorizontal: spacing[8],
                 paddingVertical: spacing[4],
                 borderRadius: radii.pill,
@@ -422,12 +422,12 @@ export function WheelSpinScreen({ navigation }: Props) {
               fallback={Play}
               filled={canSpin}
               size={24}
-              color={canSpin ? palette.white : palette.textMuted}
+              color={canSpin ? palette.textOnPrimary : palette.textMuted}
             />
             <AppText
               variant="h2"
               style={{
-                color: canSpin ? palette.white : palette.textMuted,
+                color: canSpin ? palette.textOnPrimary : palette.textMuted,
                 fontWeight: "800",
               }}
             >

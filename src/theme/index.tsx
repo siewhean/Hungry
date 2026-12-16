@@ -17,6 +17,7 @@ import {
 import { useFonts as useMonoFonts, DMMono_400Regular } from "@expo-google-fonts/dm-mono";
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { useReduceTransparency } from "@/hooks/useReduceTransparency";
 import { useIncreaseContrast } from "@/hooks/useIncreaseContrast";
 import { useUIStore } from "@/store/useUIStore";
 import {
@@ -57,6 +58,8 @@ export type HungryTheme = {
   fontsLoaded: boolean;
   /** Reduce Motion is on (system or the in-app setting): skip loops, slides and springs. */
   reducedMotion: boolean;
+  /** System Reduce Transparency is on: fall back from BlurView to solid surface fills. */
+  reducedTransparency: boolean;
 };
 
 type AppColorScheme = "light" | "dark";
@@ -66,6 +69,7 @@ const ThemeContext = createContext<HungryTheme | null>(null);
 export function HungryThemeProvider({ children }: PropsWithChildren) {
   const themePreference = useUIStore((state) => state.themePreference);
   const reducedMotion = useReduceMotion();
+  const reducedTransparency = useReduceTransparency();
   const increaseContrast = useIncreaseContrast();
   const hookScheme = useColorScheme();
 
@@ -93,12 +97,6 @@ export function HungryThemeProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
-  useEffect(() => {
-    if (themePreference === "system") {
-      return;
-    }
-  }, [themePreference]);
-
   const resolvedSystemScheme: AppColorScheme =
     hookScheme === "dark" || hookScheme === "light" ? hookScheme : systemScheme;
 
@@ -122,15 +120,15 @@ export function HungryThemeProvider({ children }: PropsWithChildren) {
     () => ({
       card: {
         ...shadows.card,
-        shadowColor: palette.navy as any,
+        shadowColor: palette.navy as unknown as typeof shadows.card.shadowColor,
       },
       floating: {
         ...shadows.floating,
-        shadowColor: palette.navy as any,
+        shadowColor: palette.navy as unknown as typeof shadows.floating.shadowColor,
       },
       bottomSheet: {
         ...shadows.bottomSheet,
-        shadowColor: palette.navy as any,
+        shadowColor: palette.navy as unknown as typeof shadows.bottomSheet.shadowColor,
       },
     }),
     [palette],
@@ -184,8 +182,18 @@ export function HungryThemeProvider({ children }: PropsWithChildren) {
       opacity,
       fontsLoaded: nunitoLoaded && monoLoaded,
       reducedMotion,
+      reducedTransparency,
     }),
-    [colorScheme, theme, palette, themedShadows, nunitoLoaded, monoLoaded, reducedMotion],
+    [
+      colorScheme,
+      theme,
+      palette,
+      themedShadows,
+      nunitoLoaded,
+      monoLoaded,
+      reducedMotion,
+      reducedTransparency,
+    ],
   );
 
   return (

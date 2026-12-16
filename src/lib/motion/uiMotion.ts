@@ -1,19 +1,19 @@
 // Shared motion for small UI moments, on the UI thread (Reanimated). Strong ease-out so a
 // response starts at once; nothing here is used for things people do dozens of times a minute.
 import { useEffect } from "react";
+import { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+
 import {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from "react-native-reanimated";
+  EASE_OUT,
+  PRESS_IN_MS,
+  PRESS_MS,
+  PRESS_OUT_MS,
+  PRESS_SCALE,
+  REDUCED_FADE_MS,
+  STEP_MS,
+} from "./presets";
 
-export const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-
-/** Press feedback: the control scales down while held and returns on release. */
-export const PRESS_SCALE = 0.97;
-export const PRESS_MS = 120;
+export { EASE_OUT, PRESS_SCALE, PRESS_IN_MS, PRESS_OUT_MS, PRESS_MS, STEP_MS, REDUCED_FADE_MS };
 
 /**
  * Scale-on-press for a control. Spread `onPressIn`/`onPressOut` onto the Pressable and the
@@ -25,34 +25,40 @@ export function usePressScale(reduceMotion: boolean, scaleTo: number = PRESS_SCA
   return {
     animatedStyle,
     onPressIn: () => {
-      if (!reduceMotion) scale.set(withTiming(scaleTo, { duration: PRESS_MS, easing: EASE_OUT }));
+      if (!reduceMotion) {
+        scale.set(withTiming(scaleTo, { duration: PRESS_IN_MS, easing: EASE_OUT }));
+      }
     },
     onPressOut: () => {
-      scale.set(withTiming(1, { duration: PRESS_MS, easing: EASE_OUT }));
+      if (reduceMotion) {
+        scale.set(1);
+        return;
+      }
+      scale.set(withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT }));
     },
   };
 }
 
-/** A rise-and-fade entrance on mount. Shows at once (no motion) under Reduce Motion. */
+/** A rise-and-fade entrance on mount. Under Reduce Motion, keeps a soft 150ms opacity fade. */
 export function useRiseIn(
   reduceMotion: boolean,
   {
     delay = 0,
-    duration = 250,
+    duration = 240,
     distance = 8,
   }: { delay?: number; duration?: number; distance?: number } = {},
 ) {
-  const progress = useSharedValue(reduceMotion ? 1 : 0);
+  const progress = useSharedValue(reduceMotion ? 0 : 0);
   useEffect(() => {
     if (reduceMotion) {
-      progress.set(1);
+      progress.set(withTiming(1, { duration: REDUCED_FADE_MS, easing: EASE_OUT }));
       return;
     }
     progress.set(withDelay(delay, withTiming(1, { duration, easing: EASE_OUT })));
   }, [delay, duration, progress, reduceMotion]);
   return useAnimatedStyle(() => ({
     opacity: progress.get(),
-    transform: [{ translateY: (1 - progress.get()) * distance }],
+    transform: [{ translateY: reduceMotion ? 0 : (1 - progress.get()) * distance }],
   }));
 }
 
@@ -74,8 +80,6 @@ export function useScaleIn(reduceMotion: boolean) {
 }
 
 /** Shared by step changes and screen entrances; see useFadeRiseIn. */
-export const STEP_MS = 200;
-export const REDUCED_FADE_MS = 150;
 
 /**
  * A fade-and-rise entrance for a step or screen, on mount. Under Reduce Motion the slide goes

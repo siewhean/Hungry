@@ -78,7 +78,7 @@ export function ProfileHandleEditor({ userId }: { userId: string }) {
   if (loadingFailed) {
     return (
       <View style={{ gap: spacing[2] }}>
-        <AppText tone="secondary">Couldn't load your handle.</AppText>
+        <AppText tone="secondary">Couldn&apos;t load your handle.</AppText>
         <Button
           label="Retry"
           variant="secondary"
@@ -107,7 +107,7 @@ export function ProfileHandleEditor({ userId }: { userId: string }) {
       />
       {feedback ? (
         <View accessibilityLiveRegion="polite" accessible>
-          <AppText style={feedback.warning ? { color: palette.error } : undefined}>
+          <AppText style={feedback.warning ? { color: palette.errorText } : undefined}>
             {feedback.text}
           </AppText>
         </View>

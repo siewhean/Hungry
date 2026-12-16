@@ -664,7 +664,7 @@ export function AddStallScreen({ navigation }: Props) {
   };
 
   return (
-    <ProfileScreenShell title="Add a stall" testID="add-stall-screen">
+    <ProfileScreenShell title="Add a stall" testID="add-stall-screen" keyboardAvoiding>
       <Card style={{ gap: spacing[4], padding: spacing[4] }}>
         <View style={{ gap: spacing[1] }}>
           <AppText variant="h3">Photos</AppText>

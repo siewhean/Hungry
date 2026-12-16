@@ -166,7 +166,7 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
               weight="medium"
             />
           </View>
-          <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h2">
+          <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h1">
             {copy.title}
           </AppText>
           <AppText style={{ maxWidth: 320, textAlign: "center" }} tone="secondary" variant="body">
@@ -176,7 +176,7 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
             label={retrying ? "Trying again" : "Try again"}
             loading={retrying}
             leftIcon={
-              <AppSymbol color={palette.textOnOrange} name="retry" size={16} weight="semibold" />
+              <AppSymbol color={palette.textOnPrimary} name="retry" size={16} weight="semibold" />
             }
             onPress={onRetry}
             style={{ marginTop: spacing[2], minWidth: 200 }}

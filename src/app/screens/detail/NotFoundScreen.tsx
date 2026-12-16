@@ -41,6 +41,8 @@ export function NotFoundScreen({ navigation, route }: Props) {
       <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing[6] }}>
         <View style={{ alignItems: "center", gap: spacing[5] }}>
           <AppText
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
             style={{
               color: `${palette.orange}15`,
               fontWeight: "700",
@@ -65,7 +67,7 @@ export function NotFoundScreen({ navigation, route }: Props) {
               name="fork.knife"
               fallback={UtensilsCrossed}
               size={26}
-              color={palette.orange}
+              color={palette.orangeText}
             />
           </View>
           <AppText variant="display" style={{ textAlign: "center" }}>

@@ -282,7 +282,7 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
             )}
             <AppText
               style={{
-                color: photosAttached ? palette.success : palette.orange,
+                color: photosAttached ? palette.successText : palette.orangeText,
                 marginTop: spacing[2],
                 fontWeight: "bold",
               }}
@@ -325,7 +325,7 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove photo ${index + 1}`}
-                  hitSlop={8}
+                  hitSlop={10}
                   onPress={() => setPhotoUris((current) => current.filter((item) => item !== uri))}
                   style={{
                     position: "absolute",

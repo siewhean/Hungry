@@ -77,7 +77,7 @@ export function AddStoryScreen() {
   };
 
   return (
-    <Screen fullWidth style={{ backgroundColor: palette.bg }}>
+    <Screen fullWidth scroll={false} style={{ backgroundColor: palette.bg }}>
       <View
         style={[
           styles.header,

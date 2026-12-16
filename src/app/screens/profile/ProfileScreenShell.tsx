@@ -14,6 +14,9 @@ interface ProfileScreenShellProps {
   testID?: string;
   /** False when the body is its own virtualised list (it fills the screen under the header). */
   scroll?: boolean;
+  keyboardAvoiding?: boolean;
+  footer?: ReactNode;
+  onBackPress?: () => void;
   /** Pull to refresh. */
   refreshControl?: ReactElement<RefreshControlProps>;
 }
@@ -26,6 +29,9 @@ export function ProfileScreenShell({
   showBack = true,
   testID,
   scroll = true,
+  keyboardAvoiding = false,
+  footer,
+  onBackPress,
   refreshControl,
 }: PropsWithChildren<ProfileScreenShellProps>) {
   const { spacing } = useHungryTheme();
@@ -40,9 +46,12 @@ export function ProfileScreenShell({
       headerRight={headerRight}
       headerLeft={headerLeft}
       showBack={showBack}
+      onBackPress={onBackPress}
       headerGap={spacing[3]}
       contentContainerStyle={{ paddingTop: topPadding }}
       scroll={scroll}
+      keyboardAvoiding={keyboardAvoiding}
+      footer={footer}
       refreshControl={refreshControl}
     >
       <View testID={testID} style={[{ gap: spacing[4] }, !scroll && { flex: 1 }]}>

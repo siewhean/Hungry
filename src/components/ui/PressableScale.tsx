@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   Pressable,
   type GestureResponderEvent,
@@ -5,14 +6,16 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { tapHaptic } from "@/lib/haptics";
+import {
+  EASE_OUT,
+  PRESS_IN_MS,
+  PRESS_OUT_MS,
+  PRESS_SCALE as PRESET_PRESS_SCALE,
+} from "@/lib/motion/presets";
 
 import { useRailPress } from "./railPress";
 
@@ -20,16 +23,21 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export const PRESS_SCALE = 0.97;
 export const PRESS_DURATION_MS = 120;
-// A strong ease-out: the press answers at once and settles.
-const PRESS_EASING = Easing.bezier(0.23, 1, 0.32, 1);
 
 type Props = Omit<PressableProps, "style"> & {
   style?: StyleProp<ViewStyle>;
+  scaleTo?: number;
+  haptic?: boolean;
 };
 
-/** A card or tile that shrinks to 0.97 under the finger. With Reduce Motion on it does not move. */
+/**
+ * Tactile card/tile wrapper: asymmetric 100ms press-in / 160ms release to 0.97.
+ * Under Reduce Motion, uses a soft 0.85 opacity dim instead of scale transform.
+ */
 export function PressableScale({
   style,
+  scaleTo = PRESET_PRESS_SCALE,
+  haptic = false,
   onPressIn,
   onPressOut,
   disabled,
@@ -49,11 +57,34 @@ export function PressableScale({
     onTouchCancel,
   });
   const scale = useSharedValue(1);
-  const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const pressOpacity = useSharedValue(1);
 
-  const animateTo = (value: number) => {
-    if (reduceMotion) return;
-    scale.value = withTiming(value, { duration: PRESS_DURATION_MS, easing: PRESS_EASING });
+  useEffect(() => {
+    if (disabled) {
+      scale.value = 1;
+      pressOpacity.value = 1;
+    }
+  }, [disabled, pressOpacity, scale]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: pressOpacity.value,
+    transform: [{ scale: scale.value }],
+  }));
+
+  const animateIn = () => {
+    if (reduceMotion) {
+      pressOpacity.value = withTiming(0.85, { duration: PRESS_IN_MS, easing: EASE_OUT });
+      return;
+    }
+    scale.value = withTiming(scaleTo, { duration: PRESS_IN_MS, easing: EASE_OUT });
+  };
+
+  const animateOut = () => {
+    if (reduceMotion) {
+      pressOpacity.value = withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT });
+      return;
+    }
+    scale.value = withTiming(1, { duration: PRESS_OUT_MS, easing: EASE_OUT });
   };
 
   return (
@@ -62,11 +93,14 @@ export function PressableScale({
       {...railPress}
       disabled={disabled}
       onPressIn={(event: GestureResponderEvent) => {
-        animateTo(PRESS_SCALE);
+        if (!disabled) {
+          animateIn();
+          if (haptic) tapHaptic();
+        }
         onPressIn?.(event);
       }}
       onPressOut={(event: GestureResponderEvent) => {
-        animateTo(1);
+        animateOut();
         onPressOut?.(event);
       }}
       style={[style, animatedStyle]}

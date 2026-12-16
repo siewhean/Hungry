@@ -111,7 +111,26 @@ export function ReportProblemScreen({ navigation, route }: Props) {
   };
 
   return (
-    <Screen title="Something wrong?" subtitle={`Tell us about ${subject}`} keyboardAvoiding>
+    <Screen
+      title="Something wrong?"
+      subtitle={`Tell us about ${subject}`}
+      keyboardAvoiding
+      footer={
+        <View style={{ gap: spacing[2] }}>
+          {!kind || needsNote ? (
+            <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
+              {!kind ? "Pick what's wrong to send" : "Tell us more to send"}
+            </AppText>
+          ) : null}
+          <Button
+            label="Send report"
+            loading={isSending}
+            disabled={!kind || needsNote}
+            onPress={() => void send()}
+          />
+        </View>
+      }
+    >
       <View style={{ gap: spacing[5] }}>
         <View
           style={{
@@ -123,7 +142,7 @@ export function ReportProblemScreen({ navigation, route }: Props) {
             padding: spacing[4],
           }}
         >
-          <AppSymbol name="problem" size={22} color={palette.orange} />
+          <AppSymbol name="problem" size={22} color={palette.orangeText} />
           <AppText variant="bodySmall" style={{ flex: 1 }}>
             Stall details come from public listings and can go out of date. Your report helps us fix
             them for everyone.
@@ -148,7 +167,7 @@ export function ReportProblemScreen({ navigation, route }: Props) {
                 style={({ pressed }) => ({
                   alignItems: "center",
                   backgroundColor: selected ? palette.orangeLight : palette.surface,
-                  borderColor: selected ? palette.orange : palette.border,
+                  borderColor: selected ? palette.orangeControl : palette.border,
                   borderRadius: componentRadii.card,
                   borderWidth: 1,
                   flexDirection: "row",
@@ -160,7 +179,7 @@ export function ReportProblemScreen({ navigation, route }: Props) {
               >
                 <AppSymbol
                   name={selected ? "tried" : "emptyCheckbox"}
-                  color={selected ? palette.orange : palette.textMuted}
+                  color={selected ? palette.orangeText : palette.textMuted}
                   size={22}
                 />
                 <View style={{ flex: 1, gap: 2 }}>
@@ -202,18 +221,6 @@ export function ReportProblemScreen({ navigation, route }: Props) {
             {`${note.length}/${NOTE_MAX_LENGTH}`}
           </AppText>
         </View>
-
-        {!kind || needsNote ? (
-          <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
-            {!kind ? "Pick what's wrong to send" : "Tell us more to send"}
-          </AppText>
-        ) : null}
-        <Button
-          label="Send report"
-          loading={isSending}
-          disabled={!kind || needsNote}
-          onPress={() => void send()}
-        />
       </View>
     </Screen>
   );

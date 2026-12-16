@@ -615,7 +615,7 @@ export function UserProfileContent({
           </View>
 
           <View style={{ flex: 1, gap: spacing[1] }}>
-            <AppText variant="h1" numberOfLines={2}>
+            <AppText variant="displaySm" numberOfLines={2}>
               {authorName}
             </AppText>
             {authorBio ? (

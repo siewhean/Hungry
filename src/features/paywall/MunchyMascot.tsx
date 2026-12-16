@@ -17,6 +17,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { useHungryTheme } from "@/theme";
 import { BASE_MUNCHY_RIV, NOODLE_COSTUME_BY_SLUG } from "@/features/paywall/munchyCostumes";
 import type { NoodleCostumeSlug } from "@/features/paywall/munchyCostumeMeta";
 import { useMascotStore } from "@/store/useMascotStore";
@@ -106,6 +107,7 @@ const RiveMunchyInner: React.FC<
     return assets;
   }, [costume]);
 
+  const { palette } = useHungryTheme();
   const { riveFile, isLoading, error } = useRiveFile(rivSource, {
     referencedAssets,
   });
@@ -160,34 +162,47 @@ const RiveMunchyInner: React.FC<
     );
   }
 
+  const content =
+    isLoading || !riveFile ? (
+      fallbackImage ? (
+        <Image
+          source={fallbackImage}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+          resizeMode="contain"
+        />
+      ) : (
+        <ActivityIndicator color={palette.orange} />
+      )
+    ) : (
+      <RiveView
+        file={riveFile}
+        artboardName="Munchy"
+        stateMachineName="MunchyStateMachine"
+        dataBind={viewModelInstance ?? undefined}
+        fit={Fit.Contain}
+        style={styles.riveCanvas}
+      />
+    );
+
+  if (!interactive) {
+    return (
+      <View
+        accessibilityLabel="Munchy mascot"
+        style={[styles.container, { width: size, height: size }, style]}
+      >
+        {content}
+      </View>
+    );
+  }
+
   return (
     <Pressable
       onPress={handlePress}
-      disabled={!interactive}
       accessibilityRole="button"
       accessibilityLabel="Munchy mascot"
       style={[styles.container, { width: size, height: size }, style]}
     >
-      {isLoading || !riveFile ? (
-        fallbackImage ? (
-          <Image
-            source={fallbackImage}
-            style={{ width: size, height: size, borderRadius: size / 2 }}
-            resizeMode="contain"
-          />
-        ) : (
-          <ActivityIndicator color="#FF8A2B" />
-        )
-      ) : (
-        <RiveView
-          file={riveFile}
-          artboardName="Munchy"
-          stateMachineName="MunchyStateMachine"
-          dataBind={viewModelInstance ?? undefined}
-          fit={Fit.Contain}
-          style={styles.riveCanvas}
-        />
-      )}
+      {content}
     </Pressable>
   );
 };
@@ -199,6 +214,7 @@ const FallbackMunchy: React.FC<{
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }> = ({ fallbackImage, size, interactive, onPress, style }) => {
+  const { palette } = useHungryTheme();
   const scaleX = useSharedValue(1);
   const scaleY = useSharedValue(1);
 
@@ -220,30 +236,46 @@ const FallbackMunchy: React.FC<{
     onPress?.();
   }, [interactive, onPress, scaleX, scaleY]);
 
+  const fallbackBody = (
+    <Animated.View style={[styles.fallbackWrap, animatedStyle]}>
+      {fallbackImage ? (
+        <Image
+          source={fallbackImage}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+          resizeMode="contain"
+        />
+      ) : (
+        <View
+          style={{
+            backgroundColor: palette.orange,
+            width: size * 0.72,
+            height: size * 0.72,
+            borderRadius: size * 0.36,
+          }}
+        />
+      )}
+    </Animated.View>
+  );
+
+  if (!interactive) {
+    return (
+      <View
+        accessibilityLabel="Munchy mascot"
+        style={[styles.container, { width: size, height: size }, style]}
+      >
+        {fallbackBody}
+      </View>
+    );
+  }
+
   return (
     <Pressable
       onPress={handlePress}
-      disabled={!interactive}
       accessibilityRole="button"
       accessibilityLabel="Munchy mascot"
       style={[styles.container, { width: size, height: size }, style]}
     >
-      <Animated.View style={[styles.fallbackWrap, animatedStyle]}>
-        {fallbackImage ? (
-          <Image
-            source={fallbackImage}
-            style={{ width: size, height: size, borderRadius: size / 2 }}
-            resizeMode="contain"
-          />
-        ) : (
-          <View
-            style={[
-              styles.placeholderOrb,
-              { width: size * 0.72, height: size * 0.72, borderRadius: size * 0.36 },
-            ]}
-          />
-        )}
-      </Animated.View>
+      {fallbackBody}
     </Pressable>
   );
 };
@@ -322,8 +354,5 @@ const styles = StyleSheet.create({
     height: "100%",
     alignItems: "center",
     justifyContent: "center",
-  },
-  placeholderOrb: {
-    backgroundColor: "#FF8A2B",
   },
 });

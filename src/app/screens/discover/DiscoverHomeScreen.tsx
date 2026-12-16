@@ -25,8 +25,10 @@ import {
   AppSymbol,
   AppText,
   Button,
+  CircularGlassButton,
   EmptyState,
   FilterChipRail,
+  GlassSurface,
   PressableScale,
   RailScrollView,
   Screen,
@@ -681,7 +683,6 @@ export function DiscoverHomeScreen({
   useEffect(() => {
     if (vegetarianRequestKey) moreVegetarian.loadMore();
     // Load the first page once per request; loadMore keeps its own guard.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vegetarianRequestKey]);
   const moreHawker = useEndlessDishRail(hawkerEndlessRequest);
   const moreBudgetHawker = useEndlessDishRail(budgetHawkerEndlessRequest);
@@ -1838,7 +1839,7 @@ export function DiscoverHomeScreen({
                 paddingVertical: 2,
               }}
             >
-              <AppSymbol name="rating" size={11} color={palette.starFill} />
+              <AppSymbol name="rating" size={11} color={palette.ratingStar} />
               <AppText variant="micro" style={{ color: themeTints.text }}>
                 {topDish.rating.toFixed(1)}
               </AppText>
@@ -2738,7 +2739,8 @@ export function DiscoverHomeScreen({
                 {/* The place slides to the new name when the diner moves or picks another area. */}
                 <SlideText
                   value={discoverHeaderLabel}
-                  variant="h2"
+                  variant="h1"
+                  accessibilityRole="header"
                   style={{ color: themeTints.text }}
                   numberOfLines={1}
                   containerStyle={{ flexShrink: 1 }}
@@ -2759,19 +2761,11 @@ export function DiscoverHomeScreen({
               />
             ) : null}
             {isSignedIn && FEATURE_FLAGS.activityEnabled ? (
-              <Pressable
-                accessibilityRole="button"
+              <CircularGlassButton
+                icon="notifications"
                 accessibilityLabel="Activity"
                 onPress={() => navigation.navigate("ActivityInbox")}
-                style={{
-                  minHeight: 44,
-                  minWidth: 44,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <AppSymbol name="notifications" color={themeTints.text} />
-              </Pressable>
+              />
             ) : null}
           </View>
           <View style={{ minHeight: typography.micro.lineHeight, justifyContent: "center" }}>
@@ -2801,20 +2795,20 @@ export function DiscoverHomeScreen({
           ) : null}
         </View>
 
-        {/* Search Bar Entry */}
-        <View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Search dishes, stalls, or hawker centres"
-            onPressIn={() => preloadRoute(navigation, "SearchHome")}
-            onPress={openSearchHome}
+        {/* Search Bar Entry (Uber Eats Light Liquid Glass Pill) */}
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Search dishes, stalls, or hawker centres"
+          onPressIn={() => preloadRoute(navigation, "SearchHome")}
+          onPress={openSearchHome}
+          haptic
+        >
+          <GlassSurface
+            variant="elevated"
+            borderRadius={componentRadii.search}
             style={{
               alignSelf: "stretch",
-              borderRadius: componentRadii.search,
-              backgroundColor: themeTints.cardBg,
-              borderWidth: themeTints.isDark ? 0 : 1,
-              borderColor: palette.border,
-              height: 48,
+              height: componentSizes.searchBarHeight,
               paddingHorizontal: spacing[3],
               flexDirection: "row",
               alignItems: "center",
@@ -2832,7 +2826,7 @@ export function DiscoverHomeScreen({
                 width: searchIconSize,
                 alignItems: "center",
                 justifyContent: "center",
-                height: 48,
+                height: componentSizes.searchBarHeight,
               }}
             >
               <AppSymbol
@@ -2841,8 +2835,8 @@ export function DiscoverHomeScreen({
                 size={19}
               />
             </View>
-          </Pressable>
-        </View>
+          </GlassSurface>
+        </PressableScale>
 
         {discoverLoadError ? (
           <EmptyState
@@ -2911,16 +2905,16 @@ export function DiscoverHomeScreen({
 
         {/* Decision action chips */}
         <View style={{ flexDirection: "row", gap: decisionCardGap }}>
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Decide for me"
+            haptic
             onPress={handleDecideForMe}
-            style={({ pressed }) => [
+            style={[
               shadows.card,
               {
                 borderRadius: componentRadii.button,
                 minHeight: 56,
-                opacity: pressed ? 0.92 : 1,
                 overflow: "hidden",
                 width: decisionCardWidth,
               },
@@ -2929,7 +2923,7 @@ export function DiscoverHomeScreen({
             <View
               style={{
                 alignItems: "center",
-                backgroundColor: palette.orange,
+                backgroundColor: palette.orangeControl,
                 borderRadius: componentRadii.button,
                 flexDirection: "row",
                 gap: decisionCardInnerGap,
@@ -2958,7 +2952,7 @@ export function DiscoverHomeScreen({
                 variant="bodyBold"
                 numberOfLines={2}
                 style={{
-                  color: palette.textOnOrange,
+                  color: palette.textOnPrimary,
                   includeFontPadding: false,
                   flexShrink: 1,
                   fontSize: decisionCardLabelFontSize,
@@ -2972,7 +2966,7 @@ export function DiscoverHomeScreen({
                 Decide for me
               </AppText>
             </View>
-          </Pressable>
+          </PressableScale>
 
           {/* WheelStack is registered only when the wheel ships; party mode is non-production. */}
           {FEATURE_FLAGS.hungryWheelEnabled ? (

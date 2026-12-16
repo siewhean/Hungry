@@ -19,7 +19,6 @@ import {
   ChipGroup,
   IconButton,
   Input,
-  LoopingRow,
   PressableScale,
   RailScrollView,
   Screen,
@@ -502,12 +501,12 @@ export function DishSearchScreen() {
               {
                 label: "Under S$6",
                 filter: "Under S$6",
-                icon: <AppSymbol name="price" color={palette.orange} size={16} />,
+                icon: <AppSymbol name="price" color={palette.orangeText} size={16} />,
               },
               {
                 label: "Halal",
                 filter: "Halal",
-                icon: <AppSymbol name="halal" color={palette.orange} size={16} />,
+                icon: <AppSymbol name="halal" color={palette.orangeText} size={16} />,
               },
             ].map((item) => (
               <PressableScale
@@ -519,7 +518,7 @@ export function DishSearchScreen() {
                   shadows.card,
                   {
                     alignItems: "center",
-                    backgroundColor: item.primary ? palette.orange : palette.surface,
+                    backgroundColor: item.primary ? palette.orangeControl : palette.surface,
                     borderRadius: radii.pill,
                     flexDirection: "row",
                     gap: spacing[2],
@@ -737,17 +736,16 @@ export function DishSearchScreen() {
                 </AppText>
               </Pressable>
             </View>
-            {/* Opposite directions stagger the chips without overlapping their touch targets. */}
             {[0, 1]
               .map((row) => recentSearches.filter((_, index) => index % 2 === row))
               .filter((queries) => queries.length > 0)
               .map((queries, row) => (
-                <LoopingRow
+                <RailScrollView
                   key={row}
-                  direction={row === 0 ? "left" : "right"}
-                  gap={spacing[2]}
-                  horizontalPadding={semanticSpacing.screenEdge}
-                  reduceMotion={reduceMotion}
+                  contentContainerStyle={{
+                    gap: spacing[2],
+                    paddingHorizontal: semanticSpacing.screenEdge,
+                  }}
                   style={fullWidthRailStyle}
                   testID="recent-searches-row"
                 >
@@ -765,7 +763,7 @@ export function DishSearchScreen() {
                         },
                       ]}
                     >
-                      <Pressable
+                      <PressableScale
                         accessibilityRole="button"
                         accessibilityLabel={`Search ${query} again`}
                         onPress={() => {
@@ -782,8 +780,8 @@ export function DishSearchScreen() {
                       >
                         <AppSymbol name="recent" color={palette.textMuted} size={18} />
                         <AppText numberOfLines={1}>{query}</AppText>
-                      </Pressable>
-                      <Pressable
+                      </PressableScale>
+                      <PressableScale
                         accessibilityRole="button"
                         accessibilityLabel={`Remove ${query} from recent searches`}
                         hitSlop={4}
@@ -796,10 +794,10 @@ export function DishSearchScreen() {
                         }}
                       >
                         <AppSymbol name="close" color={palette.textMuted} size={16} />
-                      </Pressable>
+                      </PressableScale>
                     </View>
                   ))}
-                </LoopingRow>
+                </RailScrollView>
               ))}
           </View>
         ) : null}

@@ -18,6 +18,7 @@ import type { RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { BottomSheetScrollView, type BottomSheetModal } from "@gorhom/bottom-sheet";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {
@@ -363,6 +364,7 @@ function RawCatalogBrowseGrid({
   mode: BrowseMode;
 }) {
   const navigation = useNavigation<RootNavigation>();
+  const insets = useSafeAreaInsets();
   const { palette, spacing } = useHungryTheme();
   const { width } = useWindowDimensions();
   const permission = useLocationStore((state) => state.permission);
@@ -583,14 +585,23 @@ function RawCatalogBrowseGrid({
     longitude: liveLongitude,
     approximate: isUsingDefaultLocation,
   });
-  if (snapshot.scope !== locationScope || (snapshot.approximate && !isUsingDefaultLocation)) {
-    setSnapshot({
-      scope: locationScope,
-      latitude: liveLatitude,
-      longitude: liveLongitude,
-      approximate: isUsingDefaultLocation,
-    });
-  }
+  useEffect(() => {
+    if (snapshot.scope !== locationScope || (snapshot.approximate && !isUsingDefaultLocation)) {
+      setSnapshot({
+        scope: locationScope,
+        latitude: liveLatitude,
+        longitude: liveLongitude,
+        approximate: isUsingDefaultLocation,
+      });
+    }
+  }, [
+    isUsingDefaultLocation,
+    liveLatitude,
+    liveLongitude,
+    locationScope,
+    snapshot.approximate,
+    snapshot.scope,
+  ]);
   const latitude = snapshot.latitude;
   const longitude = snapshot.longitude;
   const locationMoved =
@@ -1542,16 +1553,16 @@ function RawCatalogBrowseGrid({
             alignItems: "center",
             alignSelf: "flex-start",
             backgroundColor: palette.surface,
-            borderColor: palette.orange,
-            borderRadius: 18,
+            borderColor: palette.orangeControl,
+            borderRadius: 22,
             borderWidth: 1,
             flexDirection: "row",
             gap: spacing[2],
-            minHeight: 36,
+            minHeight: 44,
             paddingHorizontal: spacing[3],
           }}
         >
-          <AppSymbol name="nearYou" color={palette.orange} size={16} />
+          <AppSymbol name="nearYou" color={palette.orangeText} size={16} />
           <AppText numberOfLines={1} variant="bodySmall" style={{ flexShrink: 1 }}>
             {place.name}
           </AppText>
@@ -1826,7 +1837,7 @@ function RawCatalogBrowseGrid({
                   testID="search-filters-badge"
                   style={{
                     alignItems: "center",
-                    backgroundColor: palette.orange,
+                    backgroundColor: palette.orangeControl,
                     borderRadius: 9,
                     height: 18,
                     justifyContent: "center",
@@ -1836,7 +1847,7 @@ function RawCatalogBrowseGrid({
                     top: 2,
                   }}
                 >
-                  <AppText variant="micro" style={{ color: palette.surface }}>
+                  <AppText variant="micro" style={{ color: palette.textOnPrimary }}>
                     {shownFilterCount}
                   </AppText>
                 </View>
@@ -2029,24 +2040,26 @@ function RawCatalogBrowseGrid({
                 </View>
               }
               ListFooterComponent={
-                isLoadingMore ? (
-                  <View style={{ paddingVertical: spacing[4] }}>
-                    <ActivityIndicator color={palette.orange} />
-                  </View>
-                ) : loadMoreFailed && nextCursor ? (
-                  <View
-                    style={{ alignItems: "center", gap: spacing[2], paddingVertical: spacing[4] }}
-                  >
-                    <AppText tone="secondary">{"Couldn't load more."}</AppText>
-                    <Button
-                      label="Retry"
-                      variant="secondary"
-                      onPress={() => void loadPage(nextCursor, true)}
-                    />
-                  </View>
-                ) : !nextCursor && !isLoading && rows.length > 0 ? (
-                  <FeedbackThumbs promptId="search_results" />
-                ) : null
+                <View style={{ paddingBottom: insets.bottom + spacing[6] }}>
+                  {isLoadingMore ? (
+                    <View style={{ paddingVertical: spacing[4] }}>
+                      <ActivityIndicator color={palette.orange} />
+                    </View>
+                  ) : loadMoreFailed && nextCursor ? (
+                    <View
+                      style={{ alignItems: "center", gap: spacing[2], paddingVertical: spacing[4] }}
+                    >
+                      <AppText tone="secondary">{"Couldn't load more."}</AppText>
+                      <Button
+                        label="Retry"
+                        variant="secondary"
+                        onPress={() => void loadPage(nextCursor, true)}
+                      />
+                    </View>
+                  ) : !nextCursor && !isLoading && rows.length > 0 ? (
+                    <FeedbackThumbs promptId="search_results" />
+                  ) : null}
+                </View>
               }
             />
             {isRefreshing ? (
@@ -2063,7 +2076,9 @@ function RawCatalogBrowseGrid({
         )}
       </View>
       <BottomSheet ref={filterSheetRef} accessibilityLabel="Filters and sort" snapPoints={["85%"]}>
-        <BottomSheetScrollView contentContainerStyle={{ gap: spacing[3] }}>
+        <BottomSheetScrollView
+          contentContainerStyle={{ gap: spacing[3], paddingBottom: insets.bottom + spacing[4] }}
+        >
           <AppText variant="h2">Filters</AppText>
           <ChipGroup
             options={RAW_BROWSE_FILTER_OPTIONS}

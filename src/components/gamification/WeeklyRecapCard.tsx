@@ -79,6 +79,7 @@ function RecapBody({
         accessibilityLabel="Close the week's recap"
         hitSlop={12}
         onPress={onClose}
+        style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
       >
         <AppSymbol name="close" size={16} color={palette.textSecondary} />
       </Pressable>

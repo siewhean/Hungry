@@ -1884,3 +1884,12 @@ Use the smallest check that matches the change risk.
 
 - Unit & contract checks: `media.test.ts`, `dishPage.test.ts`, `dish-r5-contracts.test.ts`, `release01-detail-controls.test.ts`, and `./scripts/verify-package.sh` PASS.
 - Render checks: `DishDetailScreenV2.render.test.tsx`, `DishDetailR5.render.test.tsx`, `dishR5.render.test.tsx`, and `PhotoPager.render.test.tsx` PASS (verified dish-scoped review-photo hero promotion + inline-aligned `"Photo by <diner>"` badge, zero-photo `"No photo yet"` + `"Add photo"` navigation, field-kit-scoped `480w` thumbnail URIs, and full-res viewer error recovery).
+
+
+## 2026-12-16 Full-App UI/UX Redesign (Phases 1–4)
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing untracked `v7.15.*` and unrelated baseline files): **0 errors**.
+- `node --import tsx --test src/app/screens/story-viewer-contracts.test.ts`: **11/11 PASS**.
+- `node scripts/test-render.mjs src/app/screens/search/search.render.test.tsx src/app/screens/profile/profile.render.test.tsx`: **89/89 PASS** (68/68 + 21/21).
+- `node scripts/test-render.mjs src/app/screens/detail/stallDetail.render.test.tsx`: **PASS**; earlier phase suites (`accessibility-contrast.test.ts` 7/7, `insideMainTabs.test.ts` 5/5, `price-typography.test.ts` 13/13, `HungryPlusPaywall.render.test.tsx` 3/3, `MascotCustomisationScreen.render.test.tsx`, `onboardingFlow.render.test.tsx` 15/15) **PASS**.
+- Static audits: 0 hardcoded hex colors in `src/features/paywall/`, 0 invalid `scale:` properties in `CraveScreen.tsx`, 0 `"Hungry+"` copy in `MascotCustomisationScreen.tsx`.

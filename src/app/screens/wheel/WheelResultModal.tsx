@@ -8,7 +8,8 @@
  */
 
 import { useEffect, useState } from "react";
-import { Pressable, View, StyleSheet } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -244,7 +245,8 @@ export function WheelResultModal({ navigation, route }: Props) {
   const remainingActive = entries.filter((e) => !e.isEliminated).length;
 
   return (
-    <View
+    <SafeAreaView
+      edges={["top", "bottom", "left", "right"]}
       style={{
         flex: 1,
         backgroundColor: "transparent",
@@ -262,6 +264,7 @@ export function WheelResultModal({ navigation, route }: Props) {
           {
             backgroundColor: palette.surface,
             borderRadius: componentRadii.card,
+            maxHeight: "92%",
             overflow: "hidden",
           },
           cardMotion,
@@ -272,184 +275,190 @@ export function WheelResultModal({ navigation, route }: Props) {
           },
         ]}
       >
-        {/* Winner Header Badge */}
-        <View style={{ position: "absolute", top: spacing[4], left: spacing[4], zIndex: 10 }}>
-          <LinearGradient
-            colors={[palette.amber, palette.amber]}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingHorizontal: spacing[3],
-              paddingVertical: spacing[1.5],
-              borderRadius: radii.pill,
-              ...shadows.card,
-            }}
-          >
-            {/* Dark text on amber: white on #F5A623 is 2.0:1. */}
-            <AppSymbol name="trophy.fill" fallback={Trophy} size={14} color={palette.navy} />
-            <AppText variant="micro" style={{ color: palette.navy, fontWeight: "900" }}>
-              Winner
-            </AppText>
-          </LinearGradient>
-        </View>
-
-        {/* Hero image */}
-        <View style={{ height: 240, width: "100%", position: "relative" }}>
-          {heroDish?.imageUrl ? (
-            <AccessibleImage
-              source={{ uri: heroDish.imageUrl }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              accessibilityLabel={`${heroDish.name} photo`}
-              fallback={heroPlaceholder}
-            />
-          ) : (
-            heroPlaceholder
-          )}
-          <LinearGradient
-            colors={[palette.mediaScrimSoft, "transparent", palette.mediaScrimStrong]}
-            style={StyleSheet.absoluteFill}
-          />
-        </View>
-
-        {/* Content */}
-        <View style={{ padding: spacing[5], gap: spacing[5] }}>
-          <View style={{ gap: spacing[1], alignItems: "center" }}>
-            <AppText variant="micro" tone="accent" style={{ fontWeight: "800", letterSpacing: 1 }}>
-              {isClassic ? "Your next stop is..." : "The last one standing"}
-            </AppText>
-            <AppText variant="h1" style={{ textAlign: "center", fontSize: 28 }}>
-              {winnerEntry?.label ?? "—"}
-            </AppText>
-
-            {placeLine ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: spacing[2],
-                  marginTop: spacing[1],
-                }}
-              >
-                <AppSymbol
-                  name="mappin.and.ellipse"
-                  fallback={MapPin}
-                  size={14}
-                  color={palette.orange}
-                />
-                <AppText variant="bodySmall" tone="secondary">
-                  {placeLine}
-                </AppText>
-              </View>
-            ) : null}
-            {distanceLabel ? (
-              <AppText variant="bodySmall" tone="secondary">
-                {distanceLabel}
-              </AppText>
-            ) : null}
-          </View>
-
-          {/* CTA dock */}
-          <View style={{ gap: spacing[3] }}>
-            <Button
-              label="Directions"
-              onPress={handleDirections}
-              leftIcon={
-                <AppSymbol
-                  name="arrow.triangle.turn.up.right.diamond.fill"
-                  fallback={Navigation}
-                  size={18}
-                  color={palette.white}
-                />
-              }
-            />
-
-            <Button
-              label={isStallSaved ? "Saved" : "Save stall"}
-              onPress={() => void handleSaveStall()}
-              variant="secondary"
-              loading={savingStall}
-              accessibilityHint={
-                isStallSaved ? "Removes this stall from your saved stalls" : "Saves this stall"
-              }
-              leftIcon={
-                <AppSymbol
-                  name="savedMark"
-                  size={18}
-                  color={isStallSaved ? palette.orange : palette.text}
-                />
-              }
-            />
-
-            <Button
-              label="View stall details"
-              onPress={handleStallDetail}
-              variant="secondary"
-              leftIcon={
-                <AppSymbol name="storefront" fallback={Store} size={18} color={palette.text} />
-              }
-            />
-
-            {isClassic ? (
-              <Button
-                label="Spin again"
-                onPress={handleSpinAgain}
-                variant="secondary"
-                leftIcon={
-                  <AppSymbol
-                    name="arrow.counterclockwise"
-                    fallback={RotateCcw}
-                    size={18}
-                    color={palette.text}
-                  />
-                }
-              />
-            ) : null}
-
-            {isElimination && remainingActive > 2 ? (
-              <Button
-                label={`Next round (${remainingActive - 1} left)`}
-                onPress={handleSpinAgain}
-                variant="secondary"
-                leftIcon={
-                  <AppSymbol
-                    name="arrow.counterclockwise"
-                    fallback={RotateCcw}
-                    size={18}
-                    color={palette.text}
-                  />
-                }
-              />
-            ) : null}
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isClassic ? "Done" : "Disband party"}
-              onPress={handleDone}
-              style={({ pressed }) => ({
+        <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+          {/* Winner Header Badge */}
+          <View style={{ position: "absolute", top: spacing[4], left: spacing[4], zIndex: 10 }}>
+            <LinearGradient
+              colors={[palette.amber, palette.amber]}
+              style={{
+                flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "center",
-                minHeight: 44,
-                paddingVertical: spacing[2],
-                opacity: pressed ? 0.7 : 1,
-              })}
+                gap: 6,
+                paddingHorizontal: spacing[3],
+                paddingVertical: spacing[1.5],
+                borderRadius: radii.pill,
+                ...shadows.card,
+              }}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
-                <AppSymbol
-                  name="checkmark.circle.fill"
-                  fallback={CheckCircle2}
-                  size={14}
-                  color={palette.textMuted}
-                />
-                <AppText variant="bodySmallBold" tone="muted" style={{ letterSpacing: 1 }}>
-                  {isClassic ? "Done" : "Disband party"}
-                </AppText>
-              </View>
-            </Pressable>
+              {/* Dark text on amber: white on #F5A623 is 2.0:1. */}
+              <AppSymbol name="trophy.fill" fallback={Trophy} size={14} color={palette.navy} />
+              <AppText variant="micro" style={{ color: palette.navy, fontWeight: "900" }}>
+                Winner
+              </AppText>
+            </LinearGradient>
           </View>
-        </View>
+
+          {/* Hero image */}
+          <View style={{ height: 240, width: "100%", position: "relative" }}>
+            {heroDish?.imageUrl ? (
+              <AccessibleImage
+                source={{ uri: heroDish.imageUrl }}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                accessibilityLabel={`${heroDish.name} photo`}
+                fallback={heroPlaceholder}
+              />
+            ) : (
+              heroPlaceholder
+            )}
+            <LinearGradient
+              colors={[palette.mediaScrimSoft, "transparent", palette.mediaScrimStrong]}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+
+          {/* Content */}
+          <View style={{ padding: spacing[5], gap: spacing[5] }}>
+            <View style={{ gap: spacing[1], alignItems: "center" }}>
+              <AppText
+                variant="micro"
+                tone="accent"
+                style={{ fontWeight: "800", letterSpacing: 1 }}
+              >
+                {isClassic ? "Your next stop is..." : "The last one standing"}
+              </AppText>
+              <AppText variant="h1" style={{ textAlign: "center", fontSize: 28 }}>
+                {winnerEntry?.label ?? "—"}
+              </AppText>
+
+              {placeLine ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing[2],
+                    marginTop: spacing[1],
+                  }}
+                >
+                  <AppSymbol
+                    name="mappin.and.ellipse"
+                    fallback={MapPin}
+                    size={14}
+                    color={palette.orange}
+                  />
+                  <AppText variant="bodySmall" tone="secondary">
+                    {placeLine}
+                  </AppText>
+                </View>
+              ) : null}
+              {distanceLabel ? (
+                <AppText variant="bodySmall" tone="secondary">
+                  {distanceLabel}
+                </AppText>
+              ) : null}
+            </View>
+
+            {/* CTA dock */}
+            <View style={{ gap: spacing[3] }}>
+              <Button
+                label="Directions"
+                onPress={handleDirections}
+                leftIcon={
+                  <AppSymbol
+                    name="arrow.triangle.turn.up.right.diamond.fill"
+                    fallback={Navigation}
+                    size={18}
+                    color={palette.white}
+                  />
+                }
+              />
+
+              <Button
+                label={isStallSaved ? "Saved" : "Save stall"}
+                onPress={() => void handleSaveStall()}
+                variant="secondary"
+                loading={savingStall}
+                accessibilityHint={
+                  isStallSaved ? "Removes this stall from your saved stalls" : "Saves this stall"
+                }
+                leftIcon={
+                  <AppSymbol
+                    name="savedMark"
+                    size={18}
+                    color={isStallSaved ? palette.orange : palette.text}
+                  />
+                }
+              />
+
+              <Button
+                label="View stall details"
+                onPress={handleStallDetail}
+                variant="secondary"
+                leftIcon={
+                  <AppSymbol name="storefront" fallback={Store} size={18} color={palette.text} />
+                }
+              />
+
+              {isClassic ? (
+                <Button
+                  label="Spin again"
+                  onPress={handleSpinAgain}
+                  variant="secondary"
+                  leftIcon={
+                    <AppSymbol
+                      name="arrow.counterclockwise"
+                      fallback={RotateCcw}
+                      size={18}
+                      color={palette.text}
+                    />
+                  }
+                />
+              ) : null}
+
+              {isElimination && remainingActive > 2 ? (
+                <Button
+                  label={`Next round (${remainingActive - 1} left)`}
+                  onPress={handleSpinAgain}
+                  variant="secondary"
+                  leftIcon={
+                    <AppSymbol
+                      name="arrow.counterclockwise"
+                      fallback={RotateCcw}
+                      size={18}
+                      color={palette.text}
+                    />
+                  }
+                />
+              ) : null}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isClassic ? "Done" : "Disband party"}
+                onPress={handleDone}
+                style={({ pressed }) => ({
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: 44,
+                  paddingVertical: spacing[2],
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+                  <AppSymbol
+                    name="checkmark.circle.fill"
+                    fallback={CheckCircle2}
+                    size={14}
+                    color={palette.textMuted}
+                  />
+                  <AppText variant="bodySmallBold" tone="muted" style={{ letterSpacing: 1 }}>
+                    {isClassic ? "Done" : "Disband party"}
+                  </AppText>
+                </View>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
       </Animated.View>
-    </View>
+    </SafeAreaView>
   );
 }

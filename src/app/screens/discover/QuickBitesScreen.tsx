@@ -14,9 +14,18 @@ import { useNavigation } from "@react-navigation/native";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FlashList } from "@shopify/flash-list";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AppSymbol, AppText, Button, Screen, Skeleton, UnderlineTabs } from "@/components/ui";
+import {
+  AppSymbol,
+  AppText,
+  Button,
+  PressableScale,
+  Screen,
+  Skeleton,
+  UnderlineTabs,
+} from "@/components/ui";
 import {
   formatPhotoGridDistance,
   PHOTO_GRID_CARD_RATIO,
@@ -688,6 +697,7 @@ export function QuickBitesScreen() {
   const summary = isLoading
     ? collectionCopy.title
     : `${collectionCopy.title} · ${shownCount}${countSuffix} ${shownCount === 1 ? one : many}`;
+  const insets = useSafeAreaInsets();
 
   return (
     <Screen scroll={false} fullWidth style={{ backgroundColor: palette.bg }}>
@@ -703,34 +713,47 @@ export function QuickBitesScreen() {
         ]}
       >
         <View style={styles.titleRow}>
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Go back"
             accessibilityHint="Returns to the previous screen"
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
-            hitSlop={12}
+            hitSlop={8}
           >
             <AppSymbol name="back" size={24} weight="medium" color={palette.text} />
-          </Pressable>
-          <TextInput
-            accessibilityLabel={`Search ${mode}`}
-            autoCorrect={false}
-            onChangeText={setSearchText}
-            onSubmitEditing={submitSearch}
-            placeholder={`Search all ${mode}`}
-            placeholderTextColor={palette.textMuted}
-            returnKeyType="search"
-            style={[
-              styles.searchInput,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                color: palette.text,
-              },
-            ]}
-            value={searchText}
-          />
+          </PressableScale>
+          <View style={styles.searchWrap}>
+            <TextInput
+              accessibilityLabel={`Search ${mode}`}
+              autoCorrect={false}
+              onChangeText={setSearchText}
+              onSubmitEditing={submitSearch}
+              placeholder={`Search all ${mode}`}
+              placeholderTextColor={palette.textMuted}
+              returnKeyType="search"
+              style={[
+                styles.searchInput,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  color: palette.text,
+                  paddingRight: searchText.length > 0 ? 44 : 12,
+                },
+              ]}
+              value={searchText}
+            />
+            {searchText.length > 0 ? (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                onPress={() => setSearchText("")}
+                style={styles.clearBtn}
+              >
+                <AppSymbol name="close" size={16} color={palette.textMuted} />
+              </PressableScale>
+            ) : null}
+          </View>
         </View>
         <UnderlineTabs
           accessibilityLabel="Collection results"
@@ -742,6 +765,7 @@ export function QuickBitesScreen() {
       </View>
 
       <AppText
+        accessibilityRole="header"
         tone="secondary"
         variant="bodySmall"
         style={{ paddingHorizontal: spacing[4], paddingVertical: spacing[2] }}
@@ -751,6 +775,8 @@ export function QuickBitesScreen() {
       <View style={{ flex: 1, width: "100%" }}>
         <FlashList
           key={mode}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           data={
             (mode === "dishes" ? filteredBites : stallRows) as (
               | QuickBiteGridItem
@@ -776,7 +802,7 @@ export function QuickBitesScreen() {
               : undefined
           }
           onEndReachedThreshold={1.8}
-          contentContainerStyle={{ paddingBottom: spacing[12] }}
+          contentContainerStyle={{ paddingBottom: insets.bottom + spacing[6] }}
           showsVerticalScrollIndicator={false}
           ListFooterComponent={
             mode === "dishes" && endlessRail.isLoadingMore ? (
@@ -832,7 +858,16 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 8,
   },
-  backBtn: { width: 32, height: 40, alignItems: "center", justifyContent: "center" },
+  backBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  searchWrap: { flex: 1, justifyContent: "center" },
+  clearBtn: {
+    position: "absolute",
+    right: 0,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   emptyStateIcon: {
     alignItems: "center",
     height: 72,

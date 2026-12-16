@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -68,7 +68,6 @@ export function Button({
   // A disabled primary button goes neutral: the faded orange read as a broken enabled button,
   // above all in dark mode. Loading keeps the brand colour, since the control is working.
   const neutralDisabled = Boolean(disabled) && !loading && variant === "primary";
-  const [pressed, setPressed] = useState(false);
   const press = usePressScale(useReduceMotion());
 
   const variantStyle: Record<ButtonVariant, ViewStyle> = {
@@ -93,8 +92,8 @@ export function Button({
       borderWidth: 1,
     },
     glass: {
-      backgroundColor: palette.surfaceGlass,
-      borderColor: palette.surfaceTranslucent,
+      backgroundColor: palette.glassBg,
+      borderColor: palette.glassBorderHighlight,
       borderWidth: 1,
     },
   };
@@ -119,11 +118,11 @@ export function Button({
   const foregroundColor = neutralDisabled
     ? palette.textMuted
     : variant === "primary"
-      ? palette.textOnOrange
+      ? palette.textOnPrimary
       : variant === "destructive"
         ? palette.textOnDestructive
         : variant === "glass"
-          ? palette.textOnDark
+          ? palette.text
           : undefined;
   const labelTextStyle: TextStyle[] = [];
   if (foregroundColor) {
@@ -145,7 +144,6 @@ export function Button({
       disabled={isDisabled}
       onPressIn={(event) => {
         if (!isDisabled) {
-          setPressed(true);
           press.onPressIn();
           onPressIn?.(event);
         }
@@ -156,7 +154,6 @@ export function Button({
         onPress?.(event);
       }}
       onPressOut={(event) => {
-        setPressed(false);
         press.onPressOut();
         onPressOut?.(event);
       }}
@@ -173,9 +170,6 @@ export function Button({
         neutralDisabled
           ? { backgroundColor: palette.surfaceRaised, borderColor: palette.border }
           : null,
-        pressed && variant === "secondary" ? { backgroundColor: palette.surfaceRaised } : null,
-        pressed && variant === "ghost" ? { backgroundColor: palette.surfaceRaised } : null,
-        pressed && variant === "glass" ? { backgroundColor: palette.surfaceTranslucent } : null,
         style,
         press.animatedStyle,
       ]}
@@ -187,7 +181,7 @@ export function Button({
         <ActivityIndicator
           color={
             variant === "primary"
-              ? palette.textOnOrange
+              ? palette.textOnPrimary
               : variant === "destructive"
                 ? palette.textOnDestructive
                 : palette.text
@@ -205,12 +199,8 @@ export function Button({
         >
           {leftIcon}
           <AppText
-            variant={size === "sm" ? "bodySmallBold" : "h3"}
-            tone={
-              variant === "primary" || variant === "destructive" || variant === "glass"
-                ? "inverse"
-                : "default"
-            }
+            variant={size === "sm" ? "bodySmallBold" : "bodyBold"}
+            tone={variant === "primary" || variant === "destructive" ? "inverse" : "default"}
             style={[{ flexShrink: 1, minWidth: 0, textAlign: "center" }, ...labelTextStyle]}
             numberOfLines={labelNumberOfLines}
             ellipsizeMode={labelEllipsizeMode}

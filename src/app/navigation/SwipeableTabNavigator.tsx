@@ -18,7 +18,8 @@ import type { SFSymbol } from "expo-symbols";
 import { createNativeBottomTabNavigator } from "@react-navigation/bottom-tabs/unstable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppBottomTabItem, Skeleton } from "@/components/ui";
+import { AppBottomTabItem, GlassSurface, Skeleton } from "@/components/ui";
+import { HungryPlusTourOverlay } from "@/features/paywall/HungryPlusTourOverlay";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { warmReviewFeed } from "@/features/review/warmReviewFeed";
@@ -328,69 +329,72 @@ function CustomTabBar({ state, navigation }: MaterialTopTabBarProps) {
   ].filter((item) => item.route) as TabItem[];
 
   return (
-    <View
-      accessibilityRole="tablist"
+    <GlassSurface
+      variant="elevated"
+      borderRadius={0}
       style={[
         styles.tabBarContainer,
         {
-          backgroundColor: palette.bg,
           height: componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[2]),
           paddingBottom: tabBarBottomPadding(insets.bottom, spacing[2]),
           paddingTop: spacing[2],
+          borderTopWidth: StyleSheet.hairlineWidth,
         },
       ]}
     >
-      {tabItems.map((item) => {
-        const route = item.route;
-        const routeName = route?.name;
-        const routeKey = route?.key ?? item.key;
-        const routeIndex = route ? state.routes.indexOf(route) : -1;
-        const isFocused = state.index === routeIndex;
+      <View accessibilityRole="tablist" style={{ flexDirection: "row", flex: 1 }}>
+        {tabItems.map((item) => {
+          const route = item.route;
+          const routeName = route?.name;
+          const routeKey = route?.key ?? item.key;
+          const routeIndex = route ? state.routes.indexOf(route) : -1;
+          const isFocused = state.index === routeIndex;
 
-        const onPress = () => {
-          if (!routeName) return;
-          const event = navigation.emit({
-            type: "tabPress",
-            target: routeKey,
-            canPreventDefault: true,
-          });
-          if (!isFocused && !event.defaultPrevented) {
-            if (
-              routeName === "Saved" &&
-              !requireAccount("Sign in to see your saved dishes.", "Saved")
-            )
-              return;
-            if (
-              routeName === "Profile" &&
-              !requireAccount("Sign in to see your profile.", "Profile")
-            )
-              return;
-            navigation.navigate(routeName);
-          }
-        };
+          const onPress = () => {
+            if (!routeName) return;
+            const event = navigation.emit({
+              type: "tabPress",
+              target: routeKey,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              if (
+                routeName === "Saved" &&
+                !requireAccount("Sign in to see your saved dishes.", "Saved")
+              )
+                return;
+              if (
+                routeName === "Profile" &&
+                !requireAccount("Sign in to see your profile.", "Profile")
+              )
+                return;
+              navigation.navigate(routeName);
+            }
+          };
 
-        const onPressIn = () => {
-          scheduleMainTabRouteWarmup(routeName);
-        };
+          const onPressIn = () => {
+            scheduleMainTabRouteWarmup(routeName);
+          };
 
-        const Icon = item.icon;
+          const Icon = item.icon;
 
-        return (
-          <AppBottomTabItem
-            key={routeKey}
-            accessibilityLabel={item.label}
-            focused={isFocused}
-            icon={Icon}
-            symbol={item.symbol}
-            focusedSymbol={item.focusedSymbol}
-            label={item.label}
-            onPress={onPress}
-            onPressIn={onPressIn}
-            ringFraction={routeName === "Profile" ? profileRing : undefined}
-          />
-        );
-      })}
-    </View>
+          return (
+            <AppBottomTabItem
+              key={routeKey}
+              accessibilityLabel={item.label}
+              focused={isFocused}
+              icon={Icon}
+              symbol={item.symbol}
+              focusedSymbol={item.focusedSymbol}
+              label={item.label}
+              onPress={onPress}
+              onPressIn={onPressIn}
+              ringFraction={routeName === "Profile" ? profileRing : undefined}
+            />
+          );
+        })}
+      </View>
+    </GlassSurface>
   );
 }
 
@@ -453,6 +457,7 @@ function withNativeTabAliases<Action extends NavigationAction>(
 function NativeTabNavigator() {
   const { palette } = useHungryTheme();
   const reduceMotion = useReduceMotion();
+  const requireAccount = useRequireAccount();
   const handoff = useRef<NativeTabSwipeHandoff>(null);
   const { t } = useTranslation();
   const tab = (symbol: SFSymbol, focusedSymbol: SFSymbol, label: string) => ({
@@ -473,7 +478,6 @@ function NativeTabNavigator() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: palette.orangeText,
-        tabBarStyle: { backgroundColor: palette.bg },
       }}
       screenLayout={({ children, navigation, route }) => (
         <NativeTabSwipeScene
@@ -483,6 +487,12 @@ function NativeTabNavigator() {
           reduceMotion={reduceMotion}
           backgroundColor={palette.bg}
           jumpTo={(key) => {
+            if (key === "Saved" && !requireAccount("Sign in to see your saved dishes.", "Saved")) {
+              return;
+            }
+            if (key === "Profile" && !requireAccount("Sign in to see your profile.", "Profile")) {
+              return;
+            }
             warmMainTabRoute(key);
             navigation.dispatch(TabActions.jumpTo(key));
           }}
@@ -526,8 +536,16 @@ function NativeTabNavigator() {
 }
 
 export function SwipeableTabNavigator() {
-  if (NativeTab && FEATURE_FLAGS.nativeTabBarEnabled) return <NativeTabNavigator />;
-  return <CustomSwipeTabNavigator />;
+  return (
+    <>
+      {NativeTab && FEATURE_FLAGS.nativeTabBarEnabled ? (
+        <NativeTabNavigator />
+      ) : (
+        <CustomSwipeTabNavigator />
+      )}
+      <HungryPlusTourOverlay />
+    </>
+  );
 }
 
 const createStyles = () =>

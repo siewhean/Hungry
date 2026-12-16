@@ -63,6 +63,7 @@ import { useHungryTheme } from "@/theme";
 import { BLOCKED_AND_HIDDEN_TITLE } from "./BlockedAndHiddenScreen";
 import { ProfileScreenShell } from "./ProfileScreenShell";
 import { SUPPORT_EMAIL, WEB_LINKS } from "@/constants/links";
+import { HungryPlusQuickSheet } from "@/features/paywall/HungryPlusQuickSheet";
 
 /** Supabase AuthErrors (wrong or expired code) keep the code dialog open. */
 function isAuthCodeError(error: unknown): boolean {
@@ -106,6 +107,7 @@ export function SettingsScreen() {
     })),
   );
   const resetDraft = useReviewDraftStore((state) => state.resetDraft);
+  const [quickPlusVisible, setQuickPlusVisible] = useState(false);
   const { clearSearchState, clearSearchHistory } = useSearchStore(
     useShallow((state) => ({
       clearSearchState: state.clearSearchState,
@@ -731,7 +733,7 @@ export function SettingsScreen() {
           description="Widgets, adaptive taste decks, and daily Tingkat crates."
           icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
           type="navigation"
-          onPress={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}
+          onPress={() => setQuickPlusVisible(true)}
           isLast
         />
       </SettingsSection>
@@ -1273,6 +1275,11 @@ export function SettingsScreen() {
           void changeProfileVisibility(visibility);
         }}
         onClose={() => setVisibilitySheetVisible(false)}
+      />
+      <HungryPlusQuickSheet
+        visible={quickPlusVisible}
+        onClose={() => setQuickPlusVisible(false)}
+        onSeeHungryPlus={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}
       />
     </ProfileScreenShell>
   );

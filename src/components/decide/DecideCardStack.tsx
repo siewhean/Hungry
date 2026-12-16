@@ -104,7 +104,7 @@ function DeckLayer({
     <View
       style={{
         alignItems: "center",
-        backgroundColor: symbol === "saved" ? palette.orange : palette.navy,
+        backgroundColor: symbol === "saved" ? palette.orangeControl : palette.navy,
         borderColor: palette.textOnDark,
         borderRadius: radii.pill,
         borderWidth: 2,
@@ -126,7 +126,7 @@ function DeckLayer({
 
   return (
     <Animated.View
-      entering={FadeIn.duration(180)}
+      entering={reduceMotion ? undefined : FadeIn.duration(180)}
       style={[{ height, position: "absolute", width }, layerStyle]}
       pointerEvents={index === 0 ? "auto" : "none"}
     >
@@ -176,8 +176,8 @@ function RoundButton({
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "center",
-        backgroundColor: filled ? palette.orange : palette.inverseSurfaceSoft,
-        borderColor: filled ? palette.orange : palette.inverseSurfaceStrong,
+        backgroundColor: filled ? palette.orangeControl : palette.inverseSurfaceSoft,
+        borderColor: filled ? palette.orangeControl : palette.inverseSurfaceStrong,
         borderRadius: radii.pill,
         borderWidth: 1,
         height: size,
@@ -370,7 +370,7 @@ export function DecideCardStack({
           disabled={!top}
           onPress={() => commit("right")}
         >
-          <AppSymbol name="saved" color={palette.textOnOrange} size={26} />
+          <AppSymbol name="saved" color={palette.textOnPrimary} size={26} />
         </RoundButton>
       </View>
       <AppText variant="bodySmall" style={{ color: palette.inverseTextMuted, textAlign: "center" }}>

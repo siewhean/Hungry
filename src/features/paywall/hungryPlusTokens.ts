@@ -21,9 +21,13 @@ export interface HungryPlusTheme {
     primary: string;
     primaryControl: string;
     primarySoft: string;
+    primaryText: string;
     amber: string;
     amberLight: string;
+    warningText: string;
     statusFast: string;
+    successSoft: string;
+    infoSoft: string;
     ctaBg: string;
     ctaText: string;
     badgeGradient: readonly [string, string];
@@ -54,10 +58,14 @@ export interface HungryPlusTheme {
     bodyMediumFont: string;
     bodySemiFont: string;
     bodyBoldFont: string;
-    monoFont: string;
+    numericFont: string;
   };
 }
 
+/**
+ * Warm obsidian/espresso + terracotta/saffron/amber palette for Hungry+.
+ * Derived 100% from the active HungryPalette (zero hardcoded hexes).
+ */
 export function getHungryPlusTheme(
   palette: HungryPalette,
   colorScheme: "light" | "dark",
@@ -71,26 +79,32 @@ export function getHungryPlusTheme(
       card: isDark ? palette.surface : palette.surfaceRaised,
       cardAlt: palette.bgSoft,
       surface: isDark ? palette.surfaceRaised : palette.surface,
-      headerSurface: isDark ? "rgba(21, 27, 37, 0.78)" : "rgba(255, 255, 255, 0.84)",
-      badgeGlass: isDark ? "rgba(36, 47, 64, 0.92)" : "rgba(255, 255, 255, 0.92)",
-      heroCardGradient: isDark ? ["#1F2937", "#151B25"] : ["#FFF8F4", "#FFFFFF"],
-      heroGlow: isDark ? "rgba(249, 115, 22, 0.22)" : "rgba(232, 83, 30, 0.14)",
+      headerSurface: palette.glassElevatedBg,
+      badgeGlass: palette.glassElevatedBg,
+      heroCardGradient: isDark
+        ? [palette.surface, palette.bg]
+        : [palette.orangeLight, palette.surface],
+      heroGlow: palette.orangeLight,
     },
     border: {
-      hairline: isDark ? "rgba(148, 163, 184, 0.16)" : "rgba(26, 46, 68, 0.08)",
+      hairline: isDark ? palette.glassBorderHighlight : palette.border,
       subtle: palette.border,
-      activeGradient: isDark ? ["#F97316", "#F5A623"] : ["#E8531E", "#F5A623"],
+      activeGradient: [palette.orangeControl, palette.amber],
     },
     accent: {
       primary: palette.orange,
       primaryControl: palette.orangeControl,
       primarySoft: palette.orangeLight,
+      primaryText: palette.orangeText,
       amber: palette.amber,
       amberLight: palette.amberLight,
+      warningText: palette.warningText,
       statusFast: palette.statusFast,
-      ctaBg: palette.orange,
-      ctaText: palette.textOnOrange,
-      badgeGradient: isDark ? ["#F97316", "#F5A623"] : ["#E8531E", "#F5A623"],
+      successSoft: palette.successSoft,
+      infoSoft: palette.infoSoft,
+      ctaBg: palette.orangeControl,
+      ctaText: palette.textOnPrimary,
+      badgeGradient: [palette.orangeControl, palette.amber],
       passportCover: palette.passportCover,
       passportGold: palette.passportGold,
       passportPage: palette.passportPage,
@@ -109,7 +123,7 @@ export function getHungryPlusTheme(
     },
     spacing: {
       screenPadding: 20,
-      sectionGap: 34,
+      sectionGap: 32,
       cardPadding: 18,
     },
     typography: {
@@ -118,7 +132,7 @@ export function getHungryPlusTheme(
       bodyMediumFont: "Nunito_500Medium",
       bodySemiFont: "Nunito_600SemiBold",
       bodyBoldFont: "Nunito_700Bold",
-      monoFont: "DMMono_400Regular",
+      numericFont: "Nunito_600SemiBold",
     },
   };
 }

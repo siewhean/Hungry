@@ -251,10 +251,8 @@ export function PostComposerScreenV2({ navigation, route }: Props) {
             onPress: () => {
               setPublishingState("draft");
               setShowExitDialog(false);
-              setTimeout(() => {
-                reset();
-                finishAndReturnToHomeFeed();
-              }, 1500);
+              reset();
+              finishAndReturnToHomeFeed();
             },
           },
           {

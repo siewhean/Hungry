@@ -52,6 +52,7 @@ import { PressableScale } from "@/components/ui/PressableScale";
 import { DetailHeroFade } from "@/components/detail/DetailHeroFade";
 import { DeliveryButtonRow } from "@/components/dish/DeliveryPlatformButton";
 import { DetailCollapsingHeader } from "@/components/detail/DetailCollapsingHeader";
+import { SegmentedPillControl } from "@/components/ui";
 import { FloatingBackButton } from "@/components/detail/FloatingBackButton";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import {
@@ -549,6 +550,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const [activeMenuCategory, setActiveMenuCategory] = useState(ALL_MENU_CATEGORY);
   const [activeDietaryFlags, setActiveDietaryFlags] = useState<string[]>([]);
   const [hoursExpanded, setHoursExpanded] = useState(false);
+  const [activeJumpTab, setActiveJumpTab] = useState<"overview" | "menu" | "reviews">("overview");
   const [menuQuery, setMenuQuery] = useState("");
   const [visibleMenuItemCount, setVisibleMenuItemCount] = useState(INITIAL_MENU_ITEM_COUNT);
   const contentBodyLayoutRef = useRef<{ y: number; height: number } | null>(null);
@@ -1206,7 +1208,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1.5] }}>
       <HoursSymbol
         color={
-          openInfo.isOpen && !openUnconfirmed && !staleVenue ? palette.successText : palette.orange
+          openInfo.isOpen && !openUnconfirmed && !staleVenue
+            ? palette.successText
+            : palette.orangeText
         }
         size={16}
       />
@@ -1974,48 +1978,25 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   </View>
                 ) : null}
 
-                {/* Segmented Quick-Jump Pills (Overview / Menu / Reviews) */}
+                {/* Segmented Liquid Glass Jump Pills (Overview / Menu / Reviews) */}
                 {!stallIsEmpty ? (
-                  <View
-                    style={{
-                      backgroundColor: palette.bgSoft,
-                      borderRadius: radii.pill,
-                      flexDirection: "row",
-                      gap: spacing[1],
-                      padding: 3,
-                    }}
-                  >
-                    {[
-                      { id: "overview", label: "Overview", onPress: scrollToOverview },
-                      { id: "menu", label: "Menu", onPress: scrollToMenu },
+                  <SegmentedPillControl
+                    glass
+                    options={[
+                      { value: "overview", label: "Overview" },
+                      { value: "menu", label: "Menu" },
                       ...(showDeferredDetailControls
-                        ? [{ id: "reviews", label: "Reviews", onPress: scrollToReviews }]
+                        ? [{ value: "reviews" as const, label: "Reviews" }]
                         : []),
-                    ].map((tab, index) => (
-                      <PressableScale
-                        key={tab.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Jump to ${tab.label}`}
-                        onPress={tab.onPress}
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: index === 0 ? palette.surface : "transparent",
-                          borderRadius: radii.pill,
-                          flex: 1,
-                          minHeight: 36,
-                          justifyContent: "center",
-                          paddingHorizontal: spacing[3],
-                        }}
-                      >
-                        <AppText
-                          variant="bodySmallBold"
-                          tone={index === 0 ? "default" : "secondary"}
-                        >
-                          {tab.label}
-                        </AppText>
-                      </PressableScale>
-                    ))}
-                  </View>
+                    ]}
+                    value={activeJumpTab}
+                    onChange={(tab) => {
+                      setActiveJumpTab(tab);
+                      if (tab === "overview") scrollToOverview();
+                      else if (tab === "menu") scrollToMenu();
+                      else if (tab === "reviews") scrollToReviews();
+                    }}
+                  />
                 ) : null}
               </View>
 

@@ -242,6 +242,7 @@ export function EditProfileScreen({ navigation }: Props) {
   return (
     <ProfileScreenShell
       title="Edit profile"
+      keyboardAvoiding
       headerLeft={
         <Pressable
           accessibilityRole="button"
@@ -308,12 +309,12 @@ export function EditProfileScreen({ navigation }: Props) {
               />
             ) : (
               <AppText
-                variant="h1"
+                variant="displaySm"
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.78}
                 style={{
-                  color: palette.orange,
+                  color: palette.orangeText,
                   textAlign: "center",
                 }}
               >

@@ -4,7 +4,7 @@ import { ActivityIndicator, View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button, Card } from "@/components/ui";
+import { AppText, Button, Card, StaggeredEntrance } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { dishReasonChips } from "@/features/onboarding/dishFit";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
@@ -34,6 +34,13 @@ export function OnboardingResultsScreen({ navigation }: Props) {
   useOnboardingScreenViewed("results");
   const { palette, radii, spacing } = useHungryTheme();
   const tasteVector = useProfileStore((state) => state.profile.tasteVector);
+  const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
+  const manualLocation = useLocationStore((state) => state.manualLocation);
+  const activeAreaLabel =
+    manualLocation ||
+    (usualAreaIds?.[0]
+      ? usualAreaIds[0].replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+      : "your area");
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -84,7 +91,9 @@ export function OnboardingResultsScreen({ navigation }: Props) {
         pose="celebrate"
         lineId="results"
         text={
-          dishes.length > 0 ? "What I’d try in Jurong West." : "Your picks will show up on Home."
+          dishes.length > 0
+            ? `What I’d try in ${activeAreaLabel}.`
+            : "Your picks will show up on Home."
         }
       />
       {state.status === "loading" ? (
@@ -114,11 +123,11 @@ export function OnboardingResultsScreen({ navigation }: Props) {
       ) : null}
       {state.status === "ready" && dishes.length === 0 ? (
         <AppText variant="bodySmall" tone="secondary">
-          No picks match your preferences in Jurong West yet. You can continue to Home.
+          No picks match your preferences in {activeAreaLabel} yet. You can continue to Home.
         </AppText>
       ) : null}
 
-      {dishes.map((dish) => {
+      {dishes.map((dish, index) => {
         const reasons = dishReasonChips(dish.tasteVector, tasteVector);
         const price = formatDishPrice(dish);
         const detail = [
@@ -129,32 +138,34 @@ export function OnboardingResultsScreen({ navigation }: Props) {
           .filter(Boolean)
           .join(" · ");
         return (
-          <Card key={dish.id} style={{ borderRadius: radii.lg, overflow: "hidden", padding: 0 }}>
-            <ResultDishPhoto dish={dish} height={150} />
-            <View style={{ gap: spacing[1], padding: spacing[3] }}>
-              <AppText variant="h2" numberOfLines={2}>
-                {dish.name}
-              </AppText>
-              <AppText variant="bodySmall" tone="secondary" numberOfLines={2}>
-                {detail}
-              </AppText>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
-                {(reasons.length > 0 ? reasons : ["In the launch area"]).map((reason) => (
-                  <View
-                    key={reason}
-                    style={{
-                      backgroundColor: palette.orangeLight,
-                      borderRadius: radii.pill,
-                      paddingHorizontal: spacing[2],
-                      paddingVertical: spacing[1],
-                    }}
-                  >
-                    <AppText variant="micro">{reason}</AppText>
-                  </View>
-                ))}
+          <StaggeredEntrance key={dish.id} index={index}>
+            <Card style={{ borderRadius: radii.lg, overflow: "hidden", padding: 0 }}>
+              <ResultDishPhoto dish={dish} height={150} />
+              <View style={{ gap: spacing[1], padding: spacing[3] }}>
+                <AppText variant="h3" numberOfLines={2}>
+                  {dish.name}
+                </AppText>
+                <AppText variant="bodySmall" tone="secondary" numberOfLines={2}>
+                  {detail}
+                </AppText>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
+                  {(reasons.length > 0 ? reasons : ["In your launch area"]).map((reason) => (
+                    <View
+                      key={reason}
+                      style={{
+                        backgroundColor: palette.orangeLight,
+                        borderRadius: radii.pill,
+                        paddingHorizontal: spacing[2],
+                        paddingVertical: spacing[1],
+                      }}
+                    >
+                      <AppText variant="micro">{reason}</AppText>
+                    </View>
+                  ))}
+                </View>
               </View>
-            </View>
-          </Card>
+            </Card>
+          </StaggeredEntrance>
         );
       })}
     </OnboardingFrame>

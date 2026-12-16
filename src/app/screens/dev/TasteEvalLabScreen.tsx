@@ -10,15 +10,8 @@
  */
 
 import React, { useMemo, useRef, useState } from "react";
-import {
-  Image,
-  Pressable,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { StandardText as Text } from "@/components/ui/AppText";
 
 import { TasteRadar } from "@/components/profile/TasteRadar";
@@ -541,7 +534,7 @@ function createStyles({ palette, radii, spacing, opacity }: HungryTheme) {
       borderColor: palette.border,
       backgroundColor: palette.surface,
     },
-    chipActive: { backgroundColor: palette.orange, borderColor: palette.orange },
+    chipActive: { backgroundColor: palette.orangeControl, borderColor: palette.orangeControl },
     chipDanger: { backgroundColor: palette.destructive, borderColor: palette.destructive },
     chipText: { fontSize: 13, fontWeight: "600", color: palette.text },
     chipTextActive: { color: palette.textOnPrimary },
@@ -568,13 +561,13 @@ function createStyles({ palette, radii, spacing, opacity }: HungryTheme) {
     errorBannerText: { fontSize: 13, fontWeight: "600", color: palette.errorText },
     primaryBtn: {
       marginTop: spacing[5],
-      backgroundColor: palette.orange,
+      backgroundColor: palette.orangeControl,
       paddingVertical: spacing[4],
       borderRadius: radii.md,
       alignItems: "center",
     },
     btnDisabled: { opacity: opacity.disabledSubtle },
-    primaryBtnText: { color: palette.textOnOrange, fontSize: 16, fontWeight: "700" },
+    primaryBtnText: { color: palette.textOnPrimary, fontSize: 16, fontWeight: "700" },
     secondaryBtn: {
       marginTop: spacing[2.5],
       paddingVertical: spacing[3],
@@ -640,7 +633,7 @@ function createStyles({ palette, radii, spacing, opacity }: HungryTheme) {
     passBtn: { backgroundColor: palette.navy },
     skipBtn: { backgroundColor: palette.bgSoft },
     likeBtn: { backgroundColor: palette.success },
-    loveBtn: { backgroundColor: palette.orange },
+    loveBtn: { backgroundColor: palette.orangeControl },
     actionLabel: { color: palette.textOnPrimary, fontWeight: "700", fontSize: 14 },
     skipLabel: { color: palette.text, fontWeight: "700", fontSize: 12 },
     sectionBox: {

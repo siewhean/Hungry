@@ -3,12 +3,14 @@ import { Pressable } from "react-native";
 import Animated, {
   interpolate,
   interpolateColor,
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 
 /** The iOS switch size (51 x 31 pt), so it matches the system one. */
@@ -18,11 +20,14 @@ const THUMB_SIZE = 27;
 const THUMB_INSET = (SWITCH_TRACK_HEIGHT - THUMB_SIZE) / 2;
 /** How far the thumb travels from off to on. */
 export const SWITCH_THUMB_TRAVEL = SWITCH_TRACK_WIDTH - THUMB_SIZE - THUMB_INSET * 2;
-/** The thumb stretches this much while held. */
-const THUMB_STRETCH = 4;
+const THUMB_SCALE_X = 1.14;
 
-const SWITCH_SPRING = { damping: 14, mass: 0.7, stiffness: 280 } as const;
-const PRESS_SPRING = { damping: 16, stiffness: 400 } as const;
+const SWITCH_SPRING = SPRING_SNAPPY;
+const PRESS_SPRING = {
+  dampingRatio: 1.0,
+  duration: 180,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 type Props = {
   value: boolean;
@@ -70,14 +75,10 @@ export function AnimatedSwitch({
     backgroundColor: interpolateColor(progress.get(), [0, 1], [offColor, palette.orange]),
   }));
   const thumbStyle = useAnimatedStyle(() => ({
-    // When on, the stretched thumb grows to the left so it stays in the track.
     transform: [
-      {
-        translateX:
-          progress.get() * SWITCH_THUMB_TRAVEL - press.get() * progress.get() * THUMB_STRETCH,
-      },
+      { translateX: progress.get() * SWITCH_THUMB_TRAVEL },
+      { scaleX: interpolate(press.get(), [0, 1], [1, THUMB_SCALE_X]) },
     ],
-    width: interpolate(press.get(), [0, 1], [THUMB_SIZE, THUMB_SIZE + THUMB_STRETCH]),
   }));
 
   return (
@@ -115,6 +116,7 @@ export function AnimatedSwitch({
               backgroundColor: palette.white,
               borderRadius: THUMB_SIZE / 2,
               height: THUMB_SIZE,
+              width: THUMB_SIZE,
             },
             thumbStyle,
           ]}

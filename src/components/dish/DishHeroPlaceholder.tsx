@@ -43,7 +43,7 @@ export function DishHeroPlaceholder({ dishName, height, onAddPhoto }: Props) {
           paddingBottom: compact && onAddPhoto ? spacing[8] : compact ? spacing[3] : spacing[6],
         }}
       >
-        <NoPhotoSymbol color={palette.orange} size={compact ? 26 : 44} />
+        <NoPhotoSymbol color={palette.orangeText} size={compact ? 26 : 44} />
         <AppText variant="micro" tone="secondary">
           No photo yet
         </AppText>
@@ -81,12 +81,12 @@ export function DishHeroPlaceholder({ dishName, height, onAddPhoto }: Props) {
               borderWidth: 1,
               flexDirection: "row",
               gap: spacing[1],
-              minHeight: 36,
+              minHeight: 44,
               paddingHorizontal: spacing[3],
-              paddingVertical: spacing[1],
+              paddingVertical: spacing[2],
             }}
           >
-            <PostDishSymbol color={palette.orange} size={14} />
+            <PostDishSymbol color={palette.orangeText} size={14} />
             <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
               Add photo
             </AppText>

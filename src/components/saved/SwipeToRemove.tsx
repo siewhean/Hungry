@@ -119,8 +119,8 @@ export function SwipeToRemove({
             width: SWIPE_ACTION_WIDTH,
           }}
         >
-          <AppSymbol name="trash" color={palette.textOnOrange} size={20} />
-          <AppText variant="bodySmallBold" style={{ color: palette.textOnOrange }}>
+          <AppSymbol name="trash" color={palette.textOnPrimary} size={20} />
+          <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
             Remove
           </AppText>
         </Pressable>

@@ -45,7 +45,7 @@ export function DiscoverRailBadge({
     <View
       style={{
         alignItems: "center",
-        backgroundColor: isAccent ? palette.orange : palette.success,
+        backgroundColor: isAccent ? palette.orangeControl : palette.statusFast,
         borderRadius: radii.sm,
         flexDirection: "row",
         gap: spacing[0.5],
@@ -137,7 +137,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           <View
             style={{
               alignItems: "center",
-              backgroundColor: palette.orange,
+              backgroundColor: palette.orangeControl,
               borderRadius: radii.sm,
               flexDirection: "row",
               gap: spacing[0.5],
@@ -148,8 +148,8 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
               top: spacing[2],
             }}
           >
-            <AppSymbol name="rating" size={11} color={palette.textOnOrange} />
-            <AppText variant="micro" style={{ color: palette.textOnOrange, fontWeight: "800" }}>
+            <AppSymbol name="rating" size={11} color={palette.textOnPrimary} />
+            <AppText variant="micro" style={{ color: palette.textOnPrimary, fontWeight: "800" }}>
               {bite.rating.toFixed(1)}
             </AppText>
           </View>
@@ -179,7 +179,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
             <PriceBasisTag basis={bite.priceBasis} />
             {variant !== "price" && hasRating ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol name="rating" size={12} color={palette.starFill} />
+                <AppSymbol name="rating" size={12} color={palette.ratingStar} />
                 <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
                   {bite.rating.toFixed(1)}
                 </AppText>
@@ -189,7 +189,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
         </View>
       </PressableScale>
       {onOptions ? (
-        <Pressable
+        <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`More options for ${bite.dishName}`}
           hitSlop={8}
@@ -207,7 +207,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           }}
         >
           <AppSymbol name="rowActions" size={16} color={palette.text} />
-        </Pressable>
+        </PressableScale>
       ) : null}
     </View>
   );

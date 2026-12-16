@@ -1335,6 +1335,17 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             onShare={showDeferredDetailControls ? openShareSheet : undefined}
             shareLabel={`Share ${dish.name}`}
             shareIcon={ShareSymbol}
+            onMore={
+              showDeferredDetailControls
+                ? () =>
+                    navigation.navigate("ReportProblem", {
+                      venueId: dish.venueId,
+                      dishId: dish.id,
+                      subjectName: dish.name,
+                    })
+                : undefined
+            }
+            moreLabel="Report a problem"
             backIcon={BackSymbol}
           />
           <Animated.ScrollView

@@ -89,10 +89,10 @@ export function SplashScreen({ navigation }: Props) {
   );
 
   // ── Animated values ───────────────────────────────────────────────────────
-  const logoScale = useRef(new Animated.Value(0.4)).current;
+  const logoScale = useRef(new Animated.Value(0.94)).current;
   const logoOpacity = useRef(new Animated.Value(0)).current;
   const taglineOpacity = useRef(new Animated.Value(0)).current;
-  const dotScale = useRef(new Animated.Value(0.6)).current;
+  const dotScale = useRef(new Animated.Value(0.9)).current;
   const dotOpacity = useRef(new Animated.Value(0)).current;
   const [mountedAt] = useState(() => Date.now());
   // Only a signed-in diner who has finished onboarding lands on Home, so only they warm its feed.
@@ -115,9 +115,9 @@ export function SplashScreen({ navigation }: Props) {
       Animated.parallel([
         Animated.spring(logoScale, {
           toValue: 1,
-          damping: 12,
+          damping: 22,
           mass: 0.8,
-          stiffness: 180,
+          stiffness: 240,
           useNativeDriver: true,
         }),
         Animated.timing(logoOpacity, {
@@ -136,7 +136,8 @@ export function SplashScreen({ navigation }: Props) {
         }),
         Animated.spring(dotScale, {
           toValue: 1,
-          damping: 8,
+          damping: 20,
+          stiffness: 240,
           useNativeDriver: true,
         }),
         Animated.timing(dotOpacity, {

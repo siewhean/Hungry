@@ -242,7 +242,7 @@ export function DecideForMeQuizScreen() {
                 onPress={() => choose(option.id)}
                 style={{
                   backgroundColor: palette.surface,
-                  borderColor: selected ? palette.orange : palette.border,
+                  borderColor: selected ? palette.orangeControl : palette.border,
                   borderRadius: componentRadii.card,
                   borderWidth: selected ? 2 : 1,
                   overflow: "hidden",
@@ -267,7 +267,7 @@ export function DecideForMeQuizScreen() {
                   ) : priceTier ? (
                     <AppText
                       testID={`decide-price-tier-${option.id}`}
-                      variant="h1"
+                      variant="displaySm"
                       style={{ color: palette.text }}
                     >
                       {priceTier}
@@ -279,7 +279,7 @@ export function DecideForMeQuizScreen() {
                     <View
                       style={{
                         alignItems: "center",
-                        backgroundColor: palette.orange,
+                        backgroundColor: palette.orangeControl,
                         borderRadius: radii.pill,
                         height: 24,
                         justifyContent: "center",
@@ -289,7 +289,7 @@ export function DecideForMeQuizScreen() {
                         width: 24,
                       }}
                     >
-                      <AppSymbol name="selected" color={palette.textOnOrange} size={14} />
+                      <AppSymbol name="selected" color={palette.textOnPrimary} size={14} />
                     </View>
                   ) : null}
                 </View>

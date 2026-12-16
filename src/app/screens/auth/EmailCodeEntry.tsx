@@ -23,6 +23,7 @@ import {
 import { EmailCodeField } from "@/features/auth/EmailCodeField";
 import { isReturningAccount } from "@/features/auth/returningAccount";
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { validateDisplayName, validateEmail } from "@/features/auth/validation";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { successHaptic } from "@/lib/haptics";
@@ -95,13 +96,16 @@ export function EmailCodeEntry({
   const emailSuggestion = useEmailSuggestion();
   const usesHostedHandles = askName && getConfiguredDataSource() === "supabase";
   const [handleDraft, setHandleDraft] = useState<string | null>(null);
+  const prefilledName = useOnboardingAnswersStore((state) => state.displayName);
   const {
     control,
     handleSubmit,
     setValue,
     watch,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ defaultValues: { displayName: "", email: initialEmail } });
+  } = useForm<FormValues>({
+    defaultValues: { displayName: prefilledName || "", email: initialEmail },
+  });
 
   const profileHandle = handleDraft ?? suggestProfileHandle(watch("displayName"));
 

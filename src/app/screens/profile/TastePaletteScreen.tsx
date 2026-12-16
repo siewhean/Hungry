@@ -169,6 +169,13 @@ export function TastePaletteScreen({ navigation }: Props) {
                 setUndoVector(null);
               }}
               testID="taste-palette-undo"
+              style={{
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 44,
+                minWidth: 44,
+                paddingHorizontal: spacing[2],
+              }}
             >
               <AppText style={{ color: colors.orangeText }} variant="bodySmallBold">
                 Undo
@@ -192,7 +199,7 @@ export function TastePaletteScreen({ navigation }: Props) {
                   alignItems: "center",
                   backgroundColor: colors.bgSoft,
                   borderRadius: componentRadii.button,
-                  height: 32,
+                  height: 44,
                   justifyContent: "center",
                   minWidth: 44,
                 }}
@@ -211,7 +218,7 @@ export function TastePaletteScreen({ navigation }: Props) {
                   alignItems: "center",
                   backgroundColor: colors.bgSoft,
                   borderRadius: componentRadii.button,
-                  height: 32,
+                  height: 44,
                   justifyContent: "center",
                   minWidth: 44,
                 }}

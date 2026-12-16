@@ -1142,3 +1142,12 @@ Added shared logging instructions to AGENTS.md and CLAUDE.md. Read and update `~
 ## 2026-12-15 — GitHub publication
 
 Verified phone and parity branch tips on origin. Prepared codex/unified-staging with app, tooling and handoff changes. Local artifacts excluded.
+
+### 2026-12-15 17:52 SGT · STAGING-AUDIT-MUNCHY-OOM · Antigravity
+
+Pushed `8be2256a7`, `29fa97f8d` and `4b7cf8b7f` to `origin/codex/unified-staging` (Wave 1 P0 audit fixes, direct Taste Palette recommendations, Rive Munchy + 12 Noodle Collection 01 20-dish costume unlocks + Profile Wardrobe, SG dish alias search + catalogue hygiene, and `"Can't reach Hungry"` OOM/timeout resilience fixes). Read-only OCI prod VM check confirmed `hungry-prod-rest` (`384m` cap, `339.1MiB` idle) OOM-killed 23 times (`RestartCount=62`) when live clients fired unbounded `GET /dishes?select=*` / `GET /venues?select=*` / `GET /dish_dietary_flags` via `supabaseRepository.ensureHydrated()`; gated `ensureHydrated()` behind `EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP === "1"` and guarded `selectFoodHistoryRows` + `NetworkPicksSection` in Supabase mode. See `tasks/agent-handoff.md` for full evidence and cross-agent notes.
+
+
+### 2026-12-16 16:44 SGT · FULL-APP-UI-UX-REDESIGN · Antigravity
+
+Completed the 4-phase full-app UI/UX audit & redesign on `claude/unified-staging-with-filters`: Liquid Glass & GPU motion foundation (`useReduceTransparency`, `GlassSurface`, `CircularGlassButton`, `SegmentedPillControl`, `HeroBentoStatCard`, `StaggeredEntrance`, `presets.ts`), Claude Duet visual/motion upgrades across all 15 onboarding routes + Auth/Splash, Nudge-inspired Hungry+ ecosystem (`useHungryPlusStore`, `HungryPlusQuickSheet`, `HungryPlusWelcomeSplash`, `HungryPlusTourOverlay`, warm culinary `HungryPlusPaywall`, Nudge-style `ProfileHomeScreen`), and full-app inspiration + P0/P1 a11y/safe-area/motion polish across Discover, Detail, Search, Map, Decide, QuickBites, Reviews, Wheel, Saved/Portfolios, Settings, Merchant, Dev, and flagged-off screens. Filtered `tsc --noEmit` clean (0 errors); `search.render.test.tsx` + `profile.render.test.tsx` 89/89 PASS; `story-viewer-contracts.test.ts` 11/11 PASS. Committed cleanly without touching pre-existing unrelated workspace files.

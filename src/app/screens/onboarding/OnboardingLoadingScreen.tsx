@@ -14,6 +14,7 @@ import {
 } from "@/features/onboarding/loadingTips";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
 import { seedTasteVectorFromOnboarding } from "@/features/onboarding/tasteSeed";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { successHaptic } from "@/lib/haptics";
@@ -35,9 +36,25 @@ const STEPS = ["Reading your taste", "Checking your diet and budget", "Finding d
 export function OnboardingLoadingScreen({ navigation }: Props) {
   useOnboardingScreenViewed("loading");
   const { palette, radii, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [tick, setTick] = useState(0);
+  const [activeStepIndex, setActiveStepIndex] = useState(reduceMotion ? STEPS.length - 1 : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      setActiveStepIndex(STEPS.length - 1);
+      return;
+    }
+    setActiveStepIndex(0);
+    const t1 = setTimeout(() => setActiveStepIndex(1), 160);
+    const t2 = setTimeout(() => setActiveStepIndex(2), 340);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [attempt, reduceMotion]);
 
   useEffect(() => {
     let active = true;
@@ -88,22 +105,33 @@ export function OnboardingLoadingScreen({ navigation }: Props) {
       />
       <View style={{ gap: spacing[3], paddingVertical: spacing[3] }}>
         {STEPS.map((step, index) => {
-          const done = index < STEPS.length - 1;
+          const done = index < activeStepIndex;
+          const active = index === activeStepIndex;
           return (
             <View
               key={step}
-              style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}
+              style={{
+                alignItems: "center",
+                flexDirection: "row",
+                gap: spacing[3],
+                opacity: index > activeStepIndex ? 0.45 : 1,
+              }}
             >
               <View
                 style={{ alignItems: "center", height: 24, justifyContent: "center", width: 24 }}
               >
                 {done ? (
-                  <AppSymbol name="checkmark" fallback={Check} size={20} color={palette.success} />
-                ) : failed ? null : (
+                  <AppSymbol
+                    name="checkmark"
+                    fallback={Check}
+                    size={20}
+                    color={palette.successText}
+                  />
+                ) : active && !failed ? (
                   <ActivityIndicator color={palette.orange} size="small" />
-                )}
+                ) : null}
               </View>
-              <AppText variant="body">{step}</AppText>
+              <AppText variant={active ? "bodyBold" : "body"}>{step}</AppText>
             </View>
           );
         })}

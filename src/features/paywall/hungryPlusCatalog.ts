@@ -147,3 +147,112 @@ export function mapRevenueCatPackages(
     };
   });
 }
+
+export interface HungryPlusMonthlyDrop {
+  id: string;
+  monthLabel: string;
+  title: string;
+  subtitle: string;
+  badgeLabel: string;
+  symbolName: "passport" | "streak" | "saved" | "discover";
+}
+
+/**
+ * Seasonal Hungry+ member drops (cosmetic frames, badges, and bonus Passport stamps).
+ * Strictly separate from the 12 Singapore Noodle Collection 01 dish-mastery costumes,
+ * which are only unlocked by trying 20 distinct dishes of each type.
+ */
+export const HUNGRY_PLUS_MONTHLY_DROPS: readonly HungryPlusMonthlyDrop[] = [
+  {
+    id: "drop-kopitiam-gold-2026-12",
+    monthLabel: "DECEMBER DROP",
+    title: "Kopitiam Gold Frame",
+    subtitle: "Warm brass profile border & +2 bonus Passport stamps",
+    badgeLabel: "Member exclusive",
+    symbolName: "passport",
+  },
+  {
+    id: "drop-supper-lantern-2026-11",
+    monthLabel: "SEASONAL DROP",
+    title: "Supper Lantern Crest",
+    subtitle: "Glowing late-night hawker crest for your Munchy card",
+    badgeLabel: "Cosmetic perk",
+    symbolName: "streak",
+  },
+  {
+    id: "drop-heritage-tray-2026-10",
+    monthLabel: "HERITAGE DROP",
+    title: "Tingkat Brass Seal",
+    subtitle: "Collectible Tingkat crest for your Taste Passport",
+    badgeLabel: "Passport bonus",
+    symbolName: "discover",
+  },
+];
+
+export interface HungryPlusSmartNote {
+  id: string;
+  title: string;
+  detail: string;
+  tone: "orange" | "amber" | "success" | "info";
+  symbolName: "halal" | "streak" | "saved" | "dish";
+}
+
+export const HUNGRY_PLUS_SMART_NOTES: readonly HungryPlusSmartNote[] = [
+  {
+    id: "note-dietary",
+    title: "Dietary Guard",
+    detail: "Flags allergen & halal notes before you queue.",
+    tone: "success",
+    symbolName: "halal",
+  },
+  {
+    id: "note-queue",
+    title: "Best Time to Go",
+    detail: "Peak & quiet window hints for favourite stalls.",
+    tone: "amber",
+    symbolName: "streak",
+  },
+  {
+    id: "note-craving",
+    title: "Craving Radar",
+    detail: "Alerts when a high-match dish opens nearby.",
+    tone: "orange",
+    symbolName: "saved",
+  },
+  {
+    id: "note-tasting",
+    title: "Tasting Notes",
+    detail: "Save spice & broth tweaks per stall visit.",
+    tone: "info",
+    symbolName: "dish",
+  },
+];
+
+export interface HungryPlusComparisonRow {
+  label: string;
+  freeValue: string;
+  plusValue: string;
+}
+
+export const HUNGRY_PLUS_COMPARISON_ROWS: readonly HungryPlusComparisonRow[] = [
+  {
+    label: "Daily Tingkat",
+    freeValue: "Standard check-in crate",
+    plusValue: "7 AM Plus crate + bonus stamps",
+  },
+  {
+    label: "Home Widgets",
+    freeValue: "App only",
+    plusValue: "Live Craving & Streak widgets",
+  },
+  {
+    label: "Meal Squad",
+    freeValue: "Share dish links",
+    plusValue: "Group taste vote & squad compare",
+  },
+  {
+    label: "Munchy Drops",
+    freeValue: "20-dish Noodle Mastery",
+    plusValue: "20-dish Mastery + Monthly Drops",
+  },
+];

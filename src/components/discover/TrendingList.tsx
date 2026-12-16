@@ -166,7 +166,7 @@ export function TrendingList({
                 <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                   {bite.rating > 0 ? (
                     <View style={{ alignItems: "center", flexDirection: "row", gap: 2 }}>
-                      <AppSymbol name="rating" size={12} color={palette.starFill} />
+                      <AppSymbol name="rating" size={12} color={palette.ratingStar} />
                       <AppText variant="micro">{bite.rating.toFixed(1)}</AppText>
                     </View>
                   ) : null}

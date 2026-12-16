@@ -83,7 +83,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
           accessibilityLabel="Restart Hungry"
           onPress={this.handleRestart}
           style={({ pressed }) => ({
-            backgroundColor: "#E8531E",
+            backgroundColor: "#B43B12",
             borderRadius: 999,
             justifyContent: "center",
             minHeight: 48,

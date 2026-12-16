@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Modal, Pressable, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
 import { ReviewShareStudio } from "@/components/share/ReviewShareStudio";
@@ -81,7 +82,8 @@ export function ReviewSuccessModal({ onOpenHistory, onOpenReview }: ReviewSucces
           onClose={() => setShareStudioOpen(false)}
         />
       ) : (
-        <View
+        <SafeAreaView
+          edges={["top", "bottom", "left", "right"]}
           accessibilityViewIsModal
           style={{
             flex: 1,
@@ -130,7 +132,7 @@ export function ReviewSuccessModal({ onOpenHistory, onOpenReview }: ReviewSucces
                   minWidth: 44,
                 }}
               >
-                <AppText variant="bodySmallBold" style={{ color: palette.orange }}>
+                <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
                   Done
                 </AppText>
               </Pressable>
@@ -182,7 +184,7 @@ export function ReviewSuccessModal({ onOpenHistory, onOpenReview }: ReviewSucces
               />
             )}
           </Card>
-        </View>
+        </SafeAreaView>
       )}
     </Modal>
   );

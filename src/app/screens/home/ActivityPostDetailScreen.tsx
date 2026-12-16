@@ -385,12 +385,12 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
           : "Comment";
   const kindColor =
     update?.kind === "like"
-      ? palette.error
+      ? palette.errorText
       : update?.kind === "share"
-        ? palette.orange
+        ? palette.orangeText
         : update?.kind === "submission"
-          ? palette.orange
-          : palette.orange;
+          ? palette.orangeText
+          : palette.orangeText;
 
   return (
     <Screen

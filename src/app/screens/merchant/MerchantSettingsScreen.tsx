@@ -169,7 +169,7 @@ export function MerchantSettingsScreen() {
   const verificationInfo = getVerificationStatusInfo(activeOutlet?.verification);
 
   return (
-    <Screen title="Settings" contentContainerStyle={{ paddingBottom: spacing[6] }}>
+    <Screen title="Settings">
       <View style={{ gap: spacing[5], width: "100%" }}>
         {/* Account Info */}
         <SettingsSection title="Business account">

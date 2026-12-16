@@ -6,12 +6,14 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { EASE_OUT } from "@/lib/motion/uiMotion";
+import { REDUCED_FADE_MS, SPRING_DEFAULT } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 
 /** Drag further than this (px), or flick faster than the velocity, and the sheet closes. */
@@ -68,13 +70,21 @@ export function DismissibleSheet({
     if (visible) {
       setMounted(true);
       drag.set(0);
-      progress.set(withTiming(1, { duration: reduceMotion ? 0 : 280, easing: EASE_OUT }));
+      progress.set(
+        withTiming(1, {
+          duration: reduceMotion ? REDUCED_FADE_MS : 260,
+          easing: EASE_OUT,
+        }),
+      );
       return;
     }
     progress.set(
       withTiming(
         0,
-        { duration: reduceMotion ? 0 : 200, easing: Easing.out(Easing.quad) },
+        {
+          duration: reduceMotion ? REDUCED_FADE_MS : 180,
+          easing: EASE_OUT,
+        },
         (finished) => {
           if (finished) runOnJS(setMounted)(false);
         },
@@ -86,13 +96,15 @@ export function DismissibleSheet({
     .activeOffsetY([-8, 8])
     .failOffsetX([-24, 24])
     .onUpdate((event) => {
-      drag.set(Math.max(0, event.translationY));
+      const dy = event.translationY;
+      // Soft upward rubber-band boundary instead of a hard clamp
+      drag.set(dy < 0 ? dy * 0.15 : dy);
     })
     .onEnd((event) => {
       if (event.translationY > SHEET_DISMISS_DISTANCE || event.velocityY > SHEET_DISMISS_VELOCITY) {
         runOnJS(onClose)();
       } else {
-        drag.set(withTiming(0, { duration: 180, easing: EASE_OUT }));
+        drag.set(withSpring(0, { ...SPRING_DEFAULT, velocity: event.velocityY }));
       }
     });
 

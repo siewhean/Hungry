@@ -265,7 +265,7 @@ function UpdatesTab({
 
       {rows.map((update) => {
         const post = update.postId ? postById.get(update.postId) : undefined;
-        const kindColor = update.kind === "like" ? palette.error : palette.orange;
+        const kindColor = update.kind === "like" ? palette.errorText : palette.orangeText;
         const isUnread = update.isUnread;
         const description =
           update.kind === "follow_request"

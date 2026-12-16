@@ -3,7 +3,6 @@ import { Pressable, View, StyleSheet } from "react-native";
 import Animated, {
   FadeIn,
   FadeOut,
-  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -48,10 +47,7 @@ export function SettingsSection({
   const headerStyle = { marginLeft: spacing[4], color: palette.textSecondary };
 
   return (
-    <Animated.View
-      layout={reduceMotion ? undefined : LinearTransition.duration(FOLD_MS)}
-      style={{ marginBottom: spacing[6] }}
-    >
+    <View style={{ marginBottom: spacing[6] }}>
       {title && canFold ? (
         <Pressable
           accessibilityRole="button"
@@ -124,7 +120,7 @@ export function SettingsSection({
           {description}
         </AppText>
       ) : null}
-    </Animated.View>
+    </View>
   );
 }
 

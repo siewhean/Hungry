@@ -33,7 +33,7 @@ const VALUE_PROPS: { symbol: AppSymbolName; text: string }[] = [
 ];
 
 export function WelcomeScreen({ navigation }: Props) {
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const [choosingArea, setChoosingArea] = useState(false);
   const [areaId, setAreaId] = useState("jurong-west");
   const [budget, setBudget] = useState<number>();
@@ -153,8 +153,8 @@ export function WelcomeScreen({ navigation }: Props) {
         }}
       >
         <Animated.View style={entrance}>
-          {/* Logo + wordmark */}
-          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.06 }}>
+          {/* Header logo + wordmark */}
+          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.05 }}>
             <AccessibleImage
               source={HUNGRY_LOGO_ICON}
               contentFit="contain"
@@ -162,28 +162,35 @@ export function WelcomeScreen({ navigation }: Props) {
               style={{
                 width: HUNGRY_LOGO_STANDARD_SIZE,
                 height: HUNGRY_LOGO_STANDARD_SIZE,
-                marginBottom: 12,
+                marginBottom: spacing[3],
               }}
             />
-            <AppText variant="displaySm" style={{ letterSpacing: -0.5 }}>
+            <AppText variant="h3" style={{ letterSpacing: -0.2 }}>
               Hungry
             </AppText>
-            <AppText variant="bodySmall" tone="secondary" style={{ marginTop: 4 }}>
+            <AppText variant="bodySmall" tone="secondary" style={{ marginTop: spacing[1] }}>
               {"Singapore's dish-first food app"}
             </AppText>
           </View>
 
           {/* Headline */}
-          <View style={{ marginTop: SCREEN_H * 0.07 }}>
-            <AppText variant="display" accessibilityRole="header" style={{ marginBottom: 10 }}>
+          <View style={{ marginTop: SCREEN_H * 0.06 }}>
+            <AppText
+              variant="display"
+              accessibilityRole="header"
+              style={{ marginBottom: spacing[2.5] }}
+            >
               {"Find the dish.\nNot just the\nrestaurant."}
             </AppText>
           </View>
 
           {/* Value props */}
-          <View style={{ marginTop: 28, gap: 14 }}>
+          <View style={{ marginTop: spacing[6], gap: spacing[3] }}>
             {VALUE_PROPS.map((item) => (
-              <View key={item.text} style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+              <View
+                key={item.text}
+                style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}
+              >
                 {/* Decorative symbol: screen readers read the text beside it only. */}
                 <View
                   accessibilityElementsHidden
@@ -191,13 +198,13 @@ export function WelcomeScreen({ navigation }: Props) {
                   style={{
                     width: 40,
                     height: 40,
-                    borderRadius: 12,
-                    backgroundColor: `${palette.orange}18`,
+                    borderRadius: radii.md,
+                    backgroundColor: palette.orangeLight,
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <AppSymbol name={item.symbol} color={palette.orange} size={20} />
+                  <AppSymbol name={item.symbol} color={palette.orangeText} size={20} />
                 </View>
                 <AppText variant="bodyBold" style={{ flex: 1 }}>
                   {item.text}

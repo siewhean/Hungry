@@ -30,7 +30,7 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
       <View
         style={{
           alignItems: "center",
-          backgroundColor: "rgba(10, 14, 23, 0.72)",
+          backgroundColor: palette.overlay,
           flex: 1,
           justifyContent: "center",
           padding: spacing[5],

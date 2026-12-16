@@ -188,9 +188,9 @@ function SheetModeToggle({
               if (!selected) onChange(option.id);
             }}
             style={{
-              backgroundColor: selected ? palette.orange : "transparent",
+              backgroundColor: selected ? palette.orangeControl : "transparent",
               borderRadius: radii.pill,
-              minHeight: 28,
+              minHeight: 36,
               justifyContent: "center",
               paddingHorizontal: spacing[3],
             }}
@@ -198,7 +198,7 @@ function SheetModeToggle({
             <AppText
               variant="micro"
               style={{
-                color: selected ? palette.textOnOrange : palette.textSecondary,
+                color: selected ? palette.textOnPrimary : palette.textSecondary,
                 fontWeight: "700",
               }}
             >
@@ -264,7 +264,13 @@ function MapCardLines({
         </AppText>
         {rating ? (
           <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-            <AppSymbol name="star.fill" fallback={Star} filled size={12} color={palette.starFill} />
+            <AppSymbol
+              name="star.fill"
+              fallback={Star}
+              filled
+              size={12}
+              color={palette.ratingStar}
+            />
             <AppText variant="micro" tone="secondary" numberOfLines={1}>
               {rating}
             </AppText>
@@ -1066,11 +1072,11 @@ export function HomeMapScreen() {
           right: 0,
           zIndex: placesOpen ? zIndex.toast - 1 : zIndex.overlay,
         }}
-        edges={["top"]}
+        edges={["top", "left", "right"]}
       >
         <View
           style={{
-            paddingHorizontal: spacing[3],
+            paddingHorizontal: spacing[4],
             paddingTop: spacing[2],
             gap: spacing[3],
           }}
@@ -1148,8 +1154,14 @@ export function HomeMapScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Clear search"
                   accessibilityHint="Clears the current search query"
-                  hitSlop={12}
+                  hitSlop={8}
                   onPress={clearMapSearch}
+                  style={{
+                    alignItems: "center",
+                    height: 44,
+                    justifyContent: "center",
+                    width: 44,
+                  }}
                 >
                   <AppSymbol name="xmark" fallback={X} color={palette.textMuted} size={18} />
                 </Pressable>
@@ -1341,7 +1353,7 @@ export function HomeMapScreen() {
             <AppSymbol
               name="square.3.layers.3d"
               fallback={Layers}
-              color={palette.orange}
+              color={palette.orangeText}
               size={20}
             />
           </Pressable>
@@ -1389,7 +1401,7 @@ export function HomeMapScreen() {
             <AppSymbol
               name={isCenteredOnUser ? "location.fill" : "location"}
               fallback={LocateFixed}
-              color={palette.orange}
+              color={palette.orangeText}
               size={24}
             />
           </Pressable>
@@ -1404,7 +1416,7 @@ export function HomeMapScreen() {
         animatedPosition={sheetPosition}
         enableDynamicSizing={false}
         enablePanDownToClose={false}
-        enableOverDrag={false}
+        enableOverDrag
         // The cards swipe sideways: the sheet must not claim that drag, or it needs several
         // tries. The grabber strip still moves the sheet.
         enableContentPanningGesture={displayMode === "list"}

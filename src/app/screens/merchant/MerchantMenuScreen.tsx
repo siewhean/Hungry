@@ -698,6 +698,7 @@ export function MerchantMenuScreen() {
                     disabled={isLocked}
                     hitSlop={8}
                     onPress={() => openPriceEdit(dish)}
+                    style={{ justifyContent: "center", minHeight: 44 }}
                   >
                     <AppText variant="bodyBold">{dish.priceRange}</AppText>
                   </Pressable>

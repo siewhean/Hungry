@@ -121,7 +121,7 @@ export function EdgeSwipePages({
         finish();
         return;
       }
-      Animated.spring(panX, { ...SETTLE_SPRING, toValue, useNativeDriver: false }).start(
+      Animated.spring(panX, { ...SETTLE_SPRING, toValue, useNativeDriver: true }).start(
         ({ finished }) => {
           if (finished) finish();
         },

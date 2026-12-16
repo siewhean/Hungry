@@ -82,7 +82,7 @@ export function ForYouCard({
           {pick.matchPercent !== undefined ? (
             <View
               style={{
-                backgroundColor: palette.orange,
+                backgroundColor: palette.orangeControl,
                 borderRadius: radii.pill,
                 left: spacing[3],
                 paddingHorizontal: spacing[3],
@@ -91,7 +91,7 @@ export function ForYouCard({
                 top: spacing[3],
               }}
             >
-              <AppText variant="bodySmallBold" style={{ color: palette.textOnOrange }}>
+              <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
                 {pick.matchPercent}% match
               </AppText>
             </View>
@@ -155,7 +155,7 @@ export function ForYouCard({
             paddingVertical: spacing[1],
           }}
         >
-          <AppText variant="micro" style={{ color: palette.orangeDark }}>
+          <AppText variant="micro" style={{ color: palette.accentText }}>
             {pick.reason}
           </AppText>
         </View>

@@ -477,13 +477,13 @@ export function CraveScreen() {
                 height: 72,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: palette.orange,
+                backgroundColor: palette.orangeControl,
                 borderRadius: componentRadii.iconButton,
               },
-              pressed && { scale: 0.9, opacity: 0.9 },
+              pressed && { transform: [{ scale: 0.96 }], opacity: 0.9 },
             ]}
           >
-            <Heart color={palette.textOnOrange} fill={palette.textOnOrange} size={32} />
+            <Heart color={palette.textOnPrimary} fill={palette.textOnPrimary} size={32} />
           </Pressable>
         </View>
       </SafeAreaView>

@@ -3,7 +3,14 @@ import { Image, Pressable, ScrollView, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AppSymbol, AppText, Badge, Button } from "@/components/ui";
+import {
+  AppSymbol,
+  AppText,
+  Badge,
+  Button,
+  PressableScale,
+  SegmentedPillControl,
+} from "@/components/ui";
 import { getCostumeProgress } from "@/features/mascot/costumeUnlocks";
 import {
   COSTUME_UNLOCK_TARGET,
@@ -118,30 +125,32 @@ export function MascotCustomisationScreen({ navigation }: Props) {
           {MOODS.map((mood) => {
             const active = selectedMood === mood.id;
             return (
-              <Pressable
+              <PressableScale
                 key={mood.id}
                 accessibilityRole="button"
+                haptic
                 onPress={() => {
-                  tapHaptic();
                   setSelectedMood(mood.id);
                 }}
                 style={{
                   backgroundColor: active ? palette.orangeControl : palette.bgSoft,
                   borderRadius: radii.pill,
+                  minHeight: 44,
+                  justifyContent: "center",
                   paddingHorizontal: spacing[3],
-                  paddingVertical: spacing[1.5],
+                  paddingVertical: spacing[2],
                 }}
               >
                 <AppText
                   variant="micro"
                   style={{
-                    color: active ? palette.textOnOrange : palette.textSecondary,
+                    color: active ? palette.textOnPrimary : palette.textSecondary,
                     fontWeight: "700",
                   }}
                 >
                   {mood.label}
                 </AppText>
-              </Pressable>
+              </PressableScale>
             );
           })}
         </ScrollView>
@@ -189,15 +198,15 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 style={{
                   backgroundColor: palette.bgSoft,
                   borderRadius: radii.pill,
-                  height: 8,
+                  height: 4,
                   overflow: "hidden",
                 }}
               >
                 <View
                   style={{
-                    backgroundColor: palette.orange,
+                    backgroundColor: palette.orangeControl,
                     borderRadius: radii.pill,
-                    height: 8,
+                    height: 4,
                     width: `${Math.max(4, Math.round(selectedProgress.ratio * 100))}%`,
                   }}
                 />
@@ -217,46 +226,21 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         ) : null}
       </View>
 
-      {/* Filter Tabs */}
-      <View style={{ flexDirection: "row", gap: spacing[2] }} testID="mascot-filter-tabs">
-        {(
-          [
-            { id: "all", label: `All (${SINGAPORE_NOODLE_COLLECTION_01.length})` },
-            { id: "unlocked", label: `Unlocked (${unlockedSlugs.length})` },
-            {
-              id: "in_progress",
-              label: `In Progress (${SINGAPORE_NOODLE_COLLECTION_01.length - unlockedSlugs.length})`,
-            },
-          ] as const
-        ).map((tab) => {
-          const active = filter === tab.id;
-          return (
-            <Pressable
-              key={tab.id}
-              accessibilityRole="button"
-              onPress={() => setFilter(tab.id)}
-              style={{
-                backgroundColor: active ? palette.orangeControl : palette.surface,
-                borderColor: active ? palette.orangeControl : palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1.5],
-              }}
-            >
-              <AppText
-                variant="micro"
-                style={{
-                  color: active ? palette.textOnOrange : palette.textSecondary,
-                  fontWeight: "700",
-                }}
-              >
-                {tab.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
+      {/* Frosted Liquid Glass Filter Tabs */}
+      <SegmentedPillControl
+        glass
+        testID="mascot-filter-tabs"
+        options={[
+          { value: "all", label: `All (${SINGAPORE_NOODLE_COLLECTION_01.length})` },
+          { value: "unlocked", label: `Unlocked (${unlockedSlugs.length})` },
+          {
+            value: "in_progress",
+            label: `In Progress (${SINGAPORE_NOODLE_COLLECTION_01.length - unlockedSlugs.length})`,
+          },
+        ]}
+        value={filter}
+        onChange={setFilter}
+      />
 
       {/* 3-Column Wardrobe Grid */}
       <View

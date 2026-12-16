@@ -3,7 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AppSymbol, AppText, Button } from "@/components/ui";
+import { AppSymbol, AppText, Button, PressableScale } from "@/components/ui";
 import type { DishDetail } from "@/types/domain";
 import { useHungryTheme } from "@/theme";
 
@@ -39,20 +39,19 @@ function CircleButton({
 }) {
   const { palette, radii } = useHungryTheme();
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={{
         alignItems: "center",
         backgroundColor: palette.mediaScrim,
         borderRadius: radii.pill,
         height: 44,
         justifyContent: "center",
-        opacity: pressed ? 0.8 : 1,
         width: 44,
-      })}
+      }}
     >
       <AppSymbol
         name={symbol}
@@ -60,7 +59,7 @@ function CircleButton({
         size={20}
         weight="semibold"
       />
-    </Pressable>
+    </PressableScale>
   );
 }
 

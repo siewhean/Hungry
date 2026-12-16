@@ -529,7 +529,7 @@ export function MapSurface({
   onViewportChange,
   cameraPadding,
 }: MapSurfaceProps) {
-  const { palette } = useHungryTheme();
+  const { colorScheme, palette } = useHungryTheme();
   const MapboxGL = FEATURE_FLAGS.mockMapboxEnabled || !MAPBOX_ACCESS_TOKEN ? null : getMapboxGL();
   const shouldUseFallback = !MapboxGL;
 
@@ -585,7 +585,11 @@ export function MapSurface({
     >
       <MapboxGL.MapView
         style={styles.map}
-        styleURL="mapbox://styles/mapbox/streets-v12"
+        styleURL={
+          colorScheme === "dark"
+            ? "mapbox://styles/mapbox/dark-v11"
+            : "mapbox://styles/mapbox/streets-v12"
+        }
         // Mapbox's terms require the wordmark and attribution to stay visible.
         attributionEnabled
         compassEnabled={false}
@@ -622,7 +626,7 @@ export function MapSurface({
         }}
       >
         <MapboxGL.Camera
-          animationDuration={500}
+          animationDuration={250}
           animationMode="easeTo"
           centerCoordinate={toMapboxPosition(centerCoordinate)}
           padding={{

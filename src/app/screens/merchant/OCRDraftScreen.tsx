@@ -235,7 +235,7 @@ export function OCRDraftScreen() {
                 <View>
                   <AppText variant="bodyBold">{draft.name}</AppText>
                   {typeof draft.price === "number" && draft.price > 0 ? (
-                    <AppText variant="body" style={{ color: palette.orange }}>
+                    <AppText variant="body" style={{ color: palette.orangeText }}>
                       S${draft.price.toFixed(2)}
                     </AppText>
                   ) : null}

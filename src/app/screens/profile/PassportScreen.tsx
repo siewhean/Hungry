@@ -417,7 +417,7 @@ export function PassportScreen({ navigation }: Props) {
         >
           <View
             style={{
-              backgroundColor: palette.navy,
+              backgroundColor: palette.passportCover,
               borderRadius: componentRadii.card,
               gap: spacing[4],
               overflow: "hidden",
@@ -480,14 +480,14 @@ export function PassportScreen({ navigation }: Props) {
                 <View style={{ alignItems: "baseline", flexDirection: "row" }}>
                   <NumericText
                     value={String(totalStamps)}
-                    variant="h3"
+                    variant="displayBold"
                     style={{ color: palette.textOnDark }}
                   />
-                  <AppText variant="h3" style={{ color: palette.textOnDark }}>
+                  <AppText variant="h3" style={{ color: palette.inverseTextSecondary }}>
                     {` / ${PASSPORT_STAMP_DEFINITIONS.length} stamps`}
                   </AppText>
                 </View>
-                <AppText variant="bodySmallBold" style={{ color: palette.amber }}>
+                <AppText variant="bodySmallBold" style={{ color: palette.passportGold }}>
                   {passportRankTitle(totalStamps)}
                 </AppText>
               </View>
@@ -496,13 +496,13 @@ export function PassportScreen({ navigation }: Props) {
                 style={{
                   backgroundColor: palette.inverseIndicator,
                   borderRadius: radii.pill,
-                  height: spacing[2],
+                  height: 4,
                   overflow: "hidden",
                 }}
               >
                 <View
                   style={{
-                    backgroundColor: palette.orange,
+                    backgroundColor: palette.passportGold,
                     height: "100%",
                     width: `${(totalStamps / PASSPORT_STAMP_DEFINITIONS.length) * 100}%`,
                   }}

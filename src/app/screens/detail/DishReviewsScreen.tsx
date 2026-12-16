@@ -35,7 +35,7 @@ const PAGE_SIZE = 50;
  * here, so it never grows into an endless scroll.
  */
 export function DishReviewsScreen({ navigation, route }: Props) {
-  const { spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const dishId = route.params?.dishId ?? "";
   const profile = useProfileStore((state) => state.profile);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
@@ -137,8 +137,15 @@ export function DishReviewsScreen({ navigation, route }: Props) {
       <Screen title={dish ? `Reviews · ${dish.name}` : "Reviews"}>
         <View style={{ gap: spacing[3] }} testID="dish-reviews-screen">
           {status === "loading" ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-              <ActivityIndicator />
+            <View
+              style={{
+                alignItems: "center",
+                flexDirection: "row",
+                gap: spacing[2],
+                paddingVertical: spacing[4],
+              }}
+            >
+              <ActivityIndicator color={palette.orangeControl} />
               <AppText variant="bodySmall" tone="secondary">
                 Loading reviews...
               </AppText>
@@ -158,6 +165,16 @@ export function DishReviewsScreen({ navigation, route }: Props) {
             <EmptyState
               title="No written reviews yet"
               body="Ratings without words are counted on the dish page."
+              ctaLabel={dishId ? "Write a review" : undefined}
+              onPress={
+                dishId
+                  ? () =>
+                      navigation.navigate("ReviewStack", {
+                        screen: "ReviewMain",
+                        params: { dishId },
+                      })
+                  : undefined
+              }
             />
           ) : (
             <>

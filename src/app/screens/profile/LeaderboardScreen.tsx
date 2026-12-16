@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Switch, View } from "react-native";
+import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -21,6 +21,7 @@ import {
   ListRow,
   SegmentedControl,
 } from "@/components/ui";
+import { AnimatedSwitch } from "@/components/ui/AnimatedSwitch";
 import { useFollowPress } from "@/features/profile/useFollowPress";
 import { rankCardModel } from "@/features/foodPortfolio/shareCards";
 import {
@@ -112,14 +113,14 @@ function Podium({
               style={{
                 alignItems: "center",
                 alignSelf: "stretch",
-                backgroundColor: first ? palette.orange : palette.amber,
+                backgroundColor: first ? palette.orangeControl : palette.amber,
                 borderTopLeftRadius: componentRadii.card,
                 borderTopRightRadius: componentRadii.card,
                 height: PODIUM_STEP_HEIGHT[index],
                 justifyContent: "center",
               }}
             >
-              <AppText variant="h2" style={{ color: palette.textOnOrange }}>
+              <AppText variant="h2" style={{ color: first ? palette.textOnPrimary : palette.text }}>
                 {row.rank}
               </AppText>
             </View>
@@ -455,7 +456,7 @@ export function LeaderboardScreen({ navigation }: Props) {
               <AppText variant="micro" tone="secondary">
                 Your Portfolio points
               </AppText>
-              <AppText variant="h1">{Math.round(summary.totalPoints)}</AppText>
+              <AppText variant="displaySm">{Math.round(summary.totalPoints)}</AppText>
               <AppText variant="bodySmall" tone="secondary">
                 {`This week ${rankLabel(summary.activeWeekRank)} · ${Math.round(summary.weekPoints)} pts`}
               </AppText>
@@ -525,7 +526,7 @@ export function LeaderboardScreen({ navigation }: Props) {
               }}
             >
               <AppText variant="body">Show me on leaderboards</AppText>
-              <Switch
+              <AnimatedSwitch
                 accessibilityLabel="Show me on leaderboards"
                 value={visibleOnBoard}
                 disabled={savingVisibility}

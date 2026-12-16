@@ -8,6 +8,10 @@ export function SignupHandleField({
   value: string;
   onChangeText: (value: string) => void;
 }) {
+  const handleError =
+    value && !isValidProfileHandle(value)
+      ? "Use 3 to 24 letters, numbers or underscores."
+      : undefined;
   return (
     <Input
       label="Public handle (optional)"
@@ -17,11 +21,8 @@ export function SignupHandleField({
       autoCapitalize="none"
       autoCorrect={false}
       maxLength={25}
-      errorText={
-        value && !isValidProfileHandle(value)
-          ? "Use 3 to 24 letters, numbers or underscores."
-          : undefined
-      }
+      error={Boolean(handleError)}
+      errorText={handleError}
     />
   );
 }

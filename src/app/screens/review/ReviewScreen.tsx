@@ -825,7 +825,7 @@ export function ReviewScreen({ navigation, route }: Props) {
   const dishSection = (
     <View style={{ gap: spacing[3] }} onLayout={rememberSectionY("dish")}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
-        <AppSymbol name="dish" size={18} color={palette.orange} />
+        <AppSymbol name="dish" size={18} color={palette.orangeText} />
         <AppText variant="h3">What did you eat?</AppText>
       </View>
 
@@ -834,7 +834,7 @@ export function ReviewScreen({ navigation, route }: Props) {
           style={{
             padding: spacing[3],
             backgroundColor: palette.bgSoft,
-            borderColor: palette.orange,
+            borderColor: palette.orangeControl,
           }}
         >
           <View style={{ flexDirection: "row", gap: spacing[3], alignItems: "center" }}>
@@ -876,7 +876,7 @@ export function ReviewScreen({ navigation, route }: Props) {
                 justifyContent: "center",
               }}
             >
-              <AppText variant="bodySmallBold" style={{ color: palette.orange }}>
+              <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
                 Change
               </AppText>
             </Pressable>

@@ -14,6 +14,7 @@ type Props = {
   /** The stall page puts Share in the opposite corner with the same round button. */
   icon?: ComponentType<{ color?: string; size?: number }>;
   side?: "left" | "right";
+  rightOffset?: number;
   /**
    * Animated style for the round chip behind the glyph (its opacity). The header fades the chip
    * out as the bar fades in, so no ring or shadow is left over the bar. The glyph stays.
@@ -27,10 +28,12 @@ export function FloatingBackButton({
   accessibilityLabel = "Go back",
   icon: Icon = BackSymbol,
   side = "left",
+  rightOffset,
   chipStyle,
 }: Props) {
-  const { palette, radii, shadows, spacing } = useHungryTheme();
+  const { palette, radii, reducedTransparency, shadows, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
+  const edgeOffset = side === "right" && rightOffset !== undefined ? rightOffset : spacing[4];
   return (
     <PressableScale
       accessibilityRole="button"
@@ -44,7 +47,7 @@ export function FloatingBackButton({
         alignItems: "center",
         height: 44,
         justifyContent: "center",
-        [side]: spacing[4],
+        [side]: edgeOffset,
         position: "absolute",
         top: insets.top + spacing[2],
         width: 44,
@@ -56,8 +59,10 @@ export function FloatingBackButton({
           StyleSheet.absoluteFill,
           shadows.card,
           {
-            backgroundColor: palette.detailHeaderSurface,
-            borderColor: palette.detailHeaderBorder,
+            backgroundColor: reducedTransparency
+              ? palette.glassFallbackBg
+              : palette.detailHeaderSurface,
+            borderColor: reducedTransparency ? palette.border : palette.detailHeaderBorder,
             borderRadius: radii.pill,
             borderWidth: StyleSheet.hairlineWidth,
           },

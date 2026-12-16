@@ -96,11 +96,16 @@ export function TopPicksHeroCard({
             </AppText>
           </View>
         </View>
-        <Pressable onPress={onSwipeMore} hitSlop={8} accessibilityRole="button">
+        <PressableScale
+          onPress={onSwipeMore}
+          hitSlop={8}
+          accessibilityRole="button"
+          style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing[1] }}
+        >
           <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
             Swipe more
           </AppText>
-        </Pressable>
+        </PressableScale>
       </View>
 
       <PressableScale
@@ -129,7 +134,7 @@ export function TopPicksHeroCard({
             {explanation.matchPercent !== null ? (
               <Badge label={`${explanation.matchPercent}% match`} tone="success" />
             ) : null}
-            {explanation.chips.slice(0, 2).map((chip) => (
+            {explanation.chips.slice(0, 1).map((chip) => (
               <Badge key={chip} label={chip} tone="neutral" />
             ))}
           </View>
@@ -160,7 +165,7 @@ export function TopPicksHeroCard({
       <View style={{ flexDirection: "row", gap: spacing[2] }}>
         <Button
           label="Directions"
-          leftIcon={<AppSymbol color={palette.textOnOrange} name="location" size={16} />}
+          leftIcon={<AppSymbol color={palette.textOnPrimary} name="location" size={16} />}
           onPress={() => onDirections(hero)}
           size="sm"
           style={{ flex: 1 }}

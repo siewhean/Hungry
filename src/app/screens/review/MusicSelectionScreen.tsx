@@ -137,13 +137,13 @@ function WaveformIndicator({
 }) {
   const { palette } = useHungryTheme();
 
-  // Create 5 animated bars
+  // Create 5 animated bars (normalized 0..1 scaleY for GPU native driver)
   const bars = useRef([
-    new Animated.Value(6),
-    new Animated.Value(12),
-    new Animated.Value(8),
-    new Animated.Value(16),
-    new Animated.Value(10),
+    new Animated.Value(0.35),
+    new Animated.Value(0.65),
+    new Animated.Value(0.45),
+    new Animated.Value(0.85),
+    new Animated.Value(0.55),
   ]).current;
 
   useEffect(() => {
@@ -154,37 +154,39 @@ function WaveformIndicator({
         return Animated.loop(
           Animated.sequence([
             Animated.timing(val, {
-              toValue: base + 8,
+              toValue: Math.min(1, base + 0.3),
               duration: 200 + Math.random() * 150,
-              useNativeDriver: false,
+              useNativeDriver: true,
               easing: Easing.bezier(0.4, 0, 0.2, 1),
             }),
             Animated.timing(val, {
-              toValue: base - 4,
+              toValue: Math.max(0.2, base - 0.25),
               duration: 200 + Math.random() * 150,
-              useNativeDriver: false,
+              useNativeDriver: true,
               easing: Easing.bezier(0.4, 0, 0.2, 1),
             }),
           ]),
         );
       };
 
-      animation = Animated.parallel(bars.map((b, i) => createAnim(b, [6, 12, 8, 16, 10][i])));
+      animation = Animated.parallel(
+        bars.map((b, i) => createAnim(b, [0.35, 0.65, 0.45, 0.75, 0.55][i])),
+      );
       animation.start();
     } else if (isActive && isPaused) {
       // Static but varied based on slider position
       bars.forEach((b, i) => {
         const seed = (position + i) % 10;
-        const staticHeight = 6 + seed * 1.5;
+        const staticScale = 0.25 + seed * 0.075;
         Animated.timing(b, {
-          toValue: staticHeight,
+          toValue: staticScale,
           duration: 300,
-          useNativeDriver: false,
+          useNativeDriver: true,
         }).start();
       });
     } else {
       // Hidden or minimal
-      bars.forEach((b) => b.setValue(4));
+      bars.forEach((b) => b.setValue(0.2));
     }
 
     return () => {
@@ -202,8 +204,9 @@ function WaveformIndicator({
           style={[
             styles.waveformBar,
             {
-              height: anim,
-              backgroundColor: isPaused ? palette.textMuted : palette.orange,
+              height: 22,
+              transform: [{ scaleY: anim }],
+              backgroundColor: isPaused ? palette.textMuted : palette.orangeControl,
               opacity: isPaused ? 0.6 : 1,
             },
           ]}

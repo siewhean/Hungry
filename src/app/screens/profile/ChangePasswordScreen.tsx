@@ -114,7 +114,7 @@ export function ChangePasswordScreen() {
   });
 
   return (
-    <ProfileScreenShell title="Change password" testID="change-password-screen">
+    <ProfileScreenShell title="Change password" testID="change-password-screen" keyboardAvoiding>
       <Card>
         <View style={{ gap: spacing[3] }}>
           <Controller

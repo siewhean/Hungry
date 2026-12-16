@@ -142,7 +142,7 @@ export function StallRailCard({
                 paddingVertical: 2,
               }}
             >
-              <AppSymbol name="rating" size={11} color={palette.starFill} />
+              <AppSymbol name="rating" size={11} color={palette.ratingStar} />
               <AppText variant="micro">{rating.toFixed(1)}</AppText>
             </View>
           ) : null}
