@@ -25,11 +25,9 @@ const dishReviewCard = read("src/components/dish/DishReviewCard.tsx");
 
 test("stall reviews are one newest-first query naming each dish, with a write-review path", () => {
   assert.doesNotMatch(stallDetail, /getReviewsForDish/);
-  assert.match(stallDetail, /const targetVenueId = venue\?\.id;/);
-  assert.match(
-    stallDetail,
-    /const optionalVenueId =\s*usesStallMenuPages && menuStatus === "loading" \? undefined : targetVenueId;/,
-  );
+  assert.match(stallDetail, /const targetVenueId = venue\?\.id \?\? \(venueId \|\| undefined\);/);
+  // Reviews load alongside the header and menu (speed audit 2026-12-16).
+  assert.match(stallDetail, /const optionalVenueId = targetVenueId;/);
   assert.match(
     stallDetail,
     /reviews\.listRecentReviewsPage\(\{\s*venueId: optionalVenueId,\s*limit: STALL_COMMUNITY_REVIEW_LIMIT,/,

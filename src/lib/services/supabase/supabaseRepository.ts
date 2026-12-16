@@ -1919,15 +1919,18 @@ export async function getSavedDishCardsViaRpc(
   if (ids.length === 0) return [];
   const client = getSupabaseClient();
   if (!client || !isSupabaseConfigured()) return undefined;
-  const details = await getItemDetailsViaRpc({ dishIds: ids, stallIds: [] });
-  if (!details) return undefined;
-
-  const refResults = await Promise.all(
-    chunkIds(ids, DISH_BATCH_SIZE).map((chunk) =>
-      // n-plus-one-ok: one read per 200 ids, issued together
-      client.from("dishes").select("id,venue_id,rating_avg,review_count").in("id", chunk),
+  // The details and the stall references need only the dish ids, so they go out together
+  // (they used to run one after the other: one round trip saved on Saved).
+  const [details, refResults] = await Promise.all([
+    getItemDetailsViaRpc({ dishIds: ids, stallIds: [] }),
+    Promise.all(
+      chunkIds(ids, DISH_BATCH_SIZE).map((chunk) =>
+        // n-plus-one-ok: one read per 200 ids, issued together
+        client.from("dishes").select("id,venue_id,rating_avg,review_count").in("id", chunk),
+      ),
     ),
-  );
+  ]);
+  if (!details) return undefined;
   const refs = new Map<string, Row>();
   for (const result of refResults) {
     if (result.error || !Array.isArray(result.data)) return undefined;

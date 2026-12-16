@@ -597,7 +597,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
     venue?.unitNumber,
   ]);
 
-  const targetVenueId = venue?.id;
+  // The menu starts with the header, from the stall id the page opened with, so the two load
+  // together instead of the menu waiting for the header (speed audit 2026-12-16).
+  const targetVenueId = venue?.id ?? (venueId || undefined);
   useEffect(() => {
     let active = true;
     menuGeneration.current += 1;
@@ -663,8 +665,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
     targetVenueId,
   ]);
 
-  const optionalVenueId =
-    usesStallMenuPages && menuStatus === "loading" ? undefined : targetVenueId;
+  // Reviews, promotions and claim status load alongside the header and menu. They used to wait
+  // for the menu, which added a whole round trip before the reviews showed.
+  const optionalVenueId = targetVenueId;
 
   useEffect(() => {
     const pendingLocally = hasPendingClaimForVenue(profile.id, venueId);

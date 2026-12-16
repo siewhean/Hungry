@@ -95,6 +95,7 @@ import {
 } from "@/features/review/reviewDraft";
 import type { ReviewStackParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
 import type { DishDetail, TasteKey } from "@/types/domain";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 
 /** The optional fold opens and closes in 200ms: the chevron turns and the content fades in. */
 
@@ -675,6 +676,7 @@ export function ReviewScreen({ navigation, route }: Props) {
             }
           : undefined,
       });
+      noteReviewWritten();
       if (withPortfolioEntry && submitted?.portfolioPostId) {
         const { usePublishedPostStore } =
           require("@/store/usePublishedPostStore") as typeof import("@/store/usePublishedPostStore");
