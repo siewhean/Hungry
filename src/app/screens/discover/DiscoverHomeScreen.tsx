@@ -300,6 +300,50 @@ export function isTreatBite(
   return TREAT_STALL_NAME.test(stall) && !SAVOURY_CAKE_NAME.test(stall);
 }
 
+/** Breads, buns and toast: fine now and then, but not what most people eat for lunch or dinner. */
+const BREAD_NAME =
+  /\b(?:bread|toast|buns?|baguettes?|loaf|loaves|croissants?|bagels?|brioche|focaccia|danish|scones?)\b|面包|吐司/i;
+const BREAD_STALL_NAME = /\bbread|\bbakery\b|\bbakers?\b|\bbaguette\b|\bboulangerie\b/i;
+
+/** A drink, which the dietary dishes row never shows. */
+export function isDrinkBite(bite: Pick<Bite, "foodCategory" | "foodTypeTag">): boolean {
+  const group = bite.foodCategory ?? (bite.foodTypeTag ? foodGroupOf(bite.foodTypeTag) : null);
+  return group === "Drinks";
+}
+
+/** A dish people eat for lunch or dinner: a meal group, and not a treat or a bread. */
+export function isLunchOrDinnerBite(
+  bite: Pick<Bite, "foodCategory" | "foodTypeTag"> & { dishName?: string; venueName?: string },
+): boolean {
+  if (!isMealBite(bite) || isTreatBite(bite)) return false;
+  return !BREAD_NAME.test(bite.dishName ?? "") && !BREAD_STALL_NAME.test(bite.venueName ?? "");
+}
+
+/** One bread, dessert or snack after every this many lunch or dinner dishes. */
+const DIETARY_ROW_MEALS_PER_EXTRA = 5;
+/** At most this many breads, desserts or snacks after the lunch and dinner dishes run out. */
+const DIETARY_ROW_TRAILING_EXTRAS = 2;
+
+/**
+ * Lunch and dinner dishes first, in the order given, with the odd bread, dessert or snack
+ * between them so the row is mostly proper meals.
+ */
+export function mixMealsFirst<
+  T extends Pick<Bite, "foodCategory" | "foodTypeTag" | "dishName" | "venueName">,
+>(bites: readonly T[]): T[] {
+  const meals = bites.filter(isLunchOrDinnerBite);
+  const extras = bites.filter((bite) => !isLunchOrDinnerBite(bite));
+  const out: T[] = [];
+  let next = 0;
+  meals.forEach((meal, index) => {
+    out.push(meal);
+    if ((index + 1) % DIETARY_ROW_MEALS_PER_EXTRA === 0 && next < extras.length) {
+      out.push(extras[next++]);
+    }
+  });
+  return [...out, ...extras.slice(next, next + DIETARY_ROW_TRAILING_EXTRAS)];
+}
+
 export function DiscoverHomeScreen({
   onLiveFeedReady,
   onLiveFeedUnavailable,
@@ -1609,25 +1653,22 @@ export function DiscoverHomeScreen({
       return { dietaryNearbyCards: [] as Bite[], dietaryNearbyMealCount: 0 };
     // Some menus list one dish twice ("Veggie Delite" and "Veggie Delite™"): show it once a stall.
     const seen = new Set<string>();
-    // Proper dishes, not cakes or drinks: a dietary need asks what the diner can eat for a meal.
-    const meals = moreVegetarian.bites.filter((bite) => !isTreatBite(bite));
-    const bites = meals.filter((bite) => {
+    const bites = moreVegetarian.bites.filter((bite) => {
+      if (isDrinkBite(bite)) return false;
       const key = `${bite.venueId}:${bite.dishName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-    // Lunch and dinner dishes first; snacks and unlabelled dishes only after them.
-    const lunchOrDinner = bites.filter((bite) => isMealBite(bite));
-    const ordered = [...lunchOrDinner, ...bites.filter((bite) => !isMealBite(bite))];
+    const mealCount = bites.filter(isLunchOrDinnerBite).length;
     if (!inMallMode) {
-      return { dietaryNearbyCards: ordered, dietaryNearbyMealCount: lunchOrDinner.length };
+      return { dietaryNearbyCards: mixMealsFirst(bites), dietaryNearbyMealCount: mealCount };
     }
-    const here = ordered.filter((bite) => bite.buildingId === currentPlaceId);
-    const nearby = ordered.filter((bite) => bite.buildingId !== currentPlaceId);
+    const here = bites.filter((bite) => bite.buildingId === currentPlaceId);
+    const nearby = bites.filter((bite) => bite.buildingId !== currentPlaceId);
     return {
-      dietaryNearbyCards: [...here, ...nearby],
-      dietaryNearbyMealCount: lunchOrDinner.length,
+      dietaryNearbyCards: [...mixMealsFirst(here), ...mixMealsFirst(nearby)],
+      dietaryNearbyMealCount: mealCount,
     };
   }, [currentPlaceId, inMallMode, moreVegetarian.bites, vegetarianEndlessRequest]);
   // The nearest dishes for a need can be mostly cakes and drinks (a bakery next door), which the
