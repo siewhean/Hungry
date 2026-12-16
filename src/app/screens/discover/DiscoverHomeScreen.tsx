@@ -79,6 +79,7 @@ import {
 } from "@/lib/ai/recommendationEngine";
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { orderHawkerClassics } from "@/features/discover/hawkerClassics";
+import { DIETARY_FILTER_FLAGS } from "@/features/search/browseFilters";
 import { describeDietaryNeeds, HOME_CHEAP_PRICE_LIMIT } from "@/features/discover/homeFilters";
 import { buildBiteLabel } from "@/features/discover/biteLabel";
 import {
@@ -1555,9 +1556,17 @@ export function DiscoverHomeScreen({
   // own at the top of Home, nearest first; in a mall or food centre, that place's dishes first.
   const dietaryNearbyCards = useMemo(() => {
     if (!vegetarianEndlessRequest) return [];
-    if (!inMallMode) return moreVegetarian.bites;
-    const here = moreVegetarian.bites.filter((bite) => bite.buildingId === currentPlaceId);
-    const nearby = moreVegetarian.bites.filter((bite) => bite.buildingId !== currentPlaceId);
+    // Some menus list one dish twice ("Veggie Delite" and "Veggie Delite™"): show it once a stall.
+    const seen = new Set<string>();
+    const bites = moreVegetarian.bites.filter((bite) => {
+      const key = `${bite.venueId}:${bite.dishName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (!inMallMode) return bites;
+    const here = bites.filter((bite) => bite.buildingId === currentPlaceId);
+    const nearby = bites.filter((bite) => bite.buildingId !== currentPlaceId);
     return [...here, ...nearby];
   }, [currentPlaceId, inMallMode, moreVegetarian.bites, vegetarianEndlessRequest]);
   const hereStalls = useMemo<HereStall[]>(() => {
@@ -2277,6 +2286,17 @@ export function DiscoverHomeScreen({
         title={`${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
         seeAllLabel={`See all ${describeDietaryNeeds(catalogDietaryFlags)} dishes near you`}
         cards={dietaryNearbyCards}
+        // See all opens the dish list with the same dietary filter, not the nearby dishes list.
+        onSeeAll={() => {
+          const filters = Object.entries(DIETARY_FILTER_FLAGS)
+            .filter(([, flag]) => flag && catalogDietaryFlags.includes(flag))
+            .map(([label]) => label);
+          navigation.navigate("SearchResults", {
+            browseMode: "dishes",
+            ...(filters.length ? { initialFilter: filters.join(",") } : {}),
+            source: "discover_chip",
+          });
+        }}
         onReachEnd={moreVegetarian.loadMore}
         isLoadingMore={moreVegetarian.isLoadingMore}
         initialCount={RAIL_PAGE_SIZE}
