@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Puts migration 20261216230000 (smarter meal picks, and the fix for pushes not sending) on the live VM,
+# and switches the push worker on. Run on the Mac from a Hungry checkout that has fetched the branch:
+#   git fetch origin claude/smart-meal-push
+#   bash <(git show origin/claude/smart-meal-push:ops/oci/hungry-prod/smart-push-20261216/apply.sh) trial
+#   ... apply     (backs up the database first, then applies in one transaction and records the ledger row)
+#   ... vault     (stores the worker URL and token in Vault so the 10 minute job calls send-notifications)
+# Undo for apply: supabase/rollbacks/20261216230000_smart_mealtime_push.down.sql, then delete the ledger row.
+# Live keeps PostGIS (and maybe pgvector) in another schema than the migration names, so the schema names
+# are read from the database and substituted, as catchup-20261216 did.
+set -euo pipefail
+MODE="${1:?trial, apply or vault}"
+VM="${VM:-opc@129.146.6.204}"
+VM_KEY="${VM_KEY:-$HOME/.ssh/matchday-c5-staging-oracle.key}"
+REF="${REF:-origin/claude/smart-meal-push}"
+SSH=(ssh -i "$VM_KEY" -o IdentitiesOnly=yes "$VM")
+DB=(docker exec -i hungry-prod-db psql -U postgres -X -v ON_ERROR_STOP=1)
+
+schema_of() {
+  "${SSH[@]}" "docker exec hungry-prod-db psql -U postgres -XAtc \"select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = '$1'\""
+}
+
+build_sql() {
+  local gis vec
+  gis="$(schema_of postgis)"; vec="$(schema_of vector)"
+  [ -n "$gis" ] && [ -n "$vec" ] || { echo "postgis or vector extension not found" >&2; exit 1; }
+  echo "-- postgis in $gis, vector in $vec" >&2
+  git show "$REF:supabase/migrations/20261216230000_smart_mealtime_push.sql" | sed \
+    -e "s/extensions\.st_/$gis.st_/g" \
+    -e "s/extensions\.geography/$gis.geography/g" \
+    -e "s/operator(extensions\.<->)/operator($gis.<->)/g" \
+    -e "s/extensions\.vector/$vec.vector/g" \
+    -e "s/operator(extensions\.<=>)/operator($vec.<=>)/g"
+  cat <<'SQL'
+insert into supabase_migrations.schema_migrations (version, name)
+values ('20261216230000', 'smart_mealtime_push') on conflict do nothing;
+select m as meal, public.enqueue_mealtime_notifications(m) as queued_now
+from unnest(array['breakfast', 'lunch', 'dinner', 'supper']) m;
+SQL
+}
+
+case "$MODE" in
+  trial)
+    { echo "begin;"; build_sql; echo "rollback;"; } | "${SSH[@]}" "${DB[*]}"
+    echo "Trial finished and rolled back: nothing changed."
+    ;;
+  apply)
+    "${SSH[@]}" "docker exec hungry-prod-db pg_dump -U postgres -Fc -d postgres > ~/hungry-backup-before-smart-push-20261216.dump && ls -lh ~/hungry-backup-before-smart-push-20261216.dump"
+    { echo "begin;"; build_sql; echo "commit;"; } | "${SSH[@]}" "${DB[*]}"
+    echo "Applied 20261216230000 on live."
+    ;;
+  vault)
+    # The token is read on the VM from .env.functions and handed to psql as an environment variable
+    # (\getenv): it is never printed or put on a command line. The URL is the functions container on
+    # the VM's Docker network.
+    "${SSH[@]}" 'NOTIFICATION_WORKER_TOKEN="$(grep "^NOTIFICATION_WORKER_TOKEN=" /opt/hungry-prod/.env.functions | cut -d= -f2-)"
+      export NOTIFICATION_WORKER_TOKEN
+      [ -n "$NOTIFICATION_WORKER_TOKEN" ] || { echo "NOTIFICATION_WORKER_TOKEN is not set in /opt/hungry-prod/.env.functions"; exit 1; }
+      docker exec -i -e NOTIFICATION_WORKER_TOKEN hungry-prod-db psql -U postgres -X -q -v ON_ERROR_STOP=1' <<'SQL'
+\getenv token NOTIFICATION_WORKER_TOKEN
+\set url 'http://functions:9000/send-notifications'
+select vault.create_secret(:'token', 'notification_worker_token')
+where not exists (select 1 from vault.secrets where name = 'notification_worker_token');
+select vault.update_secret(id, :'token') from vault.secrets where name = 'notification_worker_token';
+select vault.create_secret(:'url', 'notification_worker_url')
+where not exists (select 1 from vault.secrets where name = 'notification_worker_url');
+select vault.update_secret(id, :'url') from vault.secrets where name = 'notification_worker_url';
+\pset format unaligned
+select 'Vault set: ' || string_agg(name, ', ' order by name) from vault.secrets where name like 'notification_worker_%';
+SQL
+    ;;
+  *) echo "Use trial, apply or vault." >&2; exit 2 ;;
+esac
