@@ -126,7 +126,9 @@ function scoreCandidate(
     sessionLikedFamilies?: ReadonlySet<string>;
   },
 ): ScoredCandidate {
-  const course = classifyDishCourse(bite, dish);
+  const course = classifyDishCourse(bite, dish, {
+    breadIsMeal: options.mealPeriod === "breakfast" || options.coursePolicy === "teaTime",
+  });
   const venueTier = classifyVenueTier(bite);
   const family = getFoodFamilyKey(bite, dish);
 

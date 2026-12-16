@@ -24,6 +24,11 @@ const DRINK_FOOD_TYPES = new Set([
   "cocktails & mocktails",
   "beverages",
   "drinks",
+  // Dish types as labelled on 2026-12-15.
+  "kopi & teh",
+  "juices & smoothies",
+  "milk & chocolate drinks",
+  "alcoholic drinks",
 ]);
 
 const DESSERT_FOOD_TYPES = new Set([
@@ -45,7 +50,22 @@ const DESSERT_FOOD_TYPES = new Set([
   "signature puffs",
   "snacks",
   "cookies & brownies",
+  // Dish types as labelled on 2026-12-15.
+  "bread & pastries",
+  "local desserts",
+  "cookies & biscuits",
+  "desserts (other)",
+  "donuts & churros",
+  "waffles & pancakes",
+  "snacks & sides",
 ]);
+
+/** Food groups as labelled on 2026-12-15 that are a treat or a light bite, not a meal. */
+const TREAT_FOOD_CATEGORIES = new Set(["bakery & desserts", "snacks & sides"]);
+
+/** Breads and buns: fine now and then, but not what most people eat for lunch or dinner. */
+const BREAD_NAME_RE =
+  /\b(bread|toast|buns?|baguettes?|loaf|loaves|croissants?|bagels?|brioche|focaccia|danish|scones?)\b|面包|吐司/i;
 
 const DRINK_BRAND_RE =
   /\b(koi\s*th[eé]|liho|itea|chicha\s*san\s*chen|gong\s*cha|playmade|chagee|boost\s*juice|mixue|starbucks|luckin|zus\s*coffee|flash\s*coffee|kenangan|mr\s*coconut|each\s*a\s*cup|heytea|nayuki|r&b\s*tea|tiger\s*sugar|hollin)\b/i;
@@ -156,8 +176,15 @@ const STOP_WORDS = new Set([
  */
 export function classifyDishCourse(
   bite: Pick<Bite, "dishName"> &
-    Partial<Pick<Bite, "venueName" | "course" | "foodTypeTag" | "cuisineTags" | "sectionTags">>,
+    Partial<
+      Pick<
+        Bite,
+        "venueName" | "course" | "foodTypeTag" | "foodCategory" | "cuisineTags" | "sectionTags"
+      >
+    >,
   dish?: Pick<DishDetail, "course" | "foodTypeTag" | "availabilityFlags">,
+  /** At breakfast a toast or a bun is the meal, so bread stays "food" then. */
+  options?: { breadIsMeal?: boolean },
 ): DishCourseCategory {
   const name = bite.dishName;
   const venue = bite.venueName ?? "";
@@ -194,7 +221,20 @@ export function classifyDishCourse(
   if (course === "dessert & bakery") return "dessert";
   if (course === "main" || course === "side") return "food";
 
+  // The labelled food group: cakes, breads and snacks rank as treats, drinks as drinks.
+  const category = bite.foodCategory?.trim().toLowerCase();
+  if (category === "drinks") return FOOD_GUARD_RE.test(name) ? "food" : "drink";
+  if (category && TREAT_FOOD_CATEGORIES.has(category)) return "dessert";
+
   if (DESSERT_NAME_RE.test(name) && !/\b(set|meal|combo)\b/i.test(name)) {
+    return "dessert";
+  }
+  // Bread, buns and toast are a light bite rather than lunch or dinner, unless part of a set.
+  if (
+    !options?.breadIsMeal &&
+    BREAD_NAME_RE.test(name) &&
+    !/\b(set|meal|combo|burger|sandwich)\b/i.test(name)
+  ) {
     return "dessert";
   }
   if (DRINK_NAME_RE.test(name) && !FOOD_GUARD_RE.test(name)) {
