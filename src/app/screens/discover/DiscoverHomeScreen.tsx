@@ -1548,6 +1548,14 @@ export function DiscoverHomeScreen({
     profile.maxDishBudget,
     profile.tasteVector,
   ]);
+  // In a mall or food centre Home shows "For you" and "What's here" instead of the rails, so the
+  // vegetarian dishes read from the catalogue get their own row there, this place's first.
+  const placeVegetarianCards = useMemo(() => {
+    if (!inMallMode || !vegetarianEndlessRequest) return [];
+    const here = moreVegetarian.bites.filter((bite) => bite.buildingId === currentPlaceId);
+    const nearby = moreVegetarian.bites.filter((bite) => bite.buildingId !== currentPlaceId);
+    return [...here, ...nearby];
+  }, [currentPlaceId, inMallMode, moreVegetarian.bites, vegetarianEndlessRequest]);
   const hereStalls = useMemo<HereStall[]>(() => {
     if (!inMallMode) return [];
     const dishesByVenueId = new Map<string, DishDetail[]>();
@@ -3071,7 +3079,7 @@ export function DiscoverHomeScreen({
                     />
                   ))}
                 </RailScrollView>
-              ) : !isSupabaseDiscoveryFeedLoading ? (
+              ) : !isSupabaseDiscoveryFeedLoading && placeVegetarianCards.length === 0 ? (
                 <EmptyState
                   title="Nothing to suggest yet"
                   body="Adjust your dietary needs to see more."
@@ -3081,6 +3089,22 @@ export function DiscoverHomeScreen({
                 />
               ) : null}
             </View>
+            {placeVegetarianCards.length > 0 ? (
+              <DiscoverBiteRail
+                {...discoverRailProps}
+                rail="quickBites"
+                resetKey={`placeVegetarian:${railResetScope}`}
+                title="Vegetarian dishes"
+                seeAllLabel="See all vegetarian dishes near you"
+                cards={placeVegetarianCards}
+                onReachEnd={moreVegetarian.loadMore}
+                isLoadingMore={moreVegetarian.isLoadingMore}
+                initialCount={RAIL_PAGE_SIZE}
+                variant="rating"
+                buttonId="place_vegetarian_bite_card"
+                getCardLabel={getBiteLabel}
+              />
+            ) : null}
             {isDiscoverFiltering && hereStalls.length === 0 && !isSupabaseDiscoveryFeedLoading ? (
               <EmptyState
                 title="No matching results"
