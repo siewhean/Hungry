@@ -1579,9 +1579,10 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
     return {
       data: {
         items: veg
-          ? [1, 2, 3].map((i) => ({
-              release_id: "rel", id: `veg-${i}`, venue_id: `vv-${i}`, building_id: "building-1",
-              name: `Veggie Bowl ${i}`, venue_name: `Green Stall ${i}`, building_name: "Maxwell Food Centre",
+          ? [1, 2, 3, 4].map((i) => ({
+              release_id: "rel", id: `veg-${i}`, venue_id: `vv-${i === 4 ? 1 : i}`, building_id: "building-1",
+              // The 4th repeats the 1st stall's dish with a trademark sign, as some menus do.
+              name: i === 4 ? "Veggie Bowl 1™" : `Veggie Bowl ${i}`, venue_name: `Green Stall ${i}`, building_name: "Maxwell Food Centre",
               building_type: "hawker_centre", description: null, price: 5, price_range: null, image_url: null,
               distance_meters: 100, rating: 4.5, review_count: 3, cuisine_tags: ["local"],
               dietary_flags: ["vegetarian"], is_open: true, verification_status: "verified",
@@ -1605,4 +1606,5 @@ test("the Vegetarian chip adds nearby vegetarian dishes from the catalogue in th
   assert.ok(rowAt >= 0, "the vegetarian row should show");
   assert.ok(text.indexOf("Veggie Bowl 1") > rowAt, "its dishes sit in that row");
   assert.doesNotMatch(text, /No matching results/);
+  assert.equal(text.split("Veggie Bowl 1").length - 1, 1, "a dish listed twice at one stall shows once");
 });
