@@ -9,12 +9,18 @@ begin
   end if;
 end $$;
 begin;
+do $$ begin
+  if exists (select 1 from app_private.request_rate_rules where route = 'rpc/zz_round11_smoke_route') then
+    raise exception 'the smoke route unexpectedly has its own rate rule';
+  end if;
+end $$;
 create temp table r11_out(step text, hits bigint, answer text);
 do $$
 declare v_key text := 'ip:203.0.113.77|*'; v_n bigint; v_err text;
 begin
   perform set_config('request.method', 'POST', true);
-  perform set_config('request.path', '/rpc/get_app_runtime_config', true);
+  -- A route with no rate rule of its own, so the request counts against the caller's shared '*' key.
+  perform set_config('request.path', '/rpc/zz_round11_smoke_route', true);
   perform set_config('request.jwt.claims', '{"role":"anon"}', true);
   perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.77"}', true);
   perform app_private.check_request_rate();
