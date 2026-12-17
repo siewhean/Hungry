@@ -472,6 +472,12 @@ function mapRpcVenue(row: Row): VenueSummary {
   };
 }
 
+/** A stall row as a page header; marks a row that carried the schedule column (even empty). */
+function mapStallHeaderRow(row: Row): StallHeaderRead {
+  const venue = mapRpcVenue(row);
+  return "opening_schedule" in row ? { ...venue, openingScheduleRead: true } : venue;
+}
+
 function mapLocationSearchVenue(row: Row): VenueSummary {
   return {
     ...mapRpcVenue({
@@ -1485,8 +1491,8 @@ export async function getStallRefinementsViaRpc(venueId: string) {
   };
 }
 
-export function getStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
-  const prefetched = takePrefetchedRead<VenueSummary | undefined>(`stall-header:${venueId}`);
+export function getStallHeaderViaRpc(venueId: string): Promise<StallHeaderRead | undefined> {
+  const prefetched = takePrefetchedRead<StallHeaderRead | undefined>(`stall-header:${venueId}`);
   if (prefetched) return prefetched;
   const scope = catalogRequestScope();
   return shareInFlight(getSupabaseClient(), `stall-header:${scope}:${venueId}`, () =>
@@ -1494,14 +1500,14 @@ export function getStallHeaderViaRpc(venueId: string): Promise<VenueSummary | un
   );
 }
 
-async function readStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
+async function readStallHeaderViaRpc(venueId: string): Promise<StallHeaderRead | undefined> {
   const [row] = await strictCatalogRows(
     "stall",
     "get_stall_header",
     { p_venue_id: venueId },
     (rows) => validateStallHeaderRows(rows, venueId),
   );
-  return row ? mapRpcVenue(row) : undefined;
+  return row ? mapStallHeaderRow(row) : undefined;
 }
 
 function validateStallHeaderRows(rows: Row[], venueId: string): void {
@@ -1649,7 +1655,7 @@ export function getCachedLegacyStallHeader(
   error: unknown,
 ): StallHeaderRead | undefined {
   const row = getVenueDetailSnapshot(venueId, error);
-  return row ? { ...mapRpcVenue(row), isFallback: true } : undefined;
+  return row ? { ...mapStallHeaderRow(row), isFallback: true } : undefined;
 }
 
 export function getCachedLegacyStallMenu(
@@ -1715,20 +1721,46 @@ function startPrefetchedRead(key: string, read: () => Promise<unknown>): void {
   }
 }
 
-/** Starts the stall page's two reads (header and first menu page) ahead of the tap. */
-export function prefetchStallPageViaRpc(venueId: string): void {
+/**
+ * Which stall read the pages use. `legacy`: the build reads stalls the older way, one
+ * get_venue_detail call for the header and the first menu page (EXPO_PUBLIC_ENABLE_STALL_READS_V2
+ * off), so reading get_stall_header or get_stall_menu_page ahead would be thrown away.
+ */
+export type StallReadAheadOptions = { legacy?: boolean };
+
+/**
+ * The older stall read, started ahead. get_venue_detail keeps its answer for
+ * VENUE_DETAIL_REUSE_MS and joins a call on its way, so the page's own read takes this one.
+ */
+function prefetchLegacyStallRead(venueId: string): void {
+  getVenueDetailRows(venueId).catch(() => undefined);
+}
+
+/** Starts the stall page's reads (header and first menu page) ahead of the tap. */
+export function prefetchStallPageViaRpc(
+  venueId: string,
+  options: StallReadAheadOptions = {},
+): void {
   if (!venueId || !isSupabaseConfigured()) return;
+  if (options.legacy) {
+    prefetchLegacyStallRead(venueId);
+    return;
+  }
   startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
   startPrefetchedRead(`stall-menu:${venueId}`, () => readStallMenuPageViaRpc(venueId));
 }
 
-/** Starts the dish page's read, and its stall's header when the card knows the stall. */
-export function prefetchDishPageViaRpc(dishId: string, venueId?: string): void {
+/** Starts the dish page's read, and its stall's read when the card knows the stall. */
+export function prefetchDishPageViaRpc(
+  dishId: string,
+  venueId?: string,
+  options: StallReadAheadOptions = {},
+): void {
   if (!dishId || !isSupabaseConfigured()) return;
   startPrefetchedRead(`dish:${dishId}`, () => readDishByIdViaRpc(dishId));
-  if (venueId) {
-    startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
-  }
+  if (!venueId) return;
+  if (options.legacy) prefetchLegacyStallRead(venueId);
+  else startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
 }
 
 /** Tests: forget every read made ahead. */
@@ -1799,6 +1831,19 @@ export async function getVenueByIdViaRpc(venueId: string): Promise<VenueSummary 
   const rows = await getVenueDetailRows(venueId);
   requireCurrentCatalogScope(scope);
   return rows?.[0] ? mapRpcVenue(rows[0]) : undefined;
+}
+
+/**
+ * The older stall read (get_venue_detail) as a page header: the same call and reuse as
+ * getVenueByIdViaRpc, marked when the row carried the schedule column.
+ */
+export async function getLegacyStallHeaderViaRpc(
+  venueId: string,
+): Promise<StallHeaderRead | undefined> {
+  const scope = catalogRequestScope();
+  const rows = await getVenueDetailRows(venueId);
+  requireCurrentCatalogScope(scope);
+  return rows?.[0] ? mapStallHeaderRow(rows[0]) : undefined;
 }
 
 const VENUE_SUMMARIES_BATCH = 50;

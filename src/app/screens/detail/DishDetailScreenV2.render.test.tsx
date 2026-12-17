@@ -650,3 +650,42 @@ test("PKG-1.6: switching from dish A to photo-less dish B never leaks dish A's r
   assert.equal(view.findByTestId("dish-hero-photo-attribution"), null);
   assert.ok(view.findByTestId("dish-hero-placeholder"));
 });
+
+test("a stall read that carried the schedule column is not followed by a schedule read", async () => {
+  stubReviews([]);
+  const dish = pickDish();
+  const venue = getDataRepository().getVenueById(dish.venueId);
+  assert.ok(venue);
+  const scheduleReads: string[] = [];
+  for (const scheduleRead of [true, false]) {
+    scheduleReads.length = 0;
+    useLiveDishReads({
+      getDishDetail: async () => dish,
+      getStallHeader: async () => ({
+        ...venue,
+        openingSchedule: undefined,
+        ...(scheduleRead ? { openingScheduleRead: true as const } : {}),
+      }),
+      listStallMenuPage: async () => ({ dishes: [dish] }),
+      getVenueOpeningSchedule: async (id: string) => {
+        scheduleReads.push(id);
+        return undefined;
+      },
+      getPublicMerchantProfile: async () => undefined,
+    });
+    const view = await renderScreen(DishDetailScreenV2 as never, {
+      name: "DishDetail",
+      params: { dishId: dish.id, source: "home" },
+    });
+    await view.settle();
+    assert.ok(view.findByText(dish.name));
+    assert.deepEqual(
+      scheduleReads,
+      scheduleRead ? [] : [dish.venueId],
+      scheduleRead
+        ? "the stall has no schedule, and the stall read already said so"
+        : "a read without the column still asks for the schedule",
+    );
+    await view.unmount();
+  }
+});

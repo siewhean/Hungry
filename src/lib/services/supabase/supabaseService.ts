@@ -35,6 +35,7 @@ import {
   getItemDetailsViaRpc,
   getInlineMerchantReads,
   getSavedDishCardsViaRpc,
+  getLegacyStallHeaderViaRpc,
   getVenueByIdViaRpc,
   getVenueDietaryTags,
   invalidateVenueDetail,
@@ -4273,7 +4274,7 @@ export const supabaseService: HungryService = {
       const scope = catalogRequestScope();
       try {
         const [venue, dietaryTags] = await Promise.all([
-          getVenueByIdViaRpc(id),
+          getLegacyStallHeaderViaRpc(id),
           getVenueDietaryTags(id),
         ]);
         return venue && dietaryTags?.length ? { ...venue, dietaryTags } : venue;
@@ -8551,8 +8552,7 @@ export const supabaseService: HungryService = {
         surface: request.surface,
         generatedAt: new Date().toISOString(),
         items:
-          liveItems ??
-          (request.liveOnly ? [] : getRankedRecommendations(request, await profile())),
+          liveItems ?? (request.liveOnly ? [] : getRankedRecommendations(request, await profile())),
       };
     },
 

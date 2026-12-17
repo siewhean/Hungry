@@ -160,7 +160,8 @@ async function runStrictDiscoveryRead<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-function stallReadsV2Enabled(): boolean {
+/** The split stall reads (get_stall_header, get_stall_menu_page); off: get_venue_detail. */
+export function stallReadsV2Enabled(): boolean {
   return process.env.EXPO_PUBLIC_ENABLE_STALL_READS_V2 === "true";
 }
 

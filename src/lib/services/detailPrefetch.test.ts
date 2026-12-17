@@ -91,3 +91,56 @@ test("builds that do not read the live catalogue never read ahead", () => {
   detailPrefetch.prefetchDishPage(DISH_ID, VENUE_ID);
   assert.equal(fake.rpcCalls.length, 0);
 });
+
+test("builds on the older stall read get that read ahead, not the split reads they never use", async () => {
+  fake.rpc.get_venue_detail = () => ({
+    data: [{ venue_id: VENUE_ID, name: "Stall", opening_schedule: null, dishes: [] }],
+  });
+  repository.invalidateVenueDetail(VENUE_ID);
+  repository.prefetchDishPageViaRpc(DISH_ID, VENUE_ID, { legacy: true });
+  assert.equal(fake.callsTo("get_dish_detail").length, 1);
+  assert.equal(fake.callsTo("get_stall_header").length, 0, "no split read is thrown away");
+  assert.equal(fake.callsTo("get_venue_detail").length, 1);
+
+  // The dish page's stall read takes the one already on its way.
+  const header = await repository.getLegacyStallHeaderViaRpc(VENUE_ID);
+  assert.equal(header?.id, VENUE_ID);
+  assert.equal(fake.callsTo("get_venue_detail").length, 1);
+
+  repository.invalidateVenueDetail(VENUE_ID);
+  repository.prefetchStallPageViaRpc(VENUE_ID, { legacy: true });
+  assert.equal(fake.callsTo("get_venue_detail").length, 2);
+  assert.equal(fake.callsTo("get_stall_menu_page").length, 0);
+  assert.equal(fake.callsTo("get_stall_header").length, 0);
+  repository.invalidateVenueDetail(VENUE_ID);
+});
+
+test("the read ahead follows the build's stall read setting", () => {
+  const previous = process.env.EXPO_PUBLIC_ENABLE_STALL_READS_V2;
+  try {
+    delete process.env.EXPO_PUBLIC_ENABLE_STALL_READS_V2;
+    assert.deepEqual(detailPrefetch.stallReadAhead(), { legacy: true });
+    process.env.EXPO_PUBLIC_ENABLE_STALL_READS_V2 = "true";
+    assert.deepEqual(detailPrefetch.stallReadAhead(), { legacy: false });
+  } finally {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_ENABLE_STALL_READS_V2;
+    else process.env.EXPO_PUBLIC_ENABLE_STALL_READS_V2 = previous;
+  }
+});
+
+test("a stall read that carried the schedule column says so, even with no schedule", async () => {
+  fake.rpc.get_stall_header = () => ({
+    data: [{ venue_id: VENUE_ID, name: "Stall", opening_schedule: null }],
+  });
+  assert.equal((await repository.getStallHeaderViaRpc(VENUE_ID))?.openingScheduleRead, true);
+  // An older server whose row has no such column: the schedule is not known yet.
+  fake.rpc.get_stall_header = () => ({ data: [{ venue_id: VENUE_ID, name: "Stall" }] });
+  assert.equal((await repository.getStallHeaderViaRpc(VENUE_ID))?.openingScheduleRead, undefined);
+
+  fake.rpc.get_venue_detail = () => ({
+    data: [{ venue_id: VENUE_ID, name: "Stall", opening_schedule: null, dishes: [] }],
+  });
+  repository.invalidateVenueDetail(VENUE_ID);
+  assert.equal((await repository.getLegacyStallHeaderViaRpc(VENUE_ID))?.openingScheduleRead, true);
+  repository.invalidateVenueDetail(VENUE_ID);
+});

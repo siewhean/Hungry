@@ -586,11 +586,13 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
 
   // The owner's schedule (special hours) and temporary closure decide "Open now", as on the stall page.
   const hoursVenueId = venue?.id;
-  const venueHasSchedule = Boolean(venue?.openingSchedule);
+  // Known when the stall read carried the schedule column (get_stall_header, get_venue_detail),
+  // even as "no schedule": asking venues?select=opening_schedule again would only repeat it.
+  const venueScheduleKnown = Boolean(venue?.openingSchedule) || venue?.openingScheduleRead === true;
   useEffect(() => {
     let active = true;
     setOpeningSchedule(undefined);
-    if (!hoursVenueId || venueHasSchedule) {
+    if (!hoursVenueId || venueScheduleKnown) {
       return () => {
         active = false;
       };
@@ -607,7 +609,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     return () => {
       active = false;
     };
-  }, [hoursVenueId, venueHasSchedule]);
+  }, [hoursVenueId, venueScheduleKnown]);
 
   useEffect(() => {
     let active = true;
