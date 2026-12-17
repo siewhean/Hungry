@@ -4,6 +4,7 @@
 -- No place record is deleted. Run in one transaction: psql -1 -v ON_ERROR_STOP=1 -f fix_place_names.sql
 -- Backup: app_private.place_name_fix_20261217 and app_private.place_name_fix_rows_20261217.
 -- Undo: undo_fix_place_names.sql. Then publish a new catalog release so the app sees the names.
+set local lock_timeout = '60s';
 \i names_map.sql
 create table app_private.place_name_fix_20261217 as
 select g.postal_code, g.building_id, g.old_name, g.old_address, k.keep_id, k.new_name,
