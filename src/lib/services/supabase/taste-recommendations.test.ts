@@ -89,8 +89,10 @@ test("supabase service prefers live recommendation RPC with mock-compatible fall
   assert.match(getSlate, /getLiveTasteRecommendations\(client, request, profile\)/);
   assert.match(
     getSlate,
-    /liveItems \?\? \(request\.liveOnly \? \[\] : getRankedRecommendations\(request, profile\)\)/,
+    /liveItems \?\?\s*\(request\.liveOnly \? \[\] : getRankedRecommendations\(request, await profile\(\)\)\)/,
   );
+  // The profile (three reads) is read only when the request or the fallback needs it.
+  assert.match(getSlate, /profileRead \?\?= supabaseService\.profile\.getProfile\(\)/);
 });
 
 test("supabase service records explicit feedback through RPC and preserves fallback update", () => {

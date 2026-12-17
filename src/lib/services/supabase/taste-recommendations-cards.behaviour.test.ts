@@ -140,3 +140,22 @@ test("rows from before the card columns (ids only) still ask for the catalog, as
     "the catalog download is still the way to turn id-only rows into dishes",
   );
 });
+
+test("a request that carries the diet reads no profile: one call, not three reads before it", async () => {
+  fake.rpc.get_taste_recommendations = () => ({ data: [cardRow()], error: null });
+  await service.recommendations.getSlate({ ...request, surface: "search", query: "laksa" });
+  for (const table of ["user_profiles", "privacy_settings", "user_favourite_dishes"]) {
+    assert.equal(fake.queriesOn(table).length, 0, `${table} is not read`);
+  }
+  assert.equal(fake.callsTo("get_taste_recommendations").length, 1);
+});
+
+test("a request without the diet still sends the diner's saved diet from the profile", async () => {
+  fake.tables.user_profiles = () => ({ data: { id: "me", dietary_preferences: ["vegetarian"] } });
+  fake.rpc.get_taste_recommendations = () => ({ data: [cardRow()], error: null });
+  const { dietaryFlags: _omitted, ...withoutDiet } = request;
+  await service.recommendations.getSlate(withoutDiet);
+  assert.ok(fake.queriesOn("user_profiles").length > 0);
+  const [call] = fake.callsTo("get_taste_recommendations");
+  assert.deepEqual(call?.args.p_dietary_flags, ["vegetarian"]);
+});
