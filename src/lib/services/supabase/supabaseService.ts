@@ -36,6 +36,7 @@ import {
   getItemDetailsViaRpc,
   getInlineMerchantReads,
   getSavedDishCardsViaRpc,
+  getLegacyStallHeaderViaRpc,
   getVenueByIdViaRpc,
   getVenueDietaryTags,
   invalidateVenueDetail,
@@ -2506,12 +2507,12 @@ function reportTasteRecommendationsError(error: unknown): void {
 async function getLiveTasteRecommendations(
   client: SupabaseClient,
   request: RecommendationSlateRequest,
-  profile: UserProfile,
+  profile: () => Promise<UserProfile>,
 ): Promise<RankedRecommendation[] | undefined> {
   const { data, error } = await client.rpc("get_taste_recommendations", {
     p_surface: request.surface,
     p_user_vector: tasteVectorToArray(request.tasteProfile),
-    p_dietary_flags: request.dietaryFlags ?? profile.dietaryPreferences,
+    p_dietary_flags: request.dietaryFlags ?? (await profile()).dietaryPreferences,
     p_query: request.query ?? null,
     p_lat: request.latitude ?? null,
     p_lng: request.longitude ?? null,
@@ -4274,7 +4275,7 @@ export const supabaseService: HungryService = {
       const scope = catalogRequestScope();
       try {
         const [venue, dietaryTags] = await Promise.all([
-          getVenueByIdViaRpc(id),
+          getLegacyStallHeaderViaRpc(id),
           getVenueDietaryTags(id),
         ]);
         return venue && dietaryTags?.length ? { ...venue, dietaryTags } : venue;
@@ -8581,7 +8582,12 @@ export const supabaseService: HungryService = {
 
   recommendations: {
     async getSlate(request) {
-      const profile = await supabaseService.profile.getProfile();
+      // The profile only fills in what the request leaves out (the diet) and feeds the on-phone
+      // ranking when the live read has nothing. It costs three reads in a row (profile, privacy,
+      // saved dishes), so it is read only then: Search and the dish page pass the diet and a live
+      // reply needs no profile at all.
+      let profileRead: Promise<UserProfile> | undefined;
+      const profile = () => (profileRead ??= supabaseService.profile.getProfile());
       const client = getSupabaseClient();
       const liveItems = client
         ? await getLiveTasteRecommendations(client, request, profile)
@@ -8590,7 +8596,8 @@ export const supabaseService: HungryService = {
       return {
         surface: request.surface,
         generatedAt: new Date().toISOString(),
-        items: liveItems ?? (request.liveOnly ? [] : getRankedRecommendations(request, profile)),
+        items:
+          liveItems ?? (request.liveOnly ? [] : getRankedRecommendations(request, await profile())),
       };
     },
 

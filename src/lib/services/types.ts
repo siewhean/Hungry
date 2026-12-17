@@ -653,6 +653,13 @@ export interface VenueMenuCursor {
 
 export interface StallHeaderRead extends VenueSummary {
   isFallback?: true;
+  /**
+   * The read that gave this stall carried its opening_schedule column, so `openingSchedule` is
+   * the stall's schedule as stored, and undefined means it has none. A page need not ask for the
+   * schedule again. Unset when the read did not carry the column (an older server, or a read from
+   * memory): then the schedule is not known yet.
+   */
+  openingScheduleRead?: true;
 }
 
 export interface VenueMenuPage {

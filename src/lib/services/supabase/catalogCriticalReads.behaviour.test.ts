@@ -60,13 +60,25 @@ test("timeouts and rate limits remain distinguishable and do not hydrate the cat
   assert.equal(fake.queries.length, 0);
 });
 
-test("retries a transient statement timeout once before succeeding without broad table reads", async () => {
+test("a statement timeout is not sent again: the server was still busy with that query", async () => {
+  fake.rpc.get_discovery_feed_by_location = () => ({
+    error: { code: "57014", message: "canceling statement due to statement timeout" },
+  });
+  await assert.rejects(
+    service.listDiscoveryFeedByLocation({ limit: 10, deferEnrichment: true }),
+    (error) => catalogReadOutcome(error) === "timeout",
+  );
+  assert.equal(fake.rpcCalls.length, 1);
+  assert.equal(fake.queries.length, 0);
+});
+
+test("retries a gateway hiccup (503) once before succeeding without broad table reads", async () => {
   let attempts = 0;
+  // supabase-js puts the HTTP status beside the error.
+  const gatewayFailure = { error: { code: "", message: "Service Unavailable" }, status: 503 };
   fake.rpc.get_discovery_feed_by_location = () => {
     attempts += 1;
-    if (attempts === 1) {
-      return { error: { code: "57014", message: "canceling statement due to statement timeout" } };
-    }
+    if (attempts === 1) return gatewayFailure;
     return {
       data: [
         {

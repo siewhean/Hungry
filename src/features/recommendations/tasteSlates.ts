@@ -31,6 +31,11 @@ const TRIP_MIN_REVIEWS = 3;
 const TRIP_MIN_VERIFIED_MATCH = 80;
 /** A search pick has to fit the palate at least this well. */
 const SEARCH_MIN_MATCH = 60;
+/**
+ * The taste search follows the search box, so it waits for a pause in the typing. Without it,
+ * every letter sent its own get_taste_recommendations call.
+ */
+export const TASTE_SEARCH_DEBOUNCE_MS = 400;
 
 type SlateSource = { getSlate(request: RecommendationSlateRequest): Promise<RecommendationSlate> };
 
@@ -167,7 +172,13 @@ export function tasteSearchKey(
   );
 }
 
-function useSlate(key: string | undefined, load: () => Promise<DishDetail[]>, screen: string) {
+/** `delayMs`: wait this long after the key last changed before reading (typing). */
+function useSlate(
+  key: string | undefined,
+  load: () => Promise<DishDetail[]>,
+  screen: string,
+  delayMs = 0,
+) {
   const [items, setItems] = useState<DishDetail[]>([]);
   useEffect(() => {
     let active = true;
@@ -177,13 +188,18 @@ function useSlate(key: string | undefined, load: () => Promise<DishDetail[]>, sc
         active = false;
       };
     }
-    load()
-      .then((picks) => {
-        if (active) setItems(picks);
-      })
-      .catch((error) => reportError(error, { screen, action: "load_taste_slate" }));
+    const read = () => {
+      load()
+        .then((picks) => {
+          if (active) setItems(picks);
+        })
+        .catch((error) => reportError(error, { screen, action: "load_taste_slate" }));
+    };
+    const timer = delayMs > 0 ? setTimeout(read, delayMs) : undefined;
+    if (!timer) read();
     return () => {
       active = false;
+      if (timer) clearTimeout(timer);
     };
     // `key` holds everything `load` reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,7 +231,10 @@ export function useWorthTheTrip(
   );
 }
 
-/** Search's "Closest to your taste" for the typed words; empty without a palate or 2+ letters. */
+/**
+ * Search's "Closest to your taste" for the typed words; empty without a palate or 2+ letters.
+ * Read once the typing pauses (TASTE_SEARCH_DEBOUNCE_MS), not on every letter.
+ */
 export function useTasteSearch(
   palate: TasteVector | undefined,
   query: string,
@@ -231,6 +250,7 @@ export function useTasteSearch(
         ? loadTasteSearch(getHungryService().recommendations, palate, trimmed, point, dietaryFlags)
         : Promise.resolve([]),
     "SearchResults",
+    TASTE_SEARCH_DEBOUNCE_MS,
   );
 }
 

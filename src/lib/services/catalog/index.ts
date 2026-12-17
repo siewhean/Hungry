@@ -7,7 +7,13 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
 } from "@/lib/services/supabase/client";
-import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
+import { isRetryableReadFailure, READ_TIMEOUT_MS } from "@/lib/services/networkPolicy";
+import {
+  isRequestAbortedError,
+  RequestAbortedError,
+  throwIfRequestAborted,
+} from "@/lib/services/requestAborted";
+import { shareAbortableInFlight, shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import {
   sanitizeCatalogCardImageUrl,
   sanitizeCatalogMediaUrl,
@@ -507,6 +513,8 @@ function looksLikeContractFailure(value: unknown): boolean {
  */
 export function classifyCatalogAccessError(value: unknown, context: "session" | "rpc"): unknown {
   if (value instanceof CatalogAccessError) return value;
+  // Called off by the caller: not a failure, so never a "network" error that a fallback covers.
+  if (isRequestAbortedError(value)) return value;
   const message = errorMessage(value) || "The online catalog request failed.";
   if (looksLikeConfigurationFailure(value)) return new CatalogConfigurationError(message, value);
   if (looksLikeInvalidSession(value)) return new CatalogSessionInvalidError(message, value);
@@ -804,8 +812,25 @@ async function requireCatalogClient(name: string) {
   return requireAuthenticatedClient();
 }
 
-async function callRawRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+/** Options a caller can pass to a list read. */
+export interface CatalogReadOptions {
+  /**
+   * Calls the read off (typeahead text typed past). The read rejects with RequestAbortedError,
+   * which is never reported, cached or covered by a fallback. A read another caller without a
+   * signal shares (the results page) keeps going for that caller.
+   */
+  signal?: AbortSignal;
+}
+
+async function callRawRpc<T>(
+  name: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  throwIfRequestAborted(signal);
   const client = await requireCatalogClient(name);
+  throwIfRequestAborted(signal);
+  if (signal) return callCancellableRawRpc<T>(client, name, args, signal);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -824,6 +849,63 @@ async function callRawRpc<T>(name: string, args: Record<string, unknown>): Promi
   }
 }
 
+type CatalogClient = Awaited<ReturnType<typeof requireCatalogClient>>;
+
+/**
+ * A catalogue read the caller can call off. supabase-js sends a request that carries a signal
+ * straight to fetch, past the app's read policy (createPolicyFetch), so this keeps that policy
+ * itself: READ_TIMEOUT_MS per try, and one more try only after a dropped connection or a gateway
+ * hiccup (isRetryableReadFailure), never after a timeout. The caller's signal ends the request on
+ * the wire as well as the wait.
+ */
+async function callCancellableRawRpc<T>(
+  client: CatalogClient,
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    const controller = new AbortController();
+    let onAbort: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const cancelled = new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          controller.abort();
+          reject(new RequestAbortedError());
+        };
+        signal.addEventListener("abort", onAbort);
+      });
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new CatalogNetworkError("The online catalog took too long to answer."));
+          controller.abort();
+        }, READ_TIMEOUT_MS);
+      });
+      const request = client.rpc(name, args);
+      const sent =
+        typeof request.abortSignal === "function"
+          ? request.abortSignal(controller.signal)
+          : request;
+      const { data, error, status } = await Promise.race([sent, cancelled, timeout]);
+      throwIfRequestAborted(signal);
+      if (!error) return data as T;
+      if (attempt < 2 && isRetryableReadFailure({ ...error, status: status || undefined })) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        throwIfRequestAborted(signal);
+        continue;
+      }
+      throw classifyCatalogAccessError(error, "rpc");
+    } catch (error) {
+      if (signal.aborted) throw new RequestAbortedError();
+      throw classifyCatalogAccessError(error, "rpc");
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 /**
  * Reads a first-page list through the 60 s cache. Identical reads that overlap share one request,
  * and when the live read fails (the server cancels slow reads, or the phone is offline) the last
@@ -834,12 +916,14 @@ async function readPage<T>(
   key: string,
   ttl: number,
   cursor: string | null | undefined,
-  load: () => Promise<T>,
+  load: (signal: AbortSignal | undefined) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const cached = readCache<T>(pageCache, key);
   if (cached) return cached;
   try {
-    const value = await shareInFlight(getSupabaseClient(), key, load);
+    // A read called off leaves the share, the cache and the saved copy as they were.
+    const value = await shareAbortableInFlight(getSupabaseClient(), key, load, signal);
     if (!cursor) {
       lastGoodPages.delete(key);
       lastGoodPages.set(key, { savedAt: Date.now(), value });
@@ -849,6 +933,7 @@ async function readPage<T>(
     }
     return writeCache(pageCache, key, value, ttl);
   } catch (error) {
+    if (isRequestAbortedError(error)) throw error;
     const stale = cursor ? undefined : lastGoodPages.get(key);
     const covers =
       error instanceof CatalogAccessError && (error.kind === "network" || error.kind === "rpc");
@@ -883,23 +968,39 @@ export const catalogRawService = {
     lastGoodPages.clear();
   },
 
-  async listDishes(request: CatalogPageRequest): Promise<CatalogPage<CatalogRawDishCard>> {
+  async listDishes(
+    request: CatalogPageRequest,
+    options: CatalogReadOptions = {},
+  ): Promise<CatalogPage<CatalogRawDishCard>> {
     const args = withFoodKeywords(normaliseRequest(request), request);
     const key = catalogRequestKey("dishes", args);
-    return readPage(key, PAGE_TTL_MS, request.cursor, async () =>
-      mapPage(await callRawRpc("catalog_raw_dishes_page", args), (item) =>
-        mapDishCard(item, "catalog_raw_dishes_page"),
-      ),
+    return readPage(
+      key,
+      PAGE_TTL_MS,
+      request.cursor,
+      async (signal) =>
+        mapPage(await callRawRpc("catalog_raw_dishes_page", args, signal), (item) =>
+          mapDishCard(item, "catalog_raw_dishes_page"),
+        ),
+      options.signal,
     );
   },
 
-  async listVenues(request: CatalogPageRequest): Promise<CatalogPage<CatalogRawVenueCard>> {
+  async listVenues(
+    request: CatalogPageRequest,
+    options: CatalogReadOptions = {},
+  ): Promise<CatalogPage<CatalogRawVenueCard>> {
     const args = withFoodKeywords(normaliseRequest(request), request);
     const key = catalogRequestKey("venues", args);
-    return readPage(key, PAGE_TTL_MS, request.cursor, async () =>
-      mapPage(await callRawRpc("catalog_raw_venues_page", args), (item) =>
-        mapVenueCard(item, "catalog_raw_venues_page"),
-      ),
+    return readPage(
+      key,
+      PAGE_TTL_MS,
+      request.cursor,
+      async (signal) =>
+        mapPage(await callRawRpc("catalog_raw_venues_page", args, signal), (item) =>
+          mapVenueCard(item, "catalog_raw_venues_page"),
+        ),
+      options.signal,
     );
   },
 

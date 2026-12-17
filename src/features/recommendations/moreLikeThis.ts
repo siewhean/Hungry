@@ -6,7 +6,7 @@
  * Different from "Other <dish> stalls nearby" (similarDishes.ts), which finds the same dish by
  * name. Here a laksa can lead to a mee siam: a different dish with the same character.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { dishNameMatchesQuery, similarDishQuery } from "@/features/detail/similarDishes";
 import { tasteTrust } from "@/lib/ai/tasteTrust";
@@ -83,20 +83,27 @@ export function pickSimilarStalls(
   return picks;
 }
 
+/** Everything the server returned for the lookup, before the picks; [] when taste is unknown. */
+export async function loadMoreLikeThisCandidates(
+  service: SlateSource,
+  dish: SourceDish,
+  point: Coordinate | undefined,
+  dietaryFlags?: DietaryFlag[],
+): Promise<DishDetail[]> {
+  const request = moreLikeThisRequest(dish, point, dietaryFlags);
+  if (!request) return [];
+  const slate = await service.getSlate(request);
+  return slate.items.map((item) => item.dish);
+}
+
 export async function loadMoreLikeThis(
   service: SlateSource,
   dish: SourceDish,
   point: Coordinate | undefined,
   options: { dietaryFlags?: DietaryFlag[]; excludeDishIds?: ReadonlySet<string> } = {},
 ): Promise<DishDetail[]> {
-  const request = moreLikeThisRequest(dish, point, options.dietaryFlags);
-  if (!request) return [];
-  const slate = await service.getSlate(request);
-  return pickMoreLikeThis(
-    slate.items.map((item) => item.dish),
-    dish,
-    { excludeDishIds: options.excludeDishIds },
-  );
+  const candidates = await loadMoreLikeThisCandidates(service, dish, point, options.dietaryFlags);
+  return pickMoreLikeThis(candidates, dish, { excludeDishIds: options.excludeDishIds });
 }
 
 export async function loadSimilarStalls(
@@ -148,29 +155,43 @@ function useSlatePicks(
 const pointKey = (point: Coordinate | undefined) =>
   point ? `${point.latitude.toFixed(4)},${point.longitude.toFixed(4)}` : "";
 
+/**
+ * What the "More like this" read depends on: only what goes to the server. The dishes another
+ * rail already shows (excludeDishIds) are dropped on the phone, so they are left out: when that
+ * rail lands, the same lookup must not be sent again.
+ */
+export function moreLikeThisKey(
+  dish: Pick<SourceDish, "id"> | undefined,
+  point: Coordinate | undefined,
+  dietaryFlags: readonly DietaryFlag[] = [],
+): string | undefined {
+  return dish && point ? [dish.id, pointKey(point), dietaryFlags.join(",")].join("|") : undefined;
+}
+
 /** Dishes like `dish` at other stalls nearby (dish page). */
 export function useMoreLikeThis(
   dish: SourceDish | undefined,
   point: Coordinate | undefined,
   options: { dietaryFlags?: DietaryFlag[]; excludeDishIds?: readonly string[] } = {},
 ): DishDetail[] {
-  const exclude = options.excludeDishIds ?? [];
-  const key =
-    dish && point
-      ? [dish.id, pointKey(point), (options.dietaryFlags ?? []).join(","), exclude.join(",")].join(
-          "|",
-        )
-      : undefined;
-  return useSlatePicks(
+  const key = moreLikeThisKey(dish, point, options.dietaryFlags);
+  const candidates = useSlatePicks(
     key,
     () =>
       dish
-        ? loadMoreLikeThis(getHungryService().recommendations, dish, point, {
-            dietaryFlags: options.dietaryFlags,
-            excludeDishIds: new Set(exclude),
-          })
+        ? loadMoreLikeThisCandidates(
+            getHungryService().recommendations,
+            dish,
+            point,
+            options.dietaryFlags,
+          )
         : Promise.resolve([]),
     "DishDetail",
+  );
+  const exclude = options.excludeDishIds;
+  return useMemo(
+    () => (dish ? pickMoreLikeThis(candidates, dish, { excludeDishIds: new Set(exclude) }) : []),
+    [candidates, dish, exclude],
   );
 }
 
