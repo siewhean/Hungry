@@ -223,6 +223,7 @@ export type RootStackParamList = {
         placeName?: string;
         /** One chip or several, comma separated: "Halal", "Halal,Rice" or "Under S$6". */
         initialFilter?: string;
+        initialSort?: "relevance" | "nearby" | "quality" | "price";
         /** Where the search came from; Discover chips already logged their own signal. */
         source?:
           | "discover_chip"
@@ -250,6 +251,8 @@ export type RootStackParamList = {
   /** One review on its own page; opened by review/:reviewId share links. */
   ReviewDetail: { reviewId: string };
   FollowRequests: undefined;
+  PortfolioDetail: { portfolioId: string };
+  PortfolioCreate: undefined;
   /** Food Portfolio: newest dishes posted by the people you follow. */
   /** The Feed tab of People; from a stall page, only that stall's dishes. */
   FollowingFeed: { venueId?: string; venueName?: string } | undefined;

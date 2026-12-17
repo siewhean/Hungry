@@ -87,7 +87,7 @@ export function ProfileHandleLinkScreen({ navigation, route }: Props) {
     <ProfileScreenShell title={invite ? "Hungry invite" : "Profile"}>
       {failed ? (
         <>
-          <AppText>Couldn't open this link.</AppText>
+          <AppText>{"Couldn't open this link."}</AppText>
           <Button label="Retry" onPress={() => setAttempt((value) => value + 1)} />
         </>
       ) : target === undefined ? (

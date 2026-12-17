@@ -1,4 +1,5 @@
 -- Undoes 20261217093000_speed_round6_stall_search_terms.
+-- down-loses-data: drops derived search index table catalog_dish_search_terms which can be rebuilt from catalog_raw_dish_cards
 do $patch$
 declare
   v_def text := pg_get_functiondef('public.catalog_raw_venues_page'::regproc);

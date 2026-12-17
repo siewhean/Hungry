@@ -8,8 +8,7 @@ import {
 } from "@/features/mascot/costumeUnlocks";
 import type { NoodleCostumeSlug } from "@/features/paywall/munchyCostumeMeta";
 import { reportError } from "@/lib/monitoring/reportError";
-import { getServiceProvider } from "@/lib/services/serviceProvider";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/services/supabase/client";
+import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { hungryPersistStorage } from "./persistStorage";
 
 export interface MascotWardrobeHydration {
@@ -43,27 +42,18 @@ const INITIAL_STATE = {
 };
 
 async function syncMascotTryRemote(slug: NoodleCostumeSlug, dishId: string): Promise<void> {
-  if (getServiceProvider().mode !== "supabase" || !isSupabaseConfigured()) return;
+  if (getServiceProvider().mode !== "supabase") return;
   try {
-    const client = getSupabaseClient();
-    if (!client) return;
-    await client.rpc("record_mascot_dish_try", {
-      p_costume_slug: slug,
-      p_dish_id: dishId,
-    });
+    await getHungryService().mascot?.recordDishTry(slug, dishId);
   } catch (error) {
     reportError(error, { area: "mascot_record_try", slug, dishId });
   }
 }
 
 async function syncEquippedCostumeRemote(slug: NoodleCostumeSlug | null): Promise<void> {
-  if (getServiceProvider().mode !== "supabase" || !isSupabaseConfigured()) return;
+  if (getServiceProvider().mode !== "supabase") return;
   try {
-    const client = getSupabaseClient();
-    if (!client) return;
-    await client.rpc("equip_mascot_costume", {
-      p_costume_slug: slug,
-    });
+    await getHungryService().mascot?.equipCostume(slug);
   } catch (error) {
     reportError(error, { area: "mascot_equip_costume", slug });
   }

@@ -11,6 +11,8 @@ import {
   linkedDeleteMessage,
 } from "@/features/foodPortfolio/linkedDelete";
 import { markReviewDeletedForSession } from "@/features/review/reviewExplore";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
+import { invalidateReviewFeedCache } from "@/features/review/warmReviewFeed";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { REVIEW_TEXT_MAX_LENGTH } from "@/lib/security/inputSanitization";
@@ -45,6 +47,8 @@ export function OwnReviewActions({ review, onUpdated, onDeleted }: OwnReviewActi
         ...(nextRating !== undefined ? { rating: nextRating } : {}),
         text,
       });
+      invalidateReviewFeedCache();
+      noteReviewWritten();
       onUpdated({ rating: nextRating ?? review.rating, text: text.trim() });
       setIsEditing(false);
       showToast({ message: "Review updated.", tone: "success" });
@@ -66,6 +70,8 @@ export function OwnReviewActions({ review, onUpdated, onDeleted }: OwnReviewActi
         deleteLinkedPost: Boolean(entryId),
       });
       markReviewDeletedForSession(review.id);
+      invalidateReviewFeedCache();
+      noteReviewWritten();
       onDeleted();
       showToast(linkedDeleteMessage("review", entryId ? "deleted" : "kept"));
     } catch (error) {

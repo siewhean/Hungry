@@ -65,6 +65,10 @@ import {
   isLateNightHour,
   type DiscoverCardImageCandidate,
 } from "@/features/discover/bites";
+import {
+  resolveUserBudgetRailCeiling,
+  resolveUserQuickBudget,
+} from "@/features/search/budgetPreferences";
 import { stallBuildingLabel } from "@/features/detail/stallLocation";
 import { getDiscoverAreaCountLabel } from "@/features/discover/areaCount";
 import { useAreaVenueCount } from "@/features/discover/useAreaVenueCount";
@@ -712,6 +716,7 @@ export function DiscoverHomeScreen({
         : null,
     [endlessArea],
   );
+  const userBudgetRailCeiling = resolveUserBudgetRailCeiling(profile.maxDishBudget);
   const budgetHawkerEndlessRequest = useMemo(
     () =>
       endlessArea
@@ -719,10 +724,10 @@ export function DiscoverHomeScreen({
             ...endlessArea,
             sort: "quality" as const,
             buildingTypes: HAWKER_BUILDING_TYPES,
-            maxPrice: BUDGET_PRICE_CEILING - 0.01,
+            maxPrice: userBudgetRailCeiling - 0.01,
           }
         : null,
-    [endlessArea],
+    [endlessArea, userBudgetRailCeiling],
   );
   // Home shows one featured dish per stall, so the Vegetarian chip alone found almost nothing.
   // With it on, Home also reads vegetarian dishes near the diner from the catalogue (drinks are
@@ -1171,9 +1176,9 @@ export function DiscoverHomeScreen({
   const budgetEndlessRequest = useMemo(
     () =>
       endlessArea
-        ? { ...endlessArea, sort: "quality" as const, maxPrice: BUDGET_PRICE_CEILING - 0.01 }
+        ? { ...endlessArea, sort: "quality" as const, maxPrice: userBudgetRailCeiling - 0.01 }
         : null,
-    [endlessArea],
+    [endlessArea, userBudgetRailCeiling],
   );
   const mealEndlessRequest = useMemo(
     () =>
@@ -1265,17 +1270,17 @@ export function DiscoverHomeScreen({
       {
         id: "hawker",
         pages: moreBudgetHawker.pages.map((page) =>
-          page.filter((bite) => bite.price > 0 && bite.price < BUDGET_PRICE_CEILING),
+          page.filter((bite) => bite.price > 0 && bite.price < userBudgetRailCeiling),
         ),
       },
       {
         id: "budget",
         pages: moreBudget.pages.map((page) =>
-          page.filter((bite) => bite.price > 0 && bite.price < BUDGET_PRICE_CEILING),
+          page.filter((bite) => bite.price > 0 && bite.price < userBudgetRailCeiling),
         ),
       },
     ],
-    `${discoverFeedKey}:${activeDiscoverChipSignature}:${sessionSeed}`,
+    `${discoverFeedKey}:${activeDiscoverChipSignature}:${sessionSeed}:${userBudgetRailCeiling}`,
   );
   const budgetEndlessCards = useMemo(
     () => appendRankedPagesTail(budgetRailCards, budgetOrderedPages, "foodFirst"),
@@ -2042,11 +2047,40 @@ export function DiscoverHomeScreen({
     navigation.navigate("DecideForMeResult", { surface: "discover" });
   };
 
+  const buildActiveSearchFilterParams = useCallback(() => {
+    const filterIds: string[] = [];
+    if (catalogDietaryFlags.includes("halal") || activeDiscoverChipIds.includes("halal")) {
+      filterIds.push("Halal");
+    }
+    if (
+      catalogDietaryFlags.includes("vegetarian") ||
+      activeDiscoverChipIds.includes("vegetarian")
+    ) {
+      filterIds.push("Vegetarian");
+    }
+    if (catalogDietaryFlags.includes("vegan")) {
+      filterIds.push("Vegan");
+    }
+    if (activeDiscoverChipIds.includes("cheap")) {
+      filterIds.push(resolveUserQuickBudget(profile.maxDishBudget).filterId);
+    }
+    if (activeDiscoverChipIds.includes("western")) filterIds.push("Western");
+    if (activeDiscoverChipIds.includes("noodles")) filterIds.push("Noodles");
+    if (activeDiscoverChipIds.includes("rice")) filterIds.push("Rice");
+    return {
+      ...(filterIds.length > 0 ? { initialFilter: filterIds.join(",") } : {}),
+      ...(inMallMode && currentPlace
+        ? { placeId: currentPlace.id, placeName: currentPlace.name }
+        : {}),
+    };
+  }, [activeDiscoverChipIds, catalogDietaryFlags, currentPlace, inMallMode, profile.maxDishBudget]);
+
   const handleFoodStylePress = useCallback(
     (item: PopularFoodStyleItemData) => {
       navigation.navigate("SearchResults", {
         browseMode: "stalls",
         initialQuery: item.query,
+        ...buildActiveSearchFilterParams(),
         // Discover records the taste signal below; the results grid must not repeat it or
         // save a chip tap as a recent search.
         source: "discover_chip",
@@ -2539,12 +2573,19 @@ export function DiscoverHomeScreen({
     trackAnalyticsEvent("home_stall_hidden", { surface: "home", stall_id: venue.id });
     showToast({ message: `Hidden. You won't see ${venue.name} in recommendations for 30 days.` });
   };
-  const renderStallRail = (cards: typeof areaStallCards, recommended = false) => (
+  const renderStallRail = (
+    cards: typeof areaStallCards,
+    recommended = false,
+    railResetKey?: string,
+  ) => (
     <PagedRailScrollView
       items={cards}
       initialCount={STALL_RAIL_FIRST_PAGE}
       infiniteLoop
-      resetKey={isDiscoverFiltering ? "filtered" : "all"}
+      resetKey={
+        railResetKey ??
+        `${isDiscoverFiltering ? "filtered" : "all"}:${discoverLocationLabel}:${cards[0]?.venue.id ?? ""}`
+      }
       style={edgeToEdgeHorizontalScrollStyle}
       contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
       {...railSnapProps(stallRailCardWidth, spacing[3])}
@@ -2636,8 +2677,13 @@ export function DiscoverHomeScreen({
                 navigation.navigate(
                   "SearchResults",
                   section.query
-                    ? { browseMode: "stalls", initialQuery: section.query, source: "discover_chip" }
-                    : { browseMode: "stalls" },
+                    ? {
+                        browseMode: "stalls",
+                        initialQuery: section.query,
+                        ...buildActiveSearchFilterParams(),
+                        source: "discover_chip",
+                      }
+                    : { browseMode: "stalls", ...buildActiveSearchFilterParams() },
                 )
               }
               style={{
@@ -2671,7 +2717,12 @@ export function DiscoverHomeScreen({
               accessibilityRole="button"
               accessibilityLabel="See all stalls"
               hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
-              onPress={() => navigation.navigate("SearchResults", { browseMode: "stalls" })}
+              onPress={() =>
+                navigation.navigate("SearchResults", {
+                  browseMode: "stalls",
+                  ...buildActiveSearchFilterParams(),
+                })
+              }
               style={{
                 alignItems: "center",
                 flexDirection: "row",
@@ -2783,8 +2834,8 @@ export function DiscoverHomeScreen({
       {hasDiscoverContent ? <MealPicksCard horizontalPadding={0} /> : null}
 
       {/* Next stamp (or weekly goal): always something within reach. Off with the
-          achievements_loop_v1 kill switch. */}
-      {hasDiscoverContent ? (
+          achievements_loop_v1 kill switch or when signed out. */}
+      {hasDiscoverContent && isSignedIn && FEATURE_FLAGS.passportEnabled ? (
         <NextStampCard
           visible={isFocused}
           onOpenPassport={() => navigation.navigate("PassportScreen")}
@@ -3479,10 +3530,10 @@ export function DiscoverHomeScreen({
               <DiscoverBiteRail
                 {...discoverRailProps}
                 rail="budget"
-                resetKey={`budget:${railResetScope}`}
-                title="Budget < S$8"
+                resetKey={`budget:${railResetScope}:${userBudgetRailCeiling}`}
+                title={`Budget < S$${userBudgetRailCeiling}`}
                 titleBadge={<DiscoverRailBadge label="Value" tone="success" />}
-                seeAllLabel="See all budget dishes under 8 dollars"
+                seeAllLabel={`See all budget dishes under ${userBudgetRailCeiling} dollars`}
                 cards={budgetEndlessCards}
                 onReachEnd={() => {
                   moreBudget.loadMore();

@@ -65,6 +65,7 @@ import {
   type VenueHoursLookup,
 } from "@/features/discover/bites";
 import { getRailHandoff } from "@/features/discover/railHandoff";
+import { resolveUserBudgetRailCeiling } from "@/features/search/budgetPreferences";
 import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useEndlessDishRail";
 import { MEAL_RAILS, bitesForMealPeriod } from "@/features/discover/personalRails";
 import { resolveFoodOpenness } from "@/lib/ai/exploration";
@@ -297,6 +298,8 @@ export function QuickBitesScreen() {
   );
   const tasteVector = useProfileStore((state) => state.profile.tasteVector);
   const dietaryPreferences = useProfileStore((state) => state.profile.dietaryPreferences);
+  const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
+  const userBudgetCeiling = resolveUserBudgetRailCeiling(maxDishBudget);
   const foodOpenness = useProfileStore((state) => resolveFoodOpenness(state.profile.tasteProfile));
   const collection: DiscoverCollection = route.params?.collection ?? "quickBites";
   const mealPeriod = route.params?.mealPeriod;
@@ -429,10 +432,10 @@ export function QuickBitesScreen() {
       return { ...base, sort: "quality" as const };
     }
     if (collection === "budget") {
-      return { ...base, sort: "quality" as const, maxPrice: BUDGET_PRICE_CEILING - 0.01 };
+      return { ...base, sort: "quality" as const, maxPrice: userBudgetCeiling - 0.01 };
     }
     return { ...base, sort: "quality" as const };
-  }, [collection, currentLocation, handoff, isSupabaseDataSource, mealPeriod]);
+  }, [collection, currentLocation, handoff, isSupabaseDataSource, mealPeriod, userBudgetCeiling]);
 
   const endlessRail = useEndlessDishRail(endlessRequest);
   const hawkerEndlessRequest = useMemo(() => {
@@ -446,9 +449,9 @@ export function QuickBitesScreen() {
       radiusMeters: DISCOVER_AREA_RADIUS_METERS,
       sort: "quality" as const,
       buildingTypes: ["hawker_centre", "coffeeshop", "food_court"],
-      ...(collection === "budget" ? { maxPrice: BUDGET_PRICE_CEILING - 0.01 } : {}),
+      ...(collection === "budget" ? { maxPrice: userBudgetCeiling - 0.01 } : {}),
     };
-  }, [collection, currentLocation, isSupabaseDataSource, mealPeriod]);
+  }, [collection, currentLocation, isSupabaseDataSource, mealPeriod, userBudgetCeiling]);
   const hawkerEndlessRail = useEndlessDishRail(hawkerEndlessRequest);
   const [maxScrolledIndex, setMaxScrolledIndex] = useState(0);
   const quickBiteDishMap = useMemo(() => {
@@ -507,7 +510,7 @@ export function QuickBitesScreen() {
       if (collection === "editorChoice") {
         filtered = filtered.filter((bite) => bite.rating >= TOP_RATED_MIN_RATING);
       } else if (collection === "budget") {
-        filtered = filtered.filter((bite) => bite.price > 0 && bite.price < BUDGET_PRICE_CEILING);
+        filtered = filtered.filter((bite) => bite.price > 0 && bite.price < userBudgetCeiling);
       } else if (collection === "trending") {
         filtered = filtered.filter((bite) => bite.cravingCount > 0);
       }
@@ -516,7 +519,7 @@ export function QuickBitesScreen() {
       }
       return filtered;
     },
-    [collection, mealPeriod],
+    [collection, mealPeriod, userBudgetCeiling],
   );
 
   const orderedPages = useStablePageOrder(

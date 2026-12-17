@@ -29,6 +29,7 @@ function getPostHogClient(): PostHog | null {
   if (!posthogClient) {
     posthogClient = new PostHog(POSTHOG_API_KEY, {
       host: POSTHOG_HOST,
+      defaultOptIn: false,
       // Application Installed / Updated / Opened / Backgrounded, for retention.
       captureAppLifecycleEvents: true,
       // Applied inside the SDK, so Application Installed (sent while it starts) carries the tags
@@ -188,6 +189,9 @@ export function markPostHogAccountInternal(userId: string): void {
 
 /** Stops PostHog capturing (or resumes it); PostHog remembers the choice across launches. */
 export function setPostHogOptOut(optedOut: boolean): void {
+  if (optedOut && !posthogClient) {
+    return;
+  }
   const client = getPostHogClient();
   if (!client) {
     return;

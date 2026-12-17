@@ -55,6 +55,8 @@ import {
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useSearchStore } from "@/store/useSearchStore";
+import { useProfileStore } from "@/store/useProfileStore";
+import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -149,6 +151,8 @@ export function DishSearchScreen() {
     reportedLoadsRef.current.add(load);
     reportError(error, { surface: "search_home", load });
   }, []);
+  const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
+  const quickBudget = resolveUserQuickBudget(maxDishBudget);
   const showSuggestions = trimmedSearchText.length >= CATALOG_SUGGEST_MIN_CHARS;
   // Answers are aged from when Search opened (render stays pure).
   const [openedAt] = useState(() => Date.now());
@@ -502,8 +506,8 @@ export function DishSearchScreen() {
                 primary: true,
               },
               {
-                label: "Under S$6",
-                filter: "Under S$6",
+                label: quickBudget.label,
+                filter: quickBudget.filterId,
                 icon: <AppSymbol name="price" color={palette.orangeText} size={16} />,
               },
               {

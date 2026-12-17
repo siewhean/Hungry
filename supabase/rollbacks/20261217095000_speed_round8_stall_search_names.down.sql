@@ -1,4 +1,5 @@
 -- Undoes 20261217095000_speed_round8_stall_search_names: restores the stall search body saved just
+-- down-loses-data: drops derived search name index table which can be rebuilt from catalog_raw_dish_cards
 -- before round 8 changed it, then removes the per-name table, its triggers and helpers.
 -- Round 7's stall search (restored below) reads the round 6 slim search table, which round 10
 -- retires: refuse while it is retired (undo round 10 first).

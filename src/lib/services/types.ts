@@ -1988,4 +1988,9 @@ export interface HungryService {
     /** Marks every unread update read in one call; resolves with how many changed. */
     markAllActivityRead(): Promise<number>;
   };
+
+  mascot?: {
+    recordDishTry(costumeSlug: string, dishId: string): Promise<void>;
+    equipCostume(costumeSlug: string | null): Promise<void>;
+  };
 }

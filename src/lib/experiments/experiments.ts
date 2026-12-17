@@ -22,6 +22,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { isAnalyticsEnabled } from "@/lib/analytics";
 
 import type { AnalyticsEventName } from "@/lib/analytics/types";
 
@@ -745,6 +746,7 @@ export interface ExperimentFlagSource {
 
 function isPostHogEnabled() {
   return (
+    isAnalyticsEnabled() &&
     process.env.EXPO_PUBLIC_DISABLE_POSTHOG !== "1" &&
     Boolean(process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim())
   );

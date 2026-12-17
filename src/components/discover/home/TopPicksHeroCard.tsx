@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 
 import { HOME_PRICE_STYLE } from "@/components/discover/home/homeLayout";
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui";
 import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
+import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
 import type { Bite } from "@/lib/services/types";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
@@ -43,7 +44,9 @@ function resolveBitePhoto(
   bite: Bite,
   dishById: ReadonlyMap<string, DishDetail>,
 ): string | undefined {
-  const url = bite.photoUrl || dishById.get(bite.dishId)?.imageUrl;
+  const url =
+    sanitizeCatalogImageUrl(bite.photoUrl) ??
+    sanitizeCatalogImageUrl(dishById.get(bite.dishId)?.imageUrl);
   return url && url.trim().length > 0 ? url : undefined;
 }
 
@@ -63,6 +66,11 @@ export function TopPicksHeroCard({
   const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
   const profile = useProfileStore((state) => state.profile);
   const [heroOffset, setHeroOffset] = useState(0);
+  const bitesKey = useMemo(() => bites.map((b) => b.dishId).join("|"), [bites]);
+
+  useEffect(() => {
+    setHeroOffset(0);
+  }, [bitesKey]);
 
   const photoOrderedBites = useMemo(() => {
     if (bites.length === 0) return [];
@@ -122,7 +130,9 @@ export function TopPicksHeroCard({
         <View style={{ alignItems: "center", flexDirection: "row", flex: 1, gap: spacing[2] }}>
           <MunchyEquippedAvatar size={56} mood="yummy" interactive={false} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <AppText variant="h3">Your Top 3 for {mealLabel}</AppText>
+            <AppText variant="h3">
+              Your Top {orderedPicks.length} for {mealLabel}
+            </AppText>
             <AppText numberOfLines={1} tone="secondary" variant="micro">
               Picked for your taste palette — tap & go
             </AppText>
@@ -184,13 +194,13 @@ export function TopPicksHeroCard({
               position: "absolute",
               top: spacing[2.5],
               left: spacing[2.5],
-              backgroundColor: palette.orange,
+              backgroundColor: palette.orangeControl,
               borderRadius: radii.pill,
               paddingHorizontal: spacing[2.5],
               paddingVertical: spacing[1],
             }}
           >
-            <AppText variant="micro" style={{ color: palette.textOnOrange, fontWeight: "800" }}>
+            <AppText variant="micro" style={{ color: palette.textOnPrimary, fontWeight: "800" }}>
               #1 Pick
             </AppText>
           </View>

@@ -7,10 +7,12 @@ import {
   BUDGET_MAX_PRICE,
   BROWSE_FILTER_IDS,
   isBrowseFilterId,
+  parseBudgetCapFromFilter,
   parseFilterIds,
   toggleFilterId,
   type BrowseFilterId,
 } from "@/features/search/browseFilters";
+import { formatDistanceLabel } from "@/features/discovery/distanceLabel";
 import {
   CATALOG_MATCH_COUNT_CAP,
   CATALOG_QUERY_MAX_CHARS,
@@ -141,12 +143,13 @@ export function buildBrowseRequest(input: BrowseRequestInput): CatalogPageReques
     const flag = DIETARY_FILTER_FLAGS[id];
     if (flag) dietaryFlags.add(flag);
   }
-  // The Under S$6 chip and a typed cap both apply: the lower one wins.
-  const caps = [
-    input.filters.includes(BUDGET_FILTER) ? BUDGET_MAX_PRICE : undefined,
-    input.parsed?.maxPrice,
-    mood?.maxPrice,
-  ].filter((cap): cap is number => cap !== undefined);
+  // Dynamic budget chip (e.g. Under S$6 or onboarding maxDishBudget) and typed cap both apply: the lower one wins.
+  const chipBudgetCaps = input.filters
+    .map((id) => (id === BUDGET_FILTER ? BUDGET_MAX_PRICE : parseBudgetCapFromFilter(id)))
+    .filter((cap): cap is number => cap !== undefined);
+  const caps = [...chipBudgetCaps, input.parsed?.maxPrice, mood?.maxPrice].filter(
+    (cap): cap is number => cap !== undefined,
+  );
   return {
     query: query || undefined,
     coordinate: input.coordinate,
@@ -167,7 +170,7 @@ export function buildBrowseRequest(input: BrowseRequestInput): CatalogPageReques
 
 /** "120 m" under a kilometre, "2.4 km" above. */
 export function formatBrowseDistance(meters: number) {
-  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
+  return formatDistanceLabel(meters) ?? `${Math.round(meters)} m`;
 }
 
 export type BrowseItem = CatalogRawDishCard | CatalogRawVenueCard;

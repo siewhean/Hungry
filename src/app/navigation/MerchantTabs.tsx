@@ -14,6 +14,7 @@ import { AppBottomTabItem, AppText, Button, GlassSurface, Screen } from "@/compo
 import { resolveMerchantAccess, VERIFIED_ONLY_SCREENS } from "@/features/merchant/merchantGuards";
 import { useMerchantDialog } from "@/features/merchant/useMerchantDialog";
 import { prefetchMerchantTab, preloadRoute } from "@/features/navigation/prefetch";
+import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
@@ -139,7 +140,9 @@ function MerchantAccessGate({
 }) {
   const { spacing } = useHungryTheme();
   const navigation = useNavigation<NavigationProp<MerchantTabParamList>>();
-  const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>();
+  const rootNavigation = getRootNavigation(
+    navigation,
+  ) as unknown as NavigationProp<RootStackParamList>;
   const access = useMerchantAccessLevel();
   const signOut = useSessionStore((state) => state.signOut);
   const { showAlert, dialog } = useMerchantDialog();
@@ -502,7 +505,9 @@ const renderFreshEditorLayout = (props: React.ComponentProps<typeof FreshEditorL
 export function MerchantTabs() {
   const { palette, spacing } = useHungryTheme();
   const navigation = useNavigation<NavigationProp<MerchantTabParamList>>();
-  const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>();
+  const rootNavigation = getRootNavigation(
+    navigation,
+  ) as unknown as NavigationProp<RootStackParamList>;
   // This screen's own route in the root stack (useNavigation here is the root stack's navigation).
   const routeKey = useRoute().key;
   const account = useMerchantStore((state) => state.account);

@@ -28,9 +28,11 @@ export function usePrefetchAhead<T>(
   const ahead = options.ahead ?? PREFETCH_AHEAD_ROWS;
   const itemsRef = useRef(items);
   const getUrisRef = useRef(getUris);
+  const aheadRef = useRef(ahead);
   const lastVisibleRef = useRef(-1);
   itemsRef.current = items;
   getUrisRef.current = getUris;
+  aheadRef.current = ahead;
 
   const warm = useCallback((from: number, count: number) => {
     for (const uri of photoUrisInRange(itemsRef.current, getUrisRef.current, from, count)) {
@@ -46,8 +48,8 @@ export function usePrefetchAhead<T>(
       return;
     }
     warm(0, initial);
-    if (lastVisibleRef.current >= 0) warm(lastVisibleRef.current + 1, ahead);
-  }, [items, initial, ahead, warm]);
+    if (lastVisibleRef.current >= 0) warm(lastVisibleRef.current + 1, aheadRef.current);
+  }, [items, initial, warm]);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
@@ -57,9 +59,9 @@ export function usePrefetchAhead<T>(
       }
       if (last < 0) return;
       lastVisibleRef.current = last;
-      warm(last + 1, ahead);
+      warm(last + 1, aheadRef.current);
     },
-    [ahead, warm],
+    [warm],
   );
 
   return { onViewableItemsChanged, viewabilityConfig: VIEWABILITY_CONFIG };

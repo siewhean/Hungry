@@ -1,4 +1,5 @@
 -- Undoes 20261217096000_speed_round9_dish_search_names: restores the dish search body saved just
+-- down-loses-data: drops derived dish search name index table which can be rebuilt from catalog_raw_dish_cards
 -- before round 9 changed it (with its settings, so just-in-time compilation is as before), and runs
 -- the removal of old releases hourly at :20 again.
 do $$

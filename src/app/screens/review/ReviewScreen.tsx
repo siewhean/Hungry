@@ -717,27 +717,30 @@ export function ReviewScreen({ navigation, route }: Props) {
       }
 
       // The felt levels go in as the dish's standard levels, undoing this reviewer's palate.
-      if (Object.keys(feltTaste).length > 0) {
-        void getHungryService()
-          .ai.adjustCommunityTasteVector(
-            selectedDish.id,
-            standardTasteRating(feltTaste, userTasteVector),
-            reviewId,
-          )
-          .catch((error: unknown) =>
-            reportError(error, { screen: "ReviewScreen", action: "adjust_taste_vector" }),
-          );
-        clearFeltTaste();
-      }
+      // Private "Only me" diary entries never mutate public dish taste vectors or public review counts.
+      if (!isPrivateDiaryOnly) {
+        if (Object.keys(feltTaste).length > 0) {
+          void getHungryService()
+            .ai.adjustCommunityTasteVector(
+              selectedDish.id,
+              standardTasteRating(feltTaste, userTasteVector),
+              reviewId,
+            )
+            .catch((error: unknown) =>
+              reportError(error, { screen: "ReviewScreen", action: "adjust_taste_vector" }),
+            );
+          clearFeltTaste();
+        }
 
-      useProfileStore.getState().addReviewedDish(selectedDish.id);
-      useProfileStore.getState().addReview(selectedDish);
+        useProfileStore.getState().addReviewedDish(selectedDish.id);
+        useProfileStore.getState().addReview(selectedDish);
+        useProfileStore.getState().recordReviewEntry(selectedDish.id, {
+          rating: draft.rating,
+          text: reviewText,
+          tags: reviewTags,
+        });
+      }
       useMascotStore.getState().recordDishTry(selectedDish);
-      useProfileStore.getState().recordReviewEntry(selectedDish.id, {
-        rating: draft.rating,
-        text: reviewText,
-        tags: reviewTags,
-      });
 
       trackAnalyticsEvent("review_submitted", {
         dish_id: selectedDish.id,

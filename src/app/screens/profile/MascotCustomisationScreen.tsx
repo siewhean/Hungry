@@ -262,7 +262,9 @@ export function MascotCustomisationScreen({ navigation }: Props) {
               borderWidth: selectedSlug === null ? 2 : 1,
               gap: spacing[1],
               padding: spacing[2.5],
-              width: "31.5%",
+              flexBasis: "30%",
+              flexGrow: 1,
+              maxWidth: "32.5%",
             }}
           >
             <View
@@ -307,7 +309,9 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 borderWidth: selected ? 2 : 1,
                 gap: spacing[1],
                 padding: spacing[2.5],
-                width: "31.5%",
+                flexBasis: "30%",
+                flexGrow: 1,
+                maxWidth: "32.5%",
               }}
             >
               <View

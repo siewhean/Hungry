@@ -10,7 +10,6 @@ import { useMascotStore } from "@/store/useMascotStore";
 
 type Props = NativeStackScreenProps<RootStackParamList, "HungryPlusPaywall">;
 
-const MUNCHY_FALLBACK_IMAGE = require("../../../../assets/rive/munchy_reference_laksa.webp");
 const MUNCHY_RIV_SOURCE = require("../../../../assets/rive/munchy.riv");
 
 /**
@@ -35,11 +34,12 @@ export function HungryPlusPaywallRouteScreen({ navigation, route }: Props) {
     [],
   );
 
+  const isBetaMode = process.env.EXPO_PUBLIC_APP_ENV !== "production";
+
   if (showWelcomeSplash) {
     return (
       <HungryPlusWelcomeSplash
         munchyRivSource={MUNCHY_RIV_SOURCE}
-        munchyFallbackImage={MUNCHY_FALLBACK_IMAGE}
         onStartTour={() => {
           startTour();
           navigation.goBack();
@@ -52,9 +52,8 @@ export function HungryPlusPaywallRouteScreen({ navigation, route }: Props) {
   return (
     <HungryPlusPaywallScreen
       source={source}
-      isBetaMode={true}
+      isBetaMode={isBetaMode}
       munchyRivSource={MUNCHY_RIV_SOURCE}
-      munchyFallbackImage={MUNCHY_FALLBACK_IMAGE}
       heroCostumeSlug={equippedCostumeSlug}
       analyticsClient={analyticsClient}
       onClose={() => navigation.goBack()}

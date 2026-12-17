@@ -1,4 +1,4 @@
-import { Modal, View } from "react-native";
+import { Modal, Pressable, View } from "react-native";
 
 import { AppText, Button } from "@/components/ui";
 import { MunchyMascot } from "@/features/paywall/MunchyMascot";
@@ -27,7 +27,8 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
 
   return (
     <Modal animationType="fade" onRequestClose={dismissUnlockModal} transparent visible>
-      <View
+      <Pressable
+        onPress={dismissUnlockModal}
         style={{
           alignItems: "center",
           backgroundColor: palette.overlay,
@@ -36,7 +37,8 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
           padding: spacing[5],
         }}
       >
-        <View
+        <Pressable
+          onPress={(event) => event.stopPropagation()}
           testID="costume-unlock-modal"
           style={[
             {
@@ -86,9 +88,15 @@ export function CostumeUnlockModal({ onOpenWardrobe }: CostumeUnlockModalProps) 
               testID="costume-unlock-wardrobe"
               variant="secondary"
             />
+            <Button
+              label="Not now"
+              onPress={dismissUnlockModal}
+              testID="costume-unlock-dismiss"
+              variant="ghost"
+            />
           </View>
-        </View>
-      </View>
+        </Pressable>
+      </Pressable>
     </Modal>
   );
 }

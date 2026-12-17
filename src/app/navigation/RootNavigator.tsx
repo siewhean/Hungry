@@ -103,6 +103,8 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "WeeklyRecap",
   "MissionsScreen",
   "PortfolioPublicView",
+  "PortfolioDetail",
+  "PortfolioCreate",
   "Leaderboard",
   "FollowingFeed",
   "AdminPortfolioFlags",
@@ -139,6 +141,8 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "Leaderboard",
   "FollowingFeed",
   "AdminPortfolioFlags",
+  "PortfolioDetail",
+  "PortfolioCreate",
 ]);
 
 function isMainTabRouteName(value: string): value is MainTabRouteName {
@@ -171,6 +175,8 @@ function isReleaseRouteAvailable(routeName: RootRouteName | MainTabRouteName): b
       return FEATURE_FLAGS.activityEnabled;
     case "Crave":
       return FEATURE_FLAGS.craveEnabled;
+    case "HungryPlusPaywall":
+      return FEATURE_FLAGS.hungryPlusPaywallEnabled;
     default:
       return true;
   }
@@ -302,6 +308,14 @@ const loadStallDetailScreen = () =>
   (
     require("@/app/screens/detail/StallDetailScreen") as typeof import("@/app/screens/detail/StallDetailScreen")
   ).StallDetailScreen;
+const loadPortfolioDetailScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioDetailScreen") as typeof import("@/app/screens/portfolio/PortfolioDetailScreen")
+  ).PortfolioDetailScreen;
+const loadPortfolioCreateScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioCreateScreen") as typeof import("@/app/screens/portfolio/PortfolioCreateScreen")
+  ).PortfolioCreateScreen;
 const loadReportProblemScreen = () =>
   (
     require("@/app/screens/detail/ReportProblemScreen") as typeof import("@/app/screens/detail/ReportProblemScreen")
@@ -477,6 +491,7 @@ const MODAL_ROOT_ROUTES = new Set<RootRouteName>([
   "MerchantClaimExplainer",
   "StoryViewer",
   "AddStory",
+  "HungryPlusPaywall",
 ]);
 
 function topRootRouteIsModal(): boolean {
@@ -760,10 +775,9 @@ export function RootNavigator({ theme }: { theme: Theme }) {
     const pending =
       activeRoute.name === "MainTabs" ? getMainTabScreen(activeRoute) : toPendingRoute(activeRoute);
     setReturnRoute(pending);
-    navigationRef.resetRoot({
-      index: 0,
-      routes: [{ name: "AuthStack", params: { screen: "Login" } }],
-    });
+    if (activeRoute.name !== "AuthStack") {
+      navigationRef.navigate("AuthStack", { screen: "Login" });
+    }
   }, [setReturnRoute]);
 
   useEffect(() => protectGuestRoute(), [isAuthenticated, isAuthReady, protectGuestRoute]);
@@ -921,14 +935,18 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           <RootStack.Screen getComponent={loadDecideForMeResultScreen} name="DecideForMeResult" />
           <RootStack.Screen getComponent={loadOfflineStateScreen} name="Offline" />
           <RootStack.Screen getComponent={loadNotFoundScreen} name="NotFound" />
-          <RootStack.Screen
-            getComponent={loadHungryPlusPaywallScreen}
-            name="HungryPlusPaywall"
-            options={{
-              presentation: "fullScreenModal",
-              animation: "slide_from_bottom",
-            }}
-          />
+          <RootStack.Screen getComponent={loadPortfolioDetailScreen} name="PortfolioDetail" />
+          <RootStack.Screen getComponent={loadPortfolioCreateScreen} name="PortfolioCreate" />
+          {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+            <RootStack.Screen
+              getComponent={loadHungryPlusPaywallScreen}
+              name="HungryPlusPaywall"
+              options={{
+                presentation: "fullScreenModal",
+                animation: "slide_from_bottom",
+              }}
+            />
+          ) : null}
           {!FEATURE_FLAGS.release01CoreOnly ? (
             <RootStack.Screen getComponent={loadQuickBitesScreen} name="QuickBites" />
           ) : null}

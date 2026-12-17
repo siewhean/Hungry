@@ -20,8 +20,15 @@ type Props = {
 export function SavedSortMenu({ value, hasLocation, onChange }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   const [open, setOpen] = useState(false);
+  const [anchorX, setAnchorX] = useState(200);
+  const alignLeft = anchorX < 180;
   return (
-    <View style={{ zIndex: 20 }}>
+    <View
+      style={{ zIndex: 20 }}
+      onLayout={(event) => {
+        setAnchorX(event.nativeEvent.layout.x);
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Sort: ${SAVED_SORT_LABELS[value]}`}
@@ -64,8 +71,8 @@ export function SavedSortMenu({ value, hasLocation, onChange }: Props) {
               minWidth: 200,
               overflow: "hidden",
               position: "absolute",
-              right: 0,
-              shadowColor: palette.text,
+              ...(alignLeft ? { left: 0 } : { right: 0 }),
+              shadowColor: palette.navy,
               shadowOffset: { height: 4, width: 0 },
               shadowOpacity: 0.12,
               shadowRadius: 12,

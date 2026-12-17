@@ -502,8 +502,24 @@ function NativeTabNavigator() {
       )}
       screenListeners={{
         tabPress: (event) => {
+          const targetTab = event.target?.split("-")[0];
+          const ev = event as unknown as { preventDefault?: () => void };
+          if (
+            targetTab === "Saved" &&
+            !requireAccount("Sign in to see your saved dishes.", "Saved")
+          ) {
+            ev.preventDefault?.();
+            return;
+          }
+          if (
+            targetTab === "Profile" &&
+            !requireAccount("Sign in to see your profile.", "Profile")
+          ) {
+            ev.preventDefault?.();
+            return;
+          }
           handoff.current = null;
-          scheduleMainTabRouteWarmup(event.target?.split("-")[0]);
+          scheduleMainTabRouteWarmup(targetTab);
         },
       }}
     >

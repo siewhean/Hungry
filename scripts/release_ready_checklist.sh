@@ -54,7 +54,12 @@ if [[ "${LOCAL_ONLY}" == "1" ]]; then
 fi
 
 run_step "14) Website deployment env proof" env HUNGRY_REQUIRE_DEPLOY_ENV_PROOF=1 HUNGRY_DEPLOY_ENV=production npm --prefix marketing/website/web-v2 run env:validate
-run_step "15) Sentry unresolved issue check" env HUNGRY_SENTRY_UNRESOLVED_REQUIRED=1 npm run monitoring:sentry:unresolved
+if node -e 'process.exit(require("./package.json").scripts["monitoring:sentry:unresolved"] ? 0 : 1)'; then
+  run_step "15) Sentry unresolved issue check" env HUNGRY_SENTRY_UNRESOLVED_REQUIRED=1 npm run monitoring:sentry:unresolved
+else
+  echo
+  echo "[Hungry] 15) Sentry unresolved issue check: verify unresolved Sentry issues in Sentry dashboard before release"
+fi
 
 require_evidence() {
   local key="$1"

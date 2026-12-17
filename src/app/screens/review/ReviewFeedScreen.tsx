@@ -577,7 +577,7 @@ export function ReviewFeedScreen({
       if (currentVersion !== loadedFeedVersionRef.current) {
         loadedFeedVersionRef.current = currentVersion;
         lastServiceLoadAtRef.current = 0;
-        void loadServiceReviews("prepend");
+        void loadServiceReviews("replace");
         return undefined;
       }
       if (lastServiceLoadAtRef.current === 0) {

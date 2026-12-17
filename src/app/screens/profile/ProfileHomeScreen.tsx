@@ -1242,7 +1242,18 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             padding: spacing[4],
           }}
         >
-          <MunchyEquippedAvatar size={72} mood="happy" interactive={false} showShadow={false} />
+          <View
+            style={{
+              alignItems: "center",
+              backgroundColor: palette.orangeLight,
+              borderRadius: radii.pill,
+              height: 48,
+              justifyContent: "center",
+              width: 48,
+            }}
+          >
+            <AppSymbol color={palette.orangeText} name="streak" size={22} />
+          </View>
           <View style={{ flex: 1, gap: 2 }}>
             <AppText variant="bodyBold">Munchy Wardrobe</AppText>
             <AppText tone="secondary" variant="bodySmall">

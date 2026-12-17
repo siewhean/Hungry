@@ -1,5 +1,6 @@
 import { repairCatalogueText } from "@/lib/services/catalogText";
 import { invalidateReviewFeedCache } from "@/features/review/warmReviewFeed";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { recordStoreReviewDish } from "@/lib/storeReview/storeReview";
 import type {
   PostgrestError,
@@ -4696,7 +4697,10 @@ export const supabaseService: HungryService = {
       if (!userId) throw new Error("You must be signed in to submit reviews.");
 
       // "Only me" entries never create a public reviews row; publish as a private diary post only.
-      if (draft.portfolio?.visibility === "private" && draft.photos[0]) {
+      if (draft.portfolio?.visibility === "private") {
+        if (!draft.photos[0]) {
+          throw new Error("Add a photo to save an Only me diary entry.");
+        }
         const privatePost = await supabaseService.social.postBite({
           dishId: draft.dishId,
           venueId: draft.venueId,
@@ -4800,7 +4804,7 @@ export const supabaseService: HungryService = {
               caption: sanitizeFreeText(draft.portfolio.caption, POST_CAPTION_MAX_LENGTH),
               generated_content: postMeta,
               building_id: venue?.buildingId ?? dish?.buildingId ?? null,
-              visibility: draft.portfolio.visibility === "private" ? "private" : "public",
+              visibility: "public",
             },
             media: publishPostMedia(entryMedia.rows),
           };
@@ -4955,6 +4959,18 @@ export const supabaseService: HungryService = {
       if (!Array.isArray(data) || data.length === 0) {
         throw new Error("Review not found, or it isn't yours to edit.");
       }
+      if (normalized.text !== undefined) {
+        const { error: postSyncError } = await client
+          .from("posts")
+          .update({ caption: normalized.text })
+          .eq("review_id", reviewId)
+          .eq("author_id", userId);
+        if (postSyncError) {
+          console.warn("Linked portfolio caption sync skipped", postSyncError.message);
+        }
+      }
+      invalidateReviewFeedCache();
+      noteReviewWritten();
     },
 
     async deleteReview(reviewId, options) {
@@ -4996,6 +5012,8 @@ export const supabaseService: HungryService = {
         const { error: removeError } = await client.storage.from("review-media").remove(paths);
         if (removeError) console.warn("Review photos were not removed", removeError.message);
       }
+      invalidateReviewFeedCache();
+      noteReviewWritten();
     },
   },
 
@@ -7563,7 +7581,10 @@ export const supabaseService: HungryService = {
       const outlet = data as Row;
       // The verified-outlet sync trigger copies name, hours, unit and floor onto the venue
       // (with home-based location privacy applied); merchants never write venues directly.
-      if (asString(outlet.venue_id)) await refreshSupabaseRepositoryCache();
+      if (asString(outlet.venue_id)) {
+        invalidateVenueDetail(asString(outlet.venue_id)!);
+        await refreshSupabaseRepositoryCache();
+      }
       return toMerchantOutlet(client, outlet);
     },
 
@@ -7602,12 +7623,14 @@ export const supabaseService: HungryService = {
         imageUrl: galleryUrls?.[0] ?? dish.imageUrl,
         gallery: galleryUrls ?? dish.gallery,
       });
+      const venueId = asString(outlet.venue_id) ?? "";
       await saveMerchantDish(client, outlet, dishId, payload, {
         galleryUrls,
         dietaryFlags: dish.dietaryFlags,
         tasteVector: dish.tasteVector,
       });
-      return readSavedMerchantDish(client, asString(outlet.venue_id) ?? "", dishId);
+      if (venueId) invalidateVenueDetail(venueId);
+      return readSavedMerchantDish(client, venueId, dishId);
     },
 
     async editDish(outletId, dishId, updates) {
@@ -7625,6 +7648,7 @@ export const supabaseService: HungryService = {
         dietaryFlags: updates.dietaryFlags,
         tasteVector: updates.tasteVector,
       });
+      if (venueId) invalidateVenueDetail(venueId);
       return readSavedMerchantDish(client, venueId, dishId);
     },
 
@@ -7637,7 +7661,9 @@ export const supabaseService: HungryService = {
         p_venue_id: asString(outlet.venue_id) ?? "",
       });
       if (error) throw error;
-      await refreshSupabaseRepositoryVenueDishes(asString(outlet.venue_id) ?? "");
+      const venueId = asString(outlet.venue_id) ?? "";
+      if (venueId) invalidateVenueDetail(venueId);
+      await refreshSupabaseRepositoryVenueDishes(venueId);
     },
 
     async toggleSoldOut(outletId, dishId, soldOut) {
@@ -7645,7 +7671,10 @@ export const supabaseService: HungryService = {
       const outlet = await requireLinkedMerchantOutlet(client, outletId);
       const updated = await setMerchantDishFlag(client, outlet, dishId, "sold_out", soldOut);
       const venueId = asString(outlet.venue_id);
-      if (venueId) void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      if (venueId) {
+        invalidateVenueDetail(venueId);
+        void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      }
       return updated;
     },
 
@@ -7662,7 +7691,10 @@ export const supabaseService: HungryService = {
         p_enabled: soldOut,
       });
       if (error) throw error;
-      if (venueId) void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      if (venueId) {
+        invalidateVenueDetail(venueId);
+        void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      }
       return Array.isArray(data) ? data.filter((id): id is string => typeof id === "string") : [];
     },
 
@@ -7671,7 +7703,10 @@ export const supabaseService: HungryService = {
       const outlet = await requireLinkedMerchantOutlet(client, outletId);
       const updated = await setMerchantDishFlag(client, outlet, dishId, "featured", featured);
       const venueId = asString(outlet.venue_id);
-      if (venueId) void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      if (venueId) {
+        invalidateVenueDetail(venueId);
+        void refreshSupabaseRepositoryVenueDishes(venueId).catch(() => undefined);
+      }
       return updated;
     },
 
@@ -8180,6 +8215,8 @@ export const supabaseService: HungryService = {
         .select("*")
         .single();
       if (error) throw error;
+      const promoVenueId = asString(outlet.venue_id);
+      if (promoVenueId) invalidateVenueDetail(promoVenueId);
       return mapPromotion(data as Row);
     },
 
@@ -8238,6 +8275,8 @@ export const supabaseService: HungryService = {
         .select("*")
         .single();
       if (error) throw error;
+      const updatedPromoVenueId = asString(outlet.venue_id);
+      if (updatedPromoVenueId) invalidateVenueDetail(updatedPromoVenueId);
       return mapPromotion(data as Row);
     },
 
@@ -9702,6 +9741,27 @@ export const supabaseService: HungryService = {
       const { data, error } = await client.rpc("mark_all_activity_read");
       if (error) throw error;
       return typeof data === "number" ? data : 0;
+    },
+  },
+
+  mascot: {
+    async recordDishTry(costumeSlug: string, dishId: string) {
+      const client = getSupabaseClient();
+      if (!client) return;
+      const { error } = await client.rpc("record_mascot_dish_try", {
+        p_costume_slug: costumeSlug,
+        p_dish_id: dishId,
+      });
+      if (error) throw error;
+    },
+
+    async equipCostume(costumeSlug: string | null) {
+      const client = getSupabaseClient();
+      if (!client) return;
+      const { error } = await client.rpc("equip_mascot_costume", {
+        p_costume_slug: costumeSlug,
+      });
+      if (error) throw error;
     },
   },
 };

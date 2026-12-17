@@ -20,6 +20,7 @@ import {
   setMockServiceProvider,
   setSupabaseServiceProvider,
 } from "@/lib/services/serviceProvider";
+import { useConsentStore } from "@/store/useConsentStore";
 import { useLifecycleStore } from "@/store/useLifecycleStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore";
@@ -180,7 +181,14 @@ export function useAppBootstrap() {
 
     let cancelIdle: (() => void) | undefined;
     const configure = () => {
-      const enabled = useUIStore.getState().analyticsEnabled;
+      if (
+        !(useUIStore.persist?.hasHydrated?.() ?? true) ||
+        !(useConsentStore.persist?.hasHydrated?.() ?? true)
+      ) {
+        return;
+      }
+      const enabled =
+        useConsentStore.getState().analyticsAsked && useUIStore.getState().analyticsEnabled;
       applyAnalyticsPreference(enabled);
       if (!enabled) return;
       cancelIdle = runAfterIdle(() => {
@@ -191,13 +199,12 @@ export function useAppBootstrap() {
       });
     };
 
-    if (useUIStore.persist?.hasHydrated?.() ?? true) {
-      configure();
-      return () => cancelIdle?.();
-    }
-    const unsubscribeHydration = useUIStore.persist.onFinishHydration(configure);
+    configure();
+    const stopUI = useUIStore.persist?.onFinishHydration?.(configure);
+    const stopConsent = useConsentStore.persist?.onFinishHydration?.(configure);
     return () => {
-      unsubscribeHydration?.();
+      stopUI?.();
+      stopConsent?.();
       cancelIdle?.();
     };
   }, []);

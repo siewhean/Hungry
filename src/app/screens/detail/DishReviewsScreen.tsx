@@ -211,6 +211,27 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                 anyPhotos={reviews.some((review) => (review.photos?.length ?? 0) > 0)}
                 showTools
               />
+              {dishId ? (
+                <Button
+                  label="Write a review"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    if (
+                      !requireAccount("Sign in to write a review.", {
+                        name: "ReviewStack",
+                        params: { screen: "ReviewMain", params: { dishId } },
+                      })
+                    ) {
+                      return;
+                    }
+                    navigation.navigate("ReviewStack", {
+                      screen: "ReviewMain",
+                      params: { dishId },
+                    });
+                  }}
+                />
+              ) : null}
               {shown.length === 0 ? (
                 <AppText variant="bodySmall" tone="secondary">
                   No reviews with photos yet.

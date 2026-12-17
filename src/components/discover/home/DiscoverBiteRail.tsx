@@ -167,16 +167,20 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
             </AppText>
           ) : null}
           <View style={chrome.biteCardPriceRow}>
-            <AppText
-              variant="bodySmallBold"
-              style={{
-                color: bite.priceBasis === "delivery" ? palette.warningText : palette.text,
-                ...HOME_PRICE_STYLE,
-              }}
-            >
-              {bite.priceBasis === "delivery" ? "~" : ""}S${bite.price.toFixed(2)}
-            </AppText>
-            <PriceBasisTag basis={bite.priceBasis} />
+            {bite.price > 0 ? (
+              <>
+                <AppText
+                  variant="bodySmallBold"
+                  style={{
+                    color: bite.priceBasis === "delivery" ? palette.warningText : palette.text,
+                    ...HOME_PRICE_STYLE,
+                  }}
+                >
+                  {bite.priceBasis === "delivery" ? "~" : ""}S${bite.price.toFixed(2)}
+                </AppText>
+                <PriceBasisTag basis={bite.priceBasis} />
+              </>
+            ) : null}
             {variant !== "price" && hasRating ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
                 <AppSymbol name="rating" size={12} color={palette.ratingStar} />

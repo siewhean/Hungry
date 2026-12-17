@@ -726,17 +726,19 @@ export function SettingsScreen() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection editorial title="Hungry+">
-        <SettingsRow
-          {...neutralRow}
-          label="Hungry+ Membership"
-          description="Widgets, adaptive taste decks, and daily Tingkat crates."
-          icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
-          type="navigation"
-          onPress={() => setQuickPlusVisible(true)}
-          isLast
-        />
-      </SettingsSection>
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled && isAuthenticated ? (
+        <SettingsSection editorial title="Hungry+">
+          <SettingsRow
+            {...neutralRow}
+            label="Hungry+ Membership"
+            description="Widgets, adaptive taste decks, and daily Tingkat crates."
+            icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
+            type="navigation"
+            onPress={() => setQuickPlusVisible(true)}
+            isLast
+          />
+        </SettingsSection>
+      ) : null}
 
       {/* Always open: it does not fold, and it sits above Notifications. */}
       <SettingsSection editorial title={t("settings.section.taste")}>
@@ -828,22 +830,14 @@ export function SettingsScreen() {
       {FEATURE_FLAGS.stallAlertsEnabled && isAuthenticated ? <StallAlertsSettings /> : null}
 
       <SettingsSection editorial title={t("settings.section.privacy")}>
-        {/* Archived with followers and following: back when a build opts in to follow connections. */}
-        {isAuthenticated && FEATURE_FLAGS.followConnectionsEnabled ? (
+        {/* All Hungry accounts are public; individual diary posts remain controllable via "Only me". */}
+        {isAuthenticated ? (
           <SettingsRow
             {...neutralRow}
             label="Profile visibility"
-            icon={
-              <AppSymbol
-                name={isProfilePrivate ? "profilePrivate" : "profilePublic"}
-                size={20}
-                color={iconColor}
-              />
-            }
-            type="navigation"
-            value={isSavingVisibility ? "Saving…" : isProfilePrivate ? "Private" : "Public"}
-            onPress={() => setVisibilitySheetVisible(true)}
-            busy={isSavingVisibility}
+            icon={<AppSymbol name="profilePublic" size={20} color={iconColor} />}
+            type="value"
+            value="Public"
             isLast={false}
           />
         ) : null}
@@ -1250,37 +1244,29 @@ export function SettingsScreen() {
         onClose={() => setLanguageSheetVisible(false)}
       />
       <SettingsChoiceSheet
-        visible={isAuthenticated && visibilitySheetVisible}
+        visible={false}
         title="Profile visibility"
-        message={
-          FEATURE_FLAGS.foodPortfolioEnabled
-            ? "Private: only approved followers see your Food Portfolio, posts, Lists and the reviews on your profile. Everyone still sees your name, photo and bio, and your reviews still show on dish and stall pages."
-            : "Private: only approved followers see your Lists and the reviews on your profile. Your reviews still show on dish pages."
-        }
+        message=""
         options={[
           {
             value: "public" as const,
             label: "Public",
             description: "Anyone can see your profile and Lists.",
           },
-          {
-            value: "private" as const,
-            label: "Private",
-            description: "Only approved followers see your Lists and profile reviews.",
-          },
         ]}
-        selected={isProfilePrivate ? "private" : "public"}
-        onSelect={(visibility) => {
-          setVisibilitySheetVisible(false);
-          void changeProfileVisibility(visibility);
-        }}
+        selected="public"
+        onSelect={() => setVisibilitySheetVisible(false)}
         onClose={() => setVisibilitySheetVisible(false)}
       />
-      <HungryPlusQuickSheet
-        visible={quickPlusVisible}
-        onClose={() => setQuickPlusVisible(false)}
-        onSeeHungryPlus={() => rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })}
-      />
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled && isAuthenticated ? (
+        <HungryPlusQuickSheet
+          visible={quickPlusVisible}
+          onClose={() => setQuickPlusVisible(false)}
+          onSeeHungryPlus={() =>
+            rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })
+          }
+        />
+      ) : null}
     </ProfileScreenShell>
   );
 }

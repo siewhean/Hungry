@@ -19,7 +19,16 @@ export const BROWSE_FILTER_IDS = [
   "Noodles",
   "Rice",
 ] as const;
-export type BrowseFilterId = (typeof BROWSE_FILTER_IDS)[number];
+export type BrowseFilterId = (typeof BROWSE_FILTER_IDS)[number] | `Under S$${number}`;
+
+const DYNAMIC_BUDGET_PATTERN = /^under s\$(\d+(?:\.\d+)?)$/i;
+
+export function parseBudgetCapFromFilter(value: string): number | undefined {
+  const match = DYNAMIC_BUDGET_PATTERN.exec(value.trim());
+  if (!match) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
 
 export const CUISINE_FILTERS: ReadonlySet<string> = new Set(["Japanese", "Western"]);
 
@@ -31,7 +40,10 @@ export const DIETARY_FILTER_FLAGS: Readonly<Partial<Record<BrowseFilterId, strin
 };
 
 export function isBrowseFilterId(value: string): value is BrowseFilterId {
-  return (BROWSE_FILTER_IDS as readonly string[]).includes(value);
+  return (
+    (BROWSE_FILTER_IDS as readonly string[]).includes(value) ||
+    parseBudgetCapFromFilter(value) !== undefined
+  );
 }
 
 /**
@@ -43,10 +55,17 @@ export function parseFilterIds(value?: string): BrowseFilterId[] {
   if (!value) return [];
   const found: BrowseFilterId[] = [];
   for (const part of value.split(",")) {
-    const id = BROWSE_FILTER_IDS.find(
-      (option) => option.toLowerCase() === part.trim().toLowerCase(),
-    );
-    if (id && !found.includes(id)) found.push(id);
+    const trimmed = part.trim();
+    const id = BROWSE_FILTER_IDS.find((option) => option.toLowerCase() === trimmed.toLowerCase());
+    if (id) {
+      if (!found.includes(id)) found.push(id);
+      continue;
+    }
+    const dynamicCap = parseBudgetCapFromFilter(trimmed);
+    if (dynamicCap !== undefined) {
+      const normalized = `Under S$${Math.round(dynamicCap)}` as BrowseFilterId;
+      if (!found.includes(normalized)) found.push(normalized);
+    }
   }
   return found;
 }

@@ -68,3 +68,6 @@ tasks/Roadmap/Database/excel-source-quality-audit-*.json
 
 # Open-data enrichment response cache (scripts/enrich_from_open_data.py)
 data/open_data_cache/
+
+# Backup env files
+.env.local.bak-*

@@ -143,7 +143,7 @@ const CAROUSEL_CONTENT_HEIGHT =
   SHEET_CARD_TOP_PADDING + CARD_IMAGE_HEIGHT + CARD_TEXT_HEIGHT + CARD_BORDER_ALLOWANCE;
 const CAROUSEL_BASE_HEIGHT = SHEET_HEADER_HEIGHT + CAROUSEL_CONTENT_HEIGHT;
 /** The map is the only screen for this; keep it above this rating and review floor. */
-const TOP_RATED_MIN_RATING = 4.5;
+const TOP_RATED_MIN_RATING = 4.4;
 
 const HOME_MAP_FILTER_OPTIONS: readonly { id: HomeMapFilterId; label: string }[] = [
   { id: "openNow", label: "Open now" },

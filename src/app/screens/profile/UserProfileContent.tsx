@@ -394,14 +394,36 @@ export function UserProfileContent({
     isRequested: isFollowRequested,
     followsYou,
   });
-  // Private account the viewer does not follow: header and follow counts only.
-  const isPrivateLocked =
-    !isSelf &&
-    !isFollowingAuthor &&
-    publicProfile?.id === resolvedAuthorId &&
-    publicProfile?.isPrivate === true &&
-    publicProfile.canViewContent !== true;
+  // All Hungry accounts are public; keep block/deactivation hiding via canReadContent.
+  const isPrivateLocked = false;
   const canReadContent = publicProfileStatus === "loaded" && !isSelf && !isPrivateLocked;
+  const [authorLists, setAuthorLists] = useState<
+    { id: string; name: string; visibility: string; itemCount?: number }[]
+  >([]);
+  useEffect(() => {
+    if (!canReadContent || !resolvedAuthorId) {
+      setAuthorLists([]);
+      return;
+    }
+    let active = true;
+    void getHungryService()
+      .portfolio?.getPortfolios({ userId: resolvedAuthorId })
+      .then((lists) => {
+        if (!active || !Array.isArray(lists)) return;
+        const visible = lists.filter(
+          (item) =>
+            item.visibility === "public" ||
+            (item.visibility === "followers_only" && isFollowingAuthor),
+        );
+        setAuthorLists(visible);
+      })
+      .catch(() => {
+        if (active) setAuthorLists([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canReadContent, resolvedAuthorId, isFollowingAuthor]);
   const [shareableAuthorId, setShareableAuthorId] = useState<string>();
   useEffect(() => {
     if (!canReadContent || !resolvedAuthorId || publicProfile?.isPrivate) return;
@@ -759,6 +781,47 @@ export function UserProfileContent({
                     rootNavigation.navigate("DishDetail", { dishId, source: "user_profile" })
                   }
                 />
+                {authorLists.length > 0 ? (
+                  <View style={{ gap: spacing[2] }}>
+                    <AppText variant="h2">Lists</AppText>
+                    <View style={{ gap: spacing[2] }}>
+                      {authorLists.map((list) => (
+                        <Pressable
+                          key={list.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open list ${list.name}`}
+                          onPress={() =>
+                            rootNavigation.navigate("PortfolioPublicView", { portfolioId: list.id })
+                          }
+                          style={{
+                            borderColor: palette.border,
+                            borderRadius: radii.md,
+                            borderWidth: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            paddingHorizontal: spacing[3],
+                            paddingVertical: spacing[3],
+                            minHeight: 48,
+                          }}
+                        >
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <AppText variant="bodyBold" numberOfLines={1}>
+                              {list.name}
+                            </AppText>
+                            <AppText variant="micro" tone="secondary">
+                              {list.visibility === "followers_only" ? "Followers only" : "Public"}
+                              {typeof list.itemCount === "number"
+                                ? ` · ${list.itemCount} items`
+                                : ""}
+                            </AppText>
+                          </View>
+                          <AppSymbol name="chevronRight" size={16} color={palette.textSecondary} />
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
                 <AppText variant="h2">{activeTab === "posts" ? "Posts" : "Reviews"}</AppText>
                 {showPosts() ? (
                   <SegmentedControl

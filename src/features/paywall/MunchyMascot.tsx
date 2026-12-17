@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { NavigationContext } from "@react-navigation/native";
 import {
   Image,
   ImageSourcePropType,
@@ -8,6 +9,7 @@ import {
   View,
   ViewStyle,
 } from "react-native";
+import Svg, { Defs, Path as SvgPath, RadialGradient, Rect, Stop } from "react-native-svg";
 import { tapHaptic } from "@/lib/haptics";
 import Animated, {
   Easing,
@@ -98,8 +100,24 @@ function getOpticalFraming(
     return { scale: 1, offsetY: 0 };
   }
   return isCostumed
-    ? { scale: 1.24, offsetY: -Math.round(size * 0.03) }
-    : { scale: 1.48, offsetY: -Math.round(size * 0.09) };
+    ? { scale: 1.08, offsetY: -Math.round(size * 0.02) }
+    : { scale: 1.18, offsetY: -Math.round(size * 0.04) };
+}
+
+function useOptionalNavFocus(): boolean {
+  const nav = useContext(NavigationContext);
+  const [focused, setFocused] = useState(() => (nav ? nav.isFocused() : true));
+  useEffect(() => {
+    if (!nav) return undefined;
+    setFocused(nav.isFocused());
+    const unsubFocus = nav.addListener("focus", () => setFocused(true));
+    const unsubBlur = nav.addListener("blur", () => setFocused(false));
+    return () => {
+      unsubFocus();
+      unsubBlur();
+    };
+  }, [nav]);
+  return focused;
 }
 
 const MunchyStage: React.FC<{
@@ -110,6 +128,8 @@ const MunchyStage: React.FC<{
   showShadow: boolean;
   entrance: "none" | "hop";
   reduceMotion: boolean;
+  /** True when Rive already owns the idle breathing/bobbing loop so RN skips duplicate idle motion. */
+  riveOwnsIdle?: boolean;
   onPress?: () => void;
   onTriggerTap?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -123,6 +143,7 @@ const MunchyStage: React.FC<{
   showShadow,
   entrance,
   reduceMotion,
+  riveOwnsIdle = false,
   onPress,
   onTriggerTap,
   style,
@@ -142,7 +163,7 @@ const MunchyStage: React.FC<{
   const swayMaxDeg = mood === "excited" || mood === "yummy" ? 4 : 2.4;
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (reduceMotion || riveOwnsIdle) {
       floatVal.value = 0;
       breathVal.value = 0;
       swayVal.value = 0;
@@ -164,7 +185,7 @@ const MunchyStage: React.FC<{
       -1,
       true,
     );
-  }, [breathVal, floatVal, reduceMotion, swayVal]);
+  }, [breathVal, floatVal, reduceMotion, riveOwnsIdle, swayVal]);
 
   useEffect(() => {
     if (reduceMotion || entrance !== "hop") return;
@@ -235,71 +256,37 @@ const MunchyStage: React.FC<{
     <View style={[styles.container, { width: size, height: size }]}>
       {showAura ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.auraLayer]}>
-          <View
-            style={{
-              position: "absolute",
-              width: size * 1.12,
-              height: size * 1.12,
-              borderRadius: size * 0.56,
-              backgroundColor: palette.orangeLight,
-              opacity: 0.72,
-            }}
-          />
-          <View
-            style={{
-              position: "absolute",
-              width: size * 0.86,
-              height: size * 0.86,
-              borderRadius: size * 0.43,
-              backgroundColor: palette.orange,
-              opacity: 0.12,
-            }}
-          />
-          <Animated.View
-            style={[
-              auraDotStyle,
-              {
-                position: "absolute",
-                top: size * 0.1,
-                right: size * 0.12,
-                width: Math.max(5, size * 0.045),
-                height: Math.max(5, size * 0.045),
-                borderRadius: size,
-                backgroundColor: palette.orange,
-                opacity: 0.55,
-              },
-            ]}
-          />
-          <Animated.View
-            style={[
-              auraDotStyle,
-              {
-                position: "absolute",
-                top: size * 0.22,
-                left: size * 0.08,
-                width: Math.max(4, size * 0.036),
-                height: Math.max(4, size * 0.036),
-                borderRadius: size,
-                backgroundColor: palette.warning,
-                opacity: 0.65,
-              },
-            ]}
-          />
-          <Animated.View
-            style={[
-              auraDotStyle,
-              {
-                position: "absolute",
-                bottom: size * 0.22,
-                right: size * 0.07,
-                width: Math.max(4, size * 0.032),
-                height: Math.max(4, size * 0.032),
-                borderRadius: size,
-                backgroundColor: palette.orangeText,
-                opacity: 0.45,
-              },
-            ]}
-          />
+          <Svg
+            width={size * 1.24}
+            height={size * 1.24}
+            viewBox="0 0 100 100"
+            style={{ position: "absolute" }}
+          >
+            <Defs>
+              <RadialGradient id="munchyAura" cx="50%" cy="50%" r="50%">
+                <Stop offset="0%" stopColor={palette.orange} stopOpacity={0.22} />
+                <Stop offset="55%" stopColor={palette.orangeLight} stopOpacity={0.55} />
+                <Stop offset="100%" stopColor={palette.orangeLight} stopOpacity={0} />
+              </RadialGradient>
+            </Defs>
+            <Rect x="0" y="0" width="100" height="100" fill="url(#munchyAura)" />
+            {/* 4-point starlight sparkles */}
+            <SvgPath
+              d="M84 16 L86 22 L92 24 L86 26 L84 32 L82 26 L76 24 L82 22 Z"
+              fill={palette.orange}
+              fillOpacity={0.7}
+            />
+            <SvgPath
+              d="M15 26 L16.5 30 L20.5 31.5 L16.5 33 L15 37 L13.5 33 L9.5 31.5 L13.5 30 Z"
+              fill={palette.warning}
+              fillOpacity={0.75}
+            />
+            <SvgPath
+              d="M86 72 L87.2 75.5 L90.7 76.7 L87.2 77.9 L86 81.4 L84.8 77.9 L81.3 76.7 L84.8 75.5 Z"
+              fill={palette.orangeText}
+              fillOpacity={0.55}
+            />
+          </Svg>
         </View>
       ) : null}
 
@@ -314,7 +301,7 @@ const MunchyStage: React.FC<{
               width: size * 0.54,
               height: Math.max(6, Math.round(size * 0.085)),
               borderRadius: size,
-              backgroundColor: palette.text,
+              backgroundColor: palette.navy,
             },
           ]}
         />
@@ -416,6 +403,10 @@ const RiveMunchyInner: React.FC<
   const { trigger: triggerTap } = useRiveTrigger("onTap", viewModelInstance);
   const { trigger: triggerEquip } = useRiveTrigger("onEquip", viewModelInstance);
 
+  const isFocused = useOptionalNavFocus();
+  const prevCostumeKeyRef = useRef<string | null | undefined>(undefined);
+  const currentCostumeKey = costumeSlug ?? costume?.slug ?? null;
+
   useEffect(() => {
     if (!viewModelInstance) return;
     setMood(MOOD_TO_INDEX[mood]);
@@ -425,10 +416,15 @@ const RiveMunchyInner: React.FC<
     if (!viewModelInstance) return;
     const costumed = Boolean(costumeSlug || costume);
     setIsCostumed(costumed);
-    if (costumed) {
+    if (
+      prevCostumeKeyRef.current !== undefined &&
+      prevCostumeKeyRef.current !== currentCostumeKey &&
+      costumed
+    ) {
       triggerEquip();
     }
-  }, [costume, costumeSlug, setIsCostumed, triggerEquip, viewModelInstance]);
+    prevCostumeKeyRef.current = currentCostumeKey;
+  }, [costume, costumeSlug, currentCostumeKey, setIsCostumed, triggerEquip, viewModelInstance]);
 
   useEffect(() => {
     if (!viewModelInstance) return;
@@ -468,12 +464,13 @@ const RiveMunchyInner: React.FC<
       showShadow={showShadow}
       entrance={entrance}
       reduceMotion={false}
+      riveOwnsIdle
       onPress={onPress}
       onTriggerTap={triggerTap}
       style={style}
       testID={testID}
     >
-      {isLoading || !riveFile ? (
+      {isLoading || !riveFile || !isFocused ? (
         fallbackImage ? (
           <Image
             source={fallbackImage}

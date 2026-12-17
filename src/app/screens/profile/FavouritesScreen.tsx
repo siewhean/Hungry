@@ -237,12 +237,12 @@ export function FavouritesScreen({
       navigation.navigate(target);
       return;
     }
-    const params = { screen: "Profile" as const, params: { screen: target } };
-    if (
-      target === "PortfolioCreate" &&
-      !requireAccount("Sign in to make a list.", { name: "MainTabs", params })
-    )
+    if (target === "PortfolioCreate") {
+      if (!requireAccount("Sign in to make a list.", { name: "PortfolioCreate" })) return;
+      rootNavigation.navigate("PortfolioCreate");
       return;
+    }
+    const params = { screen: "Profile" as const, params: { screen: target } };
     rootNavigation.navigate("MainTabs", params);
   }
 
@@ -251,10 +251,7 @@ export function FavouritesScreen({
       navigation.navigate("PortfolioDetail", { portfolioId });
       return;
     }
-    rootNavigation.navigate("MainTabs", {
-      screen: "Profile",
-      params: { screen: "PortfolioDetail", params: { portfolioId } },
-    });
+    rootNavigation.navigate("PortfolioDetail", { portfolioId });
   }
 
   return (
@@ -657,7 +654,6 @@ function SavedStallsList({
     }
     previousMode.current = mode;
     // Counts are read at the moment the map opens, not re-sent when they change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
   const renderRow = (venue: VenueSummary, source: "list" | "map") => (

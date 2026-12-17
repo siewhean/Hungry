@@ -35,6 +35,7 @@ import { EmailSuggestionHint, useEmailSuggestion } from "./EmailSuggestion";
 import { ProfileSyncFailureBanner } from "./ProfileSyncFailureBanner";
 import { AUTH_EYE_BUTTON_STYLE } from "./authEyeButton";
 import { AUTH_COPY, getProviderErrorMessage, type AuthProvider } from "./authCopy";
+import { AuthTermsNotice } from "./AuthTermsNotice";
 import { getAuthErrorLogContext, getLoginErrorMessage } from "./authErrors";
 
 type Props = NativeStackScreenProps<AuthStackParamList, "Login">;
@@ -179,9 +180,11 @@ export function LoginScreen({ navigation, route }: Props) {
     <FeedErrorBoundary title={AUTH_COPY.login.errorTitle} body={AUTH_COPY.login.errorBody}>
       <AuthScreenShell
         title={route.params?.title ?? AUTH_COPY.login.title}
+        onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
         compact
         footer={
           <View style={{ alignItems: "center", gap: spacing[2] }}>
+            <AuthTermsNotice />
             <View
               testID="login-footer"
               style={{

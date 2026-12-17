@@ -61,10 +61,20 @@ export function subscribeWarmReviewFeed(listener: () => void): () => void {
   };
 }
 
-function snapshotStorageKey(): string | null {
+function currentSnapshotUserKey(): string {
+  try {
+    const { useSessionStore } =
+      require("@/store/useSessionStore") as typeof import("@/store/useSessionStore");
+    return useSessionStore.getState().authenticatedUserId?.trim() || "guest";
+  } catch {
+    return "guest";
+  }
+}
+
+function snapshotStorageKey(userKey = currentSnapshotUserKey()): string | null {
   const host = catalogProjectHost();
   if (!host) return null;
-  return `hungry:review-snapshot:v1:${host}`;
+  return `hungry:review-snapshot:v1:${host}:${userKey}`;
 }
 
 export function getCachedReviewFeedPage(
@@ -104,6 +114,15 @@ export function clearReviewFeedWarmCache(): void {
   cachedPage = null;
   inFlightPage = null;
   hydratingSnapshot = null;
+  feedCacheVersion += 1;
+  const host = catalogProjectHost();
+  const scopedKey = snapshotStorageKey();
+  const keys = [scopedKey, host ? `hungry:review-snapshot:v1:${host}` : null].filter(
+    (k): k is string => Boolean(k),
+  );
+  for (const key of keys) {
+    void Promise.resolve(safeAsyncStorage.removeItem(key)).catch(() => undefined);
+  }
 }
 
 export async function hydrateReviewFeedSnapshot(scope = catalogRequestScope()): Promise<void> {

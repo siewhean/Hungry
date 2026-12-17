@@ -6,6 +6,7 @@ import Animated, {
   LinearTransition,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -66,7 +67,9 @@ export function SwipeToRemove({
     .onEnd((event) => {
       const open = startX.get() + event.translationX < -SWIPE_OPEN_THRESHOLD;
       const target = open ? -SWIPE_ACTION_WIDTH : 0;
-      offset.set(reduceMotion ? target : withTiming(target, { duration: 200, easing: EASE_OUT }));
+      offset.set(
+        reduceMotion ? target : withSpring(target, { damping: 20, stiffness: 260, mass: 0.8 }),
+      );
     });
 
   const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));

@@ -114,10 +114,15 @@ function Footer({
       }}
     >
       <View style={{ flex: 1, gap: 2 * u }}>
-        <Text numberOfLines={1} style={{ color, fontFamily: FONT.bodyBold, fontSize: 13 * u }}>
+        <Text
+          allowFontScaling={false}
+          numberOfLines={1}
+          style={{ color, fontFamily: FONT.bodyBold, fontSize: 13 * u }}
+        >
           {model.authorName}
         </Text>
         <Text
+          allowFontScaling={false}
           numberOfLines={1}
           style={{ color: mutedColor, fontFamily: FONT.body, fontSize: 12 * u }}
         >
@@ -126,7 +131,10 @@ function Footer({
       </View>
       <View style={{ alignItems: "flex-end", gap: 3 * u }}>
         <Wordmark height={16 * u} color={color} />
-        <Text style={{ color: mutedColor, fontFamily: FONT.body, fontSize: 11 * u }}>
+        <Text
+          allowFontScaling={false}
+          style={{ color: mutedColor, fontFamily: FONT.body, fontSize: 11 * u }}
+        >
           {WEB_ADDRESS}
         </Text>
       </View>
@@ -174,6 +182,7 @@ function PhotoTemplate({ model, u, showQuote, onPhotoSettled }: TemplateProps) {
       <View style={{ gap: 10 * u, padding: 24 * u }}>
         <Stars rating={model.rating} size={20 * u} emptyColor="rgba(255,255,255,0.45)" />
         <Text
+          allowFontScaling={false}
           numberOfLines={3}
           style={{ color: white, fontFamily: FONT.display, fontSize: 36 * u, lineHeight: 39 * u }}
         >
@@ -181,6 +190,7 @@ function PhotoTemplate({ model, u, showQuote, onPhotoSettled }: TemplateProps) {
         </Text>
         {model.venueName ? (
           <Text
+            allowFontScaling={false}
             numberOfLines={2}
             style={{ color: "rgba(255,255,255,0.9)", fontFamily: FONT.bodySemi, fontSize: 15 * u }}
           >
@@ -189,6 +199,7 @@ function PhotoTemplate({ model, u, showQuote, onPhotoSettled }: TemplateProps) {
         ) : null}
         {showQuote && model.quote ? (
           <Text
+            allowFontScaling={false}
             numberOfLines={4}
             style={{ color: white, fontFamily: FONT.body, fontSize: 15 * u, lineHeight: 21 * u }}
           >
@@ -234,6 +245,7 @@ function SnapshotTemplate({ model, u, height, showQuote, onPhotoSettled }: Templ
           />
         ) : null}
         <Text
+          allowFontScaling={false}
           numberOfLines={2}
           style={{ color: INK, fontFamily: FONT.displayBold, fontSize: 24 * u, lineHeight: 28 * u }}
         >
@@ -250,6 +262,7 @@ function SnapshotTemplate({ model, u, height, showQuote, onPhotoSettled }: Templ
           }}
         >
           <Text
+            allowFontScaling={false}
             numberOfLines={2}
             style={{
               color: brand.textSecondary,
@@ -264,6 +277,7 @@ function SnapshotTemplate({ model, u, height, showQuote, onPhotoSettled }: Templ
         </View>
         {showQuote && model.quote ? (
           <Text
+            allowFontScaling={false}
             numberOfLines={4}
             style={{
               color: brand.textSecondary,
@@ -285,6 +299,7 @@ function SnapshotTemplate({ model, u, height, showQuote, onPhotoSettled }: Templ
 function ChitRule({ u }: { u: number }) {
   return (
     <Text
+      allowFontScaling={false}
       numberOfLines={1}
       ellipsizeMode="clip"
       style={{ color: "#9AA6B4", fontFamily: FONT.chit, fontSize: 13 * u }}
@@ -308,6 +323,7 @@ function ChitLine({
   return (
     <View style={{ flexDirection: "row", gap: 12 * u, justifyContent: "space-between" }}>
       <Text
+        allowFontScaling={false}
         numberOfLines={2}
         style={{
           color: INK,
@@ -320,6 +336,7 @@ function ChitLine({
         {label}
       </Text>
       <Text
+        allowFontScaling={false}
         numberOfLines={2}
         style={[
           {
@@ -364,7 +381,10 @@ function ChitTemplate({ model, u, showQuote }: TemplateProps) {
         >
           <View style={{ alignItems: "center", gap: 6 * u }}>
             <Wordmark height={22 * u} color={INK} />
-            <Text style={{ color: brand.textMuted, fontFamily: FONT.chit, fontSize: 12 * u }}>
+            <Text
+              allowFontScaling={false}
+              style={{ color: brand.textMuted, fontFamily: FONT.chit, fontSize: 12 * u }}
+            >
               {`ORDER CHIT  ${model.dateLabel.toUpperCase()}`}
             </Text>
           </View>
@@ -386,6 +406,7 @@ function ChitTemplate({ model, u, showQuote }: TemplateProps) {
             <>
               <ChitRule u={u} />
               <Text
+                allowFontScaling={false}
                 numberOfLines={4}
                 style={{ color: INK, fontFamily: FONT.chit, fontSize: 13 * u, lineHeight: 19 * u }}
               >
@@ -401,10 +422,14 @@ function ChitTemplate({ model, u, showQuote }: TemplateProps) {
             valueStyle={{ fontFamily: FONT.bodyBold, fontSize: 18 * u }}
           />
           <View style={{ alignItems: "center", gap: 2 * u, paddingTop: 8 * u }}>
-            <Text style={{ color: brand.textMuted, fontFamily: FONT.chit, fontSize: 12 * u }}>
+            <Text
+              allowFontScaling={false}
+              style={{ color: brand.textMuted, fontFamily: FONT.chit, fontSize: 12 * u }}
+            >
               THANK YOU, COME AGAIN
             </Text>
             <Text
+              allowFontScaling={false}
               numberOfLines={1}
               style={{ color: brand.textMuted, fontFamily: FONT.chit, fontSize: 12 * u }}
             >
@@ -428,7 +453,10 @@ function ChitTemplate({ model, u, showQuote }: TemplateProps) {
           ))}
         </View>
       </View>
-      <Text style={{ color: brand.white, fontFamily: FONT.bodyBold, fontSize: 13 * u }}>
+      <Text
+        allowFontScaling={false}
+        style={{ color: brand.white, fontFamily: FONT.bodyBold, fontSize: 13 * u }}
+      >
         {WEB_ADDRESS}
       </Text>
     </View>
@@ -448,6 +476,7 @@ function QuoteTemplate({ model, u, size, showQuote }: TemplateProps) {
   return (
     <View style={{ backgroundColor: INK, flex: 1, gap: 16 * u, padding: 32 * u }}>
       <Text
+        allowFontScaling={false}
         style={{
           color: brand.orange,
           fontFamily: FONT.display,
@@ -459,6 +488,7 @@ function QuoteTemplate({ model, u, size, showQuote }: TemplateProps) {
         {"“"}
       </Text>
       <Text
+        allowFontScaling={false}
         numberOfLines={compact ? 6 : 8}
         style={{
           color: brand.white,
@@ -474,6 +504,7 @@ function QuoteTemplate({ model, u, size, showQuote }: TemplateProps) {
         <Stars rating={model.rating} size={20 * u} emptyColor="rgba(255,255,255,0.35)" />
         {words !== model.dishName ? (
           <Text
+            allowFontScaling={false}
             numberOfLines={2}
             style={{ color: brand.white, fontFamily: FONT.bodyBold, fontSize: 20 * u }}
           >
@@ -482,6 +513,7 @@ function QuoteTemplate({ model, u, size, showQuote }: TemplateProps) {
         ) : null}
         {model.venueName ? (
           <Text
+            allowFontScaling={false}
             numberOfLines={2}
             style={{ color: "rgba(255,255,255,0.85)", fontFamily: FONT.bodySemi, fontSize: 15 * u }}
           >
@@ -524,6 +556,7 @@ function MiniTemplate({ model, u, size }: TemplateProps) {
         />
         <View style={{ flexShrink: 1, gap: 2 * u }}>
           <Text
+            allowFontScaling={false}
             numberOfLines={2}
             style={[
               {
@@ -541,6 +574,7 @@ function MiniTemplate({ model, u, size }: TemplateProps) {
             <Stars rating={model.rating} size={10 * u} emptyColor="rgba(255,255,255,0.6)" />
             {model.venueName ? (
               <Text
+                allowFontScaling={false}
                 numberOfLines={1}
                 style={[
                   {
@@ -581,6 +615,7 @@ function StickerTemplate({ model, u }: TemplateProps) {
     >
       <Stars rating={model.rating} size={26 * u} emptyColor="rgba(255,255,255,0.6)" />
       <Text
+        allowFontScaling={false}
         numberOfLines={3}
         style={[
           {
@@ -597,6 +632,7 @@ function StickerTemplate({ model, u }: TemplateProps) {
       </Text>
       {model.venueName ? (
         <Text
+          allowFontScaling={false}
           numberOfLines={2}
           style={[
             {
@@ -627,7 +663,10 @@ function StickerTemplate({ model, u }: TemplateProps) {
                 paddingVertical: 4 * u,
               }}
             >
-              <Text style={{ color: brand.white, fontFamily: FONT.bodyBold, fontSize: 13 * u }}>
+              <Text
+                allowFontScaling={false}
+                style={{ color: brand.white, fontFamily: FONT.bodyBold, fontSize: 13 * u }}
+              >
                 {tag}
               </Text>
             </View>

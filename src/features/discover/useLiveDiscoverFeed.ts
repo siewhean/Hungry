@@ -220,7 +220,9 @@ export function useLiveDiscoverFeed(
           prefetchFeedDishImages(feed);
           if (getAppEnvironment() === "staging") {
             try {
-              void safeAsyncStorage.removeItem(STAGING_DISCOVER_ERROR_KEY)?.catch(() => undefined);
+              void Promise.resolve(safeAsyncStorage.removeItem(STAGING_DISCOVER_ERROR_KEY)).catch(
+                () => undefined,
+              );
             } catch {
               // Diagnostic cleanup must never affect feed loading.
             }
@@ -264,9 +266,9 @@ export function useLiveDiscoverFeed(
                 lat: args.geoCellLatitude,
                 lng: args.geoCellLongitude,
               });
-              void safeAsyncStorage
-                .setItem(STAGING_DISCOVER_ERROR_KEY, diagnostic)
-                ?.catch(() => undefined);
+              void Promise.resolve(
+                safeAsyncStorage.setItem(STAGING_DISCOVER_ERROR_KEY, diagnostic),
+              ).catch(() => undefined);
             } catch {
               // Diagnostic logging must never affect failure handling.
             }

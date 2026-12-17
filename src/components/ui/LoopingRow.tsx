@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { NavigationContext } from "@react-navigation/native";
 import {
   Animated,
   Easing,
@@ -12,6 +13,22 @@ import { RailScrollView } from "./RailScrollView";
 
 /** Points the row moves each second. */
 const LOOP_SPEED = 28;
+
+function useOptionalIsFocused(): boolean {
+  const nav = useContext(NavigationContext);
+  const [focused, setFocused] = useState(() => (nav ? nav.isFocused() : true));
+  useEffect(() => {
+    if (!nav) return undefined;
+    setFocused(nav.isFocused());
+    const unsubFocus = nav.addListener("focus", () => setFocused(true));
+    const unsubBlur = nav.addListener("blur", () => setFocused(false));
+    return () => {
+      unsubFocus();
+      unsubBlur();
+    };
+  }, [nav]);
+  return focused;
+}
 
 /**
  * A row of chips that drifts sideways by itself. Repeat enough copies to cover the viewport
@@ -37,10 +54,16 @@ export function LoopingRow({
 }) {
   const [viewportWidth, setViewportWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
+  const [isTouching, setIsTouching] = useState(false);
+  const isFocused = useOptionalIsFocused();
   const offset = useRef(new Animated.Value(0)).current;
-  const shouldLoop = contentWidth > 0 && viewportWidth > 0 && !reduceMotion;
+  const shouldLoop =
+    contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion && isFocused && !isTouching;
   const cycleWidth = contentWidth + gap;
-  const additionalCopies = shouldLoop ? Math.ceil(viewportWidth / cycleWidth) : 0;
+  const additionalCopies =
+    contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion
+      ? Math.ceil(viewportWidth / cycleWidth)
+      : 0;
 
   useEffect(() => {
     if (!shouldLoop) {
@@ -81,7 +104,14 @@ export function LoopingRow({
   }
 
   return (
-    <View onLayout={measureViewport} style={[{ overflow: "hidden" }, style]} testID={testID}>
+    <View
+      onLayout={measureViewport}
+      onTouchStart={() => setIsTouching(true)}
+      onTouchEnd={() => setIsTouching(false)}
+      onTouchCancel={() => setIsTouching(false)}
+      style={[{ overflow: "hidden" }, style]}
+      testID={testID}
+    >
       <Animated.View
         style={{
           alignSelf: "flex-start",

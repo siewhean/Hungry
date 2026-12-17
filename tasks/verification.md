@@ -1912,3 +1912,15 @@ Use the smallest check that matches the change risk.
 - `npm run test:render -- src/app/screens/profile/MascotCustomisationScreen.render.test.tsx src/components/recommendations/MoreLikeThisRail.render.test.tsx src/features/paywall/HungryPlusPaywall.render.test.tsx`: **7/7 PASS**.
 - `npm run test:render -- src/app/screens/profile/profile.render.test.tsx src/components/discover/home/homeSections.render.test.tsx`: **37/37 PASS**.
 - Static hygiene check (`git diff`): **0** new hardcoded hex colors or raw `lucide-react-native` imports.
+
+
+## 2026-12-18 Full 7-Phase Audit Remediation & Munchy Overhaul
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing untracked `v7.15.*` & 13 pre-existing errors in 3 untouched test files): **0 errors** in all production & new files.
+- `npm run check:rate-limits`: **PASS (10/10)**.
+- `npm run check:edge-functions`, `npm run audit:races`, `npm run check:n-plus-one`, `npm run audit:supabase:static`: **PASS**.
+- `node --test src/app/release-native-profile-contracts.test.ts`: **PASS (9/9)**.
+- `node --import tsx --test src/lib/services/supabase/export-completeness-contracts.test.ts`: **PASS (3/3)**.
+- Phase 7 new tests (`visibility-public-accounts-contracts.test.ts`, `budgetPreferences.test.ts`, `warmReviewFeed.isolation.test.ts`, `munchyMascot.contracts.test.ts`): **PASS (7/7)**.
+- `node scripts/test-render.mjs src/components/foodPortfolio/FoodPortfolioSection.render.test.tsx`: **PASS (13/13)**.
+- `PATH="/Users/Siew Hean/.rive/bin:$PATH" rive <dir> --verify` across all 13 Rive projects: **PASS (13/13)**.

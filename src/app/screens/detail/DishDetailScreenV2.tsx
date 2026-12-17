@@ -1378,12 +1378,22 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             shareIcon={ShareSymbol}
             onMore={
               showDeferredDetailControls
-                ? () =>
-                    navigation.navigate("ReportProblem", {
+                ? () => {
+                    const params = {
                       venueId: dish.venueId,
                       dishId: dish.id,
                       subjectName: dish.name,
-                    })
+                    };
+                    if (
+                      !requireAccount("Sign in to report a problem.", {
+                        name: "ReportProblem",
+                        params,
+                      })
+                    ) {
+                      return;
+                    }
+                    navigation.navigate("ReportProblem", params);
+                  }
                 : undefined
             }
             moreLabel="Report a problem"
@@ -1437,13 +1447,22 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   onAddPhoto={
                     showDeferredDetailControls && FEATURE_FLAGS.foodPortfolioEnabled
                       ? () => {
+                          const postParams = {
+                            dishId: dish.id,
+                            venueId: dish.venueId,
+                          };
+                          if (
+                            !requireAccount("Sign in to post a dish photo.", {
+                              name: "Post",
+                              params: postParams,
+                            })
+                          ) {
+                            return;
+                          }
                           trackAnalyticsEvent("food_portfolio_post_tapped", {
                             source: "dish_hero_placeholder",
                           });
-                          navigation.navigate("Post", {
-                            dishId: dish.id,
-                            venueId: dish.venueId,
-                          });
+                          navigation.navigate("Post", postParams);
                         }
                       : undefined
                   }

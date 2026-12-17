@@ -51,6 +51,7 @@ interface ActivityState {
 // bell reuses a list read in the last half minute instead of reading 50 events on every focus.
 let activityFetchedAt = 0;
 let activityInFlight: Promise<void> | null = null;
+let activityEpoch = 0;
 
 export const useActivityStore = create<ActivityState>()(
   persist(
@@ -63,6 +64,7 @@ export const useActivityStore = create<ActivityState>()(
       hasMoreActivity: false,
       isLoadingMoreActivity: false,
       clearAccountScopedState: () => {
+        activityEpoch += 1;
         activityFetchedAt = 0;
         activityInFlight = null;
         set({
@@ -151,12 +153,14 @@ export const useActivityStore = create<ActivityState>()(
         if (getServiceProvider().mode === "mock") return;
         if (options?.maxAgeMs && Date.now() - activityFetchedAt < options.maxAgeMs) return;
         if (activityInFlight) return activityInFlight;
+        const requestEpoch = activityEpoch;
         activityInFlight = (async () => {
           try {
             const events = await getHungryService().notifications.listActivityEvents({
               limit: ACTIVITY_PAGE_SIZE,
               offset: 0,
             });
+            if (requestEpoch !== activityEpoch) return;
             const mapped: ActivityUpdate[] = events.map(mapActivityEventToUpdate);
             set({
               dbActivityEvents: mapped,
@@ -166,6 +170,7 @@ export const useActivityStore = create<ActivityState>()(
             });
             activityFetchedAt = Date.now();
           } catch (error) {
+            if (requestEpoch !== activityEpoch) return;
             console.warn("Failed to fetch activity events", error);
             reportError(error, { screen: "activity_store", action: "fetch_activity_events" });
             // Keep the last good list (and its unread badge); the inbox shows a banner.
@@ -179,12 +184,14 @@ export const useActivityStore = create<ActivityState>()(
       fetchMoreActivityEvents: async () => {
         if (getServiceProvider().mode === "mock") return;
         if (get().isLoadingMoreActivity || !get().hasMoreActivity) return;
+        const requestEpoch = activityEpoch;
         set({ isLoadingMoreActivity: true });
         try {
           const events = await getHungryService().notifications.listActivityEvents({
             limit: ACTIVITY_PAGE_SIZE,
             offset: get().dbActivityEvents.length,
           });
+          if (requestEpoch !== activityEpoch) return;
           const mapped: ActivityUpdate[] = events.map(mapActivityEventToUpdate);
           set((state) => {
             const known = new Set(state.dbActivityEvents.map((event) => event.id));
@@ -198,6 +205,7 @@ export const useActivityStore = create<ActivityState>()(
             };
           });
         } catch (error) {
+          if (requestEpoch !== activityEpoch) return;
           console.warn("Failed to load older activity events", error);
           reportError(error, { screen: "activity_store", action: "load_older_activity_events" });
           set({ isLoadingMoreActivity: false });

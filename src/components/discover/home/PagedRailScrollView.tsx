@@ -9,7 +9,7 @@ import type {
 import { RailScrollView } from "@/components/ui";
 import { isNearRailEnd, nextRailCount, RAIL_PAGE_SIZE } from "@/features/discover/railPaging";
 
-const MAX_INFINITE_RENDERED = 1000;
+const MAX_INFINITE_RENDERED = 120;
 
 /**
  * A sideways row that opens on `initialCount` cards and shows the next page as the diner nears
@@ -50,11 +50,13 @@ export function PagedRailScrollView<T>({
   const prevResetKeyRef = useRef(resetKey);
   const pendingRevealRef = useRef(false);
   const prevLengthRef = useRef(items.length);
+  const lastLoopContentWidthRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
     pendingRevealRef.current = false;
+    lastLoopContentWidthRef.current = null;
     setShown(initialCountRef.current);
     scrollRef.current?.scrollTo({ x: 0, animated: false });
   }, [resetKey]);
@@ -63,6 +65,7 @@ export function PagedRailScrollView<T>({
     const prevLength = prevLengthRef.current;
     prevLengthRef.current = items.length;
     if (items.length <= prevLength) return;
+    lastLoopContentWidthRef.current = null;
     setShown((count) => {
       if (!pendingRevealRef.current && count < prevLength) return count;
       pendingRevealRef.current = false;
@@ -71,7 +74,7 @@ export function PagedRailScrollView<T>({
   }, [items.length, pageSize]);
 
   const renderedItems = useMemo(() => {
-    if (!infiniteLoop || items.length < 2 || shown <= items.length) {
+    if (!infiniteLoop || hasMore || items.length < 2 || shown <= items.length) {
       return items.slice(0, shown).map((item, index) => renderItem(item, index));
     }
     const targetCount = Math.min(shown, MAX_INFINITE_RENDERED);
@@ -109,9 +112,12 @@ export function PagedRailScrollView<T>({
         } else if (hasMore && onReachEnd) {
           pendingRevealRef.current = true;
           onReachEnd();
-        } else if (infiniteLoop && items.length >= 2) {
-          onReachEnd?.();
-          setShown((count) => Math.min(MAX_INFINITE_RENDERED, count + pageSize));
+        } else if (infiniteLoop && !hasMore && items.length >= 2) {
+          if (lastLoopContentWidthRef.current !== contentSize.width) {
+            lastLoopContentWidthRef.current = contentSize.width;
+            onReachEnd?.();
+            setShown((count) => Math.min(MAX_INFINITE_RENDERED, count + pageSize));
+          }
         } else if (onReachEnd) {
           pendingRevealRef.current = true;
           onReachEnd();

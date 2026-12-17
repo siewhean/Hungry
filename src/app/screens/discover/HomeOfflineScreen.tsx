@@ -149,23 +149,6 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
       <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
         <View accessibilityRole="alert" style={{ alignItems: "center", gap: spacing[3] }}>
           <MunchyEquippedAvatar size={120} mood="thinking" showAura interactive />
-          <View
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.bgSoft,
-              borderRadius: 36,
-              height: 72,
-              justifyContent: "center",
-              width: 72,
-            }}
-          >
-            <AppSymbol
-              color={palette.orange}
-              name={isOffline ? "offline" : "problem"}
-              size={32}
-              weight="medium"
-            />
-          </View>
           <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h1">
             {copy.title}
           </AppText>

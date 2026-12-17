@@ -5435,4 +5435,13 @@ export const hungryService: HungryService = {
       return resolve(0);
     },
   },
+
+  mascot: {
+    async recordDishTry(_costumeSlug: string, _dishId: string) {
+      return resolve(undefined);
+    },
+    async equipCostume(_costumeSlug: string | null) {
+      return resolve(undefined);
+    },
+  },
 };

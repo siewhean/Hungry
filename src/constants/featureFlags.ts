@@ -109,11 +109,13 @@ export function resolveFeatureFlags(
     ),
     // Testing builds only (owner decision 2026-12-16): lets an iPhone show Google without Apple.
     // Set it on the build command, never in an env file, and add Apple before an App Store release.
-    googleOnIosWithoutApple: surface(
-      "EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE",
-      false,
-      process.env.EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE,
-    ),
+    googleOnIosWithoutApple:
+      appEnv !== "production" &&
+      surface(
+        "EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE",
+        false,
+        process.env.EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE,
+      ),
     floorplansEnabled: false,
     gamificationEnabled: nonProductionSurfaceEnabled,
     // The Hungry Passport (stamps for the stalls you have tried) shows on Profile in every

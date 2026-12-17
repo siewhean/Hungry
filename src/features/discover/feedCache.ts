@@ -69,6 +69,33 @@ export function discardDiscoverFirstPage(key: string) {
   firstPages.delete(key);
 }
 
+const publicationVersions = new Map<string, number>();
+
+export function observeDiscoverPublicationVersion(
+  projectHost: string,
+  version: number,
+): number | undefined {
+  const previous = publicationVersions.get(projectHost);
+  if (previous === undefined || version > previous) {
+    publicationVersions.set(projectHost, version);
+  }
+  return previous;
+}
+
+export function restoreDiscoverPublicationVersion(
+  projectHost: string,
+  version?: number,
+): Promise<void> {
+  if (version !== undefined) {
+    publicationVersions.set(projectHost, version);
+  }
+  return Promise.resolve();
+}
+
+export function resetDiscoverPublicationVersionsForTests(): void {
+  publicationVersions.clear();
+}
+
 export function clearCachedDiscoverFeed() {
   firstPages.clear();
 }

@@ -20,6 +20,7 @@ import { BottomSheetScrollView, type BottomSheetModal } from "@gorhom/bottom-she
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SavedViewSwitch } from "@/components/saved/SavedViewSwitch";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {
   AccessibleImage,
@@ -353,6 +354,7 @@ function RawCatalogBrowseGrid({
   initialFilter,
   initialPlace,
   initialSearchQuery = "",
+  initialSort,
   initialSource,
   mode: initialMode,
 }: {
@@ -361,6 +363,7 @@ function RawCatalogBrowseGrid({
   initialFilter?: string;
   initialPlace?: BrowsePlace;
   initialSearchQuery?: string;
+  initialSort?: BrowseSortId;
   initialSource?: SearchSource;
   mode: BrowseMode;
 }) {
@@ -415,7 +418,7 @@ function RawCatalogBrowseGrid({
   const [openNowReads, setOpenNowReads] = useState(0);
   const [openNowFailed, setOpenNowFailed] = useState(false);
   const shownFilterCount = filterCount + (openNowOnly ? 1 : 0);
-  const [sort, setSort] = useState<BrowseSortId>("relevance");
+  const [sort, setSort] = useState<BrowseSortId>(initialSort ?? "relevance");
   // "Search all Singapore" applies only to the query, filters and place it was tapped for.
   const [widenedScope, setWidenedScope] = useState<string | null>(null);
   const [items, setItems] = useState<BrowseItem[]>([]);
@@ -1171,6 +1174,8 @@ function RawCatalogBrowseGrid({
   const clearFilters = useCallback(() => {
     setFilters([]);
     setFoodTypes([]);
+    setOpenNowOnly(false);
+    setOpenNowFailed(false);
   }, []);
 
   const handleToggleOpenNow = useCallback(() => {
@@ -1831,39 +1836,52 @@ function RawCatalogBrowseGrid({
                 </Pressable>
               ) : null}
             </View>
-            <View>
-              <IconButton
-                variant="ghost"
-                accessibilityLabel={
-                  shownFilterCount > 0
-                    ? `Filters and sort, ${shownFilterCount} on`
-                    : "Filters and sort"
-                }
-                onPress={() => filterSheetRef.current?.present()}
-                icon={<AppSymbol name="filters" color={palette.text} size={22} />}
+            {!reviewSegment && segment !== "people" ? (
+              <View>
+                <IconButton
+                  variant="ghost"
+                  accessibilityLabel={
+                    shownFilterCount > 0
+                      ? `Filters and sort, ${shownFilterCount} on`
+                      : "Filters and sort"
+                  }
+                  onPress={() => filterSheetRef.current?.present()}
+                  icon={<AppSymbol name="filters" color={palette.text} size={22} />}
+                />
+                {shownFilterCount > 0 ? (
+                  <View
+                    pointerEvents="none"
+                    testID="search-filters-badge"
+                    style={{
+                      alignItems: "center",
+                      backgroundColor: palette.orangeControl,
+                      borderRadius: 9,
+                      height: 18,
+                      justifyContent: "center",
+                      minWidth: 18,
+                      position: "absolute",
+                      right: 2,
+                      top: 2,
+                    }}
+                  >
+                    <AppText variant="micro" style={{ color: palette.textOnPrimary }}>
+                      {shownFilterCount}
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            {FEATURE_FLAGS.mapEnabled && !reviewSegment && segment !== "people" ? (
+              <SavedViewSwitch
+                accessibilityLabel="Toggle search results view"
+                value="list"
+                onChange={(nextMode) => {
+                  if (nextMode === "map") {
+                    navigation.navigate("DiscoverMap");
+                  }
+                }}
               />
-              {shownFilterCount > 0 ? (
-                <View
-                  pointerEvents="none"
-                  testID="search-filters-badge"
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: palette.orangeControl,
-                    borderRadius: 9,
-                    height: 18,
-                    justifyContent: "center",
-                    minWidth: 18,
-                    position: "absolute",
-                    right: 2,
-                    top: 2,
-                  }}
-                >
-                  <AppText variant="micro" style={{ color: palette.textOnPrimary }}>
-                    {shownFilterCount}
-                  </AppText>
-                </View>
-              ) : null}
-            </View>
+            ) : null}
             {SEARCH_SHARE_LINKS_LIVE ? (
               <IconButton
                 variant="ghost"
@@ -2035,7 +2053,7 @@ function RawCatalogBrowseGrid({
                           : undefined
                       }
                       onSwitchMode={() => switchMode(otherMode)}
-                      onClearFilters={filterCount ? clearFilters : undefined}
+                      onClearFilters={shownFilterCount ? clearFilters : undefined}
                       onWiden={radiusInPlay ? () => setWidenedScope(widenScope) : undefined}
                       popular={foodTypeOptions.filter(
                         (label) => label.toLowerCase() !== query.toLowerCase(),
@@ -2223,6 +2241,7 @@ export function SearchResultsScreen() {
           : undefined
       }
       initialSearchQuery={route.params?.initialQuery ?? ""}
+      initialSort={route.params?.initialSort}
       initialSource={route.params?.source}
     />
   );

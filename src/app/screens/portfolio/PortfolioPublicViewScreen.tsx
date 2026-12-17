@@ -31,7 +31,7 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
   const unfollowPortfolio = usePortfolioStore((state) => state.unfollowPortfolio);
   const checkFollowStatus = usePortfolioStore((state) => state.checkFollowStatus);
   const refreshPortfolio = usePortfolioStore((state) => state.refreshPortfolio);
-  const ownerId = usePortfolioStore(
+  const storeOwnerId = usePortfolioStore(
     (state) => state.portfolios.find((entry) => entry.id === portfolioId)?.ownerId,
   );
   const profileId = useProfileStore((state) => state.profile.id);
@@ -44,6 +44,7 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
   const [loadState, setLoadState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [reloadKey, setReloadKey] = useState(0);
   const isFollowing = follows[portfolioId] === true;
+  const ownerId = portfolio?.ownerId ?? storeOwnerId;
   const isOwner = Boolean(ownerId) && ownerId === profileId;
   const followAfterSignIn = route.params.follow === true;
 

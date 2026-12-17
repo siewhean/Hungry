@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 
 import { MapSurface, type MapSurfaceMarker } from "@/components/map/MapSurface";
-import { AppSymbol, AppText } from "@/components/ui";
+import { AppSymbol, AppText, GlassSurface } from "@/components/ui";
 import { fitSavedPins } from "@/features/saved/savedDishes";
 import { useHungryTheme } from "@/theme";
 import type { Coordinate } from "@/types/domain";
@@ -48,6 +48,8 @@ export function SavedMapView({
   onShowNotOnMap,
 }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const mapHeight = Math.max(MAP_HEIGHT, Math.round(windowHeight * 0.56));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = pins.find((pin) => pin.id === selectedId);
   const fit = useMemo(() => fitSavedPins(pins), [pins]);
@@ -74,7 +76,7 @@ export function SavedMapView({
           borderColor: palette.border,
           borderRadius: componentRadii.card,
           borderWidth: 1,
-          height: MAP_HEIGHT,
+          height: mapHeight,
           overflow: "hidden",
         }}
       >
@@ -93,14 +95,10 @@ export function SavedMapView({
           onMapPress={() => setSelectedId(null)}
         />
         {selected ? (
-          <View
+          <GlassSurface
             testID="saved-map-card"
-            accessibilityLabel={`${selected.title}, saved ${plural}`}
             style={{
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
               borderRadius: componentRadii.card,
-              borderWidth: 1,
               bottom: spacing[2],
               left: spacing[2],
               maxHeight: 250,
@@ -109,7 +107,10 @@ export function SavedMapView({
               right: spacing[2],
             }}
           >
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+            <View
+              accessibilityLabel={`${selected.title}, saved ${plural}`}
+              style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}
+            >
               <AppText variant="bodyBold" numberOfLines={1} style={{ flex: 1 }}>
                 {selected.title}
               </AppText>
@@ -126,7 +127,7 @@ export function SavedMapView({
             <ScrollView contentContainerStyle={{ gap: spacing[2] }}>
               {renderPinCard(selected.id)}
             </ScrollView>
-          </View>
+          </GlassSurface>
         ) : null}
       </View>
       {notOnMapCount > 0 ? (

@@ -1,7 +1,7 @@
 import type { ImageSourcePropType } from "react-native";
 
 /** Placeholder until the mascot has a name: the lines read "Hi, I'm Hungry." */
-export const MASCOT_NAME = "Hungry";
+export const MASCOT_NAME = "Munchy";
 
 export const MASCOT_POSES = [
   "wave",

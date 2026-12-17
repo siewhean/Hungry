@@ -2,7 +2,7 @@ import type { PendingGuestIntent } from "@/features/auth/guestIntent";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { trackAnalyticsEvent } from "@/lib/analytics";
+import { isAnalyticsEnabled, trackAnalyticsEvent } from "@/lib/analytics";
 import { isInternalAccountEmail } from "@/lib/analytics/trafficTag";
 import { resetExperimentSession } from "@/lib/experiments/experiments";
 import { clearShareAttribution, getShareAttribution } from "@/features/share/shareAttribution";
@@ -234,6 +234,9 @@ function clearAccountScopedStores(): void {
   const { clearCommunitySafetySessionState } =
     require("@/lib/security/communitySafety") as typeof import("@/lib/security/communitySafety");
   clearCommunitySafetySessionState();
+  const { clearReviewFeedWarmCache } =
+    require("@/features/review/warmReviewFeed") as typeof import("@/features/review/warmReviewFeed");
+  clearReviewFeedWarmCache();
 }
 
 function clearAuthenticatedProfile(): void {
@@ -281,6 +284,7 @@ function syncFollowStateFromServer(
 
 function shouldEnablePostHogIdentity() {
   return (
+    isAnalyticsEnabled() &&
     process.env.EXPO_PUBLIC_DISABLE_POSTHOG !== "1" &&
     Boolean(process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim())
   );
@@ -491,6 +495,7 @@ export const useSessionStore = create<SessionState>()(
             state.hasCompletedOnboarding || (options?.completedOnboarding ?? false),
           hasSkippedTasteQuiz: options?.skippedTasteQuiz ?? state.hasSkippedTasteQuiz,
           sessionExpired: false,
+          ...(shouldAuthenticate ? { isGuestBrowsing: false, guestEntryUrl: undefined } : {}),
         }));
         syncProfileForAuthState(shouldAuthenticate, nextUserId);
         if (!shouldAuthenticate) {
@@ -700,6 +705,8 @@ export const useSessionStore = create<SessionState>()(
             sessionExpired: false,
             signOutPending: false,
             returningAccountIntent: false,
+            isGuestBrowsing: false,
+            guestEntryUrl: undefined,
           }));
           syncProfileForAuthState(true, session.userId);
           markAccountOnboarded();

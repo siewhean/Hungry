@@ -63,9 +63,35 @@ export function HungryPlusWelcomeSplash({
             {
               backgroundColor: palette.orangeLight,
               borderRadius: radii.pill,
+              borderColor: palette.border,
+              borderWidth: 1,
             },
           ]}
         >
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              width: 248,
+              height: 248,
+              borderRadius: 124,
+              borderWidth: 1.5,
+              borderColor: palette.orange,
+              opacity: 0.14,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              width: 276,
+              height: 276,
+              borderRadius: 138,
+              borderWidth: 1,
+              borderColor: palette.orange,
+              opacity: 0.08,
+            }}
+          />
           <MunchyMascot
             rivSource={munchyRivSource}
             fallbackImage={munchyFallbackImage}

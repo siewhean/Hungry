@@ -1,6 +1,6 @@
 -- Down migration for 20261216180000_cross_user_visibility_and_integrity_fixes.sql
--- -- expect-row-loss: app_private.request_rate_rules
--- -- down-loses-data: removes only the request_rate_rules rows seeded by 20261216180000
+-- expect-row-loss: app_private.request_rate_rules
+-- down-loses-data: removes only the request_rate_rules rows seeded by 20261216180000
 
 revoke execute on function public.catalog_discovery_candidate_venues_r42(
   text, extensions.geography, double precision, integer, text

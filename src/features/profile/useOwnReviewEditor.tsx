@@ -12,6 +12,9 @@ import {
   linkedDeleteMessage,
 } from "@/features/foodPortfolio/linkedDelete";
 import { markReviewDeletedForSession } from "@/features/review/reviewExplore";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
+import { invalidateReviewFeedCache } from "@/features/review/warmReviewFeed";
+import { usePublishedPostStore } from "@/store/usePublishedPostStore";
 import { reportError } from "@/lib/monitoring/reportError";
 import { REVIEW_TEXT_MAX_LENGTH, sanitizeFreeText } from "@/lib/security/inputSanitization";
 import { useUIStore } from "@/store/useUIStore";
@@ -59,6 +62,11 @@ export function useOwnReviewEditor(options: {
       try {
         await deleteOwnReview(review.id, { deleteLinkedPost: Boolean(entryId) });
         markReviewDeletedForSession(review.id);
+        if (entryId) {
+          usePublishedPostStore.getState().removePost(entryId);
+        }
+        invalidateReviewFeedCache();
+        noteReviewWritten();
         onDeleted(review.id);
         showToast(linkedDeleteMessage("review", entryId ? "deleted" : "kept"));
       } catch (error) {
@@ -106,6 +114,8 @@ export function useOwnReviewEditor(options: {
         throw error;
       }
       // The card shows "Edited" straight away, as it will after the next read.
+      invalidateReviewFeedCache();
+      noteReviewWritten();
       onUpdated({ ...editing, ...nextPatch, editedAt: new Date().toISOString() });
       setEditing(null);
       showToast({ message: "Review updated.", tone: "success" });
