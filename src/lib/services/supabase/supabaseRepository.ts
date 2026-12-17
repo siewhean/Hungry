@@ -9,6 +9,7 @@ import {
   catalogRequestScope,
   requireCurrentCatalogScope,
 } from "@/lib/services/catalogReads";
+import { isRetryableReadFailure } from "@/lib/services/networkPolicy";
 import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import { catalogNow, recordCatalogRpc } from "@/lib/monitoring/catalogPerformance";
 import { validateOpeningSchedule } from "@/utils/openingSchedule";
@@ -1016,12 +1017,28 @@ function isStallMenuRows(value: unknown, venueId: string): value is Row[] {
   );
 }
 
-/** Critical catalogue reads distinguish an authoritative empty result from a failed request. */
-const STRICT_CATALOG_RPC_TIMEOUT_MS = 10_000;
+/**
+ * Critical catalogue reads distinguish an authoritative empty result from a failed request.
+ * Signed-in reads end on the server at 8 s (statement_timeout), so the phone waits a little
+ * longer than that for the answer and no more.
+ */
+export const STRICT_CATALOG_RPC_TIMEOUT_MS = 8_500;
 const STRICT_CATALOG_RPC_MAX_ATTEMPTS = 2;
 
-function isRetryableStrictCatalogOutcome(outcome: ReturnType<typeof catalogReadOutcome>): boolean {
-  return outcome === "timeout" || outcome === "network" || outcome === "server";
+/**
+ * Whether a failed strict read is worth sending once more, by the same rule as
+ * networkPolicy.isRetryableReadFailure: a dropped connection or a gateway hiccup (502, 503, 504)
+ * is; a read that ran out of time is not, whether the phone stopped waiting or the server
+ * cancelled it (57014). The database was still busy with that very query, so sending it again
+ * only doubled the wait (about 20 s) and the load.
+ */
+export function isRetryableStrictCatalogFailure(error: unknown): boolean {
+  if (!(error instanceof CatalogReadError)) return isRetryableReadFailure(error);
+  if (error.code === "57014") return false;
+  if (typeof error.status === "number" && error.status > 0) {
+    return isRetryableReadFailure({ status: error.status, code: error.code });
+  }
+  return error.outcome === "network";
 }
 
 async function strictCatalogRows(
@@ -1083,7 +1100,10 @@ async function strictCatalogRows(
           )
         : error;
       const outcome = catalogReadOutcome(normalizedError);
-      if (attempt < STRICT_CATALOG_RPC_MAX_ATTEMPTS && isRetryableStrictCatalogOutcome(outcome)) {
+      if (
+        attempt < STRICT_CATALOG_RPC_MAX_ATTEMPTS &&
+        isRetryableStrictCatalogFailure(normalizedError)
+      ) {
         await new Promise((resolve) => setTimeout(resolve, 300));
         requireCurrentCatalogScope(scope);
         continue;
