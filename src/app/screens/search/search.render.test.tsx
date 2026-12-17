@@ -746,7 +746,13 @@ test("Search home types ahead: Search “xyz” first, then the top dishes and s
     method: "navigate",
     args: [
       "DishDetail",
-      { dishId: "1", source: "search_typeahead", catalogFallback: { releaseId: "release-1" } },
+      {
+        dishId: "1",
+        source: "search_typeahead",
+        // The row names the stall, so the dish page starts its stall read with the dish read.
+        prefill: { name: "Curry Laksa", price: 5.5, venueId: "venue-1", venueName: "Laksa House" },
+        catalogFallback: { releaseId: "release-1" },
+      },
     ],
   });
   await view.press(view.findByLabel("Open Laksa House at Maxwell Food Centre"));

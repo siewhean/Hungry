@@ -1534,7 +1534,11 @@ function RawCatalogBrowseGrid({
           testID="search-taste-rail"
           onOpen={(dish, position) => {
             trackAnalyticsEvent("taste_search_opened", { dish_id: dish.id, position });
-            navigation.navigate("DishDetail", { dishId: dish.id, source: "search_taste" });
+            navigation.navigate("DishDetail", {
+              dishId: dish.id,
+              source: "search_taste",
+              prefill: dishPrefillFrom(dish),
+            });
           }}
         />
       ) : null}

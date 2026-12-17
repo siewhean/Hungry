@@ -378,6 +378,8 @@ export function DishSearchScreen() {
     navigation.navigate("DishDetail", {
       dishId: dish.id,
       source: "search_typeahead",
+      // The row names the stall, so the dish page starts the stall reads with the dish read.
+      prefill: dishPrefillFrom(dish),
       catalogFallback: { releaseId: matches.releaseId },
     });
   };
