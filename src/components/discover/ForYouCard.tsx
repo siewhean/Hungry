@@ -68,8 +68,16 @@ export function ForYouCard({
       }}
       testID="for-you-card"
     >
-      {imageUrl ? (
-        <View style={{ height: width ? Math.round(width * 0.92) : 230 }}>
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: palette.bgSoft,
+          height: width ? Math.round(width * 0.78) : 220,
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        {imageUrl ? (
           <AccessibleImage
             key={imageUrl}
             source={{ uri: imageUrl }}
@@ -79,36 +87,46 @@ export function ForYouCard({
             onError={paint ? () => paint.onImageError(imageUrl) : undefined}
             style={{ height: "100%", width: "100%" }}
           />
-          {pick.matchPercent !== undefined ? (
-            <View
-              style={{
-                backgroundColor: palette.orangeControl,
-                borderRadius: radii.pill,
-                left: spacing[3],
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1],
-                position: "absolute",
-                top: spacing[3],
-              }}
-            >
-              <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
-                {pick.matchPercent}% match
-              </AppText>
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-      <View style={{ gap: spacing[2], padding: spacing[4] }}>
-        <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing[2] }}>
-          <AppText variant="h2" numberOfLines={2} style={{ flex: 1 }}>
+        ) : (
+          <AppSymbol name="noPhoto" size={width ? 28 : 36} color={palette.textMuted} />
+        )}
+        {pick.matchPercent !== undefined ? (
+          <View
+            style={{
+              backgroundColor: palette.orangeControl,
+              borderRadius: radii.pill,
+              left: spacing[3],
+              paddingHorizontal: spacing[3],
+              paddingVertical: spacing[1],
+              position: "absolute",
+              top: spacing[3],
+            }}
+          >
+            <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
+              {pick.matchPercent}% match
+            </AppText>
+          </View>
+        ) : null}
+      </View>
+      <View
+        style={{ gap: width ? spacing[1.5] : spacing[2], padding: width ? spacing[3] : spacing[4] }}
+      >
+        {width ? (
+          <AppText variant="bodyBold" numberOfLines={2}>
             {dish.name}
           </AppText>
-          {dish.price > 0 ? (
-            <AppText variant="h2" style={{ color: palette.text }}>
-              S${dish.price.toFixed(2)}
+        ) : (
+          <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing[2] }}>
+            <AppText variant="h2" numberOfLines={2} style={{ flex: 1 }}>
+              {dish.name}
             </AppText>
-          ) : null}
-        </View>
+            {dish.price > 0 ? (
+              <AppText variant="h2" style={{ color: palette.text }}>
+                S${dish.price.toFixed(2)}
+              </AppText>
+            ) : null}
+          </View>
+        )}
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
           <AppSymbol name="storefront" fallback={Store} size={15} color={palette.textSecondary} />
           <AppText variant="bodySmall" tone="secondary" numberOfLines={1} style={{ flex: 1 }}>
@@ -116,36 +134,46 @@ export function ForYouCard({
             {dish.unitNumber ? ` · ${dish.unitNumber}` : ""}
           </AppText>
         </View>
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
-          {dish.reviewCount > 0 ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-              <AppSymbol
-                name="star.fill"
-                fallback={Star}
-                filled
-                size={15}
-                color={palette.starStroke}
-              />
-              <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
-              <AppText variant="bodySmall" tone="secondary">
-                ({dish.reviewCount})
+        {dish.reviewCount > 0 || Boolean(dish.savedCount) || (Boolean(width) && dish.price > 0) ? (
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+            {width && dish.price > 0 ? (
+              <AppText
+                variant="bodySmallBold"
+                style={{ color: palette.text, fontVariant: ["tabular-nums"] }}
+              >
+                S${dish.price.toFixed(2)}
               </AppText>
-            </View>
-          ) : null}
-          {dish.savedCount ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-              <AppSymbol
-                name="bookmark"
-                fallback={Bookmark}
-                size={14}
-                color={palette.textSecondary}
-              />
-              <AppText variant="bodySmall" tone="secondary">
-                {dish.savedCount} saved
-              </AppText>
-            </View>
-          ) : null}
-        </View>
+            ) : null}
+            {dish.reviewCount > 0 ? (
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+                <AppSymbol
+                  name="star.fill"
+                  fallback={Star}
+                  filled
+                  size={15}
+                  color={palette.starStroke}
+                />
+                <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
+                <AppText variant="bodySmall" tone="secondary">
+                  ({dish.reviewCount})
+                </AppText>
+              </View>
+            ) : null}
+            {dish.savedCount ? (
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+                <AppSymbol
+                  name="bookmark"
+                  fallback={Bookmark}
+                  size={14}
+                  color={palette.textSecondary}
+                />
+                <AppText variant="bodySmall" tone="secondary">
+                  {dish.savedCount} saved
+                </AppText>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         <View
           style={{
             alignSelf: "flex-start",

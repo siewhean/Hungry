@@ -2977,31 +2977,68 @@ export function DiscoverHomeScreen({
               />
             ) : null}
           </View>
-          <View style={{ minHeight: typography.micro.lineHeight, justifyContent: "center" }}>
-            {shownCountLabel && shownCountLabel !== "0" ? (
-              <View style={{ alignItems: "baseline", flexDirection: "row" }}>
-                <NumericText value={shownCountLabel} variant="micro" tone="secondary" />
-                <AppText variant="micro" tone="secondary">
-                  {` stalls ${discoverAreaName ? "in this area" : "near you"}`}
-                </AppText>
-              </View>
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              gap: spacing[2],
+              justifyContent: "space-between",
+              minHeight: Math.max(32, typography.micro.lineHeight),
+            }}
+          >
+            <View style={{ flex: 1, justifyContent: "center" }}>
+              {shownCountLabel && shownCountLabel !== "0" ? (
+                <View style={{ alignItems: "baseline", flexDirection: "row" }}>
+                  <NumericText value={shownCountLabel} variant="micro" tone="secondary" />
+                  <AppText variant="micro" tone="secondary">
+                    {` stalls ${discoverAreaName ? "in this area" : "near you"}`}
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
+            {hasManualAreaPick || (needsDiscoverAreaChoice && locationHydrated) ? (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={hasManualAreaPick ? "Use current location" : "Turn on location"}
+                accessibilityHint="Returns to your current GPS location"
+                haptic
+                hitSlop={8}
+                onPress={() => void handleUseCurrentLocation()}
+              >
+                {hasManualAreaPick ? (
+                  <GlassSurface
+                    variant="regular"
+                    borderRadius={radii.pill}
+                    style={{
+                      alignItems: "center",
+                      height: 32,
+                      justifyContent: "center",
+                      width: 32,
+                    }}
+                  >
+                    <AppSymbol name="nearMe" size={15} color={palette.orangeText} />
+                  </GlassSurface>
+                ) : (
+                  <GlassSurface
+                    variant="regular"
+                    borderRadius={radii.pill}
+                    style={{
+                      alignItems: "center",
+                      flexDirection: "row",
+                      gap: spacing[1],
+                      minHeight: 28,
+                      paddingHorizontal: spacing[2.5],
+                    }}
+                  >
+                    <AppSymbol name="nearMe" size={13} color={palette.orangeText} />
+                    <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
+                      Turn on location
+                    </AppText>
+                  </GlassSurface>
+                )}
+              </PressableScale>
             ) : null}
           </View>
-          {hasManualAreaPick || (needsDiscoverAreaChoice && locationHydrated) ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={hasManualAreaPick ? "Use current location" : "Turn on location"}
-              onPress={() => void handleUseCurrentLocation()}
-              hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
-              style={{ justifyContent: "center", minHeight: 44, alignSelf: "flex-start" }}
-            >
-              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                {hasManualAreaPick
-                  ? "Use current location"
-                  : "Turn on location for stalls near you"}
-              </AppText>
-            </Pressable>
-          ) : null}
         </View>
 
         {/* Search Bar Entry (Uber Eats Light Liquid Glass Pill) */}
