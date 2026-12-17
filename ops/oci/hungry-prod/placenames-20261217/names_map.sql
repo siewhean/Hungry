@@ -51,7 +51,8 @@ insert into name_map values
  ('550267','Market','267 Serangoon Avenue 3', array[]::text[]),
  ('567751','Bus Interchange','Ang Mo Kio Bus Interchange', array[]::text[]),
  ('449971','MRT Station','101 Marine Parade Road', array[]::text[]),
- ('409075','Community Centre','Kampong Ubi Community Centre', array['Kampong Ubi Community Centre']);
+ ('409075','Community Centre','Kampong Ubi Community Centre', array['Kampong Ubi Community Centre']),
+ ('799467','B1','243 Jalan Kayu', array['243 Jalan Kayu']);
 
 -- nk(): name key, letters and digits only, lower case
 create or replace function pg_temp.nk(t text) returns text language sql immutable
