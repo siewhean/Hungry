@@ -377,7 +377,9 @@ test("a read for text typed past is called off, and that is not reported as a fa
         return page([dish(request.query ?? "")]);
       },
       listVenues: async (request, options) =>
-        request.query === "lak" ? answerWhenCalledOff(options?.signal) : page<CatalogRawVenueCard>([]),
+        request.query === "lak"
+          ? answerWhenCalledOff(options?.signal)
+          : page<CatalogRawVenueCard>([]),
     });
     const seen: string[] = [];
     const onChange = (matches: TypeaheadMatches) =>

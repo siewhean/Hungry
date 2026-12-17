@@ -884,7 +884,9 @@ async function callCancellableRawRpc<T>(
       });
       const request = client.rpc(name, args);
       const sent =
-        typeof request.abortSignal === "function" ? request.abortSignal(controller.signal) : request;
+        typeof request.abortSignal === "function"
+          ? request.abortSignal(controller.signal)
+          : request;
       const { data, error, status } = await Promise.race([sent, cancelled, timeout]);
       throwIfRequestAborted(signal);
       if (!error) return data as T;

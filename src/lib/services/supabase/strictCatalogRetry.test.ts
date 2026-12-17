@@ -18,7 +18,9 @@ test("the phone waits a little past the server's 8 s statement timeout, not 10 s
 
 test("a read the phone stopped waiting for is not sent again", () => {
   assert.equal(
-    isRetryableStrictCatalogFailure(new CatalogReadError("The catalog request timed out.", "timeout")),
+    isRetryableStrictCatalogFailure(
+      new CatalogReadError("The catalog request timed out.", "timeout"),
+    ),
     false,
   );
 });

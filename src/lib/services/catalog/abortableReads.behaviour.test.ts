@@ -102,7 +102,10 @@ test("a read whose signal already fired sends nothing", async () => {
   fake.rpc.catalog_raw_dishes_page = () => dishPage("never");
   const controller = new AbortController();
   controller.abort();
-  await assert.rejects(service.listDishes(LAKSA, { signal: controller.signal }), RequestAbortedError);
+  await assert.rejects(
+    service.listDishes(LAKSA, { signal: controller.signal }),
+    RequestAbortedError,
+  );
   await settle();
   assert.equal(fake.callsTo("catalog_raw_dishes_page").length, 0);
 });
@@ -196,6 +199,8 @@ test("a read that can be called off still retries a gateway hiccup once, never a
     calls += 1;
     return { error: { message: "canceling statement due to statement timeout", code: "57014" } };
   };
-  await assert.rejects(service.listDishes({ query: "mee" }, { signal: new AbortController().signal }));
+  await assert.rejects(
+    service.listDishes({ query: "mee" }, { signal: new AbortController().signal }),
+  );
   assert.equal(calls, 1);
 });
