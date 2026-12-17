@@ -4,6 +4,7 @@ import { roundCoordinate } from "@/features/search/browseGrid";
 import { buildOpeningResultsRequest } from "@/features/search/resultsPrefetch";
 import { canonicalizeSearchTypo } from "@/features/search/sgAliases";
 import { reportError } from "@/lib/monitoring/reportError";
+import { isRequestAbortedError } from "@/lib/services/requestAborted";
 import {
   CatalogRateLimitedError,
   type CatalogRawDishCard,
@@ -15,8 +16,21 @@ import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore
 /** How many dishes and stalls Search home lists under the suggestions while the user types. */
 export const TYPEAHEAD_DISH_LIMIT = 3;
 export const TYPEAHEAD_STALL_LIMIT = 2;
-/** Longer than the suggestion debounce: this is two page requests, not one. */
-export const TYPEAHEAD_DEBOUNCE_MS = 300;
+/**
+ * Longer than the suggestion debounce: this is two page requests, not one, so they wait for a
+ * real pause in the typing instead of going out between letters.
+ */
+export const TYPEAHEAD_DEBOUNCE_MS = 450;
+/**
+ * The two page reads start at three letters. Suggestions already answer from two; a two-letter
+ * search matches most of the catalogue and costs the most to rank, for three rows nobody reads.
+ */
+export const TYPEAHEAD_MIN_CHARS = 3;
+
+/** Whether this text is long enough for the dish and stall reads. */
+export function readsTypeaheadPages(text: string): boolean {
+  return text.trim().length >= TYPEAHEAD_MIN_CHARS;
+}
 
 export type TypeaheadMatches =
   | { status: "idle" | "loading"; dishes: []; stalls: []; releaseId?: undefined }
@@ -43,7 +57,13 @@ const LOADING: TypeaheadMatches = { status: "loading", dishes: [], stalls: [] };
  * It sends the results page's own first-page request (buildOpeningResultsRequest: same text
  * reading, chip, order, page size and position) and shows the top few. The catalogue keeps that
  * page for a minute and joins a request still on its way, so pressing Search opens results that
- * are already loaded instead of starting the same search again.
+ * are already loaded instead of starting the same search again. That is why it asks for the full
+ * page (24) rather than the five rows it shows: a smaller page would be a different request, and
+ * the results page would have to read again.
+ *
+ * Reads for text the diner has typed past are called off (on the wire too), so a fast typist
+ * leaves at most one pair of reads running. The results page never sees that cancellation: once
+ * it joins a read, the read runs to the end for it.
  */
 export function useTypeaheadMatches(
   query: string,
@@ -65,10 +85,13 @@ export function useTypeaheadMatches(
   // The chip changes the request, so an answer is kept with both.
   const key = `${category ?? ""}|${query}`;
 
+  const reads = enabled && readsTypeaheadPages(query);
+
   useEffect(() => {
-    if (!enabled) return;
+    if (!reads) return;
     let active = true;
     const answerKey = `${category ?? ""}|${query}`;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       const service = getCatalogRawService();
       const normalizedQuery = canonicalizeSearchTypo(query) || query;
@@ -77,7 +100,8 @@ export function useTypeaheadMatches(
         category,
         coordinate: { latitude, longitude },
       });
-      Promise.all([service.listDishes(request), service.listVenues(request)])
+      const options = { signal: controller.signal };
+      Promise.all([service.listDishes(request, options), service.listVenues(request, options)])
         .then(([dishes, stalls]) => {
           if (!active) return;
           setAnswer({
@@ -91,6 +115,8 @@ export function useTypeaheadMatches(
           });
         })
         .catch((error) => {
+          // Called off because the text changed: the next read answers.
+          if (isRequestAbortedError(error)) return;
           if (!(error instanceof CatalogRateLimitedError)) {
             reportError(error, { surface: "search_home", load: "typeahead_matches" });
           }
@@ -102,10 +128,11 @@ export function useTypeaheadMatches(
     return () => {
       active = false;
       clearTimeout(timer);
+      controller.abort();
     };
-  }, [category, enabled, query, latitude, longitude]);
+  }, [category, reads, query, latitude, longitude]);
 
-  if (!enabled) return IDLE;
+  if (!reads) return IDLE;
   if (answer?.query === key) return answer.matches;
   // Typing on from an answered text: keep its matches up (marked) rather than flash a skeleton.
   if (

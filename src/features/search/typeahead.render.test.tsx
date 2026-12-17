@@ -7,6 +7,8 @@ import test, { afterEach } from "node:test";
 
 import { ResultsNotes, type ResultsNote } from "@/features/search/ResultsNotes";
 import {
+  readsTypeaheadPages,
+  TYPEAHEAD_DEBOUNCE_MS,
   TYPEAHEAD_DISH_LIMIT,
   TYPEAHEAD_STALL_LIMIT,
   useTypeaheadMatches,
@@ -18,6 +20,7 @@ import {
   type CatalogRawDishCard,
   type CatalogRawVenueCard,
 } from "@/lib/services/catalog";
+import { RequestAbortedError } from "@/lib/services/requestAborted";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { cleanup, render } from "@/test/render";
 
@@ -314,6 +317,82 @@ test("useTypeaheadMatches shows a rate limit as an error but does not report it"
     await wait(600);
     assert.match(view.text(), /error:0:0/);
     assert.deepEqual(errors, []);
+  } finally {
+    console.error = original;
+    globals.__DEV__ = previousDev;
+  }
+});
+
+test("the dish and stall reads wait for three letters and a 450 ms pause", async () => {
+  assert.equal(TYPEAHEAD_DEBOUNCE_MS, 450);
+  assert.equal(readsTypeaheadPages("la"), false);
+  assert.equal(readsTypeaheadPages(" la "), false);
+  assert.equal(readsTypeaheadPages("lak"), true);
+
+  let calls = 0;
+  stubCatalog({
+    listDishes: async () => {
+      calls += 1;
+      return page([dish("1")]);
+    },
+    listVenues: async () => page([stall("1")]),
+  });
+  const view = await render(
+    createElement(Probe, { query: "la", enabled: true, onChange: () => undefined }),
+  );
+  await wait(600);
+  // Two letters: suggestions only. No dish or stall read, and no skeleton for one.
+  assert.match(view.text(), /idle:0:0/);
+  assert.equal(calls, 0);
+
+  await view.rerender(
+    createElement(Probe, { query: "lak", enabled: true, onChange: () => undefined }),
+  );
+  await wait(300);
+  assert.equal(calls, 0, "still inside the pause");
+  await wait(300);
+  assert.equal(calls, 1);
+  assert.match(view.text(), /ready:1:1/);
+});
+
+test("a read for text typed past is called off, and that is not reported as a failure", async () => {
+  const errors: unknown[] = [];
+  const original = console.error;
+  const globals = globalThis as { __DEV__?: boolean };
+  const previousDev = globals.__DEV__;
+  globals.__DEV__ = true;
+  console.error = (...args: unknown[]) => {
+    if (args[0] === "[reportError]") errors.push(args[1]);
+  };
+  const signals: AbortSignal[] = [];
+  const answerWhenCalledOff = (signal: AbortSignal | undefined) =>
+    new Promise<never>((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(new RequestAbortedError()));
+    });
+  try {
+    stubCatalog({
+      listDishes: async (request, options) => {
+        if (options?.signal) signals.push(options.signal);
+        if (request.query === "lak") return answerWhenCalledOff(options?.signal);
+        return page([dish(request.query ?? "")]);
+      },
+      listVenues: async (request, options) =>
+        request.query === "lak" ? answerWhenCalledOff(options?.signal) : page<CatalogRawVenueCard>([]),
+    });
+    const seen: string[] = [];
+    const onChange = (matches: TypeaheadMatches) =>
+      seen.push(`${matches.status}:${matches.dishes[0]?.id ?? ""}`);
+    const view = await render(createElement(Probe, { query: "lak", enabled: true, onChange }));
+    await wait(600);
+    assert.equal(signals.length, 1, "the read went out with a signal");
+    assert.equal(signals[0]?.aborted, false);
+
+    await view.rerender(createElement(Probe, { query: "laksa", enabled: true, onChange }));
+    assert.equal(signals[0]?.aborted, true, "typing on calls the old read off at once");
+    await wait(600);
+    assert.equal(seen.at(-1), "ready:laksa");
+    assert.ok(!seen.includes("error:"), "a read called off never shows as an error");
+    assert.deepEqual(errors, [], "and is never reported");
   } finally {
     console.error = original;
     globals.__DEV__ = previousDev;

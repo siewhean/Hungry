@@ -525,14 +525,14 @@ export function createResilientCatalogReadService(
       clearLaunchZoneOfflineCache();
       primingPlacesPromise = null;
     },
-    async listDishes(request) {
+    async listDishes(request, options) {
       const normalized = { ...request, releaseId: normalizeCatalogReleaseId(request.releaseId) };
       if (normalized.buildingId) ensureLaunchZonePlacesPrimed();
       return runPagedCatalogRead(
         normalized,
         async () => {
           const gen = getLaunchZoneCacheGeneration();
-          const page = requireCatalogRelease(await primary.listDishes(normalized));
+          const page = requireCatalogRelease(await primary.listDishes(normalized, options));
           void rememberLaunchZoneDishesPage(normalized, page, undefined, gen);
           return page;
         },
@@ -540,14 +540,14 @@ export function createResilientCatalogReadService(
           (await readCachedLaunchZoneDishesPage(normalized)) ?? fallback.listDishes(normalized),
       );
     },
-    async listVenues(request) {
+    async listVenues(request, options) {
       const normalized = { ...request, releaseId: normalizeCatalogReleaseId(request.releaseId) };
       if (normalized.buildingId) ensureLaunchZonePlacesPrimed();
       return runPagedCatalogRead(
         normalized,
         async () => {
           const gen = getLaunchZoneCacheGeneration();
-          const page = requireCatalogRelease(await primary.listVenues(normalized));
+          const page = requireCatalogRelease(await primary.listVenues(normalized, options));
           void rememberLaunchZoneVenuesPage(normalized, page, undefined, gen);
           return page;
         },
