@@ -1,11 +1,15 @@
 import { calculateDistanceMeters } from "@/lib/geo/distance";
 import {
+  CATALOG_FIRST_LETTER_DISH_LIMIT,
+  CATALOG_FIRST_LETTER_MAX_CHARS,
+  CATALOG_FIRST_LETTER_STALL_LIMIT,
   CATALOG_MATCH_COUNT_CAP,
   CATALOG_PLACE_MIN_STALLS,
   CATALOG_QUERY_MIN_CHARS,
   CATALOG_SUGGEST_LIMIT,
   CATALOG_SUGGEST_MIN_CHARS,
   CatalogAccessError,
+  type CatalogFirstLetterAnswer,
   type CatalogMapItem,
   type CatalogMapRequest,
   type CatalogPage,
@@ -206,6 +210,75 @@ function compareCards(
   );
 }
 
+const LOCAL_TREAT_CATEGORIES = new Set(["drinks", "bakery & desserts", "snacks & sides"]);
+
+function firstLetterAnswer(
+  catalog: LocalVenue[],
+  request: {
+    coordinate?: Coordinate;
+    dietaryFlags?: readonly string[];
+    dishLimit?: number;
+    stallLimit?: number;
+  },
+  prefix: string,
+): CatalogFirstLetterAnswer {
+  const dishLimit = Math.max(1, Math.min(request.dishLimit ?? CATALOG_FIRST_LETTER_DISH_LIMIT, 40));
+  const stallLimit = Math.max(
+    0,
+    Math.min(request.stallLimit ?? CATALOG_FIRST_LETTER_STALL_LIMIT, 10),
+  );
+  const needs = request.dietaryFlags ?? [];
+  const popular = (left: SortableCard, right: SortableCard) =>
+    compareCards("quality", "", left, right);
+  const bestPerStall = new Map<string, CatalogRawDishCard>();
+  catalog
+    .flatMap((entry) =>
+      entry.dishes
+        .filter((dish) => dish.name.toLowerCase().startsWith(prefix))
+        .filter((dish) => needs.every((flag) => (dish.dietaryFlags as string[]).includes(flag)))
+        .map((dish) => toDishCard(dish, entry, request.coordinate)),
+    )
+    .sort(popular)
+    .forEach((card) => {
+      if (!bestPerStall.has(card.venueId)) bestPerStall.set(card.venueId, card);
+    });
+  const picked = [...bestPerStall.values()];
+  const isTreat = (card: CatalogRawDishCard) =>
+    LOCAL_TREAT_CATEGORIES.has((card.foodCategory ?? "").toLowerCase());
+  const meals = picked.filter((card) => !isTreat(card)).slice(0, dishLimit);
+  const treats = picked
+    .filter(isTreat)
+    .slice(0, Math.max(Math.ceil(dishLimit / 6), dishLimit - meals.length));
+  const seenNames = new Set<string>();
+  const stalls = catalog
+    .filter((entry) => entry.venue.name.toLowerCase().startsWith(prefix))
+    .map((entry) => {
+      const topDish = entry.dishes.find((dish) => dish.id === entry.venue.topDishId);
+      return {
+        card: toVenueCard(entry, request.coordinate),
+        name: entry.venue.name,
+        rating: topDish?.rating,
+        reviewCount: topDish?.reviewCount,
+      };
+    })
+    .sort(popular)
+    .filter(({ name }) => {
+      const key = name.toLowerCase();
+      if (seenNames.has(key)) return false;
+      seenNames.add(key);
+      return true;
+    })
+    .slice(0, stallLimit)
+    .map(({ card }) => card);
+  return {
+    releaseId: MOCK_RELEASE_ID,
+    prefix,
+    basis: "popular",
+    dishes: [...meals, ...treats],
+    stalls,
+  };
+}
+
 function countStallsPerBuilding(catalog: LocalVenue[]) {
   const counts = new Map<string, number>();
   for (const entry of catalog) {
@@ -311,6 +384,19 @@ export function createLocalCatalogService(repository: DataRepository): CatalogRa
         .sort((left, right) => compareCards(request.sort, query, left, right))
         .map(({ card }) => card);
       return paginate(cards, request, totals(catalog));
+    },
+
+    // Like catalog_first_letter_search, in the catalogue's popular order (rating, then reviews):
+    // names that start with the letters, one dish per stall, meals before the labelled treats.
+    // Local data has no taste vectors on cards, so the answer is always "popular".
+    async listFirstLetter(request) {
+      const prefix = request.prefix.trim().toLowerCase();
+      if (!prefix || prefix.length > CATALOG_FIRST_LETTER_MAX_CHARS) return null;
+      return firstLetterAnswer(loadCatalog(repository), request, prefix);
+    },
+
+    peekFirstLetter() {
+      return null;
     },
 
     async suggest(prefix) {

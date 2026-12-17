@@ -88,11 +88,13 @@ export function sanitizeCatalogMediaUrl(
  *   - catalog_raw_dishes_page / catalog_raw_venues_page: `to_jsonb(visible)` of the card rows
  *   - catalog_raw_venue_menu_page: delegates to catalog_raw_dishes_page
  *   - catalog_raw_dish_detail / catalog_raw_venue_detail: `to_jsonb(c)` of one card row
+ *   - catalog_first_letter_search: `to_jsonb` of the dish and stall card rows, like the pages
  * The dish gallery (`media` from catalog_raw_dish_media) is not in this list: those rows do carry
  * `approved_for_display` and keep the strict `sanitizeCatalogMediaUrl` check.
  */
 export const SERVER_FILTERED_CARD_IMAGE_RPCS = [
   "catalog_raw_dishes_page",
+  "catalog_first_letter_search",
   "catalog_raw_venues_page",
   "catalog_raw_venue_menu_page",
   "catalog_raw_dish_detail",

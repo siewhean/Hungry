@@ -605,6 +605,14 @@ export function createResilientCatalogReadService(
           bestEffortCatalogFallback(error, "catalog_suggest", () => fallback.suggest(prefix)),
         );
     },
+    // First-letter answers come from the live catalog only: the offline copy has no such read,
+    // and a failure is the caller's to show (it hides the rows).
+    async listFirstLetter(request, options) {
+      return primary.listFirstLetter(request, options);
+    },
+    peekFirstLetter(request) {
+      return primary.peekFirstLetter(request);
+    },
     // Place search is best effort too: an unavailable live catalog finds no places.
     async listPlaces(request) {
       return primary

@@ -20,6 +20,8 @@ import {
   type ExperimentFlagSource,
 } from "@/lib/experiments/experiments";
 import type {
+  CatalogFirstLetterAnswer,
+  CatalogFirstLetterRequest,
   CatalogPage,
   CatalogPageRequest,
   CatalogRawDishCard,
@@ -161,13 +163,15 @@ test("a signed-out grid says to sign in instead of an empty Retry (SEARCH-3)", a
 });
 
 test("a one-letter query clears the old results (SEARCH-X3)", async () => {
-  stubCatalog({ listDishes: async () => page([dishCard("1")]) });
+  // A server without the first-letter read: the hint, as before.
+  stubCatalog({ listDishes: async () => page([dishCard("1")]), listFirstLetter: async () => null });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
   await wait(300);
   assert.match(view.text(), /Dish 1/);
   const input = view.findByTestId("browse-results-search-input");
   await view.type(input, "l");
-  await wait(50);
+  // The first-letter read is asked first (a short pause); this server has none.
+  await wait(300);
   assert.match(view.text(), /Type at least 2 letters/);
   assert.doesNotMatch(view.text(), /Dish 1/);
 });
@@ -492,13 +496,124 @@ test("Dishes, Stalls and Reviews are top tabs and the parsed filters stay in the
 });
 
 test("the too-short hint is a live region (SR4-29)", async () => {
-  stubCatalog({ listDishes: async () => page([dishCard("1")]), listPlaces: async () => [] });
+  stubCatalog({
+    listDishes: async () => page([dishCard("1")]),
+    listPlaces: async () => [],
+    listFirstLetter: async () => null,
+  });
   const view = await renderResults({ browseMode: "dishes" });
   await view.type(view.findByTestId("browse-results-search-input"), "l");
-  await wait(50);
+  await wait(300);
   const hint = view.findByText(/Type at least 2 letters/);
   assert.ok(hint);
   assert.equal(hint.closest("[aria-live]")?.getAttribute("aria-live"), "polite");
+});
+
+function firstLetterAnswer(
+  overrides: Partial<CatalogFirstLetterAnswer> = {},
+): CatalogFirstLetterAnswer {
+  return {
+    releaseId: "release-1",
+    prefix: "k",
+    basis: "popular",
+    dishes: [
+      dishCard("kopi", { name: "Kopi O", venueName: "Kopi Corner" }),
+      dishCard("kway", { name: "Kway Chap", venueName: "Ah Seng" }),
+      dishCard("kampong", { name: "Kampong Fried Rice", venueName: "Uncle Lim" }),
+    ],
+    stalls: [stallCard("k1", { name: "Kopi Corner" })],
+    ...overrides,
+  };
+}
+
+test("one letter fills the grid with the dishes that start with it, meals first, and says so", async () => {
+  const asked: CatalogFirstLetterRequest[] = [];
+  stubCatalog({
+    listDishes: async () => page([dishCard("1")]),
+    listPlaces: async () => [],
+    listFirstLetter: async (request) => {
+      asked.push(request);
+      return firstLetterAnswer();
+    },
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await wait(300);
+  await view.type(view.findByTestId("browse-results-search-input"), "k");
+  await wait(400);
+  assert.doesNotMatch(view.text(), /Dish 1/, "the old results are gone");
+  assert.doesNotMatch(view.text(), /Type at least 2 letters/);
+  assert.match(view.text(), /Popular dishes starting with “k”/);
+  const text = view.text();
+  assert.ok(text.indexOf("Kway Chap") < text.indexOf("Kopi O"), "the drink comes after the meals");
+  assert.ok(text.indexOf("Kampong Fried Rice") < text.indexOf("Kopi O"));
+  assert.equal(asked.at(-1)?.prefix, "k");
+  await view.press(view.findByLabel(/^Kway Chap,/));
+  const call = view.navigation.calls.at(-1);
+  assert.equal(call?.args[0], "DishDetail");
+  assert.equal((call?.args[1] as { dishId?: string }).dishId, "kway");
+});
+
+test("one letter on the Stalls tab lists the stalls that start with it", async () => {
+  stubCatalog({
+    listVenues: async () => page<CatalogRawVenueCard>([]),
+    listPlaces: async () => [],
+    listFirstLetter: async () => firstLetterAnswer(),
+  });
+  const view = await renderResults({ browseMode: "stalls", initialQuery: "k" });
+  await wait(400);
+  assert.match(view.text(), /Popular stalls starting with “k”/);
+  assert.match(view.text(), /Kopi Corner/);
+});
+
+test("one letter with a filter on keeps the hint: the first-letter read applies no filters", async () => {
+  let asked = 0;
+  stubCatalog({
+    listDishes: async () => page<CatalogRawDishCard>([]),
+    listPlaces: async () => [],
+    listFirstLetter: async () => {
+      asked += 1;
+      return firstLetterAnswer();
+    },
+  });
+  const view = await renderResults({
+    browseMode: "dishes",
+    initialFilter: "Halal",
+    initialQuery: "k",
+  });
+  await wait(400);
+  assert.match(view.text(), /Type at least 2 letters/);
+  assert.doesNotMatch(view.text(), /Kway Chap/);
+  assert.equal(asked, 0);
+});
+
+test("a signed-in diner's palate and diet go with the first letter; the grid says it is for them", async () => {
+  const asked: CatalogFirstLetterRequest[] = [];
+  const profile = useProfileStore.getState().profile;
+  useProfileStore.setState({
+    profile: {
+      ...profile,
+      dietaryPreferences: ["halal"],
+      tasteVector: { sweet: 2, spicy: 9, sour: 4, salty: 6, rich: 8, aromatic: 7 },
+    },
+  });
+  useSessionStore.setState({ hasSkippedTasteQuiz: false });
+  try {
+    stubCatalog({
+      listDishes: async () => page<CatalogRawDishCard>([]),
+      listPlaces: async () => [],
+      listFirstLetter: async (request) => {
+        asked.push(request);
+        return firstLetterAnswer({ basis: request.tasteVector ? "taste" : "popular" });
+      },
+    });
+    const view = await renderResults({ browseMode: "dishes", initialQuery: "k" });
+    await wait(400);
+    assert.deepEqual(asked.at(-1)?.tasteVector, [2, 9, 4, 6, 8, 7]);
+    assert.deepEqual(asked.at(-1)?.dietaryFlags, ["halal"]);
+    assert.match(view.text(), /Dishes for you starting with “k”/);
+  } finally {
+    useProfileStore.setState({ profile });
+  }
 });
 
 for (const [width, cardWidth] of [
@@ -785,6 +900,61 @@ test("Search home typeahead: nothing found says so and the search row stays (SR4
   await wait(700);
   assert.match(view.text(), /No matches for “zzzzq”/);
   assert.ok(view.findByLabel("Search for zzzzq"), "the search row is still there");
+});
+
+test("Search home answers from the first letter: popular dishes, meals first, and stalls", async () => {
+  const asked: CatalogFirstLetterRequest[] = [];
+  const pageReads: string[] = [];
+  stubCatalog({
+    suggest: async () => [],
+    listDishes: async (request: CatalogPageRequest) => {
+      if (request.query) pageReads.push(request.query);
+      return page<CatalogRawDishCard>([]);
+    },
+    listVenues: async (request: CatalogPageRequest) => {
+      if (request.query) pageReads.push(request.query);
+      return page<CatalogRawVenueCard>([]);
+    },
+    listFirstLetter: async (request) => {
+      asked.push(request);
+      return firstLetterAnswer();
+    },
+  });
+  const view = await renderHome();
+  await typeHome(view, "k");
+  assert.ok(view.findByLabel("Search for k"), "the search row shows from the first letter");
+  await wait(400);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]?.prefix, "k");
+  assert.match(view.text(), /Popular dishes/);
+  assert.match(view.text(), /Popular stalls/);
+  const text = view.text();
+  // Three rows: the two meals, then the drink only because nothing else is left.
+  assert.ok(text.indexOf("Kway Chap") < text.indexOf("Kampong Fried Rice"));
+  assert.ok(text.indexOf("Kampong Fried Rice") < text.indexOf("Kopi O"));
+  assert.deepEqual(pageReads, [], "one or two letters never send the full searches");
+
+  await view.press(view.findByLabel("Open Kway Chap from Ah Seng"));
+  assert.deepEqual(view.navigation.calls.at(-1)?.args[0], "DishDetail");
+  const opened = getTrackedAnalyticsEvents().filter(
+    (event) => event.event === "search_typeahead_opened",
+  );
+  assert.equal(opened.at(-1)?.properties.first_letter, true);
+});
+
+test("Search home on a server without the first-letter read shows no rows and no error", async () => {
+  stubCatalog({
+    suggest: async () => [],
+    listDishes: async () => page<CatalogRawDishCard>([]),
+    listVenues: async () => page<CatalogRawVenueCard>([]),
+    listFirstLetter: async () => null,
+  });
+  const view = await renderHome();
+  await typeHome(view, "k");
+  await wait(400);
+  assert.ok(view.findByLabel("Search for k"));
+  assert.equal(view.findByLabel("Finding matches"), null);
+  assert.doesNotMatch(view.text(), /Couldn't load matches|No matches/);
 });
 
 test("Search home typeahead: a failed load says so, is reported once, and keeps the search row (SR4-13)", async () => {
