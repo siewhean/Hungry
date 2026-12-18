@@ -1,0 +1,12 @@
+use_default_settings: true
+general:
+  instance_name: "hungry-local"
+server:
+  secret_key: "444168a35ba421e426d36f38f3185c9400ca905ae736c6e8"
+  limiter: false
+  image_proxy: false
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json
