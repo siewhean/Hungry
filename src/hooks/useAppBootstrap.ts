@@ -7,7 +7,6 @@ import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
 import { warmReviewFeed } from "@/features/review/warmReviewFeed";
 import { hydrateShareAttribution } from "@/features/share/shareAttribution";
 import { setAnalyticsSink, trackAnalyticsEvent } from "@/lib/analytics";
-import { applyAnalyticsPreference } from "@/lib/analytics/preference";
 import { applySignedInProfile } from "@/features/auth/applySignedInProfile";
 import { isNetworkOffline } from "@/lib/network/connectivity";
 import {
@@ -20,6 +19,7 @@ import {
   setMockServiceProvider,
   setSupabaseServiceProvider,
 } from "@/lib/services/serviceProvider";
+import { applyAnalyticsPreference, shouldEnablePostHogSink } from "@/lib/analytics/preference";
 import { useConsentStore } from "@/store/useConsentStore";
 import { useLifecycleStore } from "@/store/useLifecycleStore";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -27,13 +27,6 @@ import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { reportError } from "@/lib/monitoring/reportError";
-
-function shouldEnablePostHogSink() {
-  return (
-    process.env.EXPO_PUBLIC_DISABLE_POSTHOG !== "1" &&
-    Boolean(process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim())
-  );
-}
 
 function getProfileStoreState() {
   const { useProfileStore } =

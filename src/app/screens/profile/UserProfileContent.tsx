@@ -395,7 +395,7 @@ export function UserProfileContent({
     followsYou,
   });
   // All Hungry accounts are public; keep block/deactivation hiding via canReadContent.
-  const isPrivateLocked = false;
+  const isPrivateLocked = publicProfile?.canViewContent === false;
   const canReadContent = publicProfileStatus === "loaded" && !isSelf && !isPrivateLocked;
   const [authorLists, setAuthorLists] = useState<
     { id: string; name: string; visibility: string; itemCount?: number }[]

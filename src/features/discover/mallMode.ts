@@ -4,6 +4,17 @@
  * Pure: the screen passes the dishes and stalls it already holds.
  */
 import { rankDecideCandidates } from "@/features/discovery/decideForMeCandidates";
+import {
+  classifyMealCourse,
+  mealCourseScoreAdjustment,
+  preferMainMealsForSlot,
+} from "@/features/discover/dishCourse";
+import {
+  getCurrentMealSlot,
+  MEAL_SLOT_META,
+  mealSlotScoreBonus,
+  type MealSlot,
+} from "@/features/discover/mealTime";
 import { shouldShowMatchPercent } from "@/features/discover/personalFeedback";
 import {
   buildHomeScorer,
@@ -54,18 +65,24 @@ function joinWords(words: string[]): string {
 }
 
 /** One line on why the dish suits this palate. */
-export function forYouReason(dish: DishDetail, userVector: TasteVector): string {
-  if (!hasPersonalTasteProfile(userVector)) return "Popular here";
+export function forYouReason(
+  dish: DishDetail,
+  userVector: TasteVector,
+  mealSlot?: MealSlot,
+): string {
+  const slotSuffix = mealSlot ? ` · ${MEAL_SLOT_META[mealSlot].reasonTag}` : "";
+  if (!hasPersonalTasteProfile(userVector)) return `Popular here${slotSuffix}`;
   const sharedStrong = AXIS_NAMES.filter(
     ({ key }) => dish.tasteVector[key] >= STRONG_LEVEL && userVector[key] >= STRONG_LEVEL,
   ).map(({ label }) => label);
   if (sharedStrong.length)
-    return `${capitalise(joinWords(sharedStrong.slice(0, 2)))}, the way you like it`;
+    return `${capitalise(joinWords(sharedStrong.slice(0, 2)))}, the way you like it${slotSuffix}`;
   const sharedMild = AXIS_NAMES.filter(
     ({ key }) => dish.tasteVector[key] <= MILD_LEVEL && userVector[key] <= MILD_LEVEL,
   ).map(({ label }) => label);
-  if (sharedMild.length) return `Mild on ${joinWords(sharedMild.slice(0, 2))}, as you prefer`;
-  return "Close to your palate";
+  if (sharedMild.length)
+    return `Mild on ${joinWords(sharedMild.slice(0, 2))}, as you prefer${slotSuffix}`;
+  return `Close to your palate${slotSuffix}`;
 }
 
 function capitalise(text: string): string {
@@ -101,20 +118,64 @@ export function rankForYou(
     openness?: FoodOpenness;
     /** Scale each score by walking distance (home_distance_decay_v1), so a close match beats a far one. */
     distanceDecay?: boolean;
+    /** Active 4-slot Singapore meal period for meal-time & main-meal priority. */
+    mealSlot?: MealSlot;
+    /** Real-time open state per venue; definitely-closed stalls are filtered/demoted. */
+    openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
   },
 ): ForYouPick[] {
+  const activeSlot = options.mealSlot ?? getCurrentMealSlot();
   const hasPalate = hasPersonalTasteProfile(options.tasteVector);
+  const openOrUnknownDishes = options.openStateByVenueId
+    ? dishes.filter((dish) => options.openStateByVenueId?.get(dish.venueId) !== "closed")
+    : dishes;
+  const candidatePool = openOrUnknownDishes.length >= 3 ? openOrUnknownDishes : dishes;
+
+  const dishById = new Map(candidatePool.map((dish) => [dish.id, dish]));
+  const mealScoped = preferMainMealsForSlot(
+    candidatePool.map((dish) => ({
+      dishId: dish.id,
+      dishName: dish.name,
+      venueName: dish.venueName,
+      course: dish.course,
+      foodTypeTag: dish.foodTypeTag,
+      foodCategory: dish.foodCategory,
+      cuisineTags: dish.cuisineTags,
+    })),
+    dishById,
+    activeSlot,
+    3,
+  )
+    .map((item) => dishById.get(item.dishId))
+    .filter((dish): dish is DishDetail => Boolean(dish));
+  const finalPool = mealScoped.length > 0 ? mealScoped : candidatePool;
+
   const homeScorer = options.likedDishes
     ? buildHomeScorer(options.likedDishes, options.openness)
     : undefined;
-  const adjustScore = options.distanceDecay
-    ? (dish: DishDetail, score: number) =>
-        (homeScorer ? homeScorer(dish, score) : score) *
-        (Number.isFinite(dish.distanceMeters)
-          ? distanceDecayFactor(dish.distanceMeters)
-          : DISTANCE_DECAY_FLOOR)
-    : homeScorer;
-  const ranked = rankDecideCandidates(dishes, {
+  const adjustScore = (dish: DishDetail, score: number) => {
+    let adjusted = homeScorer ? homeScorer(dish, score) : score;
+    if (options.distanceDecay) {
+      adjusted *= Number.isFinite(dish.distanceMeters)
+        ? distanceDecayFactor(dish.distanceMeters)
+        : DISTANCE_DECAY_FLOOR;
+    }
+    const biteLike = {
+      dishName: dish.name,
+      venueName: dish.venueName,
+      course: dish.course,
+      foodTypeTag: dish.foodTypeTag,
+      foodCategory: dish.foodCategory,
+      cuisineTags: dish.cuisineTags,
+    };
+    adjusted += mealCourseScoreAdjustment(classifyMealCourse(biteLike, dish), activeSlot);
+    adjusted += mealSlotScoreBonus(biteLike, dish, activeSlot);
+    const openState = options.openStateByVenueId?.get(dish.venueId);
+    if (openState === "open") adjusted += 8;
+    else if (openState === "closed") adjusted -= 45;
+    return adjusted;
+  };
+  const ranked = rankDecideCandidates(finalPool, {
     tasteVector: options.tasteVector,
     dietaryFlags: options.dietaryFlags,
     radiusMeters: NO_RADIUS_LIMIT_METERS,
@@ -142,7 +203,7 @@ export function rankForYou(
       })
         ? tasteMatchPercent(options.tasteVector, dish.tasteVector)
         : undefined,
-    reason: forYouReason(dish, options.tasteVector),
+    reason: forYouReason(dish, options.tasteVector, activeSlot),
   }));
 }
 

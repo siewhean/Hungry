@@ -57,8 +57,9 @@ export function LoopingRow({
   const [isTouching, setIsTouching] = useState(false);
   const isFocused = useOptionalIsFocused();
   const offset = useRef(new Animated.Value(0)).current;
-  const shouldLoop =
-    contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion && isFocused && !isTouching;
+  const offsetValueRef = useRef(0);
+  const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const canLoop = contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion && isFocused;
   const cycleWidth = contentWidth + gap;
   const additionalCopies =
     contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion
@@ -66,23 +67,68 @@ export function LoopingRow({
       : 0;
 
   useEffect(() => {
-    if (!shouldLoop) {
+    const id = offset.addListener(({ value }) => {
+      offsetValueRef.current = value;
+    });
+    return () => offset.removeListener(id);
+  }, [offset]);
+
+  useEffect(() => {
+    if (!canLoop || cycleWidth <= 0) {
+      animationRef.current?.stop();
+      animationRef.current = null;
       offset.setValue(0);
+      offsetValueRef.current = 0;
       return undefined;
     }
+    if (isTouching) {
+      // Freeze cleanly in place under the user's finger instead of jumping back to x=0.
+      animationRef.current?.stop();
+      animationRef.current = null;
+      return undefined;
+    }
+
     const movesRight = direction === "right";
-    offset.setValue(movesRight ? -cycleWidth : 0);
-    const animation = Animated.loop(
-      Animated.timing(offset, {
-        toValue: movesRight ? 0 : -cycleWidth,
-        duration: (cycleWidth / LOOP_SPEED) * 1000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      }),
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [cycleWidth, direction, offset, shouldLoop]);
+    const startVal = movesRight ? -cycleWidth : 0;
+    const endVal = movesRight ? 0 : -cycleWidth;
+    const current = offsetValueRef.current;
+    const inRange = movesRight
+      ? current >= -cycleWidth && current < 0
+      : current <= 0 && current > -cycleWidth;
+    const resumeFrom = inRange ? current : startVal;
+    const remainingFraction = Math.max(0.05, Math.abs(endVal - resumeFrom) / cycleWidth);
+    const totalDuration = (cycleWidth / LOOP_SPEED) * 1000;
+
+    offset.setValue(resumeFrom);
+    let cancelled = false;
+    const firstLeg = Animated.timing(offset, {
+      toValue: endVal,
+      duration: totalDuration * remainingFraction,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    });
+    animationRef.current = firstLeg;
+    firstLeg.start(({ finished }) => {
+      if (!finished || cancelled) return;
+      offset.setValue(startVal);
+      const loopAnim = Animated.loop(
+        Animated.timing(offset, {
+          toValue: endVal,
+          duration: totalDuration,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      );
+      animationRef.current = loopAnim;
+      loopAnim.start();
+    });
+
+    return () => {
+      cancelled = true;
+      animationRef.current?.stop();
+      animationRef.current = null;
+    };
+  }, [canLoop, cycleWidth, direction, isTouching, offset]);
 
   const measureViewport = (event: LayoutChangeEvent) =>
     setViewportWidth(event.nativeEvent.layout.width);
@@ -117,7 +163,7 @@ export function LoopingRow({
           alignSelf: "flex-start",
           flexDirection: "row",
           gap,
-          paddingLeft: shouldLoop ? 0 : horizontalPadding,
+          paddingLeft: canLoop ? 0 : horizontalPadding,
           transform: [{ translateX: offset }],
         }}
       >

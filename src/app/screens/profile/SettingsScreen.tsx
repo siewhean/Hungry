@@ -1243,21 +1243,6 @@ export function SettingsScreen() {
         }}
         onClose={() => setLanguageSheetVisible(false)}
       />
-      <SettingsChoiceSheet
-        visible={false}
-        title="Profile visibility"
-        message=""
-        options={[
-          {
-            value: "public" as const,
-            label: "Public",
-            description: "Anyone can see your profile and Lists.",
-          },
-        ]}
-        selected="public"
-        onSelect={() => setVisibilitySheetVisible(false)}
-        onClose={() => setVisibilitySheetVisible(false)}
-      />
       {FEATURE_FLAGS.hungryPlusPaywallEnabled && isAuthenticated ? (
         <HungryPlusQuickSheet
           visible={quickPlusVisible}

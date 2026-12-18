@@ -2,7 +2,7 @@ import { useLayoutEffect } from "react";
 import { Pressable, View } from "react-native";
 import { Bookmark, Star, Store } from "@/components/ui/appSymbolIcons";
 
-import { AccessibleImage, AppText } from "@/components/ui";
+import { AccessibleImage, AppText, NumericText } from "@/components/ui";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
 import type { ForYouPick } from "@/features/discover/mallMode";
 import { useHungryTheme } from "@/theme";
@@ -121,9 +121,7 @@ export function ForYouCard({
               {dish.name}
             </AppText>
             {dish.price > 0 ? (
-              <AppText variant="h2" style={{ color: palette.text }}>
-                S${dish.price.toFixed(2)}
-              </AppText>
+              <NumericText value={`S$${dish.price.toFixed(2)}`} variant="h2" />
             ) : null}
           </View>
         )}
@@ -135,14 +133,16 @@ export function ForYouCard({
           </AppText>
         </View>
         {dish.reviewCount > 0 || Boolean(dish.savedCount) || (Boolean(width) && dish.price > 0) ? (
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: spacing[2],
+            }}
+          >
             {width && dish.price > 0 ? (
-              <AppText
-                variant="bodySmallBold"
-                style={{ color: palette.text, fontVariant: ["tabular-nums"] }}
-              >
-                S${dish.price.toFixed(2)}
-              </AppText>
+              <NumericText value={`S$${dish.price.toFixed(2)}`} variant="bodySmallBold" />
             ) : null}
             {dish.reviewCount > 0 ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>

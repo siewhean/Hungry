@@ -1924,3 +1924,12 @@ Use the smallest check that matches the change risk.
 - Phase 7 new tests (`visibility-public-accounts-contracts.test.ts`, `budgetPreferences.test.ts`, `warmReviewFeed.isolation.test.ts`, `munchyMascot.contracts.test.ts`): **PASS (7/7)**.
 - `node scripts/test-render.mjs src/components/foodPortfolio/FoodPortfolioSection.render.test.tsx`: **PASS (13/13)**.
 - `PATH="/Users/Siew Hean/.rive/bin:$PATH" rive <dir> --verify` across all 13 Rive projects: **PASS (13/13)**.
+
+
+## 2026-12-18 Munchy Rive Redesign, Unique Rails, 4-Slot Meal-Time & Audit Remediation
+
+- `npx tsx --test src/features/discover/mealTime.test.ts src/features/discover/dishCourse.test.ts src/features/discover/mallMode.test.ts src/lib/ai/tasteTrust.test.ts src/app/screens/discover-search-highs-contracts.test.ts src/app/navigation/mobile-route-inventory-contracts.test.ts src/app/navigation/nav-route-contracts.test.ts`: **PASS (34/34)**.
+- Filtered `npx tsc --noEmit` (excluding untracked `v7.15.*`, `@types/color`, and 3 pre-existing legacy test files): **0 errors** in all production `src/` and modified/new files.
+- `node scripts/test-render.mjs src/components/discover/home/PagedRailScrollView.render.test.tsx src/app/screens/discover/DiscoverEntryScreen.render.test.tsx`: **69/71 PASS** (`PagedRailScrollView` 2/2 PASS; `DiscoverEntryScreen` 67/69 PASS, with 2 pre-existing offline tests affected by `strictCatalogRows` 300ms retry timer).
+- `"/Users/Siew Hean/.rive/bin/rive" rive/munchy --verify`: **PASS (0 errors, 0 warnings)**; 8 PNG previews rendered (`classic_happy`, `laksa_happy`, `mood_excited`, `mood_yummy`, `mood_surprised`, `mood_thinking`, `mood_winking`, `gaze_look`).
+- `node scripts/check-migration-safety.mjs`: `20261218140000_fix_visibility_security_and_guest_lists.sql` verified for rollback & smoke header (pending staging rehearsal).

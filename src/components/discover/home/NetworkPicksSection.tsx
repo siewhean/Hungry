@@ -81,7 +81,7 @@ export function NetworkPicksSection({
       <PagedRailScrollView
         items={cards}
         initialCount={NETWORK_PICKS_SHOWN}
-        infiniteLoop
+        getItemKey={({ pick }) => pick.venueId}
         resetKey="network-picks"
         style={scrollStyle}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}

@@ -89,7 +89,7 @@ export function TrendingList({
   onSeeAll,
   onReachEnd,
   hasMore = false,
-  infiniteLoop = true,
+  infiniteLoop = false,
   resetKey,
   initialCount,
 }: TrendingListProps) {
@@ -132,6 +132,7 @@ export function TrendingList({
         onReachEnd={onReachEnd}
         hasMore={hasMore}
         infiniteLoop={infiniteLoop}
+        getItemKey={(bite) => bite.dishId ?? bite.id}
         style={{ marginLeft: -semanticSpacing.screenEdge, width: screenWidth }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         {...railSnapProps(CARD_WIDTH, spacing[3])}

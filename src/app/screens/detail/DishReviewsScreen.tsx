@@ -16,6 +16,7 @@ import {
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useDishReviewActions } from "@/features/detail/useDishReviewActions";
 import { isOwnReview } from "@/features/review/reviewEdit";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -211,23 +212,24 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                 anyPhotos={reviews.some((review) => (review.photos?.length ?? 0) > 0)}
                 showTools
               />
-              {dishId ? (
+              {FEATURE_FLAGS.reviewCreationEnabled && dishId ? (
                 <Button
                   label="Write a review"
                   variant="secondary"
                   size="sm"
                   onPress={() => {
+                    const params = { dishId, ...(dish?.venueId ? { venueId: dish.venueId } : {}) };
                     if (
                       !requireAccount("Sign in to write a review.", {
                         name: "ReviewStack",
-                        params: { screen: "ReviewMain", params: { dishId } },
+                        params: { screen: "ReviewMain", params },
                       })
                     ) {
                       return;
                     }
                     navigation.navigate("ReviewStack", {
                       screen: "ReviewMain",
-                      params: { dishId },
+                      params,
                     });
                   }}
                 />

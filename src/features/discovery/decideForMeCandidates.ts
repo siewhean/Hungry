@@ -2,6 +2,12 @@ import { getExperimentVariant } from "@/lib/experiments/experiments";
 import { filterSafeDishes } from "@/lib/ai/dietaryGate";
 import { hasPersonalTasteProfile, tasteMatchPercent } from "@/lib/ai/tasteEngine";
 import { tasteWeight } from "@/lib/ai/tasteTrust";
+import { classifyMealCourse, mealCourseScoreAdjustment } from "@/features/discover/dishCourse";
+import {
+  getCurrentMealSlot,
+  mealSlotScoreBonus,
+  type MealSlot,
+} from "@/features/discover/mealTime";
 import { getClosureLabel, isClosureActive } from "@/features/merchant/closure";
 import { getScheduleOpenState, hasWeeklyHours } from "@/utils/openingSchedule";
 import { getSingaporeMinutes, getVenueOpenState, type OpenState } from "@/utils/operatingHours";
@@ -56,8 +62,11 @@ export function rankDecideCandidates(
     hasTasteProfile?: boolean;
     /** Home only: changes the score used for the order (history and rating), never the filters. */
     adjustScore?: (dish: DishDetail, score: number) => number;
+    /** Active 4-slot Singapore meal period for meal-time & main-meal priority. */
+    mealSlot?: MealSlot;
   },
 ): DishDetail[] {
+  const activeSlot = options.mealSlot ?? getCurrentMealSlot();
   const hasTasteProfile = options.hasTasteProfile ?? hasPersonalTasteProfile(options.tasteVector);
   const baseScoreOf = (dish: DishDetail) =>
     hasTasteProfile
@@ -65,10 +74,25 @@ export function rankDecideCandidates(
       : dish.reviewCount > 0
         ? dish.rating
         : 0;
-  const scoreOf = (dish: DishDetail) =>
-    options.adjustScore && hasTasteProfile
-      ? options.adjustScore(dish, baseScoreOf(dish))
-      : baseScoreOf(dish);
+  const scoreOf = (dish: DishDetail) => {
+    const base =
+      options.adjustScore && hasTasteProfile
+        ? options.adjustScore(dish, baseScoreOf(dish))
+        : baseScoreOf(dish);
+    const biteLike = {
+      dishName: dish.name,
+      venueName: dish.venueName,
+      course: dish.course,
+      foodTypeTag: dish.foodTypeTag,
+      foodCategory: dish.foodCategory,
+      cuisineTags: dish.cuisineTags,
+    };
+    return (
+      base +
+      mealCourseScoreAdjustment(classifyMealCourse(biteLike, dish), activeSlot) +
+      mealSlotScoreBonus(biteLike, dish, activeSlot)
+    );
+  };
   const ranked = filterSafeDishes(dishes, options.dietaryFlags)
     .filter((dish) => dish.distanceMeters <= options.radiusMeters)
     .map((dish) => ({ dish, score: scoreOf(dish) }))

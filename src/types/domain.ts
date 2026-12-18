@@ -181,6 +181,8 @@ export interface VenueSummary {
   longitude?: number;
   /** Metres from the search point; set only on stalls read from the discovery feed. */
   distanceMeters?: number;
+  /** The stall's catalogue building type (e.g., "hawker_centre", "mall"). */
+  buildingType?: string;
   /** The catalogue's cuisine tags ("thai", "coffee_shop"); set on stalls read from the discovery feed. */
   cuisineTags?: string[];
   /** The stall's own dietary tags ("halal" for a MUIS certified stall), from the stall header read. */
@@ -272,6 +274,10 @@ export interface DishSummary {
   floor: string;
   name: string;
   foodTypeTag?: string;
+  /** Canonical food category (e.g., "Mains", "Bakery & Desserts", "Drinks"). */
+  foodCategory?: string;
+  /** The stall's building type (e.g., "hawker_centre", "mall"). */
+  buildingType?: string;
   /** Main, Side, Drink or Dessert & bakery; only the dish search returns it. */
   course?: string;
   /** Cuisine tags of the dish and its stall; only the dish search returns them. */

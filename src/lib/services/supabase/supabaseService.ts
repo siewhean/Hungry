@@ -9150,6 +9150,26 @@ export const supabaseService: HungryService = {
     async getPortfolios(filters?: any) {
       const client = getSupabaseClient();
       if (!client) throw new Error("Supabase client not initialized");
+
+      // Signed-out guests reading a public user's lists use the SECURITY DEFINER RPC because
+      // public.portfolios only grants table SELECT to authenticated/service_role.
+      if (filters?.userId && !filters?.ids) {
+        const { data: sessionData } = await client.auth.getSession();
+        if (!sessionData?.session?.user) {
+          const { data: publicRows, error: rpcError } = await client.rpc(
+            "get_public_user_portfolios",
+            { p_user_id: filters.userId },
+          );
+          if (rpcError) return [];
+          const rows = (publicRows || []) as Row[];
+          const counts = await readPortfolioItemCounts(
+            client,
+            rows.map((row) => String(row.id ?? "")),
+          );
+          return rows.map((row) => mapPortfolio(withItemCount(row, counts)));
+        }
+      }
+
       let query = client.from("portfolios").select("*");
 
       if (filters?.userId) {

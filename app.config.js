@@ -40,6 +40,7 @@ const RELEASED_NATIVE_MODULES = new Set(["expo-dev-client", "expo-video"]);
 
 const RELEASED_INFO_PLIST_KEYS = [
   "DEV_CLIENT_TRY_TO_LAUNCH_LAST_BUNDLE",
+  "NSAllowsLocalNetworking",
   "NSBonjourServices",
   "NSLocalNetworkUsageDescription",
   "NSLocationAlwaysUsageDescription",

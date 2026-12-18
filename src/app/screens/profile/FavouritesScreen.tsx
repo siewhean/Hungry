@@ -286,7 +286,7 @@ export function FavouritesScreen({
         <SavedSearchResults
           search={search}
           onClear={() => setQuery("")}
-          onRetry={() => setQuery((current) => `${current} `.trimEnd())}
+          onRetry={() => search.retry?.()}
           onOpenDish={(dish) => {
             trackAnalyticsEvent("saved_item_opened", {
               item_type: "dish",

@@ -177,7 +177,9 @@ export const useActivityStore = create<ActivityState>()(
             set({ hasLoadedActivity: true, activityLoadFailed: true });
           }
         })().finally(() => {
-          activityInFlight = null;
+          if (requestEpoch === activityEpoch) {
+            activityInFlight = null;
+          }
         });
         return activityInFlight;
       },

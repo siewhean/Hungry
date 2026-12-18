@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
+  Image,
   Platform,
   Pressable,
   Share,
@@ -30,6 +31,7 @@ import {
   SegmentedPillControl,
 } from "@/components/ui";
 import { HungryPlusQuickSheet } from "@/features/paywall/HungryPlusQuickSheet";
+import { BASE_MUNCHY_PREVIEW } from "@/features/paywall/munchyCostumes";
 import { getOwnProfileHandle } from "@/lib/services/profileHandle";
 import { useHungryPlusStore } from "@/store/useHungryPlusStore";
 import { ShareLinkCard } from "@/components/social";
@@ -1252,7 +1254,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
               width: 48,
             }}
           >
-            <AppSymbol color={palette.orangeText} name="streak" size={22} />
+            <Image
+              source={BASE_MUNCHY_PREVIEW}
+              style={{ width: 38, height: 38 }}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <AppText variant="bodyBold">Munchy Wardrobe</AppText>

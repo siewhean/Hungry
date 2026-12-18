@@ -224,7 +224,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   cards,
   getCardLabel,
   hasMore = false,
-  infiniteLoop = true,
+  infiniteLoop = false,
   initialCount,
   isLoading,
   isLoadingMore = false,
@@ -402,6 +402,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           onReachEnd={onReachEnd}
           hasMore={hasMore}
           infiniteLoop={infiniteLoop}
+          getItemKey={(bite) => bite.dishId ?? bite.id}
           style={scrollStyle}
           contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
           {...railSnapProps(layout.cardWidth, spacing[4])}

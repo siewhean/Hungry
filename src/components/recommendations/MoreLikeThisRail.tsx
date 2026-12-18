@@ -1,4 +1,4 @@
-import { ScrollView, View, type TextStyle } from "react-native";
+import { View, type TextStyle } from "react-native";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { AccessibleImage, AppText, PressableScale } from "@/components/ui";
@@ -121,26 +121,15 @@ export function MoreLikeThisRail({
           </AppText>
         ) : null}
       </View>
-      {infiniteLoop ? (
-        <PagedRailScrollView
-          items={items}
-          initialCount={8}
-          infiniteLoop
-          resetKey={title}
-          style={{ marginHorizontal: -spacing[4] }}
-          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
-          renderItem={renderTile}
-        />
-      ) : (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ marginHorizontal: -spacing[4] }}
-          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
-        >
-          {items.map(renderTile)}
-        </ScrollView>
-      )}
+      <PagedRailScrollView
+        items={items}
+        initialCount={8}
+        getItemKey={(item) => item.id}
+        resetKey={title}
+        style={{ marginHorizontal: -spacing[4] }}
+        contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+        renderItem={renderTile}
+      />
     </View>
   );
 }

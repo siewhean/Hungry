@@ -37,7 +37,13 @@ import {
 import { reportError } from "@/lib/monitoring/reportError";
 import { formatBrowseDistance } from "@/features/search/browseGrid";
 import { ResultsNotes } from "@/features/search/ResultsNotes";
-import { useTypeaheadMatches } from "@/features/search/useTypeaheadMatches";
+import {
+  TYPEAHEAD_DISH_LIMIT,
+  TYPEAHEAD_STALL_LIMIT,
+  useTypeaheadMatches,
+} from "@/features/search/useTypeaheadMatches";
+import { useFirstLetterMatches } from "@/features/search/useFirstLetterMatches";
+import { readsFirstLetter } from "@/features/search/firstLetter";
 import { recallSuggestions } from "@/features/search/suggestionMemory";
 import { prefetchOpeningResults } from "@/features/search/resultsPrefetch";
 import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
@@ -164,7 +170,26 @@ export function DishSearchScreen() {
     suggestionResult.query === trimmedSearchText ? suggestionResult.items : (recalled?.items ?? []);
   const suggestionsLoading =
     showSuggestions && suggestionResult.query !== trimmedSearchText && !recalled?.complete;
-  const matches = useTypeaheadMatches(trimmedSearchText, showSuggestions, selectedCategory);
+  const fullMatches = useTypeaheadMatches(trimmedSearchText, showSuggestions, selectedCategory);
+  // One or two letters are answered by the first-letter read (dishes and stalls whose name starts
+  // with them, ranked by the diner's taste or by what is popular, meals first); three or more by
+  // the full searches above. The first-letter read has no chip filter, so a picked chip hides it.
+  const firstLetterText = readsFirstLetter(trimmedSearchText);
+  const firstLetter = useFirstLetterMatches(trimmedSearchText, !selectedCategory);
+  const showTypeahead = trimmedSearchText.length > 0;
+  const matches = firstLetterText
+    ? {
+        ...firstLetter,
+        dishes: firstLetter.dishes.slice(0, TYPEAHEAD_DISH_LIMIT),
+        stalls: firstLetter.stalls.slice(0, TYPEAHEAD_STALL_LIMIT),
+      }
+    : fullMatches;
+  const dishesHeader = !firstLetterText
+    ? "Dishes"
+    : firstLetter.basis === "taste"
+      ? "Dishes for you"
+      : "Popular dishes";
+  const stallsHeader = firstLetterText ? "Popular stalls" : "Stalls";
 
   // Popular food types fill the empty state; suggestions follow the text as it is typed.
   useEffect(() => {
@@ -369,7 +394,11 @@ export function DishSearchScreen() {
 
   const openMatchedDish = (dish: CatalogRawDishCard, position: number) => {
     Keyboard.dismiss();
-    trackAnalyticsEvent("search_typeahead_opened", { kind: "dish", position });
+    trackAnalyticsEvent("search_typeahead_opened", {
+      kind: "dish",
+      position,
+      first_letter: firstLetterText,
+    });
     // The offline copy has only the read-only catalog page.
     if (matches.releaseId?.startsWith("excel-fallback")) {
       navigation.navigate("CatalogRawDetail", {
@@ -390,7 +419,11 @@ export function DishSearchScreen() {
 
   const openMatchedStall = (stall: CatalogRawVenueCard, position: number) => {
     Keyboard.dismiss();
-    trackAnalyticsEvent("search_typeahead_opened", { kind: "stall", position });
+    trackAnalyticsEvent("search_typeahead_opened", {
+      kind: "stall",
+      position,
+      first_letter: firstLetterText,
+    });
     if (matches.releaseId?.startsWith("excel-fallback")) {
       navigation.navigate("CatalogRawDetail", {
         kind: "venue",
@@ -542,7 +575,7 @@ export function DishSearchScreen() {
             ))}
           </RailScrollView>
         ) : null}
-        {showSuggestions ? (
+        {showTypeahead ? (
           <View accessibilityLabel="Search suggestions" style={{ gap: spacing[3] }}>
             <Pressable
               accessibilityRole="button"
@@ -602,12 +635,17 @@ export function DishSearchScreen() {
             {matches.status === "loading" ? (
               <TypeaheadSkeleton label="Finding matches" rows={3} />
             ) : matches.status === "error" ? (
-              <AppText accessibilityLiveRegion="polite" tone="secondary" variant="bodySmall">
-                {"Couldn't load matches. Search above to try again."}
-              </AppText>
+              // The first-letter rows are a head start: when they fail they are just left out.
+              firstLetterText ? null : (
+                <AppText accessibilityLiveRegion="polite" tone="secondary" variant="bodySmall">
+                  {"Couldn't load matches. Search above to try again."}
+                </AppText>
+              )
             ) : matches.status === "ready" &&
               matches.dishes.length + matches.stalls.length === 0 ? (
-              suggestions.length === 0 && !suggestionsLoading ? (
+              // One or two letters only list names that start with them; "no matches" would be
+              // wrong for a full search, so nothing is said.
+              suggestions.length === 0 && !suggestionsLoading && !firstLetterText ? (
                 <AppText accessibilityLiveRegion="polite" tone="secondary" variant="bodySmall">
                   {`No matches for “${trimmedSearchText}”. Check the spelling or try a shorter word.`}
                 </AppText>
@@ -620,7 +658,7 @@ export function DishSearchScreen() {
               >
                 {matches.dishes.length > 0 ? (
                   <AppText accessibilityRole="header" variant="h3">
-                    Dishes
+                    {dishesHeader}
                   </AppText>
                 ) : null}
                 {matches.dishes.map((dish, position) => (
@@ -637,7 +675,7 @@ export function DishSearchScreen() {
                 ))}
                 {matches.stalls.length > 0 ? (
                   <AppText accessibilityRole="header" variant="h3">
-                    Stalls
+                    {stallsHeader}
                   </AppText>
                 ) : null}
                 {matches.stalls.map((stall, position) => (

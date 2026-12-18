@@ -1,3 +1,4 @@
+import { clearDiscoverSnapshotCache } from "@/features/discover/discoverSnapshotCache";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
 
 /** Warm results only live in memory. The feed RPC does not vouch for offline display rights. */
@@ -98,4 +99,5 @@ export function resetDiscoverPublicationVersionsForTests(): void {
 
 export function clearCachedDiscoverFeed() {
   firstPages.clear();
+  clearDiscoverSnapshotCache();
 }

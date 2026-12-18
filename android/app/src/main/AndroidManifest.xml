@@ -53,6 +53,18 @@
         <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/i/"/>
         <data android:scheme="https" android:host="usehungry.com" android:pathPrefix="/join/"/>
         <data android:scheme="https" android:host="usehungry.com" android:path="/home"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/dish/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/stall/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/venue/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/post/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/review/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/portfolio/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/user/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:path="/reviews"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/u/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/i/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:pathPrefix="/join/"/>
+        <data android:scheme="https" android:host="www.usehungry.com" android:path="/home"/>
       </intent-filter>
     </activity>
   </application>

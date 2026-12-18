@@ -2,6 +2,7 @@
  * Pure rules for the dish rails on Home: palate order with a reason line, and one rail per
  * dish. The screen passes the bites and dishes it already holds; nothing here reads a service.
  */
+import type { MealSlot } from "@/features/discover/mealTime";
 import type { MealPeriod } from "@/features/discover/personalRails";
 import { recommendBites, type CoursePolicy } from "@/lib/ai/recommendationEngine";
 import { hasPersonalTasteProfile } from "@/lib/ai/tasteEngine";
@@ -26,6 +27,10 @@ export type TasteOrderOptions = {
   recentlyShownDishIds?: ReadonlySet<string>;
   /** Current meal period for time-of-day context weighting. */
   mealPeriod?: MealPeriod;
+  /** Canonical 4-slot Singapore meal period. */
+  mealSlot?: MealSlot;
+  /** Real-time open state by venue id. */
+  openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
   /** Recent 48h rail impressions for cross-session rotation. */
   recentImpressions?: Readonly<Record<string, DishImpressionRecord>>;
   /** Food families the diner opened or saved in the current session. */
@@ -53,6 +58,8 @@ export function tasteOrderBites(
     coursePolicy: options.coursePolicy ?? "foodFirst",
     recentlyShownDishIds: options.recentlyShownDishIds,
     mealPeriod: options.mealPeriod,
+    mealSlot: options.mealSlot,
+    openStateByVenueId: options.openStateByVenueId,
     recentImpressions: options.recentImpressions,
     sessionLikedFamilies: options.sessionLikedFamilies,
     reserveFresh: hasPersonalTasteProfile(options.tasteVector),

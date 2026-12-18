@@ -10,6 +10,8 @@ import {
   Button,
   PressableScale,
 } from "@/components/ui";
+import { preferMainMealsForSlot } from "@/features/discover/dishCourse";
+import { getCurrentMealSlot, matchesMealSlot, type MealSlot } from "@/features/discover/mealTime";
 import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
 import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
@@ -20,6 +22,8 @@ import type { DishDetail } from "@/types/domain";
 
 interface TopPicksHeroCardProps {
   mealLabel: string;
+  mealSlot?: MealSlot;
+  openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
   bites: readonly Bite[];
   dishById: ReadonlyMap<string, DishDetail>;
   onOpenBite: (bite: Bite) => void;
@@ -57,6 +61,8 @@ function resolveBitePhoto(
  */
 export function TopPicksHeroCard({
   mealLabel,
+  mealSlot,
+  openStateByVenueId,
   bites,
   dishById,
   onOpenBite,
@@ -66,6 +72,7 @@ export function TopPicksHeroCard({
   const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
   const profile = useProfileStore((state) => state.profile);
   const [heroOffset, setHeroOffset] = useState(0);
+  const activeSlot = mealSlot ?? getCurrentMealSlot();
   const bitesKey = useMemo(() => bites.map((b) => b.dishId).join("|"), [bites]);
 
   useEffect(() => {
@@ -74,9 +81,19 @@ export function TopPicksHeroCard({
 
   const photoOrderedBites = useMemo(() => {
     if (bites.length === 0) return [];
+    const openOrUnknown = openStateByVenueId
+      ? bites.filter((b) => openStateByVenueId.get(b.venueId) !== "closed")
+      : bites;
+    const openPool = openOrUnknown.length >= 3 ? openOrUnknown : bites;
+    const mealMains = preferMainMealsForSlot(openPool, dishById, activeSlot, 3);
+    const slotMatched = mealMains.filter((b) =>
+      matchesMealSlot(b, dishById.get(b.dishId), activeSlot),
+    );
+    const orderedPool = slotMatched.length >= 3 ? slotMatched : mealMains;
+
     const withPhoto: Bite[] = [];
     const withoutPhoto: Bite[] = [];
-    for (const bite of bites) {
+    for (const bite of orderedPool) {
       if (resolveBitePhoto(bite, dishById)) {
         withPhoto.push(bite);
       } else {
@@ -84,7 +101,7 @@ export function TopPicksHeroCard({
       }
     }
     return [...withPhoto, ...withoutPhoto];
-  }, [bites, dishById]);
+  }, [activeSlot, bites, dishById, openStateByVenueId]);
 
   const orderedPicks = useMemo(() => {
     if (photoOrderedBites.length === 0) return [];
@@ -255,7 +272,7 @@ export function TopPicksHeroCard({
             {hero.rating > 0 ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: 3 }}>
                 <AppSymbol name="rating" size={14} color={palette.ratingStar} />
-                <AppText variant="bodySmallBold">{hero.rating.toFixed(1)}</AppText>
+                <AppText variant="bodySmallBold">{` ${hero.rating.toFixed(1)}`}</AppText>
               </View>
             ) : null}
           </View>

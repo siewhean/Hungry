@@ -85,11 +85,7 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
           accessibilityLabel="Back"
           onPress={() => navigation.goBack()}
         />
-        {isSettings ? null : (
-          <View style={{ flex: 1 }}>
-            <OnboardingProgress step="openness" />
-          </View>
-        )}
+        {isSettings ? null : <OnboardingProgress step="openness" />}
       </View>
 
       <ScrollView

@@ -22,6 +22,8 @@ export const BASE_MUNCHY_PREVIEW =
 
 export interface NoodleCostumeDefinition {
   slug: NoodleCostumeSlug;
+  /** 1-based costume index inside unified munchy.riv (`costumeIndex` ViewModel input) */
+  costumeIndex: number;
   name: string;
   collection: "singapore-noodle-01";
   /** Compiled standalone .riv asset with embedded lossless shell & isCostumed=true */
@@ -45,6 +47,7 @@ export interface NoodleCostumeDefinition {
 export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] = [
   {
     slug: "laksa",
+    costumeIndex: 1,
     name: "Laksa",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/laksa/laksa.riv") as number,
@@ -59,6 +62,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "hokkien-mee",
+    costumeIndex: 2,
     name: "Hokkien Mee",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/hokkien-mee/hokkien-mee.riv") as number,
@@ -73,6 +77,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "char-kway-teow",
+    costumeIndex: 3,
     name: "Char Kway Teow",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/char-kway-teow/char-kway-teow.riv") as number,
@@ -87,6 +92,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "bak-chor-mee",
+    costumeIndex: 4,
     name: "Bak Chor Mee",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/bak-chor-mee/bak-chor-mee.riv") as number,
@@ -101,6 +107,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "wanton-mee",
+    costumeIndex: 5,
     name: "Wanton Mee",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/wanton-mee/wanton-mee.riv") as number,
@@ -115,6 +122,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "prawn-mee",
+    costumeIndex: 6,
     name: "Prawn Mee",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/prawn-mee/prawn-mee.riv") as number,
@@ -129,6 +137,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "mee-rebus",
+    costumeIndex: 7,
     name: "Mee Rebus",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/mee-rebus/mee-rebus.riv") as number,
@@ -143,6 +152,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "mee-siam",
+    costumeIndex: 8,
     name: "Mee Siam",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/mee-siam/mee-siam.riv") as number,
@@ -157,6 +167,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "mee-soto",
+    costumeIndex: 9,
     name: "Mee Soto",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/mee-soto/mee-soto.riv") as number,
@@ -171,6 +182,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "mee-goreng",
+    costumeIndex: 10,
     name: "Mee Goreng",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/mee-goreng/mee-goreng.riv") as number,
@@ -185,6 +197,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "lor-mee",
+    costumeIndex: 11,
     name: "Lor Mee",
     collection: "singapore-noodle-01",
     rivSource: require("../../../assets/rive/costumes/lor-mee/lor-mee.riv") as number,
@@ -199,6 +212,7 @@ export const SINGAPORE_NOODLE_COLLECTION_01: readonly NoodleCostumeDefinition[] 
   },
   {
     slug: "fishball-noodles",
+    costumeIndex: 12,
     name: "Fishball Noodles",
     collection: "singapore-noodle-01",
     rivSource:

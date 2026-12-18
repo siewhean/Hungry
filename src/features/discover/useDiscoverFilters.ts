@@ -110,8 +110,7 @@ export function useDiscoverFilters({
   const deferredDiscoverChipSignature = deferredDiscoverChipIds.join("|");
   // Filtering is local and instant: the skeleton only covers the deferred re-render.
   const isPopularFoodFilterPending = activeDiscoverChipSignature !== deferredDiscoverChipSignature;
-  // Dietary preferences stay active silently without collapsing curated Home rails.
-  const isDiscoverFiltering = deferredDiscoverChipIds.some((id) => id !== "dietary");
+  const isDiscoverFiltering = deferredDiscoverChipIds.length > 0;
 
   // One Singapore-time hour for the chip order and the late-night rail, refreshed on focus.
   const [currentHour, setCurrentHour] = useState(() => getSingaporeHour());

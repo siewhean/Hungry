@@ -7,6 +7,7 @@ import type { AnalyticsClient } from "@/features/paywall/hungryPlusAnalytics";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { useHungryPlusStore } from "@/store/useHungryPlusStore";
 import { useMascotStore } from "@/store/useMascotStore";
+import { getAppEnvironment } from "@/lib/services/supabase/client";
 
 type Props = NativeStackScreenProps<RootStackParamList, "HungryPlusPaywall">;
 
@@ -34,7 +35,7 @@ export function HungryPlusPaywallRouteScreen({ navigation, route }: Props) {
     [],
   );
 
-  const isBetaMode = process.env.EXPO_PUBLIC_APP_ENV !== "production";
+  const isBetaMode = getAppEnvironment() !== "production";
 
   if (showWelcomeSplash) {
     return (
@@ -58,6 +59,7 @@ export function HungryPlusPaywallRouteScreen({ navigation, route }: Props) {
       analyticsClient={analyticsClient}
       onClose={() => navigation.goBack()}
       onSubscribed={() => setShowWelcomeSplash(true)}
+      onOpenWardrobe={() => navigation.navigate("MascotCustomisation")}
     />
   );
 }

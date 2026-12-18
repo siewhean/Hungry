@@ -253,6 +253,37 @@ export const CATALOG_PLACE_ENTER_RADIUS_METERS = 150;
 export const CATALOG_SUGGEST_MIN_CHARS = 2;
 export const CATALOG_SUGGEST_LIMIT = 8;
 
+/** catalog_first_letter_search answers one or two typed letters; from three the full searches do. */
+export const CATALOG_FIRST_LETTER_MAX_CHARS = 2;
+/** The server's caps (20261218100000_first_letter_search.sql). */
+export const CATALOG_FIRST_LETTER_DISH_LIMIT = 24;
+export const CATALOG_FIRST_LETTER_STALL_LIMIT = 10;
+
+export interface CatalogFirstLetterRequest {
+  /** One or two typed letters. */
+  prefix: string;
+  /**
+   * The diner's trusted palate (sweet, spicy, sour, salty, rich, aromatic; 0-10). The server uses
+   * it only for a signed-in diner; without it the answer is what is popular.
+   */
+  tasteVector?: readonly number[];
+  /** The diner's dietary needs; dishes that do not meet them are left out. */
+  dietaryFlags?: readonly string[];
+  coordinate?: CatalogCoordinate;
+  dishLimit?: number;
+  stallLimit?: number;
+}
+
+export interface CatalogFirstLetterAnswer {
+  releaseId: string;
+  prefix: string;
+  /** "taste": ranked by the palate sent; "popular": the catalogue's popular order. */
+  basis: "taste" | "popular";
+  /** Meals first, one dish per stall; a few treats at the end (see orderMealsFirst). */
+  dishes: CatalogRawDishCard[];
+  stalls: CatalogRawVenueCard[];
+}
+
 type CacheEntry<T> = { expiresAt: number; value: T };
 const PAGE_TTL_MS = 60_000;
 const DETAIL_TTL_MS = 5 * 60_000;
@@ -268,6 +299,13 @@ const lastGoodPages = new Map<string, { savedAt: number; value: unknown }>();
 const detailCache = new Map<string, CacheEntry<unknown>>();
 /** Typeahead answers have their own cache, so typing never pushes a results page out of pageCache. */
 const suggestCache = new Map<string, CacheEntry<unknown>>();
+/** First-letter answers too: a handful of letters, read again and again while people type. */
+const firstLetterCache = new Map<string, CacheEntry<unknown>>();
+/**
+ * Set once the server says it has no catalog_first_letter_search (a database from before
+ * 20261218100000): the app then stops asking and shows no first-letter rows this session.
+ */
+let firstLetterUnsupported = false;
 
 export class CatalogAccessError extends Error {
   readonly kind: CatalogErrorKind;
@@ -799,6 +837,7 @@ const PUBLIC_CATALOG_RPCS = new Set([
   "catalog_raw_venue_detail",
   "catalog_raw_map_view",
   "catalog_suggest",
+  "catalog_first_letter_search",
   "catalog_raw_places",
   "get_launch_zone_places",
 ]);
@@ -960,12 +999,111 @@ function mapPage<T>(value: unknown, mapItem: (item: unknown) => T): CatalogPage<
   };
 }
 
+/**
+ * The server has no such function: PostgREST's "not in the schema cache" (PGRST202, HTTP 404) or
+ * Postgres's "function does not exist" (42883). Anything else is a real failure.
+ */
+export function isMissingCatalogRpcError(error: unknown): boolean {
+  for (let value: unknown = error, depth = 0; value && depth < 4; depth += 1) {
+    const record = errorRecord(value);
+    const code = String(record.code ?? "").toUpperCase();
+    const message = errorMessage(value).toLowerCase();
+    if (code === "PGRST202" || code === "42883") return true;
+    if (message.includes("could not find the function")) return true;
+    if (message.includes("function") && message.includes("does not exist")) return true;
+    value = (value as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+function firstLetterArgs(request: CatalogFirstLetterRequest): Record<string, unknown> {
+  const vector = request.tasteVector;
+  const usableVector =
+    vector && vector.length === 6 && vector.every((value) => Number.isFinite(value))
+      ? vector.map((value) => Math.round(Math.max(0, Math.min(10, value)) * 10) / 10)
+      : null;
+  return {
+    p_prefix: request.prefix.trim().toLowerCase().slice(0, CATALOG_FIRST_LETTER_MAX_CHARS),
+    p_user_vector: usableVector,
+    p_dietary_flags: [...new Set(request.dietaryFlags ?? [])].sort(),
+    p_lat: request.coordinate?.latitude ?? null,
+    p_lng: request.coordinate?.longitude ?? null,
+    p_dish_limit: Math.max(1, Math.min(request.dishLimit ?? CATALOG_FIRST_LETTER_DISH_LIMIT, 40)),
+    p_stall_limit: Math.max(
+      0,
+      Math.min(request.stallLimit ?? CATALOG_FIRST_LETTER_STALL_LIMIT, 10),
+    ),
+  };
+}
+
+function mapFirstLetterAnswer(value: unknown): CatalogFirstLetterAnswer {
+  const row = asRecord(value);
+  return {
+    releaseId: asString(row.release_id) ?? "",
+    prefix: asString(row.prefix) ?? "",
+    basis: row.basis === "taste" ? "taste" : "popular",
+    dishes: Array.isArray(row.dishes)
+      ? row.dishes.map((item) => mapDishCard(item, "catalog_first_letter_search"))
+      : [],
+    stalls: Array.isArray(row.stalls)
+      ? row.stalls.map((item) => mapVenueCard(item, "catalog_first_letter_search"))
+      : [],
+  };
+}
+
 export const catalogRawService = {
   clearCache() {
     pageCache.clear();
     detailCache.clear();
     suggestCache.clear();
+    firstLetterCache.clear();
+    firstLetterUnsupported = false;
     lastGoodPages.clear();
+  },
+
+  /**
+   * Search answers for one or two typed letters (catalog_first_letter_search): dishes and stalls
+   * whose name starts with them, ranked by the palate sent or by popularity, meals first. Kept a
+   * minute per request, and identical reads share one request. Null when the server is older than
+   * the function, so the caller shows no first-letter rows; other failures are thrown.
+   */
+  async listFirstLetter(
+    request: CatalogFirstLetterRequest,
+    options: CatalogReadOptions = {},
+  ): Promise<CatalogFirstLetterAnswer | null> {
+    const args = firstLetterArgs(request);
+    const prefix = String(args.p_prefix);
+    if (!prefix || firstLetterUnsupported) return null;
+    const key = catalogRequestKey("first-letter", args);
+    const cached = readCache<CatalogFirstLetterAnswer>(firstLetterCache, key);
+    if (cached) return cached;
+    try {
+      const answer = await shareAbortableInFlight(
+        getSupabaseClient(),
+        key,
+        async (signal) =>
+          mapFirstLetterAnswer(await callRawRpc("catalog_first_letter_search", args, signal)),
+        options.signal,
+      );
+      return writeCache(firstLetterCache, key, answer, PAGE_TTL_MS);
+    } catch (error) {
+      if (isRequestAbortedError(error)) throw error;
+      if (isMissingCatalogRpcError(error)) {
+        firstLetterUnsupported = true;
+        return null;
+      }
+      throw error;
+    }
+  },
+
+  /** A first-letter answer already on the phone (no request), for showing it without a wait. */
+  peekFirstLetter(request: CatalogFirstLetterRequest): CatalogFirstLetterAnswer | null {
+    const args = firstLetterArgs(request);
+    if (!args.p_prefix) return null;
+    return readCache<CatalogFirstLetterAnswer>(
+      firstLetterCache,
+      catalogRequestKey("first-letter", args),
+    );
   },
 
   async listDishes(

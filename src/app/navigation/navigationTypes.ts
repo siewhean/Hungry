@@ -253,6 +253,9 @@ export type RootStackParamList = {
   FollowRequests: undefined;
   PortfolioDetail: { portfolioId: string };
   PortfolioCreate: undefined;
+  PortfolioEdit: { portfolioId: string };
+  PortfolioItemPicker: { portfolioId: string; mode: "dish" | "stall" };
+  PortfolioCollaborators: { portfolioId: string };
   /** Food Portfolio: newest dishes posted by the people you follow. */
   /** The Feed tab of People; from a stall page, only that stall's dishes. */
   FollowingFeed: { venueId?: string; venueName?: string } | undefined;
@@ -287,7 +290,7 @@ export type RootStackParamList = {
     | {
         collection?: "quickBites" | "trending" | "editorChoice" | "budget" | "lateNight";
         /** Narrows the collection to the dishes that suit this part of the day (Home's meal rail). */
-        mealPeriod?: "breakfast" | "lunch" | "teaTime" | "dinner";
+        mealPeriod?: "breakfast" | "lunch" | "teaTime" | "dinner" | "supper";
         /** The Discover area the list was opened from; GPS is used when absent. */
         latitude?: number;
         longitude?: number;

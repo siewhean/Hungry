@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -9,24 +9,23 @@ import type {
 import { RailScrollView } from "@/components/ui";
 import { isNearRailEnd, nextRailCount, RAIL_PAGE_SIZE } from "@/features/discover/railPaging";
 
-const MAX_INFINITE_RENDERED = 120;
-
 /**
- * A sideways row that opens on `initialCount` cards and shows the next page as the diner nears
+ * A sideways row that opens on `initialCount` unique cards and reveals more as the diner nears
  * the end. `resetKey` puts it back on its first cards only when `resetKey` actually changes
  * (a chip, area, or session refresh changed), never when `initialCount` or `items.length` grows.
- * Once every card it holds is on show, nearing the end calls `onReachEnd`, and when new items
- * arrive asynchronously they are revealed automatically without snapping back to card 0.
- * When `infiniteLoop` is enabled and no more server pages remain (`!hasMore`), scrolling near
- * the end smoothly appends cycled items so every row supports endless Netflix-style scrolling.
+ * Once every loaded card is on show and `hasMore` is true, nearing the end calls `onReachEnd`,
+ * and when new unique items arrive asynchronously they are revealed automatically without snapping
+ * back to card 0. When no more pages exist (`!hasMore`), scrolling stops cleanly with natural
+ * rubber-band bounce — items are never duplicated or modulo-cycled.
  */
 export function PagedRailScrollView<T>({
   items,
   initialCount = RAIL_PAGE_SIZE,
   pageSize = RAIL_PAGE_SIZE,
   resetKey,
-  infiniteLoop = false,
+  infiniteLoop: _deprecatedInfiniteLoop = false,
   hasMore = false,
+  getItemKey,
   renderItem,
   renderFooter,
   onReachEnd,
@@ -37,94 +36,94 @@ export function PagedRailScrollView<T>({
   initialCount?: number;
   pageSize?: number;
   resetKey?: string;
+  /** @deprecated Rails no longer modulo-loop; kept as optional no-op for caller compatibility. */
   infiniteLoop?: boolean;
   hasMore?: boolean;
+  getItemKey?: (item: T, index: number) => string;
   renderItem: (item: T, index: number) => ReactNode;
   renderFooter?: () => ReactNode;
   onReachEnd?: () => void;
 }) {
+  const uniqueItems = useMemo(() => {
+    if (!getItemKey || items.length <= 1) return items;
+    const seen = new Set<string>();
+    const deduped: T[] = [];
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      const key = getItemKey(item, i);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(item);
+    }
+    return deduped;
+  }, [getItemKey, items]);
+
   const [shown, setShown] = useState(initialCount);
   const scrollRef = useRef<ScrollView>(null);
   const initialCountRef = useRef(initialCount);
   initialCountRef.current = initialCount;
   const prevResetKeyRef = useRef(resetKey);
   const pendingRevealRef = useRef(false);
-  const prevLengthRef = useRef(items.length);
-  const lastLoopContentWidthRef = useRef<number | null>(null);
+  const prevLengthRef = useRef(uniqueItems.length);
+  const lastLoadedLengthRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
     pendingRevealRef.current = false;
-    lastLoopContentWidthRef.current = null;
+    lastLoadedLengthRef.current = null;
     setShown(initialCountRef.current);
     scrollRef.current?.scrollTo({ x: 0, animated: false });
   }, [resetKey]);
 
   useEffect(() => {
     const prevLength = prevLengthRef.current;
-    prevLengthRef.current = items.length;
-    if (items.length <= prevLength) return;
-    lastLoopContentWidthRef.current = null;
+    prevLengthRef.current = uniqueItems.length;
+    if (uniqueItems.length <= prevLength) return;
+    lastLoadedLengthRef.current = null;
     setShown((count) => {
       if (!pendingRevealRef.current && count < prevLength) return count;
       pendingRevealRef.current = false;
-      return Math.min(items.length, Math.max(count, prevLength) + pageSize);
+      return Math.min(uniqueItems.length, Math.max(count, prevLength) + pageSize);
     });
-  }, [items.length, pageSize]);
+  }, [pageSize, uniqueItems.length]);
 
   const renderedItems = useMemo(() => {
-    if (!infiniteLoop || hasMore || items.length < 2 || shown <= items.length) {
-      return items.slice(0, shown).map((item, index) => renderItem(item, index));
-    }
-    const targetCount = Math.min(shown, MAX_INFINITE_RENDERED);
-    const nodes: ReactNode[] = [];
-    for (let i = 0; i < targetCount; i += 1) {
-      const item = items[i % items.length];
-      if (i < items.length) {
-        nodes.push(renderItem(item, i));
-      } else {
-        nodes.push(<Fragment key={`loop-${i}`}>{renderItem(item, i)}</Fragment>);
-      }
-    }
-    return nodes;
-  }, [infiniteLoop, items, renderItem, shown]);
+    const count = Math.min(shown, uniqueItems.length);
+    return uniqueItems.slice(0, count).map((item, index) => renderItem(item, index));
+  }, [renderItem, shown, uniqueItems]);
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       onScroll?.(event);
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       if (
-        isNearRailEnd({
+        !isNearRailEnd({
           offset: contentOffset.x,
           viewportWidth: layoutMeasurement.width,
           contentWidth: contentSize.width,
         })
       ) {
-        if (shown < items.length) {
-          const nextShown = nextRailCount(shown, items.length, pageSize);
-          if (items.length - nextShown <= pageSize * 2) {
-            onReachEnd?.();
-          }
-          setShown((count) =>
-            count >= items.length ? count : nextRailCount(count, items.length, pageSize),
-          );
-        } else if (hasMore && onReachEnd) {
-          pendingRevealRef.current = true;
-          onReachEnd();
-        } else if (infiniteLoop && !hasMore && items.length >= 2) {
-          if (lastLoopContentWidthRef.current !== contentSize.width) {
-            lastLoopContentWidthRef.current = contentSize.width;
-            onReachEnd?.();
-            setShown((count) => Math.min(MAX_INFINITE_RENDERED, count + pageSize));
-          }
-        } else if (onReachEnd) {
+        return;
+      }
+
+      if (shown < uniqueItems.length) {
+        const nextShown = nextRailCount(shown, uniqueItems.length, pageSize);
+        if (hasMore && uniqueItems.length - nextShown <= pageSize * 2) {
+          onReachEnd?.();
+        }
+        setShown((count) =>
+          count >= uniqueItems.length ? count : nextRailCount(count, uniqueItems.length, pageSize),
+        );
+      } else if (hasMore && onReachEnd) {
+        if (lastLoadedLengthRef.current !== uniqueItems.length) {
+          lastLoadedLengthRef.current = uniqueItems.length;
           pendingRevealRef.current = true;
           onReachEnd();
         }
       }
     },
-    [hasMore, infiniteLoop, items.length, onReachEnd, onScroll, pageSize, shown],
+    [hasMore, onReachEnd, onScroll, pageSize, shown, uniqueItems.length],
   );
 
   return (

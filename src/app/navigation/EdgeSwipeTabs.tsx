@@ -35,6 +35,7 @@ import {
   type PagerDirection,
 } from "@/features/navigation/edgePager";
 import { selectHaptic } from "@/lib/haptics";
+import { useSessionStore } from "@/store/useSessionStore";
 
 const SETTLE_SPRING = { stiffness: 900, damping: 90, mass: 3, overshootClamping: true } as const;
 
@@ -50,7 +51,12 @@ type EdgeSwipeTabsConfig = {
 };
 
 /** The parts of the navigation helpers and descriptors the pages use. */
-type PagesNavigation = { jumpTo: (name: string) => void };
+type PagesNavigation = {
+  jumpTo: (name: string) => void;
+  getParent?: () =>
+    | { navigate: (name: string, params?: Record<string, unknown>) => void }
+    | undefined;
+};
 type PagesDescriptors = Record<string, { render: () => React.ReactNode }>;
 
 type ViewProps = EdgeSwipeTabsConfig & {
@@ -110,10 +116,21 @@ export function EdgeSwipePages({
         width: w,
       });
       const toValue = -target * w;
+      const targetRoute = s.routes[target];
       const finish = () => {
         if (target !== s.index) {
+          if (targetRoute?.name === "SavedTab" && !useSessionStore.getState().isAuthenticated) {
+            Animated.spring(panX, {
+              ...SETTLE_SPRING,
+              toValue: -s.index * w,
+              useNativeDriver: true,
+            }).start();
+            useSessionStore.getState().setReturnRoute("SavedTab");
+            nav.getParent?.()?.navigate("AuthStack", { screen: "Login" });
+            return;
+          }
           selectHaptic();
-          nav.jumpTo(s.routes[target].name);
+          nav.jumpTo(targetRoute.name);
         }
       };
       if (reduced) {

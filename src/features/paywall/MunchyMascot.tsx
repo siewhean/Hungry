@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { NavigationContext } from "@react-navigation/native";
 import {
   Image,
@@ -210,7 +210,7 @@ const MunchyStage: React.FC<{
     if (!interactive) return;
     tapHaptic();
     onTriggerTap?.();
-    if (!reduceMotion) {
+    if (!reduceMotion && !riveOwnsIdle) {
       hopY.value = withSequence(
         withTiming(size * 0.025, { duration: 60 }),
         withSpring(-Math.max(8, size * 0.11), { damping: 8, stiffness: 320 }),
@@ -228,7 +228,17 @@ const MunchyStage: React.FC<{
       );
     }
     onPress?.();
-  }, [hopScaleX, hopScaleY, hopY, interactive, onPress, onTriggerTap, reduceMotion, size]);
+  }, [
+    hopScaleX,
+    hopScaleY,
+    hopY,
+    interactive,
+    onPress,
+    onTriggerTap,
+    reduceMotion,
+    riveOwnsIdle,
+    size,
+  ]);
 
   const characterMotionStyle = useAnimatedStyle(() => {
     const translateY = -floatVal.value * floatAmplitude + hopY.value;
@@ -248,9 +258,8 @@ const MunchyStage: React.FC<{
     };
   });
 
-  const auraDotStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -floatVal.value * 3 }],
-  }));
+  const rawAuraId = useId();
+  const auraGradId = `munchyAura-${rawAuraId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const body = (
     <View style={[styles.container, { width: size, height: size }]}>
@@ -263,13 +272,13 @@ const MunchyStage: React.FC<{
             style={{ position: "absolute" }}
           >
             <Defs>
-              <RadialGradient id="munchyAura" cx="50%" cy="50%" r="50%">
+              <RadialGradient id={auraGradId} cx="50%" cy="50%" r="50%">
                 <Stop offset="0%" stopColor={palette.orange} stopOpacity={0.22} />
                 <Stop offset="55%" stopColor={palette.orangeLight} stopOpacity={0.55} />
                 <Stop offset="100%" stopColor={palette.orangeLight} stopOpacity={0} />
               </RadialGradient>
             </Defs>
-            <Rect x="0" y="0" width="100" height="100" fill="url(#munchyAura)" />
+            <Rect x="0" y="0" width="100" height="100" fill={`url(#${auraGradId})`} />
             {/* 4-point starlight sparkles */}
             <SvgPath
               d="M84 16 L86 22 L92 24 L86 26 L84 32 L82 26 L76 24 L82 22 Z"
@@ -290,7 +299,7 @@ const MunchyStage: React.FC<{
         </View>
       ) : null}
 
-      {showShadow ? (
+      {showShadow && !riveOwnsIdle ? (
         <Animated.View
           pointerEvents="none"
           style={[
@@ -397,6 +406,7 @@ const RiveMunchyInner: React.FC<
   });
 
   const { setValue: setMood } = useRiveNumber("mood", viewModelInstance);
+  const { setValue: setCostumeIndex } = useRiveNumber("costumeIndex", viewModelInstance);
   const { setValue: setIsCostumed } = useRiveBoolean("isCostumed", viewModelInstance);
   const { setValue: setLookX } = useRiveNumber("lookX", viewModelInstance);
   const { setValue: setLookY } = useRiveNumber("lookY", viewModelInstance);
@@ -404,8 +414,13 @@ const RiveMunchyInner: React.FC<
   const { trigger: triggerEquip } = useRiveTrigger("onEquip", viewModelInstance);
 
   const isFocused = useOptionalNavFocus();
+  const [runtimeFailed, setRuntimeFailed] = useState(false);
   const prevCostumeKeyRef = useRef<string | null | undefined>(undefined);
   const currentCostumeKey = costumeSlug ?? costume?.slug ?? null;
+
+  useEffect(() => {
+    setRuntimeFailed(false);
+  }, [rivSource]);
 
   useEffect(() => {
     if (!viewModelInstance) return;
@@ -416,27 +431,50 @@ const RiveMunchyInner: React.FC<
     if (!viewModelInstance) return;
     const costumed = Boolean(costumeSlug || costume);
     setIsCostumed(costumed);
+    try {
+      const idx = costumeSlug
+        ? Math.max(0, NOODLE_COSTUME_BY_SLUG[costumeSlug]?.costumeIndex ?? (costumed ? 1 : 0))
+        : costumed
+          ? 1
+          : 0;
+      setCostumeIndex(idx);
+    } catch {
+      // Older compiled .riv without costumeIndex still uses isCostumed.
+    }
     if (
       prevCostumeKeyRef.current !== undefined &&
       prevCostumeKeyRef.current !== currentCostumeKey &&
       costumed
     ) {
-      triggerEquip();
+      const raf = requestAnimationFrame(() => triggerEquip());
+      prevCostumeKeyRef.current = currentCostumeKey;
+      return () => cancelAnimationFrame(raf);
     }
     prevCostumeKeyRef.current = currentCostumeKey;
-  }, [costume, costumeSlug, currentCostumeKey, setIsCostumed, triggerEquip, viewModelInstance]);
+    return undefined;
+  }, [
+    costume,
+    costumeSlug,
+    currentCostumeKey,
+    setCostumeIndex,
+    setIsCostumed,
+    triggerEquip,
+    viewModelInstance,
+  ]);
 
   useEffect(() => {
     if (!viewModelInstance) return;
-    setLookX(Math.max(-100, Math.min(100, lookX)));
-    setLookY(Math.max(-100, Math.min(100, lookY)));
+    const norm = (value: number) =>
+      Math.max(-1, Math.min(1, Math.abs(value) > 1 ? value / 100 : value));
+    setLookX(norm(lookX));
+    setLookY(norm(lookY));
   }, [lookX, lookY, setLookX, setLookY, viewModelInstance]);
 
   const isCostumed = Boolean(costumeSlug || costume);
   const framing = getOpticalFraming(size, isCostumed, true);
   const fallbackFraming = getOpticalFraming(size, isCostumed, applyArtboardFraming);
 
-  if (error && fallbackImage) {
+  if ((error || runtimeFailed) && fallbackImage) {
     return (
       <FallbackMunchy
         fallbackImage={fallbackImage}
@@ -470,7 +508,7 @@ const RiveMunchyInner: React.FC<
       style={style}
       testID={testID}
     >
-      {isLoading || !riveFile || !isFocused ? (
+      {isLoading || !riveFile || !viewModelInstance ? (
         fallbackImage ? (
           <Image
             source={fallbackImage}
@@ -498,8 +536,11 @@ const RiveMunchyInner: React.FC<
             file={riveFile}
             artboardName="Munchy"
             stateMachineName="MunchyStateMachine"
-            dataBind={viewModelInstance ?? undefined}
+            dataBind={viewModelInstance}
+            paused={!isFocused}
+            frameRate={size <= 64 ? 30 : 60}
             fit={Fit.Contain}
+            onError={() => setRuntimeFailed(true)}
             style={styles.riveCanvas}
           />
         </View>

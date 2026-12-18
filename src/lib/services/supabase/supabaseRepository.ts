@@ -750,9 +750,7 @@ function buildDishPresentationMap(
     // Confidence only describes AI-tagged vectors. Seed/curated ('default') vectors and older
     // databases without the column are fully trusted.
     presentation.tasteConfidence =
-      row.confidence == null || toString(row.source) === "default"
-        ? undefined
-        : toNumber(row.confidence);
+      row.confidence == null || toString(row.source) === "default" ? 1 : toNumber(row.confidence);
   });
 
   dishDietaryFlagRows.forEach((row) => {

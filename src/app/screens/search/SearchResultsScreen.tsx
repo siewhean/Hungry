@@ -89,6 +89,7 @@ import {
   type StallRow,
 } from "@/features/search/browseGrid";
 import { usePrefetchAhead } from "@/lib/images/usePrefetchAhead";
+import { useFirstLetterMatches } from "@/features/search/useFirstLetterMatches";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import {
   CATALOG_OFFLINE_RELEASE_ID,
@@ -121,6 +122,7 @@ import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
 import { useTasteSearch, useTrustedPalate } from "@/features/recommendations/tasteSlates";
 import { canonicalizeSearchTypo } from "@/features/search/sgAliases";
+import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -380,7 +382,15 @@ function RawCatalogBrowseGrid({
   const recordTasteInteraction = useProfileStore((state) => state.recordTasteInteraction);
   const toggleFavourite = useProfileStore((state) => state.toggleFavourite);
   const favouriteDishIds = useProfileStore((state) => state.profile.favouriteDishIds);
+  const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
   const profileId = useProfileStore((state) => state.profile.id);
+  const browseFilterOptions = useMemo(() => {
+    const userBudget = resolveUserQuickBudget(maxDishBudget);
+    if (userBudget.filterId === "Under S$6") return RAW_BROWSE_FILTER_OPTIONS;
+    return RAW_BROWSE_FILTER_OPTIONS.map((option) =>
+      option.id === "Under S$6" ? { id: userBudget.filterId, label: userBudget.label } : option,
+    );
+  }, [maxDishBudget]);
   const showToast = useUIStore((state) => state.showToast);
   const rememberSearch = useSearchStore((state) => state.rememberSearch);
   const [mode, setMode] = useState(initialMode);
@@ -536,6 +546,33 @@ function RawCatalogBrowseGrid({
       : undefined;
   const moodKey = mood ? typedQuery : "";
   const tooShort = !supplementalSearch && isTooShortQuery(query);
+  // One letter: instead of "type at least 2 letters", the grid lists the dishes (or stalls) whose
+  // name starts with it, ranked by the diner's taste or by what is popular, meals first
+  // (catalog_first_letter_search, the same read Search home showed). It applies no filter, place,
+  // area or Open now, so with any of those on the hint shows as before. Two letters and more are
+  // searched in full, as before.
+  const firstLetterGrid = useFirstLetterMatches(
+    query,
+    tooShort &&
+      isAuthenticated &&
+      filterCount === 0 &&
+      !place &&
+      !openNowOnly &&
+      !singaporeScope.location &&
+      !singaporeScope.unitNumber,
+  );
+  const firstLetterItems = useMemo<BrowseItem[]>(
+    () =>
+      firstLetterGrid.status === "ready" || firstLetterGrid.status === "refining"
+        ? mode === "dishes"
+          ? firstLetterGrid.dishes
+          : firstLetterGrid.stalls
+        : [],
+    [firstLetterGrid, mode],
+  );
+  const showFirstLetter = tooShort && firstLetterItems.length > 0;
+  const firstLetterLoading = tooShort && firstLetterGrid.status === "loading";
+  const showTooShortHint = tooShort && !showFirstLetter && !firstLetterLoading;
   const widenScope = JSON.stringify([
     mode,
     query,
@@ -954,7 +991,8 @@ function RawCatalogBrowseGrid({
     !supplementalSearch && loadedKey === requestKey && !isLoading && !error && items.length === 0;
   // Switching tab or filter clears the grid a moment before the new request starts: until the
   // results for this request land, show the loading grid, never "no matches".
-  const showLoadingGrid = isLoading || (!error && !tooShort && loadedKey !== requestKey);
+  const showLoadingGrid =
+    isLoading || (!error && !tooShort && loadedKey !== requestKey) || firstLetterLoading;
   // The parsed filters found nothing: search the whole typed text instead (see `relaxed` above).
   // With no dish words left ("halal" alone) there is nothing to relax to: the empty state shows.
   const willRelax =
@@ -1128,12 +1166,12 @@ function RawCatalogBrowseGrid({
 
   // Android reads the hint's live region; iOS needs it announced.
   useEffect(() => {
-    if (tooShort) {
+    if (showTooShortHint) {
       AccessibilityInfo.announceForAccessibility(
         `Type at least ${CATALOG_QUERY_MIN_CHARS} letters to search.`,
       );
     }
-  }, [tooShort]);
+  }, [showTooShortHint]);
 
   // The most common food types in the release become chips in the Filters sheet.
   useEffect(() => {
@@ -1212,7 +1250,11 @@ function RawCatalogBrowseGrid({
   const handleSelectFilter = useCallback(
     (filter: string) => {
       if (filter === BROWSE_ALL_FILTER) setFoodTypes([]);
-      const next = toggleFilterId(filters, filter);
+      const isBudgetFilter = /^Under S\$\d+$/i.test(filter);
+      const baseFilters = isBudgetFilter
+        ? filters.filter((id) => !/^Under S\$\d+$/i.test(id) || id === filter)
+        : filters;
+      const next = toggleFilterId(baseFilters, filter);
       setFilters(next);
       trackAnalyticsEvent("search_filter_changed", {
         mode,
@@ -1385,10 +1427,16 @@ function RawCatalogBrowseGrid({
     [mode, openNowActive, openNowReads, clockTick, items],
   );
   // Chain outlets and duplicate records of one stall show as a single card.
-  const rows = useMemo<BrowseItem[]>(
-    () => (mode === "stalls" ? mergeStallOutlets(openItems as CatalogRawVenueCard[]) : openItems),
-    [openItems, mode],
-  );
+  const rows = useMemo<BrowseItem[]>(() => {
+    // One letter: the first-letter answer, in its own order (meals first), instead.
+    if (showFirstLetter) {
+      return mode === "stalls"
+        ? mergeStallOutlets(firstLetterItems as CatalogRawVenueCard[])
+        : firstLetterItems;
+    }
+    return mode === "stalls" ? mergeStallOutlets(openItems as CatalogRawVenueCard[]) : openItems;
+  }, [firstLetterItems, openItems, mode, showFirstLetter]);
+
   // Photos of the cards just below the screen load before the user scrolls to them.
   const prefetchAhead = usePrefetchAhead(rows, (item) => [
     mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow),
@@ -1872,14 +1920,11 @@ function RawCatalogBrowseGrid({
               </View>
             ) : null}
             {FEATURE_FLAGS.mapEnabled && !reviewSegment && segment !== "people" ? (
-              <SavedViewSwitch
-                accessibilityLabel="Toggle search results view"
-                value="list"
-                onChange={(nextMode) => {
-                  if (nextMode === "map") {
-                    navigation.navigate("DiscoverMap");
-                  }
-                }}
+              <IconButton
+                variant="ghost"
+                accessibilityLabel="Show results on map"
+                onPress={() => navigation.navigate("DiscoverMap")}
+                icon={<AppSymbol name="mapView" color={palette.text} size={20} />}
               />
             ) : null}
             {SEARCH_SHARE_LINKS_LIVE ? (
@@ -1891,7 +1936,7 @@ function RawCatalogBrowseGrid({
               />
             ) : null}
           </View>
-          {tooShort ? (
+          {showTooShortHint ? (
             <AppText
               accessibilityLiveRegion="polite"
               accessibilityRole="text"
@@ -1899,6 +1944,19 @@ function RawCatalogBrowseGrid({
               variant="micro"
             >
               {`Type at least ${CATALOG_QUERY_MIN_CHARS} letters to search.`}
+            </AppText>
+          ) : showFirstLetter ? (
+            <AppText
+              accessibilityRole="text"
+              testID="search-first-letter-note"
+              tone="secondary"
+              variant="micro"
+            >
+              {mode === "stalls"
+                ? `Popular stalls starting with “${query}”. Keep typing to search everything.`
+                : firstLetterGrid.basis === "taste"
+                  ? `Dishes for you starting with “${query}”. Keep typing to search everything.`
+                  : `Popular dishes starting with “${query}”. Keep typing to search everything.`}
             </AppText>
           ) : null}
         </View>
@@ -2087,7 +2145,7 @@ function RawCatalogBrowseGrid({
                         onPress={() => void loadPage(nextCursor, true)}
                       />
                     </View>
-                  ) : !nextCursor && !isLoading && rows.length > 0 ? (
+                  ) : !nextCursor && !isLoading && rows.length > 0 && !showFirstLetter ? (
                     <FeedbackThumbs promptId="search_results" />
                   ) : null}
                 </View>
@@ -2112,7 +2170,7 @@ function RawCatalogBrowseGrid({
         >
           <AppText variant="h2">Filters</AppText>
           <ChipGroup
-            options={RAW_BROWSE_FILTER_OPTIONS}
+            options={browseFilterOptions}
             selectedIds={filters.length ? filters : foodTypes.length ? [] : [BROWSE_ALL_FILTER]}
             onSelect={handleSelectFilter}
           />

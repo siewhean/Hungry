@@ -26,8 +26,33 @@ import { colors } from "@/theme/tokens";
 
 const brand = colors.light;
 const INK = brand.navy;
-const PAPER = "#FFFDF8";
+const PAPER = brand.surface;
+const MUTED_CHIT = brand.textMuted;
 const WEB_ADDRESS = "usehungry.com";
+
+function withAlpha(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return hex;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+const SHADOW_INK_60 = withAlpha(INK, 0.6);
+const SHADOW_INK_55 = withAlpha(INK, 0.55);
+const SCRIM_0 = withAlpha(INK, 0);
+const SCRIM_50 = withAlpha(INK, 0.5);
+const SCRIM_82 = withAlpha(INK, 0.82);
+const CHIP_DARK_28 = withAlpha(INK, 0.28);
+const WHITE_18 = withAlpha(brand.white, 0.18);
+const WHITE_35 = withAlpha(brand.white, 0.35);
+const WHITE_45 = withAlpha(brand.white, 0.45);
+const WHITE_60 = withAlpha(brand.white, 0.6);
+const WHITE_72 = withAlpha(brand.white, 0.72);
+const WHITE_78 = withAlpha(brand.white, 0.78);
+const WHITE_85 = withAlpha(brand.white, 0.85);
+const WHITE_90 = withAlpha(brand.white, 0.9);
 /** The wordmark image is about 3.2 times as wide as it is tall. */
 const WORDMARK_RATIO = 2000 / 627;
 
@@ -175,12 +200,12 @@ function PhotoTemplate({ model, u, showQuote, onPhotoSettled }: TemplateProps) {
         />
       ) : null}
       <LinearGradient
-        colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.5)", "rgba(0,0,0,0.82)"]}
+        colors={[SCRIM_0, SCRIM_50, SCRIM_82]}
         locations={[0, 0.4, 1]}
         style={{ bottom: 0, height: "58%", left: 0, position: "absolute", right: 0 }}
       />
       <View style={{ gap: 10 * u, padding: 24 * u }}>
-        <Stars rating={model.rating} size={20 * u} emptyColor="rgba(255,255,255,0.45)" />
+        <Stars rating={model.rating} size={20 * u} emptyColor={WHITE_45} />
         <Text
           allowFontScaling={false}
           numberOfLines={3}
@@ -192,7 +217,7 @@ function PhotoTemplate({ model, u, showQuote, onPhotoSettled }: TemplateProps) {
           <Text
             allowFontScaling={false}
             numberOfLines={2}
-            style={{ color: "rgba(255,255,255,0.9)", fontFamily: FONT.bodySemi, fontSize: 15 * u }}
+            style={{ color: WHITE_90, fontFamily: FONT.bodySemi, fontSize: 15 * u }}
           >
             {model.venueName}
           </Text>
@@ -207,7 +232,7 @@ function PhotoTemplate({ model, u, showQuote, onPhotoSettled }: TemplateProps) {
           </Text>
         ) : null}
         <View style={{ height: 6 * u }} />
-        <Footer model={model} u={u} color={white} mutedColor="rgba(255,255,255,0.78)" />
+        <Footer model={model} u={u} color={white} mutedColor={WHITE_78} />
       </View>
     </View>
   );
@@ -302,7 +327,7 @@ function ChitRule({ u }: { u: number }) {
       allowFontScaling={false}
       numberOfLines={1}
       ellipsizeMode="clip"
-      style={{ color: "#9AA6B4", fontFamily: FONT.chit, fontSize: 13 * u }}
+      style={{ color: MUTED_CHIT, fontFamily: FONT.chit, fontSize: 13 * u }}
     >
       {"- ".repeat(40)}
     </Text>
@@ -501,7 +526,7 @@ function QuoteTemplate({ model, u, size, showQuote }: TemplateProps) {
       </Text>
       <View style={{ flex: 1 }} />
       <View style={{ gap: 6 * u }}>
-        <Stars rating={model.rating} size={20 * u} emptyColor="rgba(255,255,255,0.35)" />
+        <Stars rating={model.rating} size={20 * u} emptyColor={WHITE_35} />
         {words !== model.dishName ? (
           <Text
             allowFontScaling={false}
@@ -515,14 +540,14 @@ function QuoteTemplate({ model, u, size, showQuote }: TemplateProps) {
           <Text
             allowFontScaling={false}
             numberOfLines={2}
-            style={{ color: "rgba(255,255,255,0.85)", fontFamily: FONT.bodySemi, fontSize: 15 * u }}
+            style={{ color: WHITE_85, fontFamily: FONT.bodySemi, fontSize: 15 * u }}
           >
             {model.venueName}
           </Text>
         ) : null}
       </View>
-      <View style={{ backgroundColor: "rgba(255,255,255,0.18)", height: 1 }} />
-      <Footer model={model} u={u} color={brand.white} mutedColor="rgba(255,255,255,0.72)" />
+      <View style={{ backgroundColor: WHITE_18, height: 1 }} />
+      <Footer model={model} u={u} color={brand.white} mutedColor={WHITE_72} />
     </View>
   );
 }
@@ -533,7 +558,7 @@ function QuoteTemplate({ model, u, size, showQuote }: TemplateProps) {
  */
 function MiniTemplate({ model, u, size }: TemplateProps) {
   const shadow: TextStyle = {
-    textShadowColor: "rgba(0,0,0,0.6)",
+    textShadowColor: SHADOW_INK_60,
     textShadowOffset: { width: 0, height: 1 * u },
     textShadowRadius: 4 * u,
   };
@@ -571,7 +596,7 @@ function MiniTemplate({ model, u, size }: TemplateProps) {
             {model.dishName}
           </Text>
           <View style={{ alignItems: "center", flexDirection: "row", gap: 6 * u }}>
-            <Stars rating={model.rating} size={10 * u} emptyColor="rgba(255,255,255,0.6)" />
+            <Stars rating={model.rating} size={10 * u} emptyColor={WHITE_60} />
             {model.venueName ? (
               <Text
                 allowFontScaling={false}
@@ -598,7 +623,7 @@ function MiniTemplate({ model, u, size }: TemplateProps) {
 
 function StickerTemplate({ model, u }: TemplateProps) {
   const shadow: TextStyle = {
-    textShadowColor: "rgba(0,0,0,0.55)",
+    textShadowColor: SHADOW_INK_55,
     textShadowOffset: { width: 0, height: 1 * u },
     textShadowRadius: 6 * u,
   };
@@ -613,7 +638,7 @@ function StickerTemplate({ model, u }: TemplateProps) {
         padding: 32 * u,
       }}
     >
-      <Stars rating={model.rating} size={26 * u} emptyColor="rgba(255,255,255,0.6)" />
+      <Stars rating={model.rating} size={26 * u} emptyColor={WHITE_60} />
       <Text
         allowFontScaling={false}
         numberOfLines={3}
@@ -655,8 +680,8 @@ function StickerTemplate({ model, u }: TemplateProps) {
             <View
               key={tag}
               style={{
-                backgroundColor: "rgba(0,0,0,0.28)",
-                borderColor: "rgba(255,255,255,0.85)",
+                backgroundColor: CHIP_DARK_28,
+                borderColor: WHITE_85,
                 borderRadius: 999,
                 borderWidth: Math.max(1, 1.5 * u),
                 paddingHorizontal: 12 * u,

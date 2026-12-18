@@ -25,7 +25,6 @@ import {
   AppSymbol,
   AppText,
   Button,
-  CircularGlassButton,
   EmptyState,
   FilterChipRail,
   GlassSurface,
@@ -36,6 +35,7 @@ import {
   NumericText,
   SlideText,
 } from "@/components/ui";
+import { ActivityBellButton } from "@/components/foodPortfolio/ActivityBellButton";
 import { SavedViewSwitch } from "@/components/saved/SavedViewSwitch";
 import { ForYouCard } from "@/components/discover/ForYouCard";
 import { MenuLessStallGroup } from "@/components/discover/MenuLessStallGroup";
@@ -58,6 +58,7 @@ import {
   sortBudgetBitesByDishPriority,
   DISCOVER_FEED_LIMIT,
   TOP_RATED_MIN_RATING,
+  TOP_RATED_MIN_REVIEWS,
   getDiscoverBiteCollections,
   getDiscoverBites,
   getDiscoverCardImage,
@@ -118,6 +119,7 @@ import {
   applySessionShift,
   sessionShift,
 } from "@/features/discover/personalFeedback";
+import { getCurrentMealSlot, MEAL_SLOT_META, matchesMealSlot } from "@/features/discover/mealTime";
 import {
   MEAL_RAILS,
   bitesForMealPeriod,
@@ -684,7 +686,16 @@ export function DiscoverHomeScreen({
 
     [sessionSeed],
   );
+  const usualMealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
   const mealPeriod = mealPeriodForHour(currentHour);
+  const mealSlot = useMemo(() => getCurrentMealSlot({ usualMealTimes }), [usualMealTimes]);
+  const openStateByVenueId = useMemo(() => {
+    const map = new Map<string, "open" | "unknown" | "closed">();
+    for (const venue of areaVenues) {
+      map.set(venue.id, openStateOf(venue).status);
+    }
+    return map;
+  }, [areaVenues]);
   const sessionLikedFamilies = useMemo(() => {
     const families = new Set<string>();
     for (const action of sessionActions) {
@@ -724,7 +735,7 @@ export function DiscoverHomeScreen({
             ...endlessArea,
             sort: "quality" as const,
             buildingTypes: HAWKER_BUILDING_TYPES,
-            maxPrice: userBudgetRailCeiling - 0.01,
+            maxPrice: userBudgetRailCeiling,
           }
         : null,
     [endlessArea, userBudgetRailCeiling],
@@ -822,6 +833,8 @@ export function DiscoverHomeScreen({
   }, [discoverDishById, foodHistoryRows, profile.favouriteDishIds, profile.reviewedDishIds]);
   // "Favourites" follows liked dishes closely, "adventurous" mixes in new food (Settings > Food openness).
   const rankingOpenness = resolveFoodOpenness(profile.tasteProfile);
+  const varietySeed = useHomeVarietyStore((state) => state.seed);
+  const effectiveSessionSeed = varietySeed === 0 ? 0 : sessionSeed;
   const palateOrdered = useMemo(
     () =>
       rankByTaste
@@ -831,9 +844,11 @@ export function DiscoverHomeScreen({
             likedDishes,
             openness: rankingOpenness,
             distanceDecay,
-            sessionSeed,
+            sessionSeed: effectiveSessionSeed,
             coursePolicy: "foodFirst",
             mealPeriod,
+            mealSlot,
+            openStateByVenueId,
             recentImpressions,
             sessionLikedFamilies,
           })
@@ -842,15 +857,17 @@ export function DiscoverHomeScreen({
       currentPlaceId,
       discoverDishById,
       distanceDecay,
+      effectiveSessionSeed,
       likedDishes,
       mealPeriod,
+      mealSlot,
+      openStateByVenueId,
       quickBitePool,
       rankByTaste,
       rankingOpenness,
       rankingTasteVector,
       recentImpressions,
       sessionLikedFamilies,
-      sessionSeed,
     ],
   );
   // Stalls the diner's follows loved lately: their own Home rail, and a capped lift (two dishes)
@@ -877,9 +894,11 @@ export function DiscoverHomeScreen({
         likedDishes,
         openness: rankingOpenness,
         enableDistanceDecay: false,
-        sessionSeed,
+        sessionSeed: effectiveSessionSeed,
         coursePolicy,
         mealPeriod,
+        mealSlot,
+        openStateByVenueId,
         recentImpressions,
         sessionLikedFamilies,
         reserveFresh: false,
@@ -887,13 +906,15 @@ export function DiscoverHomeScreen({
     [
       currentPlaceId,
       discoverDishById,
+      effectiveSessionSeed,
       likedDishes,
       mealPeriod,
+      mealSlot,
+      openStateByVenueId,
       rankingOpenness,
       rankingTasteVector,
       recentImpressions,
       sessionLikedFamilies,
-      sessionSeed,
     ],
   );
   // Preserve objective review-count / rating order on Most reviewed & Top rated (no taste/jitter scramble).
@@ -936,7 +957,6 @@ export function DiscoverHomeScreen({
   );
   // Each visit deals the same ranked dishes a little differently, and what was shown last time
   // moves down, so Home is not the same every time (homeVariety.ts). The seed holds all visit.
-  const varietySeed = useHomeVarietyStore((state) => state.seed);
   const varietyAvoidIds = useHomeVarietyStore((state) => state.avoidIds);
   const varietyAvoid = useMemo(() => new Set(varietyAvoidIds), [varietyAvoidIds]);
   const varyBites = useCallback(
@@ -949,7 +969,7 @@ export function DiscoverHomeScreen({
     [rankedTasteOrdered, varyBites],
   );
   // A dish shows in the first rail (top to bottom) it qualifies for, not in all of them.
-  const [pickedTrendingCards, quickBiteCards, editorChoiceCards, budgetCards, lateNightCards] =
+  const [quickBiteCards, pickedTrendingCards, editorChoiceCards, budgetCards, lateNightCards] =
     useMemo(
       () =>
         pickRailsWithoutRepeats(
@@ -991,6 +1011,21 @@ export function DiscoverHomeScreen({
     return () => useHomeVarietyStore.getState().endVisit();
   }, [isFocused]);
   // What is on the rails now is remembered, so next visit it moves down and other dishes lead.
+  const shownInOtherRails = useMemo(
+    () =>
+      new Set([
+        ...quickBiteCards.map((bite) => bite.dishId),
+        ...trendingCards.map((bite) => bite.dishId),
+        ...editorChoiceCards.map((bite) => bite.dishId),
+        ...budgetCards.map((bite) => bite.dishId),
+        ...lateNightCards.map((bite) => bite.dishId),
+      ]),
+    [budgetCards, editorChoiceCards, lateNightCards, quickBiteCards, trendingCards],
+  );
+  const topPicksHeroBites = useMemo(
+    () => tasteOrdered.bites.filter((bite) => !shownInOtherRails.has(bite.dishId)),
+    [shownInOtherRails, tasteOrdered.bites],
+  );
   const shownDishIdsKey = [
     ...trendingCards,
     ...quickBiteCards,
@@ -1176,20 +1211,20 @@ export function DiscoverHomeScreen({
   const budgetEndlessRequest = useMemo(
     () =>
       endlessArea
-        ? { ...endlessArea, sort: "quality" as const, maxPrice: userBudgetRailCeiling - 0.01 }
+        ? { ...endlessArea, sort: "quality" as const, maxPrice: userBudgetRailCeiling }
         : null,
     [endlessArea, userBudgetRailCeiling],
   );
   const mealEndlessRequest = useMemo(
     () =>
-      endlessArea && mealPeriod !== "lateNight"
+      endlessArea
         ? {
             ...endlessArea,
             sort: "quality" as const,
-            foodKeywords: [...MEAL_RAILS[mealPeriod].keywords],
+            foodKeywords: [...MEAL_SLOT_META[mealSlot].keywords],
           }
         : null,
-    [endlessArea, mealPeriod],
+    [endlessArea, mealSlot],
   );
   const similarEndlessRequest = useMemo(
     () =>
@@ -1257,9 +1292,12 @@ export function DiscoverHomeScreen({
     () =>
       appendRankedPagesTail(
         editorChoiceRailCards,
-        // The row promises 4.4+, so catalogue dishes below that stay out of it.
+        // The row promises 4.4+ with >= 3 reviews, so catalogue dishes below that stay out of it.
         moreTopRated.pages.map((page) =>
-          page.filter((bite) => bite.rating >= TOP_RATED_MIN_RATING),
+          page.filter(
+            (bite) =>
+              bite.rating >= TOP_RATED_MIN_RATING && bite.cravingCount >= TOP_RATED_MIN_REVIEWS,
+          ),
         ),
         "foodFirst",
       ),
@@ -1270,13 +1308,13 @@ export function DiscoverHomeScreen({
       {
         id: "hawker",
         pages: moreBudgetHawker.pages.map((page) =>
-          page.filter((bite) => bite.price > 0 && bite.price < userBudgetRailCeiling),
+          page.filter((bite) => bite.price > 0 && bite.price <= userBudgetRailCeiling),
         ),
       },
       {
         id: "budget",
         pages: moreBudget.pages.map((page) =>
-          page.filter((bite) => bite.price > 0 && bite.price < userBudgetRailCeiling),
+          page.filter((bite) => bite.price > 0 && bite.price <= userBudgetRailCeiling),
         ),
       },
     ],
@@ -1296,17 +1334,38 @@ export function DiscoverHomeScreen({
     [appendRankedPagesTail, moreTrending.pages, trendingRailCards],
   );
   const mealRailPagedCards = useMemo(
-    () => railTail(mealRailCards, bitesForMealPeriod(tasteOrdered.bites, mealPeriod)),
-    [mealPeriod, mealRailCards, railTail, tasteOrdered.bites],
+    () =>
+      railTail(
+        mealRailCards,
+        tasteOrdered.bites.filter((bite) =>
+          matchesMealSlot(bite, discoverDishById.get(bite.dishId), mealSlot),
+        ),
+      ),
+    [discoverDishById, mealRailCards, mealSlot, railTail, tasteOrdered.bites],
   );
   const mealRailEndlessCards = useMemo(
     () =>
       appendRankedPagesTail(
         mealRailPagedCards,
-        moreMeal.pages.map((page) => bitesForMealPeriod(page, mealPeriod)),
-        mealPeriod === "teaTime" ? "teaTime" : "foodFirst",
+        moreMeal.pages.map((page) =>
+          page.filter((bite) => {
+            if (!matchesMealSlot(bite, discoverDishById.get(bite.dishId), mealSlot)) return false;
+            if (mealSlot === "supper") {
+              return openStateByVenueId.get(bite.venueId) !== "closed";
+            }
+            return true;
+          }),
+        ),
+        "foodFirst",
       ),
-    [appendRankedPagesTail, mealPeriod, mealRailPagedCards, moreMeal.pages],
+    [
+      appendRankedPagesTail,
+      discoverDishById,
+      mealRailPagedCards,
+      mealSlot,
+      moreMeal.pages,
+      openStateByVenueId,
+    ],
   );
   const lateNightEndlessCards = useMemo(
     () => appendRankedPagesTail(lateNightRailCards, moreLateNight.pages, "foodFirst"),
@@ -1649,6 +1708,8 @@ export function DiscoverHomeScreen({
         likedDishes,
         reserveFresh: true,
         openness: rankingOpenness,
+        mealSlot,
+        openStateByVenueId,
       },
     );
     return isDiscoverFiltering
@@ -1663,6 +1724,8 @@ export function DiscoverHomeScreen({
     isDiscoverFiltering,
     likedDishes,
     matchesDiscoverChipSelection,
+    mealSlot,
+    openStateByVenueId,
     rankingOpenness,
     profile.dietaryPreferences,
     profile.maxDishBudget,
@@ -1753,12 +1816,12 @@ export function DiscoverHomeScreen({
   // for you, this hour or Late night, Popular in the area, pinned dishes, New and worth a try),
   // never a kind of food, and the malls and hawker centres around. A stall sits in one section
   // only and never repeats the main rail.
-  const usualMealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
   const setManualSelection = useLocationStore((state) => state.setManualSelection);
   const categorySections = useMemo(() => {
     const byId = new Map(unfilteredPopularFoodStyleItems.map((item) => [item.id, item]));
     return buildHomeSections(allAreaStallCards, {
       hour: currentHour,
+      maxSections: 3,
       favourites: favouriteFoodStyleIds.flatMap((id) => {
         const item = byId.get(id);
         return item ? [{ id: item.id, label: item.label, query: item.query }] : [];
@@ -2078,7 +2141,7 @@ export function DiscoverHomeScreen({
   const handleFoodStylePress = useCallback(
     (item: PopularFoodStyleItemData) => {
       navigation.navigate("SearchResults", {
-        browseMode: "stalls",
+        browseMode: "dishes",
         initialQuery: item.query,
         ...buildActiveSearchFilterParams(),
         // Discover records the taste signal below; the results grid must not repeat it or
@@ -2119,7 +2182,7 @@ export function DiscoverHomeScreen({
   const prefetchFoodStyle = useCallback(
     (item: PopularFoodStyleItemData) => {
       prefetchImages([item.imageUrl], 1);
-      prefetchBrowseResults(item.query, navigation, { browseMode: "stalls" });
+      prefetchBrowseResults(item.query, navigation, { browseMode: "dishes" });
       if (item.dish?.id) {
         prefetchDishDetail(item.dish.id, repository);
         prefetchStallDetail(item.dish.venueId, repository);
@@ -2247,7 +2310,7 @@ export function DiscoverHomeScreen({
   );
 
   const openMealCollection = useCallback(
-    (targetMealPeriod: "breakfast" | "lunch" | "teaTime" | "dinner") => {
+    (targetMealPeriod: "breakfast" | "lunch" | "teaTime" | "dinner" | "supper") => {
       trackAnalyticsEvent("discover_see_all_tapped", {
         surface: "home",
         collection: targetMealPeriod,
@@ -2534,7 +2597,7 @@ export function DiscoverHomeScreen({
         <PagedRailScrollView
           items={popularFoodStyleItems}
           initialCount={10}
-          infiniteLoop
+          getItemKey={(item) => item.id}
           resetKey={`classics:${railResetScope}`}
           style={edgeToEdgeHorizontalScrollStyle}
           contentContainerStyle={{
@@ -2581,7 +2644,7 @@ export function DiscoverHomeScreen({
     <PagedRailScrollView
       items={cards}
       initialCount={STALL_RAIL_FIRST_PAGE}
-      infiniteLoop
+      getItemKey={(card) => card.venue.id}
       resetKey={
         railResetKey ??
         `${isDiscoverFiltering ? "filtered" : "all"}:${discoverLocationLabel}:${cards[0]?.venue.id ?? ""}`
@@ -2648,7 +2711,6 @@ export function DiscoverHomeScreen({
         subtitle="A little further out, and close to your taste"
         items={worthTheTrip}
         mode="dish"
-        infiniteLoop
         cardWidth={discoverRailCardWidth}
         venueNameOf={(dish) => dish.venueName}
         testID="home-worth-the-trip"
@@ -2747,7 +2809,7 @@ export function DiscoverHomeScreen({
             <PagedRailScrollView
               items={nearbyPlaces}
               initialCount={8}
-              infiniteLoop
+              getItemKey={(place) => place.building.id}
               resetKey={`places:${railResetScope}`}
               style={edgeToEdgeHorizontalScrollStyle}
               contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
@@ -2970,11 +3032,9 @@ export function DiscoverHomeScreen({
               />
             ) : null}
             {isSignedIn && FEATURE_FLAGS.activityEnabled ? (
-              <CircularGlassButton
-                icon="notifications"
-                accessibilityLabel="Activity"
-                onPress={() => navigation.navigate("ActivityInbox")}
-              />
+              <GlassSurface variant="regular" borderRadius={radii.pill}>
+                <ActivityBellButton viewerId={profile.id} size={44} />
+              </GlassSurface>
             ) : null}
           </View>
           <View
@@ -3000,9 +3060,11 @@ export function DiscoverHomeScreen({
               <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel={hasManualAreaPick ? "Use current location" : "Turn on location"}
-                accessibilityHint="Returns to your current GPS location"
+                accessibilityHint={
+                  hasManualAreaPick ? "Returns to your current GPS location" : undefined
+                }
                 haptic
-                hitSlop={8}
+                hitSlop={6}
                 onPress={() => void handleUseCurrentLocation()}
               >
                 {hasManualAreaPick ? (
@@ -3316,7 +3378,7 @@ export function DiscoverHomeScreen({
                 <PagedRailScrollView
                   items={forYouPicks}
                   initialCount={8}
-                  infiniteLoop
+                  getItemKey={(pick) => pick.dish.id}
                   resetKey={`forYou:${railResetScope}`}
                   style={edgeToEdgeHorizontalScrollStyle}
                   contentContainerStyle={{ ...edgeToEdgeRailContent, gap: spacing[3] }}
@@ -3352,33 +3414,6 @@ export function DiscoverHomeScreen({
               ) : null}
             </View>
             {dietaryNearbyRail}
-            {isDiscoverFiltering && hereStalls.length === 0 && !isSupabaseDiscoveryFeedLoading ? (
-              <EmptyState
-                title="No matching results"
-                body="No stalls here match your filters."
-                icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
-                ctaLabel="Clear filters"
-                onPress={clearDiscoverFilters}
-              />
-            ) : (
-              <WhatsHerePanel
-                placeName={currentPlace.name}
-                stalls={hereStalls}
-                onSeeAll={() =>
-                  navigation.navigate("SearchResults", {
-                    browseMode: "stalls",
-                    placeId: currentPlace.id,
-                    placeName: currentPlace.name,
-                  })
-                }
-                renderStalls={(visibleStalls) => {
-                  const visibleIds = new Set(visibleStalls.map((stall) => stall.venue.id));
-                  return renderStallRail(
-                    unfilteredAreaStallCards.filter((card) => visibleIds.has(card.venue.id)),
-                  );
-                }}
-              />
-            )}
           </>
         ) : (
           <>
@@ -3417,6 +3452,33 @@ export function DiscoverHomeScreen({
                 canOpenDiscoverCollection ? () => openDiscoverCollection("trending") : undefined
               }
             />
+            {isDiscoverFiltering && hereStalls.length === 0 && !isSupabaseDiscoveryFeedLoading ? (
+              <EmptyState
+                title="No matching results"
+                body="No stalls here match your filters."
+                icon={<AppSymbol name="searchEmpty" color={palette.textSecondary} size={28} />}
+                ctaLabel="Clear filters"
+                onPress={clearDiscoverFilters}
+              />
+            ) : (
+              <WhatsHerePanel
+                placeName={currentPlace.name}
+                stalls={hereStalls}
+                onSeeAll={() =>
+                  navigation.navigate("SearchResults", {
+                    browseMode: "stalls",
+                    placeId: currentPlace.id,
+                    placeName: currentPlace.name,
+                  })
+                }
+                renderStalls={(visibleStalls) => {
+                  const visibleIds = new Set(visibleStalls.map((stall) => stall.venue.id));
+                  return renderStallRail(
+                    unfilteredAreaStallCards.filter((card) => visibleIds.has(card.venue.id)),
+                  );
+                }}
+              />
+            )}
             {stallsAroundPlace.length ? (
               <View style={{ gap: discoverContentGap }} testID="stalls-around-place">
                 <Pressable
@@ -3507,20 +3569,15 @@ export function DiscoverHomeScreen({
 
             {/* Direct Top 3 picks & post-Directions check-in above the fold */}
             {isUserMode ? <VisitCheckInBanner /> : null}
-            {isUserMode && !isDiscoverFiltering && tasteOrdered.bites.length > 0 ? (
+            {isUserMode &&
+            hasTasteProfile &&
+            !isDiscoverFiltering &&
+            topPicksHeroBites.length >= 3 ? (
               <TopPicksHeroCard
-                mealLabel={
-                  mealPeriod === "breakfast"
-                    ? "Breakfast"
-                    : mealPeriod === "lunch"
-                      ? "Lunch"
-                      : mealPeriod === "teaTime"
-                        ? "Tea Time"
-                        : mealPeriod === "dinner"
-                          ? "Dinner"
-                          : "Supper"
-                }
-                bites={tasteOrdered.bites}
+                mealLabel={MEAL_SLOT_META[mealSlot].top3Label}
+                mealSlot={mealSlot}
+                openStateByVenueId={openStateByVenueId}
+                bites={topPicksHeroBites}
                 dishById={discoverDishById}
                 onOpenBite={(bite) => openBiteDish(bite, "top_picks_hero")}
                 onDirections={(bite) => {
@@ -3536,6 +3593,25 @@ export function DiscoverHomeScreen({
                   void openTrustedMapsUrl(url);
                 }}
                 onSwipeMore={() => navigation.navigate("DecideForMeResult", { surface: "home" })}
+              />
+            ) : null}
+
+            {shouldRenderDiscoverRail(mealRailCards.length, personalRailMin) ? (
+              <DiscoverBiteRail
+                {...discoverRailProps}
+                onSeeAll={() => openMealCollection(mealSlot)}
+                rail="quickBites"
+                resetKey={`meal:${mealSlot}:${railResetScope}`}
+                title={MEAL_SLOT_META[mealSlot].railTitle}
+                seeAllLabel={MEAL_SLOT_META[mealSlot].seeAllLabel}
+                cards={mealRailEndlessCards}
+                onReachEnd={moreMeal.loadMore}
+                hasMore={moreMeal.hasMore}
+                isLoadingMore={moreMeal.isLoadingMore}
+                initialCount={RAIL_PAGE_SIZE}
+                variant="rating"
+                buttonId="meal_time_bite_card"
+                getCardLabel={getBiteLabel}
               />
             ) : null}
 
@@ -3568,9 +3644,9 @@ export function DiscoverHomeScreen({
                 {...discoverRailProps}
                 rail="budget"
                 resetKey={`budget:${railResetScope}:${userBudgetRailCeiling}`}
-                title={`Budget < S$${userBudgetRailCeiling}`}
+                title={`Budget ≤ S$${Math.round(userBudgetRailCeiling)}`}
                 titleBadge={<DiscoverRailBadge label="Value" tone="success" />}
-                seeAllLabel={`See all budget dishes under ${userBudgetRailCeiling} dollars`}
+                seeAllLabel={`See all budget dishes up to ${Math.round(userBudgetRailCeiling)} dollars`}
                 cards={budgetEndlessCards}
                 onReachEnd={() => {
                   moreBudget.loadMore();
@@ -3581,26 +3657,6 @@ export function DiscoverHomeScreen({
                 initialCount={RAIL_PAGE_SIZE}
                 variant="price"
                 buttonId="budget_bite_card"
-                getCardLabel={getBiteLabel}
-              />
-            ) : null}
-
-            {mealPeriod !== "lateNight" &&
-            shouldRenderDiscoverRail(mealRailCards.length, personalRailMin) ? (
-              <DiscoverBiteRail
-                {...discoverRailProps}
-                onSeeAll={() => openMealCollection(mealPeriod)}
-                rail="quickBites"
-                resetKey={`meal:${mealPeriod}:${railResetScope}`}
-                title={MEAL_RAILS[mealPeriod].title}
-                seeAllLabel={MEAL_RAILS[mealPeriod].seeAllLabel}
-                cards={mealRailEndlessCards}
-                onReachEnd={moreMeal.loadMore}
-                hasMore={moreMeal.hasMore}
-                isLoadingMore={moreMeal.isLoadingMore}
-                initialCount={RAIL_PAGE_SIZE}
-                variant="rating"
-                buttonId="meal_time_bite_card"
                 getCardLabel={getBiteLabel}
               />
             ) : null}
@@ -3625,7 +3681,8 @@ export function DiscoverHomeScreen({
               />
             ) : null}
 
-            {isLateNightMakanVisible &&
+            {mealSlot !== "supper" &&
+            isLateNightMakanVisible &&
             shouldRenderDiscoverRail(lateNightCards.length, MIN_DISCOVER_RAIL_ITEMS) ? (
               <DiscoverBiteRail
                 {...discoverRailProps}

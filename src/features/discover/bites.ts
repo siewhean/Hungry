@@ -45,9 +45,9 @@ export const BUDGET_PRICE_CEILING = 8;
 /** "Top rated" needs this rating and at least this many reviews behind it. */
 export const TOP_RATED_MIN_RATING = 4.4;
 export const TOP_RATED_MIN_REVIEWS = 3;
-/** The late-night rail shows from 21:00 to 04:00 Singapore time. */
-export const LATE_NIGHT_START_HOUR = 21;
-export const LATE_NIGHT_END_HOUR = 4;
+/** Supper hours in Singapore time (22:00 to 04:59). */
+export const LATE_NIGHT_START_HOUR = 22;
+export const LATE_NIGHT_END_HOUR = 5;
 /** A stall counts as late-night when its listed hours run past this hour. */
 const LATE_NIGHT_CLOSING_HOUR = 22;
 /** How many stalls the Discover feed (and so every rail and "See all") reads. */
@@ -55,7 +55,7 @@ export const DISCOVER_FEED_LIMIT = 100;
 /** Home's first, small read: the nearest stalls draw while the full read is still out. */
 export const DISCOVER_FIRST_PAGE_LIMIT = 10;
 
-/** True from 21:00 to 03:59; pass the Singapore hour, not the device's. */
+/** True from 22:00 to 04:59; pass the Singapore hour, not the device's. */
 export function isLateNightHour(hour: number) {
   return hour >= LATE_NIGHT_START_HOUR || hour < LATE_NIGHT_END_HOUR;
 }
@@ -279,7 +279,10 @@ function dishToBite(
     price: dish.price,
     ...(dish.priceBasis ? { priceBasis: dish.priceBasis } : {}),
     ...(dish.foodTypeTag ? { foodTypeTag: dish.foodTypeTag } : {}),
+    ...(dish.foodCategory ? { foodCategory: dish.foodCategory } : {}),
     ...(dish.course ? { course: dish.course } : {}),
+    ...(dish.cuisineTags?.length ? { cuisineTags: dish.cuisineTags } : {}),
+    ...(dish.buildingType ? { buildingType: dish.buildingType } : {}),
     expiresAt: new Date(new Date(createdAt).getTime() + 24 * 60 * 60 * 1000).toISOString(),
     createdAt,
   };
@@ -334,7 +337,10 @@ export function searchResultToDiscoverBite(result: SearchResult, index: number):
     price: dish.price,
     ...(dish.priceBasis ? { priceBasis: dish.priceBasis } : {}),
     ...(dish.foodTypeTag ? { foodTypeTag: dish.foodTypeTag } : {}),
+    ...(dish.foodCategory ? { foodCategory: dish.foodCategory } : {}),
     ...(dish.course ? { course: dish.course } : {}),
+    ...(dish.cuisineTags?.length ? { cuisineTags: dish.cuisineTags } : {}),
+    ...(dish.buildingType ? { buildingType: dish.buildingType } : {}),
     expiresAt: new Date(new Date(createdAt).getTime() + 24 * 60 * 60 * 1000).toISOString(),
     createdAt,
     distanceMeters: dish.distanceMeters,

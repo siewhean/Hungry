@@ -305,9 +305,6 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
       code ? { screen: "WheelHome", params: { code } } : { screen: "WheelHome" },
     );
   }
-  if (path === "activity" && FEATURE_FLAGS.activityEnabled) {
-    return createStateOverHome("ActivityInbox");
-  }
   if (path === "follow-requests" && FEATURE_FLAGS.followConnectionsEnabled) {
     return createStateOverHome("FollowRequests");
   }
@@ -497,8 +494,6 @@ export function createRootLinking(
           ? { Reviews: "reviews", ReviewDetail: "review/:reviewId" }
           : {}),
         HandleLink: "u/:handle",
-        // Social push notifications open the inbox or the follow requests (sign-in required).
-        ...(FEATURE_FLAGS.activityEnabled ? { ActivityInbox: "activity" } : {}),
         FollowRequests: "follow-requests",
         // The new-dishes digest push opens the Following feed.
         ...(FEATURE_FLAGS.foodPortfolioEnabled

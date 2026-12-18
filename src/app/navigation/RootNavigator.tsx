@@ -316,6 +316,18 @@ const loadPortfolioCreateScreen = () =>
   (
     require("@/app/screens/portfolio/PortfolioCreateScreen") as typeof import("@/app/screens/portfolio/PortfolioCreateScreen")
   ).PortfolioCreateScreen;
+const loadPortfolioEditScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioEditScreen") as typeof import("@/app/screens/portfolio/PortfolioEditScreen")
+  ).PortfolioEditScreen;
+const loadPortfolioItemPickerScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioItemPickerScreen") as typeof import("@/app/screens/portfolio/PortfolioItemPickerScreen")
+  ).PortfolioItemPickerScreen;
+const loadPortfolioCollaboratorsScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioCollaboratorsScreen") as typeof import("@/app/screens/portfolio/PortfolioCollaboratorsScreen")
+  ).PortfolioCollaboratorsScreen;
 const loadReportProblemScreen = () =>
   (
     require("@/app/screens/detail/ReportProblemScreen") as typeof import("@/app/screens/detail/ReportProblemScreen")
@@ -776,7 +788,12 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       activeRoute.name === "MainTabs" ? getMainTabScreen(activeRoute) : toPendingRoute(activeRoute);
     setReturnRoute(pending);
     if (activeRoute.name !== "AuthStack") {
-      navigationRef.navigate("AuthStack", { screen: "Login" });
+      // Reset onto MainTabs -> AuthStack/Login so tapping Back lands safely on Discover rather
+      // than popping back onto the protected route in an infinite guard loop.
+      navigationRef.resetRoot({
+        index: 1,
+        routes: [{ name: "MainTabs" }, { name: "AuthStack", params: { screen: "Login" } }],
+      });
     }
   }, [setReturnRoute]);
 
@@ -935,8 +952,21 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           <RootStack.Screen getComponent={loadDecideForMeResultScreen} name="DecideForMeResult" />
           <RootStack.Screen getComponent={loadOfflineStateScreen} name="Offline" />
           <RootStack.Screen getComponent={loadNotFoundScreen} name="NotFound" />
-          <RootStack.Screen getComponent={loadPortfolioDetailScreen} name="PortfolioDetail" />
-          <RootStack.Screen getComponent={loadPortfolioCreateScreen} name="PortfolioCreate" />
+          {FEATURE_FLAGS.portfoliosEnabled ? (
+            <>
+              <RootStack.Screen getComponent={loadPortfolioDetailScreen} name="PortfolioDetail" />
+              <RootStack.Screen getComponent={loadPortfolioCreateScreen} name="PortfolioCreate" />
+              <RootStack.Screen getComponent={loadPortfolioEditScreen} name="PortfolioEdit" />
+              <RootStack.Screen
+                getComponent={loadPortfolioItemPickerScreen}
+                name="PortfolioItemPicker"
+              />
+              <RootStack.Screen
+                getComponent={loadPortfolioCollaboratorsScreen}
+                name="PortfolioCollaborators"
+              />
+            </>
+          ) : null}
           {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
             <RootStack.Screen
               getComponent={loadHungryPlusPaywallScreen}

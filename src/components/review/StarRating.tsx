@@ -1,7 +1,7 @@
-import { useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { runOnJS } from "react-native-reanimated";
+import { runOnJS, useSharedValue } from "react-native-reanimated";
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol, AppText } from "../ui";
@@ -36,27 +36,41 @@ export function StarRating({
   const { palette } = useHungryTheme();
   const rowWidthRef = useRef(0);
   const lastScrubRef = useRef(value);
+  const scrubStartValue = useSharedValue(value);
 
-  const commitScrub = (x: number) => {
-    const width = rowWidthRef.current;
-    if (width <= 0) return;
-    const star = Math.max(1, Math.min(max, Math.ceil((x / width) * max)));
-    if (star !== lastScrubRef.current) {
-      lastScrubRef.current = star;
-      selectHaptic();
-      onChange?.(star);
-    }
-  };
+  useEffect(() => {
+    lastScrubRef.current = value;
+    scrubStartValue.value = value;
+  }, [scrubStartValue, value]);
 
-  const scrubPan = Gesture.Pan()
-    .enabled(editable)
-    .activeOffsetX([-8, 8])
-    .onBegin(() => {
-      lastScrubRef.current = value;
-    })
-    .onUpdate((event) => {
-      runOnJS(commitScrub)(event.x);
-    });
+  const commitScrub = useCallback(
+    (x: number) => {
+      const width = rowWidthRef.current;
+      if (width <= 0) return;
+      const star = Math.max(1, Math.min(max, Math.ceil((x / width) * max)));
+      if (star !== lastScrubRef.current) {
+        lastScrubRef.current = star;
+        selectHaptic();
+        onChange?.(star);
+      }
+    },
+    [max, onChange],
+  );
+
+  const scrubPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(editable)
+        .activeOffsetX([-8, 8])
+        .failOffsetY([-12, 12])
+        .onBegin(() => {
+          scrubStartValue.value = value;
+        })
+        .onUpdate((event) => {
+          runOnJS(commitScrub)(event.x);
+        }),
+    [commitScrub, editable, scrubStartValue, value],
+  );
 
   // One accessible element: screen readers swipe up/down to adjust instead of
   // visiting five separate stars.
@@ -73,73 +87,77 @@ export function StarRating({
       ? STAR_DESCRIPTORS[Math.min(value, max) - 1]
       : undefined;
 
-  const stars = (
-    <GestureDetector gesture={scrubPan}>
-      <View
-        onLayout={(event) => {
-          rowWidthRef.current = event.nativeEvent.layout.width;
-        }}
-        style={[
-          styles.row,
-          fullWidth && { justifyContent: "space-between" },
-          centered && { alignSelf: "center" },
-        ]}
-        accessible
-        accessibilityLabel={
-          editable
-            ? `Rating, ${value > 0 ? `${value} of ${max}` : "not rated"}`
-            : `${value} out of ${max} stars`
-        }
-        accessibilityRole={editable ? "adjustable" : "image"}
-        accessibilityValue={editable ? { min: 0, max, now: value } : undefined}
-        accessibilityActions={editable ? [{ name: "increment" }, { name: "decrement" }] : undefined}
-        onAccessibilityAction={editable ? handleAccessibilityAction : undefined}
-      >
-        {Array.from({ length: max }, (_, index) => {
-          const starValue = index + 1;
-          const active = starValue <= value;
+  const rowContent = (
+    <View
+      onLayout={(event) => {
+        rowWidthRef.current = event.nativeEvent.layout.width;
+      }}
+      style={[
+        styles.row,
+        fullWidth && { justifyContent: "space-between" },
+        centered && { alignSelf: "center" },
+      ]}
+      accessible
+      accessibilityLabel={
+        editable
+          ? `Rating, ${value > 0 ? `${value} of ${max}` : "not rated"}`
+          : `${value} out of ${max} stars`
+      }
+      accessibilityRole={editable ? "adjustable" : "image"}
+      accessibilityValue={editable ? { min: 0, max, now: value } : undefined}
+      accessibilityActions={editable ? [{ name: "increment" }, { name: "decrement" }] : undefined}
+      onAccessibilityAction={editable ? handleAccessibilityAction : undefined}
+    >
+      {Array.from({ length: max }, (_, index) => {
+        const starValue = index + 1;
+        const active = starValue <= value;
 
-          if (!editable) {
-            return (
-              <View
-                key={starValue}
-                style={styles.hitArea}
-                importantForAccessibility="no-hide-descendants"
-                accessibilityElementsHidden
-              >
-                <ReviewStar
-                  size={24}
-                  active={active}
-                  color={active ? palette.starFill : palette.textMuted}
-                />
-              </View>
-            );
-          }
-
+        if (!editable) {
           return (
-            <Pressable
+            <View
               key={starValue}
-              testID={`star-${starValue}`}
+              style={styles.hitArea}
               importantForAccessibility="no-hide-descendants"
               accessibilityElementsHidden
-              onPress={() => {
-                const nextValue = allowClear && starValue === value ? 0 : starValue;
-                if (nextValue !== value) selectHaptic();
-                onChange?.(nextValue);
-              }}
-              hitSlop={8}
-              style={styles.hitArea}
             >
               <ReviewStar
-                size={STAR_ICON_SIZE}
+                size={24}
                 active={active}
                 color={active ? palette.starFill : palette.textMuted}
               />
-            </Pressable>
+            </View>
           );
-        })}
-      </View>
-    </GestureDetector>
+        }
+
+        return (
+          <Pressable
+            key={starValue}
+            testID={`star-${starValue}`}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+            onPress={() => {
+              const nextValue = allowClear && starValue === value ? 0 : starValue;
+              if (nextValue !== value) selectHaptic();
+              onChange?.(nextValue);
+            }}
+            hitSlop={8}
+            style={styles.hitArea}
+          >
+            <ReviewStar
+              size={STAR_ICON_SIZE}
+              active={active}
+              color={active ? palette.starFill : palette.textMuted}
+            />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const stars = editable ? (
+    <GestureDetector gesture={scrubPan}>{rowContent}</GestureDetector>
+  ) : (
+    rowContent
   );
 
   if (!showDescriptor) return stars;

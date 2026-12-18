@@ -50,6 +50,13 @@ export function GlassSurface({
   const useBlur = !reducedTransparency && BlurViewComponent !== null && Platform.OS !== "web";
   const resolvedIntensity = intensity ?? (colorScheme === "dark" ? 42 : 52);
 
+  const isLight = colorScheme !== "dark";
+  const resolvedBorderColor = reducedTransparency
+    ? palette.border
+    : isLight
+      ? palette.border
+      : palette.glassBorderHighlight;
+
   return (
     <View
       testID={testID}
@@ -58,9 +65,10 @@ export function GlassSurface({
         {
           borderRadius: resolvedRadius,
           borderCurve: componentCornerCurve.borderCurve,
-          borderColor: reducedTransparency ? palette.border : palette.glassBorderHighlight,
+          borderColor: resolvedBorderColor,
           backgroundColor: useBlur ? resolvedTintBg : palette.glassFallbackBg,
         },
+        isLight && !reducedTransparency ? styles.lightElevation : null,
         style,
       ]}
     >
@@ -80,5 +88,12 @@ const styles = StyleSheet.create({
   root: {
     overflow: "hidden",
     borderWidth: 1,
+  },
+  lightElevation: {
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 2,
   },
 });

@@ -237,8 +237,8 @@ export function SavedDishCard({
         }}
       >
         <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={openLabel}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
           onPress={onOpen}
           onPressIn={onPressIn}
           style={{ borderRadius: componentRadii.card, overflow: "hidden" }}

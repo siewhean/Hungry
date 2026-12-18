@@ -1,13 +1,20 @@
 import { isUsableDiscoverImageUrl } from "@/features/discover/bites";
 import {
   classifyDishCourse,
+  classifyMealCourse,
   classifyVenueTier,
   getFoodFamilyKey,
+  mealCourseScoreAdjustment,
   type DishCourseCategory,
   type VenueTier,
 } from "@/features/discover/dishCourse";
 import { forYouReason } from "@/features/discover/mallMode";
-import { bitesForMealPeriod, type MealPeriod } from "@/features/discover/personalRails";
+import {
+  getCurrentMealSlot,
+  mealSlotScoreBonus,
+  type MealSlot,
+} from "@/features/discover/mealTime";
+import type { MealPeriod } from "@/features/discover/personalRails";
 import {
   buildHomeScorer,
   freshSlotsFor,
@@ -43,6 +50,10 @@ export interface RecommendDishesOptions {
   coursePolicy?: CoursePolicy;
   recentlyShownDishIds?: ReadonlySet<string>;
   mealPeriod?: MealPeriod;
+  /** Canonical 4-slot Singapore meal period. */
+  mealSlot?: MealSlot;
+  /** Real-time open state by venue id. */
+  openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
   recentImpressions?: Readonly<Record<string, DishImpressionRecord>>;
   now?: number;
   sessionLikedFamilies?: ReadonlySet<string>;
@@ -121,6 +132,8 @@ function scoreCandidate(
     coursePolicy: CoursePolicy;
     recentlyShownDishIds?: ReadonlySet<string>;
     mealPeriod?: MealPeriod;
+    mealSlot: MealSlot;
+    openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
     recentImpressions?: Readonly<Record<string, DishImpressionRecord>>;
     now: number;
     sessionLikedFamilies?: ReadonlySet<string>;
@@ -172,16 +185,17 @@ function scoreCandidate(
     baseScore += 5;
   }
 
-  // Time-of-day meal relevance (GrabFood/foodpanda style).
-  if (
-    options.mealPeriod &&
-    options.mealPeriod !== "lateNight" &&
-    bitesForMealPeriod([bite], options.mealPeriod).length > 0
-  ) {
-    baseScore += 5;
-  }
+  // Time-of-day meal relevance & main-meal priority (Breakfast/Lunch/Dinner/Supper).
+  const mealBucket = classifyMealCourse(bite, dish);
+  baseScore += mealCourseScoreAdjustment(mealBucket, options.mealSlot);
+  baseScore += mealSlotScoreBonus(bite, dish, options.mealSlot);
 
-  // Course priority: prioritise food dishes over desserts and drinks on general rails.
+  // Open-now awareness: boost confirmed-open stalls and heavily demote closed ones.
+  const openState = options.openStateByVenueId?.get(bite.venueId);
+  if (openState === "open") baseScore += 10;
+  else if (openState === "closed") baseScore -= 50;
+
+  // Course priority: keep drinks/desserts further down when general foodFirst policy applies.
   if (options.coursePolicy === "foodFirst") {
     if (course === "dessert") baseScore -= 22;
     else if (course === "drink") baseScore -= 28;
@@ -377,7 +391,19 @@ export function recommendBites(
   const coursePolicy: CoursePolicy = options.coursePolicy ?? "foodFirst";
   const now = options.now ?? Date.now();
 
-  const scored = safeBites
+  const activeMealSlot: MealSlot =
+    options.mealSlot ??
+    (options.mealPeriod === "lateNight"
+      ? "supper"
+      : options.mealPeriod === "teaTime"
+        ? "lunch"
+        : (options.mealPeriod ?? getCurrentMealSlot()));
+  const openSafeBites = options.openStateByVenueId
+    ? safeBites.filter((bite) => options.openStateByVenueId?.get(bite.venueId) !== "closed")
+    : safeBites;
+  const candidateBites = openSafeBites.length >= 3 ? openSafeBites : safeBites;
+
+  const scored = candidateBites
     .map((bite) =>
       scoreCandidate(bite, dishById.get(bite.dishId), {
         hasPalate,
@@ -389,6 +415,8 @@ export function recommendBites(
         coursePolicy,
         recentlyShownDishIds: options.recentlyShownDishIds,
         mealPeriod: options.mealPeriod,
+        mealSlot: activeMealSlot,
+        openStateByVenueId: options.openStateByVenueId,
         recentImpressions: options.recentImpressions,
         now,
         sessionLikedFamilies: options.sessionLikedFamilies,
@@ -464,6 +492,14 @@ export function rankEndlessPageBites(
   const coursePolicy: CoursePolicy = options.coursePolicy ?? "foodFirst";
   const now = options.now ?? Date.now();
 
+  const activeMealSlot: MealSlot =
+    options.mealSlot ??
+    (options.mealPeriod === "lateNight"
+      ? "supper"
+      : options.mealPeriod === "teaTime"
+        ? "lunch"
+        : (options.mealPeriod ?? getCurrentMealSlot()));
+
   const scored = safeFresh
     .map((bite) =>
       scoreCandidate(bite, dishById.get(bite.dishId), {
@@ -476,6 +512,8 @@ export function rankEndlessPageBites(
         coursePolicy,
         recentlyShownDishIds: options.recentlyShownDishIds,
         mealPeriod: options.mealPeriod,
+        mealSlot: activeMealSlot,
+        openStateByVenueId: options.openStateByVenueId,
         recentImpressions: options.recentImpressions,
         now,
         sessionLikedFamilies: options.sessionLikedFamilies,

@@ -114,6 +114,7 @@ function writeReleasedInfoPlist(root) {
   for (const key of REMOVED_INFO_PLIST_KEYS) {
     contents = removePlistEntry(contents, key);
   }
+  contents = contents.replace(/\s*<string>exp\+hungry-mobile<\/string>/g, "");
   writeFileSync(plistPath, contents);
 }
 

@@ -626,11 +626,22 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
                         },
                       ]}
                     >
-                      <Image
-                        source={costume.previewImage}
-                        style={styles.noodleTileImage}
-                        resizeMode="contain"
-                      />
+                      <View
+                        style={{
+                          width: 48,
+                          height: 48,
+                          borderRadius: 24,
+                          overflow: "hidden",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Image
+                          source={costume.previewImage}
+                          style={[styles.noodleTileImage, { transform: [{ scale: 1.18 }] }]}
+                          resizeMode="contain"
+                        />
+                      </View>
                       <AppText
                         variant="micro"
                         numberOfLines={1}

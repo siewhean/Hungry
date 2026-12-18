@@ -67,7 +67,8 @@ import {
 import { getRailHandoff } from "@/features/discover/railHandoff";
 import { resolveUserBudgetRailCeiling } from "@/features/search/budgetPreferences";
 import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useEndlessDishRail";
-import { MEAL_RAILS, bitesForMealPeriod } from "@/features/discover/personalRails";
+import { getMealSlotMeta, type MealSlot } from "@/features/discover/mealTime";
+import { bitesForMealPeriod } from "@/features/discover/personalRails";
 import { resolveFoodOpenness } from "@/lib/ai/exploration";
 import { appendRankedPages, recommendBites } from "@/lib/ai/recommendationEngine";
 import type { DishDetail } from "@/types/domain";
@@ -314,13 +315,15 @@ export function QuickBitesScreen() {
 
     [sessionSeed],
   );
+  const activeMealSlot: MealSlot | undefined = mealPeriod === "teaTime" ? "lunch" : mealPeriod;
+  const mealMeta = activeMealSlot ? getMealSlotMeta(activeMealSlot) : undefined;
   const coursePolicy = mealPeriod === "teaTime" ? "teaTime" : "foodFirst";
-  const collectionCopy = mealPeriod
+  const collectionCopy = mealMeta
     ? {
         ...COLLECTION_COPY[collection],
-        title: MEAL_RAILS[mealPeriod].title,
-        placeholder: `Find ${MEAL_RAILS[mealPeriod].title.toLowerCase()}...`,
-        emptyTitle: `No ${MEAL_RAILS[mealPeriod].title.toLowerCase()} found nearby`,
+        title: mealMeta.railTitle,
+        placeholder: `Find ${mealMeta.railTitle.toLowerCase()}...`,
+        emptyTitle: `No ${mealMeta.railTitle.toLowerCase()} found nearby`,
       }
     : COLLECTION_COPY[collection];
 
@@ -421,21 +424,21 @@ export function QuickBitesScreen() {
       },
       radiusMeters: DISCOVER_AREA_RADIUS_METERS,
     };
-    if (mealPeriod) {
+    if (mealMeta) {
       return {
         ...base,
         sort: "quality" as const,
-        foodKeywords: [...MEAL_RAILS[mealPeriod].keywords],
+        foodKeywords: [...mealMeta.keywords],
       };
     }
     if (collection === "editorChoice" || collection === "trending") {
       return { ...base, sort: "quality" as const };
     }
     if (collection === "budget") {
-      return { ...base, sort: "quality" as const, maxPrice: userBudgetCeiling - 0.01 };
+      return { ...base, sort: "quality" as const, maxPrice: userBudgetCeiling };
     }
     return { ...base, sort: "quality" as const };
-  }, [collection, currentLocation, handoff, isSupabaseDataSource, mealPeriod, userBudgetCeiling]);
+  }, [collection, currentLocation, handoff, isSupabaseDataSource, mealMeta, userBudgetCeiling]);
 
   const endlessRail = useEndlessDishRail(endlessRequest);
   const hawkerEndlessRequest = useMemo(() => {
@@ -449,7 +452,7 @@ export function QuickBitesScreen() {
       radiusMeters: DISCOVER_AREA_RADIUS_METERS,
       sort: "quality" as const,
       buildingTypes: ["hawker_centre", "coffeeshop", "food_court"],
-      ...(collection === "budget" ? { maxPrice: userBudgetCeiling - 0.01 } : {}),
+      ...(collection === "budget" ? { maxPrice: userBudgetCeiling } : {}),
     };
   }, [collection, currentLocation, isSupabaseDataSource, mealPeriod, userBudgetCeiling]);
   const hawkerEndlessRail = useEndlessDishRail(hawkerEndlessRequest);
@@ -464,9 +467,11 @@ export function QuickBitesScreen() {
     return map;
   }, [bites, dishLookup, isSupabaseDataSource]);
 
+  const filterPeriod = mealPeriod === "supper" ? "lateNight" : mealPeriod;
+
   const baseBites = useMemo(() => {
     const all = getDiscoverBiteCollection(collection, bites, dishLookup, venueHours);
-    const baseCategoryPool = mealPeriod ? bitesForMealPeriod(all, mealPeriod) : all;
+    const baseCategoryPool = filterPeriod ? bitesForMealPeriod(all, filterPeriod) : all;
     const rankedArea = recommendBites(baseCategoryPool, quickBiteDishMap, {
       tasteVector,
       dietaryFlags: dietaryPreferences,
@@ -474,7 +479,7 @@ export function QuickBitesScreen() {
       enableDistanceDecay: false,
       sessionSeed,
       coursePolicy,
-      mealPeriod,
+      mealPeriod: filterPeriod,
       recentImpressions,
       reserveFresh: false,
     }).bites;
@@ -510,16 +515,16 @@ export function QuickBitesScreen() {
       if (collection === "editorChoice") {
         filtered = filtered.filter((bite) => bite.rating >= TOP_RATED_MIN_RATING);
       } else if (collection === "budget") {
-        filtered = filtered.filter((bite) => bite.price > 0 && bite.price < userBudgetCeiling);
+        filtered = filtered.filter((bite) => bite.price > 0 && bite.price <= userBudgetCeiling);
       } else if (collection === "trending") {
         filtered = filtered.filter((bite) => bite.cravingCount > 0);
       }
-      if (mealPeriod) {
-        filtered = bitesForMealPeriod(filtered, mealPeriod);
+      if (filterPeriod) {
+        filtered = bitesForMealPeriod(filtered, filterPeriod);
       }
       return filtered;
     },
-    [collection, mealPeriod, userBudgetCeiling],
+    [collection, filterPeriod, userBudgetCeiling],
   );
 
   const orderedPages = useStablePageOrder(
@@ -539,7 +544,7 @@ export function QuickBitesScreen() {
         enableDistanceDecay: false,
         sessionSeed,
         coursePolicy,
-        mealPeriod,
+        mealPeriod: filterPeriod,
         recentImpressions,
         reserveFresh: false,
       }),
@@ -549,7 +554,7 @@ export function QuickBitesScreen() {
       dietaryPreferences,
       quickBiteDishMap,
       foodOpenness,
-      mealPeriod,
+      filterPeriod,
       orderedPages,
       recentImpressions,
       sessionSeed,

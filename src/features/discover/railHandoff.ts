@@ -6,7 +6,7 @@ import type { Bite } from "@/lib/services/types";
 export interface RailHandoffSnapshot {
   key: string;
   collection: DiscoverCollection;
-  mealPeriod?: Exclude<MealPeriod, "lateNight">;
+  mealPeriod?: Exclude<MealPeriod, "lateNight"> | "supper";
   title?: string;
   seedBites: Bite[];
   reasons: ReadonlyMap<string, string>;

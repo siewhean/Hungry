@@ -13,6 +13,7 @@ import {
 } from "@/components/ui";
 import { getCostumeProgress } from "@/features/mascot/costumeUnlocks";
 import {
+  BASE_MUNCHY_PREVIEW,
   COSTUME_UNLOCK_TARGET,
   SINGAPORE_NOODLE_COLLECTION_01,
 } from "@/features/paywall/munchyCostumes";
@@ -277,7 +278,12 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 width: 64,
               }}
             >
-              <AppSymbol color={palette.orange} name="streak" size={28} />
+              <Image
+                source={BASE_MUNCHY_PREVIEW}
+                style={{ width: 52, height: 52 }}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+              />
             </View>
             <AppText numberOfLines={1} variant="micro" style={{ fontWeight: "700" }}>
               Classic
