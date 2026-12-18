@@ -14,6 +14,8 @@
 #   STEP=round9 bash round2.sh  (round 9: old releases removed every 10 minutes, dish search checks each distinct dish name once, about a minute)
 #   STEP=undo9 bash round2.sh   (undo round 9)
 #   STEP=round12 bash round2.sh (round 12: search results from the first letter, a few minutes)
+#   STEP=round13 bash round2.sh (round 13: dish search lists a chain's dish once, from the closest outlet, under a minute)
+#   STEP=undo13 bash round2.sh  (undo round 13)
 #   STEP=round11 bash round2.sh (round 11: the request counter no longer makes one caller's requests wait for each other, seconds)
 #   STEP=round10 bash round2.sh (round 10: faster search suggestions and stall menu pages, round 6 slim search table retired, a few minutes)
 #   STEP=undo10 bash round2.sh  (undo round 10; refills the slim search table, a few minutes)
@@ -77,9 +79,14 @@ FILES=(
   "ops/oci/hungry-prod/speed-20261216/smoke12.sql"
   "supabase/rollbacks/20261218100000_first_letter_search.down.sql"
   "supabase/rollbacks/20261218090000_speed_round11_rate_counter_no_wait.down.sql"
+  "ops/oci/hungry-prod/speed-20261216/round13.sql"
+  "supabase/migrations/20261218120000_dish_search_one_per_brand.sql"
+  "supabase/smoke/dish_search_one_per_brand.sql"
+  "ops/oci/hungry-prod/speed-20261216/undo13.sql"
+  "supabase/rollbacks/20261218120000_dish_search_one_per_brand.down.sql"
 )
 for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
-case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8|round9|undo9|round10|undo10|round11|undo11|smoke11|round12|undo12|smoke12) ;; *) echo "STEP must be trial, apply, finish, round3 to round12, undo6, undo8, undo9, undo10, undo11, undo12, smoke11 or smoke12" >&2; exit 1 ;; esac
+case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8|round9|undo9|round10|undo10|round11|undo11|smoke11|round12|undo12|smoke12|round13|undo13) ;; *) echo "STEP must be trial, apply, finish, round3 to round12, undo6, undo8, undo9, undo10, undo11, undo12, undo13, smoke11 or smoke12" >&2; exit 1 ;; esac
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
 scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "
