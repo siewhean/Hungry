@@ -9,7 +9,7 @@ norm = lambda s: re.sub(r'[^a-z0-9]', '', s.lower())
 IMG = re.compile(r'!\[([^\]]*)\]\((https?://[^)\s]+)\)')
 BAD = re.compile(r'logo|icon|favicon|banner|header|footer|sprite|placeholder|payment|badge|halal|social|facebook|instagram|whatsapp|map|\.svg|\.gif|loading', re.I)
 byurl = collections.defaultdict(list)
-for host, name, price, url in items: byurl[url].append((host, name, price))
+for r in items: byurl[r[3]].append((r[0], r[1], r[2]))
 out = []
 for url, its in byurl.items():
     p = pages.get(url)

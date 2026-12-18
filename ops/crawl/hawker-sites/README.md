@@ -57,6 +57,13 @@ used for two different dishes is dropped. On the server, `photos/run.sh` checks 
 as a picture, then sets the photo on the matching website dishes (backup
 app_private.site_photo_backup_20261218, `undo.sql` puts the old values back). Then republish.
 
+## Second round (stalls still empty, Dec 18)
+
+`crawl3/` holds the kit for the 3,226 never-read websites of empty stalls: `start.sh` runs 4 groups side by
+side, `status.sh` shows progress, `finish.sh` zips the result. `import3/` is the same import as step 4 but
+also keeps a description when the site shows one next to the dish, and only adds to stalls with no
+priced menu (it never hides earlier website dishes). Its undo is `import3/undo.sql`.
+
 ## Why some dishes have no photo
 
 Many sites load their pictures only as you scroll (slideshows, "load more" grids), so the crawl never
