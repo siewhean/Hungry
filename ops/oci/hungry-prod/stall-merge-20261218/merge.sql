@@ -9,6 +9,23 @@
 begin;
 create table app_private.stall_merge_map_20261218 as
 select fold_id, keep_id from app_private.stall_merge_plan_20261218 where units <= 1 and fold_id <> keep_id;
+-- leave out any record that a user's correction, save, visit or review points at, so nothing of theirs moves
+create temp table skipped (fold_id text, tbl text);
+do $$
+declare r record;
+begin
+  for r in
+    select c.conrelid::regclass as tbl, a.attname as col
+    from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+    where c.contype = 'f' and c.confrelid = 'public.venues'::regclass
+      and c.conrelid not in ('public.dishes'::regclass, 'public.user_stall_affinities'::regclass)
+  loop
+    execute format('insert into skipped select distinct %I, %L from %s where %I in (select fold_id from app_private.stall_merge_map_20261218)', r.col, r.tbl::text, r.tbl, r.col);
+  end loop;
+end $$;
+delete from app_private.stall_merge_map_20261218 where fold_id in (select fold_id from skipped);
+\echo '== left out because something of a user points at them'
+select tbl, count(*) records from skipped group by 1;
 create table app_private.stall_merge_venues_backup_20261218 as
 select v.* from venues v where v.id in (select fold_id from app_private.stall_merge_map_20261218)
    or v.id in (select keep_id from app_private.stall_merge_map_20261218);
