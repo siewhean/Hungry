@@ -23,7 +23,7 @@ def is_check(text):
 
 def main():
     sites = sys.argv[1] if len(sys.argv) > 1 else "sites_hawker.txt"
-    out_dir = "hungry_hawker_sites_" + datetime.now(SGT).strftime("%Y%m%d")
+    out_dir = os.environ.get("OUT_DIR") or "hungry_hawker_sites_" + datetime.now(SGT).strftime("%Y%m%d")
     os.makedirs(out_dir, exist_ok=True)
     pages_path, log_path = os.path.join(out_dir, "pages.jsonl"), os.path.join(out_dir, "log.csv")
     done = set()
