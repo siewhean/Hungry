@@ -1,14 +1,14 @@
 import json, re, collections, csv, sys
 d = json.load(open(sys.argv[1], encoding='utf-8')); rows = d['rows']
-RETAIL = re.compile(r'(\b\d+(\.\d+)?\s?(g|gm|kg|ml|l|ltr|cl)\b|\bbtl\b|bottle|\bpax\b|wine|sake|whisky|vodka|\bgin\b|cabernet|merlot|chardonnay|sauvignon|pinot|champagne|frozen|uncooked|spice|blend|rub\b|seasoning|fillet|\bper kg\b|\bpack\b|\bpcs? pack|box of|gift|hamper|tin\b|jar\b|bag\b|voucher|t-?shirt|mug\b|tote|merch)', re.I)
-BADITEM = re.compile(r'(^like |\+$|alc\.|\d%|\(\s?\+\s?$|\(\+|^[A-Z]\d{3,}|start at|starts at|additional|happy hour|外送|订购|运费|下单|自取|^a |^an |^our |^the best|^we |^your |candle|card$|^or |every dollar|^\W|["“”)(]$|^\d|\bset for \d+|catering|buffet|delivery|self-collection|refer to|may vary|vintage|^add |^extra$|^size|^small$|^large$|^regular$|^hot$|^cold$|^iced?$)', re.I)
+RETAIL = re.compile(r'(\b\d+(\.\d+)?\s?(g|gm|kg|ml|l|ltr|cl)\b|\bbtl\b|bottle|\bpax\b|wine|sake|whisky|vodka|\bgin\b|cabernet|merlot|chardonnay|sauvignon|pinot|champagne|frozen|uncooked|spice|blend|rub\b|seasoning|\bper kg\b|\bpack\b|\bpcs? pack|box of|gift|hamper|tin\b|jar\b|bag\b|voucher|t-?shirt|mug\b|tote|merch)', re.I)
+BADITEM = re.compile(r'(。|·|^(dry|soup|small|large|regular|hot|cold|iced?)( or | only|$)|\b(class|workshop|course|lesson)\b|^仅|^干或|^like |\+$|alc\.|\d%|\(\s?\+\s?$|\(\+|^[A-Z]\d{3,}|start at|starts at|additional|happy hour|外送|订购|运费|下单|自取|^a |^an |^our |^the best|^we |^your |candle|card$|^or |every dollar|^\W|["“”]$|^[^(]*\)$|^\d|\bset for \d+|catering|buffet|delivery|self-collection|refer to|may vary|vintage|^add |^extra$|^size|^small$|^large$|^regular$|^hot$|^cold$|^iced?$)', re.I)
 SENT = re.compile(r'\b(you|your|share|recommended|stay tuned|coming|invite|serve|available|choose|choice of|served with|includes?|comes with|limited|only at|while stocks)\b', re.I)
 def sentence(n):
     w = n.split()
     low = sum(1 for x in w if x[:1].islower())
     return bool(SENT.search(n)) or (len(w) >= 6 and low / len(w) > 0.5)
 by = collections.defaultdict(list)
-for h, n, p, u in rows: by[h].append((re.sub(r'([a-z])(Vegetarian|Spicy|New)$', r'\1 \2', n), p, u))
+for h, n, p, u in rows: by[h].append((re.sub(r'^(NEW|New|Best Seller)\s+', '', re.sub(r'([a-z])(Vegetarian|Spicy|New)$', r'\1 \2', n)), p, u))
 keep, report = [], []
 for h, items in by.items():
     retail = sum(1 for n, p, u in items if RETAIL.search(n)) / len(items)

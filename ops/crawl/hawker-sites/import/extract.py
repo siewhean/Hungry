@@ -1,7 +1,7 @@
 import json, re, sys, collections
 PRICE = re.compile(r'(?:S\$|SGD\s?|\$)\s?(\d{1,3}(?:\.\d{1,2})?)(?!\d)')
 BARE = re.compile(r'^\s*(\d{1,3}\.\d{2})\s*$')
-NOISE = re.compile(r'(deliver|shipping|subtotal|sub-total|total|cart|checkout|voucher|gift ?card|coupon|discount|% ?off|\boff\b|member|minimum|min\.|order|free|gst|service charge|per pax|per person|\bpp\b|from\b|starting|save|was\b|now\b|regular price|sale price|unit price|price|tax|fee|deposit|sold out|quantity|qty|login|sign|account|copyright|reserved|cookie|privacy|terms|subscribe|newsletter|whatsapp|call|tel|email|address|opening|hours|mon|tue|wed|thu|fri|sat|sun|daily|am\b|pm\b|\d{6}|blk|#\d|level|outlet|location|branch|career|job|franchise|promo|promotion|offer|deal|bundle|combo for|party|catering|reward|points|cashback|paylah|paynow|nets|visa|mastercard)', re.I)
+NOISE = re.compile(r'(\b(?:deliver|shipping|subtotal|sub-total|total|cart\b|checkout|voucher|gift ?card|coupon|discount|member|minimum|order|service charge|per pax|per person|starting|regular price|sale price|unit price|price|deposit|sold out|quantity|login|sign ?in|sign ?up|account|copyright|reserved|cookie|privacy|terms|subscribe|newsletter|whatsapp|email|address|opening|hours|daily|outlet|location|branch|career|franchise|promo|offer|deal|catering|reward|points|cashback|paylah|paynow|mastercard)|\b(?:free|off|now|was|from|save|min|qty|tax|fee|gst|pp|tel|call|bag|nets|visa|blk|level|job|mon|tue|wed|thu|fri|sat|sun|am|pm|bundle)\b|% ?off|#\d|\d{6})', re.I)
 CLEAN = [(re.compile(r'!\[[^\]]*\]\([^)]*\)'), ' '), (re.compile(r'\[([^\]]*)\]\([^)]*\)'), r'\1'), (re.compile(r'[*_`#>|]+'), ' '), (re.compile(r'\\'), ''), (re.compile(r'\s+'), ' ')]
 def clean(s):
     for p, r in CLEAN: s = p.sub(r, s)
@@ -15,8 +15,10 @@ def good_name(n):
 def extract(md):
     lines = [clean(l) for l in md.splitlines()]
     out, last_text = [], None
+    SKIPLINE = re.compile(r'^(calories|protein|fat|carbohydrates?|sodium|sugar|kcal|energy|allergens?|contains\b.*|\(?only at\b.*|\(?available\b.*|\(?\d+(\.\d+)?\s?(k?cal|g|mg)\)?|<\s?1\s?g|nutrition.*|per serving.*)$', re.I)
     for l in lines:
         if not l: continue
+        if SKIPLINE.match(l) or re.fullmatch(r'[\d.\s<>gkcalmGKCAL]+', l): continue
         m = PRICE.search(l)
         bare = BARE.match(l)
         if m or bare:
@@ -27,7 +29,10 @@ def extract(md):
                 out.append((name, price))
             last_text = None
         else:
-            last_text = l if good_name(l) else (None if len(l) > 3 else last_text)
+            if l.startswith('(') and last_text and len(last_text + ' ' + l) <= 70:
+                last_text = last_text + ' ' + l
+            else:
+                last_text = l if good_name(l) else (None if len(l) > 3 else last_text)
     return out
 pages = [json.loads(l) for l in open(sys.argv[1], encoding='utf-8')]
 by = collections.defaultdict(dict)
