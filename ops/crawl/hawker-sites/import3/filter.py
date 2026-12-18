@@ -8,7 +8,11 @@ def sentence(n):
     low = sum(1 for x in w if x[:1].islower())
     return bool(SENT.search(n)) or (len(w) >= 6 and low / len(w) > 0.5)
 by = collections.defaultdict(list)
-for h, n, p, u, ds in rows: by[h].append((re.sub(r'^(NEW|New|Best Seller)\s+', '', re.sub(r'(?<=[A-Za-z)])\s?(Vegetarian|Spicy|New)(\s?(Vegetarian|Spicy|New))*$', '', n).strip()), p, u, ds))
+CODE = re.compile(r'^\s*(?:[A-Z]{1,3}[0-9]{1,3}[a-z]?|[0-9]{1,3}[a-z]?(?=[.)]))\s*[.):-]?\s+(?=\S)')
+def nocode(n):
+    m = CODE.sub('', n, count=1).strip()
+    return m if len(m) >= 3 and not re.match(r'(?i)(pcs?|pieces?|for|x|ml|g|kg|oz|cups?|sticks?)\b', m) else n
+for h, n, p, u, ds in rows: by[h].append((nocode(re.sub(r'^(NEW|New|Best Seller)\s+', '', re.sub(r'(?<=[A-Za-z)])\s?(Vegetarian|Spicy|New)(\s?(Vegetarian|Spicy|New))*$', '', n).strip())), p, u, ds))
 keep, report = [], []
 for h, items in by.items():
     retail = sum(1 for n, p, u, ds in items if RETAIL.search(n)) / len(items)
