@@ -74,11 +74,12 @@ FILES=(
   "supabase/migrations/20261218100000_first_letter_search.sql"
   "supabase/smoke/first_letter_search.sql"
   "ops/oci/hungry-prod/speed-20261216/undo12.sql"
+  "ops/oci/hungry-prod/speed-20261216/smoke12.sql"
   "supabase/rollbacks/20261218100000_first_letter_search.down.sql"
   "supabase/rollbacks/20261218090000_speed_round11_rate_counter_no_wait.down.sql"
 )
 for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
-case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8|round9|undo9|round10|undo10|round11|undo11|smoke11|round12|undo12) ;; *) echo "STEP must be trial, apply, finish, round3 to round12, undo6, undo8, undo9, undo10, undo11, undo12 or smoke11" >&2; exit 1 ;; esac
+case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8|round9|undo9|round10|undo10|round11|undo11|smoke11|round12|undo12|smoke12) ;; *) echo "STEP must be trial, apply, finish, round3 to round12, undo6, undo8, undo9, undo10, undo11, undo12, smoke11 or smoke12" >&2; exit 1 ;; esac
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
 scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "

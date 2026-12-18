@@ -2,6 +2,8 @@
 -- grants, walks the new indexes, answers guests with popular cards and a signed-in diner with a
 -- palate, refuses three letters, and leaves the dish and stall searches and catalog_suggest alone.
 \set ON_ERROR_STOP on
+-- The catalog reads need an app role in the request claims; the checks below run as a guest.
+select set_config('request.jwt.claims', '{"role":"anon"}', false);
 do $$
 declare
   v_fn constant regprocedure := 'public.catalog_first_letter_search(text,double precision[],text[],double precision,double precision,integer,integer,uuid)'::regprocedure;
@@ -112,3 +114,4 @@ from (select public.catalog_first_letter_search('ch', p_user_vector => array[3, 
 \timing off
 rollback;
 \echo 'FIRST LETTER SEARCH SMOKE OK'
+select set_config('request.jwt.claims', '', false);
