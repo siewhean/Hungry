@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run on the Mac. Installs the publish-aware catalog warm-up on the VM: copies warm-catalog.sh and
 # warm-catalog.sql to /opt/hungry-prod/perf, makes the crontab line run every minute (the script
-# itself warms at once after a publish and otherwise every 5 minutes), runs one warm-up now and
+# itself warms once after each publish and otherwise does nothing), runs one warm-up now and
 # shows the last log lines. Read-only for the database (the warm-up SQL rolls back).
 # Optional: VM=opc@<ip> VM_KEY=<path> BRANCH=<commit or branch>
 set -euo pipefail

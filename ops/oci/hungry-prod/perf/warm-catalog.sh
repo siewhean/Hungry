@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Keeps the catalog search data in the database's memory. Runs ON the OCI VM from cron every
-# minute (README "Keep search data warm"); it warms at once when a new catalog release has gone
-# live since the last warm-up (a new release starts cold), and otherwise every 5 minutes.
+# minute (README "Keep search data warm"); it warms once when a new catalog release has gone
+# live since the last warm-up (a new release starts cold), and otherwise does nothing. Warming
+# every 5 minutes kept the 2-core VM busy about half the time (Dec 20 check), so it is off by default.
 # Read-only: warm-catalog.sql rolls back.
 #   DB_CONTAINER   default hungry-prod-db
 #   WARM_LOG       default /opt/hungry-prod/logs/warm-catalog.log (kept under ~1 MB)
 #   WARM_STATE     default /opt/hungry-prod/logs/warm-catalog.state (last release and time warmed)
-#   WARM_EVERY     default 300 (seconds between warm-ups while the release stays the same)
+#   WARM_EVERY     default 0 = never (seconds between warm-ups while the release stays the same)
 #   WARM_FORCE=1   warm now whatever the state says
 # Exits non-zero when the warm-up fails, so cron mail or a monitor can flag it.
 set -euo pipefail
@@ -15,7 +16,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DB_CONTAINER="${DB_CONTAINER:-hungry-prod-db}"
 WARM_LOG="${WARM_LOG:-/opt/hungry-prod/logs/warm-catalog.log}"
 WARM_STATE="${WARM_STATE:-/opt/hungry-prod/logs/warm-catalog.state}"
-WARM_EVERY="${WARM_EVERY:-300}"
+WARM_EVERY="${WARM_EVERY:-0}"
 MAX_LOG_BYTES=1048576
 
 mkdir -p "$(dirname "$WARM_LOG")" "$(dirname "$WARM_STATE")"
@@ -47,7 +48,7 @@ elif [ "$BUILDING" != 0 ]; then
   exit 0  # a publish is running: warm the new release once it is live
 elif [ -n "$RELEASE" ] && [ "$RELEASE" != "$LAST_RELEASE" ]; then
   REASON="new release ${RELEASE:0:8}"
-elif [ $((NOW - LAST_AT)) -ge "$WARM_EVERY" ]; then
+elif [ "$WARM_EVERY" -gt 0 ] && [ $((NOW - LAST_AT)) -ge "$WARM_EVERY" ]; then
   REASON="every ${WARM_EVERY}s"
 else
   exit 0

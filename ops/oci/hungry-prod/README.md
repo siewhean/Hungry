@@ -116,7 +116,7 @@ Auth sessions are not copied: everyone signs in again at cutover.
 `perf/warm-catalog.sh` runs the reads Search makes (suggestions, dish and stall results for
 common and popular foods, and the one- and two-letter reads) so their pages stay in the database's
 memory. Cron runs it every minute; it warms at once when a new catalog release has gone live since
-the last warm-up (a publish leaves the new release cold), and otherwise every 5 minutes.
+the last warm-up (a publish leaves the new release cold), and otherwise does nothing (WARM_EVERY=300 brings back a warm-up every 5 minutes).
 Install or update it from the Mac with `perf/install-warm-catalog.sh`. It is
 read-only (the SQL rolls back), runs as the anon role straight in the database (it never counts
 against a diner's request caps), and takes a few seconds of CPU. Measured before it: the first
