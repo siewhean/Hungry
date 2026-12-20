@@ -27,7 +27,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx hungry-searxng; then
   echo "Starting SearXNG..."; sleep 15
 fi
 curl -s -o /dev/null "http://localhost:8899/search?q=test&format=json" || { echo "SearXNG is not answering on localhost:8899 yet; wait a minute and run start.sh again"; exit 1; }
-pgrep -f find_sites.py > /dev/null || nohup python3 find_sites.py lookup.tsv > find_sites.log 2>&1 &
+pgrep -f find_sites.py > /dev/null || { SEARCHERS=${SEARCHERS:-3}; i=1; while [ "$i" -le "$SEARCHERS" ]; do WAIT=${WAIT:-3} ENGINES=${ENGINES:-bing,duckduckgo,brave,mojeek,qwant} nohup python3 find_sites.py lookup.tsv "$i" "$SEARCHERS" > "find_sites$i.log" 2>&1 & i=$((i + 1)); done; }
 i=1
 while [ "$i" -le "$WORKERS" ]; do
   pgrep -f "crawl4.py $i $WORKERS" > /dev/null || nohup python3 crawl4.py "$i" "$WORKERS" > "worker$i.log" 2>&1 &
