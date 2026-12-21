@@ -20,6 +20,8 @@
 #   STEP=undo14 bash round2.sh  (undo round 14, back to round 13)
 #   STEP=dish_numbers_apply bash round2.sh (take menu numbers like "43." off dish names, then publish, a few minutes)
 #   STEP=dish_numbers_undo bash round2.sh  (put the numbers back, then publish)
+#   STEP=round15 bash round2.sh (round 15: dish and stall search skip the old catalog copy, a few minutes)
+#   STEP=undo15 bash round2.sh  (undo round 15)
 #   STEP=round11 bash round2.sh (round 11: the request counter no longer makes one caller's requests wait for each other, seconds)
 #   STEP=round10 bash round2.sh (round 10: faster search suggestions and stall menu pages, round 6 slim search table retired, a few minutes)
 #   STEP=undo10 bash round2.sh  (undo round 10; refills the slim search table, a few minutes)
@@ -96,9 +98,14 @@ FILES=(
   "ops/oci/hungry-prod/dish-numbers-20261218/dish_numbers_body.sql"
   "ops/oci/hungry-prod/dish-numbers-20261218/dish_numbers_apply.sql"
   "ops/oci/hungry-prod/dish-numbers-20261218/dish_numbers_undo.sql"
+  "ops/oci/hungry-prod/speed-20261216/round15.sql"
+  "ops/oci/hungry-prod/speed-20261216/undo15.sql"
+  "supabase/migrations/20261218140000_dish_search_round15.sql"
+  "supabase/rollbacks/20261218140000_dish_search_round15.down.sql"
+  "supabase/smoke/dish_search_round15.sql"
 )
 for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
-case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8|round9|undo9|round10|undo10|round11|undo11|smoke11|round12|undo12|smoke12|round13|undo13|round14|undo14|dish_numbers_apply|dish_numbers_undo) ;; *) echo "STEP must be trial, apply, finish, round3 to round12, undo6, undo8, undo9, undo10, undo11, undo12, undo13, undo14, round13, round14, dish_numbers_apply, dish_numbers_undo, smoke11 or smoke12" >&2; exit 1 ;; esac
+case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8|round9|undo9|round10|undo10|round11|undo11|smoke11|round12|undo12|smoke12|round13|undo13|round14|undo14|dish_numbers_apply|dish_numbers_undo|round15|undo15) ;; *) echo "STEP must be trial, apply, finish, round3 to round12, undo6, undo8, undo9, undo10, undo11, undo12, undo13, undo14, round13, round14, dish_numbers_apply, dish_numbers_undo, round15, undo15, smoke11 or smoke12" >&2; exit 1 ;; esac
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
 scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
 ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "
