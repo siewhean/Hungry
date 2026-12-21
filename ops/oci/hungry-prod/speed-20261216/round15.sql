@@ -7,9 +7,16 @@
 \set ON_ERROR_STOP on
 \timing on
 set statement_timeout = 0;
-set lock_timeout = '10s';
+-- Building an index without blocking still waits for searches that were already running when it
+-- started (the warm-up job's searches can run for minutes). That wait blocks nobody, so allow it.
+set lock_timeout = '15min';
 set maintenance_work_mem = '256MB';
 create extension if not exists btree_gin with schema extensions;
+\echo '== 0. Remove any half-built index left by an earlier try'
+select format('drop index concurrently if exists %I.%I', n.nspname, c.relname)
+from pg_index i join pg_class c on c.oid = i.indexrelid join pg_namespace n on n.oid = c.relnamespace
+where c.relname like '%release%trgm_idx' and not i.indisvalid
+\gexec
 \echo '== 1. Word indexes that start with the catalog copy (built without blocking)'
 create index concurrently if not exists catalog_raw_dish_cards_release_name_trgm_idx
   on public.catalog_raw_dish_cards using gin (release_id, name gin_trgm_ops);

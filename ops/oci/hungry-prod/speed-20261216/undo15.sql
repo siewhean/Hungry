@@ -5,7 +5,7 @@ begin;
 set local lock_timeout = '30s';
 \ir 20261218140000_dish_search_round15.down.sql
 commit;
-set lock_timeout = '10s';
+set lock_timeout = '15min';
 drop index concurrently if exists public.catalog_raw_dish_cards_release_name_trgm_idx;
 drop index concurrently if exists public.catalog_raw_dish_cards_release_food_type_trgm_idx;
 drop index concurrently if exists public.catalog_raw_dish_cards_release_venue_name_trgm_idx;
