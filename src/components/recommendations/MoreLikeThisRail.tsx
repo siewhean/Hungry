@@ -1,6 +1,7 @@
 import { View, type TextStyle } from "react-native";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
+import { railSnapProps } from "@/components/discover/home/homeLayout";
 import { AccessibleImage, AppText, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { formatAwayLabel } from "@/features/detail/similarDishes";
@@ -110,7 +111,7 @@ export function MoreLikeThisRail({
     );
   };
   return (
-    <View style={{ gap: spacing[3] }} testID={testID}>
+    <View style={{ gap: spacing[2] }} testID={testID}>
       <View style={{ gap: spacing[1] }}>
         <AppText variant="h2" accessibilityRole="header" numberOfLines={2}>
           {title}
@@ -128,6 +129,7 @@ export function MoreLikeThisRail({
         resetKey={title}
         style={{ marginHorizontal: -spacing[4] }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+        {...railSnapProps(resolvedWidth, spacing[3])}
         renderItem={renderTile}
       />
     </View>

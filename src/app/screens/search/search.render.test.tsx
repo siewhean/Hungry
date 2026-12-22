@@ -27,7 +27,11 @@ import type {
   CatalogRawDishCard,
   CatalogRawVenueCard,
 } from "@/lib/services/catalog";
-import { CatalogRateLimitedError, CatalogReleaseExpiredError } from "@/lib/services/catalog";
+import {
+  CatalogRateLimitedError,
+  CatalogReleaseExpiredError,
+  CatalogUnavailableError,
+} from "@/lib/services/catalog";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import type { MoodSearchIntent } from "@/types/domain";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -282,7 +286,7 @@ function stallCard(id: string, overrides: Partial<CatalogRawVenueCard> = {}): Ca
   };
 }
 
-test("stall cards show the matched dish and the main price, and open the stall (SR4-3, SR4-4, SR4-8, SR4-9)", async () => {
+test("stall cards show the main price without the matched menu item, and open the stall (SR4-3, SR4-4, SR4-8, SR4-9)", async () => {
   stubCatalog({
     listVenues: async () =>
       page([
@@ -297,7 +301,8 @@ test("stall cards show the matched dish and the main price, and open the stall (
   });
   const view = await renderResults({ browseMode: "stalls", initialQuery: "laksa" });
   await wait(400);
-  assert.match(view.text(), /Signature Laksa · S\$6\.00/, "the dish that matched the query");
+  assert.doesNotMatch(view.text(), /Signature Laksa/, "menu item is not shown below stall name");
+  assert.match(view.text(), /Mains around S\$5\.00/, "the typical price of the mains");
   assert.match(view.text(), /Mains around S\$7\.50/, "the typical price of the mains");
   // A stall with a logo shows it; one without falls back to its initials.
   assert.equal(view.findByLabel("Laksa House v1 stall logo unavailable"), null);
@@ -773,7 +778,7 @@ test("a card with no rating shows no rating, and both cards are the same size (S
   assert.equal(rated.style.height, unrated.style.height, "the cards are one height");
 });
 
-test("the offline copy keeps the catalog page for a stall tap", async () => {
+test("a stall tap opens the stall page, whatever release the list came from", async () => {
   stubCatalog({
     listVenues: async () => ({
       ...page([stallCard("v1")]),
@@ -786,8 +791,41 @@ test("the offline copy keeps the catalog page for a stall tap", async () => {
   await view.press(view.findByLabel(/^Laksa House v1,/));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["CatalogRawDetail", { kind: "venue", id: "v1", releaseId: "excel-fallback-1" }],
+    args: ["StallDetail", { venueId: "v1" }],
   });
+});
+
+test("a dish tap opens the dish page, whatever release the list came from", async () => {
+  for (const releaseId of ["release-1", "excel-fallback-v1"]) {
+    stubCatalog({ listDishes: async () => ({ ...page([dishCard("1")]), releaseId }) });
+    const view = await renderResults({ browseMode: "dishes" });
+    await view.press(view.findByLabel(/^Dish 1\b/));
+    const call = view.navigation.calls.at(-1);
+    assert.equal(call?.method, "navigate", releaseId);
+    assert.equal(call?.args[0], "DishDetail", releaseId);
+    assert.equal((call?.args[1] as { dishId?: string }).dishId, "1", releaseId);
+    cleanup();
+    restore?.();
+  }
+});
+
+test("a failed search shows Catalog unavailable with Retry, and Retry reads again", async () => {
+  let reads = 0;
+  stubCatalog({
+    listDishes: async () => {
+      reads += 1;
+      if (reads === 1) throw new CatalogUnavailableError();
+      return page([dishCard("1")]);
+    },
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await wait(300);
+  assert.match(view.text(), /Catalog unavailable/);
+  assert.doesNotMatch(view.text(), /Dish 1/);
+  await view.press(view.findByText("Retry"));
+  await wait(300);
+  assert.match(view.text(), /Dish 1/);
+  assert.doesNotMatch(view.text(), /Catalog unavailable/);
 });
 
 test("Search home: a stall suggestion with a venue id opens the stall; a chain's name searches", async () => {
@@ -866,7 +904,6 @@ test("Search home types ahead: Search “xyz” first, then the top dishes and s
         source: "search_typeahead",
         // The row names the stall, so the dish page starts its stall read with the dish read.
         prefill: { name: "Curry Laksa", price: 5.5, venueId: "venue-1", venueName: "Laksa House" },
-        catalogFallback: { releaseId: "release-1" },
       },
     ],
   });

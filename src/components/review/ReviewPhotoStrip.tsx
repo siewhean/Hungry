@@ -15,6 +15,8 @@ interface ReviewPhotoStripProps {
   size?: number;
   /** A title above the row ("Photos from reviews"). It goes with the row when no photo is left. */
   heading?: string;
+  /** Horizontal parent padding to bleed past so the strip scrolls edge-to-edge. */
+  bleedHorizontal?: number;
 }
 
 /**
@@ -28,6 +30,7 @@ export function ReviewPhotoStrip({
   subject,
   size = 72,
   heading,
+  bleedHorizontal = 0,
 }: ReviewPhotoStripProps) {
   const { palette, radii, spacing } = useHungryTheme();
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -64,7 +67,11 @@ export function ReviewPhotoStrip({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: spacing[2] }}
+        style={bleedHorizontal > 0 ? { marginHorizontal: -bleedHorizontal } : undefined}
+        contentContainerStyle={{
+          gap: spacing[2],
+          ...(bleedHorizontal > 0 ? { paddingHorizontal: bleedHorizontal } : {}),
+        }}
       >
         {pairs.map((pair, index) => (
           <Pressable

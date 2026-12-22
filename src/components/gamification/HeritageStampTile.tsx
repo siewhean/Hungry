@@ -1,7 +1,10 @@
 import { Pressable, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import { PassportStampArt } from "@/components/gamification/PassportStampArt";
 import { AppText } from "@/components/ui/AppText";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { staggerDelay, usePressScale, useRiseIn } from "@/lib/motion/uiMotion";
 import { useHungryTheme } from "@/theme";
 
 type Props = {
@@ -18,6 +21,9 @@ type Props = {
   onPress?: () => void;
   /** The tile whose details are open. */
   selected?: boolean;
+  /** Position in the stamp grid for staggered entrance. */
+  index?: number;
+  reduceMotion?: boolean;
 };
 
 /** One circular stamp in the Passport's three-column "Heritage Stamps" grid. */
@@ -31,52 +37,68 @@ export function HeritageStampTile({
   level,
   onPress,
   selected = false,
+  index = 0,
+  reduceMotion = false,
 }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const prefersReducedMotion = useReduceMotion();
+  const shouldReduceMotion = reduceMotion || prefersReducedMotion;
+  const entranceStyle = useRiseIn(shouldReduceMotion, {
+    delay: staggerDelay(index, 35, 8),
+    duration: 240,
+    distance: 8,
+  });
+  const pressScale = usePressScale(shouldReduceMotion, 0.96);
   const ring = Math.min(84, width - spacing[3]);
+
   return (
-    <Pressable
-      accessible
-      accessibilityRole={onPress ? "button" : undefined}
-      accessibilityState={onPress ? { expanded: selected } : undefined}
-      accessibilityHint={onPress ? "Shows when you earned it and the stalls that count" : undefined}
-      accessibilityLabel={`${title}, ${subtitle}. ${earned ? detail : "Locked"}`}
-      disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        alignItems: "center",
-        backgroundColor: earned ? palette.surface : palette.bgSoft,
-        borderColor: selected ? palette.orange : palette.border,
-        borderRadius: componentRadii.card,
-        borderWidth: selected ? 1.5 : 1,
-        gap: spacing[1],
-        opacity: (earned ? 1 : 0.72) * (pressed ? 0.85 : 1),
-        paddingHorizontal: spacing[1.5],
-        paddingVertical: spacing[3],
-        transform: [{ scale: pressed ? 0.97 : 1 }],
-        width,
-      })}
-    >
-      <View style={{ marginBottom: spacing[1] }}>
-        <PassportStampArt categoryId={categoryId} level={level} earned={earned} size={ring} />
-      </View>
-      <AppText variant="bodySmallBold" numberOfLines={2} style={{ textAlign: "center" }}>
-        {title}
-      </AppText>
-      <AppText variant="micro" tone="muted" numberOfLines={1} style={{ textAlign: "center" }}>
-        {subtitle}
-      </AppText>
-      <AppText
-        variant="micro"
-        numberOfLines={1}
-        style={{
-          color: earned ? palette.orangeText : palette.textMuted,
-          fontWeight: "800",
-          textAlign: "center",
-        }}
+    <Animated.View style={[entranceStyle, pressScale.animatedStyle]}>
+      <Pressable
+        accessible
+        accessibilityRole={onPress ? "button" : undefined}
+        accessibilityState={onPress ? { expanded: selected } : undefined}
+        accessibilityHint={
+          onPress ? "Shows when you earned it and the stalls that count" : undefined
+        }
+        accessibilityLabel={`${title}, ${subtitle}. ${earned ? detail : "Locked"}`}
+        disabled={!onPress}
+        onPress={onPress}
+        onPressIn={onPress ? pressScale.onPressIn : undefined}
+        onPressOut={onPress ? pressScale.onPressOut : undefined}
+        style={({ pressed }) => ({
+          alignItems: "center",
+          backgroundColor: earned ? palette.surface : palette.bgSoft,
+          borderColor: selected ? palette.orange : palette.border,
+          borderRadius: componentRadii.card,
+          borderWidth: selected ? 1.5 : 1,
+          gap: spacing[1],
+          opacity: (earned ? 1 : 0.72) * (pressed ? 0.9 : 1),
+          paddingHorizontal: spacing[1.5],
+          paddingVertical: spacing[3],
+          width,
+        })}
       >
-        {earned ? detail : "Locked"}
-      </AppText>
-    </Pressable>
+        <View style={{ marginBottom: spacing[1] }}>
+          <PassportStampArt categoryId={categoryId} level={level} earned={earned} size={ring} />
+        </View>
+        <AppText variant="bodySmallBold" numberOfLines={2} style={{ textAlign: "center" }}>
+          {title}
+        </AppText>
+        <AppText variant="micro" tone="muted" numberOfLines={1} style={{ textAlign: "center" }}>
+          {subtitle}
+        </AppText>
+        <AppText
+          variant="micro"
+          numberOfLines={1}
+          style={{
+            color: earned ? palette.orangeText : palette.textMuted,
+            fontWeight: "800",
+            textAlign: "center",
+          }}
+        >
+          {earned ? detail : "Locked"}
+        </AppText>
+      </Pressable>
+    </Animated.View>
   );
 }

@@ -48,6 +48,7 @@ import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useSessionStore } from "@/store/useSessionStore";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { getDistanceMetersFromCoordinates } from "@/lib/geo/distance";
+import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import {
@@ -999,6 +1000,7 @@ export function ReviewFeedScreen({
     if (allReviews.length === 0 && !searchQuery) {
       trackAnalyticsEvent("review_empty_state_cta_pressed", {});
     }
+    useReviewDraftStore.getState().resetDraft();
     openComposer();
   }, [allReviews.length, openComposer, searchQuery]);
 

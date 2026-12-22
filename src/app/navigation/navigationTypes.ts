@@ -202,15 +202,12 @@ export type RootStackParamList = {
     source?: DishDetailSource;
     /** What the card already knows: the page paints it at once and starts the stall reads. */
     prefill?: DishPrefill;
-    /** Opened from a catalog card: a dish page that can't be found shows the catalog record. */
-    catalogFallback?: { releaseId?: string };
   };
   /** Every written review of one dish, paged, with sort and a photo filter. */
   DishReviews: { dishId: string };
   Reviews: undefined;
   AdaptiveTasteQuiz: undefined;
   HandleLink: { handle: string; invite?: boolean };
-  CatalogRawDetail: { kind: "dish" | "venue"; id: string; releaseId?: string };
   SearchHome: undefined;
   SearchResults:
     | {

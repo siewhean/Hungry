@@ -47,7 +47,6 @@ before(async () => {
   });
   params = {
     postRoute: { postId: post.id, updateId: "u1" },
-    catalogDish: { kind: "dish", id: dish.id, releaseId: "r1" },
     checklist: { checklistId: checklist.id },
     checklistPicker: { checklistId: checklist.id, mode: "dish" },
     dish: { id: dish.id },

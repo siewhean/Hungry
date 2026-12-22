@@ -36,9 +36,9 @@ test("on a phone it is gesture-handler's ScrollView, so two rows can be swiped a
   assert.doesNotMatch(rail, /<ScrollView\s+horizontal/);
 });
 
-test("RailScrollView lets native scrolling consume a touch during momentum", () => {
+test("RailScrollView allows deliberate taps while decelerating", () => {
   const source = readFileSync("src/components/ui/RailScrollView.tsx", "utf8");
-  assert.doesNotMatch(source, /allowTapsWhileScrolling/);
+  assert.match(source, /allowTapsWhileScrolling\s*=\s*true/);
   const patch = readFileSync("patches/react-native+0.86.3.patch", "utf8");
   assert.match(patch, /this\._isAnimating\(\) && this\.props\.allowTapsWhileScrolling !== true/);
 });

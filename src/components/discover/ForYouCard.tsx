@@ -31,7 +31,7 @@ export function ForYouCard({
   width,
   measureCatalogPaint,
 }: ForYouCardProps) {
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
   const railPress = useRailPress({ onPress });
   const { dish } = pick;
   const paint = useCatalogHomeCardVisibility(Boolean(measureCatalogPaint) && dish.price > 0);
@@ -58,21 +58,24 @@ export function ForYouCard({
       }`}
       {...railPress}
       onPressIn={onPressIn}
-      style={{
-        backgroundColor: palette.surface,
-        borderColor: palette.border,
-        borderRadius: componentRadii.card,
-        borderWidth: 1,
-        overflow: "hidden",
-        ...(width ? { width } : {}),
-      }}
+      style={[
+        shadows.card,
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: componentRadii.card,
+          borderWidth: colorScheme === "dark" ? 0 : 1,
+          overflow: "hidden",
+          ...(width ? { width } : {}),
+        },
+      ]}
       testID="for-you-card"
     >
       <View
         style={{
           alignItems: "center",
           backgroundColor: palette.bgSoft,
-          height: width ? Math.round(width * 0.78) : 220,
+          height: width ? width : 220,
           justifyContent: "center",
           overflow: "hidden",
         }}

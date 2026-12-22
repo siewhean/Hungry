@@ -290,16 +290,20 @@ test("sign-up confirmation uses a distinct path that opens email verification", 
   assert.deepEqual(parseAuthCallbackParams("auth/confirm"), {});
 });
 
-test("catalog detail deep links validate kind and id", () => {
+test("old catalog deep links open the dish or stall page and reject other kinds", () => {
   const linking = createRootLinking("exp://127.0.0.1:8081/--/");
-  assert.deepEqual(linking.getStateFromPath("catalog/venue/venue-1")?.routes?.[0], {
-    name: "CatalogRawDetail",
-    params: { kind: "venue", id: "venue-1" },
+  assert.deepEqual(linking.getStateFromPath("catalog/venue/venue-1")?.routes?.[1], {
+    name: "StallDetail",
+    params: { venueId: "venue-1" },
+  });
+  assert.deepEqual(linking.getStateFromPath("catalog/dish/dish-1")?.routes?.[1], {
+    name: "DishDetail",
+    params: { dishId: "dish-1", source: "deep_link" },
   });
   assert.equal(linking.getStateFromPath("catalog/menu/venue-1"), undefined);
   assert.equal(linking.getStateFromPath("catalog/dish/<script>"), undefined);
   // Legacy dish/venue routes always open the full DishDetail / StallDetail screens
-  // (including in supabase mode), while /catalog/:kind/:id opens CatalogRawDetail.
+  // (including in supabase mode), and old /catalog/:kind/:id links open the same screens.
   assert.equal(linking.getStateFromPath("dish/dish-1")?.routes?.[1]?.name, "DishDetail");
   assert.equal(linking.getStateFromPath("venue/venue-1")?.routes?.[1]?.name, "StallDetail");
   assert.equal(linking.getStateFromPath("stall/venue-1")?.routes?.[1]?.name, "StallDetail");

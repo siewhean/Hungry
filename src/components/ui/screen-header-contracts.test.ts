@@ -742,7 +742,7 @@ test("Discover V1 contract: browse cards open the image-feed browse mode", () =>
   assert.match(searchResults, /<FlashList[\s\S]*numColumns=\{2\}/);
   // Edge to edge: each cell is half the screen.
   assert.match(searchResults, /const itemWidth = width \/ 2;/);
-  assert.match(searchResults, /navigation\.navigate\("CatalogRawDetail"/);
+  assert.match(searchResults, /navigation\.navigate\("DishDetail"/);
   assert.match(searchResults, /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/);
   assert.doesNotMatch(searchResults, /Dishes nearby/);
   assert.doesNotMatch(searchResults, /Stalls & restaurants nearby/);

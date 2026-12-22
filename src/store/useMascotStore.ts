@@ -6,6 +6,7 @@ import {
   recordDistinctDishTry,
   type DishCostumeMatchInput,
 } from "@/features/mascot/costumeUnlocks";
+import type { AchievementId } from "@/features/achievements/achievements";
 import type { NoodleCostumeSlug } from "@/features/paywall/munchyCostumeMeta";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
@@ -13,12 +14,14 @@ import { hungryPersistStorage } from "./persistStorage";
 
 export interface MascotWardrobeHydration {
   equippedCostumeSlug?: NoodleCostumeSlug | null;
+  equippedFlairAchievementId?: AchievementId | null;
   triedDishIdsByCostume?: Partial<Record<NoodleCostumeSlug, string[]>>;
   unlockedSlugs?: NoodleCostumeSlug[];
 }
 
 export interface MascotState {
   equippedCostumeSlug: NoodleCostumeSlug | null;
+  equippedFlairAchievementId: AchievementId | null;
   triedDishIdsByCostume: Partial<Record<NoodleCostumeSlug, string[]>>;
   unlockedSlugs: NoodleCostumeSlug[];
   pendingUnlockSlug: NoodleCostumeSlug | null;
@@ -26,6 +29,8 @@ export interface MascotState {
   recordDishTry: (dish: DishCostumeMatchInput) => NoodleCostumeSlug[];
   /** Equips an unlocked costume (or null for Classic). Rejects locked costumes. */
   equipCostume: (slug: NoodleCostumeSlug | null) => boolean;
+  /** Equips or clears an unlocked Milestone medal flair badge on the Munchy stage. */
+  equipAchievementFlair: (id: AchievementId | null) => void;
   /** Hydrates wardrobe state from server or historical tries. */
   hydrateWardrobe: (data: MascotWardrobeHydration) => void;
   /** Dismisses the celebratory unlock modal. */
@@ -36,6 +41,7 @@ export interface MascotState {
 
 const INITIAL_STATE = {
   equippedCostumeSlug: null as NoodleCostumeSlug | null,
+  equippedFlairAchievementId: null as AchievementId | null,
   triedDishIdsByCostume: {} as Partial<Record<NoodleCostumeSlug, string[]>>,
   unlockedSlugs: [] as NoodleCostumeSlug[],
   pendingUnlockSlug: null as NoodleCostumeSlug | null,
@@ -93,6 +99,9 @@ export const useMascotStore = create<MascotState>()(
         void syncEquippedCostumeRemote(slug);
         return true;
       },
+      equipAchievementFlair: (id) => {
+        set({ equippedFlairAchievementId: id });
+      },
       hydrateWardrobe: (data) => {
         set((state) => {
           const unlocked = Array.from(
@@ -137,6 +146,7 @@ export const useMascotStore = create<MascotState>()(
       storage: hungryPersistStorage,
       partialize: (state) => ({
         equippedCostumeSlug: state.equippedCostumeSlug,
+        equippedFlairAchievementId: state.equippedFlairAchievementId,
         triedDishIdsByCostume: state.triedDishIdsByCostume,
         unlockedSlugs: state.unlockedSlugs,
       }),

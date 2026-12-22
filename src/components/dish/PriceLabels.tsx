@@ -27,14 +27,12 @@ interface PriceBasisTagProps {
  */
 export function PriceBasisTag({ basis, form = "short" }: PriceBasisTagProps) {
   const { palette, radii, spacing } = useHungryTheme();
-  if (!basis) return null;
+  if (!basis || basis === "counter") return null;
   const copy = priceBasisCopy(basis);
   const tone =
-    basis === "counter"
-      ? { bg: palette.successSoft, border: palette.success, text: palette.successText }
-      : basis === "delivery"
-        ? { bg: palette.warningSoft, border: palette.warning, text: palette.warningText }
-        : { bg: palette.surfaceRaised, border: palette.border, text: palette.textSecondary };
+    basis === "delivery"
+      ? { bg: palette.warningSoft, border: palette.warning, text: palette.warningText }
+      : { bg: palette.surfaceRaised, border: palette.border, text: palette.textSecondary };
   const small = form === "short";
   return (
     <View

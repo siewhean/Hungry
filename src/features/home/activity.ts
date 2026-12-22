@@ -9,6 +9,21 @@ export type ActivityUpdateKind =
   | "catalog_correction";
 export type ActivityItemType = "update";
 
+export type ActivityCorrectionDetail = {
+  correctionId: string;
+  venueId: string;
+  venueName: string;
+  venueAddress?: string;
+  operatingStatus?: string;
+  dishId?: string;
+  dishName?: string;
+  kind: string;
+  status: string;
+  note?: string;
+  resolvedAt?: string;
+  changeSummary: string;
+};
+
 export type ActivityUpdate = {
   id: string;
   kind: ActivityUpdateKind;
@@ -21,6 +36,7 @@ export type ActivityUpdate = {
   target: string;
   time: string;
   unread?: boolean;
+  correctionDetail?: ActivityCorrectionDetail;
 };
 
 export const ACTIVITY_UPDATES: ActivityUpdate[] = [
@@ -87,6 +103,7 @@ export type ActivityEventRecord = {
   postId?: string;
   readAt?: string;
   createdAt: string;
+  correctionDetail?: ActivityCorrectionDetail;
 };
 
 const ACTIVITY_EVENT_TEXT: Record<ActivityEventRecord["eventType"], string> = {
@@ -117,29 +134,39 @@ export function mapActivityEventToUpdate(event: ActivityEventRecord): ActivityUp
             : event.eventType === "catalog_correction_resolved"
               ? "catalog_correction"
               : "comment";
+  const isCorrection = event.eventType === "catalog_correction_resolved";
+  const detail = event.correctionDetail;
+  const correctionTarget = detail
+    ? [detail.dishName, detail.venueName].filter(Boolean).join(" · ")
+    : isCorrection
+      ? "Tap to view update details"
+      : "";
+
   return {
     id: event.id,
     kind,
     postId: event.postId ?? (event.targetType === "post" ? event.targetId : ""),
     actorId: event.actorId,
     // The board row is about you: it is titled by the board, not by your own name.
-    actorName:
-      event.eventType === "catalog_correction_resolved"
-        ? "Hungry"
-        : event.eventType === "board_top_ten"
-          ? "This week's board"
-          : event.actorName,
-    actorAvatarUrl:
-      event.eventType === "catalog_correction_resolved" ? undefined : event.actorAvatarUrl,
-    text: ACTIVITY_EVENT_TEXT[event.eventType] ?? "interacted with you",
+    actorName: isCorrection
+      ? "Hungry"
+      : event.eventType === "board_top_ten"
+        ? "This week's board"
+        : event.actorName,
+    actorAvatarUrl: isCorrection ? undefined : event.actorAvatarUrl,
+    text:
+      isCorrection && detail
+        ? detail.changeSummary
+        : (ACTIVITY_EVENT_TEXT[event.eventType] ?? "interacted with you"),
     target:
       event.eventType === "follow_request"
         ? "Review follow requests"
         : event.eventType === "board_top_ten"
           ? "See the Leaderboard"
-          : "",
+          : correctionTarget,
     time: event.createdAt,
     unread: !event.readAt,
+    ...(detail ? { correctionDetail: detail } : {}),
   };
 }
 

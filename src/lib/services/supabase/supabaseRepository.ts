@@ -1,4 +1,5 @@
 import { repairCatalogueText } from "@/lib/services/catalogText";
+import { stripDeliveryPriceNote } from "@/features/detail/dishDescription";
 import { toHalalStatus, toPriceBasis } from "@/features/detail/priceBasis";
 import { runRecommendationPipeline } from "@/lib/ai/tasteEngine";
 import { getDistanceMetersFromBuildingId } from "@/lib/geo/distance";
@@ -337,7 +338,8 @@ function mapDish(row: Row, venue?: VenueSummary, presentation?: DishPresentation
     tasteConfidence: presentation?.tasteConfidence,
     dietaryFlags: presentation?.dietaryFlags ?? [],
     gallery: gallery.length > 0 ? gallery : imageUrl ? [imageUrl] : [],
-    description: repairCatalogueText(toString(row.description)) || undefined,
+    description:
+      stripDeliveryPriceNote(repairCatalogueText(toString(row.description))) || undefined,
     mustOrder: toBool(row.must_order),
     availabilityFlags: toStringArray(row.availability_flags),
     reviews: [],
@@ -464,8 +466,15 @@ function mapRpcVenue(row: Row): VenueSummary {
     address: toString(row.address, toString(building.address)) || undefined,
     postalCode: toString(row.postal_code, toString(building.postalCode)) || undefined,
     openingSchedule: toVenueOpeningSchedule(row.opening_schedule),
+    ...(toStringArray(row.cuisine_tags).length
+      ? { cuisineTags: toStringArray(row.cuisine_tags) }
+      : {}),
     ...(toStringArray(row.dietary_tags).length
       ? { dietaryTags: toStringArray(row.dietary_tags) }
+      : {}),
+    ...(toNumber(row.google_rating) !== null ? { googleRating: toNumber(row.google_rating)! } : {}),
+    ...(toNumber(row.google_review_count) !== null
+      ? { googleReviewCount: toNumber(row.google_review_count)! }
       : {}),
     latitude: toOptionalCoordinate(row.latitude ?? building.latitude),
     longitude: toOptionalCoordinate(row.longitude ?? building.longitude),
@@ -613,7 +622,8 @@ function mapBuildingDetail(row: Row): BuildingDetail {
     address: toString(row.address),
     postalCode: toString(row.postal_code),
     operatingHours: toString(row.operating_hours),
-    description: repairCatalogueText(toString(row.description)) || undefined,
+    description:
+      stripDeliveryPriceNote(repairCatalogueText(toString(row.description))) || undefined,
     famousDishes: toStringArray(row.famous_dishes),
     totalStalls: toNumber(row.total_stalls, building.venueCount),
     openStalls: toNumber(row.open_stalls),

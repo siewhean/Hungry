@@ -62,6 +62,8 @@ import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useProfileStore } from "@/store/useProfileStore";
+import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
+import { resolveSearchQueryToIntent } from "@/lib/ai/searchIntentVector";
 import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -341,6 +343,17 @@ export function DishSearchScreen() {
     Keyboard.dismiss();
     // The results grid saves a submitted query as a recent search, once it commits it.
     const trimmedQuery = query.trim();
+    if (trimmedQuery) {
+      const resolved = resolveSearchQueryToIntent(trimmedQuery);
+      useFeedFeedbackStore.getState().recordSearchIntent({
+        query: trimmedQuery,
+        foodFamily: resolved?.foodFamily ?? selectedCategory,
+        cuisineTag: resolved?.cuisineTag,
+        tasteVector: resolved?.tasteVector,
+        weight: source === "search_suggestion" ? 0.9 : 0.75,
+        source: source === "search_suggestion" ? "search_suggestion" : "search_query",
+      });
+    }
     navigation.navigate("SearchResults", {
       browseMode,
       initialQuery: trimmedQuery || undefined,
@@ -399,21 +412,11 @@ export function DishSearchScreen() {
       position,
       first_letter: firstLetterText,
     });
-    // The offline copy has only the read-only catalog page.
-    if (matches.releaseId?.startsWith("excel-fallback")) {
-      navigation.navigate("CatalogRawDetail", {
-        kind: "dish",
-        id: dish.id,
-        releaseId: matches.releaseId,
-      });
-      return;
-    }
     navigation.navigate("DishDetail", {
       dishId: dish.id,
       source: "search_typeahead",
       // The row names the stall, so the dish page starts the stall reads with the dish read.
       prefill: dishPrefillFrom(dish),
-      catalogFallback: { releaseId: matches.releaseId },
     });
   };
 
@@ -424,14 +427,6 @@ export function DishSearchScreen() {
       position,
       first_letter: firstLetterText,
     });
-    if (matches.releaseId?.startsWith("excel-fallback")) {
-      navigation.navigate("CatalogRawDetail", {
-        kind: "venue",
-        id: stall.id,
-        releaseId: matches.releaseId,
-      });
-      return;
-    }
     navigation.navigate("StallDetail", { venueId: stall.id });
   };
 
@@ -774,7 +769,10 @@ export function DishSearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Clear recent searches"
                 hitSlop={12}
-                onPress={clearSearchHistory}
+                onPress={() => {
+                  clearSearchHistory();
+                  useFeedFeedbackStore.getState().clearSessionIntents();
+                }}
               >
                 <AppText tone="secondary" variant="bodySmall">
                   Clear all
@@ -936,21 +934,10 @@ export function DishSearchScreen() {
                     position,
                     variant: featuredVariant,
                   });
-                  // The dish page, with the catalog record as the fallback if it can't load.
-                  // The offline copy has only the read-only catalog page.
-                  if (featured.releaseId?.startsWith("excel-fallback")) {
-                    navigation.navigate("CatalogRawDetail", {
-                      kind: "dish",
-                      id: dish.id,
-                      releaseId: featured.releaseId,
-                    });
-                    return;
-                  }
                   navigation.navigate("DishDetail", {
                     dishId: dish.id,
                     source: "search_featured",
                     prefill: dishPrefillFrom(dish),
-                    catalogFallback: { releaseId: featured.releaseId },
                   });
                 }}
                 style={[

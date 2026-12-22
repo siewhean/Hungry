@@ -88,10 +88,10 @@ test("recommend is unanswered by default and derived from the rating when skippe
 test("review editor: dish required, stars optional, modal picker and protected draft", async () => {
   const review = read("src/app/screens/review/ReviewScreen.tsx");
   const order = [
-    // Choose the dish and offer stars before the expanded photo and text fields.
+    // Dish anchor, then photo strip, star rating, and open review text in the main card.
     "{dishSection}",
-    "{ratingSection}",
     "{photoSection}",
+    "{ratingSection}",
     "{textSection}",
   ];
   assert.match(review, /title="Photo \(optional\)"/);
@@ -105,12 +105,9 @@ test("review editor: dish required, stars optional, modal picker and protected d
   assert.equal(firstMissingReviewField(true), null);
   assert.match(
     review,
-    /showFullReview \? "Publish" : draft\.rating > 0 \? "Save rating" : "I ate this"/,
+    /hasWordsOrPhotos \|\| isPrivateDiaryPending\s*\?\s*"Publish"\s*:\s*draft\.rating > 0\s*\?\s*"Save rating"\s*:\s*"I ate this"/,
   );
-  assert.match(
-    review,
-    /label="Add words or a photo"[\s\S]*?onPress=\{\(\) => setExpandedReview\(true\)\}/,
-  );
+  assert.doesNotMatch(review, /label="Add words or a photo"/);
   assert.match(review, /rating: draft\.rating \|\| null/);
   for (const section of ["Recent", "Saved", "Nearby in Jurong West"]) {
     assert.ok(review.includes(`title: "${section}"`), section);

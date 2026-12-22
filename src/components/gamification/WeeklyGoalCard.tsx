@@ -10,6 +10,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { PartyPopper } from "@/components/ui/appSymbolIcons";
 
+import { AnimatedProgressBar } from "@/components/gamification/AnimatedProgressBar";
 import { AppText } from "@/components/ui";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import type { WeeklyGoalProgress } from "@/features/passport/weeklyGoal";
@@ -88,23 +89,14 @@ export function WeeklyGoalCard({
         </AppText>
       </View>
 
-      <View
-        style={{
-          backgroundColor: palette.border,
-          borderRadius: radii.pill,
-          height: 8,
-          overflow: "hidden",
-        }}
-      >
-        <View
-          style={{
-            backgroundColor: palette.orange,
-            borderRadius: radii.pill,
-            height: 8,
-            width: `${ratio * 100}%`,
-          }}
-        />
-      </View>
+      <AnimatedProgressBar
+        fraction={ratio}
+        minStarterFraction={0.08}
+        height={8}
+        fillColor={palette.orange}
+        trackColor={palette.border}
+        reduceMotion={reduceMotion}
+      />
 
       {progress.completed ? (
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>

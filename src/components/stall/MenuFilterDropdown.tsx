@@ -125,43 +125,45 @@ export function MenuFilterDropdown({
             ) : null}
           </View>
 
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel="Category"
-            style={{ gap: spacing[1] }}
-          >
-            <AppText variant="bodySmallBold" tone="secondary">
-              Category
-            </AppText>
-            {categories.map((category) => {
-              const selected = category === activeCategory;
-              return (
-                <Pressable
-                  key={category}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  accessibilityLabel={category === allCategory ? "All dishes" : category}
-                  onPress={() => {
-                    selectHaptic();
-                    onCategoryChange(category);
-                  }}
-                  style={({ pressed }) => ({
-                    alignItems: "center",
-                    backgroundColor: pressed ? palette.bgSoft : "transparent",
-                    borderRadius: componentRadii.input,
-                    flexDirection: "row",
-                    minHeight: 48,
-                    paddingHorizontal: spacing[2],
-                  })}
-                >
-                  <AppText variant={selected ? "bodyBold" : "body"} style={{ flex: 1 }}>
-                    {category === allCategory ? "All dishes" : category}
-                  </AppText>
-                  {selected ? <SelectedSymbol color={palette.orange} size={18} /> : null}
-                </Pressable>
-              );
-            })}
-          </View>
+          {categories.length > 1 ? (
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel="Menu section"
+              style={{ gap: spacing[1] }}
+            >
+              <AppText variant="bodySmallBold" tone="secondary">
+                Menu section
+              </AppText>
+              {categories.map((category) => {
+                const selected = category === activeCategory;
+                return (
+                  <Pressable
+                    key={category}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={category === allCategory ? "All dishes" : category}
+                    onPress={() => {
+                      selectHaptic();
+                      onCategoryChange(category);
+                    }}
+                    style={({ pressed }) => ({
+                      alignItems: "center",
+                      backgroundColor: pressed ? palette.bgSoft : "transparent",
+                      borderRadius: componentRadii.input,
+                      flexDirection: "row",
+                      minHeight: 48,
+                      paddingHorizontal: spacing[2],
+                    })}
+                  >
+                    <AppText variant={selected ? "bodyBold" : "body"} style={{ flex: 1 }}>
+                      {category === allCategory ? "All dishes" : category}
+                    </AppText>
+                    {selected ? <SelectedSymbol color={palette.orange} size={18} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
 
           {dietaryOptions.length > 0 ? (
             <View style={{ gap: spacing[1] }}>

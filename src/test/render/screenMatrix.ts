@@ -23,7 +23,6 @@ export const KNOWN_RENDER_ERRORS: Record<KnownRenderError, { pattern: RegExp; wh
 
 export type ParamKey =
   | "postRoute"
-  | "catalogDish"
   | "checklist"
   | "checklistPicker"
   | "dish"
@@ -100,13 +99,6 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     file: "src/app/screens/auth/SignUpScreen.tsx",
     scenario: "user",
     expect: /Create account/,
-  },
-  {
-    name: "CatalogRawDetailScreen",
-    file: "src/app/screens/catalog/CatalogRawDetailScreen.tsx",
-    scenario: "user",
-    expect: /Chicken Rice/,
-    params: "catalogDish",
   },
   {
     name: "ChecklistDetailScreen",

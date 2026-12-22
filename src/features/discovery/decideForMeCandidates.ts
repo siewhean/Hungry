@@ -1,6 +1,7 @@
 import { getExperimentVariant } from "@/lib/experiments/experiments";
 import { filterSafeDishes } from "@/lib/ai/dietaryGate";
 import { hasPersonalTasteProfile, tasteMatchPercent } from "@/lib/ai/tasteEngine";
+import { multiInterestTasteMatch, type TasteCluster } from "@/lib/ai/multiInterestTaste";
 import { tasteWeight } from "@/lib/ai/tasteTrust";
 import { classifyMealCourse, mealCourseScoreAdjustment } from "@/features/discover/dishCourse";
 import {
@@ -39,11 +40,24 @@ const NO_TASTE_SCORE = 50;
 export function decideTasteScore(
   tasteVector: TasteVector,
   dish: Pick<DishDetail, "tasteVector" | "tasteConfidence" | "rating" | "reviewCount">,
+  options?: { clusters?: readonly TasteCluster[]; mealSlot?: MealSlot; nowMs?: number },
 ): number {
   const weight = tasteWeight(dish);
-  const fallback = dish.reviewCount > 0 ? (dish.rating / 5) * 100 : NO_TASTE_SCORE;
+  const fallback =
+    dish.reviewCount > 0 ? 48 + Math.min(10, (dish.rating / 5) * 10) : NO_TASTE_SCORE;
   if (weight === 0) return fallback;
-  return weight * tasteMatchPercent(tasteVector, dish.tasteVector) + (1 - weight) * fallback;
+  const effWeight = weight >= 0.7 ? Math.pow(weight, 0.7) : Math.min(0.45, weight * 1.15);
+  const fit =
+    options?.clusters && options.clusters.length > 0
+      ? multiInterestTasteMatch({
+          baseVector: tasteVector,
+          clusters: options.clusters,
+          mealSlot: options.mealSlot,
+          dishVector: dish.tasteVector,
+          nowMs: options.nowMs,
+        })
+      : tasteMatchPercent(tasteVector, dish.tasteVector);
+  return effWeight * fit + (1 - effWeight) * fallback;
 }
 
 /**

@@ -781,7 +781,7 @@ test("a failed picker search falls back to the cached catalog and is reported (R
   );
 });
 
-test("the editor opens in quick-log mode and expands to a full review (RA-1)", async () => {
+test("the editor opens with photo and words immediately visible while keeping quick-log and optional cards (RA-1)", async () => {
   const { first } = twoDishes();
   useReviewDraftStore.getState().selectDish(first.venueId, first.id);
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
@@ -789,11 +789,17 @@ test("the editor opens in quick-log mode and expands to a full review (RA-1)", a
   const quickLog = view.findByText("I ate this")?.closest("[role=button], button");
   assert.ok(quickLog, "quick log is available in the header");
   assert.notEqual(quickLog.getAttribute("aria-disabled"), "true");
-  assert.equal(view.findByText("Photo (optional)"), null);
-  await view.press(view.findByText("Add words or a photo"));
-  assert.ok(view.findByText("Publish"));
-  assert.ok(view.findByText("Photo (optional)"));
+  assert.ok(view.findByText("Photo (optional)"), "photo strip is visible immediately");
+  assert.ok(view.findByText("Your review"), "review box is visible immediately");
+  assert.equal(view.findByText("Add words or a photo"), null, "no hidden fold");
   assert.equal(view.findByText("Taste tags"), null, "tags are folded away");
+  assert.equal(
+    view.findByText("Use our guess for the rest"),
+    null,
+    "taste profile card starts collapsed",
+  );
+  await view.press(view.findByLabel("How did it taste?"));
+  assert.match(view.text(), /Dashed rings are our guess for your palate/);
   await view.press(view.findByLabel("Add more detail (optional)"));
   assert.ok(view.findByText("Taste tags"));
   assert.ok(view.findByText("Would you recommend it?"));

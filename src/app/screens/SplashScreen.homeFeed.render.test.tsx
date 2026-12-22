@@ -78,3 +78,25 @@ test("a signed-in diner warms one first page but leaves Splash without waiting f
   await view.settle();
   assert.equal(resets(navigation).length, 1);
 });
+
+test("a remembered route to a screen that no longer exists falls through to Home", async () => {
+  for (const returnRoute of [
+    { name: "CatalogRawDetail", params: { kind: "dish", id: "d1" } },
+    "CatalogRawDetail",
+  ]) {
+    installLiveProvider();
+    useSessionStore.setState({ returnRoute });
+    const navigation = createFakeNavigation();
+    const view = await renderScreen(SplashScreen as never, { name: "Splash", navigation });
+    await wait(900);
+    await view.settle();
+    assert.deepEqual(
+      resets(navigation).map((call) => call.args[0]),
+      [{ index: 0, routes: [{ name: "MainTabs", params: { screen: "Home" } }] }],
+    );
+    assert.equal(useSessionStore.getState().returnRoute, undefined);
+    await cleanup();
+    clearCachedDiscoverFeed();
+    resetServiceProvider();
+  }
+});

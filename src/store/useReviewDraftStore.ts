@@ -40,6 +40,8 @@ interface ReviewDraftState {
   setText: (text: string) => void;
   addPhoto: (uri: string) => void;
   removePhoto: (uri: string) => void;
+  /** Promotes one of the selected photos to index 0 (Food Portfolio cover). */
+  setCoverPhoto: (uri: string) => void;
   resetDraft: () => void;
   setSubmitting: (isSubmitting: boolean) => void;
   setVideoUri: (uri?: string) => void;
@@ -146,6 +148,16 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
             photos: state.draft.photos.filter((photoUri) => photoUri !== uri),
           },
         })),
+      setCoverPhoto: (uri) =>
+        set((state) => {
+          if (!state.draft.photos.includes(uri) || state.draft.photos[0] === uri) return state;
+          return {
+            draft: {
+              ...state.draft,
+              photos: [uri, ...state.draft.photos.filter((photoUri) => photoUri !== uri)],
+            },
+          };
+        }),
       setFeltTaste: (dishId, key, value) =>
         set((state) => {
           const values = state.feltTaste.dishId === dishId ? { ...state.feltTaste.values } : {};

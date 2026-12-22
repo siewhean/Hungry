@@ -89,15 +89,8 @@ test("R01-WRITE-01: favourite results are dropped when the account changes mid-w
 });
 
 test("R01-WRITE-01: favourite toasts follow the write result, never an optimistic guess", () => {
-  const catalogDetail = read("src/app/screens/catalog/CatalogRawDetailScreen.tsx");
   const dishDetail = read("src/app/screens/detail/DishDetailScreenV2.tsx");
   const favourites = read("src/app/screens/profile/SavedDishesSection.tsx");
-
-  assert.match(catalogDetail, /\{isDish && FEATURE_FLAGS\.favouritesEnabled \? \(/);
-  assert.match(
-    catalogDetail,
-    /const result = await toggleFavourite\(\s*\{ id: dish\.id, venueId: dish\.venueId \},\s*\{ surface: "catalog_detail" \},?\s*\);[\s\S]*?result\.status === "failed"[\s\S]*?tone: "error"/,
-  );
 
   assert.match(
     dishDetail,

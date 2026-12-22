@@ -1,12 +1,15 @@
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { TASTE_DIMENSIONS } from "@/constants/taste";
-import { FormSwitchRow, AppText, Button, SegmentedControl } from "@/components/ui";
-import { TasteRatingInput } from "@/components/review";
+import {
+  AnimatedSwitch,
+  AppSymbol,
+  AppText,
+  GlassSurface,
+  SegmentedPillControl,
+} from "@/components/ui";
 import { dishTypeWords, entryName } from "@/features/foodPortfolio/portfolioEntryActions";
 import type { Bite } from "@/lib/services/types";
 import { useHungryTheme } from "@/theme";
-import type { TasteKey } from "@/types/domain";
 
 /** Dishes a portfolio needs before its picks show as a label on reviews. */
 export const PORTFOLIO_LABEL_MIN_DISHES = 5;
@@ -18,12 +21,6 @@ type Props = {
   onToggle: (enabled: boolean) => void;
   /** A portfolio entry is a post, so it needs a photo. */
   hasPhoto: boolean;
-  felt: Partial<Record<TasteKey, number>>;
-  /** Our guess for each taste, shown as soft rings. */
-  suggestions?: Partial<Record<TasteKey, number>>;
-  onFeltChange: (key: TasteKey, value: number | undefined) => void;
-  /** Fills every taste still unanswered with our guess. */
-  onUseGuess: () => void;
   visibility: PortfolioEntryChoice;
   onVisibilityChange: (visibility: PortfolioEntryChoice) => void;
   /** The dish's type ("chicken rice"); without one the dish cannot be a best. */
@@ -44,18 +41,35 @@ export function bestSwitchDescription(
     : `Your first best ${dishTypeWords(foodType)}.`;
 }
 
+function portfolioDestinationSummary({
+  enabled,
+  visibility,
+  hasPhoto,
+}: {
+  enabled: boolean;
+  visibility: PortfolioEntryChoice;
+  hasPhoto: boolean;
+}): string {
+  if (!enabled) return "Posts as a public review only.";
+  if (visibility === "private") {
+    return hasPhoto
+      ? "Private diary entry on your Profile only."
+      : "Add a photo above to save a private diary entry.";
+  }
+  return hasPhoto
+    ? "Posts to Reviews & your Food Portfolio."
+    : "Posts to Reviews · add a photo to save in Portfolio.";
+}
+
 /**
- * "Add a dish" in the editor: put the dish in your Food Portfolio diary, Public or Only me, make it
- * your best of its dish type (naming the one it replaces), and rate the tastes if you like.
+ * Food Portfolio & visibility card in the Post composer: lets diners save the dish
+ * to their diary, choose Public vs Only me, and optionally crown it their #1 best
+ * for that dish type.
  */
 export function ReviewPortfolioSection({
   enabled,
   onToggle,
   hasPhoto,
-  felt,
-  suggestions,
-  onFeltChange,
-  onUseGuess,
   visibility,
   onVisibilityChange,
   foodType,
@@ -63,31 +77,52 @@ export function ReviewPortfolioSection({
   onMakeBestChange,
   currentBest,
 }: Props) {
-  const { spacing } = useHungryTheme();
-  const answered = TASTE_DIMENSIONS.filter(({ key }) => typeof felt[key] === "number").length;
+  const { palette, radii, spacing } = useHungryTheme();
   const canBeBest = Boolean(foodType?.trim()) && visibility === "public";
+  const summary = portfolioDestinationSummary({ enabled, visibility, hasPhoto });
 
   return (
-    <View style={{ gap: spacing[3] }} testID="review-portfolio-section">
-      <FormSwitchRow
-        label="Add to my Food Portfolio"
-        description="Keep this dish in the diary on your profile."
-        value={enabled}
-        onValueChange={onToggle}
-      />
+    <GlassSurface
+      testID="review-portfolio-section"
+      variant="regular"
+      borderRadius={radii.xl}
+      contentStyle={{ padding: spacing[4], gap: spacing[3] }}
+    >
+      <View style={styles.headerRow}>
+        <View
+          style={[styles.iconBadge, { backgroundColor: palette.bgSoft, borderRadius: radii.md }]}
+        >
+          <AppSymbol name="passport" size={18} color={palette.accentText} />
+        </View>
+        <View style={styles.headerCopy}>
+          <AppText variant="bodyBold">Add to my Food Portfolio</AppText>
+          <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
+            {summary}
+          </AppText>
+        </View>
+        <AnimatedSwitch
+          value={enabled}
+          onValueChange={onToggle}
+          accessibilityLabel="Add to my Food Portfolio"
+        />
+      </View>
+
       {enabled ? (
-        <View style={{ gap: spacing[4] }}>
-          {!hasPhoto ? (
-            <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
-              Add a photo above to put it in your portfolio too. Without one, only the review is
-              posted.
-            </AppText>
-          ) : null}
+        <View style={{ gap: spacing[3] }}>
+          <View style={[styles.divider, { backgroundColor: palette.border }]} />
+
           <View style={{ gap: spacing[2] }}>
-            <AppText variant="h3">Who can see it</AppText>
-            <SegmentedControl
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+              <AppSymbol
+                name={visibility === "private" ? "profilePrivate" : "profilePublic"}
+                size={16}
+                color={palette.textSecondary}
+              />
+              <AppText variant="bodySmallBold">Who can see it</AppText>
+            </View>
+            <SegmentedPillControl
               testID="review-portfolio-visibility"
-              accessibilityLabel="Who can see this dish"
+              glass
               options={[
                 { value: "public", label: "Public", accessibilityLabel: "Public" },
                 { value: "private", label: "Only me", accessibilityLabel: "Only me" },
@@ -95,38 +130,85 @@ export function ReviewPortfolioSection({
               value={visibility}
               onChange={onVisibilityChange}
             />
-            {visibility === "private" ? (
-              <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
-                {"Only you see it. It earns no points and can't be one of your bests."}
-              </AppText>
-            ) : null}
+            <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
+              {visibility === "private"
+                ? "Only you see it. It earns no points and can't be one of your bests."
+                : "Visible on Reviews and your public Food Portfolio."}
+            </AppText>
           </View>
+
           {canBeBest && foodType ? (
-            <FormSwitchRow
-              label={`Make this my best ${dishTypeWords(foodType)}`}
-              description={bestSwitchDescription(foodType, currentBest)}
-              value={makeBest}
-              onValueChange={onMakeBestChange}
-            />
+            <>
+              <View style={[styles.divider, { backgroundColor: palette.border }]} />
+              <View style={styles.bestRow}>
+                <View
+                  style={[
+                    styles.iconBadge,
+                    { backgroundColor: palette.bgSoft, borderRadius: radii.md },
+                  ]}
+                >
+                  <AppSymbol name="topRank" size={18} color={palette.accentText} />
+                </View>
+                <View style={styles.headerCopy}>
+                  <AppText variant="bodyBold">
+                    {`Make this my best ${dishTypeWords(foodType)}`}
+                  </AppText>
+                  <AppText variant="micro" tone="secondary">
+                    {bestSwitchDescription(foodType, currentBest)}
+                  </AppText>
+                </View>
+                <AnimatedSwitch
+                  value={makeBest}
+                  onValueChange={onMakeBestChange}
+                  accessibilityLabel={`Make this my best ${dishTypeWords(foodType)}`}
+                />
+              </View>
+            </>
           ) : null}
-          <View style={{ gap: spacing[2] }}>
-            <View style={{ gap: spacing[1] }}>
-              <AppText variant="h3">Rate the tastes (optional)</AppText>
-              <AppText variant="bodySmall" tone="secondary">
-                {answered} of {TASTE_DIMENSIONS.length} rated. Dashed rings are our guess for your
-                palate.
-              </AppText>
-            </View>
-            <TasteRatingInput values={felt} suggestions={suggestions} onChange={onFeltChange} />
-            {answered < TASTE_DIMENSIONS.length && suggestions ? (
-              <Button label="Use our guess for the rest" variant="secondary" onPress={onUseGuess} />
-            ) : null}
-          </View>
+
           <AppText variant="micro" tone="muted">
-            {`Your bests show on your reviews once your portfolio has ${PORTFOLIO_LABEL_MIN_DISHES} public dishes.`}
+            {`Add ${PORTFOLIO_LABEL_MIN_DISHES} public dishes to unlock your taste label on reviews.`}
           </AppText>
         </View>
       ) : null}
-    </View>
+    </GlassSurface>
   );
 }
+
+const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 44,
+  },
+  bestRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 44,
+  },
+  iconBadge: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+  },
+  photoCue: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  addPhotoPill: {
+    minHeight: 34,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

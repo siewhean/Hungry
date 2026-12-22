@@ -213,6 +213,29 @@ export const REVIEW_EDITOR_TAGS = [
   ...REVIEW_VALUE_TAGS,
 ];
 
+export type ReviewTagIconKey =
+  | "tasteSpicy"
+  | "tasteSavoury"
+  | "tasteRichBroth"
+  | "tasteHotFresh"
+  | "tasteChewyNoodles"
+  | "tasteSweet"
+  | "thumbsUp"
+  | "tasteWorthIt";
+
+export const REVIEW_TAG_META: Record<string, { icon: ReviewTagIconKey; hint: string }> = {
+  Spicy: { icon: "tasteSpicy", hint: "Noticeable heat" },
+  Savoury: { icon: "tasteSavoury", hint: "Deep umami" },
+  Rich: { icon: "tasteRichBroth", hint: "Full-bodied" },
+  Crispy: { icon: "tasteHotFresh", hint: "Crunchy bite" },
+  "Wok Hei": { icon: "tasteSpicy", hint: "Smoky wok char" },
+  Lemak: { icon: "tasteRichBroth", hint: "Creamy coconut" },
+  QQ: { icon: "tasteChewyNoodles", hint: "Springy texture" },
+  Jelak: { icon: "tasteSweet", hint: "Very heavy" },
+  Shiok: { icon: "thumbsUp", hint: "Hits the spot" },
+  "Good value": { icon: "tasteWorthIt", hint: "Worth the price" },
+};
+
 /** Most tags one review can carry. Mirrors the server check (reviews_validate_tags). */
 export const REVIEW_MAX_TAGS = 8;
 

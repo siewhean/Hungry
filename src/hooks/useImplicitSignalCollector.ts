@@ -1,170 +1,352 @@
 /**
- * Implicit Signal Collector Hook
+ * Implicit Signal Collector & Recommendation Funnel Telemetry
  *
- * Tracks behavioral signals (dwell time, scroll patterns, gallery interaction)
- * that implicitly reveal user taste preferences. Signals are batched and
- * flushed to the AI feedback processor on a configurable interval.
- *
- * Usage:
- *   const { trackDishView, trackDishDismiss, flush } = useImplicitSignalCollector();
- *
- * Signals collected:
- *   - dwell_time: user lingers on a dish detail screen > threshold
- *   - photo_zoom: user browses gallery or zooms into dish photo
- *   - category_click: user taps a taste/category filter chip
- *   - ignored_recommendation: user dismisses a "Decide for Me" result
- *   - rapid_scroll_past: user scrolls past a recommended dish quickly
+ * Batches exposure, dwell, quick-bounce, high-intent conversion, and repeated-skip
+ * signals without blocking UI. Respects `useUIStore.analyticsEnabled` for PostHog
+ * and `useUIStore.allowSearchHistory` for search-origin signals.
  */
-
 import { useCallback, useEffect, useRef } from "react";
+import { AppState } from "react-native";
 
+import { trackAnalyticsEvent } from "@/lib/analytics";
+import { reportError } from "@/lib/monitoring/reportError";
+import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
+import type {
+  ImplicitSignalInput,
+  RecommendationSurfaceName,
+  RecommendationTelemetryEventType,
+  TasteConfidenceTier,
+} from "@/lib/services/types";
 import { useProfileStore } from "@/store/useProfileStore";
-import { getHungryService } from "@/lib/services/serviceProvider";
-import type { ImplicitSignalInput } from "@/lib/services/types";
+import { useSessionStore } from "@/store/useSessionStore";
+import { useUIStore } from "@/store/useUIStore";
 
-// ─── Configuration ────────────────────────────────────────────────────────────
+export const QUICK_BOUNCE_MS = 2_500;
+export const DWELL_LIGHT_MS = 3_000;
+export const DWELL_DEEP_MS = 8_000;
+export const FLUSH_INTERVAL_MS = 15_000;
+export const MAX_BATCH_SIZE = 20;
+export const SKIP_DECAY_THRESHOLD = 3;
+export const RANKING_VERSION = "v3-multi-interest";
 
-/** Minimum dwell time (ms) before a dish view counts as a positive signal */
-const DWELL_THRESHOLD_MS = 15_000;
-
-/** How often (ms) to flush batched signals to the AI processor */
-const FLUSH_INTERVAL_MS = 60_000;
-
-/** Maximum signals to batch before auto-flushing */
-const MAX_BATCH_SIZE = 20;
-
-/** Phase 3 keeps learning explicit-only; implicit signals are collected later. */
-const IMPLICIT_LEARNING_ENABLED = false;
-
-// ─── Signal Buffer ────────────────────────────────────────────────────────────
+export interface SlateContext {
+  slateId: string;
+  surface: RecommendationSurfaceName;
+  dishId: string;
+  position: number;
+  tasteScore?: number;
+  tasteConfidenceTier?: TasteConfidenceTier;
+  rankingVersion?: string;
+}
 
 let signalBuffer: ImplicitSignalInput[] = [];
+const emittedDedupeKeys = new Set<string>();
+const topSlateSkipCounts = new Map<string, Set<string>>();
+const openedDishIds = new Set<string>();
+let lastOpenedSlateContext: SlateContext | null = null;
 
-function addSignal(signal: ImplicitSignalInput) {
-  signalBuffer.push(signal);
-  if (signalBuffer.length >= MAX_BATCH_SIZE) {
-    flushSignals();
+export function setLastOpenedSlateContext(ctx: SlateContext | null) {
+  lastOpenedSlateContext = ctx;
+  if (ctx?.dishId) {
+    openedDishIds.add(ctx.dishId);
   }
 }
 
-async function flushSignals() {
-  if (signalBuffer.length === 0) return;
+export function getLastOpenedSlateContext(dishId?: string): SlateContext | null {
+  if (!lastOpenedSlateContext) return null;
+  if (dishId && lastOpenedSlateContext.dishId !== dishId) return null;
+  return lastOpenedSlateContext;
+}
 
-  const batch = [...signalBuffer];
-  signalBuffer = [];
+export function classifyDwellMs(dwellMs: number): RecommendationTelemetryEventType {
+  if (dwellMs < QUICK_BOUNCE_MS) return "quick_bounce";
+  if (dwellMs >= DWELL_DEEP_MS) return "dwell_deep";
+  return "dwell_light";
+}
 
-  if (!IMPLICIT_LEARNING_ENABLED) {
-    return;
+export function resolveConfidenceTier(confidence?: number): TasteConfidenceTier {
+  if (typeof confidence === "number" && confidence >= 0.7) return "verified";
+  if (typeof confidence === "number" && confidence > 0) return "baseline";
+  return "untagged";
+}
+
+function dedupeKey(signal: ImplicitSignalInput): string {
+  return `${signal.slateId ?? "none"}:${signal.dishId}:${signal.eventType ?? signal.type}`;
+}
+
+export function enqueueImplicitSignal(signal: ImplicitSignalInput): boolean {
+  const key = dedupeKey(signal);
+  if (emittedDedupeKeys.has(key)) return false;
+  emittedDedupeKeys.add(key);
+  if (emittedDedupeKeys.size > 1000) {
+    emittedDedupeKeys.clear();
+  }
+  signalBuffer.push(signal);
+  if (signalBuffer.length >= MAX_BATCH_SIZE) {
+    void flushImplicitSignals();
+  }
+  return true;
+}
+
+export async function flushImplicitSignals(): Promise<number> {
+  if (signalBuffer.length === 0) return 0;
+  const batch = signalBuffer.splice(0, 50);
+
+  if (getServiceProvider().mode !== "supabase" || !useSessionStore.getState().isAuthenticated) {
+    return batch.length;
   }
 
   try {
-    const service = getHungryService();
-    const updatedVector = await service.ai.processImplicitFeedback(batch);
+    await getHungryService().ai.processImplicitFeedback(batch);
+  } catch (error) {
+    // Telemetry is best-effort: report non-fatally and do not grow buffer unboundedly.
+    reportError(error, { surface: "implicit_signal_collector", batchSize: batch.length });
+  }
+  return batch.length;
+}
 
-    // Persist the updated taste vector back to the profile store
-    const { setTasteVector } = useProfileStore.getState();
-    setTasteVector(updatedVector);
-  } catch {
-    // On failure, re-queue the signals for the next flush
-    signalBuffer = [...batch, ...signalBuffer];
+export function recordSlateImpressions(params: {
+  slateId: string;
+  surface: RecommendationSurfaceName;
+  items: readonly {
+    dishId: string;
+    position: number;
+    tasteScore?: number;
+    tasteConfidence?: number;
+  }[];
+}) {
+  const { slateId, surface, items } = params;
+  if (!slateId || items.length === 0) return;
+  const now = Date.now();
+  const verifiedCount = items.filter(
+    (i) => resolveConfidenceTier(i.tasteConfidence) === "verified",
+  ).length;
+
+  if (useUIStore.getState().analyticsEnabled) {
+    trackAnalyticsEvent("rec_slate_rendered", {
+      slate_id: slateId,
+      surface,
+      ranking_version: RANKING_VERSION,
+      item_count: items.length,
+      verified_vector_pct: Math.round((verifiedCount / items.length) * 100),
+    });
+  }
+
+  for (const item of items) {
+    const tier = resolveConfidenceTier(item.tasteConfidence);
+    enqueueImplicitSignal({
+      type: "category_click",
+      dishId: item.dishId,
+      timestamp: now,
+      slateId,
+      surface,
+      rankingVersion: RANKING_VERSION,
+      position: item.position,
+      tasteScore: item.tasteScore,
+      tasteConfidenceTier: tier,
+      eventType: "impression",
+    });
+
+    // Repeated top-6 skip detection across 3 distinct slates without ever opening.
+    if (item.position < 6 && !openedDishIds.has(item.dishId)) {
+      let seenSlates = topSlateSkipCounts.get(item.dishId);
+      if (!seenSlates) {
+        seenSlates = new Set<string>();
+        topSlateSkipCounts.set(item.dishId, seenSlates);
+      }
+      seenSlates.add(slateId);
+      if (seenSlates.size >= SKIP_DECAY_THRESHOLD) {
+        enqueueImplicitSignal({
+          type: "rapid_scroll_past",
+          dishId: item.dishId,
+          timestamp: now,
+          slateId,
+          surface,
+          rankingVersion: RANKING_VERSION,
+          position: item.position,
+          tasteConfidenceTier: tier,
+          eventType: "repeated_skip_3x",
+        });
+      }
+    }
   }
 }
 
-// ─── Hook ─────────────────────────────────────────────────────────────────────
+export function recordHighIntentAction(params: {
+  dishId: string;
+  action: "directions_tap" | "map_open" | "save" | "mark_tried" | "share" | "review_submitted";
+  surface?: RecommendationSurfaceName;
+}) {
+  const ctx = getLastOpenedSlateContext(params.dishId);
+  const now = Date.now();
+  enqueueImplicitSignal({
+    type: "dwell_time",
+    dishId: params.dishId,
+    timestamp: now,
+    slateId: ctx?.slateId,
+    surface: params.surface ?? ctx?.surface ?? "dish_detail",
+    rankingVersion: ctx?.rankingVersion ?? RANKING_VERSION,
+    position: ctx?.position,
+    tasteScore: ctx?.tasteScore,
+    tasteConfidenceTier: ctx?.tasteConfidenceTier,
+    eventType: params.action,
+  });
 
-/**
- * Hook that provides methods to collect implicit behavioral signals.
- * Automatically flushes buffered signals on a timer and on unmount.
- */
+  if (useUIStore.getState().analyticsEnabled) {
+    trackAnalyticsEvent("rec_high_intent_action", {
+      action: params.action,
+      surface: params.surface ?? ctx?.surface ?? "dish_detail",
+      slate_id: ctx?.slateId,
+      position: ctx?.position,
+      ranking_version: ctx?.rankingVersion ?? RANKING_VERSION,
+      taste_confidence_tier: ctx?.tasteConfidenceTier,
+    });
+  }
+}
+
+export function recordNegativeRecommendationSignal(params: {
+  dishId: string;
+  reason: "not_today" | "not_for_me";
+  surface?: RecommendationSurfaceName;
+  position?: number;
+  slateId?: string;
+}) {
+  const now = Date.now();
+  enqueueImplicitSignal({
+    type: "ignored_recommendation",
+    dishId: params.dishId,
+    timestamp: now,
+    slateId: params.slateId,
+    surface: params.surface ?? "home",
+    rankingVersion: RANKING_VERSION,
+    position: params.position,
+    eventType: params.reason,
+  });
+
+  if (useUIStore.getState().analyticsEnabled) {
+    trackAnalyticsEvent("rec_negative_signal", {
+      reason: params.reason,
+      surface: params.surface ?? "home",
+      slate_id: params.slateId,
+      position: params.position,
+      ranking_version: RANKING_VERSION,
+    });
+  }
+}
+
+export function _resetImplicitSignalCollectorForTest() {
+  signalBuffer = [];
+  emittedDedupeKeys.clear();
+  topSlateSkipCounts.clear();
+  openedDishIds.clear();
+  lastOpenedSlateContext = null;
+}
+
+export function _getPendingImplicitSignalCountForTest(): number {
+  return signalBuffer.length;
+}
+
 export function useImplicitSignalCollector() {
   const flushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Set up periodic flush
   useEffect(() => {
-    flushTimerRef.current = setInterval(flushSignals, FLUSH_INTERVAL_MS);
+    flushTimerRef.current = setInterval(() => {
+      void flushImplicitSignals();
+    }, FLUSH_INTERVAL_MS);
+
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        void flushImplicitSignals();
+      }
+    });
+
     return () => {
       if (flushTimerRef.current) clearInterval(flushTimerRef.current);
-      // Flush remaining signals on unmount
-      flushSignals();
+      subscription.remove();
+      void flushImplicitSignals();
     };
   }, []);
 
-  /**
-   * Track when a user opens a dish detail screen.
-   * Returns a cleanup function that records dwell_time if threshold is met.
-   */
-  const trackDishView = useCallback((dishId: string) => {
+  const trackDishView = useCallback((dishId: string, confidence?: number) => {
     const startTime = Date.now();
+    const ctx = getLastOpenedSlateContext(dishId);
+    const tier = ctx?.tasteConfidenceTier ?? resolveConfidenceTier(confidence);
 
     return () => {
-      const elapsed = Date.now() - startTime;
-      if (elapsed >= DWELL_THRESHOLD_MS) {
-        addSignal({
-          type: "dwell_time",
-          dishId,
-          timestamp: startTime,
+      const dwellMs = Math.max(0, Date.now() - startTime);
+      const eventType = classifyDwellMs(dwellMs);
+      enqueueImplicitSignal({
+        type: eventType === "quick_bounce" ? "rapid_scroll_past" : "dwell_time",
+        dishId,
+        timestamp: startTime,
+        slateId: ctx?.slateId,
+        surface: ctx?.surface ?? "dish_detail",
+        rankingVersion: ctx?.rankingVersion ?? RANKING_VERSION,
+        position: ctx?.position,
+        dwellMs,
+        tasteScore: ctx?.tasteScore,
+        tasteConfidenceTier: tier,
+        eventType,
+      });
+
+      if (useUIStore.getState().analyticsEnabled) {
+        trackAnalyticsEvent("rec_dish_dwell", {
+          slate_id: ctx?.slateId,
+          surface: ctx?.surface ?? "dish_detail",
+          position: ctx?.position,
+          dwell_ms: dwellMs,
+          outcome: eventType,
+          taste_confidence_tier: tier,
+          ranking_version: ctx?.rankingVersion ?? RANKING_VERSION,
         });
       }
     };
   }, []);
 
-  /**
-   * Track when a user zooms or browses gallery photos on a dish.
-   */
   const trackPhotoZoom = useCallback((dishId: string) => {
-    addSignal({
+    const ctx = getLastOpenedSlateContext(dishId);
+    enqueueImplicitSignal({
       type: "photo_zoom",
       dishId,
       timestamp: Date.now(),
+      slateId: ctx?.slateId,
+      surface: ctx?.surface ?? "dish_detail",
+      rankingVersion: ctx?.rankingVersion ?? RANKING_VERSION,
+      position: ctx?.position,
+      tasteConfidenceTier: ctx?.tasteConfidenceTier,
+      eventType: "photo_zoom",
     });
   }, []);
 
-  /**
-   * Track when a user taps a category/taste filter chip.
-   */
+  const trackDishDismiss = useCallback((dishId: string) => {
+    recordNegativeRecommendationSignal({ dishId, reason: "not_for_me", surface: "home" });
+  }, []);
+
+  const trackRapidScroll = useCallback((dishId: string) => {
+    enqueueImplicitSignal({
+      type: "rapid_scroll_past",
+      dishId,
+      timestamp: Date.now(),
+      eventType: "repeated_skip_3x",
+    });
+  }, []);
+
   const trackCategoryClick = useCallback((dishId: string) => {
-    addSignal({
+    enqueueImplicitSignal({
       type: "category_click",
       dishId,
       timestamp: Date.now(),
     });
   }, []);
 
-  /**
-   * Track when a user ignores/dismisses a recommendation.
-   */
-  const trackDishDismiss = useCallback((dishId: string) => {
-    addSignal({
-      type: "ignored_recommendation",
-      dishId,
-      timestamp: Date.now(),
-    });
-  }, []);
-
-  /**
-   * Track when a user rapidly scrolls past a dish card (< 500ms visibility).
-   */
-  const trackRapidScrollPast = useCallback((dishId: string) => {
-    addSignal({
-      type: "rapid_scroll_past",
-      dishId,
-      timestamp: Date.now(),
-    });
-  }, []);
-
-  /**
-   * Manually flush all buffered signals (e.g., on app background).
-   */
-  const flush = useCallback(() => {
-    flushSignals();
-  }, []);
+  const flush = useCallback(() => flushImplicitSignals(), []);
 
   return {
     trackDishView,
     trackPhotoZoom,
-    trackCategoryClick,
     trackDishDismiss,
-    trackRapidScrollPast,
+    trackRapidScroll,
+    trackCategoryClick,
     flush,
   };
 }

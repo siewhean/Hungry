@@ -7,9 +7,9 @@
 /** Cards a row adds each time the diner nears its end. */
 export const RAIL_PAGE_SIZE = 8;
 /** The most cards one row ever holds. */
-export const RAIL_POOL_SIZE = 40;
+export const RAIL_POOL_SIZE = 200;
 /** Start showing the next page once less than this many screens of cards are left ahead. */
-const RAIL_LOOKAHEAD_SCREENS = 2;
+const RAIL_LOOKAHEAD_SCREENS = 2.5;
 
 /**
  * The row's first cards, then the rest of its candidates (in their own order) that are not

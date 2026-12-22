@@ -677,3 +677,93 @@ test("stall detail presents a published unit, related stalls and a verified clea
   assert.ok(view.findByText("Stall with a menu"));
   assert.ok(view.findByText("Closed for cleaning"));
 });
+
+test("chain stalls show Other outlets near the top and navigate to sibling outlets", async () => {
+  const venue = getDataRepository().getVenueById(STALL);
+  assert.ok(venue);
+  const originalName = venue.name;
+  venue.name = "Tian Tian Chicken Rice (Maxwell)";
+  restores.push(() => {
+    venue.name = originalName;
+  });
+
+  let searchCalled = 0;
+  const base = getServiceProvider();
+  setServiceProvider({
+    ...base,
+    service: {
+      ...base.service,
+      discovery: {
+        ...base.service.discovery,
+        searchVenuesByLocation: async () => {
+          searchCalled += 1;
+          return [
+            { ...venue },
+            {
+              ...venue,
+              id: "venue-tian-tian-bedok",
+              name: "Tian Tian Chicken Rice (Bedok)",
+              buildingId: venue.buildingId,
+              unitNumber: "#01-88",
+              isOpen: true,
+            },
+          ];
+        },
+      },
+    },
+  });
+  restores.push(() => setServiceProvider(base));
+
+  const view = await openStall();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await view.settle();
+
+  assert.ok(searchCalled > 0, `expected searchVenuesByLocation call, got ${searchCalled}`);
+  assert.ok(view.findByText("Other outlets"), "shows Other outlets section");
+  const siblingButton = view.findByLabel(/Open Tian Tian Chicken Rice \(Bedok\)/);
+  assert.ok(siblingButton, "renders sibling outlet card");
+  await view.press(siblingButton);
+  assert.deepEqual(view.navigation.calls.at(-1), {
+    method: "push",
+    args: ["StallDetail", { venueId: "venue-tian-tian-bedok" }],
+  });
+});
+
+test("stall menu filters and groups by actual menu sections instead of preset Chicken/Seafood/Rice guesses", async () => {
+  const existing = getDataRepository().listDishesByVenue(STALL);
+  assert.ok(existing.length >= 2);
+  const savedFlags = existing.map((dish) => dish.availabilityFlags);
+  existing[0].availabilityFlags = ["section:Chef Specials"];
+  existing[1].availabilityFlags = ["section:Seafood Grill"];
+  for (let i = 2; i < existing.length; i += 1) {
+    existing[i].availabilityFlags = [];
+  }
+  restores.push(() => {
+    existing.forEach((dish, i) => {
+      dish.availabilityFlags = savedFlags[i];
+    });
+  });
+
+  const view = await openStall();
+  await view.settle();
+
+  assert.ok(
+    view.findByLabel("Menu section Chef Specials"),
+    "renders actual Chef Specials section pill",
+  );
+  assert.ok(
+    view.findByLabel("Menu section Seafood Grill"),
+    "renders actual Seafood Grill section pill",
+  );
+  assert.equal(view.findByLabel("Menu section Rice"), null, "never invents preset Rice filter");
+  assert.equal(
+    view.findByLabel("Menu section Chicken"),
+    null,
+    "never invents preset Chicken filter",
+  );
+  await view.press(view.findByLabel("Menu section Chef Specials"));
+  assert.ok(view.findByText(existing[0].name));
+  assert.equal(view.findByText(existing[1].name), null);
+});

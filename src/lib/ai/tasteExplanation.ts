@@ -65,7 +65,22 @@ type ExplainableProfile = Pick<UserProfile, "tasteVector"> & {
 export function explainDishForPalate(
   dish: ExplainableDish,
   profile: ExplainableProfile | null | undefined,
+  options?: { matchedSearchQuery?: string },
 ): DishPalateExplanation {
+  if (options?.matchedSearchQuery?.trim()) {
+    const label = options.matchedSearchQuery.trim();
+    const matchPercent =
+      canShowTastePercent(dish) && profile?.tasteVector
+        ? Math.round(
+            Math.max(0, Math.min(1, similarityScore(profile.tasteVector, dish.tasteVector))) * 100,
+          )
+        : null;
+    return {
+      headline: `Because you searched ${label}`,
+      chips: [],
+      matchPercent,
+    };
+  }
   const trust = tasteTrust(dish);
   const userVector = profile?.tasteVector;
   const hasPersonalPalate =

@@ -386,7 +386,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           horizontal
           showsHorizontalScrollIndicator={false}
           style={scrollStyle}
-          contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
+          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         >
           <DiscoverFoodRailLoadingSkeleton
             cardWidth={layout.cardWidth}
@@ -401,11 +401,12 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           resetKey={resetKey ?? rail}
           onReachEnd={onReachEnd}
           hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
           infiniteLoop={infiniteLoop}
           getItemKey={(bite) => bite.dishId ?? bite.id}
           style={scrollStyle}
-          contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
-          {...railSnapProps(layout.cardWidth, spacing[4])}
+          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
+          {...railSnapProps(layout.cardWidth, spacing[3])}
           renderFooter={
             isLoadingMore
               ? () => (

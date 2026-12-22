@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { View } from "react-native";
 
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
+import { StallSpreadMosaic } from "@/components/discover/home/StallRailCard";
 import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/components/ui";
 import {
   STALL_SHOWCASE_CARD_LIMIT,
@@ -135,17 +136,37 @@ export function VerticalStallShowcaseSection({
                       width: "100%",
                     }}
                   >
-                    {card.imageSource ? (
-                      <AccessibleImage
-                        source={card.imageSource}
-                        style={{ height: "100%", width: "100%" }}
-                        contentFit="cover"
-                        cachePolicy="memory-disk"
-                        transition={120}
-                        decorative
-                      />
+                    {card.venueCoverUrl ? (
+                      <>
+                        <AccessibleImage
+                          source={{ uri: card.venueCoverUrl }}
+                          style={{ height: "100%", width: "100%" }}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={120}
+                          decorative
+                        />
+                        <StallLogoMark
+                          borderWidth={2}
+                          logoUrl={card.venue.logoUrl}
+                          name={card.venue.name}
+                          size={32}
+                          style={{ bottom: spacing[2], left: spacing[2], position: "absolute" }}
+                        />
+                      </>
+                    ) : card.spreadImageUrls.length >= 2 ? (
+                      <>
+                        <StallSpreadMosaic urls={card.spreadImageUrls} height={cardImageHeight} />
+                        <StallLogoMark
+                          borderWidth={2}
+                          logoUrl={card.venue.logoUrl}
+                          name={card.venue.name}
+                          size={32}
+                          style={{ bottom: spacing[2], left: spacing[2], position: "absolute" }}
+                        />
+                      </>
                     ) : (
-                      // No photo of this stall's food yet: its logo, never a picture of another dish.
+                      // No stall cover or multi-dish spread yet: its logo, never a single dish photo.
                       <View
                         style={{
                           alignItems: "center",

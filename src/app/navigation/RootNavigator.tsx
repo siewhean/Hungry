@@ -65,7 +65,6 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "Reviews",
   "AdaptiveTasteQuiz",
   "HandleLink",
-  "CatalogRawDetail",
   "SearchHome",
   "SearchResults",
   "BrowseDishes",
@@ -300,10 +299,6 @@ const loadDishReviewsScreen = () =>
   (
     require("@/app/screens/detail/DishReviewsScreen") as typeof import("@/app/screens/detail/DishReviewsScreen")
   ).DishReviewsScreen;
-const loadCatalogRawDetailScreen = () =>
-  (
-    require("@/app/screens/catalog/CatalogRawDetailScreen") as typeof import("@/app/screens/catalog/CatalogRawDetailScreen")
-  ).CatalogRawDetailScreen;
 const loadStallDetailScreen = () =>
   (
     require("@/app/screens/detail/StallDetailScreen") as typeof import("@/app/screens/detail/StallDetailScreen")
@@ -873,7 +868,6 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           {FEATURE_FLAGS.reviewCreationEnabled ? (
             <RootStack.Screen getComponent={loadReviewsScreen} name="Reviews" />
           ) : null}
-          <RootStack.Screen getComponent={loadCatalogRawDetailScreen} name="CatalogRawDetail" />
           <RootStack.Screen getComponent={loadStallDetailScreen} name="StallDetail" />
           <RootStack.Screen
             getComponent={loadStallVisitedScreen}

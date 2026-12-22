@@ -35,8 +35,8 @@ export function isReleasedBuild(): boolean {
 
 /**
  * Released builds require Supabase for authentication and every shared write.
- * The bundled Excel catalog is an authenticated, read-only outage fallback; it
- * must never compensate for missing release configuration.
+ * Their bundles also leave out the Excel catalog (metro.config.js), so a failed read shows a
+ * retryable error rather than an offline copy.
  */
 export function getReleasedSupabaseConfigurationError(): string | null {
   if (!isReleasedBuild() || isSupabaseConfigured()) return null;

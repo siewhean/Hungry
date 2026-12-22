@@ -53,6 +53,14 @@ import {
 import { SearchEmptyState } from "@/features/search/SearchEmptyState";
 import { parseSearchQuery, type ParsedQueryPart } from "@/features/search/queryParser";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
+import { multiInterestTasteMatch } from "@/lib/ai/multiInterestTaste";
+import { resolveSearchQueryToIntent } from "@/lib/ai/searchIntentVector";
+import {
+  RANKING_VERSION,
+  resolveConfidenceTier,
+  setLastOpenedSlateContext,
+} from "@/hooks/useImplicitSignalCollector";
+import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import { PHOTO_GRID_CARD_RATIO, PhotoGridCard } from "@/components/discover/PhotoGridCard";
 import { filterOpenNow, venueIdsToRead } from "@/features/search/openNowFilter";
@@ -380,6 +388,8 @@ function RawCatalogBrowseGrid({
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const allowSearchHistory = useUIStore((state) => state.allowSearchHistory);
   const recordTasteInteraction = useProfileStore((state) => state.recordTasteInteraction);
+  const tasteClusters = useProfileStore((state) => state.tasteClusters);
+  const searchTrustedPalate = useTrustedPalate();
   const toggleFavourite = useProfileStore((state) => state.toggleFavourite);
   const favouriteDishIds = useProfileStore((state) => state.profile.favouriteDishIds);
   const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
@@ -888,6 +898,15 @@ function RawCatalogBrowseGrid({
         });
       }
       if (options.recordTaste) {
+        const resolved = resolveSearchQueryToIntent(key);
+        useFeedFeedbackStore.getState().recordSearchIntent({
+          query: key,
+          foodFamily: resolved?.foodFamily,
+          cuisineTag: resolved?.cuisineTag,
+          tasteVector: resolved?.tasteVector,
+          weight: 0.75,
+          source: "search_query",
+        });
         recordTasteInteraction({
           type: "search_query",
           surface: "search",
@@ -1318,24 +1337,15 @@ function RawCatalogBrowseGrid({
   const handleOpen = useCallback(
     (item: BrowseItem, index: number) => {
       const openedMode = modeRef.current;
-      const releaseId = releaseIdRef.current;
-      // Live catalog ids are dish and venue ids: open the dish or stall page. The stall page shows
-      // the catalog record if it can't load the stall; the offline copy keeps the catalog page.
-      if (openedMode === "dishes" && !releaseId?.startsWith("excel-fallback")) {
+      // Catalog ids are dish and venue ids: open the dish or stall page.
+      if (openedMode === "dishes") {
         navigation.navigate("DishDetail", {
           dishId: item.id,
           source: "search",
           prefill: dishPrefillFrom(item),
-          catalogFallback: { releaseId },
         });
-      } else if (openedMode === "stalls" && !releaseId?.startsWith("excel-fallback")) {
-        navigation.navigate("StallDetail", { venueId: item.id });
       } else {
-        navigation.navigate("CatalogRawDetail", {
-          kind: openedMode === "dishes" ? "dish" : "venue",
-          id: item.id,
-          releaseId,
-        });
+        navigation.navigate("StallDetail", { venueId: item.id });
       }
       trackAnalyticsEvent("search_result_opened", {
         mode: openedMode,
@@ -1344,10 +1354,55 @@ function RawCatalogBrowseGrid({
         search_id: searchIdRef.current,
       });
       if (openedMode === "dishes") {
+        const dishCard = item as CatalogRawDishCard;
+        setLastOpenedSlateContext({
+          slateId: searchIdRef.current ?? "search-results",
+          surface: "search",
+          dishId: item.id,
+          position: index,
+          tasteConfidenceTier: resolveConfidenceTier(dishCard.tasteConfidence),
+          rankingVersion: RANKING_VERSION,
+        });
+        useFeedFeedbackStore.getState().recordSearchIntent({
+          query: queryRef.current || undefined,
+          foodFamily: dishCard.foodType,
+          cuisineTag: dishCard.cuisineTags[0],
+          tasteVector: dishCard.tasteVector,
+          weight: 1.0,
+          source: "search_click",
+        });
+        const syntheticDish = dishCard.tasteVector
+          ? ({
+              id: dishCard.id,
+              name: dishCard.name,
+              venueId: dishCard.venueId,
+              venueName: dishCard.venueName,
+              buildingId: dishCard.buildingId,
+              description: dishCard.description ?? dishCard.name,
+              price: dishCard.price ?? 0,
+              priceRange: dishCard.priceRange ?? "$",
+              distanceMeters: dishCard.distanceMeters ?? 0,
+              rating: dishCard.rating ?? 0,
+              reviewCount: dishCard.reviewCount ?? 0,
+              tasteTags: dishCard.sectionTags ?? [],
+              cuisineTags: dishCard.cuisineTags ?? [],
+              foodTypeTag: dishCard.foodType,
+              dietaryFlags: [],
+              tasteVector: dishCard.tasteVector,
+              tasteConfidence: dishCard.tasteConfidence,
+              imageUrl: dishCard.imageUrl ?? "",
+              imageSourceType: dishCard.imageUrl ? "dish" : "local_fallback",
+              mustOrder: false,
+              gallery: [],
+              availabilityFlags: [],
+              reviews: [],
+            } as unknown as import("@/types/domain").DishDetail)
+          : undefined;
         recordTasteInteraction({
           type: "dish_result_click",
           surface: "search",
           dishId: item.id,
+          dish: syntheticDish,
           query: queryRef.current || undefined,
           buttonId: "search_result",
         });
@@ -1356,7 +1411,7 @@ function RawCatalogBrowseGrid({
     [navigation, recordTasteInteraction],
   );
 
-  // Press-in on a card reads its page ahead (live catalogue only; the offline copy opens its own page).
+  // Press-in on a card reads its page ahead (live catalogue only, not the offline copy).
   const handlePressCard = useCallback((item: BrowseItem) => {
     if (releaseIdRef.current?.startsWith("excel-fallback")) return;
     if (modeRef.current === "dishes") {
@@ -1434,8 +1489,40 @@ function RawCatalogBrowseGrid({
         ? mergeStallOutlets(firstLetterItems as CatalogRawVenueCard[])
         : firstLetterItems;
     }
-    return mode === "stalls" ? mergeStallOutlets(openItems as CatalogRawVenueCard[]) : openItems;
-  }, [firstLetterItems, openItems, mode, showFirstLetter]);
+    if (mode === "stalls") {
+      return mergeStallOutlets(openItems as CatalogRawVenueCard[]);
+    }
+    const dishCards = openItems as CatalogRawDishCard[];
+    if (sort !== "relevance" || !isAuthenticated || !searchTrustedPalate || dishCards.length <= 1) {
+      return dishCards;
+    }
+    const total = dishCards.length;
+    return dishCards
+      .map((card, index) => {
+        const relevanceNorm = 1 - index / Math.max(total - 1, 1);
+        const hasTaste = card.tasteVector && (card.tasteConfidence ?? 0) >= 0.3;
+        const tasteNorm = hasTaste
+          ? multiInterestTasteMatch({
+              baseVector: searchTrustedPalate,
+              clusters: tasteClusters,
+              dishVector: card.tasteVector!,
+            }) / 100
+          : 0.48;
+        const blended = 0.65 * relevanceNorm + 0.35 * tasteNorm;
+        return { card, index, blended };
+      })
+      .sort((a, b) => b.blended - a.blended || a.index - b.index)
+      .map((entry) => entry.card);
+  }, [
+    firstLetterItems,
+    isAuthenticated,
+    mode,
+    openItems,
+    searchTrustedPalate,
+    showFirstLetter,
+    sort,
+    tasteClusters,
+  ]);
 
   // Photos of the cards just below the screen load before the user scrolls to them.
   const prefetchAhead = usePrefetchAhead(rows, (item) => [

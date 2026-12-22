@@ -48,8 +48,6 @@ test("every data source serves the catalog contract (no null service, no Supabas
   const provider = read("src/lib/services/serviceProvider.ts");
   assert.match(provider, /export function getCatalogRawService\(\): CatalogRawService \{/);
   assert.match(provider, /createLocalCatalogService\(provider\.repository\)/);
-  const detail = read("src/app/screens/catalog/CatalogRawDetailScreen.tsx");
-  assert.doesNotMatch(detail, /getServiceProvider\(\)\.mode !== "supabase"/);
 });
 
 test("raw catalog service is authenticated, typed, cursor-paged, and non-persistent", () => {
@@ -186,7 +184,7 @@ test("guest catalog migration opens only the read RPCs to anon", () => {
   assert.match(smoke, /select 'guest_catalog_raw_reads_smoke_passed' as result;\s*rollback;\s*$/);
 });
 
-test("signed-out users never reach map pins or catalog detail (sign-in required)", () => {
+test("signed-out users never reach map pins or catalog reads (sign-in required)", () => {
   // The database also allows anon catalog reads (20261019210000), but the app
   // stays sign-in only: the signed-in navigator mounts only with a session.
   const appBody = read("src/app/AppBody.tsx");
@@ -199,9 +197,4 @@ test("signed-out users never reach map pins or catalog detail (sign-in required)
     service,
     /if \(!result\.data\.session\?\.user\) throw new CatalogAuthenticationRequiredError\(\);/,
   );
-  const detail = read("src/app/screens/catalog/CatalogRawDetailScreen.tsx");
-  assert.match(detail, /if \(!isAuthenticated\) \{\s*setError\(SIGN_IN_REQUIRED\);/);
-  // Its only save action is the favourites store, which refuses a signed-out caller.
-  assert.doesNotMatch(detail, /toggleSave|toggleLike|addItem\(/);
-  assert.match(detail, /useProfileStore\(\(state\) => state\.toggleFavourite\)/);
 });

@@ -13,7 +13,7 @@ export function ZoneFirstReviewDishes({
 }: {
   onReview: (dish: CatalogRawDishCard) => void;
 }) {
-  const { spacing } = useHungryTheme();
+  const { semanticSpacing, spacing } = useHungryTheme();
   const [dishes, setDishes] = useState<CatalogRawDishCard[]>([]);
 
   useEffect(() => {
@@ -47,7 +47,7 @@ export function ZoneFirstReviewDishes({
 
   if (dishes.length === 0) return null;
   return (
-    <View style={{ gap: spacing[2] }}>
+    <View style={{ gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge }}>
       <AppText accessibilityRole="header" variant="h3">
         Tried something in Jurong West?
       </AppText>

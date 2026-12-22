@@ -49,8 +49,14 @@ export function PressableScale({
   ...props
 }: Props) {
   const reduceMotion = useReduceMotion();
+  const handlePress = onPress
+    ? (event: GestureResponderEvent) => {
+        if (!disabled && haptic) tapHaptic();
+        onPress(event);
+      }
+    : undefined;
   const railPress = useRailPress({
-    onPress,
+    onPress: handlePress,
     onLongPress,
     onTouchStart,
     onTouchMove,
@@ -95,7 +101,6 @@ export function PressableScale({
       onPressIn={(event: GestureResponderEvent) => {
         if (!disabled) {
           animateIn();
-          if (haptic) tapHaptic();
         }
         onPressIn?.(event);
       }}

@@ -121,6 +121,7 @@ import {
   Sunrise as SunriseFallback,
   Tag as TagFallback,
   Target as TargetFallback,
+  ThumbsDown as ThumbsDownFallback,
   ThumbsUp as ThumbsUpFallback,
   Trash2 as Trash2Fallback,
   TrendingDown as TrendingDownFallback,
@@ -296,6 +297,7 @@ export const Store = createAppSymbolIcon("storefront", StoreFallback);
 export const Sunrise = createAppSymbolIcon("sunrise", SunriseFallback);
 export const Tag = createAppSymbolIcon("tag", TagFallback);
 export const Target = createAppSymbolIcon("target", TargetFallback);
+export const ThumbsDown = createAppSymbolIcon("hand.thumbsdown", ThumbsDownFallback);
 export const ThumbsUp = createAppSymbolIcon("hand.thumbsup", ThumbsUpFallback);
 export const Trash2 = createAppSymbolIcon("trash", Trash2Fallback);
 export const TrendingDown = createAppSymbolIcon(

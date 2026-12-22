@@ -10,6 +10,7 @@ import { useMemo } from "react";
 import { ChevronRight, Target } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
+import { AnimatedProgressBar } from "@/components/gamification/AnimatedProgressBar";
 import { AppText } from "@/components/ui/AppText";
 import { useMissionStore } from "@/store/useMissionStore";
 import { getDataTrustDisclosure } from "@/lib/services/dataTrustDisclosure";
@@ -124,23 +125,13 @@ export function MissionBanner({ onPress }: MissionBannerProps) {
 
       {/* Progress bar + label */}
       <View style={{ gap: spacing[1] }}>
-        <View
-          style={{
-            backgroundColor: palette.border,
-            borderRadius: radii.pill,
-            height: 5,
-            overflow: "hidden",
-          }}
-        >
-          <View
-            style={{
-              backgroundColor: palette.orange,
-              borderRadius: radii.pill,
-              height: 5,
-              width: `${fraction * 100}%`,
-            }}
-          />
-        </View>
+        <AnimatedProgressBar
+          fraction={fraction}
+          minStarterFraction={0.08}
+          height={6}
+          fillColor={palette.orange}
+          trackColor={palette.border}
+        />
         <View style={[styles.row, { justifyContent: "space-between" }]}>
           <AppText tone="muted" variant="micro">
             {currentCount}/{total}

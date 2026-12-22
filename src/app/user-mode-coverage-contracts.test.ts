@@ -165,7 +165,7 @@ test("discover routes diners to details, opens the map from a toggle, and search
     searchResults,
     [
       /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/,
-      /navigation\.navigate\("CatalogRawDetail", \{\s*kind: openedMode === "dishes" \? "dish" : "venue",/,
+      /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/,
       /accessibilityLabel=\{cardAccessibilityLabel\(mode, item\)\}/,
       /type: "search_query"/,
       /type: "dish_result_click"/,

@@ -39,7 +39,6 @@ const SAFE_MAIN_TAB_RETURNS = new Set<keyof MainTabParamList>([
 const SAFE_ROOT_RETURNS = new Set<keyof RootStackParamList>([
   "StallDetail",
   "DishDetail",
-  "CatalogRawDetail",
   "SearchHome",
   "SearchResults",
   "BrowseDishes",

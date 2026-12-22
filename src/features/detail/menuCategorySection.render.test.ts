@@ -1,27 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  inferDishCategory,
-  compareMenuCategories,
-  ALL_MENU_CATEGORY,
-} from "@/features/detail/menuCategory";
+import { extractMenuSections } from "@/features/detail/menuCategory";
 import type { DishDetail } from "@/types/domain";
 
-test("dishes without explicit merchant flags are accurately sectioned into primary courses", () => {
+test("menu sections come strictly from extracted section:<Name> flags, never guessed presets", () => {
   const dishes = [
-    { id: "1", name: "Roasted Pepper Burger", course: "Main", availabilityFlags: [] },
-    { id: "2", name: "Iced Latte", course: "Drink", availabilityFlags: [] },
-    { id: "3", name: "Chocolate Lava Cake", course: "Dessert & bakery", availabilityFlags: [] },
-    { id: "4", name: "Truffle Fries", course: "Side", availabilityFlags: [] },
-    { id: "5", name: "Seafood Hor Fun", course: "Main", availabilityFlags: [] },
-    { id: "6", name: "Hainanese Chicken Rice", course: "Main", availabilityFlags: [] },
+    { id: "1", name: "Roasted Pepper Burger", availabilityFlags: ["section:Burgers"] },
+    { id: "2", name: "Iced Latte", availabilityFlags: ["section:Coffee & Tea"] },
+    { id: "3", name: "Truffle Fries", availabilityFlags: ["section:Sides"] },
+    { id: "4", name: "Seafood Hor Fun", availabilityFlags: [] },
   ] as unknown as DishDetail[];
 
-  const categories = dishes.map((d) => inferDishCategory(d));
-  assert.equal(categories[0], "Burgers");
-  assert.equal(categories[1], "Drinks");
-  assert.equal(categories[2], "Dessert");
-  assert.equal(categories[3], "Sides");
-  assert.equal(categories[4], "Noodles");
-  assert.equal(categories[5], "Rice");
+  const result = extractMenuSections(dishes);
+  assert.equal(result.hasSections, true);
+  assert.deepEqual(result.sections, ["Burgers", "Coffee & Tea", "Sides", "Other"]);
+  assert.equal(result.sectionByDishId["4"], "Other");
 });

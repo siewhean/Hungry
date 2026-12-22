@@ -19,6 +19,11 @@ const STALL_REASONS: { kind: CatalogCorrectionKind; label: string; hint: string 
   { kind: "wrong_hours", label: "Opening hours are wrong", hint: "Open or closed at other times" },
   { kind: "wrong_unit", label: "The stall unit is wrong", hint: "It's at a different unit" },
   {
+    kind: "wrong_address",
+    label: "Address should be a named location",
+    hint: "e.g. Pioneer Polyclinic, Jurong Point, or 505 Market instead of a street number",
+  },
+  {
     kind: "duplicate",
     label: "This stall is listed twice",
     hint: "The two listings are the same stall",
@@ -201,7 +206,11 @@ export function ReportProblemScreen({ navigation, route }: Props) {
             maxLength={NOTE_MAX_LENGTH}
             onChangeText={setNote}
             placeholder={
-              dishId ? "For example: it's S$6.50 now" : "For example: it closes at 3pm on Sundays"
+              dishId
+                ? "For example: it's S$6.50 now"
+                : kind === "wrong_address"
+                  ? "For example: This stall is at Pioneer Polyclinic (not just 26 Jurong West St 61)"
+                  : "For example: it closes at 3pm on Sundays"
             }
             placeholderTextColor={palette.textMuted}
             style={{

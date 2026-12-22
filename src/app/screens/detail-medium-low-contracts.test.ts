@@ -193,14 +193,11 @@ test("detail-L2/M14/M11 migrations keep their guards and have rolled-back smokes
 test("detail-L15/L22/L23: copy and dead ends", () => {
   const notFound = readRepoFile("src/app/screens/detail/NotFoundScreen.tsx");
   const offline = readRepoFile("src/app/screens/detail/OfflineStateScreen.tsx");
-  const raw = readRepoFile("src/app/screens/catalog/CatalogRawDetailScreen.tsx");
 
   assert.doesNotMatch(notFound, /recipe/i);
   assert.match(notFound, /SearchResults/);
   assert.match(offline, /Content you already opened stays visible/);
   assert.doesNotMatch(offline, /queued|will be sent when/i);
-  assert.match(raw, /goBackOrHome/);
-  assert.match(raw, /Open stall page/);
   assert.match(dish, /<AppText variant="h2">Reviews<\/AppText>/);
   assert.match(stall, /<AppText variant="h2">Reviews<\/AppText>/);
 });

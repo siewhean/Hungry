@@ -29,6 +29,17 @@ import {
   distanceDecayFactor,
   hasPersonalTasteProfile,
 } from "@/lib/ai/tasteEngine";
+import type { TasteCluster } from "@/lib/ai/multiInterestTaste";
+import {
+  canonicalDishKey,
+  canonicalVenueBrand,
+  hasActivePreferenceSignals,
+  isStandaloneSideDish,
+  scoreDishV3,
+  type PreferenceDishInput,
+  type PreferenceStateV3,
+} from "@/lib/ai/preferenceEngineV3";
+import { scoreSessionIntentBoost, type SessionIntentSignal } from "@/lib/ai/searchIntentVector";
 import type { Bite } from "@/lib/services/types";
 import {
   IMPRESSION_FATIGUE_WINDOW_MS,
@@ -57,6 +68,11 @@ export interface RecommendDishesOptions {
   recentImpressions?: Readonly<Record<string, DishImpressionRecord>>;
   now?: number;
   sessionLikedFamilies?: ReadonlySet<string>;
+  sessionHiddenFamilies?: ReadonlySet<string>;
+  tasteClusters?: readonly TasteCluster[];
+  sessionIntents?: readonly SessionIntentSignal[];
+  snoozedDishIds?: Readonly<Record<string, number>>;
+  preferenceStateV3?: PreferenceStateV3;
   reserveFresh?: boolean;
   limit?: number;
 }
@@ -137,6 +153,14 @@ function scoreCandidate(
     recentImpressions?: Readonly<Record<string, DishImpressionRecord>>;
     now: number;
     sessionLikedFamilies?: ReadonlySet<string>;
+    sessionHiddenFamilies?: ReadonlySet<string>;
+    tasteClusters?: readonly TasteCluster[];
+    sessionIntents?: readonly SessionIntentSignal[];
+    snoozedDishIds?: Readonly<Record<string, number>>;
+    preferenceStateV3?: PreferenceStateV3;
+    hasV3Signals?: boolean;
+    openness: FoodOpenness;
+    totalImpressions: number;
   },
 ): ScoredCandidate {
   const course = classifyDishCourse(bite, dish, {
@@ -146,16 +170,31 @@ function scoreCandidate(
   const family = getFoodFamilyKey(bite, dish);
 
   let baseScore: number;
-  if (dish && options.hasPalate) {
-    const tasteScore = decideTasteScore(options.tasteVector, dish);
-    baseScore = options.homeScorer ? options.homeScorer(dish, tasteScore) : tasteScore;
+  const effectiveDish =
+    dish ??
+    (typeof bite.tasteConfidence === "number" && bite.tasteConfidence > 0
+      ? ({
+          tasteVector: bite.tasteStamp,
+          tasteConfidence: bite.tasteConfidence,
+          rating: bite.rating,
+          reviewCount: bite.cravingCount,
+        } as Pick<DishDetail, "tasteVector" | "tasteConfidence" | "rating" | "reviewCount">)
+      : undefined);
+
+  if (effectiveDish && options.hasPalate) {
+    const tasteScore = decideTasteScore(options.tasteVector, effectiveDish, {
+      clusters: options.tasteClusters,
+      mealSlot: options.mealSlot,
+      nowMs: options.now,
+    });
+    baseScore = dish && options.homeScorer ? options.homeScorer(dish, tasteScore) : tasteScore;
     // Taste-alignment tier anchor: strong matches stay ahead of weak matches even after fatigue/jitter.
     if (tasteScore >= 65) baseScore += 8;
     else if (tasteScore < 50) baseScore -= 10;
   } else {
     const ratingScore =
       bite.cravingCount > 0 && bite.rating > 0
-        ? (bite.rating / 5) * 65 + qualityPoints(bite.rating, bite.cravingCount) * 2
+        ? Math.min(58, 42 + (bite.rating / 5) * 14 + qualityPoints(bite.rating, bite.cravingCount))
         : 45;
     baseScore = ratingScore;
   }
@@ -180,9 +219,34 @@ function scoreCandidate(
     baseScore += 5;
   }
 
-  // Real-time in-session pivot: lift food families the diner opened or saved this visit.
+  // Real-time in-session pivot: lift food families opened/saved, penalize explicitly hidden families.
   if (options.sessionLikedFamilies?.has(family)) {
     baseScore += 5;
+  }
+  if (options.sessionHiddenFamilies?.has(family)) {
+    baseScore -= 10;
+  }
+
+  // Search-to-feed intent fusion (TikTok / Instagram / Xiaohongshu pattern).
+  if (options.sessionIntents && options.sessionIntents.length > 0) {
+    const intentMatch = scoreSessionIntentBoost(
+      {
+        name: bite.dishName,
+        foodFamily: family,
+        cuisineTags: bite.cuisineTags,
+        tasteVector: dish?.tasteVector ?? bite.tasteStamp,
+        tasteConfidence: dish?.tasteConfidence ?? bite.tasteConfidence,
+      },
+      options.sessionIntents,
+      options.now,
+    );
+    baseScore += intentMatch.boost;
+  }
+
+  // "Not today" 24h snooze penalty.
+  const snoozeUntil = options.snoozedDishIds?.[bite.dishId];
+  if (typeof snoozeUntil === "number" && snoozeUntil > options.now) {
+    baseScore -= 35;
   }
 
   // Time-of-day meal relevance & main-meal priority (Breakfast/Lunch/Dinner/Supper).
@@ -195,12 +259,47 @@ function scoreCandidate(
   if (openState === "open") baseScore += 10;
   else if (openState === "closed") baseScore -= 50;
 
-  // Course priority: keep drinks/desserts further down when general foodFirst policy applies.
+  // Course priority & standalone side-dish demotion
   if (options.coursePolicy === "foodFirst") {
-    if (course === "dessert") baseScore -= 22;
+    if (isStandaloneSideDish({ name: bite.dishName, course: dish?.course })) {
+      baseScore -= 24;
+    } else if (course === "dessert") baseScore -= 22;
     else if (course === "drink") baseScore -= 28;
   } else if (options.coursePolicy === "teaTime") {
     if (course === "dessert" || course === "drink") baseScore += 6;
+  }
+
+  // Hybrid v3 personal preference & penalty layer
+  if (options.preferenceStateV3 && options.hasV3Signals) {
+    const v3Input: PreferenceDishInput = {
+      id: bite.dishId,
+      name: bite.dishName,
+      description: dish?.description,
+      venueId: bite.venueId,
+      venueName: bite.venueName,
+      buildingName: bite.buildingName,
+      price: dish?.price ?? bite.price ?? 0,
+      priceRange: dish?.priceRange ?? "$",
+      distanceMeters: dish?.distanceMeters ?? bite.distanceMeters ?? 0,
+      rating: dish?.rating ?? bite.rating ?? 0,
+      reviewCount: dish?.reviewCount ?? bite.cravingCount ?? 0,
+      tasteTags: dish?.tasteTags ?? [],
+      cuisineTags: dish?.cuisineTags ?? bite.cuisineTags ?? [],
+      foodTypeTag: dish?.foodTypeTag ?? bite.foodTypeTag,
+      course: dish?.course,
+      tasteVector: dish?.tasteVector ?? bite.tasteStamp,
+      tasteConfidence: dish?.tasteConfidence ?? bite.tasteConfidence,
+    };
+    const v3 = scoreDishV3(options.preferenceStateV3, v3Input, {
+      now: options.now,
+      enableDistanceTieBreak: false,
+      coursePolicy: options.coursePolicy === "foodFirst" ? "foodFirst" : "neutral",
+    });
+    if (v3.verdict === "Avoided") {
+      baseScore = Math.min(baseScore - 60, -40);
+    } else {
+      baseScore = v3.finalScore * 0.72 + baseScore * 0.28;
+    }
   }
 
   if (options.recentlyShownDishIds?.has(bite.dishId)) {
@@ -208,9 +307,21 @@ function scoreCandidate(
   }
 
   // Cross-session 48h impression fatigue (TikTok/YouTube/Instagram style).
-  baseScore -= impressionFatiguePenalty(options.recentImpressions?.[bite.dishId], options.now);
+  const impressionRecord = options.recentImpressions?.[bite.dishId];
+  baseScore -= impressionFatiguePenalty(impressionRecord, options.now);
 
-  baseScore += sessionJitter(options.sessionSeed, bite.dishId);
+  // Contextual UCB exploration bonus (Spotify / GrabFood pattern): replaces blind random jitter
+  // with uncertainty-scaled exploration bounded by the user's openness.
+  const opennessScale =
+    options.openness === "adventurous" ? 3.5 : options.openness === "favourites" ? 0.8 : 2.0;
+  const dishImpressions = impressionRecord?.count ?? 0;
+  const dishConf = dish?.tasteConfidence ?? bite.tasteConfidence ?? 0;
+  const uncertaintyFactor = dishConf < 0.7 ? 1.0 : 0.45;
+  const ucbBonus =
+    opennessScale *
+    Math.sqrt(Math.log(options.totalImpressions + 2) / (dishImpressions + 1)) *
+    uncertaintyFactor;
+  baseScore += Math.min(6, ucbBonus) + sessionJitter(options.sessionSeed, bite.dishId, 1.5);
 
   return { bite, dish, course, venueTier, family, score: baseScore };
 }
@@ -403,6 +514,14 @@ export function recommendBites(
     : safeBites;
   const candidateBites = openSafeBites.length >= 3 ? openSafeBites : safeBites;
 
+  const openness: FoodOpenness = options.openness ?? "mix";
+  const totalImpressions = Object.values(options.recentImpressions ?? {}).reduce(
+    (sum, r) => sum + (r.count ?? 0),
+    0,
+  );
+  const hasV3Signals = Boolean(
+    options.preferenceStateV3 && hasActivePreferenceSignals(options.preferenceStateV3),
+  );
   const scored = candidateBites
     .map((bite) =>
       scoreCandidate(bite, dishById.get(bite.dishId), {
@@ -420,21 +539,55 @@ export function recommendBites(
         recentImpressions: options.recentImpressions,
         now,
         sessionLikedFamilies: options.sessionLikedFamilies,
+        sessionHiddenFamilies: options.sessionHiddenFamilies,
+        tasteClusters: options.tasteClusters,
+        sessionIntents: options.sessionIntents,
+        snoozedDishIds: options.snoozedDishIds,
+        preferenceStateV3: options.preferenceStateV3,
+        hasV3Signals,
+        openness,
+        totalImpressions,
       }),
     )
     .sort((a, b) => b.score - a.score);
 
   const diversified = diversifyCandidates(scored, coursePolicy);
 
+  // Deduplicate identical dish names / chain variations in the leading 10 slots when v3 is active
+  let finalOrdered = diversified;
+  if (hasV3Signals) {
+    const seenCanonicalInTop = new Set<string>();
+    const seenBrandInTop = new Set<string>();
+    const dedupedLeading: ScoredCandidate[] = [];
+    const deferredTrailing: ScoredCandidate[] = [];
+    for (const item of diversified) {
+      const cKey = canonicalDishKey(item.bite.dishName) || item.bite.dishId;
+      const bKey = canonicalVenueBrand(item.bite.venueName) || item.bite.venueId || "";
+      if (
+        dedupedLeading.length < 10 &&
+        (seenCanonicalInTop.has(cKey) || (Boolean(bKey) && seenBrandInTop.has(bKey)))
+      ) {
+        deferredTrailing.push(item);
+      } else {
+        dedupedLeading.push(item);
+        if (dedupedLeading.length <= 10) {
+          seenCanonicalInTop.add(cKey);
+          if (bKey) seenBrandInTop.add(bKey);
+        }
+      }
+    }
+    finalOrdered = [...dedupedLeading, ...deferredTrailing];
+  }
+
   const shouldReserveFresh =
-    options.reserveFresh !== false && diversified.some((c) => Boolean(c.dish));
+    options.reserveFresh !== false && finalOrdered.some((c) => Boolean(c.dish));
   const withFresh = shouldReserveFresh
     ? reserveFreshSlots(
-        diversified,
+        finalOrdered,
         (candidate) => (candidate.dish ? isUnprovenDish(candidate.dish) : false),
         freshSlotsFor(options.openness),
       )
-    : diversified;
+    : finalOrdered;
 
   const limited =
     typeof options.limit === "number" && options.limit >= 0
@@ -442,9 +595,34 @@ export function recommendBites(
       : withFresh;
 
   const reasons = new Map<string, string>();
-  if (hasPalate) {
+  if (hasPalate || hasV3Signals) {
     for (const item of limited) {
-      if (item.dish) {
+      if (hasV3Signals && options.preferenceStateV3) {
+        const v3 = scoreDishV3(options.preferenceStateV3, {
+          id: item.bite.dishId,
+          name: item.bite.dishName,
+          description: item.dish?.description,
+          venueId: item.bite.venueId,
+          venueName: item.bite.venueName,
+          buildingName: item.bite.buildingName,
+          price: item.dish?.price ?? item.bite.price ?? 0,
+          priceRange: item.dish?.priceRange ?? "$",
+          distanceMeters: item.dish?.distanceMeters ?? item.bite.distanceMeters ?? 0,
+          rating: item.dish?.rating ?? item.bite.rating ?? 0,
+          reviewCount: item.dish?.reviewCount ?? item.bite.cravingCount ?? 0,
+          tasteTags: item.dish?.tasteTags ?? [],
+          cuisineTags: item.dish?.cuisineTags ?? item.bite.cuisineTags ?? [],
+          foodTypeTag: item.dish?.foodTypeTag ?? item.bite.foodTypeTag,
+          course: item.dish?.course,
+          tasteVector: item.dish?.tasteVector ?? item.bite.tasteStamp,
+          tasteConfidence: item.dish?.tasteConfidence ?? item.bite.tasteConfidence,
+        });
+        if (v3.verdict !== "Avoided" && v3.positiveReasons.length > 0) {
+          reasons.set(item.bite.dishId, v3.positiveReasons[0]!);
+          continue;
+        }
+      }
+      if (hasPalate && item.dish) {
         reasons.set(item.bite.dishId, forYouReason(item.dish, options.tasteVector));
       }
     }
@@ -500,6 +678,11 @@ export function rankEndlessPageBites(
         ? "lunch"
         : (options.mealPeriod ?? getCurrentMealSlot()));
 
+  const openness: FoodOpenness = options.openness ?? "mix";
+  const totalImpressions = Object.values(options.recentImpressions ?? {}).reduce(
+    (sum, r) => sum + (r.count ?? 0),
+    0,
+  );
   const scored = safeFresh
     .map((bite) =>
       scoreCandidate(bite, dishById.get(bite.dishId), {
@@ -517,6 +700,12 @@ export function rankEndlessPageBites(
         recentImpressions: options.recentImpressions,
         now,
         sessionLikedFamilies: options.sessionLikedFamilies,
+        sessionHiddenFamilies: options.sessionHiddenFamilies,
+        tasteClusters: options.tasteClusters,
+        sessionIntents: options.sessionIntents,
+        snoozedDishIds: options.snoozedDishIds,
+        openness,
+        totalImpressions,
       }),
     )
     .sort((a, b) => b.score - a.score);

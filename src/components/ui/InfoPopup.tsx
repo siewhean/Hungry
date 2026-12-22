@@ -8,8 +8,16 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { EASE_OUT, REDUCED_FADE_MS } from "@/lib/motion/uiMotion";
 import { useHungryTheme } from "@/theme";
 
 type Props = {
@@ -29,10 +37,38 @@ export function InfoPopup({ visible, onClose, label, children }: Props) {
   const { palette, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const reduceMotion = useReduceMotion();
+  const progress = useSharedValue(0);
 
   useEffect(() => {
     if (visible) AccessibilityInfo.announceForAccessibility(label);
   }, [label, visible]);
+
+  useEffect(() => {
+    if (!visible) {
+      cancelAnimation(progress);
+      progress.set(0);
+      return;
+    }
+    progress.set(0);
+    progress.set(
+      withTiming(1, {
+        duration: reduceMotion ? REDUCED_FADE_MS : 220,
+        easing: EASE_OUT,
+      }),
+    );
+    return () => {
+      cancelAnimation(progress);
+    };
+  }, [progress, reduceMotion, visible]);
+
+  const cardAnimatedStyle = useAnimatedStyle(() => {
+    const p = progress.get();
+    return {
+      opacity: p,
+      transform: reduceMotion ? [] : [{ translateY: (1 - p) * 10 }, { scale: 0.94 + p * 0.06 }],
+    };
+  });
 
   if (!visible) return null;
 
@@ -51,14 +87,18 @@ export function InfoPopup({ visible, onClose, label, children }: Props) {
           accessibilityRole="button"
           accessibilityLabel="Dismiss pop-up"
         />
-        <View
+        <Animated.View
           accessibilityViewIsModal
-          style={[styles.card, { maxHeight: height - insets.top - insets.bottom - spacing[8] }]}
+          style={[
+            styles.card,
+            { maxHeight: height - insets.top - insets.bottom - spacing[8] },
+            cardAnimatedStyle,
+          ]}
         >
           <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
             {children}
           </ScrollView>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

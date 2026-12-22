@@ -1,4 +1,5 @@
 import { repairCatalogueText } from "@/lib/services/catalogText";
+import type { ActivityEventRecord } from "@/features/home/activity";
 import { invalidateReviewFeedCache } from "@/features/review/warmReviewFeed";
 import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { recordStoreReviewDish } from "@/lib/storeReview/storeReview";
@@ -7853,11 +7854,15 @@ export const supabaseService: HungryService = {
           continue;
         }
         try {
+          const sectionFlag = asStringArray(draft.modifiers).find((item) =>
+            item.toLowerCase().startsWith("section:"),
+          );
           // n-plus-one-ok: each dish saves through merchant_save_dish, one transaction per dish.
           const dish = await this.addDish(outletId, {
             name: asString(draft.name) ?? "New dish",
             price: asNumber(draft.price_cents) ? (asNumber(draft.price_cents) ?? 0) / 100 : 0,
             tasteTags: [],
+            ...(sectionFlag ? { availabilityFlags: [sectionFlag] } : {}),
             id: dishId,
           });
           menu.set(dish.id, dish);
@@ -8958,8 +8963,32 @@ export const supabaseService: HungryService = {
       });
     },
 
-    async processImplicitFeedback(_signals: ImplicitSignalInput[]) {
+    async processImplicitFeedback(signals: ImplicitSignalInput[]) {
       const profile = await supabaseService.profile.getProfile();
+      if (!signals || signals.length === 0) {
+        return profile.tasteVector;
+      }
+      const client = getSupabaseClient();
+      if (client) {
+        const payload = signals.slice(0, 50).map((s) => ({
+          slate_id: s.slateId ?? null,
+          surface: s.surface ?? "home",
+          ranking_version: s.rankingVersion ?? "v3-multi-interest",
+          dish_id: s.dishId,
+          position: typeof s.position === "number" ? s.position : null,
+          event_type: s.eventType ?? s.type,
+          dwell_ms: typeof s.dwellMs === "number" ? Math.round(s.dwellMs) : null,
+          taste_score: typeof s.tasteScore === "number" ? s.tasteScore : null,
+          taste_confidence_tier: s.tasteConfidenceTier ?? null,
+          created_at: new Date(s.timestamp || Date.now()).toISOString(),
+        }));
+        const { error } = await client.rpc("record_recommendation_events_batch", {
+          p_events: payload,
+        });
+        if (error) {
+          reportError(error);
+        }
+      }
       return profile.tasteVector;
     },
 
@@ -9721,6 +9750,104 @@ export const supabaseService: HungryService = {
           });
         }
       }
+      const correctionIds = [
+        ...new Set(
+          (data || [])
+            .filter((row: any) => row.target_type === "catalog_correction" && row.target_id)
+            .map((row: any) => String(row.target_id)),
+        ),
+      ];
+      const correctionById = new Map<string, ActivityEventRecord["correctionDetail"]>();
+      if (correctionIds.length > 0) {
+        const corrections = await client
+          .from("catalog_corrections")
+          .select("id,venue_id,dish_id,kind,note,status,resolved_at")
+          .in("id", correctionIds);
+        if (!corrections.error && Array.isArray(corrections.data) && corrections.data.length > 0) {
+          const venueIds = [
+            ...new Set(
+              corrections.data
+                .map((c: any) => (c.venue_id ? String(c.venue_id) : ""))
+                .filter(Boolean),
+            ),
+          ];
+          const dishIds = [
+            ...new Set(
+              corrections.data
+                .map((c: any) => (c.dish_id ? String(c.dish_id) : ""))
+                .filter(Boolean),
+            ),
+          ];
+          const [venuesRes, dishesRes] = await Promise.all([
+            venueIds.length > 0
+              ? client.from("venues").select("id,name,address,operating_status").in("id", venueIds)
+              : Promise.resolve({ data: [], error: null }),
+            dishIds.length > 0
+              ? client.from("dishes").select("id,name").in("id", dishIds)
+              : Promise.resolve({ data: [], error: null }),
+          ]);
+          const venueMap = new Map<
+            string,
+            { name: string; address?: string; operatingStatus?: string }
+          >();
+          if (!venuesRes.error && Array.isArray(venuesRes.data)) {
+            for (const v of venuesRes.data as any[]) {
+              venueMap.set(String(v.id), {
+                name: String(v.name ?? "Stall"),
+                address: v.address ? String(v.address) : undefined,
+                operatingStatus: v.operating_status ? String(v.operating_status) : undefined,
+              });
+            }
+          }
+          const dishMap = new Map<string, string>();
+          if (!dishesRes.error && Array.isArray(dishesRes.data)) {
+            for (const d of dishesRes.data as any[]) {
+              dishMap.set(String(d.id), String(d.name ?? "Dish"));
+            }
+          }
+          for (const c of corrections.data as any[]) {
+            const venueId = String(c.venue_id ?? "");
+            const dishId = c.dish_id ? String(c.dish_id) : undefined;
+            const venue = venueMap.get(venueId);
+            const dishName = dishId ? dishMap.get(dishId) : undefined;
+            const kind = String(c.kind ?? "other");
+            const status = String(c.status ?? "open");
+            const note = c.note ? String(c.note) : undefined;
+            let changeSummary = "Updated in Hungry's catalogue.";
+            if (status === "dismissed") {
+              changeSummary = "Reviewed — no changes were needed.";
+            } else if (venue?.operatingStatus === "closed_permanently" || kind === "closed") {
+              changeSummary = "Marked as permanently closed.";
+            } else if (kind === "wrong_address" && venue?.address) {
+              changeSummary = `Updated location to ${venue.address}.`;
+            } else if (kind === "wrong_unit") {
+              changeSummary = "Updated stall unit details.";
+            } else if (kind === "wrong_hours") {
+              changeSummary = "Updated opening hours.";
+            } else if (kind === "wrong_price") {
+              changeSummary = "Updated menu pricing.";
+            } else if (kind === "wrong_dish_info") {
+              changeSummary = "Updated dish details.";
+            } else if (kind === "other" && venue?.address && note) {
+              changeSummary = `Updated location to ${venue.address}.`;
+            }
+            correctionById.set(String(c.id), {
+              correctionId: String(c.id),
+              venueId,
+              venueName: venue?.name ?? "Stall",
+              venueAddress: venue?.address,
+              operatingStatus: venue?.operatingStatus,
+              dishId,
+              dishName,
+              kind,
+              status,
+              note,
+              resolvedAt: c.resolved_at ? String(c.resolved_at) : undefined,
+              changeSummary,
+            });
+          }
+        }
+      }
       return (data || []).map((row: any) => ({
         postId:
           row.target_type === "comment"
@@ -9744,6 +9871,9 @@ export const supabaseService: HungryService = {
         targetId: row.target_id as string,
         readAt: row.read_at as string | undefined,
         createdAt: row.created_at as string,
+        ...(row.target_type === "catalog_correction" && correctionById.has(String(row.target_id))
+          ? { correctionDetail: correctionById.get(String(row.target_id)) }
+          : {}),
       }));
     },
 

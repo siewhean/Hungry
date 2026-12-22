@@ -151,7 +151,10 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   // L12: one stable press handler; the live query is read from a ref when a card is tapped.
   assert.match(grid, /onOpen=\{handleOpen\}/);
   assert.match(grid, /queryRef\.current \|\| undefined/);
-  assert.doesNotMatch(grid, /onPress=\{\(\) => \{\s*navigation\.navigate\("CatalogRawDetail"/);
+  assert.doesNotMatch(
+    grid,
+    /onPress=\{\(\) => \{\s*navigation\.navigate\("(DishDetail|StallDetail)"/,
+  );
   // L4/L9: no v1-only prop, clearer loading text, one verification badge.
   assert.doesNotMatch(grid, /estimatedItemSize|@ts-ignore/);
   assert.match(grid, /Finding dishes/);

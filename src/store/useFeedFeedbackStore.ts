@@ -9,12 +9,16 @@ import {
   type SessionAction,
   type SessionActionKind,
 } from "@/features/discover/personalFeedback";
+import { SESSION_INTENT_MAX_AGE_MS, type SessionIntentSignal } from "@/lib/ai/searchIntentVector";
+import { useUIStore } from "./useUIStore";
 import { hungryPersistStorage } from "./persistStorage";
 
 export const IMPRESSION_FATIGUE_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const IMPRESSION_COOLDOWN_MS = 5 * 60 * 1000;
 export const MAX_RECENT_IMPRESSIONS = 120;
 export const MAX_IMPRESSION_COUNT = 5;
+export const MAX_SESSION_INTENTS = 20;
+export const SNOOZE_DISH_MS = 24 * 60 * 60 * 1000;
 
 export type DishImpressionRecord = {
   count: number;
@@ -30,8 +34,17 @@ type FeedFeedbackState = {
   favouriteFoodStyleIds: string[];
   /** Recently shown Home dishes for 48h cross-session impression fatigue. */
   recentImpressions: Record<string, DishImpressionRecord>;
+  /** Short-term search/click intent signals (24h half-life, gated on allowSearchHistory). */
+  sessionIntents: SessionIntentSignal[];
+  /** Dishes snoozed with "Not today" (dishId -> expiry timestamp). */
+  snoozedDishIds: Record<string, number>;
   recordSessionAction: (dishId: string, kind: SessionActionKind, now?: number) => void;
   recordRailImpressions: (dishIds: readonly string[], now?: number) => void;
+  recordSearchIntent: (
+    signal: Omit<SessionIntentSignal, "id" | "createdAt"> & { createdAt?: string },
+  ) => void;
+  clearSessionIntents: () => void;
+  snoozeDishForToday: (dishId: string, now?: number) => void;
   muteFoodType: (foodType: string, now?: number) => void;
   /** Pins a popular dish to Home (at the end), or unpins it when it is already pinned. */
   toggleFavouriteFoodStyle: (id: string) => void;
@@ -49,6 +62,8 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
       mutedFoodTypes: [],
       sessionActions: [],
       recentImpressions: {},
+      sessionIntents: [],
+      snoozedDishIds: {},
       recordSessionAction: (dishId, kind, now = Date.now()) =>
         set((state) => ({
           sessionActions: [...state.sessionActions, { dishId, kind, at: now }].slice(
@@ -86,6 +101,38 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
           return { recentImpressions: next };
         });
       },
+      recordSearchIntent: (signal) => {
+        if (!useUIStore.getState().allowSearchHistory) return;
+        const createdAt = signal.createdAt ?? new Date().toISOString();
+        const nowMs = Date.parse(createdAt) || Date.now();
+        set((state) => {
+          const fresh = state.sessionIntents.filter((item) => {
+            const t = Date.parse(item.createdAt);
+            return Number.isFinite(t) && nowMs - t <= SESSION_INTENT_MAX_AGE_MS;
+          });
+          const nextSignal: SessionIntentSignal = {
+            ...signal,
+            id: `si-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            createdAt,
+          };
+          return {
+            sessionIntents: [...fresh, nextSignal].slice(-MAX_SESSION_INTENTS),
+          };
+        });
+      },
+      clearSessionIntents: () => set({ sessionIntents: [] }),
+      snoozeDishForToday: (dishId, now = Date.now()) => {
+        const trimmed = dishId.trim();
+        if (!trimmed) return;
+        set((state) => {
+          const active: Record<string, number> = {};
+          for (const [id, until] of Object.entries(state.snoozedDishIds)) {
+            if (until > now) active[id] = until;
+          }
+          active[trimmed] = now + SNOOZE_DISH_MS;
+          return { snoozedDishIds: active };
+        });
+      },
       muteFoodType: (foodType, now = Date.now()) => {
         const normalized = foodType.trim().toLowerCase();
         if (!normalized) return;
@@ -111,6 +158,8 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
           sessionActions: [],
           favouriteFoodStyleIds: [],
           recentImpressions: {},
+          sessionIntents: [],
+          snoozedDishIds: {},
         }),
     }),
     {
@@ -120,6 +169,8 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
         mutedFoodTypes: state.mutedFoodTypes,
         favouriteFoodStyleIds: state.favouriteFoodStyleIds,
         recentImpressions: state.recentImpressions,
+        sessionIntents: state.sessionIntents,
+        snoozedDishIds: state.snoozedDishIds,
       }),
     },
   ),

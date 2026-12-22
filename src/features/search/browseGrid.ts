@@ -252,14 +252,10 @@ export function cardAccessibilityLabel(mode: BrowseMode, item: BrowseItem): stri
 }
 
 /**
- * The stall card's price line: the best dish for the typed query ("Signature Laksa · S$6.00"), else
- * the typical price of its mains ("Mains around S$5.00"). Drinks and sides do not count towards it.
+ * The stall card's price line: the typical price of its mains ("Mains around S$5.00").
+ * Drinks, sides, and individual matched menu items are not shown here.
  */
 export function stallCardDetail(stall: CatalogRawVenueCard): string | undefined {
-  if (stall.matchedDish) {
-    const price = priceLabel(stall.matchedDish.price);
-    return price ? `${stall.matchedDish.name} · ${price}` : stall.matchedDish.name;
-  }
   const mains = priceLabel(stall.mainPrice);
   return mains ? `Mains around ${mains}` : undefined;
 }
@@ -281,7 +277,7 @@ export function cardSubtitle(mode: BrowseMode, item: BrowseItem): string {
     return dish.buildingName ? `${dish.venueName} · ${dish.buildingName}` : dish.venueName;
   }
   const stall = item as CatalogRawVenueCard;
-  return stall.buildingName ?? stall.representativeDish?.name ?? "";
+  return stall.buildingName ?? "";
 }
 
 /** The rating pill: "4.5 (120)", only when there is a rating and at least one review. */

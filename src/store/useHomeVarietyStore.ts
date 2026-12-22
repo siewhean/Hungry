@@ -13,12 +13,14 @@ interface HomeVarietyState {
   recentShownIds: readonly string[];
   /** When Home was last on screen (ms since epoch). Not saved. */
   lastSeenAt: number;
+  /** Increments on each explicit refresh so Home switches into strict unseen-first rotation. */
+  refreshEpoch: number;
   /** Home came into view: a long gap away starts a new visit with a fresh seed. */
   beginVisit: (now?: number) => void;
   /** Home went out of view. */
   endVisit: (now?: number) => void;
-  /** A pull to refresh: a fresh seed now, and what was just shown is pushed back. */
-  reshuffle: () => void;
+  /** A pull or tap to refresh: records just-shown dishes immediately, deals a fresh seed, and bumps epoch. */
+  reshuffle: (justShownIds?: readonly string[]) => void;
   /** Remembers the dishes on screen, for the next visit. Does not change this visit. */
   recordShown: (dishIds: readonly string[]) => void;
 }
@@ -34,13 +36,26 @@ export const useHomeVarietyStore = create<HomeVarietyState>()(
       avoidIds: [],
       recentShownIds: [],
       lastSeenAt: Date.now(),
+      refreshEpoch: 0,
       beginVisit: (now = Date.now()) => {
         const { lastSeenAt, recentShownIds } = get();
         if (now - lastSeenAt <= VISIT_GAP_MS) return;
         set({ seed: newVarietySeed(), avoidIds: recentShownIds, lastSeenAt: now });
       },
       endVisit: (now = Date.now()) => set({ lastSeenAt: now }),
-      reshuffle: () => set((state) => ({ seed: newVarietySeed(), avoidIds: state.recentShownIds })),
+      reshuffle: (justShownIds) =>
+        set((state) => {
+          const nextRecent =
+            justShownIds && justShownIds.length > 0
+              ? rememberShown(state.recentShownIds, justShownIds)
+              : state.recentShownIds;
+          return {
+            seed: newVarietySeed(),
+            recentShownIds: nextRecent,
+            avoidIds: nextRecent,
+            refreshEpoch: state.refreshEpoch + 1,
+          };
+        }),
       recordShown: (dishIds) => {
         if (dishIds.length === 0) return;
         const next = rememberShown(get().recentShownIds, dishIds);

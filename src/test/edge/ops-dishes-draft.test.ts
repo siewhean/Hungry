@@ -351,3 +351,20 @@ test("ops-dishes-draft accepted review promotes draft to public.dishes and relea
   const revertPatch = draftUpdates[draftUpdates.length - 1].ops[0][1][0] as Record<string, unknown>;
   assert.equal(revertPatch.review_status, "edited");
 });
+
+test("ops-dishes-draft promotes section:<Name> from draft modifiers into dishes.availability_flags", async () => {
+  const { handler, supabase } = await load({
+    review: {
+      data: {
+        ...DEFAULT_CLAIMABLE_DRAFT,
+        modifiers: ["less sweet", "section:Signature Noodles"],
+      },
+    },
+  });
+  const response = await handler(
+    call({ action: "review", draftDishId: DEFAULT_CLAIMABLE_DRAFT.id, decision: "accepted" }),
+  );
+  assert.equal(response.status, 200);
+  const dishUpsert = supabase.queriesOn("dishes")[0].ops[0][1][0] as Record<string, unknown>;
+  assert.deepEqual(dishUpsert.availability_flags, ["section:Signature Noodles"]);
+});

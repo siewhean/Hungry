@@ -13,6 +13,9 @@ import {
   processExplicitFeedback,
   type ExplicitFeedbackEvent,
 } from "@/lib/ai/tasteEngine";
+import { updateTasteClusters, type TasteCluster } from "@/lib/ai/multiInterestTaste";
+import { resolveSearchQueryToIntent } from "@/lib/ai/searchIntentVector";
+import { getCurrentMealSlot } from "@/features/discover/mealTime";
 import {
   getDataRepository,
   getHungryService,
@@ -143,11 +146,27 @@ function withNeutralTasteProfile(profile: UserProfile): UserProfile {
   };
 }
 
+export interface LikedDishSummary {
+  dishId: string;
+  name: string;
+  cuisineTags: string[];
+  foodTypeTag?: string;
+  tasteVector: TasteVector;
+  tasteConfidence?: number;
+  updatedAt: string;
+}
+
+const MAX_LIKED_DISH_SUMMARIES = 100;
+
 interface ProfileState {
   profile: UserProfile;
   /** Extended taste profile with psychometric secondary axes */
   tasteProfile: TasteProfile;
   tasteInteractionEvents: TasteInteractionEvent[];
+  /** Bounded cache of liked/reviewed dish metadata so cross-area affinity works everywhere. */
+  likedDishSummaries: Record<string, LikedDishSummary>;
+  /** Multi-interest taste cluster centroids (max 4, Pinterest PinnerSage pattern). */
+  tasteClusters: TasteCluster[];
   reviewEntries: Record<
     string,
     { rating: number; text: string; tags: string[]; createdAt: string }
@@ -504,7 +523,9 @@ function getSearchInteractionVector(profile: UserProfile, query?: string) {
     )
     .slice(0, 5);
 
-  if (matchingDishes.length === 0) return undefined;
+  if (matchingDishes.length === 0) {
+    return resolveSearchQueryToIntent(normalizedQuery)?.tasteVector;
+  }
   return averageTasteVectors(
     matchingDishes.map((dish) => dish.tasteVector),
     profile.tasteVector,
@@ -530,6 +551,8 @@ export const useProfileStore = create<ProfileState>()(
       ),
       tasteProfile: NEUTRAL_TASTE_PROFILE,
       tasteInteractionEvents: [],
+      likedDishSummaries: {},
+      tasteClusters: [],
       reviewEntries: {},
       provisionalOnboardingMigration: undefined,
       favouritesRehydrationFailed: false,
@@ -1321,6 +1344,48 @@ export const useProfileStore = create<ProfileState>()(
             applied: true,
           });
 
+          const isPositiveClusterSignal =
+            feedbackType === "saved" ||
+            feedbackType === "dish_like" ||
+            feedbackType === "dish_result_click" ||
+            feedbackType === "hawker_tag_positive" ||
+            feedbackType === "rating_4_star" ||
+            feedbackType === "rating_5_star";
+
+          const nowIso = new Date().toISOString();
+          const nextClusters = isPositiveClusterSignal
+            ? updateTasteClusters(
+                state.tasteClusters,
+                interactionVector,
+                feedbackType === "rating_5_star" || feedbackType === "saved" ? 1.25 : 0.85,
+                getCurrentMealSlot(),
+                nowIso,
+              )
+            : state.tasteClusters;
+
+          let nextSummaries = state.likedDishSummaries;
+          if (isPositiveClusterSignal && input.dish?.id) {
+            const merged: Record<string, LikedDishSummary> = {
+              ...state.likedDishSummaries,
+              [input.dish.id]: {
+                dishId: input.dish.id,
+                name: input.dish.name,
+                cuisineTags: input.dish.cuisineTags ?? [],
+                foodTypeTag: input.dish.foodTypeTag,
+                tasteVector: input.dish.tasteVector,
+                tasteConfidence: input.dish.tasteConfidence,
+                updatedAt: nowIso,
+              },
+            };
+            const entries = Object.entries(merged);
+            if (entries.length > MAX_LIKED_DISH_SUMMARIES) {
+              entries.sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt));
+              nextSummaries = Object.fromEntries(entries.slice(0, MAX_LIKED_DISH_SUMMARIES));
+            } else {
+              nextSummaries = merged;
+            }
+          }
+
           return {
             profile: {
               ...state.profile,
@@ -1331,6 +1396,8 @@ export const useProfileStore = create<ProfileState>()(
               ...state.tasteProfile,
               vector: updatedTasteVector,
             },
+            tasteClusters: nextClusters,
+            likedDishSummaries: nextSummaries,
             tasteInteractionEvents: appendTasteEvent(state.tasteInteractionEvents, event),
           };
         });
@@ -1370,6 +1437,8 @@ export const useProfileStore = create<ProfileState>()(
           ),
           tasteProfile: NEUTRAL_TASTE_PROFILE,
           tasteInteractionEvents: [],
+          likedDishSummaries: {},
+          tasteClusters: [],
           reviewEntries: {},
           provisionalOnboardingMigration: undefined,
           favouritesRehydrationFailed: false,

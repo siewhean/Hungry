@@ -2,24 +2,27 @@
  * PassportScreen — branded Hungry Passport progress and stamp collection.
  */
 
-import { AccessibilityInfo, Pressable, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Pressable, Share, View, useWindowDimensions } from "react-native";
 import { Award, ChevronRight, Flag, Star } from "@/components/ui/appSymbolIcons";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import Animated from "react-native-reanimated";
 import * as Haptics from "@/lib/haptics";
 import { playMilestoneSound } from "@/lib/sounds";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { ProfileScreenShell } from "@/app/screens/profile/ProfileScreenShell";
+import { AchievementBadgeArt } from "@/components/gamification/AchievementBadgeArt";
 import { AchievementsSection } from "@/components/gamification/AchievementsSection";
+import { AnimatedProgressBar } from "@/components/gamification/AnimatedProgressBar";
 import { PassportPageFlip } from "@/components/gamification/PassportPageFlip";
 import { HeritageStampTile } from "@/components/gamification/HeritageStampTile";
 import { PassportStampCard } from "@/components/gamification/PassportStampCard";
 import { StampDetailPanel } from "@/components/gamification/StampDetailPanel";
 import { WeeklyGoalCard } from "@/components/gamification/WeeklyGoalCard";
 import { MissionBanner } from "@/components/gamification/MissionBanner";
-import { AppText, EmptyState, InfoPopup, NumericText } from "@/components/ui";
+import { AppText, Button, EmptyState, InfoPopup, NumericText } from "@/components/ui";
 import {
   ALL_PASSPORT_CATEGORIES,
   PASSPORT_STAMP_DEFINITIONS,
@@ -28,7 +31,13 @@ import {
   getNewlyEarnedUncelebratedStamp,
   getNextPassportStamp,
 } from "@/constants/passportConfig";
-import { computeAchievements } from "@/features/achievements/achievements";
+import {
+  ACHIEVEMENT_ACTION_CTA,
+  ACHIEVEMENT_REWARD_FLAIR,
+  computeAchievements,
+  type AchievementRow,
+} from "@/features/achievements/achievements";
+import { staggerDelay, usePressScale, useRiseIn } from "@/lib/motion/uiMotion";
 import { useAchievementInput } from "@/features/achievements/useAchievementInput";
 import { claimPassportMoments } from "@/features/passport/serverMoments";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -117,8 +126,13 @@ export function PassportScreen({ navigation }: Props) {
   const stallInteractions = useStallInteractionStore((state) => state.interactions);
   const celebratedGoalWeeks = usePassportStore((s) => s.celebratedGoalWeeks);
   const markGoalWeekCelebrated = usePassportStore((s) => s.markGoalWeekCelebrated);
+  const celebratedAchievementLevels = usePassportStore((s) => s.celebratedAchievementLevels);
+  const pinnedAchievementIds = usePassportStore((s) => s.pinnedAchievementIds);
+  const markAchievementCelebrated = usePassportStore((s) => s.markAchievementCelebrated);
+  const togglePinnedAchievement = usePassportStore((s) => s.togglePinnedAchievement);
   const achievementInput = useAchievementInput();
   const achievements = useMemo(() => computeAchievements(achievementInput), [achievementInput]);
+  const lastCelebratedMedalKeyRef = useRef<string | null>(null);
   // Stamps and points meet here: the weekly board is one tap from the Passport.
   const isSignedIn = useSessionStore((state) => state.isAuthenticated);
   const profileId = useProfileStore((state) => state.profile.id);
@@ -362,6 +376,55 @@ export function PassportScreen({ navigation }: Props) {
     ? ALL_PASSPORT_CATEGORIES.find((category) => category.id === unlockedStamp.categoryId)
     : undefined;
 
+  const unlockedAchievement = useMemo(
+    () =>
+      passportHydrated
+        ? (achievements.find(
+            (row) => row.level > 0 && row.level > (celebratedAchievementLevels[row.id] ?? 0),
+          ) ?? null)
+        : null,
+    [achievements, celebratedAchievementLevels, passportHydrated],
+  );
+
+  useEffect(() => {
+    if (!unlockedAchievement) return;
+    const key = `${unlockedAchievement.id}:${unlockedAchievement.level}`;
+    if (lastCelebratedMedalKeyRef.current === key) return;
+    lastCelebratedMedalKeyRef.current = key;
+    AccessibilityInfo.announceForAccessibility(
+      `Medal unlocked: ${unlockedAchievement.title}, level ${unlockedAchievement.level}.`,
+    );
+    if (!reduceMotion) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    playMilestoneSound("milestone");
+  }, [reduceMotion, unlockedAchievement]);
+
+  const handleShareAchievement = useCallback(async (row: AchievementRow) => {
+    try {
+      await Share.share({
+        message: `Unlocked Level ${row.level}/${row.totalLevels} "${row.title}" (${row.progress} ${row.unit}) on Hungry! https://usehungry.com`,
+      });
+    } catch {
+      // User cancelled share sheet or platform refused.
+    }
+  }, []);
+
+  const handleAchievementAction = useCallback(
+    (row: AchievementRow) => {
+      const cta = ACHIEVEMENT_ACTION_CTA[row.id];
+      if (cta.route === "Post") {
+        navigation.navigate("Post");
+        return;
+      }
+      navigation.navigate("SearchResults", {
+        ...cta.params,
+        source: "discover_chip",
+      });
+    },
+    [navigation],
+  );
+
   const nextStampSection = nextStamp ? (
     <View style={{ gap: spacing[2] }} testID="passport-next-stamp">
       <AppText variant="h3">
@@ -411,242 +474,277 @@ export function PassportScreen({ navigation }: Props) {
             />
           </View>
         ) : null}
-        <PassportPageFlip
-          pageKey={`${totalStamps}-${celebratingStampId ?? "idle"}`}
-          reduceMotion={reduceMotion}
-        >
-          <View
-            style={{
-              backgroundColor: palette.passportCover,
-              borderRadius: componentRadii.card,
-              gap: spacing[4],
-              overflow: "hidden",
-              padding: spacing[5],
-            }}
-          >
-            {/* Watermark star, like a passport seal */}
-            <View pointerEvents="none" style={{ bottom: -36, position: "absolute", right: -28 }}>
-              <AppSymbol name="star" fallback={Star} size={170} color={palette.inverseIndicator} />
-            </View>
+        {unlockedAchievement ? (
+          <PassportSection index={0} reduceMotion={reduceMotion}>
             <View
+              testID="passport-achievement-unlock-card"
               style={{
-                alignItems: "center",
-                flexDirection: "row",
-                justifyContent: "space-between",
+                backgroundColor: palette.orangeLight,
+                borderColor: palette.orange,
+                borderRadius: componentRadii.card,
+                borderWidth: 1,
+                gap: spacing[3],
+                padding: spacing[4],
               }}
             >
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1.5] }}>
-                <AppSymbol name="rosette" fallback={Award} size={16} color={palette.amber} />
-                <AppText variant="micro" style={{ color: palette.amber, fontWeight: "700" }}>
-                  HUNGRY PASSPORT
+              <View
+                style={{
+                  alignItems: "center",
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                }}
+              >
+                <AppText variant="h3" style={{ color: palette.orangeText }}>
+                  Medal unlocked
+                </AppText>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss medal unlocked"
+                  hitSlop={8}
+                  onPress={() =>
+                    markAchievementCelebrated(unlockedAchievement.id, unlockedAchievement.level)
+                  }
+                >
+                  <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
+                    Got it
+                  </AppText>
+                </Pressable>
+              </View>
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+                <AchievementBadgeArt
+                  icon={unlockedAchievement.icon}
+                  level={unlockedAchievement.level}
+                  totalLevels={unlockedAchievement.totalLevels}
+                  size={64}
+                />
+                <View style={{ flex: 1, gap: spacing[0.5] }}>
+                  <AppText variant="bodyBold">
+                    {unlockedAchievement.title} · Level {unlockedAchievement.level}
+                  </AppText>
+                  <AppText variant="micro" tone="secondary">
+                    Unlocked Munchy flair: {ACHIEVEMENT_REWARD_FLAIR[unlockedAchievement.id].label}
+                  </AppText>
+                </View>
+              </View>
+              <Button
+                label="Share medal"
+                size="sm"
+                variant="secondary"
+                onPress={() => void handleShareAchievement(unlockedAchievement)}
+              />
+            </View>
+          </PassportSection>
+        ) : null}
+        <PassportSection index={1} reduceMotion={reduceMotion}>
+          <PassportPageFlip
+            pageKey={`${totalStamps}-${celebratingStampId ?? "idle"}`}
+            reduceMotion={reduceMotion}
+          >
+            <View
+              style={{
+                backgroundColor: palette.passportCover,
+                borderRadius: componentRadii.card,
+                gap: spacing[4],
+                overflow: "hidden",
+                padding: spacing[5],
+              }}
+            >
+              {/* Watermark star, like a passport seal */}
+              <View pointerEvents="none" style={{ bottom: -36, position: "absolute", right: -28 }}>
+                <AppSymbol
+                  name="star"
+                  fallback={Star}
+                  size={170}
+                  color={palette.inverseIndicator}
+                />
+              </View>
+              <View
+                style={{
+                  alignItems: "center",
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                }}
+              >
+                <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1.5] }}>
+                  <AppSymbol name="rosette" fallback={Award} size={16} color={palette.amber} />
+                  <AppText variant="micro" style={{ color: palette.amber, fontWeight: "700" }}>
+                    HUNGRY PASSPORT
+                  </AppText>
+                </View>
+                <View
+                  style={{
+                    backgroundColor: palette.inverseSurfaceSubtle,
+                    borderRadius: radii.pill,
+                    paddingHorizontal: spacing[2.5],
+                    paddingVertical: spacing[0.5],
+                  }}
+                >
+                  <AppText variant="micro" style={{ color: palette.textOnDark, fontWeight: "700" }}>
+                    {passportLevelLabel(totalStamps)}
+                  </AppText>
+                </View>
+              </View>
+              <View style={{ gap: spacing[1] }}>
+                <AppText variant="h2" style={{ color: palette.textOnDark }}>
+                  Your Singapore food trail
+                </AppText>
+                <AppText variant="bodySmall" style={{ color: palette.inverseTextSecondary }}>
+                  Try stalls and share discoveries to collect stamps.
                 </AppText>
               </View>
               <View
                 style={{
                   backgroundColor: palette.inverseSurfaceSubtle,
-                  borderRadius: radii.pill,
-                  paddingHorizontal: spacing[2.5],
-                  paddingVertical: spacing[0.5],
-                }}
-              >
-                <AppText variant="micro" style={{ color: palette.textOnDark, fontWeight: "700" }}>
-                  {passportLevelLabel(totalStamps)}
-                </AppText>
-              </View>
-            </View>
-            <View style={{ gap: spacing[1] }}>
-              <AppText variant="h2" style={{ color: palette.textOnDark }}>
-                Your Singapore food trail
-              </AppText>
-              <AppText variant="bodySmall" style={{ color: palette.inverseTextSecondary }}>
-                Try stalls and share discoveries to collect stamps.
-              </AppText>
-            </View>
-            <View
-              style={{
-                backgroundColor: palette.inverseSurfaceSubtle,
-                borderRadius: radii.md,
-                gap: spacing[2],
-                padding: spacing[3],
-              }}
-            >
-              <View
-                style={{
-                  alignItems: "baseline",
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                }}
-              >
-                <View style={{ alignItems: "baseline", flexDirection: "row" }}>
-                  <NumericText
-                    value={String(totalStamps)}
-                    variant="displayBold"
-                    style={{ color: palette.textOnDark }}
-                  />
-                  <AppText variant="h3" style={{ color: palette.inverseTextSecondary }}>
-                    {` / ${PASSPORT_STAMP_DEFINITIONS.length} stamps`}
-                  </AppText>
-                </View>
-                <AppText variant="bodySmallBold" style={{ color: palette.passportGold }}>
-                  {passportRankTitle(totalStamps)}
-                </AppText>
-              </View>
-              <View
-                accessibilityLabel={`${totalStamps} of ${PASSPORT_STAMP_DEFINITIONS.length} stamps earned`}
-                style={{
-                  backgroundColor: palette.inverseIndicator,
-                  borderRadius: radii.pill,
-                  height: 4,
-                  overflow: "hidden",
+                  borderRadius: radii.md,
+                  gap: spacing[2],
+                  padding: spacing[3],
                 }}
               >
                 <View
                   style={{
-                    backgroundColor: palette.passportGold,
-                    height: "100%",
-                    width: `${(totalStamps / PASSPORT_STAMP_DEFINITIONS.length) * 100}%`,
+                    alignItems: "baseline",
+                    flexDirection: "row",
+                    justifyContent: "space-between",
                   }}
+                >
+                  <View style={{ alignItems: "baseline", flexDirection: "row" }}>
+                    <NumericText
+                      value={String(totalStamps)}
+                      variant="displayBold"
+                      style={{ color: palette.textOnDark }}
+                    />
+                    <AppText variant="h3" style={{ color: palette.inverseTextSecondary }}>
+                      {` / ${PASSPORT_STAMP_DEFINITIONS.length} stamps`}
+                    </AppText>
+                  </View>
+                  <AppText variant="bodySmallBold" style={{ color: palette.passportGold }}>
+                    {passportRankTitle(totalStamps)}
+                  </AppText>
+                </View>
+                <AnimatedProgressBar
+                  accessibilityLabel={`${totalStamps} of ${PASSPORT_STAMP_DEFINITIONS.length} stamps earned`}
+                  fraction={totalStamps / Math.max(1, PASSPORT_STAMP_DEFINITIONS.length)}
+                  minStarterFraction={0.08}
+                  height={6}
+                  delay={120}
+                  fillColor={palette.passportGold}
+                  trackColor={palette.inverseIndicator}
+                  reduceMotion={reduceMotion}
                 />
+                <AppText variant="bodySmall" style={{ color: palette.inverseTextSecondary }}>
+                  {nextStamp
+                    ? `${nextStamp.remainingCount} more to earn ${nextStamp.stamp.title}`
+                    : "All available stamps collected"}
+                </AppText>
               </View>
-              <AppText variant="bodySmall" style={{ color: palette.inverseTextSecondary }}>
-                {nextStamp
-                  ? `${nextStamp.remainingCount} more to earn ${nextStamp.stamp.title}`
-                  : "All available stamps collected"}
-              </AppText>
             </View>
-          </View>
-        </PassportPageFlip>
+          </PassportPageFlip>
+        </PassportSection>
 
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-          <AppSymbol name="flag" fallback={Flag} size={18} color={palette.orange} />
-          <AppText variant="h2" style={{ flex: 1 }}>
-            Active missions
-          </AppText>
-          <AppText variant="bodySmall" tone="muted">
-            {weeklyGoal.completed ? "Done this week" : "1 in progress"}
-          </AppText>
-        </View>
-        <WeeklyGoalCard
-          progress={weeklyGoal}
-          streak={weeklyStreak}
-          celebrating={celebratingGoal}
-          reduceMotion={reduceMotion}
-        />
-        {showMissions ? (
-          <MissionBanner onPress={() => navigation.navigate("MissionsScreen")} />
-        ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Visited stalls, ${achievementInput.stallsVisited}`}
-          onPress={() => {
-            // Saved > Stalls > Visited is a root screen, so this never builds the Profile tab
-            // stack mid-transition (a cold Profile stack came up with Back going to Home, or blank).
-            useSavedViewStore.getState().setStallTab("visited");
-            navigation.navigate("Favourites", { section: "stalls" });
-          }}
-          style={{
-            alignItems: "center",
-            backgroundColor: palette.surface,
-            borderColor: palette.border,
-            borderRadius: componentRadii.card,
-            borderWidth: 1,
-            flexDirection: "row",
-            justifyContent: "space-between",
-            minHeight: 56,
-            paddingHorizontal: spacing[4],
-          }}
-        >
-          <AppText variant="bodyBold">Visited stalls</AppText>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-            <AppText tone="secondary" variant="bodySmall">
-              {achievementInput.stallsVisited}
-            </AppText>
-            <AppSymbol
-              name="chevron.right"
-              fallback={ChevronRight}
-              size={18}
-              color={palette.textMuted}
-            />
-          </View>
-        </Pressable>
-
-        {boardOn ? (
-          <Pressable
-            testID="passport-leaderboard"
-            accessibilityRole="button"
-            accessibilityLabel={`Leaderboard, ${boardRankText}`}
-            onPress={() => {
-              trackAnalyticsEvent("leaderboard_opened", { source: "passport" });
-              navigation.navigate("Leaderboard");
-            }}
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              borderRadius: componentRadii.card,
-              borderWidth: 1,
-              flexDirection: "row",
-              justifyContent: "space-between",
-              minHeight: 56,
-              paddingHorizontal: spacing[4],
-            }}
-          >
-            <AppText variant="bodyBold">Leaderboard</AppText>
+        <PassportSection index={2} reduceMotion={reduceMotion}>
+          <View style={{ gap: spacing[3] }}>
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-              <AppText tone="secondary" variant="bodySmall">
-                {boardRankText}
+              <AppSymbol name="flag" fallback={Flag} size={18} color={palette.orange} />
+              <AppText variant="h2" style={{ flex: 1 }}>
+                Active missions
               </AppText>
-              <AppSymbol
-                name="chevron.right"
-                fallback={ChevronRight}
-                size={18}
-                color={palette.textMuted}
-              />
+              <AppText variant="bodySmall" tone="muted">
+                {weeklyGoal.completed ? "Done this week" : "1 in progress"}
+              </AppText>
             </View>
-          </Pressable>
-        ) : null}
+            <WeeklyGoalCard
+              progress={weeklyGoal}
+              streak={weeklyStreak}
+              celebrating={celebratingGoal}
+              reduceMotion={reduceMotion}
+            />
+            {showMissions ? (
+              <MissionBanner onPress={() => navigation.navigate("MissionsScreen")} />
+            ) : null}
+          </View>
+        </PassportSection>
+
+        <PassportSection index={3} reduceMotion={reduceMotion}>
+          <View style={{ gap: spacing[3] }}>
+            <PassportNavRow
+              accessibilityLabel={`Visited stalls, ${achievementInput.stallsVisited}`}
+              label="Visited stalls"
+              value={String(achievementInput.stallsVisited)}
+              reduceMotion={reduceMotion}
+              onPress={() => {
+                // Saved > Stalls > Visited is a root screen, so this never builds the Profile tab
+                // stack mid-transition (a cold Profile stack came up with Back going to Home, or blank).
+                useSavedViewStore.getState().setStallTab("visited");
+                navigation.navigate("Favourites", { section: "stalls" });
+              }}
+            />
+
+            {boardOn ? (
+              <PassportNavRow
+                testID="passport-leaderboard"
+                accessibilityLabel={`Leaderboard, ${boardRankText}`}
+                label="Leaderboard"
+                value={boardRankText}
+                reduceMotion={reduceMotion}
+                onPress={() => {
+                  trackAnalyticsEvent("leaderboard_opened", { source: "passport" });
+                  navigation.navigate("Leaderboard");
+                }}
+              />
+            ) : null}
+          </View>
+        </PassportSection>
 
         {/* Before the first stamp, the one to aim for comes first instead of an empty page. */}
-        {nextStamp && earnedStamps.length === 0 ? nextStampSection : null}
+        {nextStamp && earnedStamps.length === 0 ? (
+          <PassportSection index={4} reduceMotion={reduceMotion}>
+            {nextStampSection}
+          </PassportSection>
+        ) : null}
         {earnedStamps.length === 0 && !nextStamp ? (
-          <EmptyState
-            title="Nothing yet"
-            body="Mark stalls as tried to earn your first passport stamp."
-          />
+          <PassportSection index={4} reduceMotion={reduceMotion}>
+            <EmptyState
+              title="Nothing yet"
+              body="Mark stalls as tried to earn your first passport stamp."
+            />
+          </PassportSection>
         ) : null}
 
-        <View style={{ gap: spacing[3] }}>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-            <AppSymbol name="rosette" fallback={Award} size={18} color={palette.orange} />
-            <AppText variant="h2">Heritage stamps ({totalStamps})</AppText>
+        <PassportSection index={5} reduceMotion={reduceMotion}>
+          <View style={{ gap: spacing[3] }}>
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+              <AppSymbol name="rosette" fallback={Award} size={18} color={palette.orange} />
+              <AppText variant="h2">Heritage stamps ({totalStamps})</AppText>
+            </View>
+            <View style={{ gap: spacing[2] }}>
+              {stampRows.map((row, rowIndex) => (
+                <View key={row[0]?.category.id} style={{ flexDirection: "row", gap: spacing[2] }}>
+                  {row.map(({ category, stamp, earned }, colIndex) =>
+                    stamp ? (
+                      <HeritageStampTile
+                        key={category.id}
+                        title={stamp.title}
+                        subtitle={stamp.subtitle}
+                        detail={`${progressMap[category.id]?.triedCount ?? 0} tried`}
+                        earned={earned}
+                        width={stampTileWidth}
+                        categoryId={category.id}
+                        level={stamp.index}
+                        index={rowIndex * 3 + colIndex}
+                        reduceMotion={reduceMotion}
+                        selected={category.id === openStampCategoryId}
+                        onPress={() => {
+                          void Haptics.selectionAsync();
+                          setOpenStampCategoryId(category.id);
+                        }}
+                      />
+                    ) : null,
+                  )}
+                </View>
+              ))}
+            </View>
           </View>
-          <View style={{ gap: spacing[2] }}>
-            {stampRows.map((row) => (
-              <View key={row[0]?.category.id} style={{ flexDirection: "row", gap: spacing[2] }}>
-                {row.map(({ category, stamp, earned }) =>
-                  stamp ? (
-                    <HeritageStampTile
-                      key={category.id}
-                      title={stamp.title}
-                      subtitle={stamp.subtitle}
-                      detail={`${progressMap[category.id]?.triedCount ?? 0} tried`}
-                      earned={earned}
-                      width={stampTileWidth}
-                      categoryId={category.id}
-                      level={stamp.index}
-                      selected={category.id === openStampCategoryId}
-                      onPress={() => {
-                        void Haptics.selectionAsync();
-                        setOpenStampCategoryId(category.id);
-                      }}
-                    />
-                  ) : null,
-                )}
-              </View>
-            ))}
-          </View>
-        </View>
+        </PassportSection>
 
         {/* A stamp's details open in a pop-up over the page, not a card pushed in below it. */}
         <InfoPopup
@@ -683,34 +781,46 @@ export function PassportScreen({ navigation }: Props) {
         </InfoPopup>
 
         {zoneVisits !== null ? (
-          <View style={{ gap: spacing[2] }} testID="passport-launch-zone">
-            <AppText variant="h2">Jurong West stamps</AppText>
-            <AppText variant="bodySmall" tone="secondary">
-              Mark a stall visited with location on to earn stamps at 1, 3 and 5 stalls per place.
-            </AppText>
-            {LAUNCH_ZONE_STAMP_PLACES.map(({ slug, name }) => {
-              const count = zoneVisits[slug] ?? 0;
-              const earned = LAUNCH_ZONE_THRESHOLDS.filter((tier) => count >= tier).length;
-              return (
-                <View
-                  key={slug}
-                  accessible
-                  accessibilityLabel={`${name}, ${earned} of 3 stamps earned, ${count} verified stalls`}
-                  style={{
-                    backgroundColor: palette.surface,
-                    borderRadius: componentRadii.card,
-                    gap: spacing[1],
-                    padding: spacing[3],
-                  }}
-                >
-                  <AppText variant="bodyBold">{name}</AppText>
-                  <AppText variant="bodySmall" tone="secondary">
-                    {earned}/3 stamps · {count} verified {count === 1 ? "stall" : "stalls"}
-                  </AppText>
-                </View>
-              );
-            })}
-          </View>
+          <PassportSection index={6} reduceMotion={reduceMotion}>
+            <View style={{ gap: spacing[2] }} testID="passport-launch-zone">
+              <AppText variant="h2">Jurong West stamps</AppText>
+              <AppText variant="bodySmall" tone="secondary">
+                Mark a stall visited with location on to earn stamps at 1, 3 and 5 stalls per place.
+              </AppText>
+              {LAUNCH_ZONE_STAMP_PLACES.map(({ slug, name }) => {
+                const count = zoneVisits[slug] ?? 0;
+                const earned = LAUNCH_ZONE_THRESHOLDS.filter((tier) => count >= tier).length;
+                return (
+                  <View
+                    key={slug}
+                    accessible
+                    accessibilityLabel={`${name}, ${earned} of 3 stamps earned, ${count} verified stalls`}
+                    style={{
+                      backgroundColor: palette.surface,
+                      borderColor: palette.border,
+                      borderRadius: componentRadii.card,
+                      borderWidth: 1,
+                      gap: spacing[1.5],
+                      padding: spacing[3],
+                    }}
+                  >
+                    <AppText variant="bodyBold">{name}</AppText>
+                    <AnimatedProgressBar
+                      fraction={earned / 3}
+                      minStarterFraction={0.08}
+                      height={6}
+                      fillColor={palette.orange}
+                      trackColor={palette.border}
+                      reduceMotion={reduceMotion}
+                    />
+                    <AppText variant="bodySmall" tone="secondary">
+                      {earned}/3 stamps · {count} verified {count === 1 ? "stall" : "stalls"}
+                    </AppText>
+                  </View>
+                );
+              })}
+            </View>
+          </PassportSection>
         ) : null}
         <InfoPopup
           visible={zoneCelebration !== null}
@@ -721,19 +831,110 @@ export function PassportScreen({ navigation }: Props) {
           <AppText variant="body">{zoneCelebration}</AppText>
         </InfoPopup>
 
-        <AchievementsSection rows={achievements} />
+        <PassportSection index={7} reduceMotion={reduceMotion}>
+          <AchievementsSection
+            rows={achievements}
+            pinnedIds={pinnedAchievementIds}
+            reduceMotion={reduceMotion}
+            onActionPress={handleAchievementAction}
+            onTogglePin={togglePinnedAchievement}
+            onShareRow={(row) => void handleShareAchievement(row)}
+          />
+        </PassportSection>
 
-        <PortfolioContributionPanel
-          componentRadii={componentRadii}
-          contributionStats={contributionStats}
-          palette={palette}
-          radii={radii}
-          spacing={spacing}
-        />
+        <PassportSection index={8} reduceMotion={reduceMotion}>
+          <PortfolioContributionPanel
+            componentRadii={componentRadii}
+            contributionStats={contributionStats}
+            palette={palette}
+            radii={radii}
+            reduceMotion={reduceMotion}
+            spacing={spacing}
+          />
+        </PassportSection>
 
-        {nextStamp && earnedStamps.length > 0 ? nextStampSection : null}
+        {nextStamp && earnedStamps.length > 0 ? (
+          <PassportSection index={9} reduceMotion={reduceMotion}>
+            {nextStampSection}
+          </PassportSection>
+        ) : null}
       </View>
     </ProfileScreenShell>
+  );
+}
+
+function PassportSection({
+  index,
+  reduceMotion,
+  children,
+}: {
+  index: number;
+  reduceMotion: boolean;
+  children: ReactNode;
+}) {
+  const animatedStyle = useRiseIn(reduceMotion, {
+    delay: staggerDelay(index, 45, 7),
+    duration: 240,
+    distance: 10,
+  });
+  return <Animated.View style={animatedStyle}>{children}</Animated.View>;
+}
+
+function PassportNavRow({
+  label,
+  value,
+  accessibilityLabel,
+  onPress,
+  reduceMotion,
+  testID,
+}: {
+  label: string;
+  value: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+  reduceMotion: boolean;
+  testID?: string;
+}) {
+  const { componentRadii, palette, spacing } = useHungryTheme();
+  const pressScale = usePressScale(reduceMotion);
+  return (
+    <Animated.View style={pressScale.animatedStyle}>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={() => {
+          if (!reduceMotion) void Haptics.selectionAsync();
+          onPress();
+        }}
+        onPressIn={pressScale.onPressIn}
+        onPressOut={pressScale.onPressOut}
+        style={{
+          alignItems: "center",
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: componentRadii.card,
+          borderWidth: 1,
+          flexDirection: "row",
+          justifyContent: "space-between",
+          minHeight: 56,
+          paddingHorizontal: spacing[4],
+        }}
+      >
+        <AppText variant="bodyBold">{label}</AppText>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+          <AppText tone="secondary" variant="bodySmall">
+            {value}
+          </AppText>
+          <AppSymbol
+            name="chevron.right"
+            fallback={ChevronRight}
+            size={18}
+            color={palette.textMuted}
+          />
+        </View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -742,14 +943,17 @@ function PortfolioContributionPanel({
   contributionStats,
   palette,
   radii,
+  reduceMotion,
   spacing,
 }: {
   componentRadii: ReturnType<typeof useHungryTheme>["componentRadii"];
   contributionStats: PassportContributionStats;
   palette: ReturnType<typeof useHungryTheme>["palette"];
   radii: ReturnType<typeof useHungryTheme>["radii"];
+  reduceMotion: boolean;
   spacing: ReturnType<typeof useHungryTheme>["spacing"];
 }) {
+  const pillStyle = useRiseIn(reduceMotion, { delay: 140, duration: 240, distance: 6 });
   const stats = [
     { label: "Stalls added", value: contributionStats.stallsSubmitted },
     { label: "Items", value: contributionStats.portfolioItemsAdded },
@@ -776,7 +980,7 @@ function PortfolioContributionPanel({
         </AppText>
       </View>
 
-      <View style={{ flexDirection: "row", gap: spacing[2] }}>
+      <Animated.View style={[{ flexDirection: "row", gap: spacing[2] }, pillStyle]}>
         {stats.map((stat) => (
           <View
             key={stat.label}
@@ -799,7 +1003,7 @@ function PortfolioContributionPanel({
             </AppText>
           </View>
         ))}
-      </View>
+      </Animated.View>
 
       <View style={{ gap: spacing[2] }}>
         <AppText variant="bodySmallBold">Recent contribution activity</AppText>

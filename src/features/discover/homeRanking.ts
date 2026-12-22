@@ -7,6 +7,9 @@ import type { MealPeriod } from "@/features/discover/personalRails";
 import { recommendBites, type CoursePolicy } from "@/lib/ai/recommendationEngine";
 import { hasPersonalTasteProfile } from "@/lib/ai/tasteEngine";
 import type { Bite } from "@/lib/services/types";
+import type { TasteCluster } from "@/lib/ai/multiInterestTaste";
+import { hasActivePreferenceSignals, type PreferenceStateV3 } from "@/lib/ai/preferenceEngineV3";
+import type { SessionIntentSignal } from "@/lib/ai/searchIntentVector";
 import type { DishImpressionRecord } from "@/store/useFeedFeedbackStore";
 import type { DishDetail, FoodOpenness, TasteVector } from "@/types/domain";
 
@@ -35,6 +38,16 @@ export type TasteOrderOptions = {
   recentImpressions?: Readonly<Record<string, DishImpressionRecord>>;
   /** Food families the diner opened or saved in the current session. */
   sessionLikedFamilies?: ReadonlySet<string>;
+  /** Food families the diner explicitly hid ("Not for me") in the current session. */
+  sessionHiddenFamilies?: ReadonlySet<string>;
+  /** Multi-interest taste clusters (Pinterest PinnerSage pattern). */
+  tasteClusters?: readonly TasteCluster[];
+  /** Recent search/click intent signals (24h half-life). */
+  sessionIntents?: readonly SessionIntentSignal[];
+  /** Dishes snoozed with "Not today". */
+  snoozedDishIds?: Readonly<Record<string, number>>;
+  /** Hybrid v3 learned preferences & penalty ledger. */
+  preferenceStateV3?: PreferenceStateV3;
 };
 
 /**
@@ -48,6 +61,9 @@ export function tasteOrderBites(
   dishById: ReadonlyMap<string, DishDetail>,
   options: TasteOrderOptions,
 ): { bites: Bite[]; reasons: Map<string, string> } {
+  const hasTaste =
+    hasPersonalTasteProfile(options.tasteVector) ||
+    Boolean(options.preferenceStateV3 && hasActivePreferenceSignals(options.preferenceStateV3));
   const result = recommendBites(bites, dishById, {
     tasteVector: options.tasteVector,
     preferBuildingId: options.preferBuildingId,
@@ -62,11 +78,16 @@ export function tasteOrderBites(
     openStateByVenueId: options.openStateByVenueId,
     recentImpressions: options.recentImpressions,
     sessionLikedFamilies: options.sessionLikedFamilies,
+    sessionHiddenFamilies: options.sessionHiddenFamilies,
+    tasteClusters: options.tasteClusters,
+    sessionIntents: options.sessionIntents,
+    snoozedDishIds: options.snoozedDishIds,
+    preferenceStateV3: options.preferenceStateV3,
     reserveFresh: hasPersonalTasteProfile(options.tasteVector),
   });
   return {
     bites: result.bites,
-    reasons: hasPersonalTasteProfile(options.tasteVector) ? result.reasons : new Map(),
+    reasons: hasTaste ? result.reasons : new Map(),
   };
 }
 

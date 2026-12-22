@@ -66,13 +66,6 @@ function sanitizeRouteParams(name: string, params: unknown): Record<string, unkn
   if (name === "ReviewDetail" && !isSafeDeepLinkId(next.reviewId)) {
     return undefined;
   }
-  if (
-    name === "CatalogRawDetail" &&
-    (!isSafeDeepLinkId(next.id) || (next.kind !== "dish" && next.kind !== "venue"))
-  ) {
-    return undefined;
-  }
-
   if (name === "PortfolioPublicView" && !isSafeDeepLinkId(next.portfolioId)) {
     return undefined;
   }
@@ -229,10 +222,14 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
     return createState("MainTabs", { screen: "Saved" });
   }
   if (path === "home") return createState("MainTabs", { screen: "Home" });
+  // Old /catalog/:kind/:id links open the dish or stall page: catalog ids are the same ids.
   if (parts[0] === "catalog") {
-    const kind = parts[1];
     const id = decodePathSegment(parts[2]);
-    return id ? createState("CatalogRawDetail", { kind, id }) : undefined;
+    if (!id) return undefined;
+    if (parts[1] === "dish") {
+      return createStateOverHome("DishDetail", { dishId: id, source: "deep_link" });
+    }
+    return parts[1] === "venue" ? createStateOverHome("StallDetail", { venueId: id }) : undefined;
   }
   // Lunch and dinner suggestion pushes open https://usehungry.com/decide.
   if (path === "decide") return createStateOverHome("DecideForMeResult", { surface: "push" });
@@ -333,7 +330,6 @@ function sanitizeLinkingState(state: LinkingState | undefined) {
 const SHARED_LINK_ROUTES = new Set([
   "DishDetail",
   "StallDetail",
-  "CatalogRawDetail",
   "ActivityPostDetail",
   "ReviewDetail",
   "PortfolioPublicView",
@@ -355,7 +351,6 @@ function trackSharedLinkOpened(state: LinkingState, rawPath: string) {
 const PUBLIC_GUEST_LINK_ROUTES = new Set([
   "DishDetail",
   "StallDetail",
-  "CatalogRawDetail",
   "Reviews",
   "ReviewDetail",
   "PortfolioPublicView",
@@ -487,7 +482,6 @@ export function createRootLinking(
         // never render as /venue/undefined.
         DishDetail: "dish/:dishId",
         StallDetail: "venue/:venueId",
-        CatalogRawDetail: "catalog/:kind/:id",
         ...(FEATURE_FLAGS.activityEnabled ? { ActivityPostDetail: "post/:postId" } : {}),
         ...(FEATURE_FLAGS.postCreationEnabled ? { Post: "post" } : {}),
         ...(FEATURE_FLAGS.reviewCreationEnabled

@@ -55,3 +55,10 @@ test("production UI and stores do not bypass the Hungry service provider with mo
 
   assert.deepEqual(violations, []);
 });
+
+test("the retired catalog page is not referenced anywhere in app source", () => {
+  const offenders = walkFiles("src")
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+    .filter((file) => readFileSync(path.join(root, file), "utf8").includes("CatalogRawDetail"));
+  assert.deepEqual(offenders, []);
+});

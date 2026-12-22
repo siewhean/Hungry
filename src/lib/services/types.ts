@@ -386,6 +386,8 @@ export interface Bite {
   caption: string;
   tags?: string[];
   tasteStamp: TasteStamp;
+  tasteConfidence?: number;
+  tasteSource?: string;
   cravingCount: number;
   savedCount: number;
   /** Server comment and share totals, when the read returns them. */
@@ -534,6 +536,25 @@ export interface RecordRecommendationFeedbackResult {
   reason?: "missing_dish" | "missing_signal" | "capped";
 }
 
+export type RecommendationSurfaceName = "home" | "see_more" | "search" | "decide" | "dish_detail";
+export type TasteConfidenceTier = "verified" | "baseline" | "untagged";
+export type RecommendationTelemetryEventType =
+  | "impression"
+  | "card_open"
+  | "dwell_light"
+  | "dwell_deep"
+  | "quick_bounce"
+  | "photo_zoom"
+  | "directions_tap"
+  | "map_open"
+  | "save"
+  | "mark_tried"
+  | "share"
+  | "review_submitted"
+  | "not_today"
+  | "not_for_me"
+  | "repeated_skip_3x";
+
 export interface ImplicitSignalInput {
   type:
     | "category_click"
@@ -543,6 +564,14 @@ export interface ImplicitSignalInput {
     | "rapid_scroll_past";
   dishId: string;
   timestamp: number;
+  slateId?: string;
+  surface?: RecommendationSurfaceName;
+  rankingVersion?: string;
+  position?: number;
+  dwellMs?: number;
+  tasteScore?: number;
+  tasteConfidenceTier?: TasteConfidenceTier;
+  eventType?: RecommendationTelemetryEventType;
 }
 
 // ─── Search Types ─────────────────────────────────────────────────────────────
@@ -752,6 +781,7 @@ export type CatalogCorrectionKind =
   | "wrong_price"
   | "wrong_hours"
   | "wrong_unit"
+  | "wrong_address"
   | "duplicate"
   | "sold_out"
   | "wrong_dish_info"

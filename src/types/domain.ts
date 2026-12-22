@@ -187,6 +187,9 @@ export interface VenueSummary {
   cuisineTags?: string[];
   /** The stall's own dietary tags ("halal" for a MUIS certified stall), from the stall header read. */
   dietaryTags?: string[];
+  /** Catalog Google rating and review count when present. */
+  googleRating?: number;
+  googleReviewCount?: number;
 }
 
 /** What the Passport needs to know about a stall to decide which stamps it counts toward. */

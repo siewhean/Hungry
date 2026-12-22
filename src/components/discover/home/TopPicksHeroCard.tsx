@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
+import * as Haptics from "@/lib/haptics";
 
 import { HOME_PRICE_STYLE } from "@/components/discover/home/homeLayout";
 import {
@@ -29,6 +30,7 @@ interface TopPicksHeroCardProps {
   onOpenBite: (bite: Bite) => void;
   onDirections: (bite: Bite) => void;
   onSwipeMore: () => void;
+  onRefreshPicks?: (shownIds: readonly string[]) => void;
 }
 
 function formatDistanceLabel(distanceMeters?: number): string | null {
@@ -68,6 +70,7 @@ export function TopPicksHeroCard({
   onOpenBite,
   onDirections,
   onSwipeMore,
+  onRefreshPicks,
 }: TopPicksHeroCardProps) {
   const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
   const profile = useProfileStore((state) => state.profile);
@@ -293,11 +296,20 @@ export function TopPicksHeroCard({
           style={{ flex: 1, minWidth: 0 }}
           testID="top-picks-directions"
         />
-        {photoOrderedBites.length > 1 ? (
+        {photoOrderedBites.length > 1 || onRefreshPicks ? (
           <Button
             fullWidth={false}
-            label="Swap pick"
-            onPress={() => setHeroOffset((prev) => (prev + 1) % photoOrderedBites.length)}
+            label="Refresh picks"
+            leftIcon={<AppSymbol color={palette.text} name="retry" size={15} />}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              const currentIds = orderedPicks.map((bite) => bite.dishId);
+              if (photoOrderedBites.length > 3) {
+                const step = Math.min(3, photoOrderedBites.length - 1);
+                setHeroOffset((prev) => (prev + step) % photoOrderedBites.length);
+              }
+              onRefreshPicks?.(currentIds);
+            }}
             size="md"
             style={{ flexShrink: 0 }}
             testID="top-picks-swap"

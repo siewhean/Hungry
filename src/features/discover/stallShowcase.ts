@@ -10,6 +10,10 @@ export type DiscoverStallShowcaseCard = {
   heroDish: DishDetail;
   /** The stall's or hero dish's own photo; null shows the stall logo instead, never another dish. */
   imageSource: ImageSourcePropType | null;
+  /** Verified storefront / stall cover photo when the venue has one. */
+  venueCoverUrl: string | null;
+  /** Up to 3 distinct dish photos for a signature-spread mosaic when no stall cover exists. */
+  spreadImageUrls: string[];
   products: DishDetail[];
 };
 
@@ -38,10 +42,20 @@ export function buildStallShowcaseCardsFromVenues(
       0,
       4,
     );
+    const venueCoverUrl =
+      getDiscoverCardImage([{ imageUrl: venue.imageUrl, imageSourceType: "venue" }]).imageUrl ??
+      null;
     const image = getDiscoverCardImage([
-      ...getDishImageCandidates(heroDish),
       { imageUrl: venue.imageUrl, imageSourceType: "venue" },
+      ...getDishImageCandidates(heroDish),
     ]);
+    const spreadImageUrls = Array.from(
+      new Set(
+        [heroDish, ...venueDishes.filter((dish) => dish.id !== heroDish.id)]
+          .map((dish) => getDiscoverCardImage(getDishImageCandidates(dish)).imageUrl)
+          .filter((url): url is string => Boolean(url)),
+      ),
+    ).slice(0, 3);
 
     return [
       {
@@ -49,6 +63,8 @@ export function buildStallShowcaseCardsFromVenues(
         venue,
         heroDish,
         imageSource: image.imageUrl ? { uri: image.imageUrl } : null,
+        venueCoverUrl,
+        spreadImageUrls,
         products,
       },
     ];

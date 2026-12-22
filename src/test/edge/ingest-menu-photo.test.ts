@@ -458,3 +458,38 @@ test("ingest-menu-photo sends no photo to Google unless the account allowed AI f
     );
   }
 });
+
+test("ingest-menu-photo preserves extracted menu section headers as section:<Name> modifiers", async () => {
+  const { handler, supabase } = await load({
+    gemini: [
+      {
+        name: "Signature Curry",
+        price: 7.5,
+        section: "  Curry   Specials ",
+        modifiers: ["spicy"],
+        extraction_confidence: 0.9,
+      },
+    ],
+  });
+  assert.equal((await json(await handler(ingest()))).extracted, 1);
+  const inserts = supabase
+    .queriesOn("dishes_draft")
+    .flatMap((query) => [query.ops.find(([op]) => op === "insert")?.[1][0] ?? []].flat()) as Record<
+    string,
+    unknown
+  >[];
+  assert.deepEqual(inserts[0].modifiers, ["spicy", "section:Curry Specials"]);
+
+  const fallback = await load({
+    visionText: "Soup & Noodles\nFishball Mee $5.00\n",
+    gemini: [],
+  });
+  assert.equal((await json(await fallback.handler(ingest()))).extracted, 1);
+  const fallbackInserts = fallback.supabase
+    .queriesOn("dishes_draft")
+    .flatMap((query) => [query.ops.find(([op]) => op === "insert")?.[1][0] ?? []].flat()) as Record<
+    string,
+    unknown
+  >[];
+  assert.deepEqual(fallbackInserts[0].modifiers, ["section:Soup & Noodles"]);
+});

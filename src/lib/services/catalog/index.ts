@@ -1,7 +1,7 @@
 import { repairCatalogueText } from "@/lib/services/catalogText";
 import { canReadPublicCatalogAsGuest } from "@/lib/services/catalogReads";
 import { toPriceBasis } from "@/features/detail/priceBasis";
-import type { PriceBasis } from "@/types/domain";
+import type { PriceBasis, TasteVector } from "@/types/domain";
 import {
   getGuestSupabaseClient,
   getSupabaseClient,
@@ -119,6 +119,9 @@ export interface CatalogRawDishCard {
   menuSourceUrl?: string;
   mediaSourceUrl?: string;
   updatedAt?: string;
+  tasteVector?: TasteVector;
+  tasteConfidence?: number;
+  tasteSource?: string;
 }
 
 export interface CatalogRawVenueCard {
@@ -157,6 +160,9 @@ export interface CatalogRawVenueCard {
   menuSourceUrl?: string;
   mediaSourceUrl?: string;
   updatedAt?: string;
+  tasteVector?: TasteVector;
+  tasteConfidence?: number;
+  tasteSource?: string;
 }
 
 export interface CatalogRawDishDetail extends CatalogRawDishCard {
@@ -604,6 +610,81 @@ function verificationStatus(value: unknown): CatalogVerificationStatus {
   return value === "approved" || value === "verified" ? value : "raw";
 }
 
+function parseTasteVectorField(value: unknown): TasteVector | undefined {
+  if (Array.isArray(value) && value.length === 6) {
+    const nums = value.map((v) => Number(v));
+    if (nums.every((n) => Number.isFinite(n))) {
+      return {
+        sweet: nums[0],
+        spicy: nums[1],
+        sour: nums[2],
+        salty: nums[3],
+        rich: nums[4],
+        aromatic: nums[5],
+      };
+    }
+  }
+  if (value && typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    const keys = ["sweet", "spicy", "sour", "salty", "rich", "aromatic"] as const;
+    if (keys.every((k) => Number.isFinite(Number(rec[k])))) {
+      return {
+        sweet: Number(rec.sweet),
+        spicy: Number(rec.spicy),
+        sour: Number(rec.sour),
+        salty: Number(rec.salty),
+        rich: Number(rec.rich),
+        aromatic: Number(rec.aromatic),
+      };
+    }
+  }
+  return undefined;
+}
+
+async function hydrateDishTasteVectors(
+  cards: CatalogRawDishCard[],
+  signal?: AbortSignal,
+): Promise<CatalogRawDishCard[]> {
+  if (!isSupabaseConfigured() || cards.length === 0) return cards;
+  const missingIds = cards
+    .filter((card) => !card.tasteVector && card.id)
+    .map((card) => card.id)
+    .slice(0, 100);
+  if (missingIds.length === 0) return cards;
+
+  try {
+    const rows = await callRawRpc(
+      "get_dish_taste_vectors_batch",
+      { p_dish_ids: missingIds },
+      signal,
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return cards;
+    const byId = new Map<
+      string,
+      { tasteVector: TasteVector; tasteConfidence: number; tasteSource?: string }
+    >();
+    for (const raw of rows) {
+      const row = asRecord(raw);
+      const id = asString(row.dish_id);
+      const vec = parseTasteVectorField(row);
+      if (!id || !vec) continue;
+      byId.set(id, {
+        tasteVector: vec,
+        tasteConfidence: asNumber(row.confidence) ?? 0,
+        tasteSource: asString(row.source),
+      });
+    }
+    if (byId.size === 0) return cards;
+    return cards.map((card) => {
+      const hydrated = byId.get(card.id);
+      return hydrated ? { ...card, ...hydrated } : card;
+    });
+  } catch {
+    // Non-fatal: older backends without get_dish_taste_vectors_batch continue working cleanly.
+    return cards;
+  }
+}
+
 function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): CatalogRawDishCard {
   const row = asRecord(value);
   const mediaRightsStatus = asString(row.media_rights_status) ?? "unverified";
@@ -638,6 +719,13 @@ function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Cat
     menuSourceUrl: asString(row.menu_source_url),
     mediaSourceUrl: asString(row.media_source_url),
     updatedAt: asString(row.updated_at),
+    ...(parseTasteVectorField(row.taste_vector)
+      ? { tasteVector: parseTasteVectorField(row.taste_vector) }
+      : {}),
+    ...(asNumber(row.taste_confidence) === undefined
+      ? {}
+      : { tasteConfidence: asNumber(row.taste_confidence) }),
+    ...(asString(row.taste_source) ? { tasteSource: asString(row.taste_source) } : {}),
   };
 }
 
@@ -697,6 +785,13 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
     menuSourceUrl: asString(row.menu_source_url),
     mediaSourceUrl: asString(row.media_source_url),
     updatedAt: asString(row.updated_at),
+    ...(parseTasteVectorField(row.taste_vector)
+      ? { tasteVector: parseTasteVectorField(row.taste_vector) }
+      : {}),
+    ...(asNumber(row.taste_confidence) === undefined
+      ? {}
+      : { tasteConfidence: asNumber(row.taste_confidence) }),
+    ...(asString(row.taste_source) ? { tasteSource: asString(row.taste_source) } : {}),
   };
 }
 
@@ -1116,10 +1211,13 @@ export const catalogRawService = {
       key,
       PAGE_TTL_MS,
       request.cursor,
-      async (signal) =>
-        mapPage(await callRawRpc("catalog_raw_dishes_page", args, signal), (item) =>
+      async (signal) => {
+        const page = mapPage(await callRawRpc("catalog_raw_dishes_page", args, signal), (item) =>
           mapDishCard(item, "catalog_raw_dishes_page"),
-        ),
+        );
+        const hydratedItems = await hydrateDishTasteVectors(page.items, signal);
+        return hydratedItems === page.items ? page : { ...page, items: hydratedItems };
+      },
       options.signal,
     );
   },

@@ -116,10 +116,7 @@ test("M18: Decide prices use the Nunito price type, white on the dark deck", () 
   assert.match(match, /<AppText variant="price" style=\{\{ color: palette\.textOnDark \}\}>/);
 });
 
-test("L7/L12: catalog detail shows address and hours once, Crave never claims 'seen it all' empty", () => {
-  const detail = readRepoFile("src/app/screens/catalog/CatalogRawDetailScreen.tsx");
-  assert.match(detail, /venueAddress/);
-  assert.match(detail, /venueHours/);
+test("L12: Crave never claims 'seen it all' empty", () => {
   const crave = readRepoFile("src/app/screens/discover/CraveScreen.tsx");
   assert.match(crave, /No dishes to swipe yet/);
   assert.match(crave, /isLoadingDeck/);

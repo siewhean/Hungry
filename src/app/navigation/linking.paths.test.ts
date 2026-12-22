@@ -13,10 +13,16 @@ const target = (path: string) => {
 };
 
 test("shared content links open their screen over Home", () => {
+  // Old catalog links open the dish or stall page over Home.
   assert.deepEqual(target("catalog/dish/d1"), {
-    name: "CatalogRawDetail",
-    params: { kind: "dish", id: "d1" },
+    name: "DishDetail",
+    params: { dishId: "d1", source: "deep_link" },
   });
+  assert.deepEqual(target("catalog/venue/v1"), {
+    name: "StallDetail",
+    params: { venueId: "v1" },
+  });
+  assert.equal(signedIn.getStateFromPath("catalog/dish/d1")?.routes[0]?.name, "MainTabs");
   assert.deepEqual(target("decide"), {
     name: "DecideForMeResult",
     params: { surface: "push" },
@@ -48,6 +54,8 @@ test("shared content links open their screen over Home", () => {
 test("links with a missing, undecodable or unsafe id, or an unknown path, open nothing", () => {
   for (const path of [
     "catalog/venue",
+    "catalog/menu/v1",
+    "catalog/dish/bad%20id",
     "dish/",
     "dish/%E0%A4%A",
     "review",

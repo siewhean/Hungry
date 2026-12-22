@@ -11,6 +11,12 @@ import {
   PressableScale,
   SegmentedPillControl,
 } from "@/components/ui";
+import { AchievementBadgeArt } from "@/components/gamification/AchievementBadgeArt";
+import {
+  ACHIEVEMENT_REWARD_FLAIR,
+  computeAchievements,
+} from "@/features/achievements/achievements";
+import { useAchievementInput } from "@/features/achievements/useAchievementInput";
 import { getCostumeProgress } from "@/features/mascot/costumeUnlocks";
 import {
   BASE_MUNCHY_PREVIEW,
@@ -47,9 +53,26 @@ const MOODS: readonly { id: MunchyMood; label: string }[] = [
 export function MascotCustomisationScreen({ navigation }: Props) {
   const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
   const equippedCostumeSlug = useMascotStore((state) => state.equippedCostumeSlug);
+  const equippedFlairAchievementId = useMascotStore((state) => state.equippedFlairAchievementId);
   const triedDishIdsByCostume = useMascotStore((state) => state.triedDishIdsByCostume);
   const unlockedSlugs = useMascotStore((state) => state.unlockedSlugs);
   const equipCostume = useMascotStore((state) => state.equipCostume);
+  const equipAchievementFlair = useMascotStore((state) => state.equipAchievementFlair);
+  const achievementInput = useAchievementInput();
+  const unlockedFlairs = useMemo(
+    () =>
+      computeAchievements(achievementInput)
+        .filter((row) => row.level >= ACHIEVEMENT_REWARD_FLAIR[row.id].unlockLevel)
+        .map((row) => ({
+          row,
+          label: ACHIEVEMENT_REWARD_FLAIR[row.id].label,
+        })),
+    [achievementInput],
+  );
+  const equippedFlair = useMemo(
+    () => unlockedFlairs.find((item) => item.row.id === equippedFlairAchievementId) ?? null,
+    [equippedFlairAchievementId, unlockedFlairs],
+  );
 
   const [selectedSlug, setSelectedSlug] = useState<NoodleCostumeSlug | null>(equippedCostumeSlug);
   const [selectedMood, setSelectedMood] = useState<MunchyMood>("happy");
@@ -96,6 +119,37 @@ export function MascotCustomisationScreen({ navigation }: Props) {
           componentCornerCurve,
         ]}
       >
+        {equippedFlair ? (
+          <View
+            testID="mascot-equipped-flair"
+            style={{
+              alignItems: "center",
+              backgroundColor: palette.orangeLight,
+              borderColor: palette.orange,
+              borderRadius: radii.pill,
+              borderWidth: 1,
+              flexDirection: "row",
+              gap: spacing[1.5],
+              paddingHorizontal: spacing[2.5],
+              paddingVertical: spacing[1],
+              position: "absolute",
+              right: spacing[3],
+              top: spacing[3],
+              zIndex: 2,
+            }}
+          >
+            <AchievementBadgeArt
+              icon={equippedFlair.row.icon}
+              level={equippedFlair.row.level}
+              totalLevels={equippedFlair.row.totalLevels}
+              size={24}
+            />
+            <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
+              {equippedFlair.label}
+            </AppText>
+          </View>
+        ) : null}
+
         <MunchyMascot
           costumeSlug={selectedSlug}
           mood={selectedMood}
@@ -158,6 +212,85 @@ export function MascotCustomisationScreen({ navigation }: Props) {
             );
           })}
         </ScrollView>
+
+        {/* Milestone Flair strip unlocked from Passport achievements */}
+        <View style={{ gap: spacing[1.5], width: "100%" }} testID="mascot-milestone-flair-strip">
+          <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
+            MILESTONE FLAIR
+          </AppText>
+          {unlockedFlairs.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: spacing[1.5] }}
+            >
+              <PressableScale
+                accessibilityRole="button"
+                haptic
+                onPress={() => equipAchievementFlair(null)}
+                style={{
+                  backgroundColor:
+                    equippedFlairAchievementId === null ? palette.orangeLight : palette.bgSoft,
+                  borderColor:
+                    equippedFlairAchievementId === null ? palette.orange : palette.border,
+                  borderRadius: radii.pill,
+                  borderWidth: 1,
+                  justifyContent: "center",
+                  minHeight: 36,
+                  paddingHorizontal: spacing[3],
+                }}
+              >
+                <AppText variant="micro" style={{ fontWeight: "700" }}>
+                  None
+                </AppText>
+              </PressableScale>
+              {unlockedFlairs.map(({ row, label }) => {
+                const active = equippedFlairAchievementId === row.id;
+                return (
+                  <PressableScale
+                    key={row.id}
+                    accessibilityRole="button"
+                    haptic
+                    onPress={() => equipAchievementFlair(active ? null : row.id)}
+                    style={{
+                      alignItems: "center",
+                      backgroundColor: active ? palette.orangeLight : palette.bgSoft,
+                      borderColor: active ? palette.orange : palette.border,
+                      borderRadius: radii.pill,
+                      borderWidth: 1,
+                      flexDirection: "row",
+                      gap: spacing[1.5],
+                      minHeight: 36,
+                      paddingHorizontal: spacing[2.5],
+                    }}
+                  >
+                    <AchievementBadgeArt
+                      icon={row.icon}
+                      level={row.level}
+                      totalLevels={row.totalLevels}
+                      size={20}
+                    />
+                    <AppText
+                      variant="micro"
+                      style={{
+                        color: active ? palette.orangeText : palette.text,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {label}
+                    </AppText>
+                  </PressableScale>
+                );
+              })}
+            </ScrollView>
+          ) : (
+            <Pressable onPress={() => navigation.navigate("PassportScreen")}>
+              <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
+                Earn your first Milestone medal in Passport to unlock Munchy flair
+              </AppText>
+            </Pressable>
+          )}
+        </View>
 
         {/* Action area: Wear/Remove for unlocked, or 20-distinct-dish progress + Find nearby */}
         {selectedSlug === null || selectedProgress?.unlocked ? (

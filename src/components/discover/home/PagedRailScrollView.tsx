@@ -25,6 +25,7 @@ export function PagedRailScrollView<T>({
   resetKey,
   infiniteLoop: _deprecatedInfiniteLoop = false,
   hasMore = false,
+  isLoadingMore = false,
   getItemKey,
   renderItem,
   renderFooter,
@@ -39,6 +40,7 @@ export function PagedRailScrollView<T>({
   /** @deprecated Rails no longer modulo-loop; kept as optional no-op for caller compatibility. */
   infiniteLoop?: boolean;
   hasMore?: boolean;
+  isLoadingMore?: boolean;
   getItemKey?: (item: T, index: number) => string;
   renderItem: (item: T, index: number) => ReactNode;
   renderFooter?: () => ReactNode;
@@ -66,12 +68,15 @@ export function PagedRailScrollView<T>({
   const pendingRevealRef = useRef(false);
   const prevLengthRef = useRef(uniqueItems.length);
   const lastLoadedLengthRef = useRef<number | null>(null);
+  const wasLoadingRef = useRef(isLoadingMore);
+  const consecutiveEmptyLoadsRef = useRef(0);
 
   useEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
     pendingRevealRef.current = false;
     lastLoadedLengthRef.current = null;
+    consecutiveEmptyLoadsRef.current = 0;
     setShown(initialCountRef.current);
     scrollRef.current?.scrollTo({ x: 0, animated: false });
   }, [resetKey]);
@@ -81,12 +86,32 @@ export function PagedRailScrollView<T>({
     prevLengthRef.current = uniqueItems.length;
     if (uniqueItems.length <= prevLength) return;
     lastLoadedLengthRef.current = null;
+    consecutiveEmptyLoadsRef.current = 0;
     setShown((count) => {
       if (!pendingRevealRef.current && count < prevLength) return count;
       pendingRevealRef.current = false;
       return Math.min(uniqueItems.length, Math.max(count, prevLength) + pageSize);
     });
   }, [pageSize, uniqueItems.length]);
+
+  useEffect(() => {
+    const wasLoading = wasLoadingRef.current;
+    wasLoadingRef.current = isLoadingMore;
+    if (wasLoading && !isLoadingMore) {
+      lastLoadedLengthRef.current = null;
+      if (
+        pendingRevealRef.current &&
+        hasMore &&
+        shown >= uniqueItems.length &&
+        consecutiveEmptyLoadsRef.current < 3
+      ) {
+        consecutiveEmptyLoadsRef.current += 1;
+        onReachEnd?.();
+      } else if (!hasMore) {
+        pendingRevealRef.current = false;
+      }
+    }
+  }, [hasMore, isLoadingMore, onReachEnd, shown, uniqueItems.length]);
 
   const renderedItems = useMemo(() => {
     const count = Math.min(shown, uniqueItems.length);
@@ -109,13 +134,13 @@ export function PagedRailScrollView<T>({
 
       if (shown < uniqueItems.length) {
         const nextShown = nextRailCount(shown, uniqueItems.length, pageSize);
-        if (hasMore && uniqueItems.length - nextShown <= pageSize * 2) {
+        if (hasMore && !isLoadingMore && uniqueItems.length - nextShown <= pageSize * 2) {
           onReachEnd?.();
         }
         setShown((count) =>
           count >= uniqueItems.length ? count : nextRailCount(count, uniqueItems.length, pageSize),
         );
-      } else if (hasMore && onReachEnd) {
+      } else if (hasMore && !isLoadingMore && onReachEnd) {
         if (lastLoadedLengthRef.current !== uniqueItems.length) {
           lastLoadedLengthRef.current = uniqueItems.length;
           pendingRevealRef.current = true;
@@ -123,7 +148,7 @@ export function PagedRailScrollView<T>({
         }
       }
     },
-    [hasMore, onReachEnd, onScroll, pageSize, shown, uniqueItems.length],
+    [hasMore, isLoadingMore, onReachEnd, onScroll, pageSize, shown, uniqueItems.length],
   );
 
   return (

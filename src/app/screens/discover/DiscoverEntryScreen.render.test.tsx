@@ -19,6 +19,7 @@ type Imports = {
   analytics: typeof import("@/lib/analytics");
   experiments: typeof import("@/lib/experiments/experiments");
   provider: typeof import("@/lib/services/serviceProvider");
+  useHomeVarietyStore: typeof import("@/store/useHomeVarietyStore").useHomeVarietyStore;
   useLifecycleStore: typeof import("@/store/useLifecycleStore").useLifecycleStore;
   useLocationStore: typeof import("@/store/useLocationStore").useLocationStore;
   useProfileStore: typeof import("@/store/useProfileStore").useProfileStore;
@@ -35,6 +36,7 @@ before(async () => {
     analytics: await import("@/lib/analytics"),
     experiments: await import("@/lib/experiments/experiments"),
     provider: await import("@/lib/services/serviceProvider"),
+    useHomeVarietyStore: (await import("@/store/useHomeVarietyStore")).useHomeVarietyStore,
     useLifecycleStore: (await import("@/store/useLifecycleStore")).useLifecycleStore,
     useLocationStore: (await import("@/store/useLocationStore")).useLocationStore,
     useProfileStore: (await import("@/store/useProfileStore")).useProfileStore,
@@ -1749,4 +1751,38 @@ test("the dietary row reads further pages when the nearest dishes are all cakes"
     `only a couple of cakes or snacks follow the meals, saw ${shown.join(", ")}`,
   );
   for (const name of shown) assert.ok(text.indexOf(name) > mealAt, `${name} comes after the meal`);
+});
+
+test("tapping the Home refresh button rotates to a fresh set of unseen dishes", async () => {
+  const rows = Array.from({ length: 14 }, (_, i) =>
+    feedRow(i + 1, {
+      venue_name: `Refresh Stall ${i + 1}`,
+      top_dish_name: `Fresh Dish ${String(i + 1).padStart(2, "0")}`,
+      top_dish_review_count: 20 - i,
+      top_dish_rating: 4.6,
+    }),
+  );
+  serveLiveFeed(rows);
+  m.useHomeVarietyStore.setState({
+    seed: 101,
+    avoidIds: [],
+    recentShownIds: [],
+    lastSeenAt: Date.now(),
+    refreshEpoch: 0,
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  const refreshButton = view.findByTestId("home-refresh-button");
+  assert.ok(refreshButton, "Home refresh button should be rendered beside the search bar");
+  const firstEpoch = m.useHomeVarietyStore.getState().refreshEpoch;
+  assert.equal(firstEpoch, 0);
+
+  await view.press(refreshButton);
+  await view.settle();
+
+  const afterState = m.useHomeVarietyStore.getState();
+  assert.equal(afterState.refreshEpoch, 1, "refreshEpoch increments on Home refresh tap");
+  assert.ok(
+    afterState.recentShownIds.length > 0,
+    "previously shown dishes are recorded immediately on refresh",
+  );
 });
