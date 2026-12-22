@@ -658,7 +658,8 @@ serveWithSentry("ops-dishes-draft", async (request) => {
     };
 
     const draftRow = claimed as JsonObject;
-    const { meta: savedMeta } = extractOpsMetaFromModifiers(draftRow.modifiers);
+    const { stringModifiers, meta: savedMeta } = extractOpsMetaFromModifiers(draftRow.modifiers);
+    const sectionFlag = stringModifiers.find((item) => item.toLowerCase().startsWith("section:"));
     const venueId = typeof draftRow.venue_id === "string" ? draftRow.venue_id.trim() : "";
     const buildingId = typeof draftRow.building_id === "string" ? draftRow.building_id.trim() : "";
     const finalName = edits.name ?? (typeof draftRow.name === "string" ? draftRow.name.trim() : "");
@@ -707,6 +708,9 @@ serveWithSentry("ops-dishes-draft", async (request) => {
     };
     if (effectiveDescription !== undefined) {
       dishRecord.description = effectiveDescription;
+    }
+    if (sectionFlag) {
+      dishRecord.availability_flags = [sectionFlag];
     }
 
     const { error: dishUpsertError } = await client
