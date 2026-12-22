@@ -1,0 +1,49 @@
+{
+  "classic": {
+    "triangles": 101768
+  },
+  "burger": {
+    "triangles": 215401,
+    "poses": 13,
+    "panels": 7358,
+    "arm": 47,
+    "shoulderMargin": 83,
+    "neckline": 0,
+    "underside": 682,
+    "sole": 254,
+    "unexplained": []
+  },
+  "sushi": {
+    "triangles": 238389,
+    "poses": 13,
+    "panels": 7488,
+    "arm": 0,
+    "shoulderMargin": 0,
+    "neckline": 0,
+    "underside": 682,
+    "sole": 254,
+    "unexplained": []
+  },
+  "dumpling": {
+    "triangles": 210661,
+    "poses": 13,
+    "panels": 7488,
+    "arm": 0,
+    "shoulderMargin": 0,
+    "neckline": 0,
+    "underside": 682,
+    "sole": 254,
+    "unexplained": []
+  },
+  "taco": {
+    "triangles": 369966,
+    "poses": 13,
+    "panels": 7488,
+    "arm": 0,
+    "shoulderMargin": 0,
+    "neckline": 0,
+    "underside": 682,
+    "sole": 254,
+    "unexplained": []
+  }
+}

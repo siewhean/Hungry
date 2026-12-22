@@ -1,0 +1,252 @@
+[
+  {
+    "slug": "classic",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.017,
+      0.017,
+      0.019,
+      0.017
+    ]
+  },
+  {
+    "slug": "classic",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.894,
+      0.819,
+      0.995,
+      0.894
+    ]
+  },
+  {
+    "slug": "burger",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.017,
+      0.017,
+      0.019,
+      0.017
+    ]
+  },
+  {
+    "slug": "burger",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      1.829,
+      1.746,
+      1.951,
+      1.829
+    ]
+  },
+  {
+    "slug": "sushi",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.016,
+      0.016,
+      0.017,
+      0.016
+    ]
+  },
+  {
+    "slug": "sushi",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      2.368,
+      2.277,
+      2.442,
+      2.368
+    ]
+  },
+  {
+    "slug": "dumpling",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 3,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.016,
+      0.016,
+      0.017,
+      0.016
+    ]
+  },
+  {
+    "slug": "dumpling",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 2,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      1.414,
+      1.344,
+      1.503,
+      1.414
+    ]
+  },
+  {
+    "slug": "taco",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.016,
+      0.016,
+      0.017,
+      0.016
+    ]
+  },
+  {
+    "slug": "taco",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle",
+      "React",
+      "Idle"
+    ],
+    "idleLoopFrames": 180,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      2.662,
+      2.588,
+      2.744,
+      2.662
+    ]
+  }
+]

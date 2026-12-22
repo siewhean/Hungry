@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:">
+<title>Bao · Hungry</title>
+<style>
+:root{color-scheme:light;--page:#fff6ef;--ink:#472615;--muted:#79513c;--card:#fffaf6;--line:#eed8c8;--accent:#bd3c0f}
+body.dark{color-scheme:dark;--page:#221f23;--ink:#fff5ec;--muted:#e5cdb8;--card:#302d31;--line:#584d47;--accent:#ff9c57}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:600 15px ui-rounded,'Avenir Next',system-ui,sans-serif}
+main{min-height:100svh;max-width:890px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 16px 28px;margin:auto}
+header,.controls,nav{display:flex;align-items:center;gap:10px}
+header{width:100%;justify-content:space-between;gap:6px}
+h1{font-size:22px;font-weight:900;letter-spacing:-.8px;margin:0} h1 span{color:var(--accent)}
+button,select{appearance:none;background:var(--card);border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:25px;font:inherit;cursor:pointer;min-height:44px}
+select{appearance:auto;font-size:13px;padding:8px}
+button:focus-visible,select:focus-visible,canvas:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button:disabled{opacity:.5}
+#stage{width:min(97%,512px,54svh);position:relative;display:grid;place-items:center;margin:6px auto 10px}
+canvas{width:100%;aspect-ratio:1;cursor:pointer;touch-action:manipulation}
+#info{color:var(--muted);font-size:13px;line-height:1.5;text-align:center;min-height:20px;margin:0 0 16px}
+nav{justify-content:center;width:min(100%,610px);gap:2%}
+nav button{border-radius:22px;padding:0 0 11px;width:18%;font-size:clamp(10px,2.8vw,15px);background:var(--card)}
+nav img{display:block;width:100%;margin:auto auto 5px}
+nav button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);color:var(--accent)}
+.controls{margin-top:22px}
+#react{background:#b6380b;color:white;border-color:transparent;min-width:112px}
+.small{font-size:13px;padding:9px 12px}
+@media(max-width:520px){h1{font-size:19px}nav button{border-radius:14px}header .controls{gap:4px}main{padding:12px}#stage{width:min(100%,51svh)}}
+</style></head>
+<body>
+<main>
+<header><h1><span>Hungry</span> / Bao</h1>
+<div class="controls" style="margin:0"><select id="size" aria-label="Artwork resolution"><option value="full">Full · 512 px</option><option value="compact">Compact · 256 px</option></select>
+<button class="small" id="theme" aria-pressed="false">Dark</button></div></header>
+<div id="stage"><canvas id="bao" width="512" height="512" role="button" tabindex="0" aria-label="Play Bao’s reaction"></canvas></div>
+<p id="info" role="status">Loading Bao…</p>
+<nav aria-label="Choose an outfit"></nav>
+<div class="controls"><button id="pause">Pause</button><button id="react">React</button></div>
+</main>
+<script>/*RUNTIME*/</script>
+<script>
+const assets=/*ASSETS*/,by=id=>document.getElementById(id)
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer
+rive.RuntimeLoader.setWasmBinary(bytes(assets.wasm))
+let actor,serial=0,active='classic',paused=matchMedia('(prefers-reduced-motion: reduce)').matches
+function play(running){
+ paused=!running
+ if(paused)actor.pause()
+ else actor.play('MunchyStateMachine')
+ by('pause').textContent=paused?'Play':'Pause'
+}
+function react(){
+ if(!actor?.viewModelInstance)return
+ if(paused)play(true)
+ actor.viewModelInstance.trigger('onTap').trigger()
+}
+function select(slug,equip=false){
+ const id=++serial
+ active=slug
+ actor?.cleanup()
+ const buffer=bytes(assets[by('size').value][slug])
+ const name=slug[0].toUpperCase()+slug.slice(1)
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.value===slug))
+ by('info').textContent='Loading '+name+'…'
+ by('pause').disabled=by('react').disabled=true
+ actor=new rive.Rive({buffer,canvas:by('bao'),artboard:'Bao',stateMachine:'MunchyStateMachine',autoBind:true,
+   autoplay:true,enableRiveAssetCDN:false,
+   onLoad(){
+    if(id!==serial)return
+    by('pause').disabled=by('react').disabled=false
+    by('info').textContent=name+' · '+(buffer.byteLength/1000000).toFixed(2)+' MB · Tap Bao to react'
+    if(paused)requestAnimationFrame(()=>{if(id===serial)play(false)})
+    else if(equip)actor.viewModelInstance.trigger('onEquip').trigger()
+   },
+   onLoadError(){if(id===serial)by('info').textContent='Could not load '+name}
+ })
+}
+for(const [slug,picture] of Object.entries(assets.thumbs)){
+ const b=document.createElement('button'),im=document.createElement('img')
+ b.value=slug;im.alt='';im.src='data:image/webp;base64,'+picture
+ b.append(im,slug[0].toUpperCase()+slug.slice(1));b.onclick=()=>select(slug,true)
+ document.querySelector('nav').append(b)
+}
+by('pause').onclick=()=>play(paused)
+by('react').onclick=react
+by('bao').onpointerdown=()=>{if(paused&&actor?.viewModelInstance)play(true)}
+by('bao').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();react()}}
+by('theme').onclick=()=>{
+ const dark=document.body.classList.toggle('dark')
+ by('theme').setAttribute('aria-pressed',dark)
+ by('theme').textContent=dark?'Light':'Dark'
+}
+by('size').onchange=()=>select(active)
+select(active)
+</script>
+</body></html>
