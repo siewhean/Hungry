@@ -585,6 +585,12 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     expect: /Saved/,
   },
   {
+    name: "ImportedLinksScreen",
+    file: "src/app/screens/profile/ImportedLinksScreen.tsx",
+    scenario: "user",
+    expect: /Imported links/,
+  },
+  {
     name: "FollowRequestsScreen",
     file: "src/app/screens/profile/FollowRequestsScreen.tsx",
     scenario: "user",

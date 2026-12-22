@@ -220,6 +220,13 @@ export function FavouritesScreen({ navigation, route }: Props) {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
     >
       <SavedSearchBox value={query} onChangeText={setQuery} />
+      {isAuthenticated && FEATURE_FLAGS.socialImportEnabled ? (
+        <Button
+          label="Imported links"
+          variant="secondary"
+          onPress={() => rootNavigation.navigate("ImportedLinks")}
+        />
+      ) : null}
       {searching ? (
         <SavedSearchResults
           search={search}
@@ -572,7 +579,6 @@ function SavedStallsList({
     }
     previousMode.current = mode;
     // Counts are read at the moment the map opens, not re-sent when they change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
   const renderRow = (venue: VenueSummary, source: "list" | "map") => (

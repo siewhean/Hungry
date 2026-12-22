@@ -1080,3 +1080,12 @@ Split PR #294 into the app change and database PR #295. The default app build ke
 
 - 2026-11-21 Wave-0 hygiene + PKG-0.7 waitlist verification (no copy changes per sh): synced stale `AGENTS.md` and `tasks/environment.md` icon (`AppSymbol` SF Symbols), service-boundary and feature-flag rules; fixed `%20` path decoding in `scripts/staging-functions/staging-functions.test.mjs` so `npm run check:staging-functions` passes on macOS user paths with spaces; added `scripts/verify-package.sh` (`npm run verify:package`) + test; wired `waitlist:e2e` into `.github/workflows/ci.yml` alongside `share:e2e` and verified end-to-end waitlist signup locally, with the welcome email dispatched once to a mocked Resend endpoint (request bodies checked; real provider delivery not tested), while keeping website copy untouched.
 - 2026-11-25 Google sign-in on iPhone: authProviders.ts now shows Google on iOS when Apple is also on (rule 4.8); no new provider code (Supabase Google flow already shipped for Android/web). Focused auth tests passed.
+
+
+### 2026-11-26 · SOCIAL-IMPORT-01
+
+Implemented Save to Hungry in an isolated worktree from origin/main. The native receivers persist shares before acknowledgement. The first-open sheet groups private imports by account, and manual confirmation uses existing Saved outlet and dish records. Added a staging-only opt-in profile, an exact migration rollback, and local SQL smoke and race checks. The feature stays disabled by default. Hosted rehearsal and physical share delivery remain release gates.
+
+### 2026-11-27 · SOCIAL-IMPORT-01 staging alpha
+
+Rehearsed, backed up and installed the shared-food migration on staging. Authenticated smoke passed. Packaged and independently verified the standalone ARM64 staging APK. Production remains disabled, Android device acceptance is pending, and iOS still needs App Group provisioning.

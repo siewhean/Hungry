@@ -1,0 +1,14 @@
+{
+  "version": "20261127120000",
+  "name": "20261127120000_save_shared_food",
+  "result": "pass",
+  "rehearsed_at": "2026-11-26T18:16:29Z",
+  "staging_ref": "uuylnktiipkmcweyqnpd",
+  "prod_schema_matched": true,
+  "git_sha": "a1cc6a50deea78a6bc6632a89278b96e133885bb",
+  "up_sha256": "5b69f98ea227dda91f702f2754cc6dcbbce7a70a0725e898895c9b8c2f795fd4",
+  "down_sha256": "ad74756d846e257081fc529da2556966062c10f4564f3db26ab6d8743e533686",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/save_shared_food.sql"]
+}

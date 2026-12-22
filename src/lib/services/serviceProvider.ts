@@ -626,6 +626,13 @@ export function getCatalogRawService(): CatalogRawService {
   return localCatalog.service;
 }
 
+/** Private shared bookmarks always use the authenticated account service. */
+export function getSocialImportService() {
+  const { socialImportService } =
+    require("@/lib/services/supabase/socialImport") as typeof import("@/lib/services/supabase/socialImport");
+  return socialImportService;
+}
+
 export function getDataRepository(): DataRepository {
   return getActiveProvider().repository;
 }

@@ -276,6 +276,7 @@ export type RootStackParamList = {
   DeveloperLauncher: undefined;
   /** Saved: opens on `section` (a deep link to Lists, say); else where the diner left it. */
   Favourites: { section?: "dishes" | "stalls" | "lists" | "posts" } | undefined;
+  ImportedLinks: { localId?: string; find?: boolean } | undefined;
   ReviewHistory: undefined;
   Settings: undefined;
   EditProfile: undefined;

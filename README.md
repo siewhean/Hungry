@@ -105,6 +105,15 @@ To override these locally, you can use `.env.development` or modify the constant
 
 ## Project Status
 
+Save to Hungry adds a private **Saved → Imported links** inbox and a first-open **Saved from sharing** sheet. It is off by default. The staging `share-alpha` EAS profile enables the feature after migration and provisioning checks. iOS requires preparing a disposable build checkout before EAS resolves credentials:
+
+```sh
+EXPO_PUBLIC_APP_ENV=staging EXPO_PUBLIC_ENABLE_SHARE_IMPORTS=1 \
+  node scripts/configure-eas-native-profile.mjs --prepare-ios-share
+```
+
+Use the same App Group on the Hungry app and share extension signing profiles. See `SOCIAL-IMPORT-01` in [verification](tasks/verification.md) for release evidence.
+
 Discover and detail loading improvements are in [app review](https://github.com/siewhean/Hungry/pull/294). The [stall RPC migration](https://github.com/siewhean/Hungry/pull/295) merged after hosted rehearsal. Its database rollout is pending. Release-device latency is pending. See `CATALOG-FIRST-PAINT-20261124` in [verification](tasks/verification.md).
 
 Stitch screen iteration (23 October 2026): eight Search, Profile, Achievements,

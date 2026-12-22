@@ -56,6 +56,17 @@
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV1eWxua3RpaXBrbWN3ZXlxbnBkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI2MzY2NzQsImV4cCI6MjEwODIxMjY3NH0.PV06xHHwT-jiMrvtKrlNdL0RITBSHZugbbGmW-YaVL4"
       }
     },
+    "share-alpha": {
+      "extends": "preview",
+      "channel": "share-alpha",
+      "ios": {
+        "image": "macos-tahoe-26.4-xcode-26.4"
+      },
+      "env": {
+        "EXPO_PUBLIC_ENABLE_SHARE_IMPORTS": "1",
+        "EXPO_PUBLIC_ENABLE_SHARE_IMPORT_INBOX": "1"
+      }
+    },
     "preview-simulator": {
       "extends": "preview",
       "ios": {

@@ -1,4 +1,5 @@
 <resources>
   <string name="app_name">Hungry</string>
   <string name="expo_runtime_version">file:fingerprint</string>
+  <string name="share_inbox_save_failed">Could not save this share to Hungry. Open Saved to paste the link.</string>
 </resources>

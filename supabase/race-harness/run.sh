@@ -37,6 +37,11 @@ as_pg "$PGBIN/pg_ctl -D '$WORK/data' -o '-p $PORT -k $WORK' -l '$WORK/log' -w st
 trap 'as_pg "$PGBIN/pg_ctl -D '"'$WORK/data'"' -m immediate stop >/dev/null 2>&1"' EXIT
 
 PSQL=("$PGBIN/psql" -h "$WORK" -p "$PORT" -U postgres -X -q -At)
+source "$HERE/shared-food.sh"
+if [ "${RACE_SHARED_FOOD_ONLY:-0}" = 1 ]; then
+  run_shared_food_checks
+  exit $?
+fi
 python3 "$HERE/extract_functions.py" "$WORK/fn" --before "$MIGRATION" >/dev/null
 
 load_fn() { grep -v '^--' "$WORK/fn/$1.sql" | PGOPTIONS="-c check_function_bodies=off" "${PSQL[@]}" -v ON_ERROR_STOP=1 -d "$2" || { echo "could not load $1" >&2; exit 2; }; }
@@ -526,6 +531,8 @@ done <"$LB_OUT"
 "${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/../migrations/$LB_MIGRATION.sql" >/dev/null 2>&1 \
   && echo "  ok    leaderboard up migration re-applies after down" \
   || { echo "  FAIL  leaderboard up migration does not re-apply after down"; fail=1; }
+
+run_shared_food_checks || { echo "  FAIL  shared food overlap or smoke"; fail=1; }
 
 echo
 printf '%s\n' "$DESC"

@@ -341,3 +341,54 @@ test("every EAS build profile pins the iOS build image to an Xcode 26 image", ()
     assert.match(image ?? "", /^macos-[a-z]+-[\d.]+-xcode-26(\.\d+)*$/, `${profile} ios.image`);
   }
 });
+
+test("the share alpha enables Apple App Groups and embeds the extension before credential discovery", () => {
+  const checkout = mkdtempSync(join(tmpdir(), "hungry-share-profile-"));
+  const profileScript = resolve(root, "scripts/configure-eas-native-profile.mjs");
+  const project = "ios/Hungry.xcodeproj/project.pbxproj";
+  try {
+    for (const file of [
+      project,
+      "ios/Hungry/Info.plist",
+      "ios/Hungry/Hungry.entitlements",
+      "android/app/src/main/AndroidManifest.xml",
+      "package.json",
+    ]) {
+      mkdirSync(resolve(checkout, file, ".."), { recursive: true });
+      copyFileSync(resolve(root, file), resolve(checkout, file));
+    }
+    const env = {
+      ...process.env,
+      EXPO_PUBLIC_APP_ENV: "staging",
+      EXPO_PUBLIC_ENABLE_SHARE_IMPORTS: "1",
+      EAS_BUILD_PLATFORM: "ios",
+    };
+    assert.throws(() =>
+      execFileSync(process.execPath, [profileScript], { cwd: checkout, env, stdio: "pipe" }),
+    );
+    execFileSync(process.execPath, [profileScript, "--prepare-ios-share"], { cwd: checkout, env });
+    const prepared = readFileSync(resolve(checkout, project), "utf8");
+    assert.match(prepared, /C3E971E00000000000000026 = \{isa = PBXCopyFilesBuildPhase;/);
+    assert.match(prepared, /C3E971E00000000000000028 = \{isa = PBXTargetDependency;/);
+    assert.match(
+      prepared,
+      /buildPhases = \([\s\S]*?C3E971E00000000000000026 \/\* Embed Share Extension \*\/,/,
+    );
+    assert.match(
+      prepared,
+      /dependencies = \(\s*C3E971E00000000000000028 \/\* PBXTargetDependency \*\/,/,
+    );
+    execFileSync(process.execPath, [profileScript], { cwd: checkout, env });
+    assert.match(
+      readFileSync(resolve(checkout, "ios/Hungry/Info.plist"), "utf8"),
+      /HungryShareImportsEnabled/,
+    );
+    assert.match(
+      readFileSync(resolve(checkout, "ios/Hungry/Hungry.entitlements"), "utf8"),
+      /group\.app\.hungry\.mobile\.share-imports/,
+    );
+    assert.equal(readFileSync(resolve(checkout, project), "utf8"), prepared);
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+  }
+});

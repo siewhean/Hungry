@@ -13,6 +13,17 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### SOCIAL-IMPORT-01
+
+- TypeScript, 50 focused render cases, 3,317 unit/contract tests, the iOS profile preparation contract, and Expo Doctor passed. The render cases cover the first-open batch, account claim, dismissal, and existing Saved flows. Two configured tests were skipped.
+- Disposable PostgreSQL passed the new migration, rollback, reapply, two-account smoke, and concurrent deduplication, confirmation, and deletion replay. Rate-limit and N+1 checks passed.
+- The Hungry app and its Share Extension both built unsigned for the simulator. The app loaded its mock-backed welcome screen on an isolated simulator. Expo Notifications logged its existing missing-keychain-entitlement error on the unsigned build. In a disposable checkout the staging preparation added a host target dependency, embedded the extension, and enabled its App Group. The separately compiled Android receiver, spool and bridge passed Kotlin compilation, and the staging Android manifest includes the receiver.
+- Aligned the Android Mapbox SDK to the installed wrapper's 11.23.1 dependency. The first full assembly ran out of disk during lint. After reclaiming generated build files and restarting the Gradle daemon, `:app:packageRelease` passed. No Android device was attached for a Share Sheet smoke. The repository-wide coverage gate also fails on pristine main.
+- Hosted staging rehearsal passed backup, up/down/reapply, schema and data fingerprints, transactional smoke, and final rollback. It used the deployed pre-#295 baseline because the unrelated stall-detail migration is held. Evidence is in `supabase/rehearsals/20261127120000.json`. The migration safety audit passed.
+- On 2026-11-27, the guarded staging-only install completed after a fresh backup. The authenticated SQL smoke passed and staging reports both the intake RPC and migration ledger entry. Production was queried read-only for rehearsal parity.
+- The standalone ARM64 Android APK is `/Users/Shared/Hungry-Share-Alpha-Android.apk`. Independent QA verified its v2 signature, embedded staging-only JavaScript, enabled `ACTION_SEND text/plain` receiver, and disabled OTA for this test artifact. SHA-256 is `516ce92eae8c82d021223325bf67ef4a6b5164991a97f965f3d6f97081089232`.
+- Physical iOS Share Sheet access remains blocked by missing Apple App Group provisioning for both app and extension. Production and ordinary staging builds still default to disabled.
+
 ### CATALOG-FIRST-PAINT-20261124
 
 - The review branch passed a clean dependency install, TypeScript, 151 focused render tests, 70 focused source and service tests, four load harness tests, and the N+1, rate-limit and whitespace checks.

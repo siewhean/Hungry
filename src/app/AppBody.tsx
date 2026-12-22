@@ -12,6 +12,7 @@ import { getReleasedSupabaseConfigurationError } from "@/lib/services/supabase/c
 import { isE2eDeveloperLauncherRequested } from "@/lib/runtime/e2eDeveloperLauncher";
 import { useSessionStore } from "@/store/useSessionStore";
 import { SignInPromptSheet } from "@/features/auth/SignInPromptSheet";
+import { useStartSocialImport } from "@/features/socialImport/useSocialImport";
 import { SafetyActionsSheet } from "@/features/safety/SafetyActionsSheet";
 import { reportError } from "@/lib/monitoring/reportError";
 import { registerForStallAlerts } from "@/lib/notifications/push";
@@ -30,6 +31,7 @@ export function AppBody() {
   const { colorScheme, theme, palette, spacing, fontsLoaded } = useHungryTheme();
   const [fontGraceReached, setFontGraceReached] = useState(false);
   const configurationError = getReleasedSupabaseConfigurationError();
+  useStartSocialImport(isBootstrapReady && isAuthReady && !configurationError);
   const isE2eDeveloperLauncherAvailable = isE2eDeveloperLauncherRequested();
   const wantsRootNavigator = isAuthenticated || isE2eDeveloperLauncherAvailable;
   // A password-recovery code exchange signs the user in before the new password

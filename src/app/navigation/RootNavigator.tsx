@@ -84,6 +84,7 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "QuickBites",
   "DeveloperLauncher",
   "Favourites",
+  "ImportedLinks",
   "ReviewHistory",
   "Settings",
   "EditProfile",
@@ -116,6 +117,7 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "EditProfile",
   "ChangePassword",
   "Favourites",
+  "ImportedLinks",
   "ReviewHistory",
   "ReviewStack",
   "AddStory",
@@ -143,6 +145,8 @@ function isReleaseRouteAvailable(routeName: RootRouteName | MainTabRouteName): b
       return FEATURE_FLAGS.reviewCreationEnabled;
     case "Favourites":
       return FEATURE_FLAGS.favouritesEnabled;
+    case "ImportedLinks":
+      return FEATURE_FLAGS.favouritesEnabled && FEATURE_FLAGS.socialImportEnabled;
     case "DiscoverMap":
     case "MapZoomedIn":
       return FEATURE_FLAGS.mapEnabled;
@@ -255,6 +259,10 @@ const loadSettingsScreen = () =>
   (
     require("@/app/screens/profile/SettingsScreen") as typeof import("@/app/screens/profile/SettingsScreen")
   ).SettingsScreen;
+const loadImportedLinksScreen = () =>
+  (
+    require("@/app/screens/profile/ImportedLinksScreen") as typeof import("@/app/screens/profile/ImportedLinksScreen")
+  ).ImportedLinksScreen;
 const loadDishDetailScreenV2 = () =>
   (
     require("@/app/screens/detail/DishDetailScreenV2") as typeof import("@/app/screens/detail/DishDetailScreenV2")
@@ -511,6 +519,53 @@ function topRootRouteIsModal(): boolean {
   const state = navigationRef.isReady() ? navigationRef.getRootState() : undefined;
   const name = state?.routes[state.index]?.name;
   return name !== undefined && MODAL_ROOT_ROUTES.has(name as RootRouteName);
+}
+
+function canShowImportPrompt(): boolean {
+  if (!navigationRef.isReady()) return false;
+  const state = navigationRef.getRootState();
+  const route = state?.routes[state.index];
+  if (!route) return false;
+  if (route.name === "MainTabs" && navigationRef.getCurrentRoute()?.name === "Create") return false;
+  return (
+    !MODAL_ROOT_ROUTES.has(route.name as RootRouteName) &&
+    route.name !== "ImportedLinks" &&
+    route.name !== "Splash" &&
+    route.name !== "DeveloperLauncher" &&
+    route.name !== "AuthStack" &&
+    route.name !== "OnboardingStack" &&
+    route.name !== "MerchantTabs" &&
+    route.name !== "Post"
+  );
+}
+
+function ImportSharePromptHost() {
+  const [routeReady, setRouteReady] = useState(canShowImportPrompt);
+  const reviewSuccessOpen = useUIStore((state) => state.reviewSuccess != null);
+  const ownerId = useSessionStore((state) => state.authenticatedUserId);
+
+  useEffect(() => {
+    const update = () => setRouteReady(canShowImportPrompt());
+    const stopReady = navigationRef.addListener("ready", update);
+    const stopState = navigationRef.addListener("state", update);
+    update();
+    return () => {
+      stopReady();
+      stopState();
+    };
+  }, []);
+
+  if (!routeReady || reviewSuccessOpen || !ownerId) return null;
+  const { ImportSharePrompt } =
+    require("@/features/socialImport/ImportSharePrompt") as typeof import("@/features/socialImport/ImportSharePrompt");
+  return (
+    <ImportSharePrompt
+      key={ownerId}
+      onReview={(localId, find) => navigationRef.navigate("ImportedLinks", { localId, find })}
+      onOpenStall={(venueId) => navigationRef.navigate("StallDetail", { venueId })}
+      onOpenDish={(dishId) => navigationRef.navigate("DishDetail", { dishId, source: "saved" })}
+    />
+  );
 }
 
 function StampMomentHostMount({ onOpenPassport }: { onOpenPassport: () => void }) {
@@ -824,6 +879,9 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           {FEATURE_FLAGS.favouritesEnabled ? (
             <RootStack.Screen getComponent={loadFavouritesScreen} name="Favourites" />
           ) : null}
+          {FEATURE_FLAGS.favouritesEnabled && FEATURE_FLAGS.socialImportEnabled ? (
+            <RootStack.Screen getComponent={loadImportedLinksScreen} name="ImportedLinks" />
+          ) : null}
           {FEATURE_FLAGS.reviewCreationEnabled ? (
             <RootStack.Screen getComponent={loadReviewHistoryScreen} name="ReviewHistory" />
           ) : null}
@@ -969,6 +1027,16 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           onOpenHistory={() => navigationRef.navigate("ReviewHistory")}
           onOpenReview={(reviewId) => navigationRef.navigate("ReviewDetail", { reviewId })}
         />
+      ) : null}
+      {FEATURE_FLAGS.favouritesEnabled &&
+      FEATURE_FLAGS.socialImportEnabled &&
+      isAuthReady &&
+      isAuthenticated &&
+      hasCompletedOnboarding &&
+      !passwordRecoveryInProgress &&
+      !isDeveloperMode &&
+      !isMerchantMode ? (
+        <ImportSharePromptHost />
       ) : null}
       <FloatingToast />
       <CredEarnedToastHost />

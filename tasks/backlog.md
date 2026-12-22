@@ -6,6 +6,8 @@
 
 ## Current Focus
 
+- `SOCIAL-IMPORT-01` — Backend active on staging. The guarded install of `20261127120000` passed the authenticated SQL smoke after a successful hosted rehearsal. The standalone signed Android Share Alpha installer is available for testing. Physical share acceptance is pending. Physical iOS sharing needs Apple App Group provisioning. Production intake stays disabled.
+
 - `CATALOG-FIRST-PAINT-20261124` — In review. Discover first-page recovery and progressive details are in [PR #294](https://github.com/siewhean/Hungry/pull/294). Stall RPCs and legacy pagination compatibility are in [PR #295](https://github.com/siewhean/Hungry/pull/295), merged after hosted rehearsal. Database deployment and representative release timing remain pending. See `tasks/verification.md` and `scripts/load/catalog-performance.md`.
 
 - `STALL-READS-20261124` — [PR #295](https://github.com/siewhean/Hungry/pull/295) fixes cursor precision for stall menus and their legacy continuation. Production chat removal cleared the older migration dependency. The reviewed SQL passed hosted rehearsal and returned staging to the production schema. Merged on `main` at `e7a0c97a7`. Database deployment is pending.

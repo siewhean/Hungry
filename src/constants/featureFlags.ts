@@ -78,6 +78,12 @@ export function resolveFeatureFlags(
     // no tab swipe). Off by default to follow main; a build profile opts in.
     release01CoreOnly: enabled(env, "EXPO_PUBLIC_RELEASE_01_CORE_ONLY"),
     socialFeedEnabled,
+    socialImportEnabled:
+      appEnv === "staging" &&
+      (enabled(env, "EXPO_PUBLIC_ENABLE_SHARE_IMPORTS") ||
+        enabled(env, "EXPO_PUBLIC_ENABLE_SHARE_IMPORT_INBOX")),
+    socialImportIntakeEnabled:
+      appEnv === "staging" && enabled(env, "EXPO_PUBLIC_ENABLE_SHARE_IMPORTS"),
     postCreationEnabled,
     foodPortfolioEnabled,
     reviewCreationEnabled,
@@ -122,4 +128,8 @@ export function resolveFeatureFlags(
   } as const;
 }
 
-export const FEATURE_FLAGS = resolveFeatureFlags();
+export const FEATURE_FLAGS = resolveFeatureFlags(undefined, undefined, {
+  ...process.env,
+  EXPO_PUBLIC_ENABLE_SHARE_IMPORTS: process.env.EXPO_PUBLIC_ENABLE_SHARE_IMPORTS,
+  EXPO_PUBLIC_ENABLE_SHARE_IMPORT_INBOX: process.env.EXPO_PUBLIC_ENABLE_SHARE_IMPORT_INBOX,
+});
