@@ -1173,3 +1173,104 @@ Executed the 7-phase audit remediation on `feat/ui-ux-redesign-liquid-glass`: St
 - 2026-12-18 10:55 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 661def434 · Started three-concept visual exploration using original Classic and Laksa references. Design only. Await selection before rigging or Hungry+ work.
 
 - 2026-12-18 10:58 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 661def434 · Generated Classic, angles, expressions and Laksa comparison sheets in design/munchy-2. Reviewing alpha, layout and scale before concept selection. No runtime changes.
+
+- 2026-12-18 11:01 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 661def434 · Delivered design/munchy-2/Munchy-2.pdf and HTML review. QA checked 7 pages and 19 image placements. Aligned silhouette feet after review. Bao recommended. Awaiting user choice, all animation and app changes deferred.
+
+- 2026-12-18 11:03 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 13400a054 · Munchy design follow-up. Comparing Bao against original for recognition and expressiveness. Read-only artwork review, no selection yet.
+
+- 2026-12-18 11:04 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 13400a054 · Compared original and Bao at large and badge sizes and in Laksa. Saved design/munchy-2/original-vs-bao.png. Independent QA agrees Bao has stronger food recognition, original has stronger expression. Await selection. No app changes.
+
+- 2026-12-18 11:07 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 13400a054 · Starting Bao V2 personality and food costume studies in design/munchy-2/bao-v2. Existing dirty board and unrelated search conflict left intact. Rive deferred.
+
+- 2026-12-18 11:10 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 7eb665c47 · Rendered Bao V2 and six food silhouettes. Reviewing framing, costume detail and recognisability beside the two earlier designs. No production assets changed.
+
+- 2026-12-18 11:13 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 7eb665c47 · Completed Bao V2 comparison, six food concepts and small-size studies at design/munchy-2/bao-v2/Munchy-Bao-V2.pdf. Three pages verified and independent visual QA passed. Roti prata cup weak at 48 px. Waiting on design selection. No Rive or app edits.
+
+- 2026-12-18 11:18 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 7eb665c47 · New Bao V1 design and animation in design/munchy-2/bao-studio. Use V1 and four supplied costume references only. No initial mascot or Bao V2. Rive CLI signed out.
+
+- 2026-12-18 11:25 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 7eb665c47 · Stopped by user. Current Bao Studio direction rejected. Export had finished, drafts left isolated. No app integration or Rive work. Do not continue this design.
+
+- 2026-12-18 11:30 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Start Bao V1 stills in design/munchy-2/bao-v1-art. Supplied five references only. Orange throughout. Layer reassembly and review checkpoint before Rive.
+
+- 2026-12-18 16:03 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Reassembled Classic from 13 pieces and four orange costumes from matching reference-derived hood and front pieces. Tightening occlusion and small-size fit. Await visual approval before starting Rive.
+
+- 2026-12-18 16:08 SGT · Codex · MUNCHY-DESIGN-02 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Bao V1 still-art review complete. 5 pages, 102 transparent PNG parts, 5 exact still reassemblies. QA confirmed readable costumes. Orange skin, no Burger H per reference. Archive tested. Pending user approval before Rive. No app changes.
+
+- 2026-12-18 16:16 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Started fitted 3D approval models. Disk has 305 MiB available. Build compact GLBs and inspect both poses before approval.
+
+- 2026-12-18 16:19 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Classic and Burger GLBs exported with shared pose tracks. Rendering and checking accessory contact before final exports.
+
+- 2026-12-18 16:28 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Five GLBs passed identical body, 2304 radial and 288 underside coverage checks. Reviewed 100 views, corrected Dumpling seam, Sushi side rice and foot clearance. Offline browser QA passed. Finalizing videos and Blender source.
+
+### 2026-12-18 19:15 SGT — Recommendation Engine v3, 6-Axis Tagging & Telemetry Overhaul
+- **Branch/Checkout**: `feat/ui-ux-redesign-liquid-glass` @ `3f3a0b142` (`/Users/Siew Hean/Documents/GitHub/Hungry-main`).
+- **Delivered**:
+  - Phase 1A (`20261218190000_taste_vectors_and_rpc_repair.sql` + rollback + smoke): repaired taste RPCs, unified `[0..10]` scale, atomic Bayesian shrinkage from `dish_taste_ratings`, upgraded `dishes_needing_taste_tags`, added `get_dish_taste_vectors_batch`.
+  - Phase 1B (`tasteTagging.ts`, `tag-dishes/index.ts`, `backfill-dish-taste-vectors.mjs`, `taste-answer-key-eval.mjs`, `catalog/index.ts`, `catalogDishBite.ts`): canonical dish-archetype batching + sanity guardrails + catalog vector hydration.
+  - Phase 2 (`multiInterestTaste.ts`, `searchIntentVector.ts`, `recommendationEngine.ts`, `decideForMeCandidates.ts`, `homeRanking.ts`, `useProfileStore.ts`, `useFeedFeedbackStore.ts`, `DiscoverHomeScreen.tsx`, `DishDetailScreenV2.tsx`, `DishSearchScreen.tsx`, `SearchResultsScreen.tsx`): K<=4 multi-interest clusters, search-to-feed intent fusion, fixed `hide` family boost bug & cross-area `likedDishes`, capped untagged fallback <= 58, UCB exploration.
+  - Phase 3 (`useImplicitSignalCollector.ts`, `analytics/types.ts`, `supabaseService.ts`, `20261218193000_recommendation_telemetry_and_clusters.sql` + rollback + smoke): batched funnel telemetry, quick-bounce `<2.5s` vs deep-dwell `>=8s`, high-intent joins, `repeated_skip_3x`, `user_taste_clusters`, `recommendation_events`, PDPA `export_my_data`, `app_private.recommendation_kpi_daily`.
+- **Verification**: `check:edge-functions`, `check:n-plus-one`, `audit:races` pass; `check:rate-limits` & `audit:supabase:migration-safety` zero findings on `20261218190000` & `20261218193000`; focused unit tests 25/25 pass.
+- **Held for owner**: `GEMINI_API_KEY` eval + Jurong West backfill (`scripts/taste/backfill-dish-taste-vectors.mjs`) and manual Oracle Cloud SQL migration apply.
+
+- 2026-12-18 21:22 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Revised body from Classic contour after likeness feedback. Delivered atelier/Bao-3D.zip, studio portraits, 5 GLBs, offline viewer, matching Blender master and 5 orbits. QA and coverage passed. Rear geometry inferred, visual approval pending. No app changes.
+
+- 2026-12-18 21:24 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Starting reference refinement for Classic and all costumes in bao-3d/refined. Compare artwork, real-time and Cycles before approval.
+
+- 2026-12-18 21:34 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · BAO-FIT-02 · Refined meshes built. Five matching body buffers, 2304 radial and 288 underside coverage rays passed. 100 angle review and offline Compare smoke passed including reset to reference. Waiting on final Cycles portraits, archive and final review.
+
+- 2026-12-18 21:36 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · BAO-FIT-02 · Five refined 3D models and Cycles portraits delivered under design/munchy-2/bao-3d/refined. Offline Compare restored alignment. Blender source hashes, five 144-frame decodes, review board and archive verified. Rear geometry interpreted. Await visual approval before Rive or app work.
+
+- 2026-12-18 21:50 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · BAO-TAILOR · Starting immutable Classic master and anatomy-fitted costumes in bao-3d/tailored. Check undressed first, then movement and viewer.
+
+- 2026-12-19 02:23 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · BAO-TAILOR · GLB identity and Chrome checks passed. Correcting Blender visibility, shoulder seams and lower bun clearance before rebuilding views and repeating checks.
+
+- 2026-12-19 02:27 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · BAO-TAILOR · Blender import visibility fixed and updated rig passed 65 pose checks. Added joint and same-scale outfit boards. Reviewing collar and foot lining in close-up.
+
+- 2026-12-19 02:35 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · BAO-TAILOR · Adjusted Burger neckline, foot allowance and layered Dumpling sleeve. Verified matching bodies in 65 poses, independent Chrome QA and Blender collection toggles passed again. Minor cuff faceting still visible in close-up. Repacking the reviewed kit.
+
+- 2026-12-19 02:36 SGT · Codex · BAO-3D · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · BAO-TAILOR · Complete for review in design/munchy-2/bao-3d/tailored. 82 archive checksums and extracted viewer smoke passed. Blender, GLBs, turntables and boards ready. No app changes. Next is visual approval before Rive.
+
+- 2026-12-20 22:15 SGT · Codex · BAO-POLISH · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Planning a visual audit of tailored, isolated fixes and next-phase motion study. No app or deployment changes.
+
+- 2026-12-20 22:23 SGT · Codex · BAO-POLISH · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Audit recorded in polish/AUDIT.md before modifications. Refined Classic, step, clothing, and idle and reaction controls. Independent body checks and 33696 fit probes passed after reseating the upper lining and adjusting Burger. Rendering and motion review underway.
+
+- 2026-12-20 22:27 SGT · Codex · BAO-POLISH · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Completed local audit, five revised models, offline viewer and 15-second idle/reaction study. Final Blender reload, 65 poses, independent QA and archive verification passed. Slight cuff faceting and Dumpling fold shadow noted. Await user approval before production Rive.
+
+- 2026-12-20 22:59 SGT · Codex · BAO-PROPORTIONS · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Start proportion correction. Reviewed polish against the original art. Scope is costume depth, face aperture, sleeves and limbs. Keep the previous package intact and Rive deferred.
+
+- 2026-12-20 23:06 SGT · Codex · BAO-PROPORTIONS · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Regraded four costumes and changed face, mittens, sole roll and sleeve returns. First review caught a brief support-foot switch and a cut through the lettuce. Revised stride keeps support at zero in 13 samples. Next check the new exports and portraits.
+
+- 2026-12-21 20:19 SGT · Codex · BAO-PROPORTIONS · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Resumed after break. Compared first Cycles pass with art and corrected hand angles and sole proportions using wrist and ankle centre controls. Burger now clears the blend through 25 keys. Next review final sampling, seams and motion.
+
+- 2026-12-21 20:23 SGT · Codex · BAO-PROPORTIONS · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Final cut brings each leg facing inside its shell. Offline Chrome, 65 shared-body poses, 25 burger keyframes, fit sampling, floor bounds and Blender reload passed. Re-exported 450 motion frames and five orbits. Studio renders and independent QC in progress.
+
+- 2026-12-21 20:26 SGT · Codex · BAO-PROPORTIONS · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Complete. Refit all four costumes on the orange shared rig. Five GLBs, Blender master, offline viewer, PDF, comparisons and motion in design/munchy-2/bao-3d/proportions. Checks and independent Chrome QA passed. Six video decodes and 98 payload hashes verified. Await visual approval, especially Classic stance and Sushi hand visibility. Rive deferred.
+
+- 2026-12-21 21:12 SGT · Codex · BAO-COUTURE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Start Classic stance, softened limbs and unbranded food refit. Preserve proportions. Next check shared rig and costume changes against original stills. Rive remains deferred.
+
+- 2026-12-21 21:16 SGT · Codex · BAO-COUTURE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Added compact bare stance and cubic limb profiles, removed badge geometry, first Chrome renders reviewed. Taco prototype missed 130 coverage probes at the exposed side folds. Rechecking the added lining and toppings in the full export.
+
+- 2026-12-22 11:49 SGT · Codex · BAO-COUTURE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Resumed with final five models. Classic clearance 4.6 percent, no sampled Sushi bow occlusion, new taco side filling closed all classification misses. Blender reload and motion renders complete. Packaging and fresh independent QA underway.
+
+- 2026-12-22 11:51 SGT · Codex · BAO-COUTURE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Complete. Classic compact pose, smooth limbs and four letter-free costumes delivered in design/munchy-2/bao-3d/couture. Added ankle lining after independent QC. Offline motion, 65 shared poses, 25-key checks, Blender reload, six video decodes and 96 payload hashes passed. Slight underside crease remains. Await approval before Rive.
+
+- 2026-12-22 12:00 SGT · Codex · BAO-STRIDE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Start. Classic Step animated a tuck release and both ankle translation and scale. Replace with a shared non-extending stance across five looks. Preserve prior output and defer Rive.
+
+- 2026-12-22 12:04 SGT · Claude · SPEED-AFTER-TIMING · Read-only after timing done: warm chicken rice dishes 599 to 507 ms, stalls 561 to 488 ms; cold first searches slower (6.7 s / 3.5 s) with two first-call API 500s. Evidence ~/hungry-speed-audit-20261222-1158.txt and ~/hungry-search-page-20261222-1202.txt. Next: owner decision on periodic warming.
+
+- 2026-12-22 12:04 SGT · Codex · BAO-STRIDE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Shared stance passed 97 samples per GLB. First visual review showed obscured toes, and verify caught ribbon floor contact. Adjusted fixed foot placement across all looks and shortened two bow tails. Rechecking floor, coverage and motion.
+- 2026-12-22 | Claude | DISH-FALLBACK-PAGE (read-only): old "Unverified source" page is CatalogRawDetailScreen, reached on staging iPhone builds when live search fails and the bundled offline catalog is shown; app fix proposed, nothing changed.
+
+- 2026-12-22 12:08 SGT · Codex · BAO-STRIDE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Five GLBs and Blender reload passed. Fixed hip to ankle length 0.17 throughout 97 samples per look and all 450 movie samples. Seven videos decoded. Independent strideqc confirmed offline playback, rigid feet and alignment. Packaging after studio portraits.
+
+- 2026-12-22 12:09 SGT · Codex · BAO-STRIDE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Finished BAO-STRIDE in design/munchy-2/bao-3d/stride. Synchronized comparison, revised motion, seven decoded videos, five matching embedded GLBs, Blender, audit and Bao-Step.zip verified with 100 hashes. Prior couture untouched. Ready for visual approval before Rive.
+
+- 2026-12-22 | Claude | MENU-AUDIT (read-only): checked 653 stalls from the Dec 21 menu steps; 1,477 confirmed and 343 likely bad dishes proposed for hiding, nothing changed.
+
+- 2026-12-22 12:16 SGT · Codex · BAO-RIVE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Started approved Bao Rive production pass from stride. Found local Rive CLI 1.12.0. Preserve existing app and approved assets. Validate all five looks before delivery.
+
+- 2026-12-22 17:48 SGT · Codex · BAO-RIVE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Built five editable local RML projects and ten script-free binaries from approved renders. CLI verifies all five, full-resolution exports respond to both triggers and clicks in Rive Canvas. Checking compact variants and offline preview. User requested local only, no account publish.
+
+- 2026-12-22 17:52 SGT · Codex · BAO-RIVE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Finished local BAO-RIVE. Five RML projects verified, ten script-free runtime files tested through idle, tap, equip, click and recovery in Rive Canvas, preview and reduced motion passed, review video decoded. Independent riveqc complete. Archives verified 41 and 11 payloads. No cloud export or app changes. Native integration awaits a separate decision.
+- 2026-12-23 00:47 SGT · Codex BAO-PUSH · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Start scoped Bao source and runtime push. Remote matches HEAD.
+- 2026-12-23 00:54 SGT · Codex BAO-PUSH · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ db04de9287da4ba38d769283b2b93e89f84b04bb · Pushed 139 Bao files and verified matching GitHub SHA. Secret scan passed. Generated offline HTML and ZIP bundles local only. Unrelated changes untouched.

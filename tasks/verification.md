@@ -1933,3 +1933,53 @@ Use the smallest check that matches the change risk.
 - `node scripts/test-render.mjs src/components/discover/home/PagedRailScrollView.render.test.tsx src/app/screens/discover/DiscoverEntryScreen.render.test.tsx`: **69/71 PASS** (`PagedRailScrollView` 2/2 PASS; `DiscoverEntryScreen` 67/69 PASS, with 2 pre-existing offline tests affected by `strictCatalogRows` 300ms retry timer).
 - `"/Users/Siew Hean/.rive/bin/rive" rive/munchy --verify`: **PASS (0 errors, 0 warnings)**; 8 PNG previews rendered (`classic_happy`, `laksa_happy`, `mood_excited`, `mood_yummy`, `mood_surprised`, `mood_thinking`, `mood_winking`, `gaze_look`).
 - `node scripts/check-migration-safety.mjs`: `20261218140000_fix_visibility_security_and_guest_lists.sql` verified for rollback & smoke header (pending staging rehearsal).
+
+### MUNCHY-DESIGN-02 · 2026-12-18
+
+- Chrome rendered `design/munchy-2/index.html` with 19/19 image elements loaded. Reviewed seven page previews after spacing adjustments. PDFKit counted seven pages in `Munchy-2.pdf`.
+- Compared front, three-quarter and side studies, four expressions per concept, dark/light, 48/96/240 CSS pixel slots, black silhouettes, original artwork and Laksa. Concept art only. No runtime changes or simulator tests. Awaiting user choice.
+
+### MUNCHY-BAO-V2 · 2026-12-18
+
+Chrome loaded 30/30 image placements and PDFKit confirmed three pages. Inspected comparison, six food costumes and 48/96 CSS pixel layouts. Corrected satay framing, Laksa margins and pale snack backgrounds. Static concept review only. No runtime or simulator changes.
+
+### MUNCHY-BAO-V1-ART · 2026-12-18
+
+Five 2048 px stills recomposed exactly in RGBA from 102 PNG parts and five pose manifests. Checked source comparisons, exploded view and dark/light scale layouts. PDFKit verified 5 pages. Archive integrity passed. Hidden surfaces estimated, no Rive or app rendering claimed.
+
+### BAO-3D · 2026-12-18
+Revised design/munchy-2/bao-3d/atelier. All five body buffers matched. fit.json records 0 misses in 2304 radial and 288 underside samples plus pose ground checks. Reviewed 100 views and Cycles portraits. Offline Chrome 390x844 passed with no console errors. Blender 4.3.2 reopened with 5 matching source hashes. Five six-second orbits decoded and archive tested. Rive, app and simulator out of scope. Reference review pending.
+
+### BAO-FIT-02 · 2026-12-18
+Refined/Bao.html tested offline in Chrome with desktop and phone viewports. Reference camera reset restored identical canvas. Compared 100 views and five Cycles portraits. Same body vertices, 2304 radial and 288 underside samples, pose ground checks passed. GLTFExporter normalized normals on export. Blender verified all 5 SHA256s. All 5 videos decoded 144 frames. Bao-Refined.zip integrity passed. No simulator, app or Rive changes. Rear geometry inferred and visual approval pending. See design/munchy-2/bao-3d/refined/README.md.
+
+### 2026-12-19 · BAO-TAILOR
+- In design/munchy-2/bao-3d/tailored/, verify.cjs matched the character meshes, face, materials, nine bones and animated world vertices at 13 times per GLB across five looks. Ground contact passed with a raised sole of 0.09582 model units. floor.cjs passed both endpoints. GLTFExporter normalized normals during export.
+- fit.cjs classified 29,952 radial and 3,744 underside rays across four costumes. Zero unexplained samples. fit.json accounts separately for intentional openings. collar.cjs found zero triangle intersections between both arms and the patty, cheese and tomato at 25 keys. Sampling cannot guarantee every possible pose.
+- Blender 4.3.2 check_master.py confirmed matching source hashes and 11 visible character meshes after wardrobe removal for each look. Cycles portraits and WebGL close-ups reviewed. Rebuilt the viewer offline from extracted Bao-Tailored.zip. All checksums passed, embedded GLBs matched and five 144-frame videos decoded. Chrome smoke.cjs passed desktop and phone viewports. No simulator or app changes. Sushi shoulder seam remains visible up close and Burger can obscure the lifted toe at higher angles. Rive and app work await approval.
+- Final sleeve pass · Dumpling lining brought forward, Chrome smoke and 65 pose checks repeated. The close-up still shows a small fold shadow in Cycles and some faceting. Archive validated with all 82 file checksums and a clean offline viewer rebuild.
+
+### 2026-12-20 · BAO-POLISH
+- Compared artwork and tailored baseline to polish. Bao-audit.pdf has four rendered pages. A fixed front view in visibility.cjs shows 2.13–2.18× the previously visible raised-foot area across the costumes. Counts measure visibility only.
+- verify.cjs passed across 65 poses, floor.cjs passed, fit.cjs classified 33,696 probes, collar.cjs passed 25 keys. GLTFExporter normalized normals. Blender 4.3.2 check_master.py checked all hashes, wardrobe visibility, rigs and contact. Inspected Cycles portraits, WebGL comparisons and motion frames. Small angular cuff edges and Dumpling fold shadow remain.
+- Offline Chrome smoke and motion checks passed including independent QA. All five 144-frame rotations and 450-frame motion video decoded. Bao-Polish.zip extracted with all 97 checksums verified. No simulator required for standalone assets. Rive, Hungry+ and mobile app changes excluded.
+
+### BAO-PROPORTIONS · 2026-12-21
+
+Standalone review in `design/munchy-2/bao-3d/proportions`. Checked the reference artwork against `review.jpg`, `seams.jpg`, and motion beats. Lower front panels measure 28.7–35.8% of food width vs 19.9–23.6% previously in the standing projection. See `visibility.json` and `AUDIT.md` for the method and remaining differences.
+
+- Passed verify, floor, collar and fit. 65 shared body poses, 25 Burger keys and 33,696 radial and underside samples across four garments with no unclassified misses. Burger has 161 shoulder allowance samples.
+- Blender 4.3.2 reloaded all five rigs, checked GLB hashes, wardrobe removal and floor contact. Offline Chrome and independent QC passed smoke and motion checks. Six videos decoded. Four audit pages passed content bounds. All 98 payload hashes verified in Bao-Refit.zip.
+- No app, native, or production Rive changes. No simulator required. Longer Classic legs, occasional hand occlusion by the Sushi bow, close-up faceting and cuff shadows remain for design review.
+
+### BAO-COUTURE · 2026-12-22
+
+Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwork. Classic ground-to-bun distance now 4.6% of bun width vs 16.4%. The Sushi bow occluded zero arm samples in both standing and stepping front and angled projections. All five new models have no letter badge. Taco uses a folded shell and inner ankle lining. The reference artwork retains its original lettering.
+
+- Passed verify, fit, floor, collar, sushi-clear, ingredients, visibility and Blender 4.3.2 save and reload checks. Common step tested across 65 poses, compact stance and clearance tests at 25 keys. No unexplained coverage misses in 33,696 probes. Burger includes 164 shoulder allowances.
+- Chrome smoke and motion checks passed. Independent QC repeated after the ankle lining fix. A small crease remains under the right ankle. Five turntables and the 450-frame reaction preview decoded. Viewer contained the exact five GLBs. Four PDF pages fit. All 96 payload hashes verified in Bao-Food-Fit.zip.
+- Standalone design work only. No app, simulator, production Rive or Hungry+ work.
+
+- 2026-12-22 · BAO-STRIDE · design/munchy-2/bao-3d/stride. verify.cjs matched 65 world poses. rigid.cjs passed 97 poses per GLB plus 450 movie timestamps at 0.17 fixed hip to ankle distance. fit, collar, sushi-clear, ingredients, floor, visibility, offline smoke, motion --check, Blender 4.3.2 master reload and four-page PDF layout passed. Two idle Node exporters were stopped after output completed. Added explicit successful CLI exit after cleanup. All seven MP4s decoded with FFmpeg -xerror. strideqc independently checked controls, motion, geometry and evidence. The viewer contained all five matching GLBs and Bao-Step.zip passed 100 payload hashes. No native or production Rive changes.
+
+- 2026-12-22 · BAO-RIVE · rive/bao. Verified five projects using Rive CLI 1.12.0 and inspected with no reported problems. Local script-free writer produced ten standalone files. Canvas 2.61.0 offline playback passed six-second loops, onTap, onEquip, clicks and recovery on all ten. Planted toe range 463–464 px. See review/playback.json. Chrome desktop and mobile viewport checks passed including pause, resume, asset changes, dark mode and a separate reduced-motion test. Bundled FFmpeg decoded 90 frames. Independent riveqc confirmed CLI and runtime tests. ZIP readback matched 41 kit files and 11 runtime bundle files. No logged-in export, .rev, app integration or native validation.
