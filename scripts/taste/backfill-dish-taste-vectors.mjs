@@ -16,8 +16,10 @@ const {
   normalizeDishArchetype,
   applyDishModifierDeltas,
   validateAndSanitizeTasteTag,
-  buildBatchTaggingPrompt,
 } = await import("../../supabase/functions/_shared/tasteTagging.ts");
+const { assignOpaqueIds, buildPromptCandidate, buildUntrustedBatchPrompt, parseModelItems } = await import(
+  "./safety.mjs"
+);
 const { generateJson, resolveAi } = await import("../../supabase/functions/_shared/aiProvider.ts");
 
 function parseArgs(argv) {
@@ -110,7 +112,7 @@ async function main() {
     groups.get(norm.archetypeKey).entries.push({ dish, modifiers: norm.modifiers });
   }
 
-  const unique = Array.from(groups.values()).map((g) => g.candidate);
+  const unique = Array.from(groups.values());
   console.log(
     `Fetched ${rows.length} dishes (areas=${opts.areas.join(",")}) -> ${unique.length} canonical archetypes ` +
       `(${(rows.length / Math.max(unique.length, 1)).toFixed(1)}x compression). Mode=${opts.write ? "WRITE" : "DRY-RUN"}`,
@@ -120,18 +122,29 @@ async function main() {
   let sanityAdjusted = 0;
 
   for (let i = 0; i < unique.length; i += opts.batchSize) {
-    const batch = unique.slice(i, i + opts.batchSize);
+    const batchGroups = unique.slice(i, i + opts.batchSize);
+    // The model only ever sees opaque ids, so its answer cannot name a real archetype key.
+    const batch = assignOpaqueIds(batchGroups.map(buildPromptCandidate));
     const result = await generateJson(ai, {
       system: SYSTEM_PROMPT,
-      user: buildBatchTaggingPrompt(batch),
+      user: buildUntrustedBatchPrompt(batch),
       schema: BATCH_OUTPUT_SCHEMA,
       maxOutputTokens: 8000,
     });
-    const byKey = new Map((result?.items ?? []).map((item) => [item.archetype_key, item]));
+    const { byId, rejected } = parseModelItems(
+      result,
+      batch.map(({ id }) => id),
+    );
+    if (rejected.unexpected || rejected.duplicate || rejected.malformed) {
+      console.warn(
+        `Batch ${Math.floor(i / opts.batchSize) + 1}: dropped model entries ` +
+          `(unexpected=${rejected.unexpected}, duplicate=${rejected.duplicate}, malformed=${rejected.malformed}).`,
+      );
+    }
 
-    for (const candidate of batch) {
-      const group = groups.get(candidate.archetypeKey);
-      const scored = byKey.get(candidate.archetypeKey);
+    for (const [index, { id }] of batch.entries()) {
+      const group = batchGroups[index];
+      const scored = byId.get(id);
       if (!group || !scored) continue;
       const baseScores = Object.fromEntries(
         TASTE_AXES.map((axis) => [axis, clamp(scored[axis], 0, 10)]),

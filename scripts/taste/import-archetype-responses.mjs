@@ -18,6 +18,9 @@ const {
   expandScoredArchetypes,
   parseWebChatResponse,
 } = await import("./batchCodec.ts");
+const { REMOTE_PSQL_APPLY, REMOTE_PSQL_READ, assertSafeArea, buildAreaClause } = await import(
+  "./safety.mjs"
+);
 
 function parseArgs(argv) {
   const opts = {
@@ -36,6 +39,7 @@ function parseArgs(argv) {
     else if (arg === "--apply-oracle") opts.applyOracle = true;
     else if (arg === "--dry-run") opts.applyOracle = false;
   }
+  opts.area = assertSafeArea(opts.area);
   return opts;
 }
 
@@ -122,40 +126,28 @@ function main() {
     return;
   }
 
-  const remoteDir = "/tmp/rec-v3-taste-import";
-  execFileSync("ssh", ["-i", opts.vmKey, "-o", "BatchMode=yes", opts.vm, `mkdir -p ${remoteDir}`]);
-  execFileSync("scp", ["-q", "-i", opts.vmKey, sqlPath, `${opts.vm}:${remoteDir}/upsert.sql`]);
-  const escapedArea = opts.area.toLowerCase().replace(/'/g, "''");
-  const areaClause =
-    areaSlug === "all-singapore"
-      ? ""
-      : `and lower(coalesce(v.planning_area, b.planning_area, '')) = '${escapedArea}'`;
-  const out = execFileSync(
-    "ssh",
-    [
-      "-i",
-      opts.vmKey,
-      "-o",
-      "BatchMode=yes",
-      opts.vm,
-      `set -e
-       docker cp ${remoteDir}/upsert.sql hungry-prod-db:/tmp/taste-upsert.sql
-       docker exec hungry-prod-db psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 -f /tmp/taste-upsert.sql
-       docker exec hungry-prod-db psql -U postgres -d postgres -XAtc "
-         select count(*) as total_active,
-                count(*) filter (where coalesce(dtv.confidence, 0) >= 0.7 and coalesce(dtv.source, 'default') <> 'default') as verified
-         from public.dishes d
-         join public.venues v on v.id = d.venue_id
-         left join public.buildings b on b.id = d.building_id
-         left join public.dish_taste_vectors dtv on dtv.dish_id = d.id
-         where d.archived_at is null and not d.merchant_draft and d.price > 0
-           ${areaClause};
-       "
-       docker exec hungry-prod-db rm -f /tmp/taste-upsert.sql
-       rm -rf ${remoteDir}`,
-    ],
-    { encoding: "utf8" },
-  );
+  // Stream SQL over ssh stdin into constant remote commands: no remote temp file
+  // and no SQL inside a shell string.
+  const sshBase = ["-i", opts.vmKey, "-o", "BatchMode=yes", opts.vm];
+  execFileSync("ssh", [...sshBase, REMOTE_PSQL_APPLY], {
+    input: fs.readFileSync(sqlPath),
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  const areaClause = buildAreaClause(opts.area, areaSlug === "all-singapore");
+  const verifySql = `
+    select count(*) as total_active,
+           count(*) filter (where coalesce(dtv.confidence, 0) >= 0.7 and coalesce(dtv.source, 'default') <> 'default') as verified
+    from public.dishes d
+    join public.venues v on v.id = d.venue_id
+    left join public.buildings b on b.id = d.building_id
+    left join public.dish_taste_vectors dtv on dtv.dish_id = d.id
+    where d.archived_at is null and not d.merchant_draft and d.price > 0
+      ${areaClause};
+  `;
+  const out = execFileSync("ssh", [...sshBase, REMOTE_PSQL_READ], {
+    encoding: "utf8",
+    input: verifySql,
+  });
   console.log("Oracle apply result:\n" + out);
 }
 

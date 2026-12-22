@@ -21,6 +21,9 @@ const { normalizeDishArchetype } = await import(
   "../../supabase/functions/_shared/tasteTagging.ts"
 );
 const { buildWebChatPrompt } = await import("./batchCodec.ts");
+const { REMOTE_PSQL_READ, REMOTE_PSQL_READ_GZIP, assertSafeArea, buildAreaClause } = await import(
+  "./safety.mjs"
+);
 
 function parseArgs(argv) {
   const opts = {
@@ -36,6 +39,7 @@ function parseArgs(argv) {
     else if (arg === "--batch-size" && argv[i + 1]) opts.batchSize = Math.max(10, Math.min(200, Number(argv[++i]) || 80));
     else if (arg === "--input" && argv[i + 1]) opts.inputJson = argv[++i];
   }
+  opts.area = assertSafeArea(opts.area);
   return opts;
 }
 
@@ -69,20 +73,12 @@ function classifyTier(archetype, homeTopDishIds, isAllSingapore = false) {
   return 5;
 }
 
+// SQL is sent over ssh stdin to a constant remote command; it is never part of the command string.
 function runOracleJsonQuery(sql, { vm, vmKey }) {
   const raw = execFileSync(
     "ssh",
-    [
-      "-i",
-      vmKey,
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "ConnectTimeout=15",
-      vm,
-      `docker exec hungry-prod-db psql -U postgres -d postgres -XAtc "${sql.replace(/"/g, '\\"')}"`,
-    ],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    ["-i", vmKey, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", vm, REMOTE_PSQL_READ],
+    { encoding: "utf8", input: sql, maxBuffer: 64 * 1024 * 1024 },
   );
   return JSON.parse(raw.trim() || "[]");
 }
@@ -93,17 +89,8 @@ function streamOracleJsonlQuery(sql, outJsonlPath, { vm, vmKey }) {
   try {
     const res = spawnSync(
       "ssh",
-      [
-        "-i",
-        vmKey,
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=15",
-        vm,
-        `docker exec hungry-prod-db psql -U postgres -d postgres -XAtc "${sql.replace(/"/g, '\\"')}" | gzip -1`,
-      ],
-      { stdio: ["ignore", fd, "pipe"] },
+      ["-i", vmKey, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", vm, REMOTE_PSQL_READ_GZIP],
+      { input: sql, stdio: ["pipe", fd, "pipe"] },
     );
     if (res.status !== 0) {
       throw new Error(`Oracle stream query failed (exit ${res.status}): ${res.stderr?.toString()}`);
@@ -118,10 +105,7 @@ function streamOracleJsonlQuery(sql, outJsonlPath, { vm, vmKey }) {
 
 function fetchAreaDishesAndHomeTopFromOracle(opts, areaSlug) {
   const isAll = areaSlug === "all-singapore";
-  const escapedArea = opts.area.toLowerCase().replace(/'/g, "''");
-  const areaClause = isAll
-    ? ""
-    : `and lower(coalesce(v.planning_area, b.planning_area, '')) = '${escapedArea}'`;
+  const areaClause = buildAreaClause(opts.area, isAll);
 
   const dishesSql = `
     select row_to_json(t)::text
@@ -168,7 +152,7 @@ function fetchAreaDishesAndHomeTopFromOracle(opts, areaSlug) {
   if (!isAll) {
     const homeTopSql = `
       select coalesce(json_agg(distinct top_dish_id), '[]'::json)::text
-      from public.get_discovery_feed_by_location('${escapedArea}', null, null, 5000, 100)
+      from public.get_discovery_feed_by_location('${opts.area}', null, null, 5000, 100)
       where top_dish_id is not null;
     `;
     homeTopIds = runOracleJsonQuery(homeTopSql, opts);
