@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/coderabbit_database_integrity.sql
 create or replace function pg_temp.replace_hungry_audit_anchor(
   fn regprocedure, old_sql text, new_sql text, expected integer default 1

@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/wave2_feedback_and_mealtime.sql
 
 create table public.user_feedback (

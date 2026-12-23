@@ -1,5 +1,14 @@
 # Hungry Verification
 
+### HOME-BAO-01 · Live Featured restored · 2026-12-24
+
+Physical iPhone, 02:03 SGT. Signed QA bundle SHA-256 `443db98edd912848615bdcbcdd300b005961139569ffecaff00c0faadd02e551` on `feat/ui-ux-redesign-liquid-glass` at `9d9780b7b` with working changes. The screenshot in the chat visualization directory at `iphone-20261224/featured-stalls.png` shows Polar Puffs & Cakes below Top 3 with the hero, prices, three visible tiles and a fourth partially visible, logo and Pioneer MRT Station distance. No rating was invented.
+
+- The dietary-only chip now permits Featured. Batch reads embed dish flags and galleries together. Saved requirements still apply to every dish. A qualifying card suppresses the contradictory filtered empty state. The GPS preview starts at 300 m, then Home requests the original 3 km. An empty GPS preview expands immediately. Named areas retain the original radius.
+- The older menu mapper rejected explicitly approved brand_official images, including both qualifying Pioneer sample stalls. The approval regression failed before the fix. With the fix, replaying 600 public menu rows through the mapper yielded two stalls with 285 and 34 distinct dish photos before personalized filtering. Five URLs per stall returned HTTP 200 on HEAD checks. These are sample counts, not claims about the phone's saved filters.
+- 25 unit checks, 28 renders and typecheck passed. Render logs contain React act warnings. An intermediate build encountered temporary checkout changes. Final bundling succeeded, Xcode signing reported an internal error, and signing with the same certificate and generated entitlements passed deep strict verification. The resulting app installed and launched. No changes to live data or saved preferences.
+- Still open: intermittent HTTP 500 SQLSTATE 57014 at multiple radii, uneven coverage under the 600-row menu cap, gesture and large-text device validation. Device visibility is confirmed for this run only.
+
 ### HOME-BAO-01 · iPhone QA · 2026-12-24
 
 On `feat/ui-ux-redesign-liquid-glass` at `26252f2f8` plus uncommitted work. Signed arm64 Release `com.tohsh17.hungry.perfqa` installed and launched twice. Final Hermes SHA-256 `167b4f06e5cf8015602b0d461b112ad300f8d730de7173f869f78154276effb8`. Deep strict codesign passed. Verified production hostname, Featured and onboarding markers and all five Rive hashes in the bundle.
@@ -2014,3 +2023,12 @@ Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwor
 - Touched render files, befbae311 plus this task: search 76/76, SplashScreen.homeFeed 2/2, savedLists 10/10, screens 130/131, DishDetailScreenV2 15/20 (6 failures also on 3f3a0b142). 17 touched unit files 137 pass/13 fail; one not on 3f3a0b142 (Discover refresh contract, from 73aba4fae).
 - Full render, befbae311 plus this task 1463/46; unit 3259/401. Working tree with other sessions' edits: render 1460/52, unit 3261/405.
 - Not done: typecheck not clean (other work; tsc crashes in the working tree), coverage not run, no device check.
+
+## 2026-12-24 07:50 SGT · PR-SYNC-MAIN (`feat/ui-ux-redesign-liquid-glass`)
+
+- Branch: `feat/ui-ux-redesign-liquid-glass` (base `9d9780b7b` + uncommitted pre-PR fixes)
+- Unit tests (`npm run test:coverage` on Node `22.22.1`): **3,668+ unit tests, 0 failures**; all new-to-coverage files >= 70% lines (`useMutationOutboxStore.ts` 70.25%, `useTypeaheadMatches.ts` >70%, `useImplicitSignalCollector.ts` >70%, `verifiedVisit.ts`, `catalogInvalidationBus.ts`, `catalogReads.ts`, `discoverSnapshotCache.ts`, `hungryPlusAnalytics.ts`, `pendingProfileIdentity.ts`). (Local `tsx@4.21.0` vs lockfile `4.23.16` causes source-map line-offset variance on unchanged `origin/main` files; CI runs `npm ci` on Node `22.24.0`.)
+- Render tests (`npm run test:render`): **1,529/1,529 pass**; `typeahead.render.test.tsx`: **13/13 pass**.
+- Static & contract gates: `npm run format:check` **pass**, `npm run typecheck` **pass (0 errors)**, `npm run lint` **pass (0 errors)**, `test:n-plus-one` & `check:n-plus-one` **pass**, `audit:assets` **pass**, `audit-release-01-catalog.mjs` **pass**, `scaling-readiness-contracts.test.ts` (9/9) & `scaling:validate` **pass**, `test-coverage-guard-contracts.test.ts` (5/5) **pass**.
+- Web & predeploy: `HUNGRY_PREDEPLOY_WAITLIST_E2E=1 npm --prefix marketing/website/web-v2 run predeploy:local` **pass** (79 routes); `npx expo export --platform web` **pass** (11 MB bundle).
+- Supabase / security / deps: `audit:supabase:static`, `check_race_patterns.test.mjs`, `audit:races`, `test:migration-safety`, `test:nightly-backup`, `test:oci-backup`, `audit:supabase:migration-safety`, `check:edge-functions`, `check:staging-functions`, `check:staging-test-activity`, `check:zone-hours`, `check:field-kit`, `verify_package.test.mjs`, `check:zone-promote`, `check:rate-limits`, `npx --yes expo-doctor@1.21.6` (20/20), root & `web-v2` `npm-audit-gate.mjs` **all pass**.

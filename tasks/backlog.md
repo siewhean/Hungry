@@ -1,6 +1,6 @@
 # Hungry Active Backlog
 
-- [ ] HOME-BAO-01 · 24 Dec QA installed. Welcome wave verified on iPhone. Independent Bao 4/5, Featured readiness 3/5. Resolve live location feed SQLSTATE 57014, then verify five-photo cards, swipes, larger text, later reactions and Reduce Motion on device.
+- [ ] HOME-BAO-01 · 24 Dec iPhone verified Welcome wave and live Featured stalls below Top 3. Remaining checks include swipes, larger text, later reactions, Reduce Motion and intermittent discovery RPC 57014.
 
 - [x] MUNCHY-DESIGN-02 · Three design options and comparison board delivered in `design/munchy-2/Munchy-2.pdf`. Awaiting silhouette selection. No rigging, integration or Hungry+ reveal approved.
 

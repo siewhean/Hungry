@@ -1,3 +1,5 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
+-- smoke: supabase/smoke/catalog_correction_wrong_address.sql
 -- Add 'wrong_address' to catalog_corrections so diners can flag street-only addresses
 -- that should reference a named building/landmark (e.g. Pioneer Polyclinic).
 

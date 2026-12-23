@@ -842,4 +842,22 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     scenario: "user",
     expect: /This wheel has ended/,
   },
+  {
+    name: "TasteEvalLabScreen",
+    file: "src/app/screens/dev/TasteEvalLabScreen.tsx",
+    scenario: "user",
+    expect: /Taste Eval Lab|Taste/i,
+  },
+  {
+    name: "HungryPlusPaywallRouteScreen",
+    file: "src/app/screens/paywall/HungryPlusPaywallRouteScreen.tsx",
+    scenario: "user",
+    expect: /Hungry\+|Munchy|Bao/i,
+  },
+  {
+    name: "MascotCustomisationScreen",
+    file: "src/app/screens/profile/MascotCustomisationScreen.tsx",
+    scenario: "user",
+    expect: /Wardrobe|Bao|Classic Bao/i,
+  },
 ];

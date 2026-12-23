@@ -20,7 +20,12 @@ import {
   rememberLaunchZonePlaces,
   rememberLaunchZoneVenuesPage,
 } from "@/lib/services/catalog/launchZoneOfflineCache";
-import { getConfiguredDataSource, setConfiguredDataSource } from "@/lib/services/supabase/client";
+import {
+  getAppEnvironment,
+  getConfiguredDataSource,
+  isSupabaseConfigured,
+  setConfiguredDataSource,
+} from "@/lib/services/supabase/client";
 import {
   canReadPublicCatalogAsGuest,
   catalogRequestScope,
@@ -29,6 +34,7 @@ import {
 import type { DataRepository, HungryService } from "@/lib/services/types";
 import type { TasteVector } from "@/types/domain";
 import type { CatalogRawService } from "@/lib/services/catalog";
+export { getAppEnvironment, isSupabaseConfigured };
 
 export interface ServiceProvider {
   mode: "mock" | "supabase" | "excel";

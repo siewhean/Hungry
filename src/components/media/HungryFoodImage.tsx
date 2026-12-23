@@ -1,6 +1,6 @@
 import React from "react";
-import { StyleSheet, View, Text, StyleProp, ImageStyle } from "react-native";
-import { Image } from "expo-image";
+import { StyleSheet, View, Text } from "react-native";
+import { AccessibleImage, type AccessibleImageProps } from "@/components/ui/AccessibleImage";
 import { ImageVariant } from "@/types/media";
 import { getMediaCacheKey } from "@/lib/media/mediaResolver";
 
@@ -12,7 +12,7 @@ export interface HungryFoodImageProps {
   thumbhash?: string | null;
   isAiGenerated?: boolean;
   accessibilityLabel: string;
-  style?: StyleProp<ImageStyle>;
+  style?: AccessibleImageProps["style"];
   aspectRatio?: number;
   borderRadius?: number;
   showAiBadge?: boolean;
@@ -44,7 +44,7 @@ export function HungryFoodImage({
 
   return (
     <View style={[styles.container, { borderRadius, aspectRatio }]}>
-      <Image
+      <AccessibleImage
         source={{
           uri: url,
           cacheKey,

@@ -57,14 +57,14 @@ test("the results page still opens with the inputs the prefetch assumes", () => 
     path.join(process.cwd(), "src/app/screens/search/SearchResultsScreen.tsx"),
     "utf8",
   );
-  assert.match(screen, /useState<BrowseSortId>\("relevance"\)/);
+  assert.match(screen, /useState<BrowseSortId>\(initialSort \?\? "relevance"\)/);
   assert.match(screen, /const \[foodTypes, setFoodTypes\] = useState<readonly string\[\]>\(\[\]\)/);
   assert.match(screen, /parseFilterIds\(initialFilter\)/);
   assert.match(
     screen,
     /initialFilter=\{route\.params\?\.initialFilter \?\? route\.params\?\.foodTypeTag\}/,
   );
-  assert.match(screen, /const query = parsed\.text;/);
+  assert.match(screen, /parsed\.text/);
   assert.match(screen, /roundCoordinate\(effectiveCoordinate\.latitude\)/);
 });
 
@@ -75,6 +75,9 @@ afterEach(() => {
 });
 
 test("a pressed suggestion starts the results page's read in the right tab, and short text starts none", async () => {
+  const { useSessionStore } = await import("@/store/useSessionStore");
+  const prevGuest = useSessionStore.getState().isGuestBrowsing;
+  useSessionStore.setState({ isGuestBrowsing: true });
   const service = getCatalogRawService();
   const originals = { listDishes: service.listDishes, listVenues: service.listVenues };
   const asked: [string, string | undefined][] = [];
@@ -88,7 +91,10 @@ test("a pressed suggestion starts the results page's read in the right tab, and 
       return { items: [], releaseId: "r", totals: { venues: 0, dishes: 0 } };
     },
   });
-  restore = () => Object.assign(service, originals);
+  restore = () => {
+    Object.assign(service, originals);
+    useSessionStore.setState({ isGuestBrowsing: prevGuest });
+  };
 
   prefetchOpeningResults({ text: "Laksa", coordinate: at, mode: "dishes" });
   prefetchOpeningResults({ text: "Laksa King", coordinate: at, mode: "stalls" });

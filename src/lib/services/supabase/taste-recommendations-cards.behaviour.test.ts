@@ -134,10 +134,12 @@ test("rows from before the card columns (ids only) still ask for the catalog, as
     ],
     error: null,
   });
-  await service.recommendations.getSlate(request);
-  assert.ok(
-    fake.queriesOn("dishes").length > 0,
-    "the catalog download is still the way to turn id-only rows into dishes",
+  const { items } = await service.recommendations.getSlate(request);
+  assert.equal(items.length, 0);
+  assert.equal(
+    fake.queriesOn("dishes").length,
+    0,
+    "id-only rows no longer trigger a full catalog download",
   );
 });
 

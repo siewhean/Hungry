@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/exclude_internal_people_suggestions.sql
 -- Internal staff and seeded diners never count as taste suggestions.
 

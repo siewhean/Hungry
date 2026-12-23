@@ -65,6 +65,8 @@ test("muted food types and pinned popular dishes are kept on the device; this vi
     mutedFoodTypes: [{ foodType: "laksa", until: 1 }],
     favouriteFoodStyleIds: ["satay"],
     recentImpressions: { d1: { count: 1, lastSeenAt: 10 } },
+    sessionIntents: [],
+    snoozedDishIds: {},
   });
 });
 
@@ -118,4 +120,33 @@ test("recordRailImpressions deduplicates, respects cooldown, and prunes after 48
     count: 1,
     lastSeenAt: later,
   });
+});
+
+test("recordSearchIntent and snoozeDishForToday respect allowSearchHistory and expiry", async () => {
+  const { SNOOZE_DISH_MS } = await import("./useFeedFeedbackStore");
+  const { useUIStore } = await import("./useUIStore");
+  useFeedFeedbackStore.getState()._reset();
+
+  useUIStore.setState({ allowSearchHistory: true });
+  useFeedFeedbackStore.getState().recordSearchIntent({
+    query: "laksa",
+    source: "search_query",
+    weight: 1,
+  });
+  assert.equal(useFeedFeedbackStore.getState().sessionIntents.length, 1);
+
+  useUIStore.setState({ allowSearchHistory: false });
+  useFeedFeedbackStore.getState().recordSearchIntent({
+    query: "satay",
+    source: "search_query",
+    weight: 1,
+  });
+  assert.equal(useFeedFeedbackStore.getState().sessionIntents.length, 1);
+  useFeedFeedbackStore.getState().clearSessionIntents();
+  assert.equal(useFeedFeedbackStore.getState().sessionIntents.length, 0);
+
+  useFeedFeedbackStore.getState().snoozeDishForToday("d1", 1_000_000);
+  useFeedFeedbackStore.getState().snoozeDishForToday("d2", 1_000_000 + SNOOZE_DISH_MS + 100);
+  assert.equal(useFeedFeedbackStore.getState().snoozedDishIds.d1, undefined);
+  assert.ok(useFeedFeedbackStore.getState().snoozedDishIds.d2 > 1_000_000);
 });

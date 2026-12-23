@@ -98,7 +98,7 @@ import { formatTimeAgo } from "@/lib/date/formatTimeAgo";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { sectionScrollOffset } from "@/features/detail/scrollToSection";
 import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
-import { isSupabaseConfigured } from "@/lib/services/supabase/client";
+import { isSupabaseConfigured } from "@/lib/services/serviceProvider";
 import {
   getCatalogRawService,
   getDataRepository,
@@ -868,13 +868,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
             limit: 50,
           });
           if (rows && rows.length > 0) {
+            const localBuildings =
+              serviceProviderMode === "supabase" ? null : repository.listBuildings();
             return filterOtherChainOutlets(
               currentTarget,
               rows.map((item) => ({
                 id: item.id,
                 name: item.name,
                 buildingName:
-                  repository.listBuildings().find((b) => b.id === item.buildingId)?.name ??
+                  localBuildings?.find((b) => b.id === item.buildingId)?.name ??
                   getBuildingById(item.buildingId)?.name,
                 unitNumber: item.unitNumber || undefined,
                 floor: item.floor || undefined,
@@ -883,8 +885,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
             );
           }
         } catch {
-          // Fall through to local repository.
+          // Fall through to local repository in mock mode only.
         }
+      }
+
+      if (serviceProviderMode === "supabase") {
+        return [];
       }
 
       return loadLocalOutlets();

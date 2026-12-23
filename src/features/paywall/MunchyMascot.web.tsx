@@ -1,6 +1,5 @@
 import React, { useId } from "react";
 import {
-  Image,
   type ImageSourcePropType,
   Pressable,
   type StyleProp,
@@ -9,6 +8,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { useHungryTheme } from "@/theme";
 import { BASE_MUNCHY_PREVIEW, NOODLE_COSTUME_BY_SLUG } from "@/features/paywall/munchyCostumes";
 import type { NoodleCostumeSlug } from "@/features/paywall/munchyCostumeMeta";
@@ -92,10 +92,11 @@ export const MunchyMascot: React.FC<MunchyMascotProps> = ({
         />
       ) : null}
 
-      <Image
+      <AccessibleImage
         source={source}
         style={{ width: size, height: size }}
-        resizeMode="contain"
+        contentFit="contain"
+        decorative
         accessibilityIgnoresInvertColors
       />
     </View>

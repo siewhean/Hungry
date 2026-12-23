@@ -24,7 +24,8 @@ import { askMediaSource, captureWithCamera } from "@/lib/permissions/mediaSource
 import { createClientReviewId } from "@/features/review/reviewDraft";
 import { describePublishError } from "@/features/review/publishErrorCopy";
 import { POST_CAPTION_MAX_LENGTH, sanitizeFreeText } from "@/lib/security/inputSanitization";
-import { getDataRepository } from "@/lib/services/serviceProvider";
+import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
+import type { DishDetail } from "@/types/domain";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore";
@@ -95,10 +96,56 @@ function PostComposerScreenInner({ navigation, route }: Props) {
   }, [route.params?.dishId, route.params?.venueId]);
 
   // Never guess the dish from the venue: a venue-only entry shows the picker.
-  const dish = useMemo(
+  const localDish = useMemo(
     () => (selectedDishId ? (repository.getDishById(selectedDishId) ?? null) : null),
     [repository, selectedDishId],
   );
+  const [remoteDishLookup, setRemoteDishLookup] = useState<{
+    dishId: string;
+    dish: DishDetail | null;
+    failed: boolean;
+    loading: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!selectedDishId || localDish) return;
+    let active = true;
+    setRemoteDishLookup({ dishId: selectedDishId, dish: null, failed: false, loading: true });
+    void getHungryService()
+      .discovery.getDish(selectedDishId)
+      .then((found) => {
+        if (!active) return;
+        setRemoteDishLookup({
+          dishId: selectedDishId,
+          dish: found ?? null,
+          failed: !found,
+          loading: false,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setRemoteDishLookup({ dishId: selectedDishId, dish: null, failed: true, loading: false });
+      });
+    return () => {
+      active = false;
+    };
+  }, [localDish, selectedDishId]);
+
+  const isLoadingDish = Boolean(
+    selectedDishId &&
+    !localDish &&
+    remoteDishLookup?.dishId === selectedDishId &&
+    remoteDishLookup.loading,
+  );
+  const dishNotFound = Boolean(
+    selectedDishId &&
+    !localDish &&
+    remoteDishLookup?.dishId === selectedDishId &&
+    remoteDishLookup.failed,
+  );
+  const dish =
+    localDish ??
+    (selectedDishId && remoteDishLookup?.dishId === selectedDishId ? remoteDishLookup.dish : null);
   const venue = useMemo(() => {
     if (!dish) {
       return selectedVenueId ? repository.getVenueById(selectedVenueId) : undefined;
@@ -288,6 +335,14 @@ function PostComposerScreenInner({ navigation, route }: Props) {
     })();
   };
 
+  if (isLoadingDish) {
+    return (
+      <Screen title="Create post" subtitle="Loading dish…">
+        <AppText tone="secondary">Loading dish…</AppText>
+      </Screen>
+    );
+  }
+
   if (!dish) {
     return (
       <Screen
@@ -300,6 +355,11 @@ function PostComposerScreenInner({ navigation, route }: Props) {
         }
       >
         <View style={{ gap: spacing[3] }}>
+          {dishNotFound ? (
+            <AppText tone="secondary">
+              That dish couldn’t be loaded. Choose another dish below.
+            </AppText>
+          ) : null}
           {pickerVenue ? (
             <Button
               label="Search all stalls"

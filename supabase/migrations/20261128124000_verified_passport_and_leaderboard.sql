@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/verified_passport_and_leaderboard.sql
 
 create table app_private.verified_passport_visits (

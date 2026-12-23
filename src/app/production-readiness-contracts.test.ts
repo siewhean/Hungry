@@ -85,7 +85,10 @@ test("signed-out shared catalogue links open while order still asks for sign-in"
   assert.equal(screens.PortfolioPublicView, "portfolio/:portfolioId");
   assert.deepEqual(linking.getStateFromPath("merchant"), undefined);
   const signedOutLogin = { name: "AuthStack", params: { screen: "Login" } };
-  assert.deepEqual(linking.getStateFromPath("portfolio/example")?.routes?.[0], signedOutLogin);
+  assert.equal(
+    linking.getStateFromPath("portfolio/example")?.routes?.at(-1)?.name,
+    "PortfolioPublicView",
+  );
   assert.equal(linking.getStateFromPath("stall/v1")?.routes?.at(-1)?.name, "StallDetail");
   assert.deepEqual(linking.getStateFromPath("order")?.routes?.[0], signedOutLogin);
 });

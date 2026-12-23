@@ -48,7 +48,7 @@ test("primary user filter surfaces use shared chip primitives", () => {
   assertSourceIncludes(review, [/<FilterChipRail[\s\S]*options=\{filterChips\.map\(/], "Review");
   assertSourceIncludes(
     reviewComposer,
-    [/<ChipGroup[\s\S]*options=\{REVIEW_EDITOR_TAGS\.map/],
+    [/REVIEW_EDITOR_TAGS\.map/, /REVIEW_TAG_META\[tag\]/],
     "Review composer taste tags",
   );
   // The see more page has no chip rail: its search field and Dishes/Stalls tabs do the narrowing.
@@ -60,7 +60,7 @@ test("primary user filter surfaces use shared chip primitives", () => {
   );
   assertSourceIncludes(
     searchResults,
-    [/<ChipGroup[\s\S]*options=\{RAW_BROWSE_FILTER_OPTIONS\}/],
+    [/<ChipGroup[\s\S]*options=\{browseFilterOptions\}/],
     "Search Results browse filters",
   );
   assertSourceIncludes(

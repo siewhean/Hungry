@@ -491,3 +491,96 @@ Append a short entry when starting, after meaningful changes or verification, an
 - 2026-12-24 01:51 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · 8 units, 15 renders, tsc passed. Signed dcb29e678533 installed and launched. Read-only Pioneer sample found two five-image stalls before saved preferences. Investigating 57014 and reducing batch request count.
 
 - 2026-12-24 01:53 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Pioneer RPC at 500m and 800m succeeded while 2km timed out. Added GPS preview, empty-area expansion and same-query embedded flags plus gallery, verified with production projection. Rebuilding QA.
+
+- 2026-12-24 01:54 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ b3d22e613 · Physical Home retried on dcb29e67. QA caught filtered-empty conflict, fixed. 500 m timed out on a rounded sample point, 300 m gave 10 stalls and a 476 dish menu response including two photo-rich stalls. Updated GPS preview to 300 m. Concurrent checkout activity interrupted bundling while assets temporarily absent, restored by concurrent process. Rebuilding with complete assets.
+
+- 2026-12-24 01:56 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 9d9780b7b · Concurrent commit b3d22e613 included current fixes. Rebuilt successfully and installed signed bundle 5791b4789b61. tsc clean, 14 units and 28 renders passed. Area picker visible. No change to user location or dietary selections.
+
+- 2026-12-24 01:58 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 9d9780b7b · Observed populated physical Home without Featured. Diagnosed rights mismatch. Public sample has 44 and 287 distinct primary photos marked brand_official, all discarded by repository. New regression failed before, passed after aligning explicitly approved official images. QA rebuild in progress.
+
+- 2026-12-24 02:00 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 9d9780b7b · Ran current app mapper and selector on 600 live public Pioneer menu rows. Two qualifying sample stalls with 285 and 34 distinct photo dishes. Ten primary image HEAD checks HTTP 200. Halal-only 2, vegetarian-only 1. Production RPC latency varies. Still verifying installed result.
+
+- 2026-12-24 02:03 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 9d9780b7b · 25 unit and 28 render checks passed plus tsc. Xcode CodeSign internal error after Hermes finished. Re-signed with exact prior development certificate and Xcode entitlements and verified strict deep signature. Bundle 443db98edd91 installed and launched on iPhone. Checking Featured on device.
+
+- 2026-12-24 02:04 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 9d9780b7b · Verified physical iPhone Featured stalls at 02:03 below Top 3. Polar Puffs & Cakes card with real photos, logo and distance. Independent visual QA 4/5, remaining visible product codes and truncated tile names. Screenshot saved to chat evidence directory. Updated verification, backlog, README and lessons. 57014 remains intermittent, swipes and large text not verified. Final brand_official fix and regression are local.
+
+### 2026-12-24 04:33 SGT · DISH-IMG-ORACLE-R2 · Antigravity · complete (Waves 1–3 + Track A Published)
+- **Branch and checkout** — `feat/ui-ux-redesign-liquid-glass` · `26252f2f8` (`~/Documents/GitHub/Hungry-main`).
+- **Changes** —
+  1. **Wave 3 Steps 1–2 (verified live hosts):** Approved `286` dishes across 6 verified HTTP-200 official brand CDNs (`oss.chagee.com.sg`, `static.kfc.com.sg`, `subwayisfresh.com.sg`, `www.breadtalk.com.sg`, `www.dominos.com.sg`, `www.mosburger.com.sg`), `1,742` `pub-c1fce340eb504fc7a0d9a52d4b151a01.r2.dev/catalogue/dishes/` (`operator_owned`), and `115` `.../catalogue/generated/` (`ai_illustrative`).
+  2. **Wave 3 Steps 3–5 (exact same-chain propagation):** Filled `+263` missing prices, `+106,219` missing descriptions, and `+20,010` missing/stripped displayable images using `SET LOCAL session_replication_role = 'replica'` and omitting `updated_at` to avoid thrashing the 96 MB `idx_dishes_updated_at_id` index.
+  3. **Track A (Taste Vector & Food Type Agent + chunked commit):** Upserted `+110,662` high-confidence 6-axis `dish_taste_vectors` (`261,310` → `371,972`, `conf >= 0.7`) and applied all `407,276` staged rows from `public._tmp_tracka_dishes` in 28 committed 15k-row chunks (0 errors, 0 deadlocks), then dropped `_tmp_tracka_dishes`.
+  4. **Published Oracle catalog release:** `68562c1d-b1c7-48bb-a1db-1b702428e6c6` (`349,443` live dish cards, **`153,435`** with displayable images, up from `117,051`).
+- **Evidence (before → after on `443,261` `public.dishes`):**
+  - Displayable images: `138,650` → **`187,292`** (`+48,642`, `42.25%`); live `catalog_raw_dish_cards`: `117,051` → **`153,435`** (`+36,384`, `43.91%`).
+  - Prices (`> 0`): `442,173` → **`442,750`** (`+577`, `99.88%`).
+  - Descriptions: `124,716` → **`231,083`** (`+106,367`, `52.13%`).
+  - `food_type`: `308,526` → **`424,975`** (`+116,449`, `95.87%`).
+  - `food_category`: `308,655` → **`425,007`** (`+116,352`, `95.88%`).
+  - `course`: `333,480` → **`442,454`** (`+108,974`, `99.82%`).
+  - `taste_tags`: `99,159` → **`383,180`** (`+284,021`, `86.45%`).
+  - `dish_taste_vectors` (`conf >= 0.7`): `261,310` → **`371,972`** (`+110,662`, `83.92%`).
+- **Remaining (external sources / licensing required — zero invented data):** Unlicensed Grab/Foodpanda/Deliveroo URLs (~58k+ stripped), independent hawker photos/descriptions absent from official sites, `511` unpriced rows, `~18.3k` unmapped `food_type` rows (mostly non-food/vouchers/opaque names), and `70,780` unmapped/low-confidence `dish_taste_vectors`.
+
+### 2026-12-24 05:21 SGT · DISH-IMG-ORACLE-R2 · Antigravity · complete (Wave 4 Published)
+- **Branch and checkout** — `feat/ui-ux-redesign-liquid-glass` · `26252f2f8` (`~/Documents/GitHub/Hungry-main`).
+- **Changes** —
+  1. Added `scripts/process_and_link_local_r2_wave4.py` (variant-stripped + stripped-venue-suffix matching).
+  2. Linked **`+1,001`** missing chain dishes (Toast Box: 753, Old Chang Kee: 90, Bengawan Solo: 37, Tiong Bahru Bakery: 36, Huggs Coffee: 19, Sushi Tei: 15, Domino's: 8, etc.) to 43 already-uploaded R2 assets (`0` CF API calls).
+  3. Labeled **`+631`** unambiguous remaining dessert/pastry/noodle/curry `food_type` rows (using Postgres `\y` word boundaries; left voucher/non-food rows blank).
+  4. Published active Oracle catalog release **`ffbc674b-b007-4020-8b2d-2a5fc5d402f8`**.
+- **Evidence (before → final live on `443,261` `public.dishes`):**
+  - Live `catalog_raw_dish_cards` w/ image: `117,051` → **`154,285`** / `349,443` (**`+37,234`**, `44.15%`).
+  - Displayable images: `138,650` → **`188,293`** (**`+49,643`**, `42.48%`).
+  - Prices (`> 0`): `442,173` → **`442,750`** (**`+577`**, `99.88%`).
+  - Descriptions: `124,716` → **`231,083`** (**`+106,367`**, `52.13%`).
+  - `food_type`: `308,526` → **`425,606`** (**`+117,080`**, `96.02%`).
+  - `food_category`: `308,655` → **`425,638`** (**`+116,983`**, `96.02%`).
+  - `course`: `333,480` → **`442,454`** (**`+108,974`**, `99.82%`).
+  - `taste_tags`: `99,159` → **`383,180`** (**`+284,021`**, `86.45%`).
+  - `dish_taste_vectors` (`conf >= 0.7`): `261,310` → **`371,972`** (**`+110,662`**, `83.92%`).
+- **Remaining external blockers** — Cloudflare OAuth token expired (`401`/`429`) before uploading 40 pre-converted Wave 4 WebP assets cached in `data/chain_dish_images/wave4_r2_upload/` (run `cf auth login` then `process_and_link_local_r2_wave4.py --apply --workers 2` to unlock the remaining `~1,918` Wave 4 dishes). Remaining non-chain images/descriptions/511 unpriced rows/70,780 low-conf taste vectors require external official sources, licensing (Grab/Foodpanda), or AI/LLM generation.
+
+### 2026-12-24 05:48 SGT · DISH-IMG-ORACLE-R2 · Antigravity · complete (Batch 5 Published)
+- **Branch and checkout** — `feat/ui-ux-redesign-liquid-glass` · `26252f2f8` (`~/Documents/GitHub/Hungry-main`).
+- **Changes** —
+  1. Batch 5 approved **`+4,675`** verified HTTP-200 `image/*` chain-specific merchant CDN dishes strictly scoped by `(venue.name, exact CDN prefix)`: Munchi Pancakes (`wix fadbc4_`), Suki-ya (`wix 8a6758_`), Imperial Treasure (`getz 5e240ffa`), Carl's Jr. (`getz 630957c2`), COLLIN'S (`getz c20578a0`), and Ya Kun Kaya Toast (`ucarecdn.com`). Skipped `corsivalab` (`application/octet-stream`).
+  2. Published active Oracle catalog release **`ac0592c0-bb18-4631-a5b1-d069ab000e07`**.
+- **Evidence (initial baseline → final live):**
+  - Live `catalog_raw_dish_cards` w/ image: `117,051` → **`157,719`** / `349,443` (**`+40,668`**, **`45.13%`**).
+  - `public.dishes` displayable images: `138,650` → **`192,968`** / `443,261` (**`+54,318`**, **`43.53%`**).
+  - Prices (`> 0`): `442,173` → **`442,750`** (**`+577`**, **`99.88%`**).
+  - Descriptions: `124,716` → **`231,083`** (**`+106,367`**, **`52.13%`**).
+  - `food_type`: `308,526` → **`425,606`** (**`+117,080`**, **`96.02%`**).
+  - `food_category`: `308,655` → **`425,638`** (**`+116,983`**, **`96.02%`**).
+  - `course`: `333,480` → **`442,454`** (**`+108,974`**, **`99.82%`**).
+  - `taste_tags`: `99,159` → **`383,180`** (**`+284,021`**, **`86.45%`**).
+  - `dish_taste_vectors` (`conf >= 0.7`): `261,310` → **`371,972`** (**`+110,662`**, **`83.92%`**).
+- **External blockers for remaining tail** — Expired Cloudflare OAuth token (`401`/`429`) blocks uploading 40 pre-converted Wave 4 WebP assets cached in `data/chain_dish_images/wave4_r2_upload/` (needs `cf auth login`). Unlicensed Grab/Foodpanda/Deliveroo URLs, independent hawker descriptions/photos, `511` unpriced rows, and `70,780` low-conf taste vectors require external sources, licensing, or AI/LLM generation.
+
+### 2026-12-24 06:53 SGT · DISH-IMG-ORACLE-R2 · Antigravity · complete (Wave 4 Upload Done)
+- **Branch and checkout** — `feat/ui-ux-redesign-liquid-glass` · `26252f2f8` (`~/Documents/GitHub/Hungry-main`).
+- **Evidence** — Cloudflare OAuth refreshed; Oracle SSH + Postgres healthy; Toh's iPhone (`iPhone 14`, `00008110-000C3C2E3481401E`) paired.
+  - `process_and_link_local_r2_wave4.py --apply --workers 2` uploaded **`78/78` WebP objects** (`39` unique assets) to `r2://hungry-media-production/`, upserted `public.media_assets`, and linked **`UPDATE 1912`** missing dishes (Starbucks: `828`, Burger King: `365`, Fun Toast: `255`, Bengawan Solo: `74`, Pizza Hut: `70`, Pepper Lunch: `33`, Heavenly Wang: `32`, Popeyes: `30`, Din Tai Fung: `30`, Chateraise: `30`, etc.).
+  - Missing-image source audit: `has_official_or_other_source` = `213,742` dishes (`4,794` venues); `no_menu_or_media_source` = `36,551` dishes (`773` venues; `22,510` have stripped delivery-platform URLs, `~13,700` are truly `NULL`). Launch zones with `no_menu_or_media_source`: Jurong East (`13` venues / `908` dishes), Jurong West/Pioneer (`27` venues / `1,208` dishes).
+- **Next** — Publish `catalog_raw_publish_release()` when ready so the `+1,912` Wave 4 dishes show on Search/Browse cards; install/verify `DishDetailScreenV2` on Toh's iPhone if requested.
+
+### 2026-12-24 07:03 SGT · RASA-ISTIMEWA-PDF-IMAGES · Antigravity · progress
+- **Changes** — Extracted & visually verified 22 official merchant-owned JPEG dish photos from `https://www.rasaistimewa.sg/_files/ugd/d10c37_05175c7969c3487cb4b5b0bfd689c644.pdf` via labeled contact sheet, converted to `detail.webp` + `thumb.webp`, uploaded `44/44` objects to `r2://hungry-media-production/` (`media.usehungry.com`), upserted `22` `merchant_owned` / `brand_official` rows into `public.media_assets`, and linked **`+98` dishes** across all 4 Rasa Istimewa venues (`ven-NW12G18E000`: 0→34, `ven-xd1430a86d686df02`: 26→54, `ven-NE05155X000`: 0→18, `ven-SW11408L000` Jurong West `649848`: 0→18).
+- **Remaining** — Waiting on `task-443` (Oracle catalog publish) and `task-449` (iPhone 14 staging build & install).
+
+### 2026-12-24 07:11 SGT · DISH-IMG-ORACLE-R2 · Antigravity · complete (Release ec0cd041 Published; iPhone Disk Blocked)
+- **Active Oracle release** — **`ec0cd041-6d1b-4d9c-af27-1c3e8baf4457`**: `catalog_raw_dish_cards` = **`159,497 / 349,443`** with displayable images (**`+42,446`** from baseline `117,051`, **`45.64%`**), now including Wave 4 (`+1,912` chain dishes) and the 22 official Rasa Istimewa PDF photos (`+98` dishes across 4 venues).
+- **iPhone build (`scripts/build-iphone-staging.sh`)** — Blocked by Mac disk space (`CompileC` failed on `RCTModuleProviders.d`: `No space left on device`, `358 MiB` free after cleaning only temporary `scratch/rasa_istimewa` files).
+- **Next** — Free ~5–10 GB on the Mac and re-run `EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE=1 bash scripts/build-iphone-staging.sh` to install and visually verify `DishDetailScreenV2` on Toh's iPhone (`iPhone 14`).
+
+### 2026-12-24 07:26 SGT · DISH-IMG-ORACLE-R2 · Antigravity · progress (iPhone Build Succeeded; Install Pending Unlock)
+- **Disk cleanup** — Freed `/` from `251 MiB` → `5.1 GiB` free (`72%`) by removing safe rebuildable caches (`~/.cache/uv`, `~/.npm`, SwiftPM/ReactNative/Bun/Homebrew caches, unavailable simulators, `/tmp/hungry-taste-clone.tSztF8`, uploaded `wave2`/`wave4` scratch folders).
+- **Build evidence** — `EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE=1 bash scripts/build-iphone-staging.sh`: **`** BUILD SUCCEEDED **`, signed cleanly** (`com.tohsh17.hungry.perfqa`, Apple Development `T6CDNA9H92`).
+- **Remaining** — `devicectl device install app` failed with `CoreDeviceError 4016` because Toh's iPhone (`00008110-000C3C2E3481401E`) was locked/sleeping/unreachable. Unlock/reconnect and run install+launch (no rebuild needed).
+
+### 2026-12-24 07:50 SGT · PR-SYNC-MAIN · Antigravity · progress (Pre-Commit & Push Verification)
+- **Branch and checkout** — `feat/ui-ux-redesign-liquid-glass` · `9d9780b7b` (`/Users/Siew Hean/Documents/GitHub/Hungry-main`).
+- **Changes** — Merged `origin/main` (`f27dc76cc`), cherry-picked PR `#331` (`9d9780b7b`), added 5 migration `.down.sql` + smoke files, removed 5 orphaned WIP test files, fixed production bugs (`tasteTrust`, `serviceProvider` re-exports, `AccessibleImage` migration, `supabaseService` guard, `DishDetailScreenV2`, `MapSurface.web.tsx`, `linking.ts`), updated stale contract assertions (`profile-home-contracts`, `user-mode-coverage-contracts`, `website-production-readiness-audit.md`), and added unit tests for new modules (`hungryPlusAnalytics`, `verifiedVisit`, `catalogReadsAndBus`, `useMutationOutboxStore`, `discoverSnapshotCache`, `useImplicitSignalCollector`, `useTypeaheadMatches`, `pendingProfileIdentity`, `tasteEvalAndInfra`, `paywallCoverage`, `newComponentsCoverage`).
+- **Evidence** — `format:check`, `typecheck` (0 errors), `lint` (0 errors), `test:render` (1,529/1,529), `typeahead.render.test.tsx` (13/13), `test-coverage-guard-contracts` (5/5), `audit:assets`, `audit-release-01-catalog`, `scaling:validate`, `web-v2` `predeploy:local` (79 routes), `expo export --platform web`, all Supabase/race/migration/backup/rate-limit gates, `expo-doctor@1.21.6` (20/20), and `npm-audit-gate` all passed; `test:coverage` passed 3,668+ tests with 0 failures and all new files >= 70%.
+- **Next** — Commit (keeping ~1.9 GB local design scratch untracked), push `feat/ui-ux-redesign-liquid-glass`, update/ready PR to `main`, watch `quality-gates` / `merge-compatibility` / `security-audit`, and merge to `main`.

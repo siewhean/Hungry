@@ -19,6 +19,7 @@ import {
 } from "@/features/onboarding/mealTimes";
 import { tapHaptic } from "@/lib/haptics";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { reportError } from "@/lib/monitoring/reportError";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -43,7 +44,14 @@ export function OnboardingMealTimesScreen({ navigation, route }: Props) {
     useOnboardingAnswersStore.getState().setMealTimes(times);
     if (isSettings) {
       const userId = useSessionStore.getState().authenticatedUserId;
-      if (userId) void flushOnboardingAnswers(userId).catch(() => undefined);
+      if (userId) {
+        void flushOnboardingAnswers(userId).catch((error) => {
+          reportError(error, {
+            screen: "onboarding_meal_times",
+            action: "flush_onboarding_answers",
+          });
+        });
+      }
       useUIStore.getState().showToast({ message: "Meal times updated.", tone: "success" });
       navigation.goBack();
       return;

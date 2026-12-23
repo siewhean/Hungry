@@ -548,7 +548,12 @@ export function FoodPortfolioSection({
             {picks.bests.map((best) => (
               <View
                 key={best.foodType}
-                style={{ width: "33.333%", paddingHorizontal: spacing[1], paddingBottom: spacing[2], gap: spacing[1] }}
+                style={{
+                  width: "33.333%",
+                  paddingHorizontal: spacing[1],
+                  paddingBottom: spacing[2],
+                  gap: spacing[1],
+                }}
               >
                 <View
                   style={{

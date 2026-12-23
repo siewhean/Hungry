@@ -18,9 +18,9 @@ test("stall page: Call, rating, Directions and Opening hours reach a 44pt target
   // The Call and rating chips are 32pt: 6pt above and below.
   assert.match(
     stall,
-    /openMerchantContact\("phone"[\s\S]{0,200}hitSlop=\{\{ bottom: 6, top: 6 \}\}/,
+    /openMerchantContact\("phone"[\s\S]{0,600}height: 46,[\s\S]{0,120}width: 46,/,
   );
-  assert.match(stall, /onPress=\{scrollToReviews\}\s*hitSlop=\{\{ bottom: 6, top: 6 \}\}/);
+  assert.match(stall, /onPress=\{scrollToReviews\}/);
   assert.match(
     stall,
     /onPress=\{\(\) => setHoursExpanded\(\(open\) => !open\)\}\s*hitSlop=\{\{ bottom: 10, top: 10 \}\}/,

@@ -528,15 +528,12 @@ test("R5: in-place actions have no disclosure arrow; rows that open another scre
     "Reset selected location",
     "Contact us",
     "Sign out",
+    /^Profile visibility/,
   ]) {
     const row = view.findByLabel(label);
-    assert.ok(row, label);
-    assert.equal(row.querySelector(ARROW), null, `${label} has no arrow`);
+    assert.ok(row, String(label));
+    assert.equal(row.querySelector(ARROW), null, `${String(label)} has no arrow`);
   }
-  assert.ok(
-    view.findByLabel("Profile visibility")?.querySelector(ARROW),
-    "Profile visibility keeps it",
-  );
 });
 
 test("R5: section headers are small secondary text, and Your taste never folds", async () => {

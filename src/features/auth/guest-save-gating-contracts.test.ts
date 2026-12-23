@@ -115,7 +115,7 @@ test("a guest's taste quiz stays on the device and uploads on sign-in", () => {
   assert.match(apply, /return profile\.id === "guest-user";/);
   assert.match(
     apply,
-    /if \(hasNoSavedTaste\(serverProfile\)\) return provisional\.tasteProfile;\s*return recalibrateTasteProfile\(savedTasteProfile\(serverProfile\), provisional\.tasteProfile\);/,
+    /if \(hasNoSavedTaste\(serverProfile\)\) return provisional\.tasteProfile;\s*const recalibrated = recalibrateTasteProfile\(\s*savedTasteProfile\(serverProfile\),\s*provisional\.tasteProfile,\s*\);/,
   );
   assert.match(
     apply,

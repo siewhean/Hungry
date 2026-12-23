@@ -87,9 +87,16 @@ test("press-ins share a budget, so scrolling over many cards cannot flood the se
 
 test("builds that do not read the live catalogue never read ahead", () => {
   // Tests run on the mock data source.
-  detailPrefetch.prefetchStallPage(VENUE_ID);
-  detailPrefetch.prefetchDishPage(DISH_ID, VENUE_ID);
-  assert.equal(fake.rpcCalls.length, 0);
+  const previousEnv = process.env.EXPO_PUBLIC_APP_ENV;
+  process.env.EXPO_PUBLIC_APP_ENV = "development";
+  try {
+    detailPrefetch.prefetchStallPage(VENUE_ID);
+    detailPrefetch.prefetchDishPage(DISH_ID, VENUE_ID);
+    assert.equal(fake.rpcCalls.length, 0);
+  } finally {
+    if (previousEnv === undefined) delete process.env.EXPO_PUBLIC_APP_ENV;
+    else process.env.EXPO_PUBLIC_APP_ENV = previousEnv;
+  }
 });
 
 test("builds on the older stall read get that read ahead, not the split reads they never use", async () => {

@@ -38,7 +38,7 @@ test("search grid: load-more retry, stable location, analytics and labelled cont
   assert.doesNotMatch(grid, /OPEN_NOW_FILTER|openOnly:/);
   assert.match(
     read("src/features/search/browseGrid.ts"),
-    /input\.filters\.includes\(BUDGET_FILTER\) \? BUDGET_MAX_PRICE : undefined/,
+    /id === BUDGET_FILTER \? BUDGET_MAX_PRICE : parseBudgetCapFromFilter\(id\)/,
   );
   assert.match(grid, /Location is off, so distances are from central Singapore\./);
   assert.doesNotMatch(grid, /fontSize: 10/);

@@ -9,6 +9,7 @@ import type * as ClipboardModule from "expo-clipboard";
 import type * as ImagePickerModule from "expo-image-picker";
 
 import { AddStallScreen } from "@/app/screens/profile/AddStallScreen";
+import { BLOCKED_AND_HIDDEN_TITLE } from "@/app/screens/profile/BlockedAndHiddenScreen";
 import { SettingsScreen } from "@/app/screens/profile/SettingsScreen";
 import { StallSubmissionsScreen } from "@/app/screens/profile/StallSubmissionsScreen";
 import { SettingsRow } from "@/components/settings/SettingsRow";
@@ -238,7 +239,7 @@ test("Settings drops archived-posts copy, shows left-handed mode only to merchan
     assert.equal(view.findByText("Left-handed mode"), null);
     assert.equal(view.findByText("Sign in or create an account"), null);
     assert.equal(
-      view.findByText("Blocked people"),
+      view.findByText(BLOCKED_AND_HIDDEN_TITLE),
       null,
       "blocked people is archived with follows",
     );
@@ -265,8 +266,8 @@ test("Blocked people and Profile visibility come back when a build opts in to fo
   flagValues.followConnectionsEnabled = true;
   try {
     const view = await renderScreen(SettingsScreen as never, { name: "Settings" });
-    assert.ok(view.findByText("Blocked people"));
-    assert.ok(view.findByLabel("Profile visibility"));
+    assert.ok(view.findByText(BLOCKED_AND_HIDDEN_TITLE));
+    assert.ok(view.findByText("Profile visibility"));
   } finally {
     flagValues.followConnectionsEnabled = saved;
   }

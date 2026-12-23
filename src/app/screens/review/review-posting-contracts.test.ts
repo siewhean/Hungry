@@ -207,7 +207,7 @@ test("Reviews loads one paginated page with refresh, error and empty states", ()
 
   assert.match(
     feed,
-    /reviews\.listRecentReviewsPage\(\{\s*limit: mode === "replace" \? REVIEW_FEED_FIRST_PAGE_SIZE : REVIEW_FEED_PAGE_SIZE/,
+    /mode === "replace"\s*\? await loadReviewFeedFirstPage\(viewerId\)\s*: await getHungryService\(\)\.reviews\.listRecentReviewsPage\(\{\s*limit: REVIEW_FEED_PAGE_SIZE/,
   );
   assert.doesNotMatch(feed, /getReviewsForDish/);
   assert.match(feed, /<RefreshControl/);

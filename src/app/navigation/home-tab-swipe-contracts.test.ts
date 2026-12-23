@@ -32,7 +32,7 @@ test("the edge pager drags the row with the finger and never animates a bar chan
   assert.match(view, /Animated\.spring\(panX/);
   // A change from the bar sets the offset directly.
   assert.match(view, /panX\.setValue\(-state\.index \* width\)/);
-  assert.match(view, /nav\.jumpTo\(s\.routes\[target\]\.name\)/);
+  assert.match(view, /nav\.jumpTo\(targetRoute\.name\)/);
 });
 
 test("the standalone Post composer does not join tab swipes", () => {

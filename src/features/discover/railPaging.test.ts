@@ -21,7 +21,7 @@ test("a row keeps its first cards and adds the rest of its candidates in order, 
 });
 
 test("a row never holds more than its limit", () => {
-  const many = Array.from({ length: 100 }, (_, index) => ({ id: `d${index}` }));
+  const many = Array.from({ length: RAIL_POOL_SIZE + 20 }, (_, index) => ({ id: `d${index}` }));
   assert.equal(appendRailTail([], many, key).length, RAIL_POOL_SIZE);
   assert.equal(appendRailTail(items("x"), many, key, 5).length, 5);
 });

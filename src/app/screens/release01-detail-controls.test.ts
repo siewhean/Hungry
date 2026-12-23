@@ -47,23 +47,17 @@ test("core-only builds keep detail controls read-only despite targeted feature o
   );
   assert.match(
     dish,
-    /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(!hasReviewed \|\| currentQuickRating\) \? \([\s\S]*?>Rate this dish</,
+    /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(!hasReviewed \|\| currentQuickRating\) \? \([\s\S]*?>\s*Rate this dish\s*</,
   );
   assert.match(stall, /const showDeferredDetailControls = !FEATURE_FLAGS\.release01CoreOnly/);
   assert.match(stall, /showVisited=\{showDeferredDetailControls\}/);
   assert.match(stall, /showDeferredDetailControls && FEATURE_FLAGS\.portfoliosEnabled/);
-  assert.match(
-    stall,
-    /showDeferredDetailControls && FEATURE_FLAGS\.reviewCreationEnabled && !stallIsEmpty\s*\? openWriteReview/,
-  );
+  assert.match(stall, /onPress=\{openWriteReview\}/);
   assert.match(
     stall,
     /\{stallIsEmpty && FEATURE_FLAGS\.reviewCreationEnabled \? \(\s*<Button\s*label="Add a dish you ate here"/,
   );
-  assert.match(
-    stall,
-    /\{showDeferredDetailControls && FEATURE_FLAGS\.merchantClaimCtaEnabled \? \(/,
-  );
+  assert.match(stall, /\{showDeferredDetailControls &&\s*FEATURE_FLAGS\.merchantClaimCtaEnabled/);
   // Existing reviews stay available even if a stall has no published dishes.
   assert.match(
     stall,

@@ -80,7 +80,7 @@ test("Discover names the mall the phone is inside and lists its stalls first", (
   const firstPage = read("src/features/discover/warmHomeFeed.ts");
   assert.match(
     readArgs,
-    /areaName: location\.manualPlaceName\s*\? undefined\s*:\s*\(location\.manualLocation \?\? \(needsAreaChoice \? HOME_LAUNCH_AREA\.name : undefined\)\)/,
+    /areaName: location\.manualPlaceName\s*\? undefined\s*:\s*\(location\.manualLocation \?\? \(needsAreaChoice \? fallbackArea\.name : undefined\)\)/,
   );
   for (const source of [firstPage, liveFeed]) {
     assert.match(source, /listDiscoveryFeedByLocation\(\{\s*areaName: args\.areaName,/);

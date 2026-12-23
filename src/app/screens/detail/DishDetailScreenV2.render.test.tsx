@@ -6,6 +6,7 @@ import { act } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { DishDetailScreenV2 } from "@/app/screens/detail/DishDetailScreenV2";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import {
   resetExperimentSession,
@@ -161,6 +162,7 @@ test("returning to the dish page reloads its reviews and the dish (DISH-1, X6)",
 
   // The diner writes a review in the editor, then comes back to the still-mounted page.
   reviews.current = [review("r-new", useProfileStore.getState().profile.id, "Wei Ming")];
+  noteReviewWritten();
   await emit("blur");
   await emit("focus");
   await view.settle();

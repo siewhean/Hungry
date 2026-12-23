@@ -1,7 +1,8 @@
 import React, { useId } from "react";
-import { Image, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { BAO_LOOK_META, type BaoLookSlug } from "@/features/mascot/baoAssets";
 import { useHungryTheme } from "@/theme";
 
@@ -44,14 +45,23 @@ export function BaoAvatarStill({
       testID={testID}
       style={[{ width: size, height: size, alignItems: "center", justifyContent: "center" }, style]}
     >
-      <Image
-        source={meta.stillAsset}
-        style={{ width: size, height: size }}
-        resizeMode="contain"
-        accessibilityLabel={accessibilityLabel}
-        accessible={Boolean(accessibilityLabel)}
-        accessibilityIgnoresInvertColors
-      />
+      {accessibilityLabel ? (
+        <AccessibleImage
+          source={meta.stillAsset}
+          style={{ width: size, height: size }}
+          contentFit="contain"
+          accessibilityLabel={accessibilityLabel}
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <AccessibleImage
+          source={meta.stillAsset}
+          style={{ width: size, height: size }}
+          contentFit="contain"
+          decorative
+          accessibilityIgnoresInvertColors
+        />
+      )}
     </View>
   );
 }
@@ -106,10 +116,11 @@ export function BaoMascot({
         />
       ) : null}
 
-      <Image
+      <AccessibleImage
         source={meta.stillAsset}
         style={{ width: size, height: size }}
-        resizeMode="contain"
+        contentFit="contain"
+        decorative
         accessibilityIgnoresInvertColors
       />
     </View>

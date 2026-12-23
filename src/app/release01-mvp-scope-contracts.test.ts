@@ -113,10 +113,14 @@ test("release-reachable screens hide controls for cut features behind their flag
   const search = read("src/app/screens/search/DishSearchScreen.tsx");
   const dishDetail = read("src/app/screens/detail/DishDetailScreenV2.tsx");
 
-  // Profile visibility and Blocked people are archived with followers and following.
+  // Profile visibility is fixed to Public; Blocked people remains gated with follows.
   assert.match(
     settings,
-    /\{isAuthenticated && FEATURE_FLAGS\.followConnectionsEnabled \? \(\s*<SettingsRow\s+\{\.\.\.neutralRow\}\s+label="Profile visibility"/,
+    /\{isAuthenticated \? \(\s*<SettingsRow\s+\{\.\.\.neutralRow\}\s+label="Profile visibility"[\s\S]*?value="Public"/,
+  );
+  assert.match(
+    settings,
+    /\{isAuthenticated && FEATURE_FLAGS\.followConnectionsEnabled \? \(\s*<SettingsRow\s+\{\.\.\.neutralRow\}\s+label=\{BLOCKED_AND_HIDDEN_TITLE\}/,
   );
   // Unwired preferences were removed outright (see mvp-source-of-truth-contracts).
   for (const label of [

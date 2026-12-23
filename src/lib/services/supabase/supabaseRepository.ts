@@ -156,9 +156,14 @@ function catalogDisplayImageUrl(row: Row, urlKey = "image_url"): string {
   const sourceUrl = toString(row.media_source_url);
   if (!toBool(row.media_approved_for_display)) return "";
   if (
-    !["merchant_owned", "operator_owned", "user_submitted", "permitted_api", "licensed"].includes(
-      rightsStatus,
-    )
+    ![
+      "merchant_owned",
+      "operator_owned",
+      "user_submitted",
+      "permitted_api",
+      "licensed",
+      "brand_official",
+    ].includes(rightsStatus)
   ) {
     return "";
   }

@@ -1,3 +1,7 @@
+-- down-loses-data: removes only the rate-limit config row added for get_public_user_portfolios
+delete from app_private.request_rate_rules
+where route = 'rpc/get_public_user_portfolios';
+
 revoke execute on function public.get_public_user_portfolios(uuid) from anon, authenticated, service_role;
 drop function if exists public.get_public_user_portfolios(uuid);
 

@@ -1,8 +1,7 @@
 import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { NavigationContext } from "@react-navigation/native";
 import {
-  Image,
-  ImageSourcePropType,
+  type ImageSourcePropType,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   ViewStyle,
 } from "react-native";
 import Svg, { Defs, Path as SvgPath, RadialGradient, Rect, Stop } from "react-native-svg";
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { tapHaptic } from "@/lib/haptics";
 import Animated, {
   Easing,
@@ -510,7 +510,7 @@ const RiveMunchyInner: React.FC<
     >
       {isLoading || !riveFile || !viewModelInstance ? (
         fallbackImage ? (
-          <Image
+          <AccessibleImage
             source={fallbackImage}
             style={{
               width: size,
@@ -520,7 +520,8 @@ const RiveMunchyInner: React.FC<
                 { scale: fallbackFraming.scale },
               ],
             }}
-            resizeMode="contain"
+            contentFit="contain"
+            decorative
           />
         ) : null
       ) : (
@@ -592,14 +593,15 @@ const FallbackMunchy: React.FC<{
       testID={testID}
     >
       {fallbackImage ? (
-        <Image
+        <AccessibleImage
           source={fallbackImage}
           style={{
             width: size,
             height: size,
             transform: [{ translateY: framing.offsetY }, { scale: framing.scale }],
           }}
-          resizeMode="contain"
+          contentFit="contain"
+          decorative
         />
       ) : (
         <View

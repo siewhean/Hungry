@@ -181,7 +181,7 @@ const review = {
   tags: ["Rich"],
   photos: ["file:///photos/a.jpg"],
   clientReviewId: REVIEW_ID,
-  portfolio: { caption: "Good", tasteStamp: NEUTRAL_TASTE_VECTOR, visibility: "private" as const },
+  portfolio: { caption: "Good", tasteStamp: NEUTRAL_TASTE_VECTOR, visibility: "public" as const },
 };
 
 test("a review with a portfolio entry is one submit_review call carrying the entry and who sees it", async () => {
@@ -204,7 +204,7 @@ test("a review with a portfolio entry is one submit_review call carrying the ent
     media: { storage_path: string }[];
     rank?: number;
   };
-  assert.equal(portfolio.post.visibility, "private");
+  assert.equal(portfolio.post.visibility, "public");
   assert.equal(portfolio.rank, undefined, "no place in the old ranking");
   assert.equal(portfolio.post.caption, "Good");
   assert.ok(portfolio.media[0].storage_path.startsWith(`${ME}/${portfolio.post.id}/`));

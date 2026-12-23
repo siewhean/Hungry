@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/dish_rated_review_stats.sql
 -- A quick log can omit stars. Count each diner's latest visible star rating so
 -- an unrated repeat leaves the earlier vote in place. Preserve the published

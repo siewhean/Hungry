@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {
+  AccessibleImage,
   AppSymbol,
   AppText,
   Badge,
@@ -509,10 +510,11 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 width: 64,
               }}
             >
-              <Image
+              <AccessibleImage
                 source={BASE_MUNCHY_PREVIEW}
                 style={{ width: 52, height: 52 }}
-                resizeMode="contain"
+                contentFit="contain"
+                decorative
                 accessibilityIgnoresInvertColors
               />
             </View>
@@ -562,7 +564,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                   justifyContent: "center",
                 }}
               >
-                <Image
+                <AccessibleImage
                   source={costume.previewImage}
                   style={{
                     width: 72,
@@ -570,7 +572,8 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                     opacity: progress.unlocked ? 1 : 0.7,
                     transform: [{ scale: 1.22 }],
                   }}
-                  resizeMode="contain"
+                  contentFit="contain"
+                  decorative
                 />
               </View>
               <AppText numberOfLines={1} variant="micro" style={{ fontWeight: "700" }}>

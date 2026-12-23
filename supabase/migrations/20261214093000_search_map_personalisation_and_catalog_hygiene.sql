@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/search_map_personalisation_and_catalog_hygiene.sql
 -- Search personalisation RPC (dietary, max_price, exclude_dish_ids, hnsw.iterative_scan)
 -- and pre-publish catalogue hygiene check helper.

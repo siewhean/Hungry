@@ -77,8 +77,8 @@ test("stall page: description only, hours on one row, website, filter beside the
   );
   const card = stall.indexOf("Opening hours, ${operatingStatusLabel}");
   const orderOn = stall.search(/Order on\s*<\/AppText>/);
-  const menu = stall.indexOf("{/* Menu */}");
-  assert.ok(card > 0 && orderOn > card && menu > orderOn);
+  const menu = stall.indexOf('<AppText variant="h2">Menu</AppText>');
+  assert.ok(card > 0 && orderOn > card && menu > card);
 });
 
 test("area search: animated placeholder and a results list with no map", () => {

@@ -223,7 +223,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const prefill = route.params?.prefill;
   // The card that opened the page already names the stall, so the stall reads start with the
   // dish read instead of waiting for it (speed audit 2026-12-16).
-  const readVenueId = dish?.venueId ?? prefill?.venueId;
+  const readVenueId = dish?.venueId;
   const { colorScheme, componentCornerCurve, componentRadii, palette, radii, spacing, shadows } =
     useHungryTheme();
   const { width } = useWindowDimensions();
@@ -509,12 +509,20 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
         return;
       }
       const wroteReview = getReviewWriteCount() !== reviewWritesSeen.current;
-      if (!wroteReview && Date.now() - lastFocusReadAt.current < DISH_REFOCUS_REFRESH_MS) return;
+      if (
+        !wroteReview &&
+        hasLoadedDishDetail &&
+        !dishLoadFailed &&
+        dish &&
+        Date.now() - lastFocusReadAt.current < DISH_REFOCUS_REFRESH_MS
+      ) {
+        return;
+      }
       reviewWritesSeen.current = getReviewWriteCount();
       lastFocusReadAt.current = Date.now();
       setDishRefreshKey((key) => key + 1);
       setReviewsReloadKey((key) => key + 1);
-    }, []),
+    }, [dish, dishLoadFailed, hasLoadedDishDetail]),
   );
 
   // The rail needs only a single menu page after the stall header is available.
@@ -1039,8 +1047,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       params: {
         venueId: dish.venueId,
         dishId: dish.id,
-        existingReviewId: currentQuickRating?.reviewId,
-        initialRating: currentQuickRating?.rating,
+        ...(currentQuickRating?.reviewId ? { existingReviewId: currentQuickRating.reviewId } : {}),
+        ...(currentQuickRating?.rating != null ? { initialRating: currentQuickRating.rating } : {}),
         ...options,
       },
     };
@@ -1066,8 +1074,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       params: {
         venueId: dish.venueId,
         dishId: dish.id,
-        existingReviewId: currentQuickRating?.reviewId,
-        initialRating: currentQuickRating?.rating,
+        ...(currentQuickRating?.reviewId ? { existingReviewId: currentQuickRating.reviewId } : {}),
+        ...(currentQuickRating?.rating != null ? { initialRating: currentQuickRating.rating } : {}),
       },
     });
   };
@@ -2599,6 +2607,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               <View style={{ gap: spacing[3] }}>
                 <AppText variant="h2">Reviews</AppText>
                 {showDeferredDetailControls &&
+                showDeferredDetailControls &&
                 FEATURE_FLAGS.reviewCreationEnabled &&
                 (!hasReviewed || currentQuickRating) ? (
                   <View
@@ -2675,7 +2684,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 {showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled ? (
                   <Button
                     label={rateItCta && !hasReviewed ? "Add a rating or photo" : "Write a review"}
-                    accessibilityLabel="Write a review"
                     onPress={() => handleReview()}
                     variant="secondary"
                     testID="dish-inline-review"

@@ -10,6 +10,7 @@ import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
 import { tapHaptic } from "@/lib/haptics";
+import { reportError } from "@/lib/monitoring/reportError";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { MAX_USUAL_AREAS, useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -74,7 +75,11 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
     }
     if (isSettings) {
       const userId = useSessionStore.getState().authenticatedUserId;
-      if (userId) void flushOnboardingAnswers(userId).catch(() => undefined);
+      if (userId) {
+        void flushOnboardingAnswers(userId).catch((error) => {
+          reportError(error, { screen: "onboarding_areas", action: "flush_onboarding_answers" });
+        });
+      }
       useUIStore.getState().showToast({ message: "Usual areas updated.", tone: "success" });
       navigation.goBack();
       return;

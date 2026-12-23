@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/optional_review_stars.sql
 -- Quick logs reuse submit_review and its stable review ID. Both existing numeric
 -- constraints continue to reject stars outside the valid range.

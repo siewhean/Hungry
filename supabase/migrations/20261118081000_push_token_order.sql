@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/push_token_order.sql
 create table app_private.push_token_order (
   token_hash bytea primary key,

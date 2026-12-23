@@ -60,5 +60,5 @@ test("H39: private profiles hide their review list and say they are private", ()
   assert.match(content, /title="This account is private"/);
 
   const settings = read("src/app/screens/profile/SettingsScreen.tsx");
-  assert.match(settings, /Your reviews still show on dish pages\./);
+  assert.match(settings, /label="Profile visibility"[\s\S]*value="Public"/);
 });

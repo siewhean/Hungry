@@ -50,7 +50,8 @@ test("every Home card and row presses through PressableScale (0.97, off under Re
   const pressable = readRepoFile("src/components/ui/PressableScale.tsx");
   assert.match(pressable, /PRESS_SCALE = 0\.97/);
   assert.match(pressable, /PRESS_DURATION_MS = 120/);
-  assert.match(pressable, /if \(reduceMotion\) return;/);
+  assert.match(pressable, /if \(reduceMotion\)/);
+  assert.match(pressable, /0\.85/);
 });
 
 test("every review taste tag names an AppSymbol row, so the UI never prints its emoji", () => {

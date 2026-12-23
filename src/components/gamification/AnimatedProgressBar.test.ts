@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { visualProgressFraction } from "./AnimatedProgressBar";
+import { visualProgressFraction } from "./progressFraction";
 
 test("visualProgressFraction gives 0% an endowed 8% starter segment", () => {
   assert.equal(visualProgressFraction(0), 0.08);

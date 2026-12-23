@@ -25,7 +25,7 @@ function isPlaceholder(vector: TasteVector | undefined | null): boolean {
 }
 
 function clampedConfidence(dish: DishTaste): number {
-  return Math.min(1, Math.max(0, dish.tasteConfidence ?? 0));
+  return Math.min(1, Math.max(0, dish.tasteConfidence ?? 1));
 }
 
 export function tasteTrust(dish: DishTaste): TasteTrust {

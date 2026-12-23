@@ -2,8 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
-  Image,
-  ImageSourcePropType,
+  type ImageSourcePropType,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -16,6 +15,7 @@ import Svg, { Circle, Defs, RadialGradient as SvgRadialGradient, Stop } from "re
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  AccessibleImage,
   AppSymbol,
   type AppSymbolName,
   AppText,
@@ -636,10 +636,11 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
                           justifyContent: "center",
                         }}
                       >
-                        <Image
+                        <AccessibleImage
                           source={costume.previewImage}
                           style={[styles.noodleTileImage, { transform: [{ scale: 1.18 }] }]}
-                          resizeMode="contain"
+                          contentFit="contain"
+                          decorative
                         />
                       </View>
                       <AppText

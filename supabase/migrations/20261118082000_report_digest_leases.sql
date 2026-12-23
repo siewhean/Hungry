@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/report_digest_leases.sql
 alter table public.content_reports
   add column alert_batch_id uuid,

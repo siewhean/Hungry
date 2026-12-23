@@ -1948,7 +1948,7 @@ export function DiscoverHomeScreen({
   const { dietaryNearbyCards, dietaryNearbyMealCount } = useMemo(() => {
     if (!vegetarianEndlessRequest)
       return { dietaryNearbyCards: [] as Bite[], dietaryNearbyMealCount: 0 };
-    // Some menus list one dish twice ("Veggie Delite" and "Veggie Delite™"): show it once a stall.
+    // Some menus list one dish twice ("Veggie Delite" and "Veggie Delite(TM)"): show it once a stall.
     const seen = new Set<string>();
     const bites = moreVegetarian.bites.filter((bite) => {
       if (isDrinkBite(bite)) return false;

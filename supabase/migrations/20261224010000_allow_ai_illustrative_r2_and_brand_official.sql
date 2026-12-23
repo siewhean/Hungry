@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- Migration: Allow approved R2-hosted ai_illustrative assets and keep brand_official
 -- Rollback: supabase/rollbacks/20261224010000_allow_ai_illustrative_r2_and_brand_official.down.sql
 -- Smoke: supabase/smoke/allow_ai_illustrative_r2_and_brand_official.sql

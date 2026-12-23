@@ -833,7 +833,7 @@ export function SettingsScreen() {
         <SettingsRow
           {...neutralRow}
           label="Meal times"
-          icon={<AppSymbol name="recent" size={20} color={iconColor} />}
+          icon={<AppSymbol name="checkedDate" size={20} color={iconColor} />}
           type="navigation"
           value={mealTimesLabel}
           onPress={() =>

@@ -120,8 +120,16 @@ function serveLiveFeed(rows: Record<string, unknown>[] = FEED_ROWS) {
 const FULL_TABLE_READS = ["buildings", "venues", "dishes", "dish_images", "stall_posts"];
 function fullTableReads() {
   return fake.queries
-    .map((query) => query.table)
-    .filter((table) => FULL_TABLE_READS.includes(table));
+    .filter((query) => FULL_TABLE_READS.includes(query.table))
+    .filter((query) => {
+      if (query.table !== "dishes") return true;
+      // Bounded `.in("venue_id", ids)` batch reads (e.g. stall spotlight) are not full-table scans.
+      return !query.ops.some(
+        (op) =>
+          Array.isArray(op) && op[0] === "in" && Array.isArray(op[1]) && op[1][0] === "venue_id",
+      );
+    })
+    .map((query) => query.table);
 }
 
 function setLocation(state: Record<string, unknown> = {}) {
@@ -353,6 +361,8 @@ test("a failed live feed hands Home to the offline page, and Try again tries the
     error: { message: "network request failed" },
   });
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await new Promise((r) => setTimeout(r, 350));
+  await view.settle();
 
   assert.ok(view.findByTestId("home-offline-root"), "the offline page is on screen");
   assert.match(view.text(), /Can't reach Hungry/);
@@ -379,9 +389,12 @@ test("Try again that fails again keeps the offline page up instead of flickering
     error: { message: "network request failed" },
   });
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await new Promise((r) => setTimeout(r, 350));
+  await view.settle();
   assert.ok(view.findByTestId("home-offline-root"));
 
   await view.press(view.findByTestId("home-offline-retry"));
+  await new Promise((r) => setTimeout(r, 350));
   await view.settle();
 
   assert.ok(view.findByTestId("home-offline-root"), "still the offline page after a failed retry");

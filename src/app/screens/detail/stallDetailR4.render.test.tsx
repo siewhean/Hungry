@@ -578,6 +578,10 @@ test("R4-STALL-19: a claim refused for an expired session opens sign-in and retu
     ...base,
     service: {
       ...base.service,
+      discovery: {
+        ...base.service.discovery,
+        getPublicMerchantProfile: async () => undefined,
+      },
       supply: {
         ...base.service.supply,
         submitMerchantClaimInterest: async () => {

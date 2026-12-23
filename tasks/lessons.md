@@ -170,3 +170,5 @@
 - 2026-12-23 BAO-GESTURES · Use a single tap owner and check both timed and triggered transitions in Rive. Avoid host scaling that changes leg length.
 
 - 2026-12-24 · HOME-BAO-01 · Gate hidden settings rows with the same native build eligibility as the destination route. Verify on a production-configured QA phone. A successful install and a loaded Home screen require separate evidence.
+
+- 2026-12-24 · HOME-BAO-01 · Trace actual approved image rights values and dietary joins through the same mapper used on Home. Test automatic dietary-only filtering and verify live card pixels before reporting visibility.

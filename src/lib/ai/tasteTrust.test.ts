@@ -23,8 +23,8 @@ test("verified at the AI tagger's apply cut-off, estimated below it, unknown at 
   );
   assert.equal(
     tasteTrust({ tasteVector: spicy }),
-    "unknown",
-    "no confidence recorded defaults to unknown",
+    "verified",
+    "no confidence recorded counts as trusted",
   );
   assert.equal(tasteTrust({ tasteVector: spicy, tasteConfidence: 0.3 }), "estimated");
   assert.equal(tasteTrust({ tasteVector: spicy, tasteConfidence: 0 }), "unknown");
@@ -65,6 +65,6 @@ test("Decide scores an estimate between its match and the middle, an unknown by 
       tasteVector: neutral,
       tasteConfidence: 0,
     }),
-    90,
+    57,
   );
 });

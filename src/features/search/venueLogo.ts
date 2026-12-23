@@ -41,7 +41,9 @@ function isStoredLogo(value?: string) {
   if (!value) return false;
   try {
     const url = new URL(value);
-    return url.pathname.startsWith(STORAGE_OBJECT_PATH) || isStoredLogoHost(url.hostname.toLowerCase());
+    return (
+      url.pathname.startsWith(STORAGE_OBJECT_PATH) || isStoredLogoHost(url.hostname.toLowerCase())
+    );
   } catch {
     return false;
   }
@@ -60,7 +62,10 @@ export function getVenueLogoDomain(logoUrl?: string) {
   try {
     const url = new URL(normalized);
     // Our own stored copy says nothing about the brand's domain, so it gets no favicon fallback.
-    if (url.pathname.startsWith(STORAGE_OBJECT_PATH) || isStoredLogoHost(url.hostname.toLowerCase())) {
+    if (
+      url.pathname.startsWith(STORAGE_OBJECT_PATH) ||
+      isStoredLogoHost(url.hostname.toLowerCase())
+    ) {
       return undefined;
     }
     if (url.hostname === CLEARBIT_LOGO_HOST) {

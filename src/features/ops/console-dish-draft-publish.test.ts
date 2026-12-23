@@ -223,5 +223,5 @@ test("the console route needs an ops role, same-origin protection and a rate lim
   assert.match(route, /requireConsoleRole\(auth, "ops"\)/);
   assert.match(route, /requireConsoleMutationProtection\(request\)/);
   assert.match(route, /await requireRateLimit\(request/);
-  assert.match(route, /DishDraftConflictError\) return jsonError\(error\.message, 409\)/);
+  assert.match(route, /DishDraftConflictError\)[\s\S]*return jsonError\(error\.message, 409\)/);
 });

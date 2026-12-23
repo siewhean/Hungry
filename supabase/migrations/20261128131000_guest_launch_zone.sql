@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/guest_launch_zone.sql
 -- Detail and discovery reads already expose bounded public projections. Open the
 -- three launch-place summaries through the same gateway rate-rule mechanism.

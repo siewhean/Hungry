@@ -22,8 +22,11 @@ test("auth shell keeps forms above the keyboard and dismisses on background tap"
 
 test("primary buttons use one theme text colour (no white override)", () => {
   const button = read("src/components/ui/Button.tsx");
-  assert.match(button, /variant === "primary"\s*\? palette\.textOnOrange/);
-  assert.match(button, /<ActivityIndicator[\s\S]*variant === "primary"\s*\? palette\.textOnOrange/);
+  assert.match(button, /variant === "primary"\s*\? palette\.textOnPrimary/);
+  assert.match(
+    button,
+    /<ActivityIndicator[\s\S]*variant === "primary"\s*\?\s*palette\.textOnPrimary/,
+  );
   for (const file of [
     "src/app/screens/auth/LoginScreen.tsx",
     "src/app/screens/auth/SignUpScreen.tsx",

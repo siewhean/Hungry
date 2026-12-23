@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/dish_intents_and_runtime_config.sql
 create table app_private.dish_intent_versions (
   user_id uuid not null references public.user_profiles(id) on delete cascade,

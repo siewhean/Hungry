@@ -16,16 +16,18 @@ const NEUTRAL: TasteVector = { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, a
 test("getTimeSegment maps every hour of the day to a segment with exact boundaries", () => {
   const expected: Record<number, TimeSegment> = {
     0: "late_night",
-    5: "late_night",
+    5: "morning",
     6: "morning",
     9: "morning",
-    10: "lunch",
+    10: "morning",
+    11: "lunch",
     13: "lunch",
-    14: "afternoon",
-    16: "afternoon",
+    14: "lunch",
+    16: "lunch",
     17: "dinner",
     20: "dinner",
-    21: "late_night",
+    21: "dinner",
+    22: "late_night",
     23: "late_night",
   };
   for (const [hour, segment] of Object.entries(expected)) {

@@ -12,6 +12,7 @@ test("Featured keeps only photos with linked dietary evidence from the batch", a
   const venue = { ...venues[0]!, imageUrl: undefined };
   const menu = dishes.slice(0, 6);
   let withEvidence = true;
+  let approved = true;
   fake.tables.dishes = () => ({
     data: menu.map(({ id, name, price }, index) => ({
       id,
@@ -21,8 +22,8 @@ test("Featured keeps only photos with linked dietary evidence from the batch", a
       menu_approved_for_display: true,
       menu_rights_status: "licensed",
       image_url: `https://cdn.example.com/${id}.jpg`,
-      media_approved_for_display: true,
-      media_rights_status: "licensed",
+      media_approved_for_display: approved,
+      media_rights_status: "brand_official",
       dish_images: [],
       dish_dietary_flags: index && withEvidence ? [{ dietary_flags: { slug: "vegetarian" } }] : [],
     })),
@@ -42,6 +43,9 @@ test("Featured keeps only photos with linked dietary evidence from the batch", a
   assert.ok(shown.every((dish) => dish.id !== menu[0]!.id));
   assert.equal(fake.queries.length, 1);
   assert.match(JSON.stringify(fake.queries), /dish_dietary_flags\(dietary_flags\(slug\)\)/);
+  approved = false;
+  assert.deepEqual(await load(), []);
+  approved = true;
   withEvidence = false;
   assert.deepEqual(await load(), []);
 });
