@@ -46,7 +46,6 @@ function section(overrides: Partial<Parameters<typeof ReviewPortfolioSection>[0]
   return createElement(ReviewPortfolioSection, {
     enabled: false,
     onToggle: noop,
-    hasPhoto: true,
     visibility: "public",
     onVisibilityChange: noop,
     foodType: "Chicken Rice",
@@ -59,7 +58,8 @@ function section(overrides: Partial<Parameters<typeof ReviewPortfolioSection>[0]
 test("off, the section is only the switch", async () => {
   const view = await render(section());
   assert.ok(view.findByText("Add to my Food Portfolio"));
-  assert.equal(view.findByText("Who can see it"), null);
+  assert.equal(view.findByTestId("review-portfolio-visibility"), null);
+  assert.match(view.text(), /Shows in Reviews only\./);
 });
 
 test("on, it shows destination summary, Public or Only me and the best switch naming what it replaces", async () => {
@@ -67,13 +67,12 @@ test("on, it shows destination summary, Public or Only me and the best switch na
   const view = await render(
     section({
       enabled: true,
-      hasPhoto: false,
       currentBest: { dishName: "Hainanese chicken rice", venueName: "Tian Tian" },
       onVisibilityChange: (value) => choices.push(value),
       onMakeBestChange: (value) => choices.push(value),
     }),
   );
-  assert.match(view.text(), /add a photo to save in Portfolio/);
+  assert.match(view.text(), /Shows in Reviews and your Food Portfolio\./);
   assert.equal(view.findByText("Where does it rank?"), null, "no place picker any more");
   assert.ok(view.findByText("Make this my best chicken rice"));
   assert.match(
@@ -87,7 +86,7 @@ test("on, it shows destination summary, Public or Only me and the best switch na
 
 test("Only me hides the best switch and says it earns no points; no dish type, no switch", async () => {
   const onlyMe = await render(section({ enabled: true, visibility: "private" }));
-  assert.match(onlyMe.text(), /It earns no points and can't be one of your bests/);
+  assert.match(onlyMe.text(), /It earns no points and cannot be one of your bests/);
   assert.equal(onlyMe.findByText("Make this my best chicken rice"), null);
   await cleanup();
   const untyped = await render(section({ enabled: true, foodType: undefined }));
@@ -135,9 +134,13 @@ test("the editor shows words, photos, and Food Portfolio immediately with photo 
   await view.settle();
   assert.ok(view.findByText("Photo (optional)"), "photo strip is immediately visible");
   assert.ok(view.findByText("Your review"), "review box is immediately visible");
-  assert.ok(view.findByText("Who can see it"), "portfolio card is immediately visible");
-  // A photo stays optional (sh, 2026-11-04): without one only the review goes out.
-  assert.match(view.text(), /add a photo to save in Portfolio/);
+  assert.ok(
+    view.findByTestId("review-portfolio-visibility"),
+    "portfolio card is immediately visible",
+  );
+  // A photo stays optional (sh, 2026-11-04), and the dish still reaches the portfolio.
+  assert.match(view.text(), /Shows in Reviews and your Food Portfolio\./);
+  assert.doesNotMatch(view.text(), /add a photo/i);
   assert.equal(view.findByLabel("Save rating")?.getAttribute("aria-disabled") === "true", false);
   assert.doesNotMatch(view.text(), /Rate all six tastes/, "tastes are optional");
 });
@@ -196,6 +199,30 @@ test("an Only me entry is sent private and never made a best", async () => {
   await view.settle();
   assert.equal(submitted[0].portfolio?.visibility, "private");
   assert.equal(picks, 0);
+});
+
+test("a dish without a photo still goes to the portfolio, public or Only me", async () => {
+  for (const visibility of ["public", "private"] as const) {
+    const dish = stubPicks(null);
+    const draft = useReviewDraftStore.getState();
+    draft.resetDraft();
+    draft.selectDish(dish.venueId, dish.id);
+    draft.setRating(4);
+    const submitted: SubmitReviewInput[] = [];
+    stub(getHungryService().reviews, "submitReview", async (input) => {
+      submitted.push(input);
+      return { portfolioPostId: "new-post" };
+    });
+    const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+    await view.settle();
+    if (visibility === "private") await view.press(view.findByLabel("Only me"));
+    await view.press(view.findByText(visibility === "private" ? "Publish" : "Save rating"));
+    await view.settle();
+    assert.equal(submitted.length, 1);
+    assert.equal(submitted[0].portfolio?.visibility, visibility);
+    assert.deepEqual(submitted[0].photos, []);
+    await cleanup();
+  }
 });
 
 test("a failed review with its entry keeps the draft and says nothing was posted", async () => {

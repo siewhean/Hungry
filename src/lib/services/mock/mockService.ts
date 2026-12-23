@@ -2206,14 +2206,16 @@ export const hungryService: HungryService = {
       }
       // Mock: the portfolio entry is made with the review, as the server does in one transaction.
       let portfolioPostId: string | null = null;
-      if (draft.portfolio && draft.photos[0]) {
+      if (draft.portfolio) {
         const bite = await hungryService.social.postBite({
           dishId: draft.dishId,
           venueId: draft.venueId,
-          photoUrl: draft.photos[0],
-          mediaUrls: [draft.photos[0]],
+          photoUrl: draft.photos[0] ?? "",
+          // Like the server: a public entry carries the first photo, an Only me entry all of them.
+          mediaUrls:
+            draft.portfolio.visibility === "private" ? draft.photos : draft.photos.slice(0, 1),
           mediaType: "photo",
-          mediaTypes: ["photo"],
+          mediaTypes: draft.photos.map(() => "photo" as const),
           caption: draft.portfolio.caption,
           tags: draft.tags,
           tasteStamp: draft.portfolio.tasteStamp,

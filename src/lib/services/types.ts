@@ -636,8 +636,8 @@ export interface SubmitReviewInput {
    */
   clientReviewId?: string;
   /**
-   * Also make the review an entry in the reviewer's Food Portfolio (the first photo, linked to
-   * the review). The server writes the review, the entry and its place in one transaction.
+   * Also make the review an entry in the reviewer's Food Portfolio (with the first photo, if
+   * any, linked to the review). The server writes the review, the entry and its place in one transaction.
    */
   portfolio?: SubmitReviewPortfolioInput;
   // TODO(api): include upload references (asset ids / signed urls) once media service is wired.

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Avatar } from "@/components/ui";
+import { ReviewStars } from "@/components/review/ReviewStars";
 import { ZoomableMedia } from "@/components/social/ZoomableMedia";
 import { formatTimeAgo } from "@/lib/date/formatTimeAgo";
 import { formatVenueLine, type HomeFeedItem } from "@/features/home/feed";
@@ -131,7 +132,7 @@ function FeedPostCardImpl({
   viewerId,
 }: FeedPostCardProps) {
   const theme = useHungryTheme();
-  const { palette, spacing } = theme;
+  const { componentRadii, palette, spacing } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { width: screenWidth } = useWindowDimensions();
 
@@ -181,6 +182,8 @@ function FeedPostCardImpl({
   const authorRowHeight = spacing[3] * 2 + 32;
   const mediaUrls =
     item.mediaType === "photo" && item.mediaUrls?.length ? item.mediaUrls : [item.mediaUrl];
+  // A photo is optional: without one the post reads as a card with the dish, stall and stars.
+  const hasMedia = mediaUrls.some((url) => Boolean(url?.trim()));
   const isCarousel = item.mediaType === "photo" && mediaUrls.length > 1;
   const activeCarouselIndex = Math.min(carouselIndex, Math.max(mediaUrls.length - 1, 0));
   const postTags = (item.tags?.length ? item.tags : item.dishes[0]?.tasteTags)?.slice(0, 4) ?? [];
@@ -192,6 +195,8 @@ function FeedPostCardImpl({
   const isFollowMuted = isFollowingAuthor || isFollowRequested;
   const postAgeLabel = formatPostAge(item.createdAt);
   const venueLine = formatVenueLine(item.venue);
+  // The composer fills an empty caption with the dish name, which the card already shows.
+  const caption = !hasMedia && item.caption.trim() === actionTargetName ? "" : item.caption;
   const venueLabel = canAccessMap ? `Show ${item.venue.name} on map` : `Open ${item.venue.name}`;
   const mediaHint = isCarousel
     ? "Tap the left or right side to change photo. Double tap to like."
@@ -386,125 +391,159 @@ function FeedPostCardImpl({
         </View>
       </View>
 
-      {/* Image Container */}
-      <View style={[styles.imageContainer, { height: imageHeight }]}>
-        {isCarousel ? (
-          <ScrollView
-            horizontal
-            pagingEnabled
-            bounces={false}
-            showsHorizontalScrollIndicator={false}
-            ref={carouselScrollRef}
-            // State is written only when the rounded page index changes, not every
-            // scroll frame. onScroll (not onMomentumScrollEnd) so web updates too.
-            scrollEventThrottle={16}
-            onScroll={(event) => {
-              const viewportWidth = Math.max(event.nativeEvent.layoutMeasurement.width, 1);
-              const nextIndex = Math.round(event.nativeEvent.contentOffset.x / viewportWidth);
-              const clamped = Math.max(0, Math.min(nextIndex, mediaUrls.length - 1));
-              carouselIndexRef.current = clamped;
-              setCarouselIndex((current) => (current === clamped ? current : clamped));
-            }}
-            style={StyleSheet.absoluteFill}
-          >
-            {mediaUrls.map((uri, index) => (
-              <View
-                key={`${item.id}-slide-${index}`}
-                style={[styles.carouselPage, { width: screenWidth, height: imageHeight }]}
-              >
-                <ZoomableMedia
-                  uri={uri}
-                  type="image"
-                  accessibilityLabel={`${actionTargetName} post image ${index + 1} of ${mediaUrls.length}`}
-                  accessibilityHint={mediaHint}
-                  onPress={(event) => handleImagePress(event, true)}
-                  style={styles.heroImage}
-                />
-              </View>
-            ))}
-          </ScrollView>
-        ) : (
-          <ZoomableMedia
-            uri={mediaUrls[0] ?? item.mediaUrl}
-            type={isVideo ? "video" : "image"}
-            accessibilityLabel={`${actionTargetName} post ${isVideo ? "video" : "image"}`}
-            accessibilityHint={mediaHint}
-            onPress={(event) => handleImagePress(event, false)}
-            isActive={isVideoActive}
-            onDoubleTap={likeFromDoubleTap}
-            style={styles.heroImage}
-          />
-        )}
-
-        {isCarousel ? (
-          <View pointerEvents="none" style={styles.carouselDots}>
-            {mediaUrls.map((_uri, index) => {
-              const activeDelta = Math.abs(activeCarouselIndex - index);
-              const dotWidth = activeDelta <= 1 ? 6 + (18 - 6) * (1 - activeDelta) : 6;
-              const dotOpacity = Math.max(0.35, 1 - activeDelta);
-
-              return (
-                <View
-                  key={`${item.id}-dot-${index}`}
-                  style={[
-                    styles.carouselDot,
-                    { opacity: dotOpacity, width: dotWidth },
-                    activeDelta < 0.01 ? styles.carouselDotActive : null,
-                  ]}
-                />
-              );
-            })}
-          </View>
-        ) : null}
-
-        {shouldShowFoodContextOverlay ? (
-          <>
-            <LinearGradient
-              colors={["transparent", palette.mediaScrimStrong]}
-              style={[styles.gradientScrim, { height: "40%", top: "60%" }]}
-              pointerEvents="none"
-            />
-
-            <View
-              style={{
-                position: "absolute",
-                bottom: spacing[3],
-                left: spacing[3],
-                right: spacing[3],
-                gap: spacing[0.5],
-              }}
-              pointerEvents="box-none"
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  item.dishes[0]?.id
-                    ? `Open ${item.dishes[0]?.name ?? "dish"}`
-                    : `Open ${item.venue.name}`
-                }
-                hitSlop={8}
-                onPressIn={() => actions.prefetchDish(item)}
-                onPress={() => actions.openDish(item)}
-              >
-                <AppText variant="h3" style={{ color: palette.white }}>
-                  {item.dishes[0]?.name ?? item.venue.name}
-                </AppText>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={venueLabel}
-                hitSlop={8}
-                onPressIn={() => actions.prefetchVenue(item)}
-                onPress={() => actions.openVenue(item)}
-              >
-                <AppText variant="micro" style={{ color: palette.inverseTextSecondary }}>
-                  {venueLine}
-                </AppText>
-              </Pressable>
+      {hasMedia ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            item.dishes[0]?.id
+              ? `Open ${actionTargetName} at ${item.venue.name}${item.rating ? `, rated ${item.rating} out of 5` : ""}`
+              : `Open ${item.venue.name}`
+          }
+          onPressIn={() => actions.prefetchDish(item)}
+          onPress={() => actions.openDish(item)}
+          testID={`post-text-card-${item.id}`}
+          style={({ pressed }) => ({
+            backgroundColor: palette.bgSoft,
+            borderRadius: componentRadii.card,
+            gap: spacing[1],
+            marginHorizontal: spacing[3],
+            opacity: pressed ? 0.85 : 1,
+            padding: spacing[4],
+          })}
+        >
+          <AppText variant="h2">{actionTargetName}</AppText>
+          <AppText variant="bodySmall" tone="secondary">
+            {venueLine}
+          </AppText>
+          {item.rating ? (
+            <View style={{ marginTop: spacing[1] }}>
+              <ReviewStars rating={item.rating} size={18} />
             </View>
-          </>
-        ) : null}
-      </View>
+          ) : null}
+        </Pressable>
+      )}
+
+      {/* Image Container */}
+      {hasMedia ? (
+        <View style={[styles.imageContainer, { height: imageHeight }]}>
+          {isCarousel ? (
+            <ScrollView
+              horizontal
+              pagingEnabled
+              bounces={false}
+              showsHorizontalScrollIndicator={false}
+              ref={carouselScrollRef}
+              // State is written only when the rounded page index changes, not every
+              // scroll frame. onScroll (not onMomentumScrollEnd) so web updates too.
+              scrollEventThrottle={16}
+              onScroll={(event) => {
+                const viewportWidth = Math.max(event.nativeEvent.layoutMeasurement.width, 1);
+                const nextIndex = Math.round(event.nativeEvent.contentOffset.x / viewportWidth);
+                const clamped = Math.max(0, Math.min(nextIndex, mediaUrls.length - 1));
+                carouselIndexRef.current = clamped;
+                setCarouselIndex((current) => (current === clamped ? current : clamped));
+              }}
+              style={StyleSheet.absoluteFill}
+            >
+              {mediaUrls.map((uri, index) => (
+                <View
+                  key={`${item.id}-slide-${index}`}
+                  style={[styles.carouselPage, { width: screenWidth, height: imageHeight }]}
+                >
+                  <ZoomableMedia
+                    uri={uri}
+                    type="image"
+                    accessibilityLabel={`${actionTargetName} post image ${index + 1} of ${mediaUrls.length}`}
+                    accessibilityHint={mediaHint}
+                    onPress={(event) => handleImagePress(event, true)}
+                    style={styles.heroImage}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          ) : (
+            <ZoomableMedia
+              uri={mediaUrls[0] ?? item.mediaUrl}
+              type={isVideo ? "video" : "image"}
+              accessibilityLabel={`${actionTargetName} post ${isVideo ? "video" : "image"}`}
+              accessibilityHint={mediaHint}
+              onPress={(event) => handleImagePress(event, false)}
+              isActive={isVideoActive}
+              onDoubleTap={likeFromDoubleTap}
+              style={styles.heroImage}
+            />
+          )}
+
+          {isCarousel ? (
+            <View pointerEvents="none" style={styles.carouselDots}>
+              {mediaUrls.map((_uri, index) => {
+                const activeDelta = Math.abs(activeCarouselIndex - index);
+                const dotWidth = activeDelta <= 1 ? 6 + (18 - 6) * (1 - activeDelta) : 6;
+                const dotOpacity = Math.max(0.35, 1 - activeDelta);
+
+                return (
+                  <View
+                    key={`${item.id}-dot-${index}`}
+                    style={[
+                      styles.carouselDot,
+                      { opacity: dotOpacity, width: dotWidth },
+                      activeDelta < 0.01 ? styles.carouselDotActive : null,
+                    ]}
+                  />
+                );
+              })}
+            </View>
+          ) : null}
+
+          {shouldShowFoodContextOverlay ? (
+            <>
+              <LinearGradient
+                colors={["transparent", palette.mediaScrimStrong]}
+                style={[styles.gradientScrim, { height: "40%", top: "60%" }]}
+                pointerEvents="none"
+              />
+
+              <View
+                style={{
+                  position: "absolute",
+                  bottom: spacing[3],
+                  left: spacing[3],
+                  right: spacing[3],
+                  gap: spacing[0.5],
+                }}
+                pointerEvents="box-none"
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    item.dishes[0]?.id
+                      ? `Open ${item.dishes[0]?.name ?? "dish"}`
+                      : `Open ${item.venue.name}`
+                  }
+                  hitSlop={8}
+                  onPressIn={() => actions.prefetchDish(item)}
+                  onPress={() => actions.openDish(item)}
+                >
+                  <AppText variant="h3" style={{ color: palette.white }}>
+                    {item.dishes[0]?.name ?? item.venue.name}
+                  </AppText>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={venueLabel}
+                  hitSlop={8}
+                  onPressIn={() => actions.prefetchVenue(item)}
+                  onPress={() => actions.openVenue(item)}
+                >
+                  <AppText variant="micro" style={{ color: palette.inverseTextSecondary }}>
+                    {venueLine}
+                  </AppText>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
+        </View>
+      ) : null}
 
       {heartBurst ? (
         <Animated.View
@@ -640,51 +679,53 @@ function FeedPostCardImpl({
         </View>
 
         {/* Row 2: Caption */}
-        <View style={{ gap: spacing[1] }}>
-          {/* A collapsed caption expands in place; comments stay on the comment button. */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              captionOverflows && !isCaptionExpanded
-                ? `Show the full caption of ${item.authorName}'s post`
-                : actions.openPost
-                  ? `Open ${item.authorName}'s post`
-                  : `${item.authorName}'s caption`
-            }
-            accessibilityState={captionOverflows ? { expanded: isCaptionExpanded } : undefined}
-            onPress={() => {
-              if (captionOverflows && !isCaptionExpanded) {
-                setIsCaptionExpanded(true);
-                return;
+        {caption ? (
+          <View style={{ gap: spacing[1] }}>
+            {/* A collapsed caption expands in place; comments stay on the comment button. */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                captionOverflows && !isCaptionExpanded
+                  ? `Show the full caption of ${item.authorName}'s post`
+                  : actions.openPost
+                    ? `Open ${item.authorName}'s post`
+                    : `${item.authorName}'s caption`
               }
-              actions.openPost?.(item);
-            }}
-            hitSlop={6}
-          >
-            <AppText
-              variant="bodySmall"
-              numberOfLines={isCaptionExpanded ? undefined : 2}
-              onTextLayout={handleCaptionTextLayout}
-              style={{
-                color: palette.text,
-                textAlign: "left",
-                marginTop: spacing[1],
+              accessibilityState={captionOverflows ? { expanded: isCaptionExpanded } : undefined}
+              onPress={() => {
+                if (captionOverflows && !isCaptionExpanded) {
+                  setIsCaptionExpanded(true);
+                  return;
+                }
+                actions.openPost?.(item);
               }}
+              hitSlop={6}
             >
-              {captionOverflows && !isCaptionExpanded
-                ? formatCollapsedCaption(item.caption)
-                : item.caption}
-              {captionOverflows && !isCaptionExpanded ? (
-                <AppText
-                  variant="bodySmall"
-                  style={{ color: palette.orangeText, fontWeight: "900" }}
-                >
-                  {" more"}
-                </AppText>
-              ) : null}
-            </AppText>
-          </Pressable>
-        </View>
+              <AppText
+                variant="bodySmall"
+                numberOfLines={isCaptionExpanded ? undefined : 2}
+                onTextLayout={handleCaptionTextLayout}
+                style={{
+                  color: palette.text,
+                  textAlign: "left",
+                  marginTop: spacing[1],
+                }}
+              >
+                {captionOverflows && !isCaptionExpanded
+                  ? formatCollapsedCaption(item.caption)
+                  : item.caption}
+                {captionOverflows && !isCaptionExpanded ? (
+                  <AppText
+                    variant="bodySmall"
+                    style={{ color: palette.orangeText, fontWeight: "900" }}
+                  >
+                    {" more"}
+                  </AppText>
+                ) : null}
+              </AppText>
+            </Pressable>
+          </View>
+        ) : null}
 
         {postTags.length ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>

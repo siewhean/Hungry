@@ -589,6 +589,8 @@ export interface StallPost {
   venueName?: string;
   venueUnitNumber?: string;
   buildingName?: string;
+  /** The author's stars for the dish; undefined when they gave none. */
+  rating?: number;
 }
 
 export interface SearchHistoryEntry {
