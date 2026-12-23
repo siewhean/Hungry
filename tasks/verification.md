@@ -13,6 +13,12 @@ Use the smallest check that matches the change risk.
 
 ## Latest Known Good
 
+### HOME-MEAL-PICKS-20261223
+
+- Local PostgreSQL 16 + PostGIS with 342,000 menu rows: up 40-46 s (dish writes wait, reads do not), smoke passes, down then up repeats cleanly, 40-95 ms per call at 8 places.
+- Staging, read-only, with a shortened copy of the rules on the 45 nearest stalls with menus at 8 places: 236 dishes in the first tens for breakfast, lunch and dinner; no drinks or desserts, 7 snacks or sushi, 8 odd choices for breakfast. The rules were then corrected for loaded fries, carrot cake sticks, beef sushi, and wraps and kebabs at breakfast. Speed on staging was not measured.
+- Focused tests, the DiscoverEntryScreen render file (68), typecheck, N+1, race and rate-limit checks pass. Pending: staging rehearsal evidence, live menus.
+
 ### CATALOG-FIRST-PAINT-20261124
 
 - The review branch passed a clean dependency install, TypeScript, 151 focused render tests, 70 focused source and service tests, four load harness tests, and the N+1, rate-limit and whitespace checks.

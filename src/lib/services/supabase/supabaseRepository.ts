@@ -1278,6 +1278,62 @@ async function loadDishDietaryFlagsByDishId(
   return flagsByDishId;
 }
 
+/** Home draws without the meal picks when they take longer than this. */
+const MEAL_PICKS_WAIT_MS = 2500;
+
+/**
+ * Real meals for the time of day around the same point as the feed (get_home_meal_picks). The feed
+ * is what Home needs, so this never fails it: a slow, broken or missing read gives no picks.
+ */
+async function readHomeMealPicks(request: DiscoveryLocationFeedRequest): Promise<Row[]> {
+  // The picks are around a point; without one the answer is always empty.
+  if (!request.areaName?.trim() && (request.lat == null || request.lng == null)) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = strictCatalogRows("home", "get_home_meal_picks", {
+    p_area_name: request.areaName?.trim() || null,
+    p_lat: request.lat ?? null,
+    p_lng: request.lng ?? null,
+    p_radius_meters: request.radiusMeters ?? null,
+    ...(request.buildingId ? { p_building_id: request.buildingId } : {}),
+  }).catch((error: unknown): Row[] => {
+    // PGRST202: this database does not have the function yet.
+    const isMissing = error instanceof CatalogReadError && error.code === "PGRST202";
+    if (!isMissing && catalogReadOutcome(error) !== "cancelled") {
+      reportDiscoveryTasteError(error, "home_meal_picks");
+    }
+    return [];
+  });
+  const timeout = new Promise<Row[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), MEAL_PICKS_WAIT_MS);
+  });
+  try {
+    return await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The picks first, best first, then the feed's own dishes; stalls only the picks know join the list. */
+function addHomeMealPicks(feed: DiscoveryLocationFeed, rows: Row[]): DiscoveryLocationFeed {
+  if (rows.length === 0) return feed;
+  const venueById = new Map(feed.venues.map((venue) => [venue.id, venue] as const));
+  const picks: DiscoveryLocationFeed["results"] = [];
+  for (const row of rows) {
+    const venue = venueById.get(toString(row.venue_id)) ?? mapDiscoveryFeedVenue(row);
+    const dish = mapDiscoveryFeedDish(row, venue);
+    if (!venue.id || !venue.name || !dish) continue;
+    venueById.set(venue.id, venue);
+    const mealScore = Math.max(0, Math.min(1, toNumber(row.rank_score)));
+    picks.push({ dish: { ...dish, course: "Main", mealScore }, score: mealScore });
+  }
+  const pickedIds = new Set(picks.map(({ dish }) => dish.id));
+  return {
+    ...feed,
+    venues: [...venueById.values()],
+    results: [...picks, ...feed.results.filter(({ dish }) => !pickedIds.has(dish.id))],
+  };
+}
+
 /** Share a critical read only within the account and project that started it. */
 export async function listDiscoveryFeedByLocationViaRpc(
   request: DiscoveryLocationFeedRequest,
@@ -1287,6 +1343,7 @@ export async function listDiscoveryFeedByLocationViaRpc(
     getSupabaseClient(),
     `feed:${scope}:${JSON.stringify(request)}`,
     async () => {
+      const mealPicks = readHomeMealPicks(request);
       const rows = await strictCatalogRows(
         "home",
         "get_discovery_feed_by_location",
@@ -1316,7 +1373,12 @@ export async function listDiscoveryFeedByLocationViaRpc(
         const dish = mapDiscoveryFeedDish(row, venues[index]);
         return dish ? [{ dish, score: toNumber(row.rank_score) }] : [];
       });
-      const feed: DiscoveryLocationFeed = { venues, results, needsEnrichment: venues.length > 0 };
+      const pickRows = await mealPicks;
+      requireCurrentCatalogScope(scope);
+      const feed = addHomeMealPicks(
+        { venues, results, needsEnrichment: venues.length > 0 || pickRows.length > 0 },
+        pickRows,
+      );
       return request.deferEnrichment ? feed : enrichDiscoveryFeedViaRpc(feed);
     },
   );

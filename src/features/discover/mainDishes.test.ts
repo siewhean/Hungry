@@ -96,7 +96,7 @@ test("only the dessert and drinks chips ask for non-mains", () => {
 test("Home filters its dish rows and catalogue pages through the main-dish rules", () => {
   const source = readRepoFile("src/app/screens/discover/DiscoverHomeScreen.tsx");
   assert.match(source, /chipsAskForNonMains\(deferredDiscoverChipIds\)/);
-  assert.match(source, /keepMainDishes\(\s*supabaseDiscoverBites\.filter\(inArea\)/);
+  assert.match(source, /keepMealDishes\(areaBites, readBiteKind, showsNonMains\)/);
   for (const rail of ["moreNearby", "moreTopRated", "moreBudget"]) {
     assert.match(source, new RegExp(`${rail}\\.bites\\.filter\\(`), rail);
   }

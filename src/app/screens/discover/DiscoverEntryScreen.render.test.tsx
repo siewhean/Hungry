@@ -268,6 +268,56 @@ test("dish cards open the redesigned dish page and stall rows the stall page, wi
   assert.ok(events.some((event) => event.event === "discover_search_opened"));
 });
 
+/** One get_home_meal_picks row: a feed row whose dish is a real meal for this hour. */
+function pickRow(index: number, dishName: string) {
+  return feedRow(index, {
+    top_dish_id: `pick-${index}`,
+    top_dish_name: dishName,
+    top_dish_price_basis: "menu",
+    dish_type: dishName,
+    rank_score: 0.9 - index / 100,
+  });
+}
+
+const MEAL_NAMES = ["Laksa", "Nasi Lemak", "Wanton Mee", "Bak Chor Mee", "Lor Mee", "Ban Mian"];
+
+test("Home shows the server's meals for this hour instead of each stall's own top dish", async () => {
+  // The feed's one dish per stall is a drink, a dessert, a side and an unrated dish.
+  serveLiveFeed([
+    feedRow(1, { top_dish_name: "Iced Milo" }),
+    feedRow(2, { top_dish_name: "Mango Pudding" }),
+    feedRow(3, { top_dish_name: "Prawn Crackers" }),
+    feedRow(4, { top_dish_name: "Mystery Plate" }),
+  ]);
+  fake.rpc.get_home_meal_picks = () => ({
+    data: MEAL_NAMES.map((name, index) => pickRow(index + 1, name)),
+    error: null,
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+
+  assert.ok(fake.callsTo("get_home_meal_picks").length > 0, "Home asked for meals");
+  for (const name of MEAL_NAMES) assert.match(view.text(), new RegExp(name));
+  const dishCards = [...view.container.querySelectorAll<HTMLElement>("[aria-label*=', S$']")].map(
+    (card) => card.getAttribute("aria-label") ?? "",
+  );
+  assert.ok(dishCards.length >= MEAL_NAMES.length, "the meals are dish cards");
+  for (const name of ["Iced Milo", "Mango Pudding", "Prawn Crackers", "Mystery Plate"]) {
+    assert.ok(!dishCards.some((label) => label.startsWith(name)), `${name} is not a dish card`);
+  }
+});
+
+test("Home still draws its dishes when the meals read fails", async () => {
+  serveLiveFeed();
+  fake.rpc.get_home_meal_picks = () => ({
+    data: null,
+    error: { message: "statement timeout", code: "57014" },
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+
+  assert.equal(view.findByTestId("home-offline-root"), null, "not the offline Home");
+  assert.match(view.text(), /Chicken Rice/);
+});
+
 test("a halal diner's Home shows only halal dishes, also when the profile arrives late", async () => {
   serveLiveFeed();
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
