@@ -22,6 +22,7 @@ export function LocationGate({
   body,
   source,
   compact = false,
+  hideIcon = false,
 }: {
   title: string;
   body: string;
@@ -29,6 +30,8 @@ export function LocationGate({
   source: "decide" | "map";
   /** A card that sits over a screen's content (the map), instead of the whole screen. */
   compact?: boolean;
+  /** Set when the screen already shows a picture above the question. */
+  hideIcon?: boolean;
 }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { palette, radii, spacing } = useHungryTheme();
@@ -95,19 +98,21 @@ export function LocationGate({
 
   return (
     <View style={{ gap: spacing[4] }} testID="location-gate">
-      <View
-        style={{
-          alignItems: "center",
-          alignSelf: "flex-start",
-          backgroundColor: palette.orangeLight,
-          borderRadius: radii.pill,
-          height: 56,
-          justifyContent: "center",
-          width: 56,
-        }}
-      >
-        <AppSymbol name="location" fallback={LocateFixed} size={28} color={palette.orange} />
-      </View>
+      {hideIcon ? null : (
+        <View
+          style={{
+            alignItems: "center",
+            alignSelf: "flex-start",
+            backgroundColor: palette.orangeLight,
+            borderRadius: radii.pill,
+            height: 56,
+            justifyContent: "center",
+            width: 56,
+          }}
+        >
+          <AppSymbol name="location" fallback={LocateFixed} size={28} color={palette.orange} />
+        </View>
+      )}
       <View style={{ gap: spacing[2] }} accessible accessibilityRole="header">
         <AppText variant="h1">{title}</AppText>
         <AppText tone="secondary">{body}</AppText>

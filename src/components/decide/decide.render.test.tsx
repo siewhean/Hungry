@@ -4,7 +4,10 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
+import { act } from "react";
+
 import { DecideCard, decideCardLabel, type DecideCardModel } from "@/components/decide/DecideCard";
+import { DecideDeckBack } from "@/components/decide/DecideDeckBack";
 import { DecideCardStack } from "@/components/decide/DecideCardStack";
 import {
   DecideMatchView,
@@ -39,7 +42,7 @@ afterEach(async () => {
   useUIStore.setState({ reducedMotionEnabled: false });
 });
 
-test("DecideCard shows the reason, name and three tags; no photo draws the orange plate", async () => {
+test("DecideCard shows the reason, name and three tags; no photo draws the text card", async () => {
   const model = card("a", "Chicken Rice");
   const view = await render(<DecideCard card={model} width={340} height={520} />);
   assert.match(view.text(), /Popular near you/);
@@ -53,7 +56,7 @@ test("DecideCard shows the reason, name and three tags; no photo draws the orang
   );
 });
 
-test("DecideCard with a photo shows the photo, not the plate", async () => {
+test("DecideCard with a photo shows the photo and names the stall", async () => {
   const view = await render(
     <DecideCard
       card={card("a", "Laksa", { imageUrl: "https://example.com/laksa.jpg" })}
@@ -62,6 +65,29 @@ test("DecideCard with a photo shows the photo, not the plate", async () => {
     />,
   );
   assert.equal(view.findByTestId("decide-no-photo"), null);
+  assert.ok(view.findByText("Laksa Stall"));
+});
+
+test("a photo that fails to load turns into the text card, not white words on nothing", async () => {
+  const view = await render(
+    <DecideCard
+      card={card("a", "Laksa", { imageUrl: "https://example.com/broken.jpg" })}
+      width={340}
+      height={520}
+    />,
+  );
+  const image = view.container.querySelector<HTMLElement & { __triggerError?: () => void }>(
+    '[data-stub="expo-image.Image"]',
+  );
+  await act(async () => image?.__triggerError?.());
+  assert.ok(view.findByTestId("decide-no-photo"));
+  assert.match(view.text(), /Laksa Stall/);
+});
+
+test("DecideDeckBack is a picture only: hidden from screen readers and naming no dish", async () => {
+  const view = await render(<DecideDeckBack height={200} />);
+  assert.equal(view.findByTestId("decide-deck-back")?.getAttribute("aria-hidden"), "true");
+  assert.equal(view.text(), "");
 });
 
 test("DecideCardStack draws the top card and two peeking behind, and the buttons swipe", async () => {

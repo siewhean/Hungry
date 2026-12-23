@@ -49,10 +49,10 @@ test("dishes never show a stock photo", () => {
   );
   const detail = read("src/app/screens/detail/DishDetailScreenV2.tsx");
   assert.match(detail, /<NoDishPhoto/);
-  // The Decide deck draws its own no-photo card: an orange plate with the stall's logo chip.
+  // The Decide deck draws its own no-photo card: the words, under a band with the stall's logo.
   const decideCard = read("src/components/decide/DecideCard.tsx");
-  assert.match(decideCard, /if \(!dish\.imageUrl\) return plate;/);
-  assert.match(decideCard, /fallback=\{plate\}/);
+  assert.match(decideCard, /if \(!hasPhoto\) return <DecideTextCard/);
+  assert.match(decideCard, /onError=\{onPhotoError\}/);
   assert.match(decideCard, /<StallLogoMark/);
 });
 
