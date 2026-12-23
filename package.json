@@ -195,7 +195,7 @@
     "exceljs": "^4.4.0",
     "husky": "^9.1.7",
     "image-size": "^1.2.1",
-    "jsdom": "^26.1.0",
+    "jsdom": "^29.1.1",
     "lint-staged": "^15.2.10",
     "patch-package": "^8.0.1",
     "prettier": "^3.6.2",
@@ -212,7 +212,11 @@
     "uuid": "14.0.0",
     "joi": "17.13.9",
     "node-forge": "1.4.3",
-    "unzipper": "0.12.5"
+    "unzipper": "0.12.5",
+    "parse5": "8.1.1",
+    "parse5-htmlparser2-tree-adapter": "8.0.2",
+    "parse5-parser-stream": "8.1.1",
+    "plist": "5.0.1"
   },
   "lint-staged": {
     "src/**/*.{ts,tsx}": [
