@@ -61,7 +61,7 @@ import {
   type PreferenceDishInput,
 } from "@/lib/ai/preferenceEngineV3";
 import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
-import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import * as Haptics from "@/lib/haptics";
 import { ThumbsDown, ThumbsUp } from "@/components/ui/appSymbolIcons";
 import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
@@ -258,7 +258,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [dietaryExpanded, setDietaryExpanded] = useState(false);
   const [dislikeSheetOpen, setDislikeSheetOpen] = useState(false);
-  const prefStateV3 = usePreferenceV3Store((state) => state.state);
+  const prefStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profile.id));
   const recordPrefFeedbackV3 = usePreferenceV3Store((state) => state.recordFeedback);
   const clearDishDislikeV3 = usePreferenceV3Store((state) => state.clearDishDislike);
   const reduceMotion = useReduceMotion();

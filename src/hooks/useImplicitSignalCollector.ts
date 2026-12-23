@@ -2,8 +2,8 @@
  * Implicit Signal Collector & Recommendation Funnel Telemetry
  *
  * Batches exposure, dwell, quick-bounce, high-intent conversion, and repeated-skip
- * signals without blocking UI. Respects `useUIStore.analyticsEnabled` for PostHog
- * and `useUIStore.allowSearchHistory` for search-origin signals.
+ * signals without blocking UI. With `useUIStore.analyticsEnabled` off, nothing is collected or
+ * sent, to PostHog or to our own service, and signals still waiting are dropped.
  */
 import { useCallback, useEffect, useRef } from "react";
 import { AppState } from "react-native";
@@ -70,11 +70,26 @@ export function resolveConfidenceTier(confidence?: number): TasteConfidenceTier 
   return "untagged";
 }
 
+function purgeImplicitSignals(): void {
+  signalBuffer = [];
+  emittedDedupeKeys.clear();
+  topSlateSkipCounts.clear();
+}
+
+// Opting out (Settings, the consent question, or the account's saved answer) drops what is waiting.
+useUIStore.subscribe((state, previous) => {
+  if (previous.analyticsEnabled && !state.analyticsEnabled) purgeImplicitSignals();
+});
+
 function dedupeKey(signal: ImplicitSignalInput): string {
   return `${signal.slateId ?? "none"}:${signal.dishId}:${signal.eventType ?? signal.type}`;
 }
 
 export function enqueueImplicitSignal(signal: ImplicitSignalInput): boolean {
+  if (!useUIStore.getState().analyticsEnabled) {
+    purgeImplicitSignals();
+    return false;
+  }
   const key = dedupeKey(signal);
   if (emittedDedupeKeys.has(key)) return false;
   emittedDedupeKeys.add(key);
@@ -89,6 +104,10 @@ export function enqueueImplicitSignal(signal: ImplicitSignalInput): boolean {
 }
 
 export async function flushImplicitSignals(): Promise<number> {
+  if (!useUIStore.getState().analyticsEnabled) {
+    purgeImplicitSignals();
+    return 0;
+  }
   if (signalBuffer.length === 0) return 0;
   const batch = signalBuffer.splice(0, 50);
 
@@ -116,21 +135,19 @@ export function recordSlateImpressions(params: {
   }[];
 }) {
   const { slateId, surface, items } = params;
-  if (!slateId || items.length === 0) return;
+  if (!slateId || items.length === 0 || !useUIStore.getState().analyticsEnabled) return;
   const now = Date.now();
   const verifiedCount = items.filter(
     (i) => resolveConfidenceTier(i.tasteConfidence) === "verified",
   ).length;
 
-  if (useUIStore.getState().analyticsEnabled) {
-    trackAnalyticsEvent("rec_slate_rendered", {
-      slate_id: slateId,
-      surface,
-      ranking_version: RANKING_VERSION,
-      item_count: items.length,
-      verified_vector_pct: Math.round((verifiedCount / items.length) * 100),
-    });
-  }
+  trackAnalyticsEvent("rec_slate_rendered", {
+    slate_id: slateId,
+    surface,
+    ranking_version: RANKING_VERSION,
+    item_count: items.length,
+    verified_vector_pct: Math.round((verifiedCount / items.length) * 100),
+  });
 
   for (const item of items) {
     const tier = resolveConfidenceTier(item.tasteConfidence);

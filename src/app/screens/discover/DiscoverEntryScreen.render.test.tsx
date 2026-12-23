@@ -22,6 +22,7 @@ type Imports = {
   useHomeVarietyStore: typeof import("@/store/useHomeVarietyStore").useHomeVarietyStore;
   useLifecycleStore: typeof import("@/store/useLifecycleStore").useLifecycleStore;
   useLocationStore: typeof import("@/store/useLocationStore").useLocationStore;
+  usePreferenceV3Store: typeof import("@/store/usePreferenceV3Store").usePreferenceV3Store;
   useProfileStore: typeof import("@/store/useProfileStore").useProfileStore;
   renderKit: typeof import("@/test/render");
   sessions: typeof import("@/test/render/sessions");
@@ -39,6 +40,7 @@ before(async () => {
     useHomeVarietyStore: (await import("@/store/useHomeVarietyStore")).useHomeVarietyStore,
     useLifecycleStore: (await import("@/store/useLifecycleStore")).useLifecycleStore,
     useLocationStore: (await import("@/store/useLocationStore")).useLocationStore,
+    usePreferenceV3Store: (await import("@/store/usePreferenceV3Store")).usePreferenceV3Store,
     useProfileStore: (await import("@/store/useProfileStore")).useProfileStore,
     renderKit: await import("@/test/render"),
     sessions: await import("@/test/render/sessions"),
@@ -270,6 +272,35 @@ test("dish cards open the redesigned dish page and stall rows the stall page, wi
     ),
   );
   assert.ok(events.some((event) => event.event === "discover_search_opened"));
+});
+
+test("Home hides dishes this account disliked, and ignores another account's dislikes", async () => {
+  serveLiveFeed();
+  const preferences = m.usePreferenceV3Store;
+  preferences.getState().recordFeedback(
+    {
+      id: "dish-2",
+      name: "Chicken Rice",
+      price: 7,
+      priceRange: "$$",
+      distanceMeters: 240,
+      rating: 4.5,
+      reviewCount: 12,
+      tasteTags: [],
+      tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
+    },
+    { action: "dislike" },
+  );
+  const card = '[aria-label^="Chicken Rice, Tian Tian, S$7.00"]';
+  let view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  assert.match(view.text(), /Nasi Padang/);
+  assert.equal(view.container.querySelectorAll(card).length, 0);
+  await view.unmount();
+
+  preferences.setState({ ownerUserId: "someone-else" });
+  view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  assert.ok(view.container.querySelectorAll(card).length > 0);
+  preferences.getState().resetPreferences();
 });
 
 test("a halal diner's Home shows only halal dishes, also when the profile arrives late", async () => {

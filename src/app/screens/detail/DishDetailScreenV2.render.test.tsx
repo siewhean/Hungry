@@ -289,7 +289,7 @@ test("Not now keeps the popup's stars and taste words as a review draft (DISH-V7
  * Switches to a "supabase" provider whose discovery reads come from `discovery`, and whose
  * repository records every dish/stall read (each one would start a full-table download).
  */
-function useLiveDishReads(discovery: Partial<HungryService["discovery"]>) {
+function stubLiveDishReads(discovery: Partial<HungryService["discovery"]>) {
   const base = getServiceProvider();
   const repositoryReads: string[] = [];
   const watched = new Set(["getDishById", "getVenueById", "listDishesByVenue"]);
@@ -321,7 +321,7 @@ test("live dish details paint before the stall header and use one related menu p
   const venueRead = new Promise<typeof venue>((resolve) => {
     resolveVenue = resolve;
   });
-  const repositoryReads = useLiveDishReads({
+  const repositoryReads = stubLiveDishReads({
     getDishDetail: () => {
       calls.push("dish");
       return dishRead;
@@ -364,7 +364,7 @@ for (const outcome of ["missing", "failed"] as const) {
       resolve: (result: DishDetail | undefined) => void;
       reject: (error: Error) => void;
     }[] = [];
-    useLiveDishReads({
+    stubLiveDishReads({
       getDishDetail: () =>
         new Promise<DishDetail | undefined>((resolve, reject) => reads.push({ resolve, reject })),
     });
@@ -392,7 +392,7 @@ for (const outcome of ["missing", "failed"] as const) {
 
 test("a legacy catalog card whose dish page can't be found opens the catalog record instead", async () => {
   stubReviews([]);
-  useLiveDishReads({ getDish: async () => undefined });
+  stubLiveDishReads({ getDish: async () => undefined });
   const view = await renderScreen(DishDetailScreenV2 as never, {
     name: "DishDetail",
     params: {
@@ -410,7 +410,7 @@ test("a legacy catalog card whose dish page can't be found opens the catalog rec
 
 test("a strict missing result cannot reopen the dish from a catalog release or prefill", async () => {
   stubReviews([]);
-  useLiveDishReads({ getDishDetail: async () => undefined });
+  stubLiveDishReads({ getDishDetail: async () => undefined });
   const view = await renderScreen(DishDetailScreenV2 as never, {
     name: "DishDetail",
     params: {
@@ -430,7 +430,7 @@ test("a strict missing result cannot reopen the dish from a catalog release or p
 
 test("without a catalog fallback, or when the read failed, the dish page keeps its own states", async () => {
   stubReviews([]);
-  useLiveDishReads({ getDish: async () => undefined });
+  stubLiveDishReads({ getDish: async () => undefined });
   let view = await renderScreen(DishDetailScreenV2 as never, {
     name: "DishDetail",
     params: { dishId: "gone-dish" },
@@ -439,7 +439,7 @@ test("without a catalog fallback, or when the read failed, the dish page keeps i
   assert.equal(view.navigation.calls.filter((call) => call.method === "replace").length, 0);
   await cleanup();
 
-  useLiveDishReads({
+  stubLiveDishReads({
     getDish: async () => {
       throw new Error("Couldn't load this dish.");
     },
@@ -659,7 +659,7 @@ test("a stall read that carried the schedule column is not followed by a schedul
   const scheduleReads: string[] = [];
   for (const scheduleRead of [true, false]) {
     scheduleReads.length = 0;
-    useLiveDishReads({
+    stubLiveDishReads({
       getDishDetail: async () => dish,
       getStallHeader: async () => ({
         ...venue,

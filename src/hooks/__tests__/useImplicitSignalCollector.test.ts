@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
   _getPendingImplicitSignalCountForTest,
@@ -16,6 +16,13 @@ import {
   getTrackedAnalyticsEvents,
   setAnalyticsEnabled,
 } from "@/lib/analytics";
+import {
+  getServiceProvider,
+  setMockServiceProvider,
+  setServiceProvider,
+} from "@/lib/services/serviceProvider";
+import type { ImplicitSignalInput } from "@/lib/services/types";
+import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 
 describe("useImplicitSignalCollector", () => {
@@ -97,5 +104,90 @@ describe("useImplicitSignalCollector", () => {
     assert.equal(events[0].event, "rec_high_intent_action");
     assert.equal(events[0].properties.slate_id, "slate-home-9");
     assert.equal(events[0].properties.position, 2);
+  });
+});
+
+describe("implicit signals and the analytics opt-out", () => {
+  let sent: ImplicitSignalInput[][] = [];
+  const signal = (dishId: string): ImplicitSignalInput => ({
+    type: "category_click",
+    dishId,
+    slateId: "slate-1",
+    eventType: "impression",
+    timestamp: 1000,
+  });
+
+  beforeEach(() => {
+    sent = [];
+    const base = getServiceProvider();
+    setServiceProvider({
+      ...base,
+      mode: "supabase",
+      service: {
+        ...base.service,
+        ai: {
+          ...base.service.ai,
+          processImplicitFeedback: async (batch) => {
+            sent.push(batch);
+            return { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 };
+          },
+        },
+      },
+    });
+    useSessionStore.setState({ isAuthenticated: true });
+    useUIStore.getState().setAnalyticsEnabled(true);
+    _resetImplicitSignalCollectorForTest();
+  });
+
+  afterEach(() => {
+    _resetImplicitSignalCollectorForTest();
+    useUIStore.getState().setAnalyticsEnabled(true);
+    useSessionStore.setState({ isAuthenticated: false });
+    setMockServiceProvider();
+  });
+
+  it("sends signals while analytics is on", async () => {
+    enqueueImplicitSignal(signal("d1"));
+    assert.equal(await flushImplicitSignals(), 1);
+    assert.deepEqual(
+      sent.map((batch) => batch.map((item) => item.dishId)),
+      [["d1"]],
+    );
+  });
+
+  it("drops waiting signals the moment the person opts out", async () => {
+    enqueueImplicitSignal(signal("d1"));
+    useUIStore.getState().setAnalyticsEnabled(false);
+    assert.equal(_getPendingImplicitSignalCountForTest(), 0);
+
+    useUIStore.getState().setAnalyticsEnabled(true);
+    assert.equal(await flushImplicitSignals(), 0, "opting back in does not revive them");
+    assert.deepEqual(sent, []);
+  });
+
+  it("collects and sends nothing while opted out", async () => {
+    useUIStore.getState().setAnalyticsEnabled(false);
+    assert.equal(enqueueImplicitSignal(signal("d1")), false);
+    recordHighIntentAction({ dishId: "d1", action: "save" });
+    // More than one full batch, which would otherwise flush by itself.
+    recordSlateImpressions({
+      slateId: "slate-2",
+      surface: "home",
+      items: Array.from({ length: 25 }, (_, position) => ({ dishId: `d${position}`, position })),
+    });
+    assert.equal(_getPendingImplicitSignalCountForTest(), 0);
+    assert.equal(await flushImplicitSignals(), 0);
+    assert.deepEqual(sent, []);
+  });
+
+  it("skips seen while opted out do not count towards a repeated skip later", () => {
+    const show = (slateId: string) =>
+      recordSlateImpressions({ slateId, surface: "home", items: [{ dishId: "d1", position: 0 }] });
+    useUIStore.getState().setAnalyticsEnabled(false);
+    show("slate-1");
+    show("slate-2");
+    useUIStore.getState().setAnalyticsEnabled(true);
+    show("slate-3");
+    assert.equal(_getPendingImplicitSignalCountForTest(), 1, "one impression, no repeated skip");
   });
 });

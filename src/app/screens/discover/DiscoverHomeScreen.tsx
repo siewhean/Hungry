@@ -176,7 +176,7 @@ import { useDelayedLoadingSkeleton } from "@/hooks/useDelayedLoadingSkeleton";
 import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { useDiscoveryStore } from "@/store/useDiscoveryStore";
 import { useProfileStore } from "@/store/useProfileStore";
-import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import {
   hasActivePreferenceSignals,
   isDishSuppressedByPreferenceV3,
@@ -627,7 +627,7 @@ export function DiscoverHomeScreen({
   );
   const skippedTasteQuiz = useSessionStore((state) => state.hasSkippedTasteQuiz);
   const tasteInteractionEvents = useProfileStore((state) => state.tasteInteractionEvents);
-  const preferenceStateV3 = usePreferenceV3Store((state) => state.state);
+  const preferenceStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profile.id));
   const hasV3Preferences = useMemo(
     () => hasActivePreferenceSignals(preferenceStateV3),
     [preferenceStateV3],

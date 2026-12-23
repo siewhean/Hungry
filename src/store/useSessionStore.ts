@@ -231,6 +231,10 @@ function clearAccountScopedStores(): void {
   const { useFeedFeedbackStore } =
     require("./useFeedFeedbackStore") as typeof import("./useFeedFeedbackStore");
   useFeedFeedbackStore.getState()._reset();
+  // Learned likes, dislikes and avoids (diet and allergy hints included) are one account's own.
+  const { usePreferenceV3Store } =
+    require("./usePreferenceV3Store") as typeof import("./usePreferenceV3Store");
+  usePreferenceV3Store.getState().resetPreferences();
   const { clearCommunitySafetySessionState } =
     require("@/lib/security/communitySafety") as typeof import("@/lib/security/communitySafety");
   clearCommunitySafetySessionState();
@@ -770,7 +774,20 @@ export const useSessionStore = create<SessionState>()(
           authDataSource: null,
           sessionExpired: expired,
         });
+        // A guest's cold launch also lands here. Nobody was signed in, so what the guest told us
+        // stays on the device for when they sign up.
+        const { usePreferenceV3Store } =
+          require("./usePreferenceV3Store") as typeof import("./usePreferenceV3Store");
+        const preferences = usePreferenceV3Store.getState();
+        const keepGuestPreferences =
+          !currentlyAuthenticated && preferences.ownerUserId === "guest-user";
         clearAccountScopedStores();
+        if (keepGuestPreferences) {
+          usePreferenceV3Store.setState({
+            ownerUserId: preferences.ownerUserId,
+            state: preferences.state,
+          });
+        }
         // Sign-in only: never leave the previous account's profile on screen.
         clearAuthenticatedProfile();
         resetPostHogUser();

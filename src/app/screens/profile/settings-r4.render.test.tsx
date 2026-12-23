@@ -264,7 +264,20 @@ test("SET4-12: the chosen reason is sent with the deletion request, none when sk
     );
   }
 
+  const storage = hungryPersistStorage;
+  assert.ok(storage, "persist storage exists");
+  const removed: string[] = [];
+  const removeItem = storage.removeItem;
+  stub(storage, "removeItem", (name: string) => {
+    removed.push(name);
+    return removeItem(name);
+  });
+
   assert.equal((await deleteWith("Privacy concerns"))?.properties.reason_choice, "privacy");
+  assert.ok(
+    ["hungry-profile-v1", "hungry-preference-v3-v1"].every((name) => removed.includes(name)),
+    "the profile and the learned preferences leave the device with the account",
+  );
   assert.equal((await deleteWith(null))?.properties.reason_choice, "none");
 });
 

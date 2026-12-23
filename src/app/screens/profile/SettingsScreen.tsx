@@ -301,6 +301,7 @@ export function SettingsScreen() {
       hungryPersistStorage.removeItem("hungry-search-v1"),
       hungryPersistStorage.removeItem("hungry-review-draft-v1"),
       hungryPersistStorage.removeItem("hungry-location-v1"),
+      hungryPersistStorage.removeItem("hungry-preference-v3-v1"),
     ]);
   };
 

@@ -28,7 +28,7 @@ function currentProfileId(): string | null {
   }
 }
 
-interface PreferenceV3StoreState {
+export interface PreferenceV3StoreState {
   ownerUserId: string | null;
   state: PreferenceStateV3;
   recordFeedback: (
@@ -41,6 +41,18 @@ interface PreferenceV3StoreState {
   removeAvoidFamily: (familyKey: string) => void;
   removeAxisLimit: (axisKey: AxisPenaltyKey) => void;
   resetPreferences: () => void;
+}
+
+/** One shared object, so a mismatched owner does not re-render its subscribers. */
+const UNOWNED_PREFERENCE_STATE: PreferenceStateV3 = createInitialPreferenceStateV3();
+
+/**
+ * Reads the preferences only when they belong to `profileId`. Anyone else gets the initial state,
+ * so one account never sees or is ranked by another account's likes, dislikes and avoids.
+ */
+export function selectPreferencesOwnedBy(profileId: string | null | undefined) {
+  return ({ ownerUserId, state }: Pick<PreferenceV3StoreState, "ownerUserId" | "state">) =>
+    ownerUserId === (profileId ?? null) ? state : UNOWNED_PREFERENCE_STATE;
 }
 
 export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
@@ -96,10 +108,7 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
         },
 
         resetPreferences: () => {
-          set({
-            ownerUserId: currentProfileId(),
-            state: createInitialPreferenceStateV3(),
-          });
+          set({ ownerUserId: null, state: createInitialPreferenceStateV3() });
         },
       };
     },

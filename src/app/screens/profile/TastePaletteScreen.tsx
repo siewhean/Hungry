@@ -20,7 +20,7 @@ import {
   summarizePreferenceStateV3,
 } from "@/lib/ai/preferenceEngineV3";
 import * as Haptics from "@/lib/haptics";
-import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
 import { ProfileScreenShell } from "./ProfileScreenShell";
@@ -105,7 +105,8 @@ export function TastePaletteScreen({ navigation }: Props) {
   const [undoVector, setUndoVector] = useState<typeof vector | null>(null);
   const events = useProfileStore((state) => state.tasteInteractionEvents);
   const foodHistory = useProfileStore((state) => state.foodHistory);
-  const prefStateV3 = usePreferenceV3Store((state) => state.state);
+  const profileId = useProfileStore((state) => state.profile.id);
+  const prefStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profileId));
   const clearDishDislike = usePreferenceV3Store((state) => state.clearDishDislike);
   const removeAvoidToken = usePreferenceV3Store((state) => state.removeAvoidToken);
   const removeAvoidFamily = usePreferenceV3Store((state) => state.removeAvoidFamily);
