@@ -169,6 +169,7 @@ async function deliverFeedback(client) {
         });
         if (!response.ok) throw new Error(`feedback_provider_${response.status}`);
         checked(
+          // n-plus-one-ok: per-row finalization after external Resend API call
           await client
             .from("user_feedback")
             .update({ delivered_at: new Date().toISOString() })
@@ -419,6 +420,7 @@ serveWithSentry("send-notifications", async (request) => {
     const chunk = messages.slice(offset, offset + 100);
     const authorized =
       checked(
+        // n-plus-one-ok: 100-message Expo Push API chunked batch RPC
         await client.rpc("prepare_notification_dispatch", {
           p_candidates: chunk.map(({ registration, job }) => ({
             job_id: job.id,
@@ -487,6 +489,7 @@ serveWithSentry("send-notifications", async (request) => {
     if (receipts.length) {
       try {
         checked(
+          // n-plus-one-ok: batched receipt recording per 100-message Expo chunk
           await client.rpc("record_notification_ticket_batch", { p_tickets: receipts }),
           "record_tickets",
         );

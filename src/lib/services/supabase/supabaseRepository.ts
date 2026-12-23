@@ -1088,6 +1088,7 @@ async function strictCatalogRows(
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(), STRICT_CATALOG_RPC_TIMEOUT_MS);
     try {
+      // n-plus-one-ok: bounded retry loop for single catalog RPC
       const request = client.rpc(functionName, args);
       const { data, error, status } = await (typeof request.abortSignal === "function"
         ? request.abortSignal(controller.signal)
