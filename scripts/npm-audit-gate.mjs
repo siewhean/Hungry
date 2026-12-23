@@ -19,11 +19,6 @@ const ALLOWLIST = {
   // typescript-estree pin ^10, and 10.x has no patched release; the fix is only in 11.x. Build and lint
   // tooling only, not in the app bundle or Edge Functions.
   "GHSA-c859-jr93-m5j4": { name: "minimatch", expires: "2026-12-31" },
-  // glob <=14.0.5 (absolute `ignore` pattern bypassed when root/cwd contains braces). The root glob is
-  // already 14.0.7; the flagged copies are glob 7.2.3 nested under exceljs's archiver-utils, fstream,
-  // rimraf and zip-stream. The 7.x line has no patched release; npm's only fix is downgrading exceljs
-  // to 1.7.0. Used by data and tooling scripts with repo-controlled patterns, not in the app bundle.
-  "GHSA-c6wh-w8c3-cv3g": { name: "glob", expires: "2026-12-31" },
   // css-what <=8.0.0 (selector delimiters re-emitted; deeply nested selectors overflow the stack). The
   // only fix is css-what 8.1.0, which is ESM-only, while css-select 5 (react-native-svg) and
   // cheerio-select 2 (cheerio) require ^6. The app never imports react-native-svg/css, the only path
