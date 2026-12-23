@@ -224,7 +224,8 @@ const PersonRow = memo(function PersonRow({
       accessibilityHint={
         FEATURE_FLAGS.foodPortfolioEnabled ? "Opens their Food Portfolio" : "Opens their profile"
       }
-      chevron
+      // Buttons fill the right side; a chevron there only squeezed the name.
+      chevron={!trailing}
       onPress={() => onOpen(person)}
       leading={<Avatar name={person.name} uri={person.avatarUrl} size={44} />}
       trailing={trailing}

@@ -1983,3 +1983,9 @@ Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwor
 - 2026-12-22 · BAO-STRIDE · design/munchy-2/bao-3d/stride. verify.cjs matched 65 world poses. rigid.cjs passed 97 poses per GLB plus 450 movie timestamps at 0.17 fixed hip to ankle distance. fit, collar, sushi-clear, ingredients, floor, visibility, offline smoke, motion --check, Blender 4.3.2 master reload and four-page PDF layout passed. Two idle Node exporters were stopped after output completed. Added explicit successful CLI exit after cleanup. All seven MP4s decoded with FFmpeg -xerror. strideqc independently checked controls, motion, geometry and evidence. The viewer contained all five matching GLBs and Bao-Step.zip passed 100 payload hashes. No native or production Rive changes.
 
 - 2026-12-22 · BAO-RIVE · rive/bao. Verified five projects using Rive CLI 1.12.0 and inspected with no reported problems. Local script-free writer produced ten standalone files. Canvas 2.61.0 offline playback passed six-second loops, onTap, onEquip, clicks and recovery on all ten. Planted toe range 463–464 px. See review/playback.json. Chrome desktop and mobile viewport checks passed including pause, resume, asset changes, dark mode and a separate reduced-motion test. Bundled FFmpeg decoded 90 frames. Independent riveqc confirmed CLI and runtime tests. ZIP readback matched 41 kit files and 11 runtime bundle files. No logged-in export, .rev, app integration or native validation.
+
+### PAGE-POLISH-202612 · 2026-12-24
+
+- Unit suite: 3,680 tests, 195 failures, all of them also failing on the redesign branch; none new, 19 older failures now pass. Changed render tests compared file by file with the redesign branch.
+- Typecheck adds no errors. n-plus-one, rate-limit and migration-safety checks fail identically on the redesign branch; race and asset checks pass.
+- All 56 routes opened in the browser build at 390 light and 320 dark with no page errors. Not checked on a phone.

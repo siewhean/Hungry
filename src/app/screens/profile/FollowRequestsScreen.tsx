@@ -185,7 +185,6 @@ export function FollowRequestsScreen({ navigation }: Props) {
                     : "See their profile"
                 }
                 accessibilityLabel={`Open ${request.name}'s profile`}
-                chevron
                 leading={<Avatar name={request.name} uri={request.avatarUrl} size={44} />}
                 onPress={() =>
                   navigation.navigate("UserProfile", {

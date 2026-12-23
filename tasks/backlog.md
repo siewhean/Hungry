@@ -10,6 +10,8 @@
 
 ## Current Focus
 
+- `PAGE-POLISH-202612` — Page audit changes built on `claude/project-thread-7yw057` for the redesign branch. Waiting on owner approval of the before and after pictures and a phone check. See [verification](verification.md#page-polish-202612--2026-12-24).
+
 - `AUDIT-RECS-MUNCHY-20261213` — Completed Wave 1 (branch merges `origin/main` + `pkg-1.6`/`pkg-1.2`/`pkg-1.7`, P0 client & SQL fixes, direct Home "Your Top 3" + `explainDishForPalate`, `QuickBitesScreen` `dishMap`, `DishDetailScreenV2` Directions/dietary/closure warnings, `ReviewScreen` quick taste input, `Saved` guest guard, Rive Munchy app-wide, 12-costume Hungry+ showcase, 20-distinct-dish costume unlocks with no Hungry+ bypass, Profile `MascotCustomisationScreen`) plus Search & Map personalisation (`sgAliases`, dietary/price leak fix in `useTasteSearch`, `SearchEmptyState` Munchy, `20261214093000` SQL) and Catalogue hygiene (`dish_taxonomy.py` + `catalog_hygiene.py` CDN/operator guards). Committed Wave 1 (`8be2256a7`) + Phase B/C; staging SQL rehearsal & iPhone build remain pending. See [verification](verification.md#audit-recs-munchy-20261213).
 
 - `FULL-APP-AUDIT-20261209` — Audit and prioritized recommendations recorded. Proposed first wave covers a verified Jurong West dish cohort, strict constraint parity, and explicit feedback semantics. Implementation and signed-in staging acceptance remain separate. See [verification](verification.md#full-app-audit-20261209).
