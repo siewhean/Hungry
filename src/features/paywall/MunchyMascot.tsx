@@ -37,7 +37,7 @@ import {
   useRiveNumber,
   useRiveTrigger,
   useViewModelInstance,
-} from "@rive-app/react-native";
+} from "@/features/paywall/riveRuntime";
 
 export type MunchyMood = "happy" | "excited" | "yummy" | "surprised" | "thinking" | "winking";
 
