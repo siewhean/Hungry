@@ -116,7 +116,15 @@ test("the reason chip uses real signals only, in order", () => {
   const chickenRice = dish("c", { name: "Chicken Rice (Large)" });
   const savedChickenRice = dish("sc", { name: "Chicken rice" });
 
-  assert.equal(decideReasonChip(laksa, context()), "Popular near you");
+  assert.equal(
+    decideReasonChip({ ...laksa, rating: 4.4, reviewCount: 12 }, context()),
+    "Popular near you",
+  );
+  assert.equal(
+    decideReasonChip({ ...laksa, rating: 0, reviewCount: 0 }, context()),
+    "Close to you",
+    "a dish nobody rated is not popular",
+  );
   assert.equal(
     decideReasonChip(laksa, context({ isExploration: true, saved: [savedLaksa] })),
     "New for you: laksa",
@@ -151,10 +159,10 @@ test("a taste reason needs a trusted profile and verified dish tags", () => {
     ),
     "You like it spicy",
   );
-  assert.equal(decideReasonChip(estimated, trusted), "Close by and a good fit");
+  assert.equal(decideReasonChip(estimated, trusted), "Likely your taste");
   assert.equal(
     decideReasonChip(verified, context({ tasteVector: user })),
-    "Popular near you",
+    "Close to you",
     "no taste claim without a trusted profile",
   );
 });

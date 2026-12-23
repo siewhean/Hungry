@@ -19,6 +19,7 @@ interface ChipProps {
   /** After the label, e.g. a chevron on a chip that opens a menu. */
   rightIcon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  testID?: string;
 }
 
 export function Chip({
@@ -31,6 +32,7 @@ export function Chip({
   leftIcon,
   rightIcon,
   style,
+  testID,
 }: ChipProps) {
   const { colorScheme, componentCornerCurve, componentRadii, componentSizes, palette, spacing } =
     useHungryTheme();
@@ -100,6 +102,7 @@ export function Chip({
         selectHaptic();
         onPress();
       }}
+      testID={testID}
       style={[styles.chip, chipStyle, style]}
     >
       {content}

@@ -34,7 +34,7 @@ test("Stitch Search featured cards show catalog dishes and open the correspondin
     home,
     /navigation\.navigate\("DishDetail", \{\s*dishId: dish\.id,\s*source: "search_featured",\s*prefill: dishPrefillFrom\(dish\),\s*\}\)/,
   );
-  assert.match(home, /dish\.imageUrl \?\s*\(\s*<AccessibleImage/);
+  assert.match(home, /imageUrl=\{dish\.imageUrl\}/);
   assert.match(home, /dish\.price != null/);
   assert.match(home, /Recent searches/);
   assert.match(home, /Hawker classics/);

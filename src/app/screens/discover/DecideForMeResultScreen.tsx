@@ -65,7 +65,6 @@ import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { saveDishAfterSignIn } from "@/features/auth/finishGuestAction";
 import { useUIStore } from "@/store/useUIStore";
 import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
-import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
 import { useHungryTheme } from "@/theme";
 import type { OpenState } from "@/utils/operatingHours";
 import type {
@@ -392,8 +391,7 @@ export function DecideForMeResultScreen() {
   const liveTasteVector = profile.tasteVector;
   const toCard = (dish: DishDetail): DecideCardModel => {
     const venue = venueFor(dish.venueId);
-    const palate = explainDishForPalate(dish, profile);
-    const chipReason = decideReasonChip(dish, {
+    const reason = decideReasonChip(dish, {
       saved: savedDishes,
       liked: likedDishes,
       tasteVector: liveTasteVector,
@@ -402,7 +400,7 @@ export function DecideForMeResultScreen() {
     });
     return {
       dish,
-      reason: hasTasteProfile ? palate.headline : chipReason,
+      reason,
       tags: decideCardTags(dish, openStateRef.current.get(dish.venueId)),
       stallName: venue?.name || dish.venueName,
       logoUrl: venue?.logoUrl,

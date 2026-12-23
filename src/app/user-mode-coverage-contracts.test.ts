@@ -166,7 +166,7 @@ test("discover routes diners to details, opens the map from a toggle, and search
     [
       /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/,
       /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/,
-      /accessibilityLabel=\{cardAccessibilityLabel\(mode, item\)\}/,
+      /accessibilityLabel=\{cardAccessibilityLabel\(mode, labelled\)\}/,
       /type: "search_query"/,
       /type: "dish_result_click"/,
     ],
@@ -263,14 +263,13 @@ test("review tab covers loading state, review cards, and bite card icon/sheet bo
     reviewFeed,
     [
       // The skeleton follows the real fetch, not a setTimeout(0) flag.
-      /useDelayedLoadingSkeleton\(isServiceFeedLoading, 0\)/,
+      /useDelayedLoadingSkeleton\(isServiceFeedLoading, 300\)/,
       /ReviewFeedSkeleton/,
-      // Round 6: a photo grid; a tap opens the review, a long press reports or blocks.
-      /<ReviewTile/,
+      // One readable card per review; a tap opens it, a long press reports or blocks.
+      /<ReviewFeedCard/,
       /onLongPress=\{handleSafetyPress\}/,
-      /numColumns=\{GRID_COLUMNS\}/,
     ],
-    "review feed photo grid",
+    "review feed cards",
   );
   assertSourceExcludes(
     reviewFeed,

@@ -171,6 +171,11 @@ test("the results show up to three dishes, never a passed one, each with a reaso
   const view = await renderScreen(OnboardingResultsScreen, { name: "OnboardingResults" });
   await view.settle();
   assert.doesNotMatch(view.text(), new RegExp(`^${pool[0]!.name}$`));
+  assert.match(
+    view.text(),
+    /Here is what I would eat first\..*From Jurong West, where Hungry starts\./,
+  );
+  assert.doesNotMatch(view.text(), /launch area|What I.d try in/);
   assert.ok(view.container.querySelectorAll("h2, [role=heading]").length >= 1);
   await view.press(view.findByText("Continue"));
   assert.deepEqual(lastNavigate(view), ["OnboardingMealPicks"]);

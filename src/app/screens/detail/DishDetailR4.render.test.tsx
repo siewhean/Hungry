@@ -136,7 +136,7 @@ async function collectReports(body: () => Promise<void>) {
 
 // ─── Bar and header (DISH4-1, DISH4-5) ─────────────────────────────────────────────────
 
-test("Share is in the header and Like is gone: the bar holds only Tried and Save", async () => {
+test("Share is in the header and Like is gone: the bar holds Directions, Tried, Save and Photo", async () => {
   stubReviews([]);
   const { dish, view } = await open();
   assert.ok(view.findByLabel(`Share ${dish.name}`), "Share sits in the header");
@@ -146,10 +146,11 @@ test("Share is in the header and Like is gone: the bar holds only Tried and Save
   assert.ok(bar);
   assert.equal(bar.querySelector(`[aria-label="Share ${dish.name}"]`), null, "no Share in the bar");
   assert.equal(bar.querySelector('[aria-label="Share"]'), null);
-  // Tried, Save, and Add a dish are in the toolbar. Review writing lives inline.
-  assert.equal(bar.querySelectorAll('[role="button"], [role="checkbox"]').length, 3);
+  // Directions leads; Tried, Save and Photo follow. Review writing lives inline.
+  assert.equal(bar.querySelectorAll('[role="button"], [role="checkbox"]').length, 4);
+  assert.ok(view.findByTestId("dish-detail-directions"), "Directions is the main action");
   assert.ok(view.findByTestId("dish-inline-review"));
-  assert.ok(bar.querySelector('[aria-label="Add a dish"]'), "Add a dish sits in the bar");
+  assert.ok(bar.querySelector('[aria-label="Add a photo of this dish"]'));
 });
 
 test("the Tried caption is the same short word before and after the mark", async () => {
@@ -523,7 +524,7 @@ test("the header says 'ratings', matching the reviews section (V1)", async () =>
   stubReviews([]);
   const { dish, view } = await open();
   const label = dish.reviewCount === 1 ? "rating" : "ratings";
-  assert.ok(view.findByText(new RegExp(`\\(${dish.reviewCount} ${label}\\)`)));
+  assert.ok(view.findByText(`${dish.reviewCount} ${label}`));
   assert.equal(view.findByText(/\(\d+ reviews?\)/), null);
 });
 

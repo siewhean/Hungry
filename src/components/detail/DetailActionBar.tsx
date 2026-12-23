@@ -17,6 +17,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { CheckmarkSymbol } from "@/components/dish/dishSymbols";
 import { AppText } from "@/components/ui/AppText";
@@ -39,7 +40,7 @@ const NativeToolbar = (() => {
 type IconComponent = ComponentType<{ size?: number; color?: string; fill?: string }>;
 
 /** Height above the safe area reserved for the toolbar and its gap. */
-export const DETAIL_ACTION_BAR_CLEARANCE = 60;
+export const DETAIL_ACTION_BAR_CLEARANCE = 64;
 
 export type DetailHoldOption = {
   id: string;
@@ -81,7 +82,18 @@ export type DetailAction = {
   holdLoading?: boolean;
 };
 
+/** The one main action, drawn as a filled button that takes the rest of the bar's width. */
+export type DetailPrimaryAction = {
+  label: string;
+  icon: IconComponent;
+  onPress: () => void;
+  accessibilityLabel?: string;
+  testID?: string;
+};
+
 type Props = {
+  /** With a main action the bar spans the page; without one it hugs its icons on the right. */
+  primary?: DetailPrimaryAction;
   /** Icon buttons on the right, each captioned. Each may have its own hold menu. */
   actions: DetailAction[];
   testID?: string;
@@ -113,7 +125,7 @@ function playToggleHaptic(action: DetailAction) {
  * The compact bottom toolbar on dish and stall pages. Holding a button with options
  * opens a small menu above it.
  */
-export function DetailActionBar({ actions, testID }: Props) {
+export function DetailActionBar({ actions, primary, testID }: Props) {
   const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -190,6 +202,7 @@ export function DetailActionBar({ actions, testID }: Props) {
         paddingVertical: spacing[1],
         position: "absolute",
         right: barRight,
+        ...(primary ? { gap: spacing[1], left: leftGap } : {}),
       }}
     >
       {NativeToolbar ? (
@@ -198,6 +211,37 @@ export function DetailActionBar({ actions, testID }: Props) {
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
         />
+      ) : null}
+      {primary ? (
+        <PressableScale
+          accessibilityLabel={primary.accessibilityLabel ?? primary.label}
+          accessibilityRole="button"
+          onPress={() => {
+            tapHaptic();
+            primary.onPress();
+          }}
+          testID={primary.testID}
+          style={{
+            alignItems: "center",
+            backgroundColor: palette.orangeControl,
+            borderRadius: radii.pill,
+            flex: 1,
+            flexDirection: "row",
+            gap: spacing[1],
+            justifyContent: "center",
+            minHeight: TARGET_SIZE,
+            paddingHorizontal: spacing[1.5],
+          }}
+        >
+          <primary.icon color={palette.textOnPrimary} size={16} />
+          <AppText
+            variant={width < 360 ? "bodySmallBold" : "bodyBold"}
+            numberOfLines={1}
+            style={{ color: palette.textOnPrimary, flexShrink: 1 }}
+          >
+            {primary.label}
+          </AppText>
+        </PressableScale>
       ) : null}
       {actions.map((action) => {
         const Icon = action.icon;
@@ -287,7 +331,22 @@ export function DetailActionBar({ actions, testID }: Props) {
 
   return (
     <>
-      {actions.length > 0 ? renderBar() : null}
+      {primary ? (
+        // The page fades out behind the bar, so no row looks cut by it.
+        <LinearGradient
+          pointerEvents="none"
+          colors={[palette.detailHeroGradientStart, palette.detailHeroGradientMid, palette.bg]}
+          locations={[0, 0.35, 1]}
+          style={{
+            bottom: 0,
+            height: bottom + TARGET_SIZE + spacing[6],
+            left: 0,
+            position: "absolute",
+            right: 0,
+          }}
+        />
+      ) : null}
+      {primary || actions.length > 0 ? renderBar() : null}
 
       {menuOpen ? (
         <Pressable

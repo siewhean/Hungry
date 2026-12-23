@@ -11,7 +11,6 @@ import {
   StyleSheet,
   TextInput,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { RouteProp } from "@react-navigation/native";
@@ -23,7 +22,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SavedViewSwitch } from "@/components/saved/SavedViewSwitch";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {
-  AccessibleImage,
   AppSymbol,
   AppText,
   BottomSheet,
@@ -35,7 +33,6 @@ import {
   PressableScale,
   RailScrollView,
   Screen,
-  Skeleton,
   SwipeSections,
   UnderlineTabs,
 } from "@/components/ui";
@@ -61,8 +58,7 @@ import {
   setLastOpenedSlateContext,
 } from "@/hooks/useImplicitSignalCollector";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
-import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { PHOTO_GRID_CARD_RATIO, PhotoGridCard } from "@/components/discover/PhotoGridCard";
+import { SearchResultRow, SearchResultRowSkeleton } from "@/components/search/SearchResultRow";
 import { filterOpenNow, venueIdsToRead } from "@/features/search/openNowFilter";
 import type { VenueSummary } from "@/types/domain";
 import {
@@ -190,29 +186,17 @@ function openFoodGroups(filters: readonly string[], foodTypes: readonly string[]
   return open;
 }
 
-function BrowseGridLoadingState({ itemWidth, mode }: { itemWidth: number; mode: BrowseMode }) {
-  const { palette, spacing } = useHungryTheme();
-  const loadingLabel = mode === "dishes" ? "Finding dishes" : "Finding stalls";
-
+function BrowseListLoadingState({ mode }: { mode: BrowseMode }) {
+  const { spacing } = useHungryTheme();
   return (
-    <View accessibilityLabel={loadingLabel} accessibilityRole="progressbar">
-      <View style={{ alignItems: "center", gap: spacing[2], paddingVertical: spacing[5] }}>
-        <ActivityIndicator color={palette.orange} />
-        <AppText tone="secondary">{loadingLabel}…</AppText>
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {Array.from({ length: 8 }).map((_, index) => (
-          <View
-            key={`browse-grid-skeleton-${index}`}
-            style={{
-              height: itemWidth * PHOTO_GRID_CARD_RATIO,
-              width: itemWidth,
-            }}
-          >
-            <Skeleton width="100%" height="100%" borderRadius={0} />
-          </View>
-        ))}
-      </View>
+    <View
+      accessibilityLabel={mode === "dishes" ? "Finding dishes" : "Finding stalls"}
+      accessibilityRole="progressbar"
+      style={{ gap: spacing[2] }}
+    >
+      {Array.from({ length: 6 }, (_, index) => (
+        <SearchResultRowSkeleton key={index} />
+      ))}
     </View>
   );
 }
@@ -220,16 +204,15 @@ function BrowseGridLoadingState({ itemWidth, mode }: { itemWidth: number; mode: 
 const RawCatalogCard = memo(function RawCatalogCard({
   index,
   item,
-  itemWidth,
   mode,
   onOpen,
   onPressCard,
   onToggleSave,
   saved,
+  showDistance,
 }: {
   index: number;
   item: BrowseItem;
-  itemWidth: number;
   mode: BrowseMode;
   onOpen: (item: BrowseItem, index: number) => void;
   /** Press-in: starts the page's reads before the tap ends. */
@@ -237,110 +220,73 @@ const RawCatalogCard = memo(function RawCatalogCard({
   /** Dish cards only: saves the dish to Want to try. Absent when saving is switched off. */
   onToggleSave?: (dish: CatalogRawDishCard) => void;
   saved: boolean;
+  /** False when distances are measured from central Singapore, not from the diner. */
+  showDistance: boolean;
 }) {
-  const { palette, radii, spacing } = useHungryTheme();
-  const isDish = mode === "dishes";
-  const dish = isDish ? (item as CatalogRawDishCard) : undefined;
-  const stall = isDish ? undefined : (item as StallRow);
-  const imageUrl = stall ? stallCardImage(stall) : item.imageUrl;
-  const title = item.name;
-  const stallName = dish ? dish.venueName || title : title;
-  // On a stall card the rating is its top dish's.
-  const rating = dish
-    ? ratingPillText(dish.rating, dish.reviewCount)
-    : ratingPillText(stall?.qualityRating, stall?.qualityReviewCount);
+  const dish = mode === "dishes" ? (item as CatalogRawDishCard) : undefined;
+  const stall = dish ? undefined : (item as StallRow);
   const outlets = stall?.extraOutlets ?? 0;
-  // A dish names its stall on top; a stall names its place, since its own name is the title.
-  const place = stall?.buildingName ?? "";
-  const chipLabel = dish
-    ? stallName
-    : outlets > 0
-      ? `${place ? `${place} · ` : ""}+${outlets} ${outlets === 1 ? "outlet" : "outlets"}`
-      : place;
-  // Most catalog rows have no cleared photo, and a photo can fail to load; either way show the
-  // stall's initials, not a grey caption.
-  const placeholder = (
-    <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
-      <StallLogoMark logoUrl={stall?.logoUrl} name={stallName} size={Math.round(itemWidth * 0.3)} />
-    </View>
-  );
-  const distance =
-    item.distanceMeters !== undefined ? formatBrowseDistance(item.distanceMeters) : "Singapore";
+  // The label is spoken from the item, so an unreal distance must not reach it either.
+  const labelled = showDistance ? item : { ...item, distanceMeters: undefined };
 
-  // The heart sits beside the card button, not inside it: a button inside a button is invalid HTML
-  // on web and breaks hydration.
   return (
-    <View style={{ width: itemWidth }}>
-      <PhotoGridCard
-        accessibilityLabel={cardAccessibilityLabel(mode, item)}
-        // One badge only: approved rows are "Verified"; every other row carries no pill.
-        badgeLabel={item.verificationStatus === "approved" ? "Verified" : undefined}
-        chipLabel={chipLabel}
-        chipSymbol={dish ? "dish" : "nearYou"}
-        metaLeft={
-          <View style={{ alignItems: "baseline", flexDirection: "row", flexShrink: 1, gap: 4 }}>
-            {dish?.price !== undefined ? (
-              <PriceWithBasis
-                dish={{ price: dish.price, priceRange: "", priceBasis: dish.priceBasis }}
-                color={palette.white}
-              />
-            ) : null}
-            <AppText
-              numberOfLines={1}
-              variant="micro"
-              style={{ color: palette.white, flexShrink: 1, fontWeight: "600" }}
-            >
-              {dish?.price !== undefined ? "· " : ""}
-              {distance}
-            </AppText>
-          </View>
-        }
-        onPress={() => onOpen(item, index)}
-        onPressIn={onPressCard ? () => onPressCard(item) : undefined}
-        ratingLabel={rating}
-        subtitle={stall ? stallCardDetail(stall) : undefined}
-        // The heart sits over the chip row on the right.
-        reserveRight={dish && onToggleSave ? 52 : 0}
-        testID={`search-card-${mode}-${item.id}`}
-        title={title}
-        width={itemWidth}
-      >
-        <View style={{ backgroundColor: palette.bgSoft, flex: 1 }}>
-          {imageUrl ? (
-            <AccessibleImage
-              source={{ uri: imageUrl }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              decorative
-              fallback={placeholder}
-            />
-          ) : (
-            placeholder
-          )}
-        </View>
-      </PhotoGridCard>
-      {dish && onToggleSave ? (
-        <SaveHeartButton
-          accessibilityLabel={saved ? `Remove ${dish.name} from saved` : `Save ${dish.name}`}
-          onPress={() => onToggleSave(dish)}
-          saved={saved}
-          style={{
-            alignItems: "center",
-            backgroundColor: palette.surface,
-            borderRadius: radii.pill,
-            height: 44,
-            justifyContent: "center",
-            position: "absolute",
-            right: spacing[2],
-            // Top right of the picture, where a heart sits on a photo card.
-            top: spacing[2],
-            width: 44,
-          }}
-        />
-      ) : null}
-    </View>
+    <SearchResultRow
+      accessibilityLabel={cardAccessibilityLabel(mode, labelled)}
+      title={item.name}
+      stallName={dish?.venueName || undefined}
+      place={
+        [
+          item.buildingName,
+          outlets > 0 ? `+${outlets} ${outlets === 1 ? "outlet" : "outlets"}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || "Singapore"
+      }
+      distance={
+        labelled.distanceMeters !== undefined
+          ? formatBrowseDistance(labelled.distanceMeters)
+          : undefined
+      }
+      detail={stall ? stallCardDetail(stall) : undefined}
+      price={
+        dish?.price !== undefined ? (
+          <PriceWithBasis
+            dish={{ price: dish.price, priceRange: "", priceBasis: dish.priceBasis }}
+          />
+        ) : undefined
+      }
+      // On a stall card the rating is its top dish's.
+      rating={
+        dish
+          ? ratingPillText(dish.rating, dish.reviewCount)
+          : ratingPillText(stall?.qualityRating, stall?.qualityReviewCount)
+      }
+      // Approved rows say "Verified"; every other row carries no label.
+      verified={item.verificationStatus === "approved"}
+      imageUrl={stall ? stallCardImage(stall) : item.imageUrl}
+      logoUrl={stall?.logoUrl}
+      onPress={() => onOpen(item, index)}
+      onPressIn={onPressCard ? () => onPressCard(item) : undefined}
+      testID={`search-card-${mode}-${item.id}`}
+      action={
+        dish && onToggleSave ? (
+          <SaveHeartButton
+            accessibilityLabel={saved ? `Remove ${dish.name} from saved` : `Save ${dish.name}`}
+            onPress={() => onToggleSave(dish)}
+            saved={saved}
+            style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
+          />
+        ) : undefined
+      }
+    />
   );
 });
+
+/** Rows sit apart from each other and from the screen edges; the list itself has no padding. */
+function ResultGap() {
+  const { spacing } = useHungryTheme();
+  return <View style={{ height: spacing[2] }} />;
+}
 
 type SearchSegment = BrowseMode | "reviews" | "people";
 
@@ -380,7 +326,6 @@ function RawCatalogBrowseGrid({
   const navigation = useNavigation<RootNavigation>();
   const insets = useSafeAreaInsets();
   const { palette, spacing } = useHungryTheme();
-  const { width } = useWindowDimensions();
   const permission = useLocationStore((state) => state.permission);
   const currentLocation = useLocationStore((state) => state.currentLocation);
   const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
@@ -480,7 +425,6 @@ function RawCatalogBrowseGrid({
   const searchIdRef = useRef<string | undefined>(undefined);
   const service = getCatalogRawService();
   // The grid is edge to edge: each cell is half the screen. The header and messages keep their own side padding.
-  const itemWidth = width / 2;
 
   const typedQuery = useMemo(() => normalizeQuery(searchText), [searchText]);
   const handleQuery = allowModeSwitch && typedQuery.startsWith("@");
@@ -613,6 +557,9 @@ function RawCatalogBrowseGrid({
   // A picked area wins over GPS; without either the default point is used and disclosed below.
   const { coordinate: effectiveCoordinate, isApproximate: isUsingDefaultLocation } =
     getEffectiveLocation({ permission, currentLocation, manualCoordinate });
+  // With location off the catalog measures from central Singapore: never shown as the diner's own
+  // distance. A place named in the search ("laksa near Tampines") is a real starting point.
+  const distanceIsReal = !isUsingDefaultLocation || Boolean(singaporeScope.location);
   const liveLatitude = roundCoordinate(effectiveCoordinate.latitude);
   const liveLongitude = roundCoordinate(effectiveCoordinate.longitude);
   // The point the list was searched from. A GPS refresh while the diner scrolls does not reload
@@ -1449,18 +1396,20 @@ function RawCatalogBrowseGrid({
 
   const renderItem = useCallback(
     ({ item, index }: { item: BrowseItem; index: number }) => (
-      <RawCatalogCard
-        index={index}
-        item={item}
-        itemWidth={itemWidth}
-        mode={mode}
-        onOpen={handleOpen}
-        onPressCard={handlePressCard}
-        onToggleSave={FEATURE_FLAGS.favouritesEnabled ? handleToggleSave : undefined}
-        saved={savedDishIds.has(item.id)}
-      />
+      <View style={{ paddingHorizontal: spacing[4] }}>
+        <RawCatalogCard
+          index={index}
+          item={item}
+          mode={mode}
+          onOpen={handleOpen}
+          onPressCard={handlePressCard}
+          onToggleSave={FEATURE_FLAGS.favouritesEnabled ? handleToggleSave : undefined}
+          saved={savedDishIds.has(item.id)}
+          showDistance={distanceIsReal}
+        />
+      </View>
     ),
-    [handleOpen, handlePressCard, handleToggleSave, itemWidth, mode, savedDishIds],
+    [distanceIsReal, handleOpen, handlePressCard, handleToggleSave, mode, savedDishIds, spacing],
   );
 
   const openNowActive = openNowOnly;
@@ -1588,9 +1537,11 @@ function RawCatalogBrowseGrid({
           query: [query, singaporeScope.unitNumber].filter(Boolean).join(" "),
           placeName: place?.name ?? singaporeScope.location?.name,
           widened: widenRadius,
+          fromCentre: !distanceIsReal,
         })
       : undefined;
-  const sortLabel = effectiveSortLabel(sort, Boolean(query), Boolean(place));
+  const orderLabel = effectiveSortLabel(sort, Boolean(query), Boolean(place));
+  const sortLabel = orderLabel === "Nearest" && !distanceIsReal ? "Nearest to centre" : orderLabel;
   const suggestedQuery =
     didYouMean && didYouMean.query === query && filterCount === 0 && parsed.parts.length === 0
       ? didYouMean.label
@@ -1640,6 +1591,11 @@ function RawCatalogBrowseGrid({
           : `Showing confirmed Halal dishes only. ${unknown} matching ${unknown === 1 ? "dish has" : "dishes have"} unconfirmed Halal status. Halal tags are not all MUIS-certified.`,
     });
   }
+  // The two filters most diners need, one tap away; the sheet holds the rest.
+  const quickFilters = [
+    resolveUserQuickBudget(maxDishBudget).filterId,
+    "Halal",
+  ] as BrowseFilterId[];
   const turnOnLocation = () => {
     void grantLocation().then((granted) => {
       if (!granted) {
@@ -1745,7 +1701,7 @@ function RawCatalogBrowseGrid({
                 </AppText>
                 <AppText tone="secondary" variant="micro">
                   {`${offered.venueCount} stalls`}
-                  {offered.distanceMeters !== undefined
+                  {distanceIsReal && offered.distanceMeters !== undefined
                     ? ` · ${formatBrowseDistance(offered.distanceMeters)}`
                     : ""}
                 </AppText>
@@ -1786,6 +1742,15 @@ function RawCatalogBrowseGrid({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
+        {isUsingDefaultLocation ? (
+          <Chip
+            label="Use my location"
+            accessibilityLabel="Use my location. Distances are hidden because location is off"
+            leftIcon={<AppSymbol name="location" color={palette.orangeText} size={14} />}
+            onPress={turnOnLocation}
+            testID="search-location-chip"
+          />
+        ) : null}
         <ParsedQueryChips parts={parsed.parts} onRemove={handleRemoveParsedPart} />
         {filters.map((filter) => (
           <Chip
@@ -1816,30 +1781,12 @@ function RawCatalogBrowseGrid({
             onPress={() => handleSelectFoodType(label)}
           />
         ))}
-        {isUsingDefaultLocation ? (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Location is off, so distances are from central Singapore. Turn on location"
-            onPress={turnOnLocation}
-            testID="search-location-chip"
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              borderRadius: 18,
-              borderWidth: 1,
-              flexDirection: "row",
-              gap: spacing[1],
-              minHeight: 44,
-              paddingHorizontal: spacing[3],
-            }}
-          >
-            <AppSymbol name="locationOff" color={palette.orangeText} size={14} />
-            <AppText variant="bodySmall" style={{ color: palette.orangeText, fontWeight: "600" }}>
-              Location off
-            </AppText>
-          </PressableScale>
-        ) : null}
+        {openNowOnly ? null : <Chip label="Open now" onPress={handleToggleOpenNow} />}
+        {quickFilters
+          .filter((filter) => !filters.includes(filter))
+          .map((filter) => (
+            <Chip key={filter} label={filter} onPress={() => handleSelectFilter(filter)} />
+          ))}
       </RailScrollView>
       <ResultsNotes notes={notes} />
       {openNowFailed ? (
@@ -2009,7 +1956,7 @@ function RawCatalogBrowseGrid({
             {FEATURE_FLAGS.mapEnabled && !reviewSegment && segment !== "people" ? (
               <IconButton
                 variant="ghost"
-                accessibilityLabel="Show results on map"
+                accessibilityLabel="Open map"
                 onPress={() => navigation.navigate("DiscoverMap")}
                 icon={<AppSymbol name="mapView" color={palette.text} size={20} />}
               />
@@ -2090,7 +2037,7 @@ function RawCatalogBrowseGrid({
               keyExtractor={(item) => item.id}
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
-              numColumns={2}
+              ItemSeparatorComponent={ResultGap}
               scrollEventThrottle={250}
               onScroll={(event) => {
                 if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
@@ -2114,14 +2061,7 @@ function RawCatalogBrowseGrid({
               viewabilityConfig={prefetchAhead.viewabilityConfig}
               ListHeaderComponent={listHeader}
               ListEmptyComponent={
-                // The loading grid is edge to edge like the results; messages keep side padding.
-                <View
-                  style={
-                    isAuthenticated && showLoadingGrid
-                      ? undefined
-                      : { paddingHorizontal: spacing[3] }
-                  }
-                >
+                <View style={{ paddingHorizontal: spacing[4] }}>
                   {!isAuthenticated ? (
                     // A signed-out grid (after a session expiry and a back swipe) loads nothing.
                     <EmptyState
@@ -2131,7 +2071,7 @@ function RawCatalogBrowseGrid({
                       onPress={() => navigation.navigate("AuthStack", { screen: "Login" })}
                     />
                   ) : showLoadingGrid ? (
-                    <BrowseGridLoadingState itemWidth={itemWidth} mode={mode} />
+                    <BrowseListLoadingState mode={mode} />
                   ) : error && retryAvailableAt !== null ? (
                     // The limiter said slow down: a connection check would not help, and Retry waits.
                     <View style={{ gap: spacing[2] }}>

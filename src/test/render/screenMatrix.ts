@@ -468,7 +468,8 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "OnboardingResultsScreen",
     file: "src/app/screens/onboarding/OnboardingResultsScreen.tsx",
     scenario: "user",
-    expect: /What I.d try in|Your picks will show up on Home/,
+    expect:
+      /Finding your first picks|Here is what I would eat first|Your picks will show up on Home/,
   },
   {
     name: "OnboardingSwipeScreen",
