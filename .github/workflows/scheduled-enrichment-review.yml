@@ -45,7 +45,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'review') ||
       github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -102,7 +102,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       inputs.mode == 'apply' &&
       (inputs.approval != 'APPLY_EXISTING_ROWS' || github.actor != github.repository_owner)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Reject unconfirmed apply request
         run: |
@@ -115,7 +115,7 @@ jobs:
       inputs.mode == 'apply' &&
       inputs.approval == 'APPLY_EXISTING_ROWS' &&
       github.actor == github.repository_owner
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment:
       name: enrichment-production

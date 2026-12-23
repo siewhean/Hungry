@@ -18,8 +18,8 @@ function sh(script, env = {}) {
   });
 }
 
-test("workflow runs nightly and on demand only, with read-only repo permissions", () => {
-  assert.match(workflow, /cron: "40 18 \* \* \*"/);
+test("workflow runs on demand only (the VM takes the nightly copy), with read-only repo permissions", () => {
+  assert.equal(workflow.includes("schedule:"), false, "hosted prod is frozen; the VM backs up nightly");
   assert.ok(workflow.includes("workflow_dispatch:"));
   assert.equal(workflow.includes("pull_request"), false);
   assert.equal(workflow.includes("push:"), false);

@@ -443,7 +443,7 @@ test("Sprint 9 screen contract: routed dish detail uses gallery-backed share flo
   const navigatorSource = read("src/app/navigation/RootNavigator.tsx");
 
   assert.match(source, /const repository = getDataRepository\(\)/);
-  assert.match(source, /buildDishHeroPhotos\(dish\)/);
+  assert.match(source, /resolveDishHeroMedia\(dish, scopedDishReviews\)/);
   assert.match(source, /const canonicalDishUrl = webShareUrl\("dish", dish\.id\)/);
   assert.match(source, /ReviewShareSheet/);
   assert.match(source, /shareSheetRef\.current\?\.present\(\)/);
@@ -461,7 +461,7 @@ test("Sprint 9 screen contract: Stitch-inspired dish detail v2 is routed and dat
 
   assert.match(source, /getDataRepository\(\)/);
   assert.match(source, /type Props = NativeStackScreenProps<RootStackParamList, "DishDetail">/);
-  assert.match(source, /buildDishHeroPhotos\(dish\)/);
+  assert.match(source, /resolveDishHeroMedia\(dish, scopedDishReviews\)/);
   // Unpriced dishes show the range or "Price not listed", never S$0.00.
   assert.match(read("src/features/detail/dishPrice.ts"), /function formatDishPrice\(/);
   assert.match(read("src/features/detail/dishPrice.ts"), /Price not listed/);

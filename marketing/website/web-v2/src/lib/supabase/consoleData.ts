@@ -7,6 +7,7 @@ import {
 } from "@/lib/console/routeRegistry";
 import { redactEmail } from "@/lib/console/redaction";
 import { sendClaimNotApprovedEmail, sendMerchantApprovalEmail } from "@/lib/email/merchantApprovalEmail";
+import { listOpenDishDrafts } from "./dishDrafts";
 import {
   createStorageSignedUrls,
   getSupabaseConfigStatus,
@@ -1136,6 +1137,20 @@ export async function getConsoleRouteDataset(
         label: "Merchant edits",
         value: formatCount(records.filter((r) => r.metadata?.kind !== "dish_draft").length),
         detail: "From merchant_change_requests",
+      },
+    ];
+  } else if (normalizedSection === "content") {
+    try {
+      records = await listOpenDishDrafts();
+    } catch (error) {
+      warnings.push(`dishes_draft: ${error instanceof Error ? error.message : "Unknown Supabase error"}`);
+    }
+    metrics = [
+      { label: "Dishes to check", value: formatCount(records.length), detail: "Read from menu photos" },
+      {
+        label: "No price read",
+        value: formatCount(records.filter((record) => record.metadata?.price === "No price read").length),
+        detail: "Can't be published yet",
       },
     ];
   } else if (normalizedSection === "reports") {

@@ -77,3 +77,75 @@ test("warns when no off-VM copy is configured and prunes copies older than the r
   assert.match(r.stderr, /only on the VM/);
   assert.equal(fs.existsSync(old), false, "the 40-day-old copy is pruned");
 });
+
+// run-nightly.sh: the cron entry point that emails the owner when a night goes wrong.
+const WRAPPER = path.resolve("ops/oci/hungry-prod/backup/run-nightly.sh");
+
+function wrapperSandbox({ nightlyExit = 0, diskPct = 40 } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "oci-backup-wrap-"));
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  const write = (file, body) =>
+    fs.writeFileSync(file, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+  const nightly = path.join(root, "nightly.sh");
+  write(nightly, `echo "fake backup ran"; exit ${nightlyExit}`);
+  write(
+    path.join(bin, "df"),
+    `echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "/dev/sda 100 ${diskPct} 60 ${diskPct}% /"`,
+  );
+  write(path.join(bin, "curl"), `printf '%s\\n' "$@" >> "${root}/curl.log"`);
+  const envFile = path.join(root, ".env.functions");
+  fs.writeFileSync(
+    envFile,
+    "RESEND_API_KEY=re_test\nRESEND_FROM=Hungry <alerts@example.com>\nREPORT_DIGEST_TO=owner@example.com\n",
+  );
+  return { root, bin, nightly, envFile, curlLog: path.join(root, "curl.log") };
+}
+
+function runWrapper(sb, env = {}) {
+  return spawnSync("bash", [WRAPPER], {
+    env: {
+      PATH: `${sb.bin}:/usr/bin:/bin`,
+      HOME: sb.root,
+      NIGHTLY_SCRIPT: sb.nightly,
+      FUNCTIONS_ENV_FILE: sb.envFile,
+      BACKUP_DIR: path.join(sb.root, "backups"),
+      ...env,
+    },
+    encoding: "utf8",
+  });
+}
+
+test("a clean night sends no email and exits 0", () => {
+  const sb = wrapperSandbox();
+  const r = runWrapper(sb, { BACKUP_RCLONE_REMOTE: "oci:hungry-backups" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /backup-check ok/);
+  assert.equal(fs.existsSync(sb.curlLog), false, "no alert on a good night");
+});
+
+test("a failed backup, a VM-only copy or a full disk emails the owner and exits non-zero", () => {
+  const failed = wrapperSandbox({ nightlyExit: 1 });
+  const r1 = runWrapper(failed, { BACKUP_RCLONE_REMOTE: "oci:hungry-backups" });
+  assert.notEqual(r1.status, 0);
+  const sent = fs.readFileSync(failed.curlLog, "utf8");
+  assert.match(sent, /https:\/\/api\.resend\.com\/emails/);
+  assert.match(sent, /owner@example\.com/);
+  assert.match(sent, /nightly backup failed/);
+
+  const vmOnly = wrapperSandbox();
+  const r2 = runWrapper(vmOnly, {});
+  assert.notEqual(r2.status, 0);
+  assert.match(fs.readFileSync(vmOnly.curlLog, "utf8"), /exists only on the VM/);
+
+  const full = wrapperSandbox({ diskPct: 91 });
+  const r3 = runWrapper(full, { BACKUP_RCLONE_REMOTE: "oci:hungry-backups" });
+  assert.notEqual(r3.status, 0);
+  assert.match(fs.readFileSync(full.curlLog, "utf8"), /91% full/);
+});
+
+test("BACKUP_ALERT_TO overrides the digest recipient", () => {
+  const sb = wrapperSandbox({ nightlyExit: 1 });
+  runWrapper(sb, { BACKUP_RCLONE_REMOTE: "x:y", BACKUP_ALERT_TO: "ops@example.com" });
+  assert.match(fs.readFileSync(sb.curlLog, "utf8"), /ops@example\.com/);
+});

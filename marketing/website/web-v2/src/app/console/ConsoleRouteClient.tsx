@@ -47,6 +47,7 @@ async function readApiError(response: Response, fallback: string) {
 }
 
 type ClaimAction = "approve" | "reject" | "contacted";
+type DraftAction = "publish" | "reject";
 
 type DraftReviewSubmission = {
   decision: DishDraftDecision;
@@ -67,6 +68,7 @@ function RecordCard({
   canMutate,
   mutating,
   onClaimAction,
+  onContentDraftAction,
   onDraftAction,
   onTeamPatch,
   record,
@@ -76,6 +78,7 @@ function RecordCard({
   canMutate: boolean;
   mutating: boolean;
   onClaimAction: (claimId: string, action: ClaimAction, stall: string) => void;
+  onContentDraftAction: (draftId: string, action: DraftAction, dish: string, stall: string) => void;
   onDraftAction: (draftId: string, input: DraftReviewSubmission) => void;
   onTeamPatch: (memberId: string, input: { role?: ConsoleRole; status?: "active" | "suspended" }) => void;
   record: ConsoleRecord;
@@ -86,6 +89,8 @@ function RecordCard({
     section === "merchant-applications" &&
     record.metadata?.kind === "claim" &&
     OPEN_CLAIM_STATUSES.has(record.status ?? "");
+  const isOpenDraft = section === "content" && record.metadata?.kind === "dish_draft";
+  const draftHasPrice = record.metadata?.price !== "No price read";
   const isDishDraft =
     section === "stall-submissions" && record.metadata?.kind === "dish_draft";
   const isEditableDraft = isDishDraft && OPEN_DRAFT_STATUSES.has(record.status ?? "");
@@ -320,6 +325,27 @@ function RecordCard({
         </div>
       ) : null}
 
+      {isOpenDraft && canMutate ? (
+        <div className={styles.routeInlineActions}>
+          <button
+            className={styles.routeSecondaryButton}
+            disabled={!draftHasPrice}
+            onClick={() => onContentDraftAction(record.id, "publish", record.title, record.subtitle ?? "this stall")}
+            title={draftHasPrice ? undefined : "Add a price before publishing"}
+            type="button"
+          >
+            Publish dish
+          </button>
+          <button
+            className={styles.routeDangerButton}
+            onClick={() => onContentDraftAction(record.id, "reject", record.title, record.subtitle ?? "this stall")}
+            type="button"
+          >
+            Reject
+          </button>
+        </div>
+      ) : null}
+
       {section === "team" && canAdmin ? (
         <div className={styles.routeInlineActions}>
           <button
@@ -347,6 +373,7 @@ export default function ConsoleRouteClient({ initialSection }: { initialSection:
   const searchParams = useSearchParams();
   const [dataset, setDataset] = useState<ConsoleRouteDataset | null>(null);
   const [error, setError] = useState<string>("");
+  const [notice, setNotice] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [mutating, setMutating] = useState<boolean>(false);
   const [teamEmail, setTeamEmail] = useState<string>("");
@@ -518,6 +545,44 @@ export default function ConsoleRouteClient({ initialSection }: { initialSection:
     }
   };
 
+  const handleContentDraftAction = async (
+    draftId: string,
+    action: DraftAction,
+    dish: string,
+    stall: string,
+  ) => {
+    const question =
+      action === "publish"
+        ? `Publish ${dish} at ${stall}? Diners will see it once the dish list is next published.`
+        : `Reject ${dish} at ${stall}?`;
+    if (!confirm(question)) return;
+    setMutating(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/console/dish-drafts/${encodeURIComponent(draftId)}`, {
+        body: JSON.stringify({ action }),
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "x-hungry-csrf": "same-origin",
+        },
+        method: "POST",
+      });
+      if (!response.ok) throw new Error(await readApiError(response, "Unable to update this draft."));
+      await loadDataset();
+      setNotice(
+        action === "publish"
+          ? `${dish} is saved as a dish at ${stall}. It shows in the app after the next dish list publish.`
+          : `${dish} is rejected.`,
+      );
+    } catch (draftError) {
+      setError(draftError instanceof Error ? draftError.message : "Unable to update this draft.");
+    } finally {
+      setMutating(false);
+    }
+  };
+
   const handleClearWaitlist = async () => {
     if (!confirm("Clear all waitlist entries? This is audited and cannot be undone.")) return;
     setMutating(true);
@@ -567,6 +632,7 @@ export default function ConsoleRouteClient({ initialSection }: { initialSection:
       </div>
 
       {error ? <div className={styles.routeErrorState}>{error}</div> : null}
+      {notice ? <div className={styles.routeWarningList} role="status"><p>{notice}</p></div> : null}
 
       {dataset?.warnings.length ? (
         <div className={styles.routeWarningList}>
@@ -695,6 +761,7 @@ export default function ConsoleRouteClient({ initialSection }: { initialSection:
                   key={record.id}
                   mutating={mutating}
                   onClaimAction={handleClaimAction}
+                  onContentDraftAction={handleContentDraftAction}
                   onDraftAction={handleDraftAction}
                   onTeamPatch={handleTeamPatch}
                   record={record}
