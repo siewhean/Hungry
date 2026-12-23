@@ -237,7 +237,7 @@ test("Live Home Map reads native idle bounds and invalidates requests as the cam
   assert.match(map, /Jurong West Hawker Centre/);
 });
 
-test("Map is open to every diner from a List/Map toggle on Discover, guests included", () => {
+test("Map is open to every diner from the List/Map toggle on Home, guests included", () => {
   const discover = readHomeSource();
   const map = readRepoFile("src/app/screens/discover/HomeMapScreen.tsx");
   const toggle = readRepoFile("src/components/ui/SegmentedControl.tsx");
@@ -252,8 +252,8 @@ test("Map is open to every diner from a List/Map toggle on Discover, guests incl
     discover,
     /\{isUserMode \? null : \(\s*<View style=\{\{ marginTop: -spacing\[0\.5\] \}\}>/,
   );
-  assert.match(map, /<SavedViewSwitch[\s\S]*?value="map"[\s\S]*?onChange=\{backToList\}/);
-  // List always returns to the Discover tab, even when the stack below the map is Home.
+  assert.match(map, /accessibilityLabel="Go back"\s+onPress=\{backToList\}/);
+  // Back always returns to the Discover tab, even when the stack below the map is Home.
   const backToList =
     map.match(/const backToList = useCallback\([\s\S]*?\}, \[navigation\]\);/)?.[0] ?? "";
   assert.match(backToList, /navigation\.popTo\("MainTabs", \{ screen: "Discover" \}\)/);

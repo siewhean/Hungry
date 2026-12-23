@@ -7,7 +7,7 @@ import path from "node:path";
 
 const map = readRepoFile("src/app/screens/discover/HomeMapScreen.tsx");
 const surface = readRepoFile("src/components/map/MapSurface.tsx");
-const legend = readRepoFile("src/components/map/BuildingLegend.tsx");
+const placeTypeMenu = readRepoFile("src/components/map/EstablishmentDropdown.tsx");
 
 test("M8: tapping the map folds the sheet and leaves the camera alone", () => {
   assert.match(map, /onMapPress=\{\(\) => \{/);
@@ -15,19 +15,18 @@ test("M8: tapping the map folds the sheet and leaves the camera alone", () => {
   assert.doesNotMatch(map, /setMapCenter\(coordinate\)/);
 });
 
-test("M9: pins are coloured by building type and the legend draws the same mapping", () => {
+test("M9: pins are coloured by building type and the Place type menu shows the same colours", () => {
   assert.match(map, /accent: getBuildingPinColor\(item\.buildingType, palette\)/);
   assert.match(map, /accent: getClusterPinColor\(palette\)/);
   assert.doesNotMatch(map, /verificationStatus === "approved" \? palette\.orange/);
-  assert.match(legend, /getBuildingPinColor\("hawker_centre", palette\)/);
-  assert.match(legend, /Group of places/);
+  assert.match(placeTypeMenu, /getBuildingPinColor\(option\.value, palette\)/);
 });
 
 test("M10: a pin selects its card, a card swipe selects its pin, and an empty map says so", () => {
   assert.match(map, /setSelectedVenueId\(item\.id\)/);
   assert.match(map, /carouselRef\.current\?\.scrollTo/);
   assert.match(map, /onMomentumScrollEnd/);
-  assert.match(map, /No places here\. Zoom out or clear filters\./);
+  assert.match(map, /title: "No places here"/);
   // Cards read the same region as the pins.
   assert.match(map, /radiusMeters: cardRadiusMeters/);
   assert.match(map, /minRating: mapFilters\.topRated \? TOP_RATED_MIN_RATING : undefined/);
