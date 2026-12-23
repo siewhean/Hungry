@@ -10,6 +10,11 @@
  *
  * Usage:
  *   npx tsx scripts/taste/export-archetype-batches.mjs --area "jurong west" --batch-size 80
+ *
+ * Merchant free text (stall, description, category) is shown only for archetypes
+ * whose dishes all belong to one known venue id, and such archetypes are batched
+ * per venue. Pass --name-only to omit free text entirely and batch everything
+ * together. Prompts use random opaque ids; the id tables live in manifest.json.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -17,13 +22,20 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 
-const { normalizeDishArchetype } = await import(
+const { SYSTEM_PROMPT, normalizeDishArchetype } = await import(
   "../../supabase/functions/_shared/tasteTagging.ts"
 );
-const { buildWebChatPrompt } = await import("./batchCodec.ts");
-const { REMOTE_PSQL_READ, REMOTE_PSQL_READ_GZIP, assertSafeArea, buildAreaClause } = await import(
-  "./safety.mjs"
-);
+const {
+  REMOTE_PSQL_READ,
+  REMOTE_PSQL_READ_GZIP,
+  assertSafeArea,
+  assignOpaqueIds,
+  buildAreaClause,
+  buildUntrustedWebChatPrompt,
+  planIsolatedBatches,
+  resolveVenueIsolation,
+  sanitizeUntrustedText,
+} = await import("./safety.mjs");
 
 function parseArgs(argv) {
   const opts = {
@@ -32,12 +44,14 @@ function parseArgs(argv) {
     vm: process.env.HUNGRY_VM ?? "opc@129.146.6.204",
     vmKey: process.env.HUNGRY_VM_KEY ?? path.join(os.homedir(), ".ssh/matchday-c5-staging-oracle.key"),
     inputJson: null,
+    nameOnly: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--area" && argv[i + 1]) opts.area = argv[++i];
     else if (arg === "--batch-size" && argv[i + 1]) opts.batchSize = Math.max(10, Math.min(200, Number(argv[++i]) || 80));
     else if (arg === "--input" && argv[i + 1]) opts.inputJson = argv[++i];
+    else if (arg === "--name-only") opts.nameOnly = true;
   }
   opts.area = assertSafeArea(opts.area);
   return opts;
@@ -112,6 +126,7 @@ function fetchAreaDishesAndHomeTopFromOracle(opts, areaSlug) {
     from (
       select
         d.id as dish_id,
+        d.venue_id as venue_id,
         d.name as dish_name,
         left(coalesce(d.description, ''), 160) as description,
         v.name as venue_name,
@@ -180,7 +195,9 @@ function main() {
         archetypeKey: norm.archetypeKey,
         canonicalName: norm.canonicalName,
         foodCategory: d.food_type || undefined,
-        sampleVenue: d.venue_name,
+        freeText: null,
+        isolatedVenueId: null,
+        venueEntries: [],
         sampleDescription: d.description || undefined,
         hasPhotoCount: 0,
         mustOrderCount: 0,
@@ -190,6 +207,7 @@ function main() {
       };
       groupMap.set(norm.archetypeKey, group);
     }
+    group.venueEntries.push({ venue_id: d.venue_id, venue_name: d.venue_name });
     if (d.has_photo) group.hasPhotoCount += 1;
     if (d.must_order) group.mustOrderCount += 1;
     group.totalReviews += Number(d.review_count) || 0;
@@ -205,6 +223,18 @@ function main() {
   const isAll = areaSlug === "all-singapore";
   for (const group of groupMap.values()) {
     group.tier = classifyTier(group, homeTopDishIds, isAll);
+    // Free text is withheld unless every dish is from one known venue id (fails closed).
+    const isolation = opts.nameOnly ? { isolated: false } : resolveVenueIsolation(group.venueEntries);
+    if (isolation.isolated) {
+      group.isolatedVenueId = isolation.venueId;
+      group.freeText = {
+        venue: isolation.venueName,
+        description: sanitizeUntrustedText(group.sampleDescription, 100),
+        category: sanitizeUntrustedText(group.foodCategory, 60),
+      };
+    }
+    delete group.venueEntries;
+    delete group.sampleDescription;
   }
 
   const archetypes = Array.from(groupMap.values()).sort(
@@ -224,21 +254,40 @@ function main() {
     if (file.endsWith(".md")) fs.unlinkSync(path.join(promptsDir, file));
   }
 
-  const totalBatches = Math.ceil(archetypes.length / opts.batchSize);
-  for (let i = 0; i < totalBatches; i += 1) {
-    const slice = archetypes.slice(i * opts.batchSize, (i + 1) * opts.batchSize);
-    const content = buildWebChatPrompt(i + 1, totalBatches, slice);
+  const plan = planIsolatedBatches(archetypes, opts.batchSize, (a) => a.isolatedVenueId);
+  const totalBatches = plan.length;
+  const usedIds = new Set();
+  const manifestBatches = [];
+  plan.forEach((batch, i) => {
+    const idItems = assignOpaqueIds(
+      batch.items.map((a) => ({
+        archetypeKey: a.archetypeKey,
+        canonicalName: sanitizeUntrustedText(a.canonicalName, 80),
+        ...(a.freeText ?? {}),
+      })),
+      usedIds,
+    );
+    for (const a of batch.items) a.batch = i + 1;
+    manifestBatches.push({
+      batch: i + 1,
+      venueId: batch.venueId,
+      ids: Object.fromEntries(idItems.map(({ id, item }) => [id, item.archetypeKey])),
+    });
     fs.writeFileSync(
       path.join(promptsDir, `batch-${String(i + 1).padStart(2, "0")}.md`),
-      content,
+      buildUntrustedWebChatPrompt({
+        batchNumber: i + 1,
+        totalBatches,
+        systemPrompt: SYSTEM_PROMPT,
+        idItems,
+      }),
     );
-  }
+  });
 
   const tierStats = [1, 2, 3, 4, 5].map((tier) => {
     const matching = archetypes.filter((a) => a.tier === tier);
     const dishCount = matching.reduce((sum, a) => sum + a.dishes.length, 0);
-    const lastIdx = archetypes.reduce((last, a, idx) => (a.tier <= tier ? idx : last), -1);
-    const throughBatch = lastIdx >= 0 ? Math.floor(lastIdx / opts.batchSize) + 1 : 0;
+    const throughBatch = archetypes.reduce((max, a) => (a.tier <= tier ? Math.max(max, a.batch) : max), 0);
     return { tier, archetypes: matching.length, dishes: dishCount, throughBatch };
   });
 
@@ -250,6 +299,7 @@ function main() {
     batchSize: opts.batchSize,
     totalBatches,
     tierStats,
+    batches: manifestBatches,
     archetypes,
   };
   fs.writeFileSync(
@@ -270,6 +320,8 @@ function main() {
     `| Tier 3: Photo-Bearing Snacks/Desserts/Drinks | ${tierStats[2].archetypes} | ${tierStats[2].dishes} | \`batch-${String(tierStats[2].throughBatch).padStart(2, "0")}.md\` |`,
     `| Tier 4: No-Photo Main Meals | ${tierStats[3].archetypes} | ${tierStats[3].dishes} | \`batch-${String(tierStats[3].throughBatch).padStart(2, "0")}.md\` |`,
     `| Tier 5: Custom Cakes & No-Photo Treats | ${tierStats[4].archetypes} | ${tierStats[4].dishes} | \`batch-${String(tierStats[4].throughBatch).padStart(2, "0")}.md\` |`,
+    "",
+    "Each batch is either name-only dishes or dishes from a single venue; ids in the prompts are random and map back to archetypes through `manifest.json`.",
     "",
     "## Exact Workflow",
     "1. Paste `prompts/batch-01.md` (then `batch-02.md`, ...) into Gemini / ChatGPT / Claude web chat.",
