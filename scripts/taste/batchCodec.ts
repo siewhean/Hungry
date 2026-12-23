@@ -3,7 +3,6 @@
  */
 import {
   TASTE_AXES,
-  SYSTEM_PROMPT,
   applyDishModifierDeltas,
   validateAndSanitizeTasteTag,
 } from "../../supabase/functions/_shared/tasteTagging";
@@ -12,41 +11,6 @@ function clamp(value, min, max) {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed)) return min;
   return Math.min(max, Math.max(min, parsed));
-}
-
-export function buildWebChatPrompt(batchNumber, totalBatches, archetypes) {
-  const header = [
-    `# Hungry 6-Axis Dish Taste Batch ${String(batchNumber).padStart(2, "0")} / ${String(totalBatches).padStart(2, "0")} (${archetypes.length} dishes)`,
-    "",
-    "Copy everything below and paste into Gemini, ChatGPT, or Claude web chat.",
-    "Save the assistant's JSON reply into `responses/batch-" +
-      String(batchNumber).padStart(2, "0") +
-      ".json`.",
-    "",
-    "---",
-    "",
-    SYSTEM_PROMPT.trim(),
-    "",
-    "## Output Format (STRICT JSON ARRAY ONLY)",
-    "Return ONLY a JSON array (no markdown commentary needed) with one object per input `k`:",
-    '[{"k":"<exact_k>","s":[sweet,spicy,sour,salty,rich,aromatic],"c":0.85}]',
-    "- `s` must be 6 numbers in `[0..10]` (0.5 increments) in exact order: `[sweet, spicy, sour, salty, rich, aromatic]`.",
-    "- `c` is confidence in `[0..1]` (`>= 0.70` for recognizable dishes, `< 0.70` if ambiguous).",
-    "",
-    "## Dishes to Score",
-  ];
-
-  const rows = archetypes.map((a) => {
-    const parts = [`k="${a.archetypeKey}"`, `dish="${a.canonicalName}"`];
-    if (a.foodCategory) parts.push(`cat="${a.foodCategory}"`);
-    if (a.sampleVenue) parts.push(`stall="${a.sampleVenue}"`);
-    if (a.sampleDescription) {
-      parts.push(`desc="${String(a.sampleDescription).replace(/\s+/g, " ").slice(0, 100)}"`);
-    }
-    return `- ${parts.join(" | ")}`;
-  });
-
-  return [...header, ...rows, ""].join("\n");
 }
 
 /**

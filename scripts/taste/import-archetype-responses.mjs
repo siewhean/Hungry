@@ -18,9 +18,14 @@ const {
   expandScoredArchetypes,
   parseWebChatResponse,
 } = await import("./batchCodec.ts");
-const { REMOTE_PSQL_APPLY, REMOTE_PSQL_READ, assertSafeArea, buildAreaClause } = await import(
-  "./safety.mjs"
-);
+const {
+  REMOTE_PSQL_APPLY,
+  REMOTE_PSQL_READ,
+  assertSafeArea,
+  batchNumberFromFileName,
+  buildAreaClause,
+  createResponseMapper,
+} = await import("./safety.mjs");
 
 function parseArgs(argv) {
   const opts = {
@@ -74,6 +79,10 @@ function main() {
     process.exit(1);
   }
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  if (!Array.isArray(manifest.batches) || manifest.batches.length === 0) {
+    console.error("manifest.json has no per-batch id tables. Re-run export-archetype-batches.mjs.");
+    process.exit(1);
+  }
   if (opts.zipPath) {
     tmpExtractDir = path.join(os.tmpdir(), `hungry-taste-zip-${Date.now()}`);
     fs.mkdirSync(tmpExtractDir, { recursive: true });
@@ -88,14 +97,28 @@ function main() {
     return;
   }
 
-  const allScored = [];
+  // Answers are keyed by random per-batch ids; map them back through the manifest and
+  // reject unknown, wrong-batch and duplicate ids. Agent zip packs are answered by archetype
+  // key, so --zip additionally accepts the manifest's own keys (still unknown/duplicate-checked).
+  const mapper = createResponseMapper(manifest.batches, {
+    allowArchetypeKeys: opts.zipPath
+      ? new Set((manifest.archetypes ?? []).map((a) => a.archetypeKey))
+      : undefined,
+  });
   for (const filePath of files) {
     const raw = fs.readFileSync(filePath, "utf8");
     const parsed = parseWebChatResponse(raw);
-    console.log(`Parsed ${parsed.length} archetypes from ${path.basename(filePath)}`);
-    allScored.push(...parsed);
+    console.log(`Parsed ${parsed.length} answers from ${path.basename(filePath)}`);
+    mapper.accept(parsed, batchNumberFromFileName(path.basename(filePath)));
   }
   if (tmpExtractDir) fs.rmSync(tmpExtractDir, { recursive: true, force: true });
+  const { entries: allScored, rejected } = mapper.finish();
+  if (rejected.unknown || rejected.wrongBatch || rejected.duplicate) {
+    console.warn(
+      `Rejected answers: unknown id=${rejected.unknown}, id from another batch=${rejected.wrongBatch}, ` +
+        `duplicate id=${rejected.duplicate} (duplicated ids are dropped entirely).`,
+    );
+  }
 
   const { rows, matchedArchetypes, skippedLowConfidence, sanityAdjusted } =
     expandScoredArchetypes(manifest, allScored, opts.minConfidence);

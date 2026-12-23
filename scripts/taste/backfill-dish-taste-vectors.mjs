@@ -17,9 +17,15 @@ const {
   applyDishModifierDeltas,
   validateAndSanitizeTasteTag,
 } = await import("../../supabase/functions/_shared/tasteTagging.ts");
-const { assignOpaqueIds, buildPromptCandidate, buildUntrustedBatchPrompt, parseModelItems } = await import(
-  "./safety.mjs"
-);
+const {
+  assignOpaqueIds,
+  buildPromptCandidate,
+  buildUntrustedBatchPrompt,
+  parseModelItems,
+  pickScored,
+  planIsolatedBatches,
+  toNameOnly,
+} = await import("./safety.mjs");
 const { generateJson, resolveAi } = await import("../../supabase/functions/_shared/aiProvider.ts");
 
 function parseArgs(argv) {
@@ -58,6 +64,26 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, parsed));
 }
 
+/**
+ * Makes sure every row carries its venue id (the RPC returns only the venue name).
+ * Rows whose id cannot be found stay without one, which withholds their free text.
+ */
+async function attachVenueIds(client, rows) {
+  const missing = rows.filter((row) => !row.venue_id);
+  const ids = [...new Set(missing.map((row) => row.dish_id))];
+  const venueByDish = new Map();
+  for (let i = 0; i < ids.length; i += 200) {
+    // n-plus-one-ok: chunked .in() fetch, one call per 200 dishes
+    const { data, error } = await client.from("dishes").select("id, venue_id").in("id", ids.slice(i, i + 200));
+    if (error) {
+      console.warn(`venue id lookup failed (${error.message}); free text will be withheld for those dishes.`);
+      continue;
+    }
+    for (const row of data ?? []) venueByDish.set(row.id, row.venue_id);
+  }
+  for (const row of missing) row.venue_id = venueByDish.get(row.dish_id) ?? null;
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const ai = resolveAi((name) => process.env[name]);
@@ -93,6 +119,7 @@ async function main() {
   }
 
   const rows = dishes ?? [];
+  await attachVenueIds(client, rows);
   const groups = new Map();
   for (const dish of rows) {
     const norm = normalizeDishArchetype(dish.dish_name, dish.description, null);
@@ -101,7 +128,6 @@ async function main() {
         candidate: {
           archetypeKey: norm.archetypeKey,
           canonicalName: norm.canonicalName,
-          sampleVenue: dish.venue_name,
           description: dish.description,
           tasteTags: dish.taste_tags ?? [],
           price: Number(dish.price) || null,
@@ -120,56 +146,90 @@ async function main() {
 
   const vectorUpserts = [];
   let sanityAdjusted = 0;
+  let flaggedDeviations = 0;
+  const usedIds = new Set();
 
-  for (let i = 0; i < unique.length; i += opts.batchSize) {
-    const batchGroups = unique.slice(i, i + opts.batchSize);
-    // The model only ever sees opaque ids, so its answer cannot name a real archetype key.
-    const batch = assignOpaqueIds(batchGroups.map(buildPromptCandidate));
-    const result = await generateJson(ai, {
-      system: SYSTEM_PROMPT,
-      user: buildUntrustedBatchPrompt(batch),
-      schema: BATCH_OUTPUT_SCHEMA,
-      maxOutputTokens: 8000,
-    });
-    const { byId, rejected } = parseModelItems(
-      result,
-      batch.map(({ id }) => id),
-    );
-    if (rejected.unexpected || rejected.duplicate || rejected.malformed) {
-      console.warn(
-        `Batch ${Math.floor(i / opts.batchSize) + 1}: dropped model entries ` +
-          `(unexpected=${rejected.unexpected}, duplicate=${rejected.duplicate}, malformed=${rejected.malformed}).`,
-      );
-    }
+  // Every archetype is scored from its normalized name alone (baseline, batched together).
+  // Archetypes whose dishes all come from one known venue id are scored again with that
+  // venue's free text in a call that contains only that venue; a large disagreement with
+  // the baseline is flagged and the baseline score is kept.
+  const candidates = unique.map((group, index) => ({ ...buildPromptCandidate(group), index }));
+  const baselineScores = await scoreBatches(
+    planIsolatedBatches(
+      candidates.map((c) => ({ ...toNameOnly(c), index: c.index })),
+      opts.batchSize,
+    ),
+    "name-only",
+  );
+  const freeTextScores = await scoreBatches(
+    planIsolatedBatches(
+      candidates.filter((c) => c.venueId),
+      opts.batchSize,
+    ),
+    "single-venue",
+  );
 
-    for (const [index, { id }] of batch.entries()) {
-      const group = batchGroups[index];
-      const scored = byId.get(id);
-      if (!group || !scored) continue;
-      const baseScores = Object.fromEntries(
-        TASTE_AXES.map((axis) => [axis, clamp(scored[axis], 0, 10)]),
+  async function scoreBatches(batches, label) {
+    const scores = new Map();
+    for (const [n, plannedBatch] of batches.entries()) {
+      // Fresh random ids per call: the model never sees a real key and ids cannot be reused across calls.
+      const idItems = assignOpaqueIds(plannedBatch.items, usedIds);
+      const result = await generateJson(ai, {
+        system: SYSTEM_PROMPT,
+        user: buildUntrustedBatchPrompt(idItems),
+        schema: BATCH_OUTPUT_SCHEMA,
+        maxOutputTokens: 8000,
+      });
+      const { byId, rejected } = parseModelItems(
+        result,
+        idItems.map(({ id }) => id),
       );
-      const conf = clamp(scored.confidence, 0, 1);
-      for (const { dish, modifiers } of group.entries) {
-        const modScores = applyDishModifierDeltas(baseScores, modifiers);
-        const sanitized = validateAndSanitizeTasteTag(
-          { name: dish.dish_name, description: dish.description },
-          modScores,
-          conf,
+      if (rejected.unexpected || rejected.duplicate || rejected.malformed) {
+        console.warn(
+          `${label} call ${n + 1}/${batches.length}: dropped model entries ` +
+            `(unexpected=${rejected.unexpected}, duplicate=${rejected.duplicate}, malformed=${rejected.malformed}).`,
         );
-        if (sanitized.adjusted) sanityAdjusted += 1;
-        if (sanitized.confidence >= 0.7) {
-          vectorUpserts.push({
-            dish_id: dish.dish_id,
-            ...sanitized.scores,
-            confidence: sanitized.confidence,
-            source,
-            updated_at: new Date().toISOString(),
-          });
-        }
+      }
+      for (const { id, item } of idItems) {
+        const scored = byId.get(id);
+        if (scored) scores.set(item.index, scored);
+      }
+      console.log(`${label} call ${n + 1}/${batches.length}: ${byId.size}/${idItems.length} scored`);
+    }
+    return scores;
+  }
+
+  for (const [index, group] of unique.entries()) {
+    const { scored, flagged } = pickScored(baselineScores.get(index), freeTextScores.get(index));
+    if (flagged) flaggedDeviations += 1;
+    if (!scored) continue;
+    const baseScores = Object.fromEntries(
+      TASTE_AXES.map((axis) => [axis, clamp(scored[axis], 0, 10)]),
+    );
+    const conf = clamp(scored.confidence, 0, 1);
+    for (const { dish, modifiers } of group.entries) {
+      const modScores = applyDishModifierDeltas(baseScores, modifiers);
+      const sanitized = validateAndSanitizeTasteTag(
+        { name: dish.dish_name, description: dish.description },
+        modScores,
+        conf,
+      );
+      if (sanitized.adjusted) sanityAdjusted += 1;
+      if (sanitized.confidence >= 0.7) {
+        vectorUpserts.push({
+          dish_id: dish.dish_id,
+          ...sanitized.scores,
+          confidence: sanitized.confidence,
+          source,
+          updated_at: new Date().toISOString(),
+        });
       }
     }
-    console.log(`Batch ${Math.floor(i / opts.batchSize) + 1}: accumulated ${vectorUpserts.length} verified vectors`);
+  }
+  if (flaggedDeviations > 0) {
+    console.warn(
+      `${flaggedDeviations} archetype(s) scored far from their name-only baseline when venue text was included; baseline kept.`,
+    );
   }
 
   console.log(`Ready: ${vectorUpserts.length} verified vectors (${sanityAdjusted} sanity-adjusted).`);
