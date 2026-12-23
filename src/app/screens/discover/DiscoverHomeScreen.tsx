@@ -76,6 +76,7 @@ import { getDiscoverAreaCountLabel } from "@/features/discover/areaCount";
 import { useAreaVenueCount } from "@/features/discover/useAreaVenueCount";
 import { appendRailTail, RAIL_POOL_SIZE } from "@/features/discover/railPaging";
 import { useEndlessDishRail } from "@/features/discover/useEndlessDishRail";
+import { chipsAskForNonMains, isMainDish, keepMainDishes } from "@/features/discover/mainDishes";
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { orderHawkerClassics } from "@/features/discover/hawkerClassics";
 import { describeDietaryNeeds } from "@/features/discover/homeFilters";
@@ -434,17 +435,39 @@ export function DiscoverHomeScreen({
 
   const isLateNightMakanVisible = isLateNightHour(currentHour);
   const areaVenueIds = useMemo(() => new Set(areaVenues.map((venue) => venue.id)), [areaVenues]);
+  // Home's dish rows lead with proper dishes; sides, desserts and drinks come back only when a
+  // Dessert or Drinks chip asks for them.
+  const showsNonMains = chipsAskForNonMains(deferredDiscoverChipIds);
+  const feedCourseByDishId = useMemo(
+    () => new Map(supabaseFeedResults.map(({ dish }) => [dish.id, dish.course])),
+    [supabaseFeedResults],
+  );
+  const readBiteKind = useCallback(
+    (bite: Bite) => ({
+      name: bite.dishName,
+      course: feedCourseByDishId.get(bite.dishId),
+    }),
+    [feedCourseByDishId],
+  );
   const discoverBaseBites = useMemo(() => {
+    const inArea = (bite: Bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId);
     if (isSupabaseDataSource) {
-      return supabaseDiscoverBites.filter(
-        (bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId),
-      );
+      return keepMainDishes(supabaseDiscoverBites.filter(inArea), readBiteKind, showsNonMains);
     }
 
-    return getDiscoverBites(repository).filter(
-      (bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId),
+    return keepMainDishes(
+      getDiscoverBites(repository).filter(inArea),
+      readBiteKind,
+      showsNonMains,
     );
-  }, [areaVenueIds, isSupabaseDataSource, repository, supabaseDiscoverBites]);
+  }, [
+    areaVenueIds,
+    isSupabaseDataSource,
+    readBiteKind,
+    repository,
+    showsNonMains,
+    supabaseDiscoverBites,
+  ]);
   const biteDishLookup = isSupabaseDataSource ? repositoryLookup : repository;
   const allBiteCollections = useMemo(
     () =>
@@ -933,27 +956,31 @@ export function DiscoverHomeScreen({
   const moreBudget = useEndlessDishRail(
     endlessArea && { ...endlessArea, sort: "nearby", maxPrice: BUDGET_PRICE_CEILING - 0.01 },
   );
+  // Catalogue pages load only while no chip is on, so sides, desserts and drinks always stay out.
+  const isMainBite = useCallback((bite: Bite) => isMainDish({ name: bite.dishName }), []);
   const withMore = useCallback(
     (rail: Bite[], more: readonly Bite[]) =>
       more.length ? appendRailTail(rail, more, (bite) => bite.dishId, Infinity) : rail,
     [],
   );
   const quickBiteEndlessCards = useMemo(
-    () => withMore(quickBiteRailCards, moreNearby.bites),
-    [moreNearby.bites, quickBiteRailCards, withMore],
+    () => withMore(quickBiteRailCards, moreNearby.bites.filter(isMainBite)),
+    [isMainBite, moreNearby.bites, quickBiteRailCards, withMore],
   );
   const editorChoiceEndlessCards = useMemo(
     () =>
       withMore(
         editorChoiceRailCards,
         // The row promises 4.4+, so catalogue dishes below that stay out of it.
-        moreTopRated.bites.filter((bite) => bite.rating >= TOP_RATED_MIN_RATING),
+        moreTopRated.bites.filter(
+          (bite) => bite.rating >= TOP_RATED_MIN_RATING && isMainBite(bite),
+        ),
       ),
-    [editorChoiceRailCards, moreTopRated.bites, withMore],
+    [editorChoiceRailCards, isMainBite, moreTopRated.bites, withMore],
   );
   const budgetEndlessCards = useMemo(
-    () => withMore(budgetRailCards, moreBudget.bites),
-    [budgetRailCards, moreBudget.bites, withMore],
+    () => withMore(budgetRailCards, moreBudget.bites.filter(isMainBite)),
+    [budgetRailCards, isMainBite, moreBudget.bites, withMore],
   );
   const mealRailPagedCards = useMemo(
     () => railTail(mealRailCards, bitesForMealPeriod(tasteOrdered.bites, mealPeriod)),
