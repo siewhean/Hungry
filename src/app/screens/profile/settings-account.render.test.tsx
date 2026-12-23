@@ -309,7 +309,7 @@ test("row labels and values are not cut off at 2x text", async () => {
 
 // --- SET-3, SET-16 --------------------------------------------------------------------------
 
-test("Notifications has no Follow requests switch while followers are archived", async () => {
+test("Notifications has no switch for likes and follows while followers are archived", async () => {
   const push = getHungryService().push;
   stub(push, "getPreferences", async () => ({ ...DEFAULT_PUSH_PREFERENCES }));
   const flagValues = FEATURE_FLAGS as unknown as Record<string, boolean>;
@@ -317,7 +317,7 @@ test("Notifications has no Follow requests switch while followers are archived",
   flagValues.followConnectionsEnabled = false;
   try {
     const view = await render(createElement(StallAlertsSettings));
-    assert.equal(view.findByLabel("Follow requests"), null);
+    assert.equal(view.findByLabel("Likes and people you follow"), null);
     assert.ok(view.findByLabel("Mealtime ideas"));
     assert.ok(view.findByLabel("Push notifications"));
   } finally {
@@ -325,7 +325,7 @@ test("Notifications has no Follow requests switch while followers are archived",
   }
 });
 
-test("Notifications has a Follow requests switch that saves social_activity when followers are on", async () => {
+test("Notifications has one switch for likes and follows that saves social_activity when followers are on", async () => {
   const flagValues = FEATURE_FLAGS as unknown as Record<string, boolean>;
   const saved = flagValues.followConnectionsEnabled;
   flagValues.followConnectionsEnabled = true;
@@ -338,7 +338,7 @@ test("Notifications has a Follow requests switch that saves social_activity when
       return { ...DEFAULT_PUSH_PREFERENCES, ...next };
     });
     const view = await render(createElement(StallAlertsSettings));
-    const row = view.findByLabel("Follow requests");
+    const row = view.findByLabel("Likes and people you follow");
     await view.press(row);
     await view.settle();
     // The row toggles to the opposite of what it shows, so false proves it showed on (the default).

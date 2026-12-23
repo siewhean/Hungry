@@ -161,13 +161,10 @@ export function FollowRequestsScreen({ navigation }: Props) {
       {isLoading ? (
         <View style={{ alignItems: "center", paddingTop: spacing[3], gap: spacing[2] }}>
           <ActivityIndicator color={palette.orange} accessibilityLabel="Loading follow requests" />
-          <EmptyState
-            title="Loading follow requests"
-            body="Fetching people who asked to follow you."
-          />
         </View>
       ) : loadFailed ? (
         <EmptyState
+          kind="error"
           title="Couldn't load follow requests"
           body="Check your connection and try again."
           ctaLabel="Try again"

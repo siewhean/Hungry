@@ -1368,6 +1368,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
         edges={["top", "left", "right"]}
       >
         <EmptyState
+          kind="error"
           title="Couldn't load this stall"
           body="Check your connection and try again."
           ctaLabel="Retry"
@@ -1390,6 +1391,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
           edges={["top", "left", "right"]}
         >
           <EmptyState
+            kind="search"
             title="Stall not found"
             body="The stall you are looking for does not exist in our current directory."
             ctaLabel={navigation.canGoBack() ? "Go back" : "Go to Home"}
@@ -2896,6 +2898,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     ListEmptyComponent={
                       outletsQuery.trim().length > 0 ? (
                         <EmptyState
+                          kind="search"
                           title="No matching outlets"
                           body="Try another mall, building name, or unit number."
                         />

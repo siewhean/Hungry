@@ -322,6 +322,7 @@ export function SavedDishesSection({
       <View style={{ gap: spacing[3] }}>
         {kindControl}
         <EmptyState
+          kind="error"
           title="Couldn't load your saved dishes"
           body={`${saved.errorMessage ?? ""} Check your connection and try again.`.trim()}
           ctaLabel="Retry"
@@ -396,6 +397,7 @@ export function SavedDishesSection({
         </View>
       ) : unavailableCount > 0 ? (
         <EmptyState
+          kind="error"
           title="Saved dishes unavailable"
           body="Your saved dishes are not in the current catalog."
           ctaLabel="Discover dishes"

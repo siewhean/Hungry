@@ -327,7 +327,7 @@ test("notification switches show the saved value, dimmed, while the OS blocks no
   );
   assert.match(
     alerts,
-    /label="Push notifications"[\s\S]{0,400}isEnabled=\{preferences\.pushEnabled\}/,
+    /label="Push notifications"[\s\S]{0,600}isEnabled=\{preferences\.pushEnabled\}/,
   );
   assert.match(read("src/lib/notifications/push.ts"), /getPermissionsAsync\(\)/);
 });

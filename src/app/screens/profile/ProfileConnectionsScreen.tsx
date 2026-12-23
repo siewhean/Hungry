@@ -594,20 +594,15 @@ function ProfileConnectionsScreen({ navigation }: Props) {
           ? "You don't have any followers yet."
           : `${targetDisplayName} doesn't have any followers yet.`;
   const loadingTitle = isFollowingTab ? "Loading people you follow" : "Loading followers";
-  const loadingBody = isFollowingTab
-    ? isOwnProfile
-      ? "Fetching users you follow."
-      : `Fetching users ${targetDisplayName} follows.`
-    : `Fetching ${isOwnProfile ? "your" : `${targetDisplayName}'s`} followers.`;
 
   const emptyComponent = isLoadingConnections ? (
     <View style={{ alignItems: "center", paddingTop: spacing[3], gap: spacing[2] }}>
-      <ActivityIndicator color={palette.orange} />
-      <EmptyState title={loadingTitle} body={loadingBody} />
+      <ActivityIndicator color={palette.orange} accessibilityLabel={loadingTitle} />
     </View>
   ) : loadFailed ? (
     <View style={{ gap: spacing[3] }}>
       <EmptyState
+        kind="error"
         title={`Couldn't load ${title.toLowerCase()}`}
         body="Check your connection and try again."
       />

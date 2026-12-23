@@ -31,8 +31,8 @@ test("Mark all read sits in the header while there are unread updates, and clear
 
   const view = await renderScreen(ActivityInboxScreen as never, { name: "ActivityInbox" });
   const button = view.findByTestId("activity-mark-all-read");
-  assert.ok(button, "header shows Mark all read");
-  assert.match(button.textContent ?? "", /Mark all read/);
+  assert.ok(button, "header shows Read all");
+  assert.match(button.textContent ?? "", /Read all/);
 
   await view.press(button);
   assert.equal(view.findByTestId("activity-mark-all-read"), null, "gone once all are read");

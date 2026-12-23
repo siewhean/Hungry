@@ -29,6 +29,7 @@ import {
   AppSymbol,
   AppText,
   Button,
+  CircularGlassButton,
   Card,
   GlassSurface,
   Input,
@@ -1212,15 +1213,12 @@ export function ReviewScreen({ navigation, route }: Props) {
         scroll
         scrollRef={scrollRef}
         headerLeft={
-          <Pressable
-            accessibilityRole="button"
+          <CircularGlassButton
+            icon="back"
             accessibilityLabel="Cancel"
             accessibilityHint="Closes the editor and keeps your draft"
             onPress={cancelEditor}
-            style={{ minHeight: 44, minWidth: 44, justifyContent: "center" }}
-          >
-            <AppSymbol name="back" size={22} color={palette.text} />
-          </Pressable>
+          />
         }
         headerRight={
           <Button

@@ -99,9 +99,10 @@ test("Login leads with email and password, without an emailed code, and uses the
   const loginSource = readFileSync("src/app/screens/auth/LoginScreen.tsx", "utf8");
   assert.doesNotMatch(loginSource, /keyboardType="email-address"/);
   assert.doesNotMatch(loginSource, /textContentType="emailAddress"/);
-  assert.doesNotMatch(loginSource, /textContentType="password"/);
   assert.match(loginSource, /keyboardType="default"/);
-  assert.match(loginSource, /textContentType="none"/);
+  // Saved passwords fill in; the keyboard itself stays the default one.
+  assert.match(loginSource, /textContentType="username"/);
+  assert.match(loginSource, /textContentType="password"/);
 });
 
 test("an emailed code signs in: send, check your email, type the code, signed in", async () => {

@@ -237,6 +237,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
     return (
       <Screen title="Review">
         <EmptyState
+          kind="error"
           title="Couldn't load this review"
           body="Check your connection and try again."
           ctaLabel="Try again"

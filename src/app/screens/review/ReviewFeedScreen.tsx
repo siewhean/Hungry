@@ -999,6 +999,7 @@ export function ReviewFeedScreen({
             ListEmptyComponent={
               serviceLoadFailed ? (
                 <EmptyState
+                  kind="error"
                   title="Couldn't load reviews"
                   body="Check your connection and try again."
                   ctaLabel="Try again"
@@ -1006,6 +1007,7 @@ export function ReviewFeedScreen({
                 />
               ) : searchQuery ? (
                 <EmptyState
+                  kind="search"
                   title="No reviews found"
                   body={
                     serverSearchItems

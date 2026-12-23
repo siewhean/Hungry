@@ -132,7 +132,7 @@ test("P5-11, P5-12: trailing checkmark picker, Cancel and Save in the header, Ed
 
 test("P5-12: the shared back button draws chevron.backward on iOS (lucide arrow elsewhere)", () => {
   const header = read("src/components/ui/AppHeader.tsx");
-  assert.match(header, /<AppSymbol name="back"/);
+  assert.match(header, /<CircularGlassButton\s+icon="back"/);
   assert.doesNotMatch(header, /lucide-react-native/);
   assert.match(read("src/components/ui/AppSymbol.tsx"), /back: \{ ios: "chevron\.backward"/);
 });

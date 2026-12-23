@@ -2076,6 +2076,7 @@ function RawCatalogBrowseGrid({
                     // The limiter said slow down: a connection check would not help, and Retry waits.
                     <View style={{ gap: spacing[2] }}>
                       <EmptyState
+                        kind="error"
                         title="Too many searches"
                         body="You're searching faster than we can keep up. Wait a few seconds, then try again."
                       />
@@ -2101,6 +2102,7 @@ function RawCatalogBrowseGrid({
                     />
                   ) : error ? (
                     <EmptyState
+                      kind="error"
                       title="Catalog unavailable"
                       body="We couldn't load the catalog. Check your connection and try again."
                       errorMessage={error}

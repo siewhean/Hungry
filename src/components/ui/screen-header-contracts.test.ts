@@ -37,10 +37,7 @@ test("Screen header contract: shared app headers use one fixed title treatment",
   const expandableSearch = read("src/components/ui/ExpandableSearchLauncher.tsx");
 
   assert.match(screenSource, /<AppHeader/);
-  assert.match(
-    source,
-    /const \{ componentRadii, componentSizes, palette, spacing, typography \} = useHungryTheme\(\)/,
-  );
+  assert.match(source, /const \{ componentSizes, spacing, typography \} = useHungryTheme\(\)/);
   assert.match(source, /\.\.\.typography\.h1/);
   assert.match(source, /\.\.\.typography\.bodySmall/);
   assert.match(source, /titleStyle\?: TextStyle/);
@@ -50,8 +47,8 @@ test("Screen header contract: shared app headers use one fixed title treatment",
   assert.doesNotMatch(source, /lineHeight: 30/);
   assert.doesNotMatch(source, /fontWeight: "900"/);
   assert.match(source, /minHeight: componentSizes\.headerMinHeight/);
-  assert.match(source, /borderRadius: componentRadii\.iconButton/);
-  assert.match(source, /height: componentSizes\.headerBackButton/);
+  assert.match(source, /<CircularGlassButton\s+icon="back"/);
+  assert.match(source, /accessibilityRole="header"/);
   assert.doesNotMatch(screenSource, /paddingLeft: scrollBackVisible/);
   assert.doesNotMatch(screenSource, /paddingTop: scrollBackVisible/);
   assert.match(expandableSearch, /dismissOnTapAway = true/);

@@ -74,7 +74,7 @@ test("M7: the inbox shows an error banner, skeleton, mark-all and paging; the st
   const store = read("src/store/useActivityStore.ts");
   assert.match(inbox, /groupActivityUpdates\(/);
   // Mark all read is the header's trailing action (Apple design pass), not a button in the list.
-  assert.match(inbox, /right=\{\s*updatesHaveUnread \? \(\s*<Button\s*label="Mark all read"/);
+  assert.match(inbox, /right=\{\s*updatesHaveUnread \? \(\s*<Button\s*label="Read all"/);
   assert.match(inbox, /Show older updates/);
   assert.match(inbox, /<Skeleton/);
   assert.match(inbox, /`Unread\. /);

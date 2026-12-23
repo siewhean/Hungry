@@ -124,6 +124,7 @@ export function SavedSearchResults({
   if (search.status === "error") {
     return (
       <EmptyState
+        kind="error"
         title="Couldn't search your saved items"
         body="Check your connection and try again."
         ctaLabel="Retry"
@@ -208,6 +209,7 @@ export function SavedSearchResults({
   if (results.total === 0) {
     return (
       <EmptyState
+        kind="search"
         title="No matches"
         body={`Nothing you saved or reviewed matches "${search.query}".`}
         ctaLabel="Clear search"

@@ -239,8 +239,8 @@ export function LoginScreen({ navigation, route }: Props) {
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="default"
-                  textContentType="none"
-                  autoComplete="off"
+                  textContentType="username"
+                  autoComplete="email"
                   returnKeyType="next"
                   submitBehavior="submit"
                   onSubmitEditing={() => passwordRef.current?.focus()}
@@ -284,8 +284,8 @@ export function LoginScreen({ navigation, route }: Props) {
                     label={AUTH_COPY.login.passwordLabel}
                     keyboardType="default"
                     secureTextEntry={!showPassword}
-                    textContentType="none"
-                    autoComplete="off"
+                    textContentType="password"
+                    autoComplete="current-password"
                     returnKeyType="go"
                     onSubmitEditing={() => void handleLogin()}
                     value={value}

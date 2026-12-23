@@ -825,6 +825,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           </View>
           {dishLoadFailed ? (
             <EmptyState
+              kind="error"
               title="Couldn't load this dish"
               body="Check your connection and try again."
               ctaLabel="Try again"
@@ -832,6 +833,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             />
           ) : (
             <EmptyState
+              kind="search"
               title="We can't find this dish"
               body="It may have been removed or renamed by the stall. Try searching for it instead."
               ctaLabel="Search dishes"

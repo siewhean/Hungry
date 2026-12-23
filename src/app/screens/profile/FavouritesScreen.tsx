@@ -446,6 +446,7 @@ function SavedPostsSection({ onOpenPost }: { onOpenPost: (postId: string) => voi
     if (loadFailed) {
       return (
         <EmptyState
+          kind="error"
           title="Couldn't load saved posts"
           body="Check your connection and try again."
           ctaLabel="Retry"
@@ -564,6 +565,7 @@ function VisitedStallsList({
   if (state.status === "error") {
     return (
       <EmptyState
+        kind="error"
         title="Couldn't load visited stalls"
         body="Check your connection and try again."
         ctaLabel="Retry"
@@ -581,6 +583,7 @@ function VisitedStallsList({
   if (state.stalls.length === 0) {
     return state.missingCount > 0 ? (
       <EmptyState
+        kind="error"
         title="Couldn't show your visited stalls"
         body={describeMissingStalls(state.missingCount)}
         ctaLabel="Retry"
@@ -736,6 +739,7 @@ function SavedStallsList({
   if (state.status === "error") {
     return (
       <EmptyState
+        kind="error"
         title="Couldn't load saved stalls"
         body="Check your connection and try again."
         ctaLabel="Retry"
@@ -756,6 +760,7 @@ function SavedStallsList({
     // Every saved id came back with no stall: say so, rather than "No saved stalls yet".
     return state.missingCount > 0 ? (
       <EmptyState
+        kind="error"
         title="Couldn't show your saved stalls"
         body={describeMissingStalls(state.missingCount)}
         ctaLabel="Retry"
@@ -831,6 +836,7 @@ function SavedListsSection({
   if (failed && lists.length === 0) {
     return (
       <EmptyState
+        kind="error"
         title="Couldn't load your lists"
         body="Check your connection and try again."
         ctaLabel="Retry"

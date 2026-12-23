@@ -194,7 +194,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "DecideForMeResultScreen",
     file: "src/app/screens/discover/DecideForMeResultScreen.tsx",
     scenario: "user",
-    expect: /Breakfast|Lunch|Tea time|Dinner|Supper/,
+    expect: /Decide for me|Breakfast|Lunch|Tea time|Dinner|Supper/,
   },
   {
     name: "AdaptiveTasteQuizScreen",

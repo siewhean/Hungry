@@ -357,7 +357,11 @@ function PostComposerScreenInner({ navigation, route }: Props) {
               );
             })
           ) : (
-            <EmptyState title="No dishes found" body="Try a dish name or stall name." />
+            <EmptyState
+              kind="search"
+              title="No dishes found"
+              body="Try a dish name or stall name."
+            />
           )}
         </View>
       </Screen>
