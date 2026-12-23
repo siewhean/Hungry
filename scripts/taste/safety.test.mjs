@@ -14,6 +14,7 @@ import {
   buildUntrustedWebChatPrompt,
   createResponseMapper,
   maxAxisDeviation,
+  mergeBaselineAndFreeText,
   parseModelItems,
   pickScored,
   planIsolatedBatches,
@@ -224,7 +225,7 @@ test("parseModelItems tolerates a missing or malformed result", () => {
   assert.equal(parseModelItems({ items: "nope" }, ["a"]).byId.size, 0);
 });
 
-const base = { sweet: 2, spicy: 5, sour: 1, salty: 6, rich: 5, aromatic: 7 };
+const base = { sweet: 2, spicy: 5, sour: 1, salty: 6, rich: 5, aromatic: 7, confidence: 0.85 };
 
 test("pickScored prefers venue-aware scores unless they deviate from the baseline", () => {
   assert.equal(maxAxisDeviation(base, { ...base, spicy: 7.5 }), 2.5);
@@ -237,6 +238,26 @@ test("pickScored prefers venue-aware scores unless they deviate from the baselin
   assert.deepEqual(pickScored(base, { ...base, spicy: Number.NaN }), { scored: base, flagged: true });
 });
 
+test("pickScored caps free-text confidence at the baseline's", () => {
+  const lower = { ...base, spicy: 6, confidence: 0.75 };
+  assert.equal(pickScored(base, lower).scored.confidence, 0.75);
+  const slightlyHigher = { ...base, spicy: 6, confidence: 0.9 };
+  const picked = pickScored(base, slightlyHigher);
+  assert.equal(picked.flagged, false);
+  assert.equal(picked.scored.confidence, 0.85);
+  assert.equal(picked.scored.spicy, 6);
+});
+
+test("pickScored keeps the baseline when free text is more confident or crosses the gate alone", () => {
+  const boosted = { ...base, confidence: 0.99 };
+  assert.deepEqual(pickScored(base, boosted), { scored: base, flagged: true });
+  const weakBase = { ...base, confidence: 0.5 };
+  const gateCrosser = { ...base, confidence: 0.7 };
+  assert.deepEqual(pickScored(weakBase, gateCrosser), { scored: weakBase, flagged: true });
+  assert.deepEqual(pickScored(base, { ...base, confidence: undefined }), { scored: base, flagged: true });
+  assert.deepEqual(pickScored({ ...base, confidence: undefined }, base), { scored: { ...base, confidence: undefined }, flagged: true });
+});
+
 test("batchNumberFromFileName only recognises single batch-NN files", () => {
   assert.equal(batchNumberFromFileName("batch-07.json"), 7);
   assert.equal(batchNumberFromFileName("Batch-120.md"), 120);
@@ -245,26 +266,32 @@ test("batchNumberFromFileName only recognises single batch-NN files", () => {
 });
 
 const batches = [
-  { batch: 1, venueId: null, ids: { qa: "chicken-rice", qb: "laksa" } },
-  { batch: 2, venueId: "v1", ids: { qc: "satay" } },
+  { batch: 1, kind: "names", venueId: null, ids: { qa: "chicken-rice", qb: "laksa" } },
+  { batch: 2, kind: "names", venueId: null, ids: { qd: "satay" } },
+  { batch: 3, kind: "venue", venueId: "v1", ids: { qc: "satay" } },
 ];
-const answer = (archetypeKey) => ({ archetypeKey, scores: { sweet: 1 }, confidence: 0.9 });
+const answer = (archetypeKey, extra = {}) => ({ archetypeKey, scores: { sweet: 1 }, confidence: 0.9, ...extra });
 
-test("createResponseMapper maps ids back to archetype keys per batch", () => {
+test("createResponseMapper maps ids back to archetype keys and kinds per batch", () => {
   const mapper = createResponseMapper(batches);
   mapper.accept([answer("qa"), answer("qb")], 1);
-  mapper.accept([answer("qc")], 2);
+  mapper.accept([answer("qd")], 2);
+  mapper.accept([answer("qc")], 3);
   const { entries, rejected } = mapper.finish();
-  assert.deepEqual(entries.map((e) => e.archetypeKey).sort(), ["chicken-rice", "laksa", "satay"]);
-  assert.deepEqual(rejected, { unknown: 0, wrongBatch: 0, duplicate: 0 });
+  assert.deepEqual(
+    entries.map((e) => `${e.kind}:${e.archetypeKey}`).sort(),
+    ["names:chicken-rice", "names:laksa", "names:satay", "venue:satay"],
+  );
+  assert.deepEqual(rejected, { unknown: 0, wrongBatch: 0, duplicate: 0, mixed: 0 });
 });
 
-test("createResponseMapper rejects unknown ids, raw keys, and ids from another batch", () => {
+test("createResponseMapper rejects unknown ids, raw keys by default, and ids from another batch", () => {
   const mapper = createResponseMapper(batches);
-  mapper.accept([answer("zz"), answer("chicken-rice"), answer("qc")], 1);
+  mapper.accept([answer("zz"), answer("qc")], 1);
+  mapper.accept([answer("laksa")], 1);
   const { entries, rejected } = mapper.finish();
   assert.equal(entries.length, 0);
-  assert.deepEqual(rejected, { unknown: 2, wrongBatch: 1, duplicate: 0 });
+  assert.deepEqual(rejected, { unknown: 2, wrongBatch: 1, duplicate: 0, mixed: 0 });
 });
 
 test("createResponseMapper drops ids answered twice, in one file or across files", () => {
@@ -276,14 +303,43 @@ test("createResponseMapper drops ids answered twice, in one file or across files
   assert.equal(rejected.duplicate, 2);
 });
 
-test("createResponseMapper accepts manifest archetype keys only when explicitly allowed", () => {
-  const strict = createResponseMapper(batches);
-  strict.accept([answer("laksa")], null);
-  assert.equal(strict.finish().entries.length, 0);
+test("createResponseMapper raw keys need allowRawKeys and obey the same batch check", () => {
+  const raw = createResponseMapper(batches, { allowRawKeys: true });
+  raw.accept([answer("laksa"), answer("not-in-manifest")], 1);
+  raw.accept([answer("chicken-rice")], 2);
+  const { entries, rejected } = raw.finish();
+  assert.deepEqual(entries.map((e) => [e.archetypeKey, e.kind]), [["laksa", "names"]]);
+  assert.deepEqual(rejected, { unknown: 1, wrongBatch: 1, duplicate: 0, mixed: 0 });
 
-  const zip = createResponseMapper(batches, { allowArchetypeKeys: new Set(["laksa"]) });
-  zip.accept([answer("laksa"), answer("not-in-manifest")], null);
-  const { entries, rejected } = zip.finish();
-  assert.deepEqual(entries.map((e) => e.archetypeKey), ["laksa"]);
-  assert.equal(rejected.unknown, 1);
+  const unrestricted = createResponseMapper(batches, { allowRawKeys: true });
+  unrestricted.accept([answer("laksa")], null);
+  assert.equal(unrestricted.finish().entries.length, 1);
+});
+
+test("createResponseMapper rejects a file that mixes raw keys with opaque ids", () => {
+  const mapper = createResponseMapper(batches, { allowRawKeys: true });
+  mapper.accept([answer("qa"), answer("laksa")], null);
+  const { entries, rejected } = mapper.finish();
+  assert.equal(entries.length, 0);
+  assert.equal(rejected.mixed, 2);
+});
+
+test("mergeBaselineAndFreeText refuses free text without a baseline and compares the rest", () => {
+  const scores = { sweet: 2, spicy: 5, sour: 1, salty: 6, rich: 5, aromatic: 7 };
+  const entry = (archetypeKey, kind, over = {}) => ({ archetypeKey, kind, scores: { ...scores, ...over }, confidence: 0.85 });
+  const { entries, refusedNoBaseline, flagged } = mergeBaselineAndFreeText([
+    entry("a", "names"),
+    entry("a", "venue", { spicy: 6 }),
+    entry("b", "names"),
+    entry("b", "venue", { spicy: 10 }),
+    entry("c", "names"),
+    entry("d", "venue"),
+  ]);
+  const byKey = Object.fromEntries(entries.map((e) => [e.archetypeKey, e]));
+  assert.deepEqual(Object.keys(byKey).sort(), ["a", "b", "c"]);
+  assert.equal(byKey.a.scores.spicy, 6);
+  assert.equal(byKey.b.scores.spicy, 5);
+  assert.equal(byKey.c.scores.spicy, 5);
+  assert.equal(refusedNoBaseline, 1);
+  assert.equal(flagged, 1);
 });

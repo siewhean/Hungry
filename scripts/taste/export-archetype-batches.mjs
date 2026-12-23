@@ -11,10 +11,12 @@
  * Usage:
  *   npx tsx scripts/taste/export-archetype-batches.mjs --area "jurong west" --batch-size 80
  *
- * Merchant free text (stall, description, category) is shown only for archetypes
- * whose dishes all belong to one known venue id, and such archetypes are batched
- * per venue. Pass --name-only to omit free text entirely and batch everything
- * together. Prompts use random opaque ids; the id tables live in manifest.json.
+ * By default prompts carry only the normalized dish name. With --with-free-text,
+ * archetypes whose dishes all belong to one known venue id are also exported in
+ * per-venue batches with stall/description/category; every archetype still gets
+ * a name-only item, and the import compares the two answers. Each manifest batch
+ * has a `kind` ("names" or "venue"). Prompts use random opaque ids; the id
+ * tables live in manifest.json.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -44,14 +46,14 @@ function parseArgs(argv) {
     vm: process.env.HUNGRY_VM ?? "opc@129.146.6.204",
     vmKey: process.env.HUNGRY_VM_KEY ?? path.join(os.homedir(), ".ssh/matchday-c5-staging-oracle.key"),
     inputJson: null,
-    nameOnly: false,
+    withFreeText: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--area" && argv[i + 1]) opts.area = argv[++i];
     else if (arg === "--batch-size" && argv[i + 1]) opts.batchSize = Math.max(10, Math.min(200, Number(argv[++i]) || 80));
     else if (arg === "--input" && argv[i + 1]) opts.inputJson = argv[++i];
-    else if (arg === "--name-only") opts.nameOnly = true;
+    else if (arg === "--with-free-text") opts.withFreeText = true;
   }
   opts.area = assertSafeArea(opts.area);
   return opts;
@@ -224,7 +226,7 @@ function main() {
   for (const group of groupMap.values()) {
     group.tier = classifyTier(group, homeTopDishIds, isAll);
     // Free text is withheld unless every dish is from one known venue id (fails closed).
-    const isolation = opts.nameOnly ? { isolated: false } : resolveVenueIsolation(group.venueEntries);
+    const isolation = opts.withFreeText ? resolveVenueIsolation(group.venueEntries) : { isolated: false };
     if (isolation.isolated) {
       group.isolatedVenueId = isolation.venueId;
       group.freeText = {
@@ -254,7 +256,16 @@ function main() {
     if (file.endsWith(".md")) fs.unlinkSync(path.join(promptsDir, file));
   }
 
-  const plan = planIsolatedBatches(archetypes, opts.batchSize, (a) => a.isolatedVenueId);
+  // Every archetype gets a name-only item (the baseline). Free text goes only into
+  // per-venue batches, which never contain another venue's items.
+  const plan = [
+    ...planIsolatedBatches(archetypes, opts.batchSize, () => null).map((b) => ({ ...b, kind: "names" })),
+    ...planIsolatedBatches(
+      archetypes.filter((a) => a.isolatedVenueId),
+      opts.batchSize,
+      (a) => a.isolatedVenueId,
+    ).map((b) => ({ ...b, kind: "venue" })),
+  ];
   const totalBatches = plan.length;
   const usedIds = new Set();
   const manifestBatches = [];
@@ -263,13 +274,14 @@ function main() {
       batch.items.map((a) => ({
         archetypeKey: a.archetypeKey,
         canonicalName: sanitizeUntrustedText(a.canonicalName, 80),
-        ...(a.freeText ?? {}),
+        ...(batch.kind === "venue" ? (a.freeText ?? {}) : {}),
       })),
       usedIds,
     );
-    for (const a of batch.items) a.batch = i + 1;
+    if (batch.kind === "names") for (const a of batch.items) a.batch = i + 1;
     manifestBatches.push({
       batch: i + 1,
+      kind: batch.kind,
       venueId: batch.venueId,
       ids: Object.fromEntries(idItems.map(({ id, item }) => [id, item.archetypeKey])),
     });
@@ -321,7 +333,7 @@ function main() {
     `| Tier 4: No-Photo Main Meals | ${tierStats[3].archetypes} | ${tierStats[3].dishes} | \`batch-${String(tierStats[3].throughBatch).padStart(2, "0")}.md\` |`,
     `| Tier 5: Custom Cakes & No-Photo Treats | ${tierStats[4].archetypes} | ${tierStats[4].dishes} | \`batch-${String(tierStats[4].throughBatch).padStart(2, "0")}.md\` |`,
     "",
-    "Each batch is either name-only dishes or dishes from a single venue; ids in the prompts are random and map back to archetypes through `manifest.json`.",
+    "Batches of kind `names` carry only dish names; with `--with-free-text`, extra `venue` batches carry one venue's text each. Ids in the prompts are random and map back to archetypes through `manifest.json`.",
     "",
     "## Exact Workflow",
     "1. Paste `prompts/batch-01.md` (then `batch-02.md`, ...) into Gemini / ChatGPT / Claude web chat.",

@@ -249,18 +249,33 @@ export function maxAxisDeviation(a, b) {
   return Math.max(...SCORE_AXES.map((axis) => Math.abs(Number(a[axis]) - Number(b[axis]))));
 }
 
+export const CONFIDENCE_GATE = 0.7;
+const CONFIDENCE_MARGIN = 0.1;
+
 /**
- * Chooses between a free-text-informed score and the name-only baseline. Without
- * a baseline nothing is trusted; a missing free-text score falls back to the
- * baseline; a deviation above `threshold` on any axis is flagged and the
- * baseline wins.
+ * Chooses between a free-text-informed score and the name-only baseline (both are
+ * objects with the six axes plus `confidence`). Without a baseline nothing is
+ * trusted. A missing free-text score falls back to the baseline. The baseline
+ * also wins, flagged, when the axes deviate by more than `threshold`, when the
+ * free-text confidence is not comparable, when it exceeds the baseline's by more
+ * than a small margin, or when it alone would clear the confidence gate. When
+ * free text is used, its confidence is capped at the baseline's.
  */
 export function pickScored(baseline, freeText, threshold = 3) {
   if (!baseline) return { scored: null, flagged: false };
   if (!freeText) return { scored: baseline, flagged: false };
+  const baseConf = Number(baseline.confidence);
+  const freeConf = Number(freeText.confidence);
   const deviation = maxAxisDeviation(baseline, freeText);
-  if (!Number.isFinite(deviation) || deviation > threshold) return { scored: baseline, flagged: true };
-  return { scored: freeText, flagged: false };
+  const suspicious =
+    !Number.isFinite(deviation) ||
+    deviation > threshold ||
+    !Number.isFinite(baseConf) ||
+    !Number.isFinite(freeConf) ||
+    freeConf > baseConf + CONFIDENCE_MARGIN ||
+    (freeConf >= CONFIDENCE_GATE && baseConf < CONFIDENCE_GATE);
+  if (suspicious) return { scored: baseline, flagged: true };
+  return { scored: { ...freeText, confidence: Math.min(baseConf, freeConf) }, flagged: false };
 }
 
 const BATCH_FILE_RE = /^batch-(\d+)\.(?:json|txt|md)$/i;
@@ -275,51 +290,90 @@ export function batchNumberFromFileName(fileName) {
  * Maps parsed web-chat answers (whose `archetypeKey` field holds the opaque id)
  * back to real archetype keys using the manifest's per-batch id tables. Unknown
  * ids, ids from another batch than the file's, and ids answered more than once
- * (across all files) are rejected.
+ * (across all files) are rejected. Each batch has a kind: "names" (baseline) or
+ * "venue" (free text for one venue); an archetype may be answered once per kind.
  *
- * @param {Array<{batch: number, ids: Record<string,string>}>} batches
- * @param {{ allowArchetypeKeys?: Set<string> }} [options] keys of the manifest
- *   accepted verbatim, for agent zip packs that are answered by archetype key.
+ * Raw archetype keys (agent zip packs) are refused unless `allowRawKeys` is set;
+ * they get the same batch check, against the batch that holds that archetype's
+ * name-only item, and a file may not mix raw keys with opaque ids.
+ *
+ * @param {Array<{batch: number, kind?: string, venueId?: string|null, ids: Record<string,string>}>} batches
  */
 export function createResponseMapper(batches, options = {}) {
   const idTable = new Map();
+  const rawKeyBatch = new Map();
   for (const batch of batches ?? []) {
+    const kind = batch.kind ?? (batch.venueId ? "venue" : "names");
     for (const [id, archetypeKey] of Object.entries(batch.ids ?? {})) {
-      idTable.set(id, { batch: batch.batch, archetypeKey });
+      idTable.set(id, { batch: batch.batch, archetypeKey, kind });
+      if (kind === "names") rawKeyBatch.set(archetypeKey, batch.batch);
     }
   }
   const accepted = new Map();
   const duplicates = new Set();
-  const rejected = { unknown: 0, wrongBatch: 0, duplicate: 0 };
+  const rejected = { unknown: 0, wrongBatch: 0, duplicate: 0, mixed: 0 };
 
   return {
     accept(entries, batchNumber = null) {
+      const isId = (entry) => idTable.has(entry.archetypeKey);
+      const isRaw = (entry) => !isId(entry) && rawKeyBatch.has(entry.archetypeKey);
+      if (entries.some(isId) && entries.some(isRaw)) {
+        rejected.mixed += entries.length;
+        return;
+      }
       for (const entry of entries) {
-        const hit = idTable.get(entry.archetypeKey);
-        let archetypeKey;
-        if (hit) {
-          if (batchNumber !== null && hit.batch !== batchNumber) {
-            rejected.wrongBatch += 1;
-            continue;
-          }
-          archetypeKey = hit.archetypeKey;
-        } else if (options.allowArchetypeKeys?.has(entry.archetypeKey)) {
-          archetypeKey = entry.archetypeKey;
-        } else {
+        let hit = idTable.get(entry.archetypeKey);
+        if (!hit && options.allowRawKeys && rawKeyBatch.has(entry.archetypeKey)) {
+          hit = { batch: rawKeyBatch.get(entry.archetypeKey), archetypeKey: entry.archetypeKey, kind: "names" };
+        }
+        if (!hit) {
           rejected.unknown += 1;
           continue;
         }
-        if (accepted.has(archetypeKey)) {
-          duplicates.add(archetypeKey);
+        if (batchNumber !== null && hit.batch !== batchNumber) {
+          rejected.wrongBatch += 1;
+          continue;
+        }
+        const slot = `${hit.kind}:${hit.archetypeKey}`;
+        if (accepted.has(slot)) {
+          duplicates.add(slot);
           rejected.duplicate += 1;
           continue;
         }
-        accepted.set(archetypeKey, { ...entry, archetypeKey });
+        accepted.set(slot, { ...entry, archetypeKey: hit.archetypeKey, kind: hit.kind });
       }
     },
     finish() {
-      for (const key of duplicates) accepted.delete(key);
+      for (const slot of duplicates) accepted.delete(slot);
       return { entries: [...accepted.values()], rejected };
     },
   };
+}
+
+/**
+ * Combines name-only ("names") and single-venue ("venue") answers per archetype
+ * with pickScored. A venue answer without a name-only baseline is refused.
+ *
+ * @param {Array<{archetypeKey: string, kind: string, scores: object, confidence: number}>} entries
+ */
+export function mergeBaselineAndFreeText(entries) {
+  const toScored = (entry) => ({ ...entry.scores, confidence: entry.confidence });
+  const baselines = new Map();
+  const venues = new Map();
+  for (const entry of entries) (entry.kind === "venue" ? venues : baselines).set(entry.archetypeKey, entry);
+  const merged = [];
+  let refusedNoBaseline = 0;
+  let flagged = 0;
+  for (const key of venues.keys()) {
+    if (!baselines.has(key)) refusedNoBaseline += 1;
+  }
+  for (const [key, baseline] of baselines) {
+    const venue = venues.get(key);
+    const { scored, flagged: wasFlagged } = pickScored(toScored(baseline), venue ? toScored(venue) : undefined);
+    if (wasFlagged) flagged += 1;
+    if (!scored) continue;
+    const { confidence, ...scores } = scored;
+    merged.push({ archetypeKey: key, scores: Object.fromEntries(SCORE_AXES.map((axis) => [axis, scores[axis]])), confidence });
+  }
+  return { entries: merged, refusedNoBaseline, flagged };
 }

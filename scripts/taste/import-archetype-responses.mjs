@@ -7,6 +7,9 @@
  * Usage:
  *   npx tsx scripts/taste/import-archetype-responses.mjs --area "jurong west" --dry-run
  *   npx tsx scripts/taste/import-archetype-responses.mjs --area "jurong west" --apply-oracle
+ *
+ * Answers are keyed by the opaque ids in manifest.json. --allow-raw-keys also accepts
+ * archetype keys (agent zip packs); a file may not mix raw keys with ids.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -25,6 +28,7 @@ const {
   batchNumberFromFileName,
   buildAreaClause,
   createResponseMapper,
+  mergeBaselineAndFreeText,
 } = await import("./safety.mjs");
 
 function parseArgs(argv) {
@@ -33,6 +37,7 @@ function parseArgs(argv) {
     minConfidence: 0.7,
     applyOracle: false,
     zipPath: null,
+    allowRawKeys: false,
     vm: process.env.HUNGRY_VM ?? "opc@129.146.6.204",
     vmKey: process.env.HUNGRY_VM_KEY ?? path.join(os.homedir(), ".ssh/matchday-c5-staging-oracle.key"),
   };
@@ -41,6 +46,7 @@ function parseArgs(argv) {
     if (arg === "--area" && argv[i + 1]) opts.area = argv[++i];
     else if (arg === "--min-confidence" && argv[i + 1]) opts.minConfidence = Number(argv[++i]) || 0.7;
     else if (arg === "--zip" && argv[i + 1]) opts.zipPath = argv[++i];
+    else if (arg === "--allow-raw-keys") opts.allowRawKeys = true;
     else if (arg === "--apply-oracle") opts.applyOracle = true;
     else if (arg === "--dry-run") opts.applyOracle = false;
   }
@@ -98,13 +104,8 @@ function main() {
   }
 
   // Answers are keyed by random per-batch ids; map them back through the manifest and
-  // reject unknown, wrong-batch and duplicate ids. Agent zip packs are answered by archetype
-  // key, so --zip additionally accepts the manifest's own keys (still unknown/duplicate-checked).
-  const mapper = createResponseMapper(manifest.batches, {
-    allowArchetypeKeys: opts.zipPath
-      ? new Set((manifest.archetypes ?? []).map((a) => a.archetypeKey))
-      : undefined,
-  });
+  // reject unknown, wrong-batch and duplicate ids. Raw archetype keys need --allow-raw-keys.
+  const mapper = createResponseMapper(manifest.batches, { allowRawKeys: opts.allowRawKeys });
   for (const filePath of files) {
     const raw = fs.readFileSync(filePath, "utf8");
     const parsed = parseWebChatResponse(raw);
@@ -112,11 +113,20 @@ function main() {
     mapper.accept(parsed, batchNumberFromFileName(path.basename(filePath)));
   }
   if (tmpExtractDir) fs.rmSync(tmpExtractDir, { recursive: true, force: true });
-  const { entries: allScored, rejected } = mapper.finish();
-  if (rejected.unknown || rejected.wrongBatch || rejected.duplicate) {
+  const { entries: answered, rejected } = mapper.finish();
+  if (rejected.unknown || rejected.wrongBatch || rejected.duplicate || rejected.mixed) {
     console.warn(
       `Rejected answers: unknown id=${rejected.unknown}, id from another batch=${rejected.wrongBatch}, ` +
-        `duplicate id=${rejected.duplicate} (duplicated ids are dropped entirely).`,
+        `duplicate id=${rejected.duplicate} (duplicated ids are dropped entirely), ` +
+        `in files mixing raw keys with ids=${rejected.mixed}.`,
+    );
+  }
+  // Single-venue answers must be backed by a name-only answer and stay close to it.
+  const { entries: allScored, refusedNoBaseline, flagged } = mergeBaselineAndFreeText(answered);
+  if (refusedNoBaseline || flagged) {
+    console.warn(
+      `Free-text answers: ${refusedNoBaseline} refused (no name-only baseline), ` +
+        `${flagged} flagged for deviating from the baseline (baseline kept).`,
     );
   }
 
