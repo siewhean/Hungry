@@ -102,6 +102,13 @@ const MEAL_WORDS = [
   "pizza",
   "steak",
   "set meal",
+  // Savoury "cakes" and kueh that are meals, not desserts.
+  "carrot cake",
+  "radish cake",
+  "yam cake",
+  "chai tow kway",
+  "chwee kueh",
+  "kueh pie tee",
   "combo",
   "sandwich",
   "chicken",

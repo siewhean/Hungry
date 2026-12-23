@@ -15,6 +15,11 @@ test("proper dishes are mains", () => {
     "Sweet and Sour Pork",
     "Hokkien Mee",
     "Bak Chor Mee",
+    "Carrot Cake",
+    "Fried Carrot Cake (Black)",
+    "Chai Tow Kway",
+    "Radish Cake",
+    "Chwee Kueh",
   ]) {
     assert.equal(isMainDish({ name }), true, name);
   }
