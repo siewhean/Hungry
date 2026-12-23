@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const RELEASED_ENVS = new Set(["staging", "production"]);
@@ -129,6 +129,20 @@ function writeReleasedAndroidManifest(root) {
   writeFileSync(manifestPath, contents);
 }
 
+/**
+ * Android push needs Firebase Cloud Messaging: Expo cannot hand out an Android push token without
+ * google-services.json. The file stays out of git; on EAS it comes from the GOOGLE_SERVICES_JSON
+ * file environment variable (eas env:create --name GOOGLE_SERVICES_JSON --type file ...), which
+ * EAS sets to the path of the uploaded file. android/app/build.gradle applies the Google services
+ * plugin only when the file is there, so builds without it still work, just without Android push.
+ */
+function writeGoogleServicesFile(root, env) {
+  const source = env.GOOGLE_SERVICES_JSON;
+  if (!source || !existsSync(source)) return false;
+  copyFileSync(source, path.join(root, "android", "app", "google-services.json"));
+  return true;
+}
+
 function applyReleasedProfile(root, profile) {
   if (!profile.isReleased) return;
   writeReleasedPackageJson(root);
@@ -147,6 +161,14 @@ if (process.argv.includes("--print-config")) {
 // Do not mutate a developer checkout when the hook is invoked outside an EAS platform build.
 if (process.env.EAS_BUILD_PLATFORM) {
   applyReleasedProfile(process.cwd(), profile);
+  if (process.env.EAS_BUILD_PLATFORM === "android") {
+    const copied = writeGoogleServicesFile(process.cwd(), process.env);
+    process.stdout.write(
+      copied
+        ? "Added google-services.json for Android push.\n"
+        : "No GOOGLE_SERVICES_JSON file variable: this Android build cannot receive push.\n",
+    );
+  }
   process.stdout.write(
     `Configured ${profile.appEnv} native profile for ${process.env.EAS_BUILD_PLATFORM}.\n`,
   );

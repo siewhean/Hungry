@@ -28,7 +28,7 @@ test("meal-time suggestions: opt-in, skip users already active today, open Decid
   assert.match(worker, /isMealtime \? MEALTIME_STALE_AFTER_MS : STALE_AFTER_MS/);
   assert.match(
     worker,
-    /isMealtime && activeTodayUserIds\.has\(job\.user_id\)\) skipReason = "already_active"/,
+    /isMealtime && recentlyActiveUserIds\.has\(job\.user_id\)\) skipReason = "already_active"/,
   );
 
   const linking = createRootLinking("hungry://", () => ({

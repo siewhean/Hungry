@@ -1,6 +1,7 @@
 // @ts-nocheck
 /* eslint-disable import/no-unresolved */
 import { reportFunctionError, serveWithSentry } from "../_shared/sentry.ts";
+import { databaseApiUrl } from "../_shared/databaseUrl.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.52.0";
 import { timingSafeEqual } from "../_shared/timingSafeEqual.ts";
 import { TIMEOUT_MS } from "../_shared/timeouts.ts";
@@ -13,8 +14,8 @@ import { TIMEOUT_MS } from "../_shared/timeouts.ts";
 // and is not sold out, the review (if any) is not hidden by moderation, outside
 // the user's quiet hours (Singapore time; consumer pushes only), under their
 // weekly cap (consumer pushes only), and not older than 48 hours (two hours
-// for meal-time suggestions, which are also skipped once the user has opened
-// the app that Singapore day). Low-rating
+// for meal-time suggestions, which are also skipped when the user opened the
+// app in the last three hours). Low-rating
 // alerts open Merchant Centre, so they are only sent when the
 // MERCHANT_ALERTS_ENABLED secret is "true" (set it when Merchant Centre ships).
 
@@ -42,9 +43,24 @@ const STALE_AFTER_MS = 48 * 60 * 60 * 1000;
 const MEALTIME_STALE_AFTER_MS = 2 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+// Android channels, one per kind of push, so a person can mute one kind in system settings
+// without muting the rest. The app creates the same channels (src/lib/notifications/push.ts).
 const ANDROID_CHANNEL_ID = "stall-updates";
+const ANDROID_CHANNELS: Record<string, string> = {
+  mealtime: "meal-picks",
+  mealtime_paused: "meal-picks",
+  weekly_picks: "weekly-picks",
+  social_follow_request: "social",
+  social_like_digest: "social",
+  social_new_dishes_digest: "social",
+};
 const MERCHANT_LOW_RATING = "merchant_low_rating";
 const MEALTIME = "mealtime";
+// The one-off "we'll pause meal picks" push. It needs only the master switch, since meal picks
+// were just turned off, and it never counts toward the weekly cap.
+const MEALTIME_PAUSED = "mealtime_paused";
+// A meal pick is skipped when the person opened Hungry this recently: they are already deciding.
+const RECENTLY_ACTIVE_MS = 3 * 60 * 60 * 1000;
 // A follow request is something a person is waiting on, so it never counts toward the
 // weekly cap and is never held back by it. Like digests (one a day) do count.
 const SOCIAL_FOLLOW_REQUEST = "social_follow_request";
@@ -194,7 +210,7 @@ serveWithSentry("send-notifications", async (request) => {
     return toJson(401, { error: "unauthorized" });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const supabaseUrl = databaseApiUrl();
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (!supabaseUrl || !serviceRoleKey) {
     return toJson(500, { error: "missing_supabase_env" });
@@ -272,7 +288,7 @@ serveWithSentry("send-notifications", async (request) => {
       .from("notification_jobs")
       .select("user_id")
       .in("status", ["sent", "accepted", "delivery_unknown"])
-      .not("category", "in", `(${MERCHANT_LOW_RATING},${SOCIAL_FOLLOW_REQUEST})`)
+      .not("category", "in", `(${MERCHANT_LOW_RATING},${SOCIAL_FOLLOW_REQUEST},${MEALTIME_PAUSED})`)
       .gte("sent_at", new Date(now.getTime() - WEEK_MS).toISOString())
       .in("user_id", userIds),
     client.from("reviews").select("id").in("id", reviewIds),
@@ -287,8 +303,8 @@ serveWithSentry("send-notifications", async (request) => {
       .in("merchant_account_id", merchantAccountIds),
     client
       .from("user_activity_days")
-      .select("user_id")
-      .eq("activity_date", singaporeDate(now))
+      .select("user_id, first_seen_at, last_seen_at")
+      .gte("activity_date", singaporeDate(new Date(now.getTime() - 24 * 60 * 60 * 1000)))
       .in("user_id", userIds),
   ]);
 
@@ -303,10 +319,17 @@ serveWithSentry("send-notifications", async (request) => {
       await writeJobs(ids, { status: "pending", attempts }, "sending");
     throw new Error("notification_lookup_failed");
   }
-  const [prefs, tokens, dishes, recentSent, reviews, hiddenReviews, merchantPrefs, activeToday] =
+  const [prefs, tokens, dishes, recentSent, reviews, hiddenReviews, merchantPrefs, activeDays] =
     lookupResults.map((result) => result.data ?? []);
 
-  const activeTodayUserIds = new Set((activeToday ?? []).map((row) => row.user_id));
+  const recentlyActiveUserIds = new Set(
+    (activeDays ?? [])
+      .filter((row) => {
+        const seen = Date.parse(row.last_seen_at ?? row.first_seen_at ?? "");
+        return Number.isFinite(seen) && now.getTime() - seen < RECENTLY_ACTIVE_MS;
+      })
+      .map((row) => row.user_id),
+  );
   const prefsByUser = new Map((prefs ?? []).map((row) => [row.user_id, row]));
   const dishesById = new Map((dishes ?? []).map((row) => [row.id, row]));
   const liveReviewIds = new Set((reviews ?? []).map((row) => row.id));
@@ -349,6 +372,7 @@ serveWithSentry("send-notifications", async (request) => {
     const isWeeklyPicks = job.category === "weekly_picks";
     const isLowRating = job.category === MERCHANT_LOW_RATING;
     const isMealtime = job.category === MEALTIME;
+    const isMealtimePaused = job.category === MEALTIME_PAUSED;
     const isSocial = job.category.startsWith("social_");
     const isFollowRequest = job.category === SOCIAL_FOLLOW_REQUEST;
     const dish = job.dish_id ? dishesById.get(job.dish_id) : null;
@@ -357,7 +381,8 @@ serveWithSentry("send-notifications", async (request) => {
     if (!pref.push_enabled) skipReason = "master_push_off";
     else if (isLowRating && !merchantAlertsEnabled) skipReason = "merchant_alerts_disabled";
     else if (
-      isLowRating
+      !isMealtimePaused &&
+      (isLowRating
         ? lowRatingOffAccounts.has(job.merchant_account_id)
         : isSocial
           ? !pref.social_activity
@@ -365,7 +390,7 @@ serveWithSentry("send-notifications", async (request) => {
             ? !pref.mealtime_suggestions
             : isWeeklyPicks
               ? !pref.weekly_picks
-              : !pref.stall_updates
+              : !pref.stall_updates)
     )
       skipReason = "opted_out";
     else if (
@@ -373,19 +398,21 @@ serveWithSentry("send-notifications", async (request) => {
       (isMealtime ? MEALTIME_STALE_AFTER_MS : STALE_AFTER_MS)
     )
       skipReason = "stale";
-    else if (isMealtime && activeTodayUserIds.has(job.user_id)) skipReason = "already_active";
+    else if (isMealtime && recentlyActiveUserIds.has(job.user_id)) skipReason = "already_active";
     else if (
       isLowRating
         ? !liveReviewIds.has(job.review_id)
         : !isMealtime &&
           !isWeeklyPicks &&
           !isSocial &&
+          !isMealtimePaused &&
           (!dish || isSoldOut(dish.availability_flags))
     )
       skipReason = "no_longer_relevant";
     else if (
       !isLowRating &&
       !isFollowRequest &&
+      !isMealtimePaused &&
       (sentThisWeek.get(job.user_id) ?? 0) >= pref.weekly_cap
     )
       skipReason = "weekly_cap";
@@ -406,7 +433,7 @@ serveWithSentry("send-notifications", async (request) => {
     for (const registration of tokensByUser.get(job.user_id) ?? []) {
       messages.push({ registration, job });
     }
-    if (!isLowRating && !isFollowRequest) {
+    if (!isLowRating && !isFollowRequest && !isMealtimePaused) {
       sentThisWeek.set(job.user_id, (sentThisWeek.get(job.user_id) ?? 0) + 1);
     }
   }
@@ -451,7 +478,7 @@ serveWithSentry("send-notifications", async (request) => {
             to: registration.token,
             title: job.title,
             body: job.body,
-            channelId: ANDROID_CHANNEL_ID,
+            channelId: ANDROID_CHANNELS[job.category] ?? ANDROID_CHANNEL_ID,
             data: { url: job.deep_link, notificationId: job.id, category: job.category },
           })),
         ),
