@@ -11,13 +11,9 @@ import {
 } from "react-native";
 import Animated, {
   FadeIn,
-  FadeOut,
-  LinearTransition,
   runOnJS,
   useAnimatedScrollHandler,
-  useAnimatedStyle,
   useSharedValue,
-  withTiming,
 } from "react-native-reanimated";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
@@ -45,15 +41,15 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { PhotoPager } from "@/components/dish/PhotoPager";
+import { StallAboutCard, type StallAboutRow } from "@/components/detail/StallAboutCard";
+import { StallFactCard } from "@/components/detail/StallFactCard";
 import { ShareSymbol } from "@/components/dish/dishSymbols";
 import {
-  ChevronDownSymbol,
   ChevronRightSymbol,
   ChevronUpSymbol,
   DirectionsSymbol,
   EmailSymbol,
   HelpSymbol,
-  HoursSymbol,
   PhoneSymbol,
   SavedCountSymbol,
   WebsiteSymbol,
@@ -68,7 +64,6 @@ import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import {
   CaptionPreview,
   OwnReviewActions,
-  RatingSummary,
   ReviewPhotoStrip,
   ReviewReaderActions,
 } from "@/components/review";
@@ -158,7 +153,6 @@ import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { recordVerifiedVisit } from "@/features/passport/verifiedVisit";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { EASE_OUT } from "@/lib/motion/presets";
 import { selectHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { useUIStore } from "@/store/useUIStore";
@@ -304,7 +298,9 @@ function RelatedStallRail({
             style={{ width: 152 }}
           >
             <Card style={{ padding: spacing[3], gap: spacing[1], flex: 1 }}>
-              <AppText variant="bodySmallBold">{stall.name}</AppText>
+              <AppText variant="bodySmallBold" numberOfLines={2}>
+                {toDisplayName(stall.name)}
+              </AppText>
               {stall.unitNumber ? (
                 <AppText variant="micro" style={{ color: palette.textSecondary }}>
                   {stall.unitNumber}
@@ -603,19 +599,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const [statusClock, setStatusClock] = useState(() => Date.now());
   const [activeMenuCategory, setActiveMenuCategory] = useState(ALL_MENU_CATEGORY);
   const [activeDietaryFlags, setActiveDietaryFlags] = useState<string[]>([]);
-  const [hoursExpanded, setHoursExpanded] = useState(false);
-  const hoursChevronProgress = useSharedValue(0);
-  useEffect(() => {
-    hoursChevronProgress.set(
-      withTiming(hoursExpanded ? 1 : 0, {
-        duration: reduceMotion ? 0 : 220,
-        easing: EASE_OUT,
-      }),
-    );
-  }, [hoursChevronProgress, hoursExpanded, reduceMotion]);
-  const hoursChevronStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${hoursChevronProgress.get() * 180}deg` }],
-  }));
   const filteredOutlets = useMemo(() => {
     const query = outletsQuery.trim().toLowerCase();
     if (!query) return otherOutlets;
@@ -625,12 +608,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
         .some((field) => field!.toLowerCase().includes(query)),
     );
   }, [otherOutlets, outletsQuery]);
-  const [activeJumpTab, setActiveJumpTab] = useState<"overview" | "menu" | "reviews">("overview");
+  const [activeJumpTab, setActiveJumpTab] = useState<"menu" | "reviews" | "about">("menu");
   const [menuQuery, setMenuQuery] = useState("");
   const [visibleMenuItemCount, setVisibleMenuItemCount] = useState(INITIAL_MENU_ITEM_COUNT);
   const contentBodyLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const menuSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const reviewsSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
+  const aboutSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
   const trackedStallViewId = useRef<string | null>(null);
   const trackedPromotionEvents = useRef<Set<string>>(new Set());
@@ -1469,32 +1453,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
       staleVenue ||
       !openInfo.todayRows.some((day) => day.label === row.label && day.text === row.text),
   );
-  const hoursHeader = (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1.5] }}>
-      <HoursSymbol
-        color={
-          openInfo.isOpen && !openUnconfirmed && !staleVenue
-            ? palette.successText
-            : palette.orangeText
-        }
-        size={16}
-      />
-      <AppText
-        variant="bodyBold"
-        tone={openInfo.isOpen && !openUnconfirmed && !staleVenue ? "success" : "default"}
-        // A long closure message wraps instead of being cut off at large text sizes.
-        numberOfLines={3}
-        style={{ flex: 1 }}
-      >
-        {operatingStatusLabel}
-      </AppText>
-      {hoursExpandable ? (
-        <Animated.View style={hoursChevronStyle}>
-          <ChevronDownSymbol color={palette.textSecondary} size={18} />
-        </Animated.View>
-      ) : null}
-    </View>
-  );
   const heroFallback = (
     <StallHeroFallback
       name={displayName}
@@ -1635,8 +1593,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
     reviewsSectionLayoutRef.current = { y, height };
   };
 
-  const scrollToOverview = () => {
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  const scrollToAbout = () => {
+    const offset = sectionScrollOffset(
+      contentBodyLayoutRef.current,
+      aboutSectionLayoutRef.current,
+      insets.top + 60,
+    );
+    if (offset !== undefined) scrollRef.current?.scrollTo({ y: offset, animated: true });
   };
 
   const scrollToMenu = () => {
@@ -1677,6 +1640,72 @@ export function StallDetailScreen({ navigation, route }: Props) {
     );
   };
 
+  const openRelatedStall = (nextVenueId: string) =>
+    navigation.push("StallDetail", { venueId: nextVenueId });
+  const aboutRows: StallAboutRow[] = [];
+  if (streetAddress) {
+    aboutRows.push({
+      id: "address",
+      label: "Address",
+      value: streetAddress,
+      icon: <DirectionsSymbol color={palette.textSecondary} size={20} />,
+      accessibilityLabel: `Open maps for ${streetAddress}`,
+      onPress: openStallMaps,
+    });
+  }
+  const contactPhone = merchantProfile?.contactPhone;
+  if (contactPhone) {
+    aboutRows.push({
+      id: "call",
+      label: "Call",
+      value: formatSgPhone(contactPhone),
+      icon: <PhoneSymbol color={palette.textSecondary} size={20} />,
+      accessibilityLabel: `Call ${displayName} on ${formatSgPhone(contactPhone)}`,
+      onPress: () => openMerchantContact("phone", contactPhone),
+    });
+  }
+  if (websiteLink) {
+    aboutRows.push({
+      id: "website",
+      label: "Website",
+      value: formatWebsiteLabel(websiteLink.url),
+      icon: <WebsiteSymbol color={palette.textSecondary} size={20} />,
+      accessibilityLabel: `Open ${displayName} website`,
+      accessibilityRole: "link",
+      onPress: () => openMerchantWebLink(websiteLink.platform, websiteLink.url),
+    });
+  }
+  if (instagramLink) {
+    aboutRows.push({
+      id: "instagram",
+      label: "Instagram",
+      icon: <AppSymbol name="camera" color={palette.textSecondary} size={20} />,
+      accessibilityLabel: `Open ${displayName} on Instagram`,
+      accessibilityRole: "link",
+      onPress: () => openMerchantWebLink(instagramLink.platform, instagramLink.url),
+    });
+  }
+  if (facebookLink) {
+    aboutRows.push({
+      id: "facebook",
+      label: "Facebook",
+      icon: <WebsiteSymbol color={palette.textSecondary} size={20} />,
+      accessibilityLabel: `Open ${displayName} on Facebook`,
+      accessibilityRole: "link",
+      onPress: () => openMerchantWebLink(facebookLink.platform, facebookLink.url),
+    });
+  }
+  const contactEmail = merchantProfile?.contactEmail;
+  if (contactEmail) {
+    aboutRows.push({
+      id: "email",
+      label: "Email",
+      icon: <EmailSymbol color={palette.textSecondary} size={20} />,
+      accessibilityLabel: `Email ${displayName}`,
+      accessibilityRole: "link",
+      onPress: () => openMerchantContact("email", contactEmail),
+    });
+  }
   // The merchant "share" counts a completed share, not an opened sheet.
   const recordMerchantShare = () => {
     recordStallSignal(venue.id, "share");
@@ -1982,141 +2011,16 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   </View>
                 ) : null}
 
-                {/* 2-up Bento summary tiles (Rating + Open/Hours), Apple Maps / Dolores Park style */}
-                <Animated.View
-                  layout={
-                    reduceMotion ? undefined : LinearTransition.duration(240).easing(EASE_OUT)
-                  }
-                  style={{ flexDirection: hoursExpanded ? "column" : "row", gap: spacing[3] }}
-                >
-                  {ratingSummary ? (
-                    <PressableScale
-                      accessibilityRole="button"
-                      accessibilityLabel={`Rated ${ratingSummary.rating.toFixed(1)} out of 5 from ${ratingSummary.reviewCount} dish ${ratingSummary.reviewCount === 1 ? "rating" : "ratings"}`}
-                      accessibilityHint={
-                        showDeferredDetailControls ? "Scrolls to the reviews" : undefined
-                      }
-                      disabled={!showDeferredDetailControls}
-                      onPress={scrollToReviews}
-                      style={[
-                        {
-                          backgroundColor: palette.bgSoft,
-                          borderColor: palette.border,
-                          borderRadius: radii.xl,
-                          borderWidth: StyleSheet.hairlineWidth,
-                          flex: hoursExpanded ? undefined : 1,
-                          gap: spacing[1],
-                          justifyContent: "center",
-                          minHeight: 84,
-                          padding: spacing[3],
-                        },
-                        componentCornerCurve,
-                      ]}
-                    >
-                      <RatingSummary
-                        rating={ratingSummary.rating}
-                        count={ratingSummary.reviewCount}
-                        noun="dish rating"
-                      />
-                    </PressableScale>
-                  ) : null}
-
-                  <Animated.View
-                    layout={
-                      reduceMotion ? undefined : LinearTransition.duration(240).easing(EASE_OUT)
-                    }
-                    style={[
-                      {
-                        backgroundColor: palette.bgSoft,
-                        borderColor: palette.border,
-                        borderRadius: radii.xl,
-                        borderWidth: StyleSheet.hairlineWidth,
-                        flex: hoursExpanded ? undefined : ratingSummary ? 1.25 : 1,
-                        gap: spacing[1],
-                        justifyContent: "space-between",
-                        minHeight: 84,
-                        padding: spacing[3],
-                      },
-                      componentCornerCurve,
-                    ]}
-                  >
-                    {stallIsEmpty ? (
-                      <AppText variant="micro" tone="muted">
-                        Opening hours
-                      </AppText>
-                    ) : null}
-                    {hoursExpandable ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Opening hours, ${operatingStatusLabel}`}
-                        accessibilityHint={
-                          hoursExpanded ? "Hides the week" : "Shows every day's hours"
-                        }
-                        accessibilityState={{ expanded: hoursExpanded }}
-                        onPress={() => setHoursExpanded((open) => !open)}
-                        hitSlop={{ bottom: 10, top: 10 }}
-                        style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
-                      >
-                        {hoursHeader}
-                      </Pressable>
-                    ) : (
-                      <View
-                        accessible
-                        accessibilityLabel={`Opening hours, ${operatingStatusLabel}`}
-                      >
-                        {hoursHeader}
-                      </View>
-                    )}
-                    {!staleVenue && openInfo.todayRows.length > 0 ? (
-                      <AppText variant="micro" tone="secondary" numberOfLines={2}>
-                        {openInfo.todayRows[0].label}: {openInfo.todayRows[0].text}
-                      </AppText>
-                    ) : null}
-                    {hoursExpanded ? (
-                      <Animated.View
-                        entering={reduceMotion ? undefined : FadeIn.duration(200)}
-                        exiting={reduceMotion ? undefined : FadeOut.duration(140)}
-                        style={{
-                          borderTopColor: palette.border,
-                          borderTopWidth: StyleSheet.hairlineWidth,
-                          gap: spacing[2],
-                          marginTop: spacing[2],
-                          paddingTop: spacing[3],
-                        }}
-                      >
-                        {hoursRows.map((row) => {
-                          const isToday =
-                            !staleVenue &&
-                            openInfo.todayRows.some((today) => today.label === row.label);
-                          return (
-                            <View
-                              key={`${row.label}-${row.text}`}
-                              accessible
-                              accessibilityLabel={`${row.label}, ${row.text}`}
-                              style={{
-                                flexDirection: "row",
-                                justifyContent: "space-between",
-                              }}
-                            >
-                              <AppText
-                                variant={isToday ? "bodySmallBold" : "bodySmall"}
-                                tone={isToday ? "default" : "secondary"}
-                              >
-                                {row.label}
-                              </AppText>
-                              <AppText
-                                variant={isToday ? "bodySmallBold" : "bodySmall"}
-                                tone={isToday ? "default" : "secondary"}
-                              >
-                                {row.text}
-                              </AppText>
-                            </View>
-                          );
-                        })}
-                      </Animated.View>
-                    ) : null}
-                  </Animated.View>
-                </Animated.View>
+                <StallFactCard
+                  key={venue.id}
+                  rating={ratingSummary}
+                  onPressRating={showDeferredDetailControls ? scrollToReviews : undefined}
+                  hoursLabel={operatingStatusLabel}
+                  isOpen={openInfo.isOpen && !openUnconfirmed && !staleVenue}
+                  today={staleVenue ? [] : openInfo.todayRows}
+                  week={hoursRows}
+                  expandable={hoursExpandable}
+                />
 
                 {/* Only when the hours card does not already say it. */}
                 {!staleVenue && openInfo.extraNotice ? (
@@ -2125,429 +2029,45 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   </AppText>
                 ) : null}
 
-                {/* Circular Quick-Action Row (Dolores Park / Apple Maps style) */}
-                {!stallIsEmpty ? (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      gap: spacing[2],
-                      justifyContent: "space-around",
-                      paddingTop: spacing[1],
-                    }}
-                  >
-                    <PressableScale
-                      accessibilityRole="button"
-                      accessibilityLabel={`Get directions to ${displayName}`}
-                      onPress={openStallMaps}
-                      style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                    >
-                      <View
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: palette.orangeLight,
-                          borderRadius: radii.pill,
-                          height: 46,
-                          justifyContent: "center",
-                          width: 46,
-                        }}
-                      >
-                        <DirectionsSymbol color={palette.orange} size={20} />
-                      </View>
-                      <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                        Directions
-                      </AppText>
-                    </PressableScale>
-
-                    {merchantProfile?.contactPhone ? (
-                      <PressableScale
-                        accessibilityRole="button"
-                        accessibilityLabel={`Call ${displayName} on ${formatSgPhone(merchantProfile.contactPhone)}`}
-                        onPress={() =>
-                          openMerchantContact("phone", merchantProfile.contactPhone ?? "")
-                        }
-                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                      >
-                        <View
-                          style={{
-                            alignItems: "center",
-                            backgroundColor: palette.bgSoft,
-                            borderColor: palette.border,
-                            borderRadius: radii.pill,
-                            borderWidth: StyleSheet.hairlineWidth,
-                            height: 46,
-                            justifyContent: "center",
-                            width: 46,
-                          }}
-                        >
-                          <PhoneSymbol color={palette.text} size={19} />
-                        </View>
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          Call
-                        </AppText>
-                      </PressableScale>
-                    ) : null}
-
-                    {websiteLink ? (
-                      <PressableScale
-                        accessibilityRole="link"
-                        accessibilityLabel={`Open ${displayName} website`}
-                        onPress={() => openMerchantWebLink(websiteLink.platform, websiteLink.url)}
-                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                      >
-                        <View
-                          style={{
-                            alignItems: "center",
-                            backgroundColor: palette.bgSoft,
-                            borderColor: palette.border,
-                            borderRadius: radii.pill,
-                            borderWidth: StyleSheet.hairlineWidth,
-                            height: 46,
-                            justifyContent: "center",
-                            width: 46,
-                          }}
-                        >
-                          <WebsiteSymbol color={palette.text} size={19} />
-                        </View>
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          Website
-                        </AppText>
-                      </PressableScale>
-                    ) : null}
-
-                    {instagramLink ? (
-                      <PressableScale
-                        accessibilityRole="link"
-                        accessibilityLabel={`Open ${displayName} on Instagram`}
-                        onPress={() =>
-                          openMerchantWebLink(instagramLink.platform, instagramLink.url)
-                        }
-                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                      >
-                        <View
-                          style={{
-                            alignItems: "center",
-                            backgroundColor: palette.bgSoft,
-                            borderColor: palette.border,
-                            borderRadius: radii.pill,
-                            borderWidth: StyleSheet.hairlineWidth,
-                            height: 46,
-                            justifyContent: "center",
-                            width: 46,
-                          }}
-                        >
-                          <AppSymbol name="camera" color={palette.text} size={19} />
-                        </View>
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          Instagram
-                        </AppText>
-                      </PressableScale>
-                    ) : null}
-
-                    {facebookLink ? (
-                      <PressableScale
-                        accessibilityRole="link"
-                        accessibilityLabel={`Open ${displayName} on Facebook`}
-                        onPress={() => openMerchantWebLink(facebookLink.platform, facebookLink.url)}
-                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                      >
-                        <View
-                          style={{
-                            alignItems: "center",
-                            backgroundColor: palette.bgSoft,
-                            borderColor: palette.border,
-                            borderRadius: radii.pill,
-                            borderWidth: StyleSheet.hairlineWidth,
-                            height: 46,
-                            justifyContent: "center",
-                            width: 46,
-                          }}
-                        >
-                          <AppSymbol name="share" color={palette.text} size={19} />
-                        </View>
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          Facebook
-                        </AppText>
-                      </PressableScale>
-                    ) : null}
-
-                    {merchantProfile?.contactEmail ? (
-                      <PressableScale
-                        accessibilityRole="link"
-                        accessibilityLabel={`Email ${displayName}`}
-                        onPress={() =>
-                          openMerchantContact("email", merchantProfile.contactEmail ?? "")
-                        }
-                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                      >
-                        <View
-                          style={{
-                            alignItems: "center",
-                            backgroundColor: palette.bgSoft,
-                            borderColor: palette.border,
-                            borderRadius: radii.pill,
-                            borderWidth: StyleSheet.hairlineWidth,
-                            height: 46,
-                            justifyContent: "center",
-                            width: 46,
-                          }}
-                        >
-                          <EmailSymbol color={palette.text} size={19} />
-                        </View>
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          Email
-                        </AppText>
-                      </PressableScale>
-                    ) : null}
-
-                    {showDeferredDetailControls ? (
-                      <PressableScale
-                        accessibilityRole="button"
-                        accessibilityLabel={`Share ${displayName}`}
-                        onPress={openShareSheet}
-                        style={{ alignItems: "center", gap: spacing[1.5], minWidth: 64 }}
-                      >
-                        <View
-                          style={{
-                            alignItems: "center",
-                            backgroundColor: palette.bgSoft,
-                            borderColor: palette.border,
-                            borderRadius: radii.pill,
-                            borderWidth: StyleSheet.hairlineWidth,
-                            height: 46,
-                            justifyContent: "center",
-                            width: 46,
-                          }}
-                        >
-                          <ShareSymbol color={palette.text} size={19} />
-                        </View>
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          Share
-                        </AppText>
-                      </PressableScale>
-                    ) : null}
-                  </View>
-                ) : null}
-
-                {/* Segmented Liquid Glass Jump Pills (Overview / Menu / Reviews) */}
+                {/* Jumps down the page: Menu, Reviews, About */}
                 {!stallIsEmpty ? (
                   <SegmentedPillControl
                     glass
                     options={[
-                      { value: "overview", label: "Overview" },
                       { value: "menu", label: isFoodDirectory ? "Stalls" : "Menu" },
                       ...(showDeferredDetailControls
                         ? [{ value: "reviews" as const, label: "Reviews" }]
                         : []),
+                      { value: "about", label: "About" },
                     ]}
                     value={activeJumpTab}
                     onChange={(tab) => {
                       setActiveJumpTab(tab);
-                      if (tab === "overview") scrollToOverview();
-                      else if (tab === "menu") scrollToMenu();
+                      if (tab === "menu") scrollToMenu();
                       else if (tab === "reviews") scrollToReviews();
+                      else scrollToAbout();
                     }}
                   />
                 ) : null}
               </View>
 
-              {/* Compact About & Location card (only when there is info or empty-stall actions) */}
-              {stallIsEmpty ||
-              merchantProfile?.description ||
-              streetAddress ||
-              (showDeferredDetailControls && isAuthenticated && visited) ? (
-                <View
-                  style={[
-                    {
-                      backgroundColor: palette.bgSoft,
-                      borderColor: palette.border,
-                      borderRadius: radii.xl,
-                      borderWidth: StyleSheet.hairlineWidth,
-                      gap: spacing[3],
-                      padding: spacing[4],
-                    },
-                    componentCornerCurve,
-                  ]}
-                >
-                  {stallIsEmpty ? (
-                    <Button label="Directions" variant="secondary" onPress={openStallMaps} />
-                  ) : null}
-                  {!stallIsEmpty && merchantProfile?.description ? (
-                    <AppText variant="body" tone="secondary">
-                      {merchantProfile.description}
-                    </AppText>
-                  ) : null}
-                  {showDeferredDetailControls && isAuthenticated && visited ? (
-                    <Button
-                      label="Check in again"
-                      variant="secondary"
-                      loading={isCheckingIn}
-                      onPress={() => void checkInAgain()}
-                    />
-                  ) : null}
-                  {stallIsEmpty && FEATURE_FLAGS.reviewCreationEnabled ? (
-                    <Button
-                      label="Add a dish you ate here"
-                      onPress={openWriteReview}
-                      testID="stall-empty-add-dish"
-                    />
-                  ) : null}
-                  {FEATURE_FLAGS.foodPortfolioEnabled && !stallIsEmpty ? (
-                    <Button
-                      label="Add a dish here"
-                      variant="secondary"
-                      onPress={() => openWriteReview()}
-                      testID="stall-add-dish-here"
-                    />
-                  ) : null}
-                  {/* The header names the centre and unit; this adds the street and postcode. */}
-                  {streetAddress ? (
-                    <View
-                      style={{
-                        ...(merchantProfile?.description || stallIsEmpty
-                          ? {
-                              borderTopColor: palette.border,
-                              borderTopWidth: StyleSheet.hairlineWidth,
-                              paddingTop: spacing[3],
-                            }
-                          : {}),
-                        gap: spacing[1],
-                      }}
-                    >
-                      <AppText variant="micro" tone="muted" style={{ fontWeight: "700" }}>
-                        Address
-                      </AppText>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open maps for ${streetAddress}`}
-                        accessibilityHint="Opens the stall in Google Maps"
-                        onPress={openStallMaps}
-                        style={({ pressed }) => [
-                          { minHeight: 44, justifyContent: "center", opacity: pressed ? 0.75 : 1 },
-                        ]}
-                      >
-                        <AppText variant="bodySmall" tone="secondary">
-                          {streetAddress}
-                        </AppText>
-                      </Pressable>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-              {otherOutlets.length > 0 ? (
-                <View style={{ gap: spacing[2.5] }} testID="stall-other-outlets">
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <AppText variant="h3" accessibilityRole="header">
-                      Other outlets
-                    </AppText>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`See all ${otherOutlets.length} other outlets`}
-                      hitSlop={8}
-                      onPress={() => setAllOutletsOpen(true)}
-                      style={({ pressed }) => ({
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 2,
-                        minHeight: 36,
-                        opacity: pressed ? 0.72 : 1,
-                      })}
-                    >
-                      <AppText
-                        variant="micro"
-                        style={{ color: palette.orangeText, fontWeight: "700" }}
-                      >
-                        {`${otherOutlets.length} more`}
-                      </AppText>
-                      <ChevronRightSymbol color={palette.orangeText} size={14} />
-                    </Pressable>
-                  </View>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={{ marginHorizontal: -spacing[4] }}
-                    contentContainerStyle={{ gap: spacing[2.5], paddingHorizontal: spacing[4] }}
-                  >
-                    {otherOutlets.slice(0, 12).map((outlet) => {
-                      const outletLabel = outlet.buildingName || toDisplayName(outlet.name);
-                      const distanceLabel =
-                        typeof outlet.distanceMeters === "number" &&
-                        Number.isFinite(outlet.distanceMeters)
-                          ? outlet.distanceMeters < 1000
-                            ? `${Math.round(outlet.distanceMeters)} m`
-                            : `${(outlet.distanceMeters / 1000).toFixed(1)} km`
-                          : undefined;
-                      const metaParts = [outlet.unitNumber, distanceLabel].filter(Boolean);
-                      return (
-                        <PressableScale
-                          key={outlet.id}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}`}
-                          haptic
-                          onPress={() => navigation.push("StallDetail", { venueId: outlet.id })}
-                          style={{ width: 196 }}
-                        >
-                          <GlassSurface
-                            variant="regular"
-                            borderRadius={radii.lg}
-                            contentStyle={{ padding: spacing[3], gap: spacing[1] }}
-                          >
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: spacing[2],
-                              }}
-                            >
-                              <AppText
-                                variant="bodySmallBold"
-                                numberOfLines={1}
-                                style={{ flex: 1 }}
-                              >
-                                {outletLabel}
-                              </AppText>
-                              <ChevronRightSymbol color={palette.textMuted} size={14} />
-                            </View>
-                            {metaParts.length > 0 ? (
-                              <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                                {metaParts.join(" · ")}
-                              </AppText>
-                            ) : null}
-                            {typeof outlet.isOpen === "boolean" ? (
-                              <AppText
-                                variant="micro"
-                                style={{
-                                  color: outlet.isOpen ? palette.success : palette.textMuted,
-                                  fontWeight: "600",
-                                }}
-                              >
-                                {outlet.isOpen ? "Open" : "Closed"}
-                              </AppText>
-                            ) : null}
-                          </GlassSurface>
-                        </PressableScale>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
-              {deliveryLinks.length > 0 ? (
-                <View style={{ gap: spacing[2] }}>
-                  <AppText variant="bodySmallBold" tone="secondary">
-                    Order on
-                  </AppText>
-                  <DeliveryButtonRow links={deliveryLinks} venueId={venue.id} />
-                </View>
-              ) : null}
               {/* Menu or Food Directory Stalls */}
               {stallIsEmpty ? (
-                <View onLayout={() => menuLayout(true)}>
+                <View onLayout={() => menuLayout(true)} style={{ gap: spacing[5] }}>
+                  {/* Somewhere else to eat here, before asking for help with this one. */}
+                  {activeRefinements?.startHere.length ? (
+                    <RelatedStallRail
+                      title={`Stalls with menus at ${buildingLocation.name ?? "this place"}`}
+                      stalls={activeRefinements.startHere}
+                      onOpen={openRelatedStall}
+                    />
+                  ) : (
+                    <RelatedStallRail
+                      title={`Also at ${buildingLocation.name ?? "this place"}`}
+                      stalls={activeRefinements?.neighbors ?? []}
+                      onOpen={openRelatedStall}
+                    />
+                  )}
                   <StallHelpFillCard
                     missing={[
                       "menu",
@@ -2556,6 +2076,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         ? (["reviews"] as const)
                         : []),
                     ]}
+                    onAddDish={
+                      FEATURE_FLAGS.reviewCreationEnabled ? () => openWriteReview() : undefined
+                    }
                     onAddMenuPhoto={canSubmitMenuPhoto ? promptMenuPhoto : undefined}
                     isAddingMenuPhoto={isSubmittingMenuPhoto}
                     onAddHours={hoursMissing ? openReportHours : undefined}
@@ -3034,6 +2557,171 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   )}
                 </View>
               ) : null}
+              {deliveryLinks.length > 0 ? (
+                <View style={{ gap: spacing[2] }}>
+                  <AppText variant="bodySmallBold" tone="secondary">
+                    Order on
+                  </AppText>
+                  <DeliveryButtonRow links={deliveryLinks} venueId={venue.id} />
+                </View>
+              ) : null}
+              {/* Street, contacts and the merchant's own words: looked up once, so below the food. */}
+              <View
+                onLayout={(event) => {
+                  const { y, height } = event.nativeEvent.layout;
+                  aboutSectionLayoutRef.current = { y, height };
+                }}
+              >
+                <StallAboutCard
+                  description={stallIsEmpty ? undefined : merchantProfile?.description}
+                  rows={aboutRows}
+                  footer={
+                    showDeferredDetailControls && isAuthenticated && visited ? (
+                      <Button
+                        label="Check in again"
+                        variant="secondary"
+                        loading={isCheckingIn}
+                        onPress={() => void checkInAgain()}
+                      />
+                    ) : undefined
+                  }
+                />
+              </View>
+              {stallIsEmpty ? null : (
+                <>
+                  <RelatedStallRail
+                    title={`Also at ${buildingLocation.name ?? "this place"}`}
+                    stalls={activeRefinements?.neighbors ?? []}
+                    onOpen={openRelatedStall}
+                  />
+                  <RelatedStallRail
+                    title={`Stalls with menus at ${buildingLocation.name ?? "this place"}`}
+                    stalls={activeRefinements?.startHere ?? []}
+                    onOpen={openRelatedStall}
+                  />
+                </>
+              )}
+              <MoreLikeThisRail
+                title="Similar stalls nearby"
+                subtitle={`Food that tastes like ${displayName}'s`}
+                items={similarStalls}
+                mode="stall"
+                venueNameOf={(dish) => dish.venueName}
+                testID="stall-similar-stalls"
+                onOpen={(dish, position) => {
+                  trackAnalyticsEvent("more_like_this_opened", {
+                    surface: "stall_detail",
+                    stall_id: venue.id,
+                    target_stall_id: dish.venueId,
+                    position,
+                  });
+                  navigation.push("StallDetail", { venueId: dish.venueId });
+                }}
+              />
+              {otherOutlets.length > 0 ? (
+                <View style={{ gap: spacing[2.5] }} testID="stall-other-outlets">
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <AppText variant="h3" accessibilityRole="header">
+                      Other outlets
+                    </AppText>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`See all ${otherOutlets.length} other outlets`}
+                      hitSlop={8}
+                      onPress={() => setAllOutletsOpen(true)}
+                      style={({ pressed }) => ({
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 2,
+                        minHeight: 36,
+                        opacity: pressed ? 0.72 : 1,
+                      })}
+                    >
+                      <AppText
+                        variant="micro"
+                        style={{ color: palette.orangeText, fontWeight: "700" }}
+                      >
+                        {`${otherOutlets.length} more`}
+                      </AppText>
+                      <ChevronRightSymbol color={palette.orangeText} size={14} />
+                    </Pressable>
+                  </View>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ marginHorizontal: -spacing[4] }}
+                    contentContainerStyle={{ gap: spacing[2.5], paddingHorizontal: spacing[4] }}
+                  >
+                    {otherOutlets.slice(0, 12).map((outlet) => {
+                      const outletLabel = outlet.buildingName || toDisplayName(outlet.name);
+                      const distanceLabel =
+                        typeof outlet.distanceMeters === "number" &&
+                        Number.isFinite(outlet.distanceMeters)
+                          ? outlet.distanceMeters < 1000
+                            ? `${Math.round(outlet.distanceMeters)} m`
+                            : `${(outlet.distanceMeters / 1000).toFixed(1)} km`
+                          : undefined;
+                      const metaParts = [outlet.unitNumber, distanceLabel].filter(Boolean);
+                      return (
+                        <PressableScale
+                          key={outlet.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}`}
+                          haptic
+                          onPress={() => navigation.push("StallDetail", { venueId: outlet.id })}
+                          style={{ width: 196 }}
+                        >
+                          <GlassSurface
+                            variant="regular"
+                            borderRadius={radii.lg}
+                            contentStyle={{ padding: spacing[3], gap: spacing[1] }}
+                          >
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: spacing[2],
+                              }}
+                            >
+                              <AppText
+                                variant="bodySmallBold"
+                                numberOfLines={1}
+                                style={{ flex: 1 }}
+                              >
+                                {outletLabel}
+                              </AppText>
+                              <ChevronRightSymbol color={palette.textMuted} size={14} />
+                            </View>
+                            {metaParts.length > 0 ? (
+                              <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                                {metaParts.join(" · ")}
+                              </AppText>
+                            ) : null}
+                            {typeof outlet.isOpen === "boolean" ? (
+                              <AppText
+                                variant="micro"
+                                style={{
+                                  color: outlet.isOpen ? palette.success : palette.textMuted,
+                                  fontWeight: "600",
+                                }}
+                              >
+                                {outlet.isOpen ? "Open" : "Closed"}
+                              </AppText>
+                            ) : null}
+                          </GlassSurface>
+                        </PressableScale>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              ) : null}
               {/* Keep the ownership action a quiet text row. */}
               {showDeferredDetailControls &&
               FEATURE_FLAGS.merchantClaimCtaEnabled &&
@@ -3094,41 +2782,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     <HelpSymbol color={palette.orange} size={18} />
                   </Pressable>
                 </View>
-              ) : null}
-              <MoreLikeThisRail
-                title="Similar stalls nearby"
-                subtitle={`Food that tastes like ${displayName}'s`}
-                items={similarStalls}
-                mode="stall"
-                venueNameOf={(dish) => dish.venueName}
-                testID="stall-similar-stalls"
-                onOpen={(dish, position) => {
-                  trackAnalyticsEvent("more_like_this_opened", {
-                    surface: "stall_detail",
-                    stall_id: venue.id,
-                    target_stall_id: dish.venueId,
-                    position,
-                  });
-                  navigation.push("StallDetail", { venueId: dish.venueId });
-                }}
-              />
-              {activeRefinements ? (
-                <>
-                  <RelatedStallRail
-                    title={`Also at ${buildingLocation.name ?? "this place"}`}
-                    stalls={activeRefinements.neighbors}
-                    onOpen={(nextVenueId) =>
-                      navigation.push("StallDetail", { venueId: nextVenueId })
-                    }
-                  />
-                  <RelatedStallRail
-                    title="Start here"
-                    stalls={activeRefinements.startHere}
-                    onOpen={(nextVenueId) =>
-                      navigation.push("StallDetail", { venueId: nextVenueId })
-                    }
-                  />
-                </>
               ) : null}
               <ReportProblemLink venueId={venue.id} subjectName={displayName} />
             </View>

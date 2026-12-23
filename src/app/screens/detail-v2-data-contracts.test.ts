@@ -19,7 +19,7 @@ test("stall detail uses real venue hours and popular visitors", () => {
   assert.match(openState, /getScheduleOpenState\(schedule, venue\.isOpen, now\)/);
   assert.match(openState, /getVenueOpenState\(venue\.operatingHours, venue\.isOpen, now\)/);
   assert.match(openState, /parseOperatingHours\(venue\.operatingHours\)/);
-  assert.match(stall, /hoursRows\.map/);
+  assert.match(stall, /week=\{hoursRows\}/);
   assert.doesNotMatch(stall, /venue\.operatingHours\.split\(" – "\)/);
   assert.doesNotMatch(stall, /Open Now/);
   assert.doesNotMatch(stall, /Check Map/);

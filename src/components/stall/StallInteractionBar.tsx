@@ -204,17 +204,6 @@ export function StallInteractionBar({
   if (layout === "sticky") {
     const interactionLoading = !isLoaded && isLoadingInteractions;
     const stickyActions: DetailAction[] = [
-      ...(onDirections
-        ? [
-            {
-              id: "directions",
-              label: "Directions",
-              icon: DirectionsSymbol,
-              onPress: onDirections,
-              accessibilityLabel: "Directions to this stall",
-            },
-          ]
-        : []),
       ...(onShare
         ? [
             {
@@ -274,7 +263,23 @@ export function StallInteractionBar({
           : {}),
       },
     ];
-    return <DetailActionBar actions={stickyActions} testID="stall-action-bar" />;
+    return (
+      <DetailActionBar
+        actions={stickyActions}
+        primary={
+          onDirections
+            ? {
+                label: "Directions",
+                icon: DirectionsSymbol,
+                onPress: onDirections,
+                accessibilityLabel: "Directions to this stall",
+                testID: "stall-detail-directions",
+              }
+            : undefined
+        }
+        testID="stall-action-bar"
+      />
+    );
   }
 
   const actions: {

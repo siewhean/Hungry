@@ -793,7 +793,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "ReviewScreen",
     file: "src/app/screens/review/ReviewScreen.tsx",
     scenario: "user",
-    expect: /Post|Write a review/,
+    expect: /Your review/,
   },
   {
     name: "DishSearchScreen",

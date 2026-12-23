@@ -34,20 +34,20 @@ const dishOf = (overrides: Partial<DishDetail>): DishDetail =>
     ...overrides,
   }) as unknown as DishDetail;
 
-test("StallHelpFillCard names only what is missing and offers one button per ask", async () => {
+test("StallHelpFillCard names only what is missing and offers one row per ask", async () => {
   const asked: string[] = [];
   const view = await render(
     createElement(StallHelpFillCard, {
       missing: ["menu", "reviews"],
       onAddMenuPhoto: () => asked.push("menu"),
-      onWriteReview: () => asked.push("review"),
+      onAddDish: () => asked.push("dish"),
     }),
   );
-  assert.match(view.container.textContent ?? "", /No menu or reviews yet\. Know this stall\?/);
+  assert.match(view.container.textContent ?? "", /No menu or reviews yet\. Help the next diner\./);
   assert.ok(!view.container.textContent?.includes("Add opening hours"), "no hours ask when absent");
-  await view.press(view.findByText("Add a menu/stall photo"));
-  await view.press(view.findByText("Write the first review"));
-  assert.deepEqual(asked, ["menu", "review"]);
+  await view.press(view.findByText("Add a menu photo"));
+  await view.press(view.findByText("Add a dish you ate"));
+  assert.deepEqual(asked, ["menu", "dish"]);
 });
 
 test("StallHeroFallback shows initials when the stall has no logo, and says the photo is unavailable", async () => {

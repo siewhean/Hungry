@@ -672,7 +672,7 @@ test("stall detail presents a published unit, related stalls and a verified clea
   const view = await openStall();
   assert.ok(view.container.querySelector('[data-testid="stall-prominent-unit"]'));
   assert.ok(view.findByText(/^Also at /));
-  assert.ok(view.findByText("Start here"));
+  assert.ok(view.findByText(/^Stalls with menus at /));
   assert.ok(view.findByText("Neighbouring stall"));
   assert.ok(view.findByText("Stall with a menu"));
   assert.ok(view.findByText("Closed for cleaning"));

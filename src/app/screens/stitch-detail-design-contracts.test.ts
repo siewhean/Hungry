@@ -13,7 +13,7 @@ test("Stitch stall layout keeps catalogue and review evidence dynamic", () => {
   assert.doesNotMatch(stall, /Signature dishes/);
   assert.match(stall, /<AppText variant="h2">Reviews<\/AppText>/);
   assert.doesNotMatch(stall, /Community Highlights/);
-  assert.match(stall, /ratingSummary\s*\?/);
+  assert.match(stall, /<StallFactCard[\s\S]*?rating=\{ratingSummary\}/);
   // Menu tiles and rows live in StallMenuDish.
   const menuDish = readRepoFile("src/components/stall/StallMenuDish.tsx");
   assert.match(menuDish, /dish\.reviewCount > 0/);
