@@ -804,7 +804,7 @@ test("a dish tap opens the dish page, whatever release the list came from", asyn
     assert.equal(call?.method, "navigate", releaseId);
     assert.equal(call?.args[0], "DishDetail", releaseId);
     assert.equal((call?.args[1] as { dishId?: string }).dishId, "1", releaseId);
-    cleanup();
+    await cleanup();
     restore?.();
   }
 });
