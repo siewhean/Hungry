@@ -230,25 +230,16 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /const image = getDiscoverCardImage\(\[/);
   assert.match(discover, /\.\.\.getDishImageCandidates\(heroDish\)/);
   assert.match(discover, /imageSource: image\.imageUrl \? \{ uri: image\.imageUrl \} : null/);
-  assert.match(discover, /<StallLogoMark[\s\S]*logoUrl=\{card\.venue\.logoUrl\}/);
+  assert.match(discover, /logoUrl=\{venue\.logoUrl\}/);
   assert.match(discover, /function VerticalStallShowcaseSection/);
   assert.match(discover, /const unfilteredStallShowcaseCards = useMemo/);
   assert.match(discover, /const stallShowcaseCards = useMemo/);
   assert.match(discover, /return filteredCards\.slice\(0, STALL_SHOWCASE_CARD_LIMIT\)/);
+  // Home lists the first few; "See all stalls" opens the rest.
   assert.match(
     discover,
-    /const visibleCards = useMemo\(\(\) => cards\.slice\(0, STALL_SHOWCASE_CARD_LIMIT\), \[cards\]\)/,
+    /const visibleCards = useMemo\(\(\) => cards\.slice\(0, STALL_SHOWCASE_ROW_LIMIT\), \[cards\]\)/,
   );
-  assert.match(discover, /\{visibleCards\.length === 1 \? "stall" : "stalls"\}/);
-  assert.match(discover, /const columnGap = spacing\[2\]/);
-  assert.match(discover, /const rowGap = spacing\[1\.5\]/);
-  assert.match(discover, /const columnCardWidth = \(cardWidth - columnGap\) \/ 2/);
-  assert.match(discover, /const maxTallCardHeight = columnCardWidth \* 1\.1/);
-  assert.match(
-    discover,
-    /const cardImageHeight = Math\.max\(0, Math\.floor\(tallCardHeight - compactCardDetailsHeight\)\)/,
-  );
-  assert.match(discover, /return rows/);
   assert.match(discover, /const showcaseVenuePool = \[\.\.\.areaVenues, \.\.\.allDiscoverVenues\]/);
   assert.match(
     discover,
@@ -258,7 +249,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /matchesDiscoverChipSelection\(product, \[\s*venue\.name,\s*heroDish\.name,\s*\.\.\.product\.tasteTags,/,
   );
-  // The showcase is a plain grid in the page scroll: no nested scroller, parallax or scroll lock.
+  // The showcase is plain rows in the page scroll: no nested scroller, parallax or scroll lock.
   assert.doesNotMatch(discover, /Animated\.ScrollView/);
   // (Sideways rows of equal cards do snap, via railSnapProps; the showcase grid must not.)
   assert.doesNotMatch(
@@ -272,21 +263,10 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.doesNotMatch(discover, /isStallShowcaseGestureActive/);
   assert.doesNotMatch(discover, /onTopBoundaryPull|updateParentScrollLock|handleDiscoverScrollEnd/);
   assert.doesNotMatch(discover, /buildLoopingStallShowcaseImageSources/);
-  assert.match(discover, /showcaseRows\.map\(\(rowCards, rowIndex\) =>/);
-  assert.match(discover, /source=\{card\.imageSource\}/);
-  assert.match(
-    discover,
-    /bottom: spacing\[2\],[\s\S]*right: spacing\[2\],[\s\S]*<AppSymbol name="rating" size=\{11\} color=\{palette\.starFill\} \/>[\s\S]*\{card\.heroDish\.rating\.toFixed\(1\)\}/,
-  );
-  assert.match(
-    discover,
-    /\{card\.heroDish\.name\}[\s\S]*flexShrink: 1[\s\S]*\{card\.venue\.name\}[\s\S]*S\$\$\{card\.heroDish\.price\.toFixed\(2\)\}/,
-  );
-  // Two lines: the dish (up to two lines), then "Stall · S$x"; the area is the section title's job.
-  assert.match(discover, /numberOfLines=\{2\}[\s\S]*\{card\.heroDish\.name\}/);
+  // One row per stall, shared with search, so a stall without a photo reads as well as one with.
+  assert.match(discover, /visibleCards\.map\(\(card\) =>/);
+  assert.match(discover, /<SearchResultRow/);
   assert.doesNotMatch(discover, /secondaryProducts\.map/);
-  assert.match(discover, /minHeight: tallCardHeight/);
-  assert.match(discover, /width: columnCardWidth/);
   assert.match(discover, /onOpenCard=\{openStallShowcaseCard\}/);
   assert.match(discover, /onPrefetchCard=\{prefetchStallShowcaseCard\}/);
   assert.match(
@@ -538,7 +518,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.doesNotMatch(discover, /fontSize: 11, lineHeight: 13/);
   assert.doesNotMatch(discover, /TextAlignVertical: "center"[\s\S]*paddingRight: spacing\[2\]/);
   assert.match(discover, /height: 48/);
-  assert.match(discover, /Dishes, stalls, or hawker centres…/);
+  assert.match(discover, /Dishes, stalls, hawker centres/);
   assert.match(discover, /useMovingSearchPlaceholder/);
   assert.match(discover, /\{movingSearchPlaceholder\}/);
   assert.match(discover, /<FilterChipRail\s+options=\{sortedChips\}/);
@@ -568,11 +548,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /\/\* Intent Chips with Icons \*\/[\s\S]*<FilterChipRail[\s\S]*options=\{sortedChips\}[\s\S]*selectedIds=\{activeDiscoverChipIds\}[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*renderLeftIcon=\{\(chip, isActive\) =>/,
   );
-  // The chosen Home chip is solid orange with white text and icon, never the see-through tint
-  // that blended into the content scrolling behind it.
+  // The chosen Home chip is a solid ink fill, never the see-through tint that blended into the
+  // content scrolling behind it, and never orange, which belongs to the main button.
   assert.match(
     discover,
-    /<FilterChipRail[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*solidSelected[\s\S]*color=\{isActive \? palette\.textOnOrange : themeTints\.secondaryText\}/,
+    /<FilterChipRail[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*solidSelected[\s\S]*solidTone="ink"[\s\S]*color=\{isActive \? palette\.bg : themeTints\.secondaryText\}/,
   );
   assert.doesNotMatch(discover, /swipeEnabled/);
   // Every rail card is the one memoised card, in the themed surface (no dark-only styling).
@@ -670,29 +650,6 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(
     discover,
     /const bottomTabVisibleHeight =\s+componentSizes\.bottomTabBar \+ tabBarBottomPadding\(insets\.bottom, spacing\[2\]\)/,
-  );
-  assert.match(
-    discover,
-    /const fallbackDiscoverViewportHeight = Math\.max\(0, screenHeight - insets\.top\)/,
-  );
-  assert.match(
-    discover,
-    /const effectiveDiscoverViewportHeight =[\s\S]*discoverViewportHeight \|\| fallbackDiscoverViewportHeight/,
-  );
-  assert.match(
-    discover,
-    /const stallShowcasePageHeight =[\s\S]*Math\.max\(0, effectiveDiscoverViewportHeight - bottomTabVisibleHeight\)[\s\S]*effectiveDiscoverViewportHeight[\s\S]*fallbackDiscoverViewportHeight/,
-  );
-  assert.match(discover, /const handleDiscoverViewportLayout = useCallback/);
-  assert.match(
-    discover,
-    /setDiscoverViewportHeight\(\(currentHeight\) =>[\s\S]*Math\.abs\(currentHeight - nextHeight\) > 1 \? nextHeight : currentHeight/,
-  );
-  assert.doesNotMatch(discover, /setDiscoverViewportHeight\(screenHeight\)/);
-  assert.match(discover, /onLayout=\{handleDiscoverViewportLayout\}/);
-  assert.match(
-    discover,
-    /const stallShowcaseCardWidth = screenWidth - semanticSpacing\.screenEdge \* 2/,
   );
   assert.doesNotMatch(discover, /areaStallCards\.map[\s\S]*width: screenWidth \* 0\.72/);
   assert.doesNotMatch(discover, /discoverNearbyCount/);

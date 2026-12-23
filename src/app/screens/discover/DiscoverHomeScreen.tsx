@@ -1,7 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated,
-  Easing,
   Platform,
   Pressable,
   RefreshControl,
@@ -468,7 +466,6 @@ export function DiscoverHomeScreen({
   } = useHungryTheme();
   const discoverCardChrome = useDiscoverCardChrome();
   const insets = useSafeAreaInsets();
-  const [discoverViewportHeight, setDiscoverViewportHeight] = useState(0);
   const [locationHydrated, setLocationHydrated] = useState(() =>
     useLocationStore.persist.hasHydrated(),
   );
@@ -488,9 +485,13 @@ export function DiscoverHomeScreen({
   const decisionCardIconGraphicSize = 19;
   const decisionCardLabelFontSize = Math.max(15, typography.bodySmallBold.fontSize + 1);
   const decisionCardLabelLineHeight = decisionCardLabelFontSize + spacing[1];
+  // On the narrowest phones the label needs the whole button to stay on one line.
+  const showDecisionIcons = screenWidth >= NARROW_SEARCH_WIDTH;
   const decisionCardLabelMaxWidth = Math.max(
     76,
-    decisionCardWidth - decisionCardPadding * 2 - decisionCardIconSize - decisionCardInnerGap,
+    decisionCardWidth -
+      decisionCardPadding * 2 -
+      (showDecisionIcons ? decisionCardIconSize + decisionCardInnerGap : 0),
   );
   const bottomTabVisibleHeight =
     componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[2]);
@@ -498,13 +499,6 @@ export function DiscoverHomeScreen({
   // nested ScrollView, so the page keeps the bar's height free at the bottom itself.
   const tabBarOverlap =
     Platform.OS === "ios" && FEATURE_FLAGS.nativeTabBarEnabled ? bottomTabVisibleHeight : 0;
-  const fallbackDiscoverViewportHeight = Math.max(0, screenHeight - insets.top);
-  const effectiveDiscoverViewportHeight = discoverViewportHeight || fallbackDiscoverViewportHeight;
-  const stallShowcasePageHeight =
-    Math.max(0, effectiveDiscoverViewportHeight - bottomTabVisibleHeight) ||
-    effectiveDiscoverViewportHeight ||
-    fallbackDiscoverViewportHeight;
-  const stallShowcaseCardWidth = screenWidth - semanticSpacing.screenEdge * 2;
   // The row runs from screen edge to screen edge, so a card slides off the glass instead of
   // being cut at the page margin; the first card still starts flush with the title.
   const edgeToEdgeHorizontalScrollStyle = {
@@ -536,22 +530,11 @@ export function DiscoverHomeScreen({
   }, [navigation, repository]);
 
   const setDecideForMe = useDiscoveryStore((state) => state.setDecideForMe);
-  const searchIconSize = 52;
+  const searchIconSize = 28;
   const openSearchHome = useCallback(() => {
     trackAnalyticsEvent("discover_search_opened", { surface: "home" });
     navigation.navigate("SearchHome");
   }, [navigation]);
-
-  const handleDiscoverViewportLayout = useCallback((event: LayoutChangeEvent) => {
-    const nextHeight = event.nativeEvent.layout.height;
-    if (nextHeight <= 0) {
-      return;
-    }
-
-    setDiscoverViewportHeight((currentHeight) =>
-      Math.abs(currentHeight - nextHeight) > 1 ? nextHeight : currentHeight,
-    );
-  }, []);
 
   const wheelCtaLabel = FEATURE_FLAGS.wheelPartyEnabled ? "With friends" : "Spin the wheel";
 
@@ -2017,7 +2000,6 @@ export function DiscoverHomeScreen({
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const manualRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollOffsetYRef = useRef(0);
-  const refreshSpin = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     return () => {
@@ -2027,20 +2009,9 @@ export function DiscoverHomeScreen({
     };
   }, []);
 
-  const triggerRefreshSpin = useCallback(() => {
-    refreshSpin.setValue(0);
-    Animated.timing(refreshSpin, {
-      toValue: 1,
-      duration: 480,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [refreshSpin]);
-
   const handleRefreshDiscover = useCallback(
-    (_source: "pull" | "button" | "tab") => {
+    (_source: "pull" | "topPicks" | "tab") => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      triggerRefreshSpin();
       setIsManualRefreshing(true);
       if (manualRefreshTimerRef.current) {
         clearTimeout(manualRefreshTimerRef.current);
@@ -2055,7 +2026,7 @@ export function DiscoverHomeScreen({
       setNetworkReloadKey((key) => key + 1);
       void reloadDiscover();
     },
-    [currentVisibleDishIds, reloadDiscover, triggerRefreshSpin],
+    [currentVisibleDishIds, reloadDiscover],
   );
 
   // Instagram-style active-tab tap: when already at top of Home, tapping the Home tab refreshes dishes.
@@ -2193,6 +2164,9 @@ export function DiscoverHomeScreen({
     stallsAroundPlace,
     unfilteredPopularFoodStyleItems,
   ]);
+  // Filters already on when Home opens lead the row, so none is hidden off screen. The order then
+  // stays put while the diner taps.
+  const [openingChipIds] = useState(activeDiscoverChipIds);
   // Chips that fit this diner now, with the foods they know (had, or pinned) first.
   const sortedChips = useMemo(() => {
     const byId = new Map(unfilteredPopularFoodStyleItems.map((item) => [item.id, item]));
@@ -2203,12 +2177,18 @@ export function DiscoverHomeScreen({
         return item ? [`${item.label} ${item.query}`] : [];
       }),
     ]);
-    return fitChipsToDiner(baseChips, { ...chipContext, knownKinds });
+    const fitted = fitChipsToDiner(baseChips, { ...chipContext, knownKinds });
+    const chosenFirst = new Set<string>(openingChipIds);
+    return [
+      ...fitted.filter((chip) => chosenFirst.has(chip.id)),
+      ...fitted.filter((chip) => !chosenFirst.has(chip.id)),
+    ];
   }, [
     baseChips,
     chipContext,
     familiarDishNames,
     favouriteFoodStyleIds,
+    openingChipIds,
     unfilteredPopularFoodStyleItems,
   ]);
   const [catalogDirectories, setCatalogDirectories] = useState<CatalogPlace[]>([]);
@@ -3311,7 +3291,6 @@ export function DiscoverHomeScreen({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         {...({ allowTapsWhileScrolling: true } as object)}
-        onLayout={handleDiscoverViewportLayout}
         onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
           scrollOffsetYRef.current = event.nativeEvent.contentOffset.y;
         }}
@@ -3457,7 +3436,7 @@ export function DiscoverHomeScreen({
             </View>
           </View>
 
-          {/* Search Bar Entry + Refresh Dishes Button */}
+          {/* Search bar. Pull down (or tap Home again) for a fresh set of dishes. */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
             <PressableScale
               accessibilityRole="button"
@@ -3499,41 +3478,6 @@ export function DiscoverHomeScreen({
                     size={19}
                   />
                 </View>
-              </GlassSurface>
-            </PressableScale>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="Refresh dishes"
-              accessibilityHint="Shows a fresh set of dishes near you"
-              testID="home-refresh-button"
-              haptic
-              onPress={() => handleRefreshDiscover("button")}
-            >
-              <GlassSurface
-                variant="elevated"
-                borderRadius={componentRadii.search}
-                style={{
-                  alignItems: "center",
-                  height: componentSizes.searchBarHeight,
-                  justifyContent: "center",
-                  width: componentSizes.searchBarHeight,
-                  ...shadows.card,
-                }}
-              >
-                <Animated.View
-                  style={{
-                    transform: [
-                      {
-                        rotate: refreshSpin.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: ["0deg", "360deg"],
-                        }),
-                      },
-                    ],
-                  }}
-                >
-                  <AppSymbol name="retry" color={palette.orangeText} size={19} />
-                </Animated.View>
               </GlassSurface>
             </PressableScale>
           </View>
@@ -3584,10 +3528,11 @@ export function DiscoverHomeScreen({
           selectedIds={activeDiscoverChipIds}
           onSelect={toggleDiscoverChip}
           solidSelected
+          solidTone="ink"
           renderLeftIcon={(chip, isActive) => (
             <DiscoverChipIcon
               chipId={chip.id}
-              color={isActive ? palette.textOnOrange : themeTints.secondaryText}
+              color={isActive ? palette.bg : themeTints.secondaryText}
             />
           )}
         />
@@ -3633,22 +3578,24 @@ export function DiscoverHomeScreen({
                 padding: decisionCardPadding,
               }}
             >
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: palette.inverseSurfaceSubtle,
-                  borderRadius: radii.pill,
-                  height: decisionCardIconSize,
-                  justifyContent: "center",
-                  width: decisionCardIconSize,
-                }}
-              >
-                <AppSymbol
-                  name="decideForMe"
-                  color={palette.textOnOrange}
-                  size={decisionCardIconGraphicSize}
-                />
-              </View>
+              {showDecisionIcons ? (
+                <View
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: palette.inverseSurfaceSubtle,
+                    borderRadius: radii.pill,
+                    height: decisionCardIconSize,
+                    justifyContent: "center",
+                    width: decisionCardIconSize,
+                  }}
+                >
+                  <AppSymbol
+                    name="decideForMe"
+                    color={palette.textOnOrange}
+                    size={decisionCardIconGraphicSize}
+                  />
+                </View>
+              ) : null}
               <AppText
                 variant="bodyBold"
                 numberOfLines={2}
@@ -3698,22 +3645,24 @@ export function DiscoverHomeScreen({
                 },
               ]}
             >
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: palette.bgSoft,
-                  borderRadius: radii.pill,
-                  height: decisionCardIconSize,
-                  justifyContent: "center",
-                  width: decisionCardIconSize,
-                }}
-              >
-                <AppSymbol
-                  name="people"
-                  color={themeTints.text}
-                  size={decisionCardIconGraphicSize}
-                />
-              </View>
+              {showDecisionIcons ? (
+                <View
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: palette.bgSoft,
+                    borderRadius: radii.pill,
+                    height: decisionCardIconSize,
+                    justifyContent: "center",
+                    width: decisionCardIconSize,
+                  }}
+                >
+                  <AppSymbol
+                    name="people"
+                    color={themeTints.text}
+                    size={decisionCardIconGraphicSize}
+                  />
+                </View>
+              ) : null}
               <AppText
                 variant="bodyBold"
                 numberOfLines={2}
@@ -3989,7 +3938,7 @@ export function DiscoverHomeScreen({
                 onSwipeMore={() => navigation.navigate("DecideForMeResult", { surface: "home" })}
                 onRefreshPicks={(shownIds) => {
                   if (topPicksHeroBites.length <= 3) {
-                    handleRefreshDiscover("button");
+                    handleRefreshDiscover("topPicks");
                   } else {
                     useHomeVarietyStore.getState().recordShown(shownIds);
                   }
@@ -4239,19 +4188,14 @@ export function DiscoverHomeScreen({
             ) : null}
 
             {showDiscoverFilterRailSkeleton ? (
-              <VerticalStallShowcaseLoadingSkeleton
-                areaPhrase={discoverAreaPhrase}
-                cardWidth={stallShowcaseCardWidth}
-                pageHeight={stallShowcasePageHeight}
-              />
+              <VerticalStallShowcaseLoadingSkeleton areaPhrase={discoverAreaPhrase} />
             ) : stallShowcaseCards.length ? (
               <VerticalStallShowcaseSection
                 cards={stallShowcaseCards}
                 areaPhrase={discoverAreaPhrase}
-                pageHeight={stallShowcasePageHeight}
-                cardWidth={stallShowcaseCardWidth}
                 onOpenCard={openStallShowcaseCard}
                 onPrefetchCard={prefetchStallShowcaseCard}
+                onSeeAll={() => navigation.navigate("BrowseStalls")}
               />
             ) : null}
           </>

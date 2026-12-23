@@ -14,6 +14,8 @@ interface ChipProps {
   selected?: boolean;
   /** A solid fill for the chosen chip, for chips that sit over a map or photo. */
   solid?: boolean;
+  /** "ink" fills with the text colour, so a chosen chip does not compete with an orange button. */
+  solidTone?: "accent" | "ink";
   onPress?: () => void;
   leftIcon?: ReactNode;
   /** After the label, e.g. a chevron on a chip that opens a menu. */
@@ -28,6 +30,7 @@ export function Chip({
   accessibilityRole = "button",
   selected = false,
   solid = false,
+  solidTone = "accent",
   onPress,
   leftIcon,
   rightIcon,
@@ -37,16 +40,18 @@ export function Chip({
   const { colorScheme, componentCornerCurve, componentRadii, componentSizes, palette, spacing } =
     useHungryTheme();
 
+  const solidFill = solidTone === "ink" ? palette.text : palette.orangeControl;
+  const solidLabel = solidTone === "ink" ? palette.bg : palette.textOnPrimary;
   const chipStyle = {
     backgroundColor:
       selected && solid
-        ? palette.orangeControl
+        ? solidFill
         : selected
           ? palette.orangeLight
           : colorScheme === "dark"
             ? palette.surfaceRaised
             : palette.surface,
-    borderColor: selected ? (solid ? palette.orangeControl : palette.orange) : palette.border,
+    borderColor: selected ? (solid ? solidFill : palette.orange) : palette.border,
     borderRadius: componentRadii.button,
     borderCurve: componentCornerCurve.borderCurve,
     minHeight: componentSizes.touchTarget,
@@ -62,11 +67,7 @@ export function Chip({
         variant="bodySmallBold"
         style={{
           color:
-            selected && solid
-              ? palette.textOnPrimary
-              : selected
-                ? palette.orangeText
-                : palette.textSecondary,
+            selected && solid ? solidLabel : selected ? palette.orangeText : palette.textSecondary,
           flexShrink: 1,
           fontWeight: selected ? "700" : "500",
         }}

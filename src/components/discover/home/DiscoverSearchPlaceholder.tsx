@@ -3,7 +3,7 @@ import { TextInput } from "react-native";
 import { useMovingSearchPlaceholder } from "@/features/search/useMovingSearchPlaceholder";
 import { useHungryTheme } from "@/theme";
 
-const SEARCH_PLACEHOLDER_DEFAULT = "Dishes, stalls, or hawker centres…";
+const SEARCH_PLACEHOLDER_DEFAULT = "Dishes, stalls, hawker centres";
 const DISCOVER_SEARCH_PLACEHOLDER_PHRASES = [
   SEARCH_PLACEHOLDER_DEFAULT,
   "Try laksa nearby",
@@ -14,7 +14,7 @@ const DISCOVER_SEARCH_PLACEHOLDER_PHRASES = [
 /** Phone widths under this get phrases short enough to fit beside the search icon. */
 export const NARROW_SEARCH_WIDTH = 360;
 const NARROW_SEARCH_PLACEHOLDER_PHRASES = [
-  "Dishes or stalls…",
+  "Dishes or stalls",
   "Try laksa nearby",
   "Search mee pok",
   "What's near you?",

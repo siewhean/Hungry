@@ -46,7 +46,8 @@ export function getStallRowOpenLabel(venue: OpenStateVenue) {
   const state = openStateOf(venue);
   if (state.status === "unknown") return undefined;
   const status = state.status === "open" ? "Open" : "Closed";
-  // "Closed today" and "Closed for today" only repeat the status.
+  // "Open 24 hours" says it all; "Closed today" and "Closed for today" only repeat the status.
+  if (status === "Open" && /^open/i.test(state.detail ?? "")) return state.detail;
   return state.detail && !/^closed/i.test(state.detail) ? `${status} · ${state.detail}` : status;
 }
 

@@ -63,6 +63,14 @@ export function DiscoverRailBadge({
 
 const BITE_OPTIONS_ACTION = "moreOptions";
 
+const hasPhotoUrl = (bite: Bite) =>
+  [bite.photoUrl, ...(bite.mediaUrls ?? [])].some((url) => url.trim().length > 0);
+
+/** Wide enough for a dish name on two lines, narrow enough that the next card shows. */
+export function compactBiteCardWidth(screenWidth: number) {
+  return Math.round(Math.min(screenWidth * 0.62, 260));
+}
+
 /** One dish card, shared by every rail. A rating shows only when reviews stand behind it. */
 const DiscoverBiteCard = memo(function DiscoverBiteCard({
   bite,
@@ -81,6 +89,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
   buttonId: string;
   cardWidth: number;
   getCardLabel: (bite: Bite) => string;
+  /** 0 draws no picture at all: the text-first card of a rail where no dish has a photo. */
   imageHeight: number;
   measureCatalogPaint: boolean;
   onOpen: (bite: Bite, buttonId: string) => void;
@@ -91,10 +100,16 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
   reason?: string;
   variant: DiscoverBiteCardVariant;
 }) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { palette, radii, spacing, typography } = useHungryTheme();
   const chrome = useDiscoverCardChrome();
   const paint = useCatalogHomeCardVisibility(measureCatalogPaint && bite.price > 0);
   const hasRating = bite.cravingCount > 0 && bite.rating > 0;
+  const compact = imageHeight === 0;
+  // Without a picture nothing else tells the load timing that this card has none to wait for.
+  const reportImageSource = paint?.onImageSourceChange;
+  useEffect(() => {
+    if (compact) reportImageSource?.(undefined);
+  }, [compact, reportImageSource]);
   const handlePressIn = useCallback(() => onPrefetch(bite), [bite, onPrefetch]);
   const handlePress = useCallback(() => onOpen(bite, buttonId), [bite, buttonId, onOpen]);
   const handleOptions = useCallback(() => onOptions?.(bite), [bite, onOptions]);
@@ -126,14 +141,16 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
         onLongPress={onOptions ? handleOptions : undefined}
         style={chrome.biteCardShell(cardWidth)}
       >
-        <DiscoverBiteImage
-          bite={bite}
-          height={imageHeight}
-          onDisplay={paint?.onImageDisplay}
-          onSourceChange={paint?.onImageSourceChange}
-        />
+        {compact ? null : (
+          <DiscoverBiteImage
+            bite={bite}
+            height={imageHeight}
+            onDisplay={paint?.onImageDisplay}
+            onSourceChange={paint?.onImageSourceChange}
+          />
+        )}
         {/* Rating badge overlay: the rail is rating-based, not curated */}
-        {variant === "topRated" && hasRating ? (
+        {variant === "topRated" && hasRating && !compact ? (
           <View
             style={{
               alignItems: "center",
@@ -155,14 +172,38 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           </View>
         ) : null}
         <View style={chrome.biteCardBody}>
-          <AppText variant="bodySmallBold" numberOfLines={1} style={{ color: palette.text }}>
+          <AppText
+            variant={compact ? "bodyBold" : "bodySmallBold"}
+            numberOfLines={compact ? 2 : 1}
+            style={{
+              color: palette.text,
+              // Two lines are held for every card, so prices line up along the rail, and the menu
+              // button keeps its corner.
+              ...(compact
+                ? {
+                    minHeight: typography.bodyBold.lineHeight * 2,
+                    paddingRight: onOptions ? spacing[8] : 0,
+                  }
+                : {}),
+            }}
+          >
             {bite.dishName}
           </AppText>
-          <AppText variant="micro" style={{ color: palette.textSecondary }} numberOfLines={1}>
+          <AppText
+            variant={compact ? "bodySmall" : "micro"}
+            style={{ color: palette.textSecondary }}
+            numberOfLines={1}
+          >
             {bite.venueName}
           </AppText>
           {reason ? (
-            <AppText variant="micro" tone="accent" numberOfLines={1}>
+            <AppText
+              variant="micro"
+              tone="accent"
+              numberOfLines={2}
+              // Room for both lines on every card, so the prices line up along the rail.
+              style={{ minHeight: typography.micro.lineHeight * 2 }}
+            >
               {reason}
             </AppText>
           ) : null}
@@ -181,7 +222,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
                 <PriceBasisTag basis={bite.priceBasis} />
               </>
             ) : null}
-            {variant !== "price" && hasRating ? (
+            {(variant !== "price" || compact) && hasRating ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
                 <AppSymbol name="rating" size={12} color={palette.ratingStar} />
                 <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
@@ -200,7 +241,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           onPress={handleOptions}
           style={{
             alignItems: "center",
-            backgroundColor: palette.surface,
+            backgroundColor: compact ? "transparent" : palette.surface,
             borderRadius: radii.pill,
             height: 28,
             justifyContent: "center",
@@ -279,6 +320,20 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   variant: DiscoverBiteCardVariant;
 }) {
   const { palette, radii, semanticSpacing, spacing } = useHungryTheme();
+  // Decided once per set of cards, from the first page: a photo further along must not make the
+  // whole rail change shape under the diner's finger.
+  const layoutKey = resetKey ?? rail;
+  const compactRef = useRef<{ key: string; compact: boolean } | undefined>(undefined);
+  if (!isLoading && cards.length > 0 && compactRef.current?.key !== layoutKey) {
+    compactRef.current = {
+      key: layoutKey,
+      compact: !cards.slice(0, initialCount ?? RAIL_PAGE_SIZE).some(hasPhotoUrl),
+    };
+  }
+  // Until the first cards arrive, expect none: photos are rare.
+  const compact = compactRef.current?.compact ?? true;
+  const cardWidth = compact ? compactBiteCardWidth(layout.screenWidth) : layout.cardWidth;
+  const imageHeight = compact ? 0 : layout.imageHeight;
   const impressionSentRef = useRef(false);
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
@@ -389,8 +444,8 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         >
           <DiscoverFoodRailLoadingSkeleton
-            cardWidth={layout.cardWidth}
-            imageHeight={layout.imageHeight}
+            cardWidth={cardWidth}
+            imageHeight={imageHeight}
             withReason={reasons !== undefined}
           />
         </RailScrollView>
@@ -406,13 +461,13 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           getItemKey={(bite) => bite.dishId ?? bite.id}
           style={scrollStyle}
           contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
-          {...railSnapProps(layout.cardWidth, spacing[3])}
+          {...railSnapProps(cardWidth, spacing[3])}
           renderFooter={
             isLoadingMore
               ? () => (
                   <Skeleton
-                    width={layout.cardWidth}
-                    height={layout.imageHeight + 76}
+                    width={cardWidth}
+                    height={imageHeight + (compact ? 128 : 76)}
                     borderRadius={radii.xl}
                   />
                 )
@@ -423,9 +478,9 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
               key={`${rail}-${bite.id}`}
               bite={bite}
               buttonId={buttonId}
-              cardWidth={layout.cardWidth}
+              cardWidth={cardWidth}
               getCardLabel={getCardLabel}
-              imageHeight={layout.imageHeight}
+              imageHeight={imageHeight}
               measureCatalogPaint={index < 3}
               onOpen={handleOpenBite}
               onOptions={onBiteOptions}
