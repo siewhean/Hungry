@@ -1,5 +1,5 @@
 import { buildDishGallery } from "@/features/detail/detailTransforms";
-import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
+import { isHungryAiDishAssetUrl, sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
 import type { DishDetail, Review } from "@/types/domain";
 
 /** Photos in the dish page's swipeable hero. */
@@ -8,7 +8,9 @@ export const DISH_HERO_PHOTO_LIMIT = 8;
 export interface DishHeroMediaItem {
   url: string;
   source: "dish" | "review";
-  /** Shown as a subtle source badge when a public diner review photo stands in for a missing dish photo. */
+  /** True when the photo is an approved AI-generated illustration hosted on R2. */
+  isAiGenerated?: boolean;
+  /** Shown as a subtle source badge when a public diner review photo or AI illustration is displayed. */
   attribution?: string;
 }
 
@@ -38,19 +40,23 @@ export function isPromotablePublicReview(review: {
 
 /**
  * Resolves the dish hero media items with strict lead-photo priority (Package 1.6):
- *   1. Merchant / operator / field-kit dish photos always lead when present (and never mix with
- *      review photos, so hero count does not shift when reviews arrive).
- *   2. When a dish has zero own photos, safety-checked public diner review photos fill the hero
- *      with clear `"Photo by <diner>"` attribution; hidden, removed, or non-public entries are
+ *   1. Real merchant / operator / brand-official / field-kit dish photos lead first.
+ *   2. When a dish has zero real own photos, safety-checked public diner review photos fill the
+ *      hero with clear `"Photo by <diner>"` attribution; hidden, removed, or non-public entries are
  *      never promoted.
+ *   3. Approved AI-generated R2 dish assets (`catalog/dish-assets/`) act as the illustrative
+ *      fallback with a subtle `"Illustration"` badge.
  */
 export function resolveDishHeroMedia(
   dish: DishDetail,
   publicReviews: readonly Review[] = [],
 ): DishHeroMediaItem[] {
   const ownPhotos = buildDishHeroPhotos(dish);
-  if (ownPhotos.length > 0) {
-    return ownPhotos.map((url) => ({ url, source: "dish" }));
+  const realOwnPhotos = ownPhotos.filter((url) => !isHungryAiDishAssetUrl(url));
+  const aiOwnPhotos = ownPhotos.filter((url) => isHungryAiDishAssetUrl(url));
+
+  if (realOwnPhotos.length > 0) {
+    return realOwnPhotos.map((url) => ({ url, source: "dish" }));
   }
 
   const promoted: DishHeroMediaItem[] = [];
@@ -69,7 +75,16 @@ export function resolveDishHeroMedia(
       }
     }
   }
-  return promoted;
+  if (promoted.length > 0) {
+    return promoted;
+  }
+
+  return aiOwnPhotos.map((url) => ({
+    url,
+    source: "dish",
+    isAiGenerated: true,
+    attribution: "Illustration",
+  }));
 }
 
 /**

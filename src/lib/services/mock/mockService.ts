@@ -2089,6 +2089,16 @@ export const hungryService: HungryService = {
       return resolve(dishes.filter((d) => d.venueId === venueId));
     },
 
+    async listDishesForVenues(venueIds) {
+      const allowed = new Set(venueIds);
+      const grouped: Record<string, DishDetail[]> = {};
+      for (const dish of dishes) {
+        if (!allowed.has(dish.venueId)) continue;
+        (grouped[dish.venueId] ??= []).push(dish);
+      }
+      return resolve(grouped);
+    },
+
     async listPopularNearby(_lat?, _lng?) {
       return resolve([...dishes].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 6));
     },

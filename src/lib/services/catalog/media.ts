@@ -31,6 +31,38 @@ export function sanitizeCatalogImageUrl(
   }
 }
 
+const HUNGRY_R2_IMAGE_HOSTS = new Set([
+  "media.usehungry.com",
+  "pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev",
+  "pub-c1fce340eb504fc7a0d9a52d4b151a01.r2.dev",
+]);
+
+/** True when `value` is served from Hungry's Cloudflare R2 media domain or legacy r2.dev hosts. */
+export function isHungryR2ImageUrl(value: string | null | undefined): boolean {
+  const candidate = value?.trim();
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      HUNGRY_R2_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** True when `value` points to an AI-generated illustrative asset under R2 `catalog/dish-assets/`. */
+export function isHungryAiDishAssetUrl(value: string | null | undefined): boolean {
+  if (!isHungryR2ImageUrl(value)) return false;
+  try {
+    const parsed = new URL(value!.trim());
+    return parsed.pathname.toLowerCase().startsWith("/catalog/dish-assets/");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Mirrors `public.catalog_url_is_delivery_app` (20260610120000): Grab, foodpanda and Deliveroo
  * photos are not licensed for display unless the server says so.
@@ -66,12 +98,19 @@ export function sanitizeCatalogMediaUrl(
     "merchant_owned",
     "operator_owned",
     "user_submitted",
+    "brand_official",
+    "ai_illustrative",
   ]);
 
   // Raw catalog responses are untrusted by default. A URL is displayable only
   // when the server explicitly returns both a positive display approval and a
   // recognised rights status; missing projection fields must not surface media.
   if (approvedForDisplay !== true || !allowedRightsStatuses.has(normalizedRightsStatus ?? "")) {
+    return undefined;
+  }
+
+  // AI illustrative assets are permitted only when hosted on Hungry's Cloudflare R2 CDN.
+  if (normalizedRightsStatus === "ai_illustrative" && !isHungryR2ImageUrl(value)) {
     return undefined;
   }
 
@@ -141,6 +180,16 @@ export function preferThumbnailVariantUrl(url: string): string {
       parsed.pathname.endsWith(".1600w.jpg")
     ) {
       parsed.pathname = parsed.pathname.replace(/\.1600w\.jpg$/, ".480w.jpg");
+      return parsed.toString();
+    }
+    if (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      !parsed.search &&
+      HUNGRY_R2_IMAGE_HOSTS.has(parsed.hostname.toLowerCase()) &&
+      /\/catalog\/dish-assets\//i.test(parsed.pathname) &&
+      parsed.pathname.endsWith("/detail.webp")
+    ) {
+      parsed.pathname = parsed.pathname.replace(/\/detail\.webp$/, "/thumb.webp");
       return parsed.toString();
     }
   } catch {

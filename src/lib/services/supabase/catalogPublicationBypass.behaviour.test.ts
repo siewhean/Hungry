@@ -283,12 +283,17 @@ test("Round 33 Step 5: publication cache epoch blocks stale in-flight hydration/
           is_open: true,
           top_dish_id: "dish-in-ven-1",
           operating_hours: "Daily",
-          dish_id: "dish-in-ven-1",
-          dish_name: calls === 1 ? "Stale Dish" : "Fresh Dish",
-          price: 5.5,
-          menu_approved_for_display: true,
-          menu_rights_status: "licensed",
-          menu_source_url: "https://example.sg",
+          dishes: [
+            {
+              dish_id: "dish-in-ven-1",
+              venue_id: "ven-cache-1",
+              name: calls === 1 ? "Stale Dish" : "Fresh Dish",
+              price: 5.5,
+              menu_approved_for_display: true,
+              menu_rights_status: "licensed",
+              menu_source_url: "https://example.sg",
+            },
+          ],
         },
       ],
     };
@@ -322,11 +327,12 @@ test("Round 33 Step 5: publication cache epoch blocks stale in-flight hydration/
         floor: "1",
         is_open: true,
         top_dish_id: "d-ghost",
+        dishes: [],
         operating_hours: "Daily",
       },
     ],
   });
-  await slowPromise;
+  assert.equal(await slowPromise, undefined);
   // Next fetch after invalidation must hit RPC again rather than reusing Ghost Stall
   let freshCalls = 0;
   fake.rpc.get_venue_detail = () => {
@@ -341,6 +347,7 @@ test("Round 33 Step 5: publication cache epoch blocks stale in-flight hydration/
           floor: "1",
           is_open: true,
           top_dish_id: "d-live",
+          dishes: [],
           operating_hours: "Daily",
         },
       ],

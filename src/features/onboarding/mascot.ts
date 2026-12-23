@@ -1,7 +1,7 @@
 import type { ImageSourcePropType } from "react-native";
 
-/** Placeholder until the mascot has a name: the lines read "Hi, I'm Hungry." */
-export const MASCOT_NAME = "Munchy";
+/** Official Hungry mascot name. */
+export const MASCOT_NAME = "Bao";
 
 export const MASCOT_POSES = [
   "wave",
@@ -30,7 +30,7 @@ export const PLACEHOLDER_EXPRESSION: Record<MascotPose, "happy" | "hungry" | "th
   heart: "happy",
 };
 
-/** Real mascot art by pose (transparent PNG, 1024 by 1024). Empty until the art arrives. */
+/** Static transparent Bao still by pose (populated at render time by BaoMascot). */
 export const MASCOT_POSE_IMAGES: Partial<Record<MascotPose, ImageSourcePropType>> = {};
 
 /** The pose each numbered screen uses. */
@@ -56,4 +56,13 @@ export const POSE_FOR_SCREEN: Record<string, MascotPose> = {
 
 export function poseForScreen(screen: string): MascotPose {
   return POSE_FOR_SCREEN[screen] ?? "clipboard";
+}
+
+/** No live animation is needed while filling forms or granting permissions. */
+export function onboardingMotion(pose: MascotPose, reactionKey?: string | number) {
+  if (reactionKey !== undefined) return "BaoChoice";
+  if (pose === "wave") return "BaoWave";
+  if (pose === "cooking") return "BaoIdle";
+  if (pose === "celebrate") return "BaoCheer";
+  return undefined;
 }

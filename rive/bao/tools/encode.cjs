@@ -30,7 +30,7 @@ function timeline(source) {
         const {frame='0', value='0', interpolationType='hold'} = attrs(frameTag)
         assert.equal(interpolationType, 'hold')
         assert(+frame>=0 && +frame<=+duration && +frame>(keys.at(-1)?.frame??-1))
-        assert(+value<=0 && +value>=-3584 && +value%512===0)
+        assert(+value<=0 && +value>=-7680 && +value%512===0)
         keys.push({frame:+frame, value:+value})
       }
       assert.equal(keys[0]?.frame,0)
@@ -41,7 +41,7 @@ function timeline(source) {
     assert.equal(loopValue, name==='Idle'?'loop':'oneShot')
     clips.push({name,fps:+fps,duration:+duration,loop:+(loopValue==='loop'),tracks})
   }
-  assert.deepEqual(clips.map(c=>c.name),['Idle','React'])
+  assert.deepEqual(clips.map(c=>c.name),['Idle','React','Wave','Wink','Cheer'])
   return clips
 }
 
@@ -49,10 +49,18 @@ function encode(source,atlas) {
   const clips = timeline(source)
   assert.equal(atlas.toString('ascii',8,16),'WEBPVP8X')
   const side=atlas.readUIntLE(24,3)+1
-  assert([2048,4096].includes(side))
+  assert([3072,8192].includes(side))
   assert.equal(atlas.readUIntLE(27,3)+1,side)
-  const scale=4096/side
-  const floats = new Set([7,8,16,17,70,207,208,380,381])
+  const scale=8192/side
+  // Compact onboarding reuses the existing atlas. Hold the front-facing
+  // first frame without leaving an idle loop running behind the questions.
+  const onboarding=side===3072
+  const rest=clips.length
+  if(onboarding) clips.push({
+    name:'Rest',fps:60,duration:1,loop:0,
+    tracks:clips[0].tracks.map(({id,keys})=>({id,keys:[keys[0]]}))
+  })
+  const floats = new Set([7,8,13,14,16,17,70,207,208,380,381])
   const fields = new Map()
   const body = []
   function record(type,props={}) {
@@ -84,9 +92,9 @@ function encode(source,atlas) {
   record(437,{4:'Default',566:0})
   for (const index of [0,1]) record(501,{554:index})
   record(1,{4:'Bao',7:512,8:512,196:1,236:0,583:0})
-  record(100,{4:'Poses',5:0,16:scale,17:scale,206:0,380:0,381:0})
+  record(100,{4:'Poses',5:0,13:-6656,14:-1024,16:scale,17:scale,206:0,380:0,381:0})
   for (const clip of clips) {
-    record(31,{55:clip.name,56:clip.fps,57:clip.duration,59:clip.loop})
+    record(31,{55:clip.name,56:clip.fps,57:clip.duration,59:clip.loop,376:1})
     record(25,{51:1}) // Artboard component 1 is the atlas
     for (const {id,keys} of clip.tracks) {
       record(26,{53:id})
@@ -107,16 +115,49 @@ function encode(source,atlas) {
   record(64) // Exit
   record(63) // Entry
   record(65,{151:3})
-  record(61,{149:0,536:2}) // Idle
-  for (const index of [0,1]) {
-    record(65,{151:4})
+  // Alternate four waiting states with one-shots. The machine remembers
+  // the next greeting without a second timer in the app.
+  function triggered(index,dest) {
+    record(65,{151:dest})
     record(482)
     triggerBinding(index)
     record(479)
     record(505)
   }
-  record(61,{149:1,536:2}) // React
-  record(65,{151:3,152:12,160:100}) // Exit at 100% of the animation
+  function atEnd(dest){record(65,{151:dest,152:12,160:100})}
+  for(let i=0;i<4;i++){
+    const next=4+i*2
+    record(61,{149:0,536:2})
+    triggered(0,next)
+    triggered(1,4)
+    atEnd(i===0?6:next)
+    record(61,{149:i+1,536:2})
+    atEnd(3+2*((i+1)%4))
+  }
+
+  if(onboarding){
+    // Layer-local indices 0–2 are Any, Exit and Entry. Input binding 0
+    // is onTap. No automatic greetings or pointer listeners on these layers.
+    function startMachine(name,clip){
+      record(53,{55:name})
+      record(57,{138:'Onboarding'})
+      record(62)
+      record(64)
+      record(63)
+      record(65,{151:3})
+      record(61,{149:clip,536:2})
+    }
+    for(const [name,clip] of [['BaoWave',2],['BaoCheer',4]]){
+      startMachine(name,clip)
+      atEnd(4)
+      record(61,{149:rest,536:2})
+    }
+    startMachine('BaoIdle',0)
+    startMachine('BaoChoice',rest)
+    triggered(0,4)
+    record(61,{149:3,536:2})
+    atEnd(3)
+  }
 
   const header = [Buffer.from('RIVE'),uint(7),uint(6),uint(0)]
   const ids = [...fields.keys()].sort((a,b)=>a-b)

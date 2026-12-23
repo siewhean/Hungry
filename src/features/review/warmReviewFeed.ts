@@ -1,5 +1,3 @@
-import { Image } from "expo-image";
-
 import {
   catalogProjectHost,
   catalogRequestScope,
@@ -153,7 +151,6 @@ export async function hydrateReviewFeedSnapshot(scope = catalogRequestScope()): 
 }
 
 function prefetchLeadingThumbnails(page: RecentReviewFeedPage): void {
-  if (typeof Image?.prefetch !== "function") return;
   const urls: string[] = [];
   for (const entry of page.entries) {
     const uri = entry.review.photoThumbnails?.[0] || entry.review.photos[0];
@@ -163,6 +160,10 @@ function prefetchLeadingThumbnails(page: RecentReviewFeedPage): void {
     }
   }
   if (urls.length === 0) return;
+  // Clearing a guest session also clears this cache. Only load the native image
+  // module when there are thumbnails to prefetch.
+  const { Image } = require("expo-image") as typeof import("expo-image");
+  if (typeof Image?.prefetch !== "function") return;
   void Promise.resolve(Image.prefetch(urls)).catch(() => undefined);
 }
 

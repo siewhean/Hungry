@@ -129,3 +129,14 @@ test("a picked mall reads around the mall itself, not its planning area's centre
   assert.ok(Math.abs(place.geoCellLatitude - coordinate.latitude) < 0.002);
   assert.ok(Math.abs(place.geoCellLongitude - coordinate.longitude) < 0.002);
 });
+
+test("a GPS preview expands to the original radius before reporting an empty area", async () => {
+  const reads = install("supabase");
+  const args = { ...getDiscoverReadArgs(useLocationStore.getState()), areaName: undefined };
+  await loadDiscoverFirstPage(catalogRequestScope(), args);
+  assert.deepEqual(
+    reads.feedRequests.map((request) => request.radiusMeters),
+    [300, DISCOVER_AREA_RADIUS_METERS],
+  );
+  assert.ok(reads.feedRequests.every((request) => request.limit === DISCOVER_FIRST_PAGE_LIMIT));
+});

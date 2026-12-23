@@ -1,5 +1,7 @@
 # Hungry Active Backlog
 
+- [ ] HOME-BAO-01 · 24 Dec QA installed. Welcome wave verified on iPhone. Independent Bao 4/5, Featured readiness 3/5. Resolve live location feed SQLSTATE 57014, then verify five-photo cards, swipes, larger text, later reactions and Reduce Motion on device.
+
 - [x] MUNCHY-DESIGN-02 · Three design options and comparison board delivered in `design/munchy-2/Munchy-2.pdf`. Awaiting silhouette selection. No rigging, integration or Hungry+ reveal approved.
 
 - [x] AGENT-LOG-01 · Shared worktree history and standing logging instructions added for staging, phone and parity agents.
@@ -423,3 +425,7 @@
 - [x] BAO-STRIDE · A single fixed-length stance and step on Classic and every costume. See design/munchy-2/bao-3d/stride/AUDIT.md and motion/Bao-sync.mp4. Standalone approval only.
 
 - [x] BAO-RIVE · Five local Rive projects with two sizes per look, offline preview and runtime evidence in rive/bao. App integration and device checks remain separate.
+
+- [x] BAO-IDLE · Smooth six-second idle across five app files and verify the runtime cadence.
+
+- [x] BAO-GESTURES · Wave, wink and cheer in Rive on tap and during idle.

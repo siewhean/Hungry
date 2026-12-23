@@ -40,6 +40,8 @@ export interface PreferenceV3StoreState {
   removeAvoidToken: (tokenKey: string) => void;
   removeAvoidFamily: (familyKey: string) => void;
   removeAxisLimit: (axisKey: AxisPenaltyKey) => void;
+  /** Transfers guest-captured onboarding preferences to the newly authenticated user id. */
+  adoptGuestPreferences: (userId: string) => void;
   resetPreferences: () => void;
 }
 
@@ -105,6 +107,19 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
         removeAxisLimit: (axisKey) => {
           const base = resolveOwnerState();
           set({ state: removeAxisPenalty(base, axisKey) });
+        },
+
+        adoptGuestPreferences: (userId) => {
+          const { ownerUserId, state } = get();
+          if (ownerUserId !== null && ownerUserId !== "guest-user") return;
+          const hasSignals =
+            state.updateCount > 0 ||
+            Object.keys(state.penalties.avoidedTokens).length > 0 ||
+            Object.keys(state.penalties.dislikedDishIds).length > 0 ||
+            state.likedDishIds.length > 0;
+          if (hasSignals) {
+            set({ ownerUserId: userId });
+          }
         },
 
         resetPreferences: () => {

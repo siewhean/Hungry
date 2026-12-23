@@ -5,8 +5,7 @@
 
 import { MediaAsset, MediaResolvedUrl, ImageVariant } from "@/types/media";
 
-const R2_PUBLIC_DOMAIN =
-  process.env.EXPO_PUBLIC_R2_MEDIA_DOMAIN || "https://pub-c6bb7333dc094d33ac1c8769124ca867.r2.dev";
+const R2_PUBLIC_DOMAIN = process.env.EXPO_PUBLIC_R2_MEDIA_DOMAIN || "https://media.usehungry.com";
 
 /**
  * Derives a full CDN URL for a given R2 object key.

@@ -6,8 +6,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
-import { AccessibleImage, AppSymbol, AppText, Button, type AppSymbolName } from "@/components/ui";
-import { HUNGRY_LOGO_ICON, HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
+import { Mascot } from "@/components/onboarding/Mascot";
+import { AppSymbol, AppText, Button, type AppSymbolName } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { clearPendingDishSave } from "@/features/auth/pendingDishSave";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
@@ -118,7 +118,11 @@ export function WelcomeScreen({ navigation }: Props) {
           ))}
         </ScrollView>
         <AppText variant="bodyBold">Price per dish</AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Price per dish"
+          style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
+        >
           {[
             { label: "Any price", value: undefined },
             { label: "Up to S$5", value: 5 },
@@ -126,11 +130,15 @@ export function WelcomeScreen({ navigation }: Props) {
             <Pressable
               key={label}
               accessibilityRole="radio"
+              accessibilityLabel={label}
               accessibilityState={{ checked: budget === value }}
+              aria-checked={budget === value}
               onPress={() => setBudget(value)}
               style={{ minHeight: 44, paddingHorizontal: spacing[2], justifyContent: "center" }}
             >
-              <AppText tone={budget === value ? "accent" : "secondary"}>{label}</AppText>
+              <AppText tone={budget === value ? "accent" : "secondary"}>
+                {budget === value ? `✓ ${label}` : label}
+              </AppText>
             </Pressable>
           ))}
         </View>
@@ -153,19 +161,16 @@ export function WelcomeScreen({ navigation }: Props) {
         }}
       >
         <Animated.View style={entrance}>
-          {/* Header logo + wordmark */}
-          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.05 }}>
-            <AccessibleImage
-              source={HUNGRY_LOGO_ICON}
-              contentFit="contain"
-              accessibilityLabel="Hungry logo"
-              style={{
-                width: HUNGRY_LOGO_STANDARD_SIZE,
-                height: HUNGRY_LOGO_STANDARD_SIZE,
-                marginBottom: spacing[3],
-              }}
+          {/* Header Bao mascot + wordmark */}
+          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.03 }}>
+            <Mascot
+              pose="wave"
+              size={118}
+              showAura
+              testID="welcome-bao-mascot"
+              accessibilityLabel="Bao, your Hungry guide"
             />
-            <AppText variant="h3" style={{ letterSpacing: -0.2 }}>
+            <AppText variant="h3" style={{ letterSpacing: -0.2, marginTop: spacing[2] }}>
               Hungry
             </AppText>
             <AppText variant="bodySmall" tone="secondary" style={{ marginTop: spacing[1] }}>

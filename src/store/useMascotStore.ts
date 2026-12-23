@@ -7,6 +7,7 @@ import {
   type DishCostumeMatchInput,
 } from "@/features/mascot/costumeUnlocks";
 import type { AchievementId } from "@/features/achievements/achievements";
+import { isValidBaoLook, type BaoLookSlug } from "@/features/mascot/baoLooks";
 import type { NoodleCostumeSlug } from "@/features/paywall/munchyCostumeMeta";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
@@ -20,16 +21,19 @@ export interface MascotWardrobeHydration {
 }
 
 export interface MascotState {
+  equippedBaoLook: BaoLookSlug;
   equippedCostumeSlug: NoodleCostumeSlug | null;
   equippedFlairAchievementId: AchievementId | null;
   triedDishIdsByCostume: Partial<Record<NoodleCostumeSlug, string[]>>;
   unlockedSlugs: NoodleCostumeSlug[];
   pendingUnlockSlug: NoodleCostumeSlug | null;
+  /** Equips one of Bao's 3D Rive looks (classic, burger, sushi, dumpling, taco). */
+  equipBaoLook: (look: BaoLookSlug) => void;
   /** Records a distinct dish try for all matching noodle costumes. Never checks Hungry+. */
   recordDishTry: (dish: DishCostumeMatchInput) => NoodleCostumeSlug[];
   /** Equips an unlocked costume (or null for Classic). Rejects locked costumes. */
   equipCostume: (slug: NoodleCostumeSlug | null) => boolean;
-  /** Equips or clears an unlocked Milestone medal flair badge on the Munchy stage. */
+  /** Equips or clears an unlocked Milestone medal flair badge on the Bao stage. */
   equipAchievementFlair: (id: AchievementId | null) => void;
   /** Hydrates wardrobe state from server or historical tries. */
   hydrateWardrobe: (data: MascotWardrobeHydration) => void;
@@ -40,6 +44,7 @@ export interface MascotState {
 }
 
 const INITIAL_STATE = {
+  equippedBaoLook: "classic" as BaoLookSlug,
   equippedCostumeSlug: null as NoodleCostumeSlug | null,
   equippedFlairAchievementId: null as AchievementId | null,
   triedDishIdsByCostume: {} as Partial<Record<NoodleCostumeSlug, string[]>>,
@@ -69,6 +74,10 @@ export const useMascotStore = create<MascotState>()(
   persist(
     (set, get) => ({
       ...INITIAL_STATE,
+      equipBaoLook: (look) => {
+        if (!isValidBaoLook(look)) return;
+        set({ equippedBaoLook: look });
+      },
       recordDishTry: (dish) => {
         const current = get();
         const result = recordDistinctDishTry({
@@ -145,6 +154,7 @@ export const useMascotStore = create<MascotState>()(
       version: 1,
       storage: hungryPersistStorage,
       partialize: (state) => ({
+        equippedBaoLook: state.equippedBaoLook,
         equippedCostumeSlug: state.equippedCostumeSlug,
         equippedFlairAchievementId: state.equippedFlairAchievementId,
         triedDishIdsByCostume: state.triedDishIdsByCostume,

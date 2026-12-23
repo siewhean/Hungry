@@ -20,6 +20,7 @@ import {
 } from "@/components/settings/AccountDeletionDialog";
 import { SettingsProfileCard } from "@/components/settings/SettingsProfileCard";
 import { SettingsChoiceSheet } from "@/components/settings/SettingsChoiceSheet";
+import { developerToolsAvailable } from "./developerToolsAvailability";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { foodOpennessLabel } from "@/constants/taste";
 import { resolveFoodOpenness } from "@/lib/ai/exploration";
@@ -41,7 +42,10 @@ import { isNoAccountEmailError } from "@/features/auth/accountDeletionErrors";
 import { formatDeletionDate } from "@/features/auth/useAccountDeletionGracePrompt";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useMerchantStore } from "@/store/useMerchantStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useProfileStore } from "@/store/useProfileStore";
+import { usualAreasFor } from "@/features/discover/usualAreas";
+import { MEAL_KEYS, MEAL_LABELS } from "@/features/onboarding/mealTimes";
 import { useStallHistoryStore } from "@/store/useStallHistoryStore";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useSearchStore } from "@/store/useSearchStore";
@@ -680,13 +684,10 @@ export function SettingsScreen() {
 
   // Seven quick taps on Version open the hidden Developer tools; each tap still copies the version.
   const developerToolsUnlocked = useDeveloperToolsStore(
-    (state) => FEATURE_FLAGS.appEnv !== "production" && state.unlocked,
+    (state) => developerToolsAvailable && state.unlocked,
   );
   const handleVersionTap = () => {
-    if (
-      FEATURE_FLAGS.appEnv !== "production" &&
-      useDeveloperToolsStore.getState().registerVersionTap()
-    ) {
+    if (developerToolsAvailable && useDeveloperToolsStore.getState().registerVersionTap()) {
       showToast({ message: "Developer tools unlocked.", tone: "success" });
       return;
     }
@@ -694,6 +695,17 @@ export function SettingsScreen() {
   };
 
   const foodOpenness = foodOpennessLabel(resolveFoodOpenness(profile.tasteProfile));
+  const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
+  const mealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
+  const usualAreasLabel = usualAreaIds.length
+    ? usualAreasFor(usualAreaIds)
+        .map((area) => area.name)
+        .join(", ")
+    : "Not set";
+  const mealTimesLabel =
+    MEAL_KEYS.filter((meal) => Boolean(mealTimes[meal]))
+      .map((meal) => MEAL_LABELS[meal])
+      .join(" · ") || "Not set";
 
   return (
     <ProfileScreenShell title={t("settings.title")}>
@@ -799,6 +811,34 @@ export function SettingsScreen() {
           onPress={() =>
             rootNavigation.navigate("OnboardingStack", {
               screen: "FoodOpenness",
+              params: { mode: "settings" },
+            })
+          }
+          isLast={false}
+        />
+        <SettingsRow
+          {...neutralRow}
+          label="Usual areas"
+          icon={<AppSymbol name="nearYou" size={20} color={iconColor} />}
+          type="navigation"
+          value={usualAreasLabel}
+          onPress={() =>
+            rootNavigation.navigate("OnboardingStack", {
+              screen: "OnboardingAreas",
+              params: { mode: "settings" },
+            })
+          }
+          isLast={false}
+        />
+        <SettingsRow
+          {...neutralRow}
+          label="Meal times"
+          icon={<AppSymbol name="recent" size={20} color={iconColor} />}
+          type="navigation"
+          value={mealTimesLabel}
+          onPress={() =>
+            rootNavigation.navigate("OnboardingStack", {
+              screen: "OnboardingMealTimes",
               params: { mode: "settings" },
             })
           }

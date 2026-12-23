@@ -38,6 +38,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
   const toggleLikedDish = useOnboardingAnswersStore((state) => state.toggleLikedDish);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [heartCount, setHeartCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -66,6 +67,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
     if (adding && likedHere + 1 === needed) confirmHaptic();
     else selectHaptic();
     toggleLikedDish(dish.id);
+    if (adding) setHeartCount((count) => count + 1);
   };
   const next = () => navigation.navigate(nextOnboardingRoute("OnboardingDishGrid", true));
 
@@ -91,6 +93,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
         small
         pose="clipboard"
         lineId="dish-grid"
+        reactionKey={heartCount}
         text="Tap the dishes that make you hungry."
       />
       {state.status === "ready" && needed > 0 ? (

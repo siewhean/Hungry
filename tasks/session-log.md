@@ -1274,3 +1274,87 @@ Executed the 7-phase audit remediation on `feat/ui-ux-redesign-liquid-glass`: St
 - 2026-12-22 17:52 SGT · Codex · BAO-RIVE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Finished local BAO-RIVE. Five RML projects verified, ten script-free runtime files tested through idle, tap, equip, click and recovery in Rive Canvas, preview and reduced motion passed, review video decoded. Independent riveqc complete. Archives verified 41 and 11 payloads. No cloud export or app changes. Native integration awaits a separate decision.
 - 2026-12-23 00:47 SGT · Codex BAO-PUSH · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 3f3a0b142 · Start scoped Bao source and runtime push. Remote matches HEAD.
 - 2026-12-23 00:54 SGT · Codex BAO-PUSH · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ db04de9287da4ba38d769283b2b93e89f84b04bb · Pushed 139 Bao files and verified matching GitHub SHA. Secret scan passed. Generated offline HTML and ZIP bundles local only. Unrelated changes untouched.
+
+- 2026-12-23 01:25 SGT · Antigravity · BAO-ONBOARDING-PROFILE · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ fd3d02e1e · Integrated approved Bao 3D Rive mascot (`artboardName="Bao"`, `MunchyStateMachine`, `onTap`/`onEquip`) into Onboarding, Profile, and Bao Wardrobe (5 looks + preserved 12 legacy noodle badges), and fixed end-to-end onboarding data wiring into `usePreferenceV3Store`, `useProfileStore`, `useLocationStore`, `discoverReadArgs`, `SettingsScreen`, and `applySignedInProfile`. Verified with 40/40 unit tests, 60/60 render tests, and 0 TS errors across touched files.
+
+- 2026-12-23 01:36 SGT · Antigravity · STALL-SPOTLIGHT-HERO · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ fd3d02e1e · Implemented merged App Store Today hero + GrabFood 3-dish horizontal scrollable card (`StallSpotlightSection.tsx`, `stallSpotlight.ts`, `usePhotoRichStallSpotlight.ts`) showcasing the 5 stalls with the most verified dish images on Home (`DiscoverHomeScreen.tsx`), backed by batched `listDishesForVenues` (`supabaseRepository.ts`, `mockService.ts`). Verified 3/3 unit tests, 9/9 render tests, `npm run check:n-plus-one`, and 0 TS errors in touched files.
+
+- 2026-12-23 03:36 SGT · Claude · SEARCH-WARMING-CHECK · feat/ui-ux-redesign-liquid-glass · Look-only check passed: light warming works, first searches 0.9-1.5 s with HTTP 200. Details in tasks/agent-handoff.md. No server or code change.
+
+- 2026-12-23 03:38 SGT · Claude · SPEED-AFTER-TIMING-2 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ fd3d02e1e · After-timing script read but not run: its 13 API calls each commit a short-lived rate-limit row on the live database. Waiting for a yes. Details in tasks/agent-handoff.md.
+
+- 2026-12-23 03:40 SGT · Claude · OWNER-REPORTS-CHECK · feat/ui-ux-redesign-liquid-glass · Read-only check of the owner's 18 Dec reports and menu photos done: 2 stalls reported closed are still in the active release; 16 of 106 photo-stall dishes are $0.00. Details in tasks/agent-handoff.md. No server or code change.
+
+- 2026-12-23 07:00 SGT · Claude · SPEED-AFTER-TIMING-2 · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ fd3d02e1e · After-timing run once, exit 0. Repeat searches 12-14% faster; first stall search over the API timed out (HTTP 500) right after the heavy taste-picks test; taste picks still 73-77 s. Details in tasks/agent-handoff.md.
+
+- 2026-12-23 07:03 SGT · Claude · AMIGOS-MENU-CHECK · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Read-only: 10 of 12 stall records with the copied menu are Amigo's (menu unproven), 2 are the wrong brand (66 live dishes). No data or code change.
+- 2026-12-23 07:25 SGT · Codex BAO-IDLE · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Start idle cadence correction and runtime checks.
+- 2026-12-23 07:28 SGT · Codex BAO-IDLE · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Reproduced 34 changes and 39-tick holds in all five compact assets. Recut 3D turns and blink poses. Testing replacement app files.
+- 2026-12-23 07:30 SGT · Codex BAO-IDLE · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Updated assets/rive/bao and rive/bao. 359 changes vs 34 across 360 fixed ticks, max hold 2 vs 39 for all five. Playback, smoke, contract, archives, video decodes and independent QA passed. No native device test or deployment.
+- 2026-12-23 07:37 SGT · Codex BAO-GESTURES · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Start idle and click animation expansion.
+- 2026-12-23 07:42 SGT · Codex BAO-GESTURES · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Built 5 looks, compact parity and cadence passed. Full Taco size warning. Playback and offline checks running.
+- 2026-12-23 07:43 SGT · Codex BAO-GESTURES · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Done locally. Tap step/wave/wink/cheer and timed gestures. Playback 10/10, toe rows 463–464, compact cadence 359 changes/360 ticks, offline smoke, video decode, both ZIP readbacks and independent asset parity passed. Full Taco size warning. Next measure compact memory and timing on device.
+
+- 2026-12-23 08:08 SGT · Codex HOME-BAO-PLAN · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Start planning only. Check latest Featured and Bao onboarding against supplied references. Next resolve interaction choices.
+
+- 2026-12-23 08:08 SGT · Codex HOME-BAO-PLAN · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Draft page_becb476ecdbc8191b5f84ddf98cd766b opened. Research identified sparse photo reuse and unused pose prop. Await photo eligibility choice. No app edits or device checks.
+
+- 2026-12-23 08:15 SGT · Claude · APP-REVIEW-FIXES · feat/ui-ux-redesign-liquid-glass · Pushed analytics opt-out and per-account preference fixes (3d35c6eb7, befbae311). ProfileHomeScreen fix left uncommitted with the Bao work. Details in tasks/agent-handoff.md.
+
+- 2026-12-23 08:24 SGT · Claude · TASTE-PICKS-DIAGNOSIS · feat/ui-ux-redesign-liquid-glass · /Users/Siew Hean/Documents/GitHub/Hungry-main @ f2c119da5 · Read-only diagnosis done: per-dish row-security check over the whole catalog causes the 70+ s taste picks. Fix proposed, not built. Details in tasks/agent-handoff.md.
+
+- 2026-12-23 08:29 SGT · Claude · MENU-HIDE-ADD66 · Built separate unapproved 1,834-dish hide package (+66 wrong-brand) in ~/hungry-menu-hide-20261223-plus66/; local tests pass; no live change. Details in tasks/agent-handoff.md.
+- 2026-12-23 08:40 · DISH-FALLBACK-FIX · Old Unverified source page removed (mostly in 73aba4fae); staging Metro stub and three render test edits still uncommitted. Staging export checked: July catalog absent.
+- 2026-12-23 MENU-HIDE-RUN: backup repaired and taken, 1,768 bad menu rows hidden and published as release 01042c26, verified on live.
+
+- 2026-12-23 09:01 SGT · Claude · SPEED-SEARCH-R16 · Prepared (not deployed) faster dish and stall search with rollback, smoke, equality tests and proof notes in worktree worktree-agent-a3847c7f50eedb6a6.
+- 2026-12-23 09:25 SGT · Claude · SPEED-SEARCH-R16-STALL-PR · Stall search change committed (ebe64057c) and opened as draft PR 328 on claude/speed-audit; rehearsal, merge and live checks not done.
+- 2026-12-23 09:27 · MENU-HIDE-ONLY66 · Prepared and locally tested hide package for the 66 wrong-brand dishes in ~/hungry-menu-hide-20261223-only66/; plus66 marked superseded; nothing hidden or published.
+
+- 2026-12-23 12:06 SGT · Codex HOME-BAO-PLAN · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ f2c119da5 · Resumed source review. Brief now specifies photo-rich stalls for testing, Bao as companion and Duolingo comparison. No comments outstanding. Checking gaps.
+
+- 2026-12-23 12:07 SGT · Codex HOME-BAO-PLAN · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ f2c119da5 · Verified brief sequence 2, 24 blocks. Recorded Featured gaps, Bao motion proposal and iPhone acceptance checks. No app changes. Next decide production photo minimum, then review plan.
+
+- 2026-12-23 12:31 SGT · Codex HOME-BAO-PLAN · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ f2c119da5 · Confirmed minimum of five distinct images per Featured stall in brief revision 3. Source still accepts one. Next plan review, then implementation on approval.
+
+- 2026-12-23 12:33 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ f2c119da5 · Implementation approved. Starting five-image eligibility, card layout and Bao reactions on existing dirty redesign checkout. Next focused QA.
+
+- 2026-12-23 12:37 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ f2c119da5 · Selector, card, four Rive machines and screen reactions implemented. 7 selector, 7 card, 4 selection and 25 offline motion checks passed in specialist runs. iPhone unavailable, checking Release and TS compiler crash.
+
+- 2026-12-23 12:42 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ f2c119da5 · Independent QA raised five-image failure handling, stale batch and heading inconsistency. Fixed all three. 141/141 unit checks passed. Initial perfqa Release exited 0 with Swift diagnostic. Final checks running. No phone connection.
+
+- 2026-12-23 19:03 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Resumed after checkout advanced. Previous final QA build exit 0. Revalidating source, build identity, and independent evidence.
+
+- 2026-12-23 19:05 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Current 26252f2f8 recheck: 150 unit, 149 render, 25 Rive playback passed. Fresh independent implementation rating 4/5. Old QA artifact removed outside this session. New iOS Simulator build underway, iPhone unavailable.
+
+- 2026-12-23 19:11 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Simulator booted but stopped cleanly. Interrupted dual-architecture simulator compile when free disk dropped to 1.5 GiB. Removed only generated simulator build products from this attempt. Single-worker production iOS bundle and matching Rive check in progress.
+
+- 2026-12-23 19:12 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Implemented locally, independent 4/5. Current Metro/Hermes export 5353 modules, 159 assets, all 5 compact files matched. 150 unit and 149 render tests plus 25 playback checks passed. See tasks/verification.md for remaining typecheck, disk, signing and physical phone limitations. No push or install. Next native iPhone QA.
+
+- 2026-12-24 01:10 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Resume current QA build, typecheck repair and physical iPhone verification. Paired phone detected. Checking lock, signing and capacity.
+
+- 2026-12-24 01:16 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · iPhone lockState passcodeRequired false. Release build running. Updated web mascot asset/theme, excluded unpacked third-party package copies, aligned prompt test to opaque IDs. Store and catalog repairs in progress.
+
+- 2026-12-24 01:19 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · 4/4 mascot and codec, 15/15 store, 5/5 invalidation, 7/7 card and fixture checks passed. Five broader catalog failures reproduced against HEAD. Reviewer flagged large text, color-only selection and first-frame motion. Added hero clearance, budget checkmark and synchronous motion seed. Native build continues.
+
+- 2026-12-24 01:21 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Full TypeScript clean. 150 units, 149 renders and 25 offline Bao plays green. Chromium fixture at widths 288, 351 and capped 351 showed no text overflow in simulated 200% text. First two temporary harness runs needed NODE_PATH and tmp. Production hostname api.usehungry.com. Native compilation continues.
+
+- 2026-12-24 01:22 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Added explicit aria-checked after guest budget regression exposed a missing web state. Final typecheck exited 0. Final focused render run 150/150, unit 150/150, Rive playback 25/25. Xcode arm64 still building, iPhone reachable.
+
+- 2026-12-24 01:35 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Release xcodebuild exit 0, SwiftCompile logged contradictory exit-code-0 diagnostic. Strict codesign verified, five matching Bao hashes, animation and Featured markers and production hostname in bundle 4b947d9993c9. iPhone install invoked.
+
+- 2026-12-24 01:38 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Release installed and launched on paired iPhone QA. Home showed retry after skeleton. Production 503 PGRST002 self-recovered but live location feed timed out at 25.7s amid concurrent import jobs. No production edits. Owner authorized Developer tools replay.
+
+- 2026-12-24 01:41 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · iPhone Version showed update 68e9f959 matching embedded manifest. Developer tools row visible but production route absent. Matched row and registration to existing non-production flag plus native QA ID. Typecheck, 6 launcher renders, 7 navigation/store checks passed after test-only stub opt-in. Incremental build underway.
+
+- 2026-12-24 01:43 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Rebuilt and installed signed QA 167b4f06e5cf. No Xcode error lines. Verified Settings launcher works on physical phone. Captured 16 frames of Bao Welcome, arm waves and settles, no answers submitted. Home retry persists.
+
+- 2026-12-24 01:45 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Closeout. Independent phoneqc rated Bao 4/5 and Featured readiness 3/5. Signed release installed with Welcome wave verified. Retried Home and confirmed HTTP 500 SQLSTATE 57014 twice after schema recovery. No production changes. 313 targeted checks plus 25 offline plays passed. Five wider baseline failures and warnings documented. Evidence saved outside Git, verification, lessons, README and backlog updated. Next resolve live feed timeout then verify eligible cards, gestures and remaining motion on device.
+
+- 2026-12-24 01:47 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Owner reports missing Featured stalls. Rechecking live data, phone and candidate selection without changing dietary or photo requirements.
+
+- 2026-12-24 01:49 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Confirmed automatic dietary chip disabled the whole section and batch conversion supplied empty flags. Enabled dietary-only Home and joined real dietary evidence using bounded batches. Keeping existing empty state and five-photo minimum.
+
+- 2026-12-24 01:51 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · 8 units, 15 renders, tsc passed. Signed dcb29e678533 installed and launched. Read-only Pioneer sample found two five-image stalls before saved preferences. Investigating 57014 and reducing batch request count.
+
+- 2026-12-24 01:53 SGT · Codex HOME-BAO-01 · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ 26252f2f8 · Pioneer RPC at 500m and 800m succeeded while 2km timed out. Added GPS preview, empty-area expansion and same-query embedded flags plus gallery, verified with production projection. Rebuilding QA.

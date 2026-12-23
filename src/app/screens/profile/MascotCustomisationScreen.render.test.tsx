@@ -27,8 +27,12 @@ test("MascotCustomisationScreen shows progress for locked costumes and Wear butt
     name: "MascotCustomisation",
   });
 
-  assert.match(view.text(), /Classic Munchy/);
-  assert.match(view.text(), /Original Munchy/);
+  assert.match(view.text(), /Classic Bao/);
+  assert.match(view.text(), /Original Bao/);
+
+  // Tap Burger Bao look tile -> equips burger look immediately
+  await view.press(view.findByTestId("bao-look-tile-burger"));
+  assert.equal(useMascotStore.getState().equippedBaoLook, "burger");
 
   // Tap Laksa tile -> shows 3 / 20 distinct Laksa dishes tried & Find Laksa nearby CTA (never Hungry+ unlock)
   await view.press(view.findByTestId("mascot-tile-laksa"));

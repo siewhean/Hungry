@@ -48,6 +48,7 @@ import {
   listDiscoveryFeedByLocationViaRpc,
   listDishesByVenueViaRpc,
   listDishesByVenuePageViaRpc,
+  listDishesForVenuesViaBatch,
   listPopularNearbyViaRpc,
   listStallMenuPageViaRpc,
   listVenuesByBuildingViaRpc,
@@ -4560,6 +4561,8 @@ export const supabaseService: HungryService = {
     },
 
     listStallMenuPage: listStallMenuPageViaRpc,
+    listDishesForVenues: (venueIds, options) =>
+      listDishesForVenuesViaBatch(venueIds, undefined, options?.limit),
     listDiscoveryFeedByLocation: listDiscoveryFeedByLocationViaRpc,
     enrichDiscoveryFeed: enrichDiscoveryFeedViaRpc,
 

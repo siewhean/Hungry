@@ -6,7 +6,7 @@ async function build(){
  const b64=file=>fs.readFileSync(file,'base64')
  const assets={wasm:b64(runtime+'/rive.wasm'),thumbs:{},full:{},compact:{}}
  for(const slug of looks){
-  const thumb=await sharp('projects/'+slug+'/poses.webp').extract({left:0,top:0,width:512,height:512}).resize(200).webp({quality:91}).toBuffer()
+  const thumb=await sharp('projects/'+slug+'/poses.webp').extract({left:13*512,top:2*512,width:512,height:512}).resize(200).webp({quality:91}).toBuffer()
   assets.thumbs[slug]=thumb.toString('base64')
   for(const tier of ['full','compact'])assets[tier][slug]=b64('output/'+tier+'/bao-'+slug+'.riv')
  }

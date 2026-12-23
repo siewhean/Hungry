@@ -41,7 +41,7 @@ test("FlowProgressBar preserves standalone archived quiz progress", async () => 
   await view.unmount();
 });
 
-test("TypingText gives a screen reader the whole line at once and types the visible text in", async () => {
+test("TypingText gives a screen reader the whole line throughout the entrance", async () => {
   const view = await render(createElement(TypingText, { lineId: "line-a", text: "Hi you" }));
   assert.ok(view.findByLabel("Hi you"), "the full line is the label from the start");
   await wait(600);
@@ -52,11 +52,8 @@ test("TypingText gives a screen reader the whole line at once and types the visi
 test("TypingText shows a line at once when Reduce Motion is on, and on a return visit", async () => {
   useUIStore.setState({ reducedMotionEnabled: true });
   const reduced = await render(createElement(TypingText, { lineId: "line-b", text: "Right away" }));
-  assert.equal(
-    reduced.container.textContent?.split("Right away").length,
-    3,
-    "label text and visible text both complete",
-  );
+  assert.equal(reduced.container.textContent, "Right away");
+  assert.ok(reduced.findByLabel("Right away"));
   await reduced.unmount();
 
   useUIStore.setState({ reducedMotionEnabled: false });
@@ -64,15 +61,17 @@ test("TypingText shows a line at once when Reduce Motion is on, and on a return 
   await wait(700);
   await first.unmount();
   const again = await render(createElement(TypingText, { lineId: "line-c", text: "Hello there" }));
-  assert.equal(again.container.textContent?.split("Hello there").length, 3);
+  assert.equal(again.container.textContent, "Hello there");
+  assert.ok(again.findByLabel("Hello there"));
   await again.unmount();
 });
 
-test("TypingText finishes the line when it is tapped", async () => {
+test("TypingText keeps the complete line visible and labelled when tapped", async () => {
   const text = "A long enough line to still be typing when it is tapped";
   const view = await render(createElement(TypingText, { lineId: "line-d", text }));
   await view.press(view.findByLabel(text));
-  assert.equal(view.container.textContent?.split(text).length, 3);
+  assert.equal(view.container.textContent, text);
+  assert.ok(view.findByLabel(text));
   await view.unmount();
 });
 

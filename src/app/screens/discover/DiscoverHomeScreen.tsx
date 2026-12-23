@@ -191,6 +191,8 @@ import type { BuildingSummary, DietaryFlag, DishDetail, VenueSummary } from "@/t
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { DiscoverBiteRail, DiscoverRailBadge } from "@/components/discover/home/DiscoverBiteRail";
 import { TopPicksHeroCard } from "@/components/discover/home/TopPicksHeroCard";
+import { StallSpotlightSection } from "@/components/discover/home/StallSpotlightSection";
+import { usePhotoRichStallSpotlight } from "@/features/discover/usePhotoRichStallSpotlight";
 import { VisitCheckInBanner } from "@/components/detail/VisitCheckInBanner";
 import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
 import { useVisitCheckInStore } from "@/store/useVisitCheckInStore";
@@ -2838,6 +2840,50 @@ export function DiscoverHomeScreen({
   };
 
   // Keep the established ordering for the area and review rails.
+  const spotlightCandidateVenues = useMemo(() => {
+    const merged = [
+      ...allAreaStallCards.map((card) => card.venue),
+      ...areaVenues,
+      ...allDiscoverVenues,
+    ];
+    return Array.from(new Map(merged.map((venue) => [venue.id, venue])).values());
+  }, [allAreaStallCards, allDiscoverVenues, areaVenues]);
+  const spotlightStalls = usePhotoRichStallSpotlight({
+    venues: spotlightCandidateVenues,
+    dietaryPreferences: profile.dietaryPreferences,
+    repositoryLookup,
+    isSupabaseDataSource,
+    feedKey: discoverFeedKey,
+    // Saved requirements turn on the dietary chip automatically. The selector
+    // enforces those requirements on every photo, including when the chip is off.
+    enabled: hasDiscoverContent && deferredDiscoverChipIds.every((id) => id === "dietary"),
+    omitDistance: needsDiscoverAreaChoice,
+    limit: 5,
+  });
+  const featuredStallsSection =
+    !showInitialDiscoverSkeleton && spotlightStalls.length > 0 ? (
+      <StallSpotlightSection
+        items={spotlightStalls}
+        cardWidth={screenWidth - semanticSpacing.screenEdge * 2}
+        onOpenDish={(dish) => {
+          markCatalogTap("dish", dish.id);
+          navigation.navigate("DishDetail", {
+            dishId: dish.id,
+            source: "home",
+            prefill: dishPrefillFrom(dish),
+          });
+        }}
+        onOpenVenue={(item) => {
+          markCatalogTap("stall", item.venue.id);
+          navigation.navigate("StallDetail", { venueId: item.venue.id });
+        }}
+        onPrefetchVenue={(item) => {
+          prefetchStallDetail(item.venue.id, repository);
+          prefetchStallPage(item.venue.id);
+          preloadRoute(navigation, "StallDetail", { venueId: item.venue.id });
+        }}
+      />
+    ) : null;
   const showNearYouRail = shouldRenderDiscoverRail(quickBiteCards.length);
   const personalFirst = !inMallMode && rankByTaste && showNearYouRail;
   const railResetScope = `${discoverFeedKey}:${activeDiscoverChipSignature}:${sessionSeed}`;
@@ -3592,7 +3638,7 @@ export function DiscoverHomeScreen({
           )}
         />
 
-        {isFilteredPageEmpty ? (
+        {isFilteredPageEmpty && !featuredStallsSection ? (
           <EmptyState
             title="No matching results"
             body={filteredEmptyBody}
@@ -3904,7 +3950,10 @@ export function DiscoverHomeScreen({
         ) : null}
 
         {inMallMode ? (
-          areaUpdates
+          <>
+            {featuredStallsSection}
+            {areaUpdates}
+          </>
         ) : (
           <>
             {/* Proactive Selection */}
@@ -3996,6 +4045,8 @@ export function DiscoverHomeScreen({
                 }}
               />
             ) : null}
+
+            {featuredStallsSection}
 
             {shouldRenderDiscoverRail(mealRailCards.length, personalRailMin) ? (
               <DiscoverBiteRail

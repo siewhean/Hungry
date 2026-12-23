@@ -105,6 +105,8 @@ To override these locally, you can use `.env.development` or modify the constant
 
 ## Project Status
 
+The [Featured and Bao review](tasks/verification.md#home-bao-01--iphone-qa--2026-12-24) tracks the signed iPhone install, verified Welcome wave and unresolved live Home timeout under `HOME-BAO-01`.
+
 The local Wave 2 and 3 integration is tracked under `NOV26-WAVES-2-3` in [verification](tasks/verification.md#nov26-waves-2-3). The database smoke checks and full unit suite passed, and an iPhone simulator reached guest Home and Dish Detail. Hosted staging, native accessibility, and signed-device acceptance remain open.
 
 Home and Profile use the pre-Wave hierarchy with the new sections integrated. See [layout verification](tasks/verification.md#home-profile-layout-restore).

@@ -11,7 +11,7 @@ type Props = {
   /** Names the line so first-visit state stays tracked cleanly. */
   lineId: string;
   text: string;
-  variant?: "h1" | "h2" | "body";
+  variant?: "displaySm" | "h1" | "h2" | "body";
   tone?: "secondary";
 };
 

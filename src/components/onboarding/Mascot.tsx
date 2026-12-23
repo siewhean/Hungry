@@ -1,25 +1,46 @@
-import { MunchyEquippedAvatar, type MunchyMood } from "@/features/paywall/MunchyMascot";
-import { MASCOT_POSE_IMAGES, type MascotPose } from "@/features/onboarding/mascot";
+import { BaoAvatarStill, BaoMascot } from "@/components/mascot/BaoMascot";
+import { onboardingMotion, type MascotPose } from "@/features/onboarding/mascot";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { useMascotStore } from "@/store/useMascotStore";
 
-const POSE_TO_MOOD: Record<MascotPose, MunchyMood> = {
-  wave: "happy",
-  clipboard: "happy",
-  thinking: "thinking",
-  sweating: "surprised",
-  phone: "winking",
-  cooking: "yummy",
-  celebrate: "excited",
-  heart: "yummy",
-};
-
-/** Renders Rive Munchy in the onboarding pose's matching mood. */
-export function Mascot({ pose, size = 64 }: { pose: MascotPose; size?: number }) {
+export function Mascot({
+  pose,
+  size = 64,
+  reactionKey,
+  showAura = false,
+  testID,
+  accessibilityLabel,
+}: {
+  pose: MascotPose;
+  size?: number;
+  reactionKey?: string | number;
+  showAura?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
+  const look = useMascotStore((state) => state.equippedBaoLook);
+  const reduceMotion = useReduceMotion();
+  const motion = onboardingMotion(pose, reactionKey);
+  if (!motion || reduceMotion) {
+    return (
+      <BaoAvatarStill
+        look={look}
+        size={size}
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
+      />
+    );
+  }
   return (
-    <MunchyEquippedAvatar
-      fallbackImage={MASCOT_POSE_IMAGES[pose]}
+    <BaoMascot
+      look={look}
       interactive={false}
-      mood={POSE_TO_MOOD[pose]}
+      showAura={showAura}
       size={size}
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+      motion={motion}
+      reactionKey={reactionKey}
     />
   );
 }

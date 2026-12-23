@@ -1,3 +1,7 @@
+import {
+  publishCatalogInvalidation,
+  registerCatalogCacheInvalidator,
+} from "@/lib/services/supabase/catalogInvalidationBus";
 import { repairCatalogueText } from "@/lib/services/catalogText";
 import { stripDeliveryPriceNote } from "@/features/detail/dishDescription";
 import { toHalalStatus, toPriceBasis } from "@/features/detail/priceBasis";
@@ -183,6 +187,12 @@ function mapTasteVector(row?: Row): TasteVector | undefined {
     rich: toNumber(row.rich, 5),
     aromatic: toNumber(row.aromatic, 5),
   };
+}
+
+let catalogEpoch = 0;
+
+export function getCatalogEpoch(): number {
+  return catalogEpoch;
 }
 
 let hydrated = false;
@@ -815,6 +825,7 @@ async function refreshCache(force = false): Promise<void> {
 
   const client = getSupabaseClient();
   if (!client) return;
+  const requestEpoch = catalogEpoch;
   hydrationPromise = (async () => {
     try {
       const [
@@ -890,6 +901,7 @@ async function refreshCache(force = false): Promise<void> {
               .select("id,display_name,avatar_url")
               .in("id", cachedAuthorIds)
           : { data: [] as Row[], error: null };
+      if (requestEpoch !== catalogEpoch) return;
       const postAuthorById = new Map(
         (Array.isArray(postAuthorsResult.data) && !postAuthorsResult.error
           ? (postAuthorsResult.data as unknown as Row[])
@@ -980,7 +992,7 @@ async function refreshCache(force = false): Promise<void> {
       hydrated = true;
       hydratedAt = Date.now();
     } finally {
-      hydrationPromise = null;
+      if (requestEpoch === catalogEpoch) hydrationPromise = null;
     }
   })();
   return hydrationPromise;
@@ -1600,6 +1612,7 @@ function getVenueDetailRows(venueId: string): Promise<Row[] | undefined> {
   if (cached && now - cached.at < VENUE_DETAIL_REUSE_MS) return cached.rows;
   venueDetailRequests.delete(venueId);
   const scope = catalogRequestScope();
+  const requestEpoch = catalogEpoch;
   const entry: VenueDetailCacheEntry = {
     at: now,
     snapshot: cached?.snapshot,
@@ -1609,6 +1622,7 @@ function getVenueDetailRows(venueId: string): Promise<Row[] | undefined> {
     })
       .then((result) => {
         requireCurrentCatalogScope(scope);
+        if (requestEpoch !== catalogEpoch) return [];
         if (venueDetailRequests.get(venueId) === entry) {
           if (result[0]) entry.snapshot = { at: Date.now(), row: result[0] };
           else venueDetailRequests.delete(venueId);
@@ -2570,7 +2584,9 @@ export async function refreshSupabaseRepositoryVenueDishes(venueId: string): Pro
   if (!hydrated) return;
   const client = getSupabaseClient();
   if (!client) return;
+  const requestEpoch = catalogEpoch;
   const dishesResult = await client.from("dishes").select("*").eq("venue_id", venueId);
+  if (requestEpoch !== catalogEpoch) return;
   if (dishesResult.error || !Array.isArray(dishesResult.data)) {
     // Fall back to the full reload rather than leave a stale menu.
     await refreshSupabaseRepositoryCache();
@@ -2608,12 +2624,107 @@ export async function refreshSupabaseRepositoryVenueDishes(venueId: string): Pro
   const mapped = dishRows.map((row) =>
     mapDish(row, venue, presentationByDishId.get(toString(row.id))),
   );
+  if (requestEpoch !== catalogEpoch) return;
   cachedDishes = [...cachedDishes.filter((dish) => dish.venueId !== venueId), ...mapped];
 }
 
-export async function refreshSupabaseRepositoryCache(): Promise<void> {
+export async function listDishesForVenuesViaBatch(
+  venueIds: readonly string[],
+  venuesById?: ReadonlyMap<string, VenueSummary>,
+  limit = 600,
+): Promise<Record<string, DishDetail[]>> {
+  const client = getSupabaseClient();
+  const ids = Array.from(new Set(venueIds.filter(Boolean))).slice(0, 60);
+  if (!client || !isSupabaseConfigured() || ids.length === 0) return {};
+
+  const scope = catalogRequestScope();
+  const sortedKey = [...ids].sort().join(",");
+  return shareInFlight(client, `venueDishesBatch:${scope}:${limit}:${sortedKey}`, async () => {
+    // Embed evidence on each dish. Separate ID lists can exceed the gateway URL
+    // limit or truncate dietary links for the last dishes in a large menu.
+    const dishesResult = await client
+      .from("dishes")
+      .select(
+        "*,dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url),dish_dietary_flags(dietary_flags(slug))",
+      )
+      .in("venue_id", ids)
+      .limit(limit);
+    requireCurrentCatalogScope(scope);
+    if (dishesResult.error || !Array.isArray(dishesResult.data)) return {};
+
+    const dishRows = (dishesResult.data as unknown as Row[]).filter(isCatalogMenuDisplayable);
+    const presentationByDishId = buildDishPresentationMap(
+      dishRows.flatMap((row) => toRowArray(row.dish_images)),
+      [],
+      [],
+      [],
+    );
+    const venueLookup = venuesById ?? getVenueByIdIndex();
+    const grouped: Record<string, DishDetail[]> = {};
+    for (const row of dishRows) {
+      const venueId = toString(row.venue_id);
+      if (!venueId) continue;
+      const dish = mapDish(
+        row,
+        venueLookup.get(venueId),
+        presentationByDishId.get(toString(row.id)),
+      );
+      dish.dietaryFlags = Array.from(
+        new Set(
+          toRowArray(row.dish_dietary_flags)
+            .map((link) => toString(toRecord(link.dietary_flags).slug))
+            .filter(Boolean),
+        ),
+      ) as DietaryFlag[];
+      (grouped[venueId] ??= []).push(dish);
+    }
+    return grouped;
+  });
+}
+
+function resetCatalogReads(): void {
+  catalogEpoch += 1;
   hydrated = false;
   hydratedAt = 0;
+  hydrationPromise = null;
+  // A menu or pending read can contain a revoked dish without a known parent venue.
+  venueDetailRequests.clear();
+  prefetchedReads.clear();
+}
+
+registerCatalogCacheInvalidator((input) => {
+  resetCatalogReads();
+  dishesByVenueIndex = null;
+  dishByIdIndex = null;
+  venueByIdIndex = null;
+  venuesByBuildingIndex = null;
+  const dishes = new Set(input?.dishIds?.filter(Boolean));
+  const venues = new Set(input?.venueIds?.filter(Boolean));
+  if (!dishes.size && !venues.size) {
+    cachedBuildings = [];
+    cachedVenues = [];
+    cachedDishes = [];
+    cachedStallPosts = [];
+    return;
+  }
+  cachedDishes = cachedDishes.filter((dish) => !dishes.has(dish.id) && !venues.has(dish.venueId));
+  cachedVenues = cachedVenues.filter(
+    (venue) => !venues.has(venue.id) && !dishes.has(venue.topDishId),
+  );
+  cachedStallPosts = cachedStallPosts.filter(
+    (post) => !venues.has(post.venueId) && !post.dishIds.some((id) => dishes.has(id)),
+  );
+});
+
+export function invalidateSupabaseCatalogCache(input?: {
+  dishIds?: string[];
+  venueIds?: string[];
+}): void {
+  publishCatalogInvalidation({ reason: "manual_revocation", ...input });
+}
+
+export async function refreshSupabaseRepositoryCache(): Promise<void> {
+  resetCatalogReads();
   await refreshCache(true);
 }
 

@@ -31,12 +31,15 @@ import {
   SegmentedPillControl,
 } from "@/components/ui";
 import { HungryPlusQuickSheet } from "@/features/paywall/HungryPlusQuickSheet";
-import { BASE_MUNCHY_PREVIEW } from "@/features/paywall/munchyCostumes";
+import { BAO_LOOK_LIST, BAO_LOOK_META } from "@/features/mascot/baoAssets";
 import { getOwnProfileHandle } from "@/lib/services/profileHandle";
 import { useHungryPlusStore } from "@/store/useHungryPlusStore";
 import { ShareLinkCard } from "@/components/social";
+import { AchievementBadgeArt } from "@/components/gamification/AchievementBadgeArt";
 import { PassportCard } from "@/components/gamification/PassportCard";
 import { FoodCredBadge } from "@/components/gamification/FoodCredBadge";
+import { computeAchievements } from "@/features/achievements/achievements";
+import { useAchievementInput } from "@/features/achievements/useAchievementInput";
 import { preloadRoute } from "@/features/navigation/prefetch";
 import { listSharedStallPosts, mergeStallPosts } from "@/features/social/sharedStallPosts";
 import {
@@ -59,8 +62,10 @@ import { biteToStallPost } from "@/lib/services/postTransforms";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useProfileStore } from "@/store/useProfileStore";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { hasActivePreferenceSignals } from "@/lib/ai/preferenceEngineV3";
 import { usePublishedPostStore } from "@/store/usePublishedPostStore";
-import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
+import { BaoAvatarStill, BaoMascot } from "@/components/mascot/BaoMascot";
 import { SINGAPORE_NOODLE_COLLECTION_01_META } from "@/features/paywall/munchyCostumeMeta";
 import { useMascotStore } from "@/store/useMascotStore";
 import { PendingDeletionBanner } from "@/features/auth/PendingDeletionBanner";
@@ -561,6 +566,19 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     () => hasTasteSignal(profile.tasteVector),
     [profile.tasteVector],
   );
+  const preferenceStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profile.id));
+  const hasV3Preferences = useMemo(
+    () => hasActivePreferenceSignals(preferenceStateV3),
+    [preferenceStateV3],
+  );
+  const avoidCount = useMemo(
+    () =>
+      Object.keys(preferenceStateV3.penalties.dislikedDishIds).length +
+      Object.keys(preferenceStateV3.penalties.avoidedTokens).length +
+      Object.keys(preferenceStateV3.penalties.penalizedFamilies).length +
+      Object.keys(preferenceStateV3.penalties.axisPenalties).length,
+    [preferenceStateV3],
+  );
 
   const handleShareTaste = useCallback(async () => {
     if (!isAuthenticated || !hasTasteFingerprint) return;
@@ -628,6 +646,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   const [profileHandle, setProfileHandle] = useState<string | null>(null);
   const isHungryPlusMember = useHungryPlusStore((state) => state.isMember);
   const unlockedCostumeCount = useMascotStore((state) => state.unlockedSlugs.length);
+  const equippedBaoLook = useMascotStore((state) => state.equippedBaoLook);
 
   useEffect(() => {
     if (!hasAccountProfile) {
@@ -644,6 +663,16 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       active = false;
     };
   }, [hasAccountProfile, profile.id]);
+
+  const pinnedAchievementIds = usePassportStore((state) => state.pinnedAchievementIds);
+  const achievementInput = useAchievementInput();
+  const pinnedAchievements = useMemo(() => {
+    if (!isAuthenticated || !passportEnabled || pinnedAchievementIds.length === 0) return [];
+    const rows = computeAchievements(achievementInput);
+    return pinnedAchievementIds
+      .map((id) => rows.find((row) => row.id === id))
+      .filter((row): row is NonNullable<typeof row> => Boolean(row && row.level > 0));
+  }, [achievementInput, isAuthenticated, passportEnabled, pinnedAchievementIds]);
 
   if (!isAuthenticated) {
     // A guest keeps their place: Sign in opens Login on top, and Back or "Not now" returns here.
@@ -731,12 +760,56 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       stat !== null && (stat.key === "followers" || stat.key === "following" || stat.value !== 0),
   );
 
+  const pinnedMedalsStrip =
+    pinnedAchievements.length > 0 ? (
+      <View style={{ gap: spacing[2] }} testID="profile-pinned-medals">
+        <AppText variant="bodySmallBold" tone="secondary">
+          Pinned medals
+        </AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+          {pinnedAchievements.map((medal) => (
+            <Pressable
+              key={medal.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${medal.title}, Level ${medal.level}`}
+              onPress={() => rootNavigation.navigate("PassportScreen")}
+              style={({ pressed }) => ({
+                alignItems: "center",
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                borderRadius: radii.pill,
+                borderWidth: 1,
+                flexDirection: "row",
+                gap: spacing[1.5],
+                opacity: pressed ? 0.85 : 1,
+                paddingHorizontal: spacing[2.5],
+                paddingVertical: spacing[1.5],
+              })}
+            >
+              <AchievementBadgeArt
+                icon={medal.icon}
+                level={medal.level}
+                totalLevels={medal.totalLevels}
+                size={26}
+              />
+              <AppText variant="micro" style={{ fontWeight: "700" }}>
+                {medal.title} · Lv {medal.level}
+              </AppText>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    ) : null;
+
   const passportCard =
     isAuthenticated && passportEnabled ? (
-      <PassportCard
-        onPressIn={() => preloadRoute(rootNavigation, "PassportScreen")}
-        onPress={() => rootNavigation.navigate("PassportScreen")}
-      />
+      <>
+        {pinnedMedalsStrip}
+        <PassportCard
+          onPressIn={() => preloadRoute(rootNavigation, "PassportScreen")}
+          onPress={() => rootNavigation.navigate("PassportScreen")}
+        />
+      </>
     ) : null;
 
   const tasteCard = (
@@ -840,19 +913,29 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           />
         </View>
       ) : (
-        <Button
-          label="Take the taste quiz"
-          variant="secondary"
-          size="sm"
-          fullWidth={false}
-          onPress={() =>
-            rootNavigation.navigate("OnboardingStack", {
-              screen: "TasteQuiz",
-              params: { mode: "profile" },
-            })
-          }
-          style={{ alignSelf: "flex-start", minHeight: 44 }}
-        />
+        <View style={{ gap: spacing[2] }}>
+          {hasV3Preferences ? (
+            <Button
+              label="See your Taste Palette"
+              testID="profile-open-taste-palette"
+              accessibilityHint="Shows what Hungry has learned about your taste"
+              onPress={() => rootNavigation.navigate("TastePalette")}
+            />
+          ) : null}
+          <Button
+            label="Take the taste quiz"
+            variant="secondary"
+            size="sm"
+            fullWidth={false}
+            onPress={() =>
+              rootNavigation.navigate("OnboardingStack", {
+                screen: "TasteQuiz",
+                params: { mode: "profile" },
+              })
+            }
+            style={{ alignSelf: "flex-start", minHeight: 44 }}
+          />
+        </View>
       )}
     </View>
   );
@@ -869,7 +952,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           ) : null}
           <CircularGlassButton
             icon="streak"
-            accessibilityLabel="Open Munchy Wardrobe"
+            accessibilityLabel="Open Bao Wardrobe"
             onPress={() => rootNavigation.navigate("MascotCustomisation")}
           />
           <PressableScale
@@ -1051,22 +1134,21 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
 
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Open Munchy Wardrobe"
+              accessibilityLabel="Open Bao Wardrobe"
               haptic
               onPress={() => rootNavigation.navigate("MascotCustomisation")}
               style={{ alignItems: "center", justifyContent: "center", gap: spacing[1] }}
             >
-              <MunchyEquippedAvatar
-                size={132}
-                mood="happy"
+              <BaoMascot
+                look={equippedBaoLook}
+                size={136}
                 interactive={false}
                 showAura
                 entrance="hop"
+                testID="profile-bao-mascot"
+                accessibilityLabel={`${BAO_LOOK_META[equippedBaoLook].fullName}, tap to open Bao Wardrobe`}
               />
-              <Badge
-                label={`${unlockedCostumeCount}/${SINGAPORE_NOODLE_COLLECTION_01_META.length}`}
-                tone="orange"
-              />
+              <Badge label={BAO_LOOK_META[equippedBaoLook].name} tone="orange" />
             </PressableScale>
           </View>
 
@@ -1123,6 +1205,21 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             ) : null}
             <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
               <HeroBentoStatCard
+                title="TASTE PALETTE"
+                value={
+                  avoidCount > 0
+                    ? `${avoidCount} avoids`
+                    : hasTasteFingerprint || hasV3Preferences
+                      ? "Active"
+                      : "Set up"
+                }
+                subtitle="Palate & dislikes"
+                icon="tasteFingerprint"
+                iconColor={palette.accentText}
+                onPress={() => rootNavigation.navigate("TastePalette")}
+                testID="profile-bento-taste-palette"
+              />
+              <HeroBentoStatCard
                 title="WARDROBE"
                 value={`${unlockedCostumeCount}/${SINGAPORE_NOODLE_COLLECTION_01_META.length}`}
                 subtitle="20 dishes / costume"
@@ -1130,7 +1227,9 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 iconColor={palette.warningText}
                 onPress={() => rootNavigation.navigate("MascotCustomisation")}
               />
-              {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+            </View>
+            {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+              <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
                 <HeroBentoStatCard
                   title="HUNGRY+"
                   value={isHungryPlusMember ? "Active" : "Free"}
@@ -1138,8 +1237,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                   iconColor={palette.orangeText}
                   onPress={() => setQuickPlusVisible(true)}
                 />
-              ) : null}
-            </View>
+              </View>
+            ) : null}
           </View>
           {followRequestLabel ? (
             <Pressable
@@ -1230,7 +1329,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Open Munchy Wardrobe"
+          accessibilityLabel="Open Bao Wardrobe"
           onPress={() => rootNavigation.navigate("MascotCustomisation")}
           testID="profile-munchy-wardrobe-card"
           style={{
@@ -1254,21 +1353,16 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
               width: 48,
             }}
           >
-            <Image
-              source={BASE_MUNCHY_PREVIEW}
-              style={{ width: 38, height: 38 }}
-              resizeMode="contain"
-              accessibilityIgnoresInvertColors
-            />
+            <BaoAvatarStill look={equippedBaoLook} size={42} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <AppText variant="bodyBold">Munchy Wardrobe</AppText>
+            <AppText variant="bodyBold">Bao Wardrobe</AppText>
             <AppText tone="secondary" variant="bodySmall">
-              {unlockedCostumeCount} / {SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle costumes
-              unlocked
+              Wearing {BAO_LOOK_META[equippedBaoLook].fullName} · {BAO_LOOK_LIST.length} looks ·{" "}
+              {unlockedCostumeCount}/{SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle badges
             </AppText>
             <AppText tone="accent" variant="micro">
-              Customise outfit & mood
+              Switch Bao&apos;s outfit &amp; milestone flair
             </AppText>
           </View>
           <AppSymbol color={palette.textMuted} name="chevronRight" size={18} />
