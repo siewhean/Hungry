@@ -426,13 +426,13 @@ export const EXPERIMENTS = {
     minSamplePerArm: 390,
   },
   /**
-   * Dish name and stars on Reviews grid tiles. Control keeps photo and date only (sh, 9ae387b).
-   * Exposed once a focused, non-empty live grid is on screen (ReviewFeedScreen).
+   * Dish name and stars on the Reviews page. Concluded without a test: pre-launch traffic is too
+   * small, and the photo grid is now a list of cards that always name the dish and its stars.
    */
   review_tile_labels_v1: {
     variants: ["control", "labels"],
-    fallback: "control",
-    status: "running",
+    fallback: "labels",
+    status: "concluded",
     surface: "reviews",
     hypothesis:
       "Showing the dish name and stars on Reviews grid tiles lets people pick what to open, so more exposed users open a review and go on to the dish.",

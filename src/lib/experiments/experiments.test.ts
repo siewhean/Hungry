@@ -307,7 +307,6 @@ test("a running experiment with no PostHog flag is a rollout, not a test", () =>
   const RUNNING_WITH_LIVE_FLAG: readonly string[] = [
     "welcome_back_v2",
     "onboarding_account_framing_v1",
-    "review_tile_labels_v1",
     "profile_first_review_nudge_v1",
   ];
   // These have a multivariate PostHog flag (created 2026-10-31), switched off until launch, so

@@ -141,12 +141,12 @@ test("M3: authors are told when their review is hidden or removed, with a way to
 });
 
 test("M9/M10/M11: Add a dish, every photo, tappable reviewer", () => {
-  // The tab opens the unified composer. The grid marks multi-photo reviews and the detail page
+  // The tab opens the unified composer. A card marks multi-photo reviews and the detail page
   // shows every photo and links to the reviewer.
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
   assert.match(tabs, /key: "Reviews",[\s\S]*?icon: MessageSquare,[\s\S]*?label: "Reviews"/);
-  const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
-  assert.match(feed, /photoCount > 1 \? \([\s\S]*?square\.on\.square/);
+  const card = read("src/components/review/ReviewFeedCard.tsx");
+  assert.match(card, /photos\.length > 1 \? \([\s\S]*?square\.on\.square/);
   const detail = read("src/app/screens/review/ReviewDetailScreen.tsx");
   assert.match(detail, /<ReviewPhotoViewer/);
   assert.match(detail, /navigation\.navigate\("UserProfile", \{/);
@@ -165,11 +165,6 @@ test("L1/L9/L10: cards take primitives and 44pt targets, with no Helpful vote", 
   const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
   assert.doesNotMatch(feed, /helpfulActive|createHelpfulVoteQueue|review_helpful_toggled/);
   assert.doesNotMatch(feed, /interaction: InteractionState/);
-  // Grid tiles are a third of the screen wide, well over 44pt.
-  assert.match(
-    feed,
-    /const tileSize = \(screenWidth - GRID_GAP \* \(GRID_COLUMNS - 1\)\) \/ GRID_COLUMNS;/,
-  );
 });
 
 test("L8: the success modal offers to share the new review", () => {

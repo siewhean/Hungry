@@ -156,8 +156,13 @@ export function SavedDishRow({
               {distanceLabel ? dish.venueName : placeLine}
             </AppText>
             {distanceLabel ? (
-              <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                {dish.venueName ? ` · ${distanceLabel}` : distanceLabel}
+              <AppText
+                variant="bodySmall"
+                tone="secondary"
+                numberOfLines={1}
+                style={{ flexShrink: 0 }}
+              >
+                {dish.venueName ? `\u00a0· ${distanceLabel}` : distanceLabel}
               </AppText>
             ) : null}
           </View>

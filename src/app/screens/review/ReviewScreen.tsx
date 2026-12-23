@@ -104,7 +104,7 @@ import { noteReviewWritten } from "@/features/review/reviewWrites";
 
 /** One composer: with the Food Portfolio on, writing a review is adding a dish. */
 function editorTitle(): string {
-  return "Post";
+  return "Review";
 }
 const FOLD_MS = 200;
 function FoldChevron({ open, color }: { open: boolean; color: string }) {
@@ -960,7 +960,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         </AppText>
       </View>
       <Input
-        placeholder="How did it taste? Share texture, broth, portion, or value..."
+        placeholder="Texture, broth, portion, value..."
         accessibilityLabel="Your review"
         multiline
         numberOfLines={4}
@@ -1278,11 +1278,12 @@ export function ReviewScreen({ navigation, route }: Props) {
               borderRadius={radii.xl}
               contentStyle={{ padding: spacing[4], gap: spacing[4] }}
             >
-              {photoSection}
-              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }} />
+              {/* Stars first: the quickest answer. The photo is optional, so it comes last. */}
               {ratingSection}
               <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }} />
               {textSection}
+              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }} />
+              {photoSection}
             </GlassSurface>
 
             {musicSection}
@@ -1334,7 +1335,7 @@ export function ReviewScreen({ navigation, route }: Props) {
                       justifyContent: "center",
                     }}
                   >
-                    <AppSymbol name="filters" size={18} color={palette.textSecondary} />
+                    <AppSymbol name="thumbsUp" size={18} color={palette.textSecondary} />
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <AppText variant="bodyBold">Tags & verdict</AppText>
