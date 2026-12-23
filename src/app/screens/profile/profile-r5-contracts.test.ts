@@ -62,7 +62,7 @@ test("P5-2: the profile files draw icons with AppSymbol, not lucide directly", (
 test("P5-3: the app's own overflow card is not the system menu", () => {
   const menu = read("src/components/ui/OverflowMenu.tsx");
   assert.doesNotMatch(menu, /@react-native-menu\/menu/);
-  assert.match(menu, /Platform\.OS === "web" \? <WebMenu/);
+  assert.match(menu, /Platform\.OS === "web" && !props\.inList \? <WebMenu/);
   assert.match(menu, /measureInWindow/);
   assert.match(menu, /<Modal/);
   // The profile header is now one settings icon, not a menu.

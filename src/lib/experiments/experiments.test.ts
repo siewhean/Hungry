@@ -313,7 +313,6 @@ test("a running experiment with no PostHog flag is a rollout, not a test", () =>
   // These have a multivariate PostHog flag (created 2026-10-31), switched off until launch, so
   // they serve their fallback until the flag is turned on: no app release needed to start them.
   const FLAG_EXISTS_OFF_UNTIL_LAUNCH: readonly string[] = [
-    "saved_card_density_v1",
     "saved_default_sort_v1",
     "saved_remove_undo_v1",
   ];
@@ -364,7 +363,7 @@ test("the freeze holds every running test but not a staged rollout or a QA overr
     const definition = EXPERIMENTS[key] as ExperimentDefinition;
     return definition.status === "running" && !definition.rollout;
   });
-  assert.ok(nonRollouts.length >= 7);
+  assert.ok(nonRollouts.length >= 5);
   for (const key of nonRollouts) {
     assert.equal(
       getExperimentVariant(key, { expose: true }),

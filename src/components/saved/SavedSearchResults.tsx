@@ -17,19 +17,22 @@ import type { Portfolio, Review, VenueSummary } from "@/types/domain";
 type Props = {
   value: string;
   onChangeText: (value: string) => void;
+  /** Opens the keyboard at once, for a box that a tap on Search revealed. */
+  autoFocus?: boolean;
 };
 
 /** The one search box at the top of Saved. */
-export function SavedSearchBox({ value, onChangeText }: Props) {
+export function SavedSearchBox({ value, onChangeText, autoFocus = false }: Props) {
   const { palette } = useHungryTheme();
   return (
     <Input
-      placeholder="Search everything you saved"
+      placeholder={autoFocus ? "Search saved" : "Search everything you saved"}
       accessibilityLabel="Search everything you saved"
       value={value}
       onChangeText={onChangeText}
       returnKeyType="search"
       autoCorrect={false}
+      autoFocus={autoFocus}
       leftIcon={<AppSymbol name="search" color={palette.textMuted} size={18} />}
       rightIcon={
         value ? (

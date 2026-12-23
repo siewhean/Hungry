@@ -20,7 +20,6 @@ import {
 import {
   fitSavedPins,
   groupSavedMapPins,
-  savedListHasPhotos,
   visibleSavedSections,
 } from "@/features/saved/savedDishes";
 
@@ -188,15 +187,6 @@ test("the loader reports each failed read to error tracking", async () => {
 test("Saved sections are Dishes, Stalls and Lists; Posts only while the feed is on", () => {
   assert.deepEqual(visibleSavedSections(false), ["dishes", "stalls", "lists"]);
   assert.deepEqual(visibleSavedSections(true), ["dishes", "stalls", "lists", "posts"]);
-});
-
-test("photo cards only when most saved dishes have a photo", () => {
-  const withPhoto = { id: "a", name: "A", imageUrl: "x" };
-  const without = { id: "b", name: "B" };
-  assert.equal(savedListHasPhotos([]), false);
-  assert.equal(savedListHasPhotos([without, without, withPhoto]), false);
-  assert.equal(savedListHasPhotos([withPhoto, without]), false, "half photographed stays rows");
-  assert.equal(savedListHasPhotos([withPhoto, withPhoto, withPhoto, without]), true);
 });
 
 test("dishes at one stall share a pin; dishes with no point are counted apart", () => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
@@ -57,19 +57,17 @@ export function SavedStallRow({
   onPressIn,
   onRemove,
 }: Props) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const place = [venue.unitNumber?.trim(), venue.buildingName].filter(Boolean).join(" · ");
   return (
     <View
       style={{
         alignItems: "center",
-        backgroundColor: palette.surface,
-        borderColor: palette.border,
-        borderRadius: componentRadii.card,
-        borderWidth: 1,
+        borderBottomColor: palette.border,
+        borderBottomWidth: StyleSheet.hairlineWidth,
         flexDirection: "row",
-        gap: spacing[3],
-        padding: spacing[2],
+        gap: spacing[1],
+        paddingVertical: spacing[2],
       }}
     >
       <PressableScale

@@ -1,0 +1,224 @@
+import { useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import { AccessibleImage } from "@/components/ui/AccessibleImage";
+import { AppSymbol } from "@/components/ui/AppSymbol";
+import { AppText } from "@/components/ui/AppText";
+import { OverflowMenu, type OverflowMenuItem } from "@/components/ui/OverflowMenu";
+import { PressableScale } from "@/components/ui/PressableScale";
+import { savedDishPlaceLine } from "@/features/saved/savedDishes";
+import type { SavedDishCard as SavedDish } from "@/lib/services/types";
+import { useHungryTheme } from "@/theme";
+
+type Props = {
+  dish: SavedDish;
+  /** "450m away" once the position and the stall's point are both known. */
+  distanceLabel?: string;
+  tried: boolean;
+  /** Only dishes that are still saved can be un-saved from here. */
+  canRemove: boolean;
+  /** Absent when the stall has no name to search Google Maps by. */
+  onDirections?: () => void;
+  onOpen: () => void;
+  onPressIn?: () => void;
+  onRemove: () => void;
+  onToggleTried: () => void;
+  onReview: () => void;
+};
+
+const PHOTO_SIZE = 72;
+const LOGO_SIZE = 48;
+
+/**
+ * The dish photo, or a placeholder tile when there is none or it fails to load: the stall's logo
+ * when it has one (so the tile says whose dish this is), else the fork-and-knife mark.
+ */
+function DishPhoto({ uri, logoUri }: { uri?: string; logoUri?: string }) {
+  const { palette, radii } = useHungryTheme();
+  const [failed, setFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const box = { borderRadius: radii.md, height: PHOTO_SIZE, width: PHOTO_SIZE };
+  if (uri && !failed) {
+    return (
+      <AccessibleImage
+        source={{ uri }}
+        style={box}
+        contentFit="cover"
+        decorative
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <View
+      testID="saved-dish-photo-placeholder"
+      style={{
+        ...box,
+        alignItems: "center",
+        backgroundColor: palette.bgSoft,
+        justifyContent: "center",
+      }}
+    >
+      {logoUri && !logoFailed ? (
+        <AccessibleImage
+          source={{ uri: logoUri }}
+          decorative
+          style={{ borderRadius: LOGO_SIZE / 2, height: LOGO_SIZE, width: LOGO_SIZE }}
+          contentFit="contain"
+          onError={() => setLogoFailed(true)}
+        />
+      ) : (
+        <AppSymbol name="noPhoto" color={palette.textMuted} size={24} />
+      )}
+    </View>
+  );
+}
+
+/**
+ * One saved dish: what it is, where it is and how far, what it costs and how it is rated. The
+ * whole row opens the dish. Directions is one tap; everything else is in the row's More menu.
+ */
+export function SavedDishRow({
+  dish,
+  distanceLabel,
+  tried,
+  canRemove,
+  onDirections,
+  onOpen,
+  onPressIn,
+  onRemove,
+  onToggleTried,
+  onReview,
+}: Props) {
+  const { palette, spacing } = useHungryTheme();
+  const placeLine = [dish.venueName, savedDishPlaceLine(dish)].filter(Boolean).join(" · ");
+  const hasRating = dish.rating !== undefined && (dish.reviewCount ?? 0) > 0;
+  const openLabel = `Open ${dish.name}${dish.venueName ? ` at ${dish.venueName}` : ""}`;
+  const iconButton = {
+    alignItems: "center",
+    height: 44,
+    justifyContent: "center",
+    width: 44,
+  } as const;
+
+  const actions: OverflowMenuItem[] = [
+    {
+      id: "tried",
+      title: tried ? "Remove from Tried" : "Mark as tried",
+      symbol: tried ? "triedFilled" : "tried",
+      onPress: onToggleTried,
+    },
+    { id: "review", title: "Write a review", symbol: "writeReview", onPress: onReview },
+    ...(canRemove
+      ? [
+          {
+            id: "remove",
+            title: "Remove from Saved",
+            symbol: "trash",
+            destructive: true,
+            onPress: onRemove,
+          } as const,
+        ]
+      : []),
+  ];
+
+  return (
+    <View
+      style={{
+        alignItems: "center",
+        borderBottomColor: palette.border,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        flexDirection: "row",
+        gap: spacing[1],
+        paddingVertical: spacing[2],
+      }}
+    >
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={openLabel}
+        onPress={onOpen}
+        onPressIn={onPressIn}
+        style={{ alignItems: "center", flex: 1, flexDirection: "row", gap: spacing[3] }}
+      >
+        <DishPhoto uri={dish.imageUrl} logoUri={dish.logoUrl} />
+        <View style={{ flex: 1, gap: spacing[0.5] }}>
+          <AppText variant="bodyBold" numberOfLines={2}>
+            {dish.name}
+          </AppText>
+          {/* The distance never gets cut: a long stall name shortens first. */}
+          <View style={{ flexDirection: "row" }}>
+            <AppText
+              variant="bodySmall"
+              tone="secondary"
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
+              {distanceLabel ? dish.venueName : placeLine}
+            </AppText>
+            {distanceLabel ? (
+              <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+                {dish.venueName ? ` · ${distanceLabel}` : distanceLabel}
+              </AppText>
+            ) : null}
+          </View>
+          <View
+            style={{
+              alignItems: "center",
+              columnGap: spacing[2],
+              flexDirection: "row",
+              flexWrap: "wrap",
+            }}
+          >
+            {dish.price !== undefined ? (
+              <AppText variant="price" style={{ color: palette.text }}>
+                S${dish.price.toFixed(2)}
+              </AppText>
+            ) : null}
+            {hasRating ? (
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+                <AppSymbol name="rating" color={palette.starFill} size={14} />
+                <AppText variant="bodySmallBold">{dish.rating?.toFixed(1)}</AppText>
+                <AppText variant="bodySmall" tone="secondary">
+                  ({dish.reviewCount})
+                </AppText>
+              </View>
+            ) : (
+              <AppText variant="bodySmall" tone="secondary">
+                No ratings yet
+              </AppText>
+            )}
+            {/* On the Tried list every row is tried, so only a saved dish needs the mark. */}
+            {tried && canRemove ? (
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+                <AppSymbol name="triedFilled" color={palette.success} size={14} />
+                <AppText variant="bodySmall" tone="secondary">
+                  Tried
+                </AppText>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </PressableScale>
+      <View>
+        <OverflowMenu
+          inList
+          accessibilityLabel={`More options for ${dish.name}`}
+          items={actions}
+          triggerStyle={iconButton}
+        >
+          <AppSymbol name="rowActions" color={palette.textSecondary} size={20} />
+        </OverflowMenu>
+        {onDirections ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Get directions to ${dish.venueName}`}
+            onPress={onDirections}
+            style={iconButton}
+          >
+            <AppSymbol name="directions" color={palette.orangeText} size={20} />
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}

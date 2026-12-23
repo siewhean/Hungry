@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
+import { act } from "react";
 import { Linking } from "react-native";
 
 import { FavouritesScreen } from "@/app/screens/profile/FavouritesScreen";
@@ -112,13 +113,28 @@ test("60 saved dishes load with one batched read, not 60 (SAVED4-3)", async () =
   assert.doesNotMatch(view.text(), /saved for later/);
 });
 
-test("the live card has Directions, Tried and Review, and opens the dish page (SAVED4-1/2)", async () => {
+type View = Awaited<ReturnType<typeof renderScreen>>;
+
+/** Opens a dish's More menu, which appears once its button has been measured. */
+async function openActions(view: View, dishName: string) {
+  await view.press(view.findByLabel(`More options for ${dishName}`));
+  for (let tries = 0; tries < 20 && !view.findByLabel("Write a review"); tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await view.settle();
+  }
+}
+
+async function chooseAction(view: View, dishName: string, action: string) {
+  await openActions(view, dishName);
+  await view.press(view.findByLabel(action));
+}
+
+test("the row has Directions, and Tried, Review and Remove in its menu, and opens the dish page (SAVED4-1/2)", async () => {
   saveDishes([LAKSA.id]);
   stubCards();
   const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
-  assert.ok(view.findByText("Get directions"));
-  assert.ok(view.findByText("Mark as tried"));
-  assert.ok(view.findByText("Write a review"));
+  assert.ok(view.findByLabel("Get directions to Nam Sing"));
+  assert.equal(view.findByText("Write a review"), null, "in the menu, not on the row");
   assert.match(view.text(), /Nam Sing · #01-23 · Maxwell Food Centre/);
   assert.match(view.text(), /4\.6/);
   assert.match(view.text(), /S\$5\.50/);
@@ -143,7 +159,7 @@ test("the live card has Directions, Tried and Review, and opens the dish page (S
   assert.equal(opened.length, 1);
   assert.equal(opened[0].properties.position, 0);
 
-  await view.press(view.findByText("Write a review"));
+  await chooseAction(view, "Laksa", "Write a review");
   const review = view.navigation.calls.find(
     (call) => call.method === "navigate" && call.args[0] === "ReviewStack",
   );
@@ -161,7 +177,7 @@ test("Get directions opens Google Maps by stall name, not raw coordinates (SAVED
     opened.push(url);
   });
   const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
-  await view.press(view.findByText("Get directions"));
+  await view.press(view.findByLabel("Get directions to Nam Sing"));
   assert.equal(opened.length, 1);
   const query = new URL(opened[0]).searchParams.get("query");
   assert.equal(query, "Nam Sing, Maxwell Food Centre, 1 Kadayanallur Street, Singapore 069184");
@@ -175,7 +191,7 @@ test("Remove shows Undo; Undo puts the dish back once, even when tapped twice (S
   const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
   assert.ok(view.findByLabel("Open Laksa at Nam Sing"));
 
-  await view.press(view.findByLabel("Remove Laksa from Saved"));
+  await chooseAction(view, "Laksa", "Remove from Saved");
   assert.equal(view.findByLabel("Open Laksa at Nam Sing"), null);
   assert.ok(view.findByLabel("Open Chicken Rice at Tian Tian"));
   assert.deepEqual(useProfileStore.getState().profile.favouriteDishIds, [RICE.id]);
@@ -214,13 +230,11 @@ test("the Tried control shows its state and Undo restores it (SAVED4-13)", async
   saveDishes([LAKSA.id]);
   stubCards();
   const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
-  const tried = () => view.findByText("Tried") ?? view.findByText("Mark as tried");
   assert.equal(view.findByText("Tried"), null);
 
-  await view.press(view.findByText("Mark as tried"));
+  await chooseAction(view, "Laksa", "Mark as tried");
   assert.deepEqual(useProfileStore.getState().profile.reviewedDishIds, [LAKSA.id]);
-  const checkbox = view.findByText("Tried")?.closest('[role="checkbox"]');
-  assert.equal(checkbox?.getAttribute("aria-checked"), "true");
+  assert.ok(view.findByText("Tried"), "the row shows the mark");
 
   // Un-ticking asks first; the test answers "Mark not tried" as the sheet opens.
   let asked = "";
@@ -234,7 +248,7 @@ test("the Tried control shows its state and Undo restores it (SAVED4-13)", async
     });
   });
   try {
-    await view.press(tried());
+    await chooseAction(view, "Laksa", "Remove from Tried");
     await view.settle();
   } finally {
     stopAnswering();
@@ -260,6 +274,9 @@ test("the Tried tab lists tried dishes and cannot un-save them (SAVED4-1)", asyn
   assert.ok(view.findByLabel("Open Chicken Rice at Tian Tian"));
   assert.equal(view.findByLabel("Open Laksa at Nam Sing"), null);
   assert.equal(view.findByLabel("Remove Chicken Rice from Saved"), null);
+  await openActions(view, "Chicken Rice");
+  assert.ok(view.findByLabel("Remove from Tried"));
+  assert.equal(view.findByLabel("Remove from Saved"), null, "nor from its menu");
 });
 
 test("Nearest sorts by distance; with location off it says why and keeps the order (SAVED4-8)", async () => {
@@ -303,15 +320,28 @@ test("a dish with no photo shows the placeholder, not a blank box (SAVED4-9)", a
   assert.ok(view.findByTestId("saved-dish-photo-placeholder"));
 });
 
-test("compact rows lay out the same dishes in the density variant (SAVED4-9)", async () => {
+test("a photo that fails to load turns into the placeholder", async () => {
   saveDishes([LAKSA.id]);
   stubCards();
-  setExperimentOverride("saved_card_density_v1", "compact_rows");
   const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
-  assert.ok(view.findByLabel("Open Laksa at Nam Sing"));
-  assert.ok(view.findByLabel("Get directions to Nam Sing"));
-  assert.ok(view.findByLabel("Write a review of Laksa"));
-  assert.equal(view.findByText("Get directions"), null);
+  assert.equal(view.findByTestId("saved-dish-photo-placeholder"), null);
+  const image = view.container.querySelector<HTMLElement & { __triggerError?: () => void }>(
+    '[data-uri="https://example.com/laksa.jpg"]',
+  );
+  await act(async () => {
+    image?.__triggerError?.();
+  });
+  assert.ok(view.findByTestId("saved-dish-photo-placeholder"));
+});
+
+test("a dish with no price, rating or place says so quietly and shows nothing made up", async () => {
+  saveDishes(["bare"]);
+  stubCards([{ id: "bare", name: "Bak Chor Mee" }]);
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  assert.ok(view.findByLabel("Open Bak Chor Mee"));
+  assert.ok(view.findByText("No ratings yet"));
+  assert.doesNotMatch(view.text(), /S\$|away|undefined/);
+  assert.equal(view.findByLabel("Get directions to undefined"), null);
 });
 
 test("the dishes tab shows no count line, and says how many saved dishes left the catalog (SAVED4-15/16)", async () => {

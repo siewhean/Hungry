@@ -15,9 +15,12 @@ import {
 } from "@/components/saved";
 import {
   AccessibleImage,
+  AppSymbol,
   AppText,
   Button,
+  Chip,
   EmptyState,
+  IconButton,
   SegmentedControl,
   UnderlineTabs,
 } from "@/components/ui";
@@ -94,7 +97,7 @@ export function FavouritesScreen({
   const authenticatedUserId = useSessionStore((state) => state.authenticatedUserId);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const profileId = useProfileStore((state) => state.profile.id);
-  const { spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const section = useSavedViewStore((state) => state.section);
   const setSection = useSavedViewStore((state) => state.setSection);
   const tab = useSavedViewStore((state) => state.tab);
@@ -106,6 +109,8 @@ export function FavouritesScreen({
   const requireAccount = useRequireAccount();
   const [primaryTab, setPrimaryTab] = useState<PrimarySavedTab>("saved");
   const [query, setQuery] = useState("");
+  // In the tab, search is an icon in the header; its box replaces the controls while it is open.
+  const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   // A deep link to a section (hungry://... Lists) wins over where the diner left it.
@@ -254,22 +259,57 @@ export function FavouritesScreen({
     rootNavigation.navigate("PortfolioDetail", { portfolioId });
   }
 
+  const mapSwitch =
+    showMapSwitch && !searchOpen ? (
+      <SavedViewSwitch
+        accessibilityLabel={`Show saved ${activeSection === "stalls" ? "stalls" : "dishes"} as a list or on a map`}
+        value={mode}
+        onChange={setMode}
+      />
+    ) : undefined;
+  const kindControl =
+    inTab && !searchOpen ? (
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="Dishes and stalls"
+        style={{ flexDirection: "row", gap: spacing[2] }}
+      >
+        {personalSections
+          .filter((key) => primaryTab !== "tried" || key !== "posts")
+          .map((key) => (
+            <Chip
+              key={key}
+              accessibilityRole="tab"
+              label={SAVED_SECTION_LABELS[key]}
+              selected={key === activeSection}
+              onPress={() => chooseSection(key)}
+            />
+          ))}
+      </View>
+    ) : undefined;
+
   return (
     <ProfileScreenShell
       title="Saved"
       showBack={!inTab}
       headerRight={
-        showMapSwitch ? (
-          <SavedViewSwitch
-            accessibilityLabel={`Show saved ${activeSection === "stalls" ? "stalls" : "dishes"} as a list or on a map`}
-            value={mode}
-            onChange={setMode}
-          />
-        ) : undefined
+        inTab && !searchOpen ? (
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+            <IconButton
+              accessibilityLabel="Search saved"
+              variant="ghost"
+              icon={<AppSymbol name="search" color={palette.text} size={20} />}
+              onPress={() => setSearchOpen(true)}
+            />
+            {mapSwitch}
+          </View>
+        ) : (
+          mapSwitch
+        )
       }
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
     >
-      {inTab ? (
+      {inTab && !searchOpen ? (
         <SegmentedControl<PrimarySavedTab>
           accessibilityLabel="Saved, Tried or Lists"
           value={primaryTab}
@@ -281,7 +321,27 @@ export function FavouritesScreen({
           ]}
         />
       ) : null}
-      <SavedSearchBox value={query} onChangeText={setQuery} />
+      {inTab ? null : <SavedSearchBox value={query} onChangeText={setQuery} />}
+      {inTab && searchOpen ? (
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+          <View style={{ flex: 1 }}>
+            <SavedSearchBox autoFocus value={query} onChangeText={setQuery} />
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cancel search"
+            onPress={() => {
+              setQuery("");
+              setSearchOpen(false);
+            }}
+            style={{ justifyContent: "center", minHeight: 44, paddingHorizontal: spacing[1] }}
+          >
+            <AppText variant="bodyBold" style={{ color: palette.orangeText }}>
+              Cancel
+            </AppText>
+          </Pressable>
+        </View>
+      ) : null}
       {searching ? (
         <SavedSearchResults
           search={search}
@@ -303,24 +363,20 @@ export function FavouritesScreen({
         />
       ) : (
         <>
-          {!(inTab && primaryTab === "lists") ? (
+          {inTab ? null : (
             <UnderlineTabs
-              accessibilityLabel={inTab ? "Dishes and stalls" : "Saved sections"}
+              accessibilityLabel="Saved sections"
               fill
-              tabs={(inTab
-                ? personalSections.filter((key) => primaryTab !== "tried" || key !== "posts")
-                : sections
-              ).map((key) => ({
+              tabs={sections.map((key) => ({
                 value: key,
                 label: SAVED_SECTION_LABELS[key],
-                accessibilityLabel: inTab
-                  ? SAVED_SECTION_LABELS[key]
-                  : `Saved ${SAVED_SECTION_LABELS[key].toLowerCase()}`,
+                accessibilityLabel: `Saved ${SAVED_SECTION_LABELS[key].toLowerCase()}`,
               }))}
               value={activeSection}
               onChange={chooseSection}
             />
-          ) : null}
+          )}
+          {activeSection === "stalls" || activeSection === "posts" ? kindControl : null}
           {activeSection === "stalls" ? (
             <SavedStallsSection
               state={savedStalls}
@@ -363,6 +419,8 @@ export function FavouritesScreen({
               onTabChange={inTab ? undefined : setTab}
               mode={mode}
               onModeChange={setMode}
+              kindControl={kindControl}
+              showSort={!searchOpen}
             />
           )}
         </>
@@ -537,7 +595,7 @@ function VisitedStallsList({
     );
   }
   return (
-    <View style={{ gap: spacing[2] }}>
+    <View>
       {state.stalls.map((venue) => (
         <SavedStallRow
           key={venue.id}
@@ -727,7 +785,7 @@ function SavedStallsList({
           }}
         />
       ) : (
-        <View style={{ gap: spacing[2] }}>
+        <View>
           {state.stalls.map((venue) => (
             <SwipeToRemove
               key={venue.id}

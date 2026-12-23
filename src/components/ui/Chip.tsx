@@ -95,6 +95,7 @@ export function Chip({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
+      aria-selected={accessibilityRole === "tab" ? selected : undefined}
       onPress={() => {
         selectHaptic();
         onPress();
