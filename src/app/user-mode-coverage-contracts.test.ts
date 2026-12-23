@@ -404,8 +404,7 @@ test("profile surfaces keep own and other-user layouts linked while hiding taste
   assertSourceIncludes(
     profileHome,
     [
-      /profile\.avatarUrl && !avatarFailed \? \([\s\S]*<AccessibleImage[\s\S]*source=\{\{ uri: profile\.avatarUrl \}\}/,
-      /avatarInitials/,
+      /<Avatar name=\{profile\.displayName\} uri=\{profile\.avatarUrl\}/,
       /<AppText[^>]*variant=\{compactTasteHeader \? "h3" : "h2"\}[^>]*numberOfLines=\{1\}[^>]*>\s*Taste Fingerprint\s*<\/AppText>/,
       /key: "reviews",/,
       /key: "saved",/,
