@@ -455,11 +455,7 @@ export function DiscoverHomeScreen({
       return keepMainDishes(supabaseDiscoverBites.filter(inArea), readBiteKind, showsNonMains);
     }
 
-    return keepMainDishes(
-      getDiscoverBites(repository).filter(inArea),
-      readBiteKind,
-      showsNonMains,
-    );
+    return keepMainDishes(getDiscoverBites(repository).filter(inArea), readBiteKind, showsNonMains);
   }, [
     areaVenueIds,
     isSupabaseDataSource,
