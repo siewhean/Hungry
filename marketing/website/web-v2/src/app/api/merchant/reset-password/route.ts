@@ -9,6 +9,8 @@ import { requireMerchantJsonRequest, requireMerchantSameOriginRequest } from "..
 const cookieName = "hungry_merchant_recovery_verifier";
 const codeCookieName = "hungry_merchant_recovery_code";
 const resetApiPath = "/api/merchant/reset-password";
+// Matches the path forgot-password sets the verifier cookie on.
+const verifierPath = "/api/merchant";
 
 export function GET(request: NextRequest) {
   const response = NextResponse.redirect(new URL("/merchant/reset-password", request.nextUrl.origin));
@@ -48,9 +50,8 @@ export async function POST(request: NextRequest) {
     await getMerchantPortalOverview(accessToken);
     await updateRecoveredPassword(accessToken, password);
     const response = NextResponse.json({ ok: true });
-    for (const name of [cookieName, codeCookieName]) {
-      response.cookies.set(name, "", { maxAge: 0, path: resetApiPath });
-    }
+    response.cookies.set(cookieName, "", { maxAge: 0, path: verifierPath });
+    response.cookies.set(codeCookieName, "", { maxAge: 0, path: resetApiPath });
     return response;
   } catch (error) {
     return validationErrorResponse(error) ??
