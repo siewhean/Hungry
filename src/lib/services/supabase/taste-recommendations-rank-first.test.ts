@@ -21,8 +21,9 @@ const picks = functionBody(up, publicHeader);
 const ranking = functionBody(up, "create function app_private.rank_taste_recommendation_dishes(");
 
 test("the app calls taste picks exactly as before", () => {
-  const signature = (sql: string) => sql.slice(0, sql.indexOf("as $$"));
+  const signature = (sql: string) => sql.slice(0, sql.indexOf("language "));
   assert.equal(signature(picks), signature(functionBody(previous, publicHeader)));
+  assert.match(picks, /volatile\s+security invoker\s+set search_path = public, extensions/);
 });
 
 test("ranking skips row security but hands back only ids and scores", () => {
@@ -31,13 +32,26 @@ test("ranking skips row security but hands back only ids and scores", () => {
   assert.doesNotMatch(ranking, /auth\.uid|user_favourite_dishes/);
 });
 
-test("the caller's own row security decides which ranked dishes are shown", () => {
-  assert.match(picks, /security invoker/);
+test("a photo's rights are checked only for dishes that could still make the list", () => {
+  const scoredAt = ranking.indexOf("scored as materialized");
+  const photoAt = ranking.indexOf("public.catalog_display_image_url(");
+  assert.ok(scoredAt > 0 && photoAt > scoredAt, "the photo check runs after the cut");
   assert.match(
-    picks,
-    /cross join lateral \([\s\S]*from dishes d\s+join venues v[\s\S]*offset 0\s+\) as card/,
+    ranking,
+    /where s\.score_without_photo >= coalesce\(\(select c\.score from cutoff c\)/,
   );
-  assert.match(picks, /order by ranked\.position\s+limit greatest\(coalesce\(p_limit, 20\), 1\)/);
+});
+
+test("the caller's own row security decides which ranked dishes are shown", () => {
+  assert.match(picks, /shown as \([\s\S]*from dishes d\s+join venues v[\s\S]*limit v_limit/);
+  assert.match(picks, /exit when cardinality\(v_dish_ids\) >= v_limit or v_ranked < v_keep/);
+});
+
+test("people who are not signed in can read stalls again", () => {
+  assert.match(
+    up,
+    /grant execute on function public\.catalog_entity_has_whole_hold_r32\(text, text\) to anon;/,
+  );
 });
 
 test("the rollback restores the previous function word for word and drops the helper", () => {

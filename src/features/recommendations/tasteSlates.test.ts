@@ -22,12 +22,20 @@ const POINT = { latitude: 1.3, longitude: 103.8 };
 function item(
   id: string,
   venueId: string,
-  options: { rating?: number; reviews?: number; confidence?: number; match?: number } = {},
+  options: {
+    rating?: number;
+    reviews?: number;
+    confidence?: number;
+    match?: number;
+    name?: string;
+    stall?: string;
+  } = {},
 ): RankedRecommendation {
   const dish = {
     id,
     venueId,
-    name: id,
+    name: options.name ?? id,
+    venueName: options.stall ?? venueId,
     rating: options.rating ?? 0,
     reviewCount: options.reviews ?? 0,
     tasteVector: TAGGED,
@@ -79,6 +87,38 @@ test("search by taste keeps dishes that fit the palate, one per stall", () => {
     item("b", "v1", { match: 88 }),
     item("c", "v2", { match: 40 }),
     item("d", "v3", { match: 65 }),
+  ]);
+  assert.deepEqual(
+    picks.map((dish) => dish.id),
+    ["a", "d"],
+  );
+});
+
+test("a dish nobody has rated is judged on the 80 points it can reach", () => {
+  const unrated = [
+    item("strong", "v1", { confidence: 0.9, match: 64 }),
+    item("weak", "v2", { confidence: 0.9, match: 63 }),
+    item("rated", "v3", { confidence: 0.9, match: 79, rating: 3, reviews: 2 }),
+  ];
+  assert.deepEqual(
+    pickWorthTheTrip(unrated, new Set()).map((dish) => dish.id),
+    ["strong"],
+  );
+  assert.deepEqual(
+    pickTasteSearch([item("fits", "v1", { match: 48 }), item("not", "v2", { match: 47 })]).map(
+      (dish) => dish.id,
+    ),
+    ["fits"],
+  );
+});
+
+test("a chain or a dish name is suggested once, however many outlets it has", () => {
+  const picks = pickTasteSearch([
+    item("a", "v1", { match: 70, name: "Spicy Noodle", stall: "Din Tai Fung" }),
+    item("b", "v2", { match: 69, name: "Spicy Noodle", stall: "Din Tai Fung" }),
+    item("c", "v3", { match: 68, name: "Wanton", stall: "din tai fung " }),
+    item("d", "v4", { match: 67, name: "Basil Rice", stall: "Kaffe & Toast KKH" }),
+    item("e", "v5", { match: 66, name: "Basil Rice", stall: "Kaffe & Toast SGH" }),
   ]);
   assert.deepEqual(
     picks.map((dish) => dish.id),

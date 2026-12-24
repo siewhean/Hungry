@@ -81,6 +81,44 @@ end;
 $$;
 reset role;
 
+-- 60 better matches that are on hold, and one dish that is the same as smoke-trf-near plus a photo.
+insert into public.dishes (
+  id, venue_id, building_id, name, price, rating_avg, review_count, distance_meters,
+  availability_flags, menu_approved_for_display, menu_rights_status,
+  image_url, media_approved_for_display, media_rights_status
+)
+select
+  'smoke-trf-hold-' || n, 'smoke-trf-open', 'smoke-trf-building', 'Smoke Held ' || n, 5, 5, 9, 0, '{}'::text[], true,
+  'merchant_owned', null, false, 'unverified'
+from generate_series(1, 60) n
+union all
+select
+  'smoke-trf-photo', 'smoke-trf-open', 'smoke-trf-building', 'Smoke Mala Bowl Photo', 5, 0, 0, 0, '{}'::text[], true,
+  'merchant_owned', 'https://example.com/smoke.jpg', true, 'merchant_owned';
+insert into public.catalog_item_publication_holds (entity_type, entity_id, reason)
+select 'dish', 'smoke-trf-hold-' || n, 'smoke' from generate_series(1, 60) n;
+insert into public.dish_taste_vectors (dish_id, sweet, spicy, sour, salty, rich, aromatic, confidence, source)
+select d.id, 2, 9, 3, 7, 7, 8, 0.9, 'smoke'
+from public.dishes d
+where d.id like 'smoke-trf-hold-%' or d.id = 'smoke-trf-photo'
+on conflict (dish_id) do update
+set sweet = excluded.sweet, spicy = excluded.spicy, sour = excluded.sour, salty = excluded.salty,
+  rich = excluded.rich, aromatic = excluded.aromatic, confidence = excluded.confidence, source = excluded.source;
+
+set local role anon;
+do $$
+begin
+  -- The first 22 ranked dishes are all on hold, so it has to look further.
+  if pg_temp.picks(1, null, '{}') <> 'smoke-trf-photo' then
+    raise exception 'stopped at the dishes on hold, or ignored the photo: %', pg_temp.picks(1, null, '{}');
+  end if;
+  if pg_temp.picks(2, null, '{}') <> 'smoke-trf-photo,smoke-trf-near' then
+    raise exception 'the photo changed more than its own place: %', pg_temp.picks(2, null, '{}');
+  end if;
+end;
+$$;
+reset role;
+
 do $$
 begin
   if (select prosecdef from pg_proc where oid = 'public.get_taste_recommendations(text,double precision[],text[],text,double precision,double precision,integer,text[],integer)'::regprocedure) then

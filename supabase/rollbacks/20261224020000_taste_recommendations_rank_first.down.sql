@@ -1,5 +1,6 @@
 -- Rollback for 20261224020000_taste_recommendations_rank_first.sql
 -- Puts back the get_taste_recommendations body from 20261218190000, then drops the ranking helper.
+-- The anon grant on catalog_entity_has_whole_hold_r32 stays: 20261216180000 already gives it.
 create or replace function public.get_taste_recommendations(
   p_surface text,
   p_user_vector double precision[],
@@ -291,6 +292,6 @@ as $$
   limit (select result_limit from params);
 $$;
 
-drop function app_private.rank_taste_recommendation_dishes(double precision[], text[], text, double precision, double precision, integer, text[], text[], double precision[]);
+drop function app_private.rank_taste_recommendation_dishes(double precision[], text[], text, double precision, double precision, integer, text[], text[], double precision[], bigint);
 
 notify pgrst, 'reload schema';

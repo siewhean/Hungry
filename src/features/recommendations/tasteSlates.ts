@@ -33,6 +33,11 @@ const TRIP_MIN_VERIFIED_MATCH = 80;
 /** A search pick has to fit the palate at least this well. */
 const SEARCH_MIN_MATCH = 60;
 /**
+ * The server's match gives up to 20 of its 100 points for the rating, so a dish nobody has rated
+ * stops at 80. Judge it against what it can reach, or no unrated dish is ever suggested.
+ */
+const UNRATED_MAX_MATCH = 80;
+/**
  * The taste search follows the search box, so it waits for a pause in the typing. Without it,
  * every letter sent its own get_taste_recommendations call.
  */
@@ -40,13 +45,24 @@ export const TASTE_SEARCH_DEBOUNCE_MS = 400;
 
 type SlateSource = { getSlate(request: RecommendationSlateRequest): Promise<RecommendationSlate> };
 
-function onePerVenue(items: readonly RankedRecommendation[], limit: number): DishDetail[] {
+function matchesAtLeast({ dish, matchPercent }: RankedRecommendation, minimum: number): boolean {
+  const reachable = (dish.reviewCount ?? 0) > 0 ? 100 : UNRATED_MAX_MATCH;
+  return matchPercent >= (minimum * reachable) / 100;
+}
+
+/** One dish per stall, and no chain or dish name twice: outlets share the same menu. */
+function onePerStallName(items: readonly RankedRecommendation[], limit: number): DishDetail[] {
   const seen = new Set<string>();
   const picks: DishDetail[] = [];
-  for (const item of items) {
-    if (seen.has(item.dish.venueId)) continue;
-    seen.add(item.dish.venueId);
-    picks.push(item.dish);
+  for (const { dish } of items) {
+    const keys = [
+      `id:${dish.venueId}`,
+      `stall:${(dish.venueName ?? dish.venueId).trim().toLowerCase()}`,
+      `dish:${dish.name.trim().toLowerCase()}`,
+    ];
+    if (keys.some((key) => seen.has(key))) continue;
+    keys.forEach((key) => seen.add(key));
+    picks.push(dish);
     if (picks.length >= limit) break;
   }
   return picks;
@@ -75,15 +91,16 @@ export function pickWorthTheTrip(
   nearbyVenueIds: ReadonlySet<string>,
   limit = TASTE_SLATE_LIMIT,
 ): DishDetail[] {
-  const earned = items.filter(({ dish, matchPercent }) => {
+  const earned = items.filter((item) => {
+    const { dish } = item;
     if (nearbyVenueIds.has(dish.venueId) || tasteTrust(dish) === "unknown") return false;
     if (!isMainDish(dish)) return false;
     const reviewed =
       (dish.rating ?? 0) >= TRIP_MIN_RATING && (dish.reviewCount ?? 0) >= TRIP_MIN_REVIEWS;
-    const strongMatch = canShowTastePercent(dish) && matchPercent >= TRIP_MIN_VERIFIED_MATCH;
+    const strongMatch = canShowTastePercent(dish) && matchesAtLeast(item, TRIP_MIN_VERIFIED_MATCH);
     return reviewed || strongMatch;
   });
-  return onePerVenue(earned, limit);
+  return onePerStallName(earned, limit);
 }
 
 export function tasteSearchRequest(
@@ -104,15 +121,15 @@ export function tasteSearchRequest(
   };
 }
 
-/** The search's dishes that fit the palate, best first, one per stall. */
+/** The search's dishes that fit the palate, best first, one per stall and per chain. */
 export function pickTasteSearch(
   items: readonly RankedRecommendation[],
   limit = TASTE_SLATE_LIMIT,
 ): DishDetail[] {
   const fitting = items.filter(
-    ({ dish, matchPercent }) => tasteTrust(dish) !== "unknown" && matchPercent >= SEARCH_MIN_MATCH,
+    (item) => tasteTrust(item.dish) !== "unknown" && matchesAtLeast(item, SEARCH_MIN_MATCH),
   );
-  return onePerVenue(fitting, limit);
+  return onePerStallName(fitting, limit);
 }
 
 export async function loadWorthTheTrip(
