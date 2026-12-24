@@ -97,7 +97,7 @@ test("normal CI and security workflows remain SHA-pinned with no pull_request_ta
   for (const source of [ci, security, releaseCandidate]) {
     assert.doesNotMatch(source, /pull_request_target/);
   }
-  assert.equal(ci.match(/node-version: 22\.22\.1/g)?.length, 2);
+  assert.equal(ci.match(/node-version: 22\.24\.0/g)?.length, 2);
 });
 
 test("security workflow keeps dependency, gitleaks, and trufflehog gates", () => {
