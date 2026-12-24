@@ -41,6 +41,7 @@ test("useMissionStore delegates incrementProgress and syncs FoodCred when reposi
 
   try {
     useMissionStore.setState({ missions: [], progressMap: {}, isLoaded: false, loadedKey: null });
+    await useMissionStore.getState().loadMissions("user-mission-cov");
     await useMissionStore.getState().incrementProgress("user-mission-cov", "mark_tried");
     assert.equal(incremented, true);
     assert.equal(useMissionStore.getState().progressMap["m-repo-1"]?.currentCount, 1);

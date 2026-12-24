@@ -126,4 +126,14 @@ test("PKG-1.6: zero-photo dish promotes safety-checked public review photos with
       attribution: "Illustration",
     },
   ]);
+
+  const manyReviews = Array.from({ length: 10 }, (_, idx) => ({
+    id: `rev-many-${idx}`,
+    authorId: `u-${idx}`,
+    authorName: `User ${idx}`,
+    visibility: "public",
+    moderationState: idx === 0 ? "removed" : "approved",
+    photos: [`https://cdn.hungry.sg/reviews/many-${idx}.jpg`],
+  })) as unknown as Review[];
+  assert.equal(resolveDishHeroMedia(dish("", []), manyReviews).length, 8);
 });
