@@ -243,3 +243,31 @@ test("fitSavedPins centres on the pins and zooms in for a single one", () => {
   assert.ok(two.zoom < 16 && two.zoom >= 10);
   assert.equal(fitSavedPins([]).zoom, 11);
 });
+
+test("dishes that tie or lack a distance or rating keep the order they were saved in", () => {
+  const ids = (list: SavedDishCard[]) => list.map((entry) => entry.id);
+  const unknown = [dish("a"), dish("b"), dish("c", NEAR)];
+  assert.deepEqual(ids(sortSavedDishes(unknown, "nearest", ORIGIN)), ["c", "a", "b"]);
+  const rated = [
+    dish("none-1"),
+    dish("few", { rating: 4.5, reviewCount: 2 }),
+    dish("none-2"),
+    dish("many", { rating: 4.5, reviewCount: 9 }),
+    dish("many-later", { rating: 4.5, reviewCount: 9 }),
+  ];
+  assert.deepEqual(ids(sortSavedDishes(rated, "top_rated", ORIGIN)), [
+    "many",
+    "many-later",
+    "few",
+    "none-1",
+    "none-2",
+  ]);
+});
+
+test("a saved dish with no stall id or stall name still gets its own pin", () => {
+  const { pins } = groupSavedMapPins([dish("Kaya toast", NEAR)]);
+  assert.deepEqual(
+    pins.map((pin) => [pin.id, pin.venueName]),
+    [["1.301,103.851", "Kaya toast"]],
+  );
+});
