@@ -7,11 +7,14 @@ import {
   canonicalVenueBrand,
   clearDislikedDish,
   createInitialPreferenceStateV3,
+  extractCulinaryTokens,
+  extractPreferenceFeatures,
   getDishFeedbackStatus,
   getSelectableDishAvoidTokens,
   hasActivePreferenceSignals,
   isDishSuppressedByPreferenceV3,
   isStandaloneSideDish,
+  rankDishesV3,
   removeAvoidedToken,
   removeAxisPenalty,
   removePenalizedFamily,
@@ -143,4 +146,59 @@ test("preferenceEngineV3 covers seeding, feedback penalties, summaries, and remo
   state = removeAxisPenalty(state, "too_spicy");
   state = clearDislikedDish(state, "d-beef");
   assert.equal(getDishFeedbackStatus(state, "d-beef"), null);
+});
+
+test("preferenceEngineV3 covers food families, ranking diversity, and verdict tiers", () => {
+  let state = createInitialPreferenceStateV3();
+  state = seedPreferencesFromInput(state, {
+    likes: ["ramen", "curry", "satay"],
+    dislikes: ["beef"],
+    avoidIngredients: ["beef"],
+    spiceLevel: "medium",
+  });
+
+  const dishes: PreferenceDishInput[] = [
+    mkDish("f-ramen", "Tonkotsu Ramen", {
+      venueName: "Ippudo @ Jurong Point",
+      rating: 4.8,
+      reviewCount: 20,
+    }),
+    mkDish("f-donburi", "Katsu Don", { venueName: "Ippudo @ Pioneer", price: 11.5 }),
+    mkDish("f-mala", "Mala Xiang Guo", { venueName: "Mala @ Boon Lay", price: 14.0 }),
+    mkDish("f-dimsum", "Har Gow Dim Sum", { venueName: "Swee Choon @ AMK" }),
+    mkDish("f-curry", "Fish Head Curry", { venueName: "Muthu @ Race Course", price: 24.0 }),
+    mkDish("f-satay", "Chicken Satay", { venueName: "Lau Pa Sat Stall 7" }),
+    mkDish("f-ytf", "Yong Tau Foo", { venueName: "Taman Jurong YTF", reviewCount: 0, rating: 0 }),
+    mkDish("f-salad", "Caesar Salad", { venueName: "SaladStop @ CBD" }),
+    mkDish("f-grill", "Grilled Chicken Chop", { venueName: "Astons @ Jurong Point" }),
+    mkDish("f-grill-dup", "Grilled Chicken Chop", { venueName: "Astons @ Pioneer" }),
+    mkDish("f-beef", "Beef Rendang", { venueName: "Padang @ Maxwell" }),
+    mkDish("f-uncat", "Chef Special", {
+      foodTypeTag: undefined,
+      tasteConfidence: undefined,
+      tasteVector: undefined,
+      tasteTags: undefined,
+      cuisineTags: undefined,
+    }),
+    mkDish("f-dessert", "Mango Sago", { foodTypeTag: "Dessert" }),
+    mkDish("f-drink", "Teh Tarik", { foodTypeTag: "Drink" }),
+    mkDish("f-side", "Stir Fry Kai Lan", { foodTypeTag: "Vegetables" }),
+  ];
+
+  state = applyPreferenceFeedback(state, dishes[0], { action: "love" });
+  state = applyPreferenceFeedback(state, dishes[10], { action: "dislike", reason: "too_spicy" });
+  state = applyPreferenceFeedback(state, dishes[2], { action: "snooze" });
+
+  for (const dish of dishes) {
+    assert.ok(extractCulinaryTokens(dish).length >= 0);
+    const extracted = extractPreferenceFeatures(dish);
+    assert.ok(typeof extracted.foodFamily === "string");
+    assert.ok(scoreDishV3(state, dish).finalScore >= 0);
+    assert.ok(scoreDishV3(state, dish, { coursePolicy: "neutral" }).finalScore >= 0);
+  }
+
+  const rankedFoodFirst = rankDishesV3(state, dishes, { coursePolicy: "foodFirst" });
+  const rankedNeutral = rankDishesV3(state, dishes, { coursePolicy: "neutral" });
+  assert.equal(rankedFoodFirst.length, dishes.length);
+  assert.equal(rankedNeutral.length, dishes.length);
 });

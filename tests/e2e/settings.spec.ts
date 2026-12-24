@@ -81,7 +81,8 @@ test.describe("settings page walk", () => {
     page,
   }) => {
     await openSettings(page, 390);
-    await expect(page.getByRole("button", { name: "Profile visibility" })).toHaveCount(1);
+    await expect(page.getByText("Profile visibility", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Public", { exact: true }).first()).toBeVisible();
     // "Blocked and hidden" while the (archived) social feed is on, as in this suite.
     await expect(page.getByRole("button", { name: /^Blocked (people|and hidden)/ })).toHaveCount(1);
   });

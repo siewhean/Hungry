@@ -468,7 +468,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
   const headingBlock = (
     <View style={{ gap: spacing[2], paddingHorizontal: spacing[3] }}>
       {/* One heading per screen: the question itself, accompanied by Bao during onboarding. */}
-      {flowMode === "onboarding" ? (
+      {flowMode === "onboarding" && height >= 620 && width >= 350 ? (
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
           <Mascot
             pose={inDietaryStep ? "clipboard" : "thinking"}

@@ -581,7 +581,7 @@ echo "PASSPORT_VISIT_awards=$(lb_val "select count(*) || '_' || sum(v.points) fr
 MOMENT_SQL="select set_config('request.jwt.claim.sub', '$U1', true); select public.claim_passport_moments('$U1', array['stamp:race-passport-1']);"
 lb_race PASSPORT_MOMENT "$MOMENT_SQL" "$MOMENT_SQL" >>"$LB_OUT"
 echo "PASSPORT_MOMENT_unlocks=$(lb_val "select count(*) from app_private.passport_moments")" >>"$LB_OUT"
-PGOPTIONS='-c check_function_bodies=off' "${PSQL[@]}" -d lb -v ON_ERROR_STOP=1 -f "$HERE/../rollbacks/$VISIT_MIGRATION.down.sql" >/dev/null || exit 2
+PGOPTIONS='-c check_function_bodies=off' "${PSQL[@]}" -d lb -1 -v ON_ERROR_STOP=1 -f "$HERE/../rollbacks/$VISIT_MIGRATION.down.sql" >/dev/null || exit 2
 [ "$(lb_val "select count(*) from public.leaderboard_events where venue_id = 'race-passport-stall'")" = 0 ] \
   && [ "$(lb_val "select to_regclass('app_private.verified_passport_visits') is null")" = t ] \
   || { echo "  FAIL  Passport rollback retains verified visit state"; fail=1; }

@@ -23,7 +23,7 @@ test.describe("mobile Android smoke", () => {
     await resetAppState(page);
     await startOnboardedMockSession(page);
     await clickDevButton(page, "Discover", "Core app flow");
-    await expect(page.getByText("Dishes across Singapore", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Dishes in Jurong West", { exact: true }).first()).toBeVisible();
 
     await resetAppState(page);
     await openComposerFromLauncher(page);

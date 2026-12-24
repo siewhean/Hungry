@@ -1155,7 +1155,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             ) : null}
           </View>
 
-          <ProfileStatRow stats={stats} testID="profile-stats" />
+          <ProfileStatRow stats={stats} testID="profile-follow-counts" />
           {followRequestLabel ? (
             <Pressable
               accessibilityRole="button"
