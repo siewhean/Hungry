@@ -23,8 +23,6 @@ interface PhotoPagerProps {
   height: number;
   /** Names the photos for screen readers, e.g. "Kopi Stall". */
   subject: string;
-  /** Distance of the "2 / 5" count from the bottom edge, to clear any overlay. */
-  countBottomOffset?: number;
   /** Placeholder blurhash for the first photo. */
   blurhash?: string;
   /** Drawn over the pager (gradients, overlays) without taking touches. */
@@ -60,7 +58,6 @@ export function PhotoPager({
   width,
   height,
   subject,
-  countBottomOffset,
   blurhash,
   children,
   onViewerOpen,
@@ -173,7 +170,7 @@ export function PhotoPager({
           style={{
             backgroundColor: palette.detailImageBadgeSurface,
             borderRadius: radii.pill,
-            bottom: countBottomOffset ?? spacing[3],
+            bottom: spacing[3],
             left: spacing[3],
             maxWidth: width * 0.65,
             paddingHorizontal: spacing[3],
@@ -194,7 +191,7 @@ export function PhotoPager({
           style={{
             backgroundColor: palette.detailImageBadgeSurface,
             borderRadius: radii.pill,
-            bottom: countBottomOffset ?? spacing[3],
+            bottom: spacing[3],
             paddingHorizontal: spacing[3],
             paddingVertical: spacing[1],
             position: "absolute",

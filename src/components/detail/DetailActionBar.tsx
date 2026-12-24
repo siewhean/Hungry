@@ -40,7 +40,7 @@ const NativeToolbar = (() => {
 type IconComponent = ComponentType<{ size?: number; color?: string; fill?: string }>;
 
 /** Height above the safe area reserved for the toolbar and its gap. */
-export const DETAIL_ACTION_BAR_CLEARANCE = 64;
+export const DETAIL_ACTION_BAR_CLEARANCE = 68;
 
 export type DetailHoldOption = {
   id: string;
@@ -99,10 +99,13 @@ type Props = {
   testID?: string;
 };
 
-const ICON_SIZE = 22;
+const ICON_SIZE = 20;
 const TARGET_SIZE = 48;
-/** Icon buttons sit close together: narrower than tall, with hit slop making up the rest. */
-const ICON_BUTTON_MIN_WIDTH = 44;
+/** The main action and the chips beside it are one height. */
+const CHIP_HEIGHT = 56;
+/** Each icon button is its own chip, a little wider than tall. */
+const CHIP_MIN_WIDTH = 64;
+const NARROW_CHIP_MIN_WIDTH = 54;
 const LONG_PRESS_MS = 320;
 /** Apple's two spring parameters: how long it takes to settle, and how bouncy it is (1 = none). */
 const MENU_SPRING = { duration: 300, dampingRatio: 0.8 } as const;
@@ -122,8 +125,8 @@ function playToggleHaptic(action: DetailAction) {
 }
 
 /**
- * The compact bottom toolbar on dish and stall pages. Holding a button with options
- * opens a small menu above it.
+ * The floating bottom buttons on dish and stall pages: the main action, then each icon in its
+ * own chip. Holding a button with options opens a small menu above it.
  */
 export function DetailActionBar({ actions, primary, testID }: Props) {
   const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
@@ -141,6 +144,7 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
   const barRight = Math.max(insets.right, spacing[4]);
   const leftGap = Math.max(insets.left, spacing[4]);
   const { width } = useWindowDimensions();
+  const chipGap = width < 360 ? spacing[1] : spacing[2];
   const menuOpen = openMenuId !== null;
 
   useEffect(() => {
@@ -180,7 +184,7 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
   const heldFrame = shownMenuId ? buttonFrames[shownMenuId] : undefined;
   const anchoredMenuRight =
     barWidth > 0 && heldFrame
-      ? barRight + Math.max(0, barWidth - (heldFrame.x + heldFrame.width) - spacing[1])
+      ? barRight + Math.max(0, barWidth - (heldFrame.x + heldFrame.width))
       : barRight;
   const menuMinWidth = Math.min(200, width - leftGap - barRight);
   const menuRight = Math.min(anchoredMenuRight, width - leftGap - menuMinWidth);
@@ -191,27 +195,15 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
       onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
       style={{
         alignItems: "center",
-        backgroundColor: NativeToolbar ? "transparent" : palette.surface,
-        borderColor: palette.border,
-        borderRadius: radii.pill,
-        borderWidth: NativeToolbar ? 0 : StyleSheet.hairlineWidth,
         bottom,
         flexDirection: "row",
+        gap: chipGap,
         maxWidth: width - barRight - leftGap,
-        paddingHorizontal: spacing[1.5],
-        paddingVertical: spacing[1],
         position: "absolute",
         right: barRight,
-        ...(primary ? { gap: spacing[1], left: leftGap } : {}),
+        ...(primary ? { left: leftGap } : {}),
       }}
     >
-      {NativeToolbar ? (
-        <NativeToolbar
-          dark={colorScheme === "dark"}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
       {primary ? (
         <PressableScale
           accessibilityLabel={primary.accessibilityLabel ?? primary.label}
@@ -229,7 +221,7 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
             flexDirection: "row",
             gap: spacing[1],
             justifyContent: "center",
-            minHeight: TARGET_SIZE,
+            minHeight: CHIP_HEIGHT,
             paddingHorizontal: spacing[1.5],
           }}
         >
@@ -286,7 +278,6 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
             }}
             delayLongPress={LONG_PRESS_MS}
             disabled={action.disabled || action.loading}
-            hitSlop={{ left: 2, right: 2 }}
             onLongPress={hasHold ? openHold : undefined}
             onPress={() => {
               playToggleHaptic(action);
@@ -294,15 +285,25 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
             }}
             style={{
               alignItems: "center",
-              borderRadius: componentRadii.button,
+              backgroundColor: NativeToolbar ? "transparent" : palette.surface,
+              borderColor: palette.border,
+              borderRadius: radii.pill,
+              borderWidth: NativeToolbar ? 0 : StyleSheet.hairlineWidth,
               flexShrink: 1,
               justifyContent: "center",
-              minHeight: TARGET_SIZE,
-              minWidth: ICON_BUTTON_MIN_WIDTH,
+              minHeight: CHIP_HEIGHT,
+              minWidth: width < 360 ? NARROW_CHIP_MIN_WIDTH : CHIP_MIN_WIDTH,
               opacity: action.disabled ? 0.5 : 1,
               paddingHorizontal: spacing[1],
             }}
           >
+            {NativeToolbar ? (
+              <NativeToolbar
+                dark={colorScheme === "dark"}
+                pointerEvents="none"
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
             {action.loading ? (
               <ActivityIndicator color={palette.orange} size="small" />
             ) : (
@@ -339,7 +340,7 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
           locations={[0, 0.35, 1]}
           style={{
             bottom: 0,
-            height: bottom + TARGET_SIZE + spacing[6],
+            height: bottom + CHIP_HEIGHT + spacing[6],
             left: 0,
             position: "absolute",
             right: 0,
@@ -377,7 +378,7 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
               borderColor: palette.border,
               borderRadius: componentRadii.card,
               borderWidth: 1,
-              bottom: bottom + TARGET_SIZE + spacing[4],
+              bottom: bottom + CHIP_HEIGHT + spacing[2],
               elevation: OVERLAY_Z + 1,
               maxWidth: Math.min(280, width - leftGap - menuRight),
               minWidth: menuMinWidth,

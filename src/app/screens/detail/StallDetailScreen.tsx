@@ -1917,7 +1917,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
 
                 {/* Compact pill metadata row: unit, price band, saved count */}
                 {unitLabel || priceBand || savedCountLabel || isHalalStall ? (
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
                     {merchantProfile?.isVerified ? (
                       <View
                         testID="stall-verified-owner-badge"
@@ -1927,7 +1927,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           borderRadius: radii.pill,
                           flexDirection: "row",
                           gap: spacing[1],
-                          paddingHorizontal: spacing[3],
+                          paddingHorizontal: spacing[2.5],
                           paddingVertical: spacing[1],
                         }}
                       >
@@ -1950,7 +1950,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         style={{
                           backgroundColor: palette.orangeLight,
                           borderRadius: radii.pill,
-                          paddingHorizontal: spacing[3],
+                          paddingHorizontal: spacing[2.5],
                           paddingVertical: spacing[1],
                         }}
                       >
@@ -1969,11 +1969,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         style={{
                           backgroundColor: palette.bgSoft,
                           borderRadius: radii.pill,
-                          paddingHorizontal: spacing[3],
+                          paddingHorizontal: spacing[2.5],
                           paddingVertical: spacing[1],
                         }}
                       >
-                        <AppText variant="price" tone="secondary">
+                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
                           {priceBand}
                         </AppText>
                       </View>
@@ -1988,7 +1988,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           borderRadius: radii.pill,
                           flexDirection: "row",
                           gap: spacing[1],
-                          paddingHorizontal: spacing[3],
+                          paddingHorizontal: spacing[2.5],
                           paddingVertical: spacing[1],
                         }}
                       >

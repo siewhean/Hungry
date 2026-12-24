@@ -86,7 +86,7 @@ test.describe("profile page walk", () => {
   test("Edit profile with a draft asks before leaving", async ({ page }) => {
     await openProfile(page, 375);
 
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const nameInput = page.getByLabel(/Display name|Name/i).first();
     await nameInput.fill("Wei Ming Edited");
 

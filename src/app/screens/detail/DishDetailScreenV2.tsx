@@ -1468,7 +1468,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   height={heroHeight}
                   subject={dish.name}
                   onLeadImageDisplay={imageDisplayed}
-                  countBottomOffset={spacing[12] + spacing[2]}
                   onViewerOpen={(position) =>
                     trackAnalyticsEvent("dish_photo_viewer_opened", {
                       dish_id: dish.id,
@@ -1605,79 +1604,90 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     componentCornerCurve,
                   ]}
                 >
-                  <View style={{ flex: 1, gap: spacing[0.5] }}>
-                    <AppText
-                      variant="price"
-                      style={[
-                        DISH_PRICE_FONT,
-                        dish.price > 0
-                          ? {
-                              color: dishPriceShown.estimated
-                                ? palette.warningText
-                                : palette.orange,
-                              fontSize: 22,
-                              lineHeight: 28,
-                            }
-                          : { color: palette.textSecondary, fontSize: 16, lineHeight: 24 },
-                      ]}
+                  {/* Each side sits in the middle of its half; its own lines stay left aligned. */}
+                  <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
+                    <View
+                      testID="dish-fact-price"
+                      style={{ alignItems: "flex-start", gap: spacing[0.5] }}
                     >
-                      {dishPrice}
-                    </AppText>
-                    {dishPriceShown.listed && dish.priceBasis === "counter" ? (
-                      <AppText variant="bodySmall" tone="secondary">
-                        Counter price
+                      <AppText
+                        variant="price"
+                        style={[
+                          DISH_PRICE_FONT,
+                          dish.price > 0
+                            ? {
+                                color: dishPriceShown.estimated
+                                  ? palette.warningText
+                                  : palette.orange,
+                                fontSize: 22,
+                                lineHeight: 28,
+                              }
+                            : { color: palette.textSecondary, fontSize: 16, lineHeight: 24 },
+                        ]}
+                      >
+                        {dishPrice}
                       </AppText>
-                    ) : dishPriceShown.listed ? (
-                      <PriceBasisTag basis={dish.priceBasis} form="long" />
-                    ) : null}
-                    {priceCheckedLabel ? (
-                      <AppText variant="micro" tone="secondary">
-                        {priceCheckedLabel}
-                      </AppText>
-                    ) : null}
+                      {dishPriceShown.listed && dish.priceBasis === "counter" ? (
+                        <AppText variant="bodySmall" tone="secondary">
+                          Counter price
+                        </AppText>
+                      ) : dishPriceShown.listed ? (
+                        <PriceBasisTag basis={dish.priceBasis} form="long" />
+                      ) : null}
+                      {priceCheckedLabel ? (
+                        <AppText variant="micro" tone="secondary">
+                          {priceCheckedLabel}
+                        </AppText>
+                      ) : null}
+                    </View>
                   </View>
 
-                  <View style={{ flex: 1, gap: spacing[0.5] }}>
-                    {ratingSummary.average !== undefined ? (
-                      <View
-                        accessible
-                        accessibilityRole="text"
-                        accessibilityLabel={`Rated ${ratingSummary.average.toFixed(1)} out of 5 from ${dish.reviewCount} ratings`}
-                        style={{ gap: spacing[0.5] }}
-                      >
+                  <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
+                    <View
+                      testID="dish-fact-rating"
+                      style={{ alignItems: "flex-start", gap: spacing[0.5] }}
+                    >
+                      {ratingSummary.average !== undefined ? (
                         <View
+                          accessible
+                          accessibilityRole="text"
+                          accessibilityLabel={`Rated ${ratingSummary.average.toFixed(1)} out of 5 from ${dish.reviewCount} ratings`}
+                          style={{ gap: spacing[0.5] }}
+                        >
+                          <View
+                            style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
+                          >
+                            <AppText
+                              variant="h2"
+                              style={{ fontVariant: ["tabular-nums"], lineHeight: 28 }}
+                            >
+                              {ratingSummary.average.toFixed(1)}
+                            </AppText>
+                            <RatingStarSymbol color={palette.starStroke} size={17} />
+                          </View>
+                          <AppText variant="bodySmall" tone="secondary">
+                            {`${dish.reviewCount} ratings`}
+                          </AppText>
+                        </View>
+                      ) : (
+                        <AppText variant="bodySmall" tone="secondary" style={{ lineHeight: 28 }}>
+                          {ratingSummary.label ?? "No ratings yet"}
+                        </AppText>
+                      )}
+                      {savedCountLabel ? (
+                        <View
+                          accessible
+                          accessibilityRole="text"
+                          accessibilityLabel={savedCountLabel}
                           style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
                         >
-                          <AppText
-                            variant="h2"
-                            style={{ fontVariant: ["tabular-nums"], lineHeight: 28 }}
-                          >
-                            {ratingSummary.average.toFixed(1)}
+                          <BookmarkSymbol color={palette.textSecondary} size={13} />
+                          <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                            {savedCountLabel}
                           </AppText>
-                          <RatingStarSymbol color={palette.starStroke} size={17} />
                         </View>
-                        <AppText variant="bodySmall" tone="secondary">
-                          {`${dish.reviewCount} ratings`}
-                        </AppText>
-                      </View>
-                    ) : (
-                      <AppText variant="bodySmall" tone="secondary" style={{ lineHeight: 28 }}>
-                        {ratingSummary.label ?? "No ratings yet"}
-                      </AppText>
-                    )}
-                    {savedCountLabel ? (
-                      <View
-                        accessible
-                        accessibilityRole="text"
-                        accessibilityLabel={savedCountLabel}
-                        style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
-                      >
-                        <BookmarkSymbol color={palette.textSecondary} size={13} />
-                        <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                          {savedCountLabel}
-                        </AppText>
-                      </View>
-                    ) : null}
+                      ) : null}
+                    </View>
                   </View>
                 </View>
 
