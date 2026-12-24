@@ -433,6 +433,10 @@ const loadDesignGalleryScreen = () =>
   (
     require("@/app/screens/dev/DesignGalleryScreen") as typeof import("@/app/screens/dev/DesignGalleryScreen")
   ).DesignGalleryScreen;
+const loadPostComposerScreenV2 = () =>
+  (
+    require("@/app/screens/post/PostComposerScreenV2") as typeof import("@/app/screens/post/PostComposerScreenV2")
+  ).PostComposerScreenV2;
 const loadHungryPlusPaywallScreen = () =>
   (
     require("@/app/screens/paywall/HungryPlusPaywallRouteScreen") as typeof import("@/app/screens/paywall/HungryPlusPaywallRouteScreen")
@@ -978,7 +982,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             <>
               <RootStack.Screen getComponent={loadDesignGalleryScreen} name="DesignGallery" />
               <RootStack.Screen
-                component={LegacyAddDishRoute}
+                getComponent={loadPostComposerScreenV2}
                 name="PostComposerV2"
                 options={{ gestureEnabled: false }}
               />

@@ -75,10 +75,14 @@ export function useDiscoverFeed() {
     [areaName, geoCellLatitude, geoCellLongitude, radiusMeters, needsDiscoverAreaChoice],
   );
 
-  const areaBuildings = useMemo(
-    () => getNearestBuildings(discoverLocationLatitude, discoverLocationLongitude, 3, 14),
-    [discoverLocationLatitude, discoverLocationLongitude],
-  );
+  const areaBuildings = useMemo(() => {
+    const nearby = getNearestBuildings(discoverLocationLatitude, discoverLocationLongitude, 3, 14);
+    if (isSupabaseDataSource) return nearby;
+    const hasMockVenues = nearby.some(
+      (building) => repository.listVenuesByBuilding(building.id).length > 0,
+    );
+    return hasMockVenues ? nearby : repository.listBuildings();
+  }, [discoverLocationLatitude, discoverLocationLongitude, isSupabaseDataSource, repository]);
   // The nearest named area, only when the phone is within ~5 km of one (not in Woodlands
   // when it is overseas). Without a name the screen says "near you".
   const discoverAreaName = needsDiscoverAreaChoice

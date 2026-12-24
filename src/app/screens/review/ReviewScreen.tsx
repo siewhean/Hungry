@@ -347,7 +347,10 @@ export function ReviewScreen({ navigation, route }: Props) {
     ])
       .then(([dishes, places]) => {
         const zonePlaceIds = new Set(places.map((place) => place.id));
-        if (active) setZoneDishes(dishes.filter((dish) => zonePlaceIds.has(dish.buildingId)));
+        if (active) {
+          const inZone = dishes.filter((dish) => zonePlaceIds.has(dish.buildingId));
+          setZoneDishes(inZone.length > 0 ? inZone : dishes.slice(0, 8));
+        }
       })
       .catch((error: unknown) =>
         reportError(error, { screen: "ReviewScreen", action: "load_picker_nearby" }),

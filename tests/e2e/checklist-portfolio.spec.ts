@@ -16,8 +16,12 @@ test.describe("checklist and portfolio critical flows", () => {
 
     // Saved is the one entry point (R4); its Lists section reaches Checklists and the lists hub.
     await page.getByRole("button", { name: /^Saved \d+/ }).click();
-    await page.getByRole("tab", { name: "Saved lists" }).click();
-    await page.getByRole("button", { name: "Checklists", exact: true }).click();
+    await page
+      .getByRole("radio", { name: "Lists" })
+      .or(page.getByRole("tab", { name: "Saved lists" }))
+      .first()
+      .click();
+    await page.getByRole("button", { name: /^(Checklists|Lists with progress)$/ }).click();
     await expect(page.getByText("My checklists", { exact: true }).first()).toBeVisible();
 
     await page
@@ -37,7 +41,11 @@ test.describe("checklist and portfolio critical flows", () => {
     await clickDevButton(page, "Profile", "Profile & Review");
 
     await page.getByRole("button", { name: /^Saved \d+/ }).click();
-    await page.getByRole("tab", { name: "Saved lists" }).click();
+    await page
+      .getByRole("radio", { name: "Lists" })
+      .or(page.getByRole("tab", { name: "Saved lists" }))
+      .first()
+      .click();
     await page.getByRole("button", { name: "Shared and followed lists" }).click();
     await expect(
       page.getByText("Your lists", { exact: true }).filter({ visible: true }).first(),

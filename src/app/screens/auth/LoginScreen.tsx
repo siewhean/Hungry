@@ -17,6 +17,7 @@ import {
   trackSignInSubmitted,
 } from "@/features/auth/authAnalytics";
 import { getAuthErrorCode, isUnexpectedAuthError } from "@/features/auth/authErrors";
+import { useEmailCodeFirst } from "@/features/auth/useEmailCodeFirst";
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
 import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
 import { warmReviewFeed } from "@/features/review/warmReviewFeed";
@@ -31,11 +32,13 @@ import { useHungryTheme } from "@/theme";
 import type { AuthStackParamList } from "./AuthStack";
 import { AuthProviderButtons } from "./AuthProviderButtons";
 import { AuthScreenShell } from "./AuthScreenShell";
+import { AuthTermsNotice } from "./AuthTermsNotice";
+import { AuthTextLink } from "./AuthTextLink";
+import { EmailCodeEntry } from "./EmailCodeEntry";
 import { EmailSuggestionHint, useEmailSuggestion } from "./EmailSuggestion";
 import { ProfileSyncFailureBanner } from "./ProfileSyncFailureBanner";
 import { AUTH_EYE_BUTTON_STYLE } from "./authEyeButton";
 import { AUTH_COPY, getProviderErrorMessage, type AuthProvider } from "./authCopy";
-import { AuthTermsNotice } from "./AuthTermsNotice";
 import { getAuthErrorLogContext, getLoginErrorMessage } from "./authErrors";
 
 type Props = NativeStackScreenProps<AuthStackParamList, "Login">;
@@ -43,6 +46,10 @@ type FormValues = { email: string; password: string };
 
 export function LoginScreen({ navigation, route }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const emailCodeFirst = useEmailCodeFirst();
+  // "Use a password instead": an account that has a password can still sign in with it.
+  const [passwordChosen, setPasswordChosen] = useState(false);
+  const showPasswordForm = !emailCodeFirst || passwordChosen;
   const profileSync = useSignedInProfileSync("login");
   const [showPassword, setShowPassword] = useState(false);
   const [providerInFlight, setProviderInFlight] = useState<AuthProvider | null>(null);
@@ -180,11 +187,10 @@ export function LoginScreen({ navigation, route }: Props) {
     <FeedErrorBoundary title={AUTH_COPY.login.errorTitle} body={AUTH_COPY.login.errorBody}>
       <AuthScreenShell
         title={route.params?.title ?? AUTH_COPY.login.title}
-        onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
         compact
         footer={
           <View style={{ alignItems: "center", gap: spacing[2] }}>
-            <AuthTermsNotice />
+            {emailCodeFirst ? <AuthTermsNotice prefix={AUTH_COPY.emailCode.termsPrefix} /> : null}
             <View
               testID="login-footer"
               style={{
@@ -229,186 +235,219 @@ export function LoginScreen({ navigation, route }: Props) {
             />
           ) : null}
 
-          <View style={{ gap: spacing[2] }}>
-            <Controller
-              control={control}
-              name="email"
-              rules={{ validate: validateEmail }}
-              render={({ field: { onChange, onBlur, value } }) => (
-                <Input
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="default"
-                  textContentType="none"
-                  autoComplete="off"
-                  returnKeyType="next"
-                  submitBehavior="submit"
-                  onSubmitEditing={() => passwordRef.current?.focus()}
-                  label={AUTH_COPY.login.emailLabel}
-                  value={value}
-                  onChangeText={(next) => {
-                    emailSuggestion.clear();
-                    onChange(next);
-                  }}
-                  onBlur={() => {
-                    onBlur();
-                    emailSuggestion.check(value);
-                  }}
-                  leftIcon={
-                    <AppSymbol name="email" color={palette.textMuted} size={18} weight="regular" />
-                  }
-                  error={!!errors.email}
-                  errorText={errors.email?.message}
+          {!showPasswordForm ? (
+            <>
+              {formError ? <InlineBanner message={formError} tone="error" /> : null}
+              <EmailCodeEntry
+                screen="login"
+                askName={false}
+                initialEmail={route.params?.email}
+                onSignedIn={() => finishSignIn("email")}
+                onUsePassword={() => {
+                  setFormError(null);
+                  setPasswordChosen(true);
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <View style={{ gap: spacing[2] }}>
+                <Controller
+                  control={control}
+                  name="email"
+                  rules={{ validate: validateEmail }}
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <Input
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="default"
+                      textContentType="emailAddress"
+                      autoComplete="email"
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => passwordRef.current?.focus()}
+                      label={AUTH_COPY.login.emailLabel}
+                      value={value}
+                      onChangeText={(next) => {
+                        emailSuggestion.clear();
+                        onChange(next);
+                      }}
+                      onBlur={() => {
+                        onBlur();
+                        emailSuggestion.check(value);
+                      }}
+                      leftIcon={
+                        <AppSymbol
+                          name="email"
+                          color={palette.textMuted}
+                          size={18}
+                          weight="regular"
+                        />
+                      }
+                      error={!!errors.email}
+                      errorText={errors.email?.message}
+                    />
+                  )}
                 />
-              )}
-            />
-            <EmailSuggestionHint
-              suggestion={emailSuggestion.suggestion}
-              onAccept={(address) => {
-                setValue("email", address, { shouldValidate: true });
-                emailSuggestion.clear();
-              }}
-            />
+                <EmailSuggestionHint
+                  suggestion={emailSuggestion.suggestion}
+                  onAccept={(address) => {
+                    setValue("email", address, { shouldValidate: true });
+                    emailSuggestion.clear();
+                  }}
+                />
 
-            <Controller
-              control={control}
-              name="password"
-              rules={{
-                validate: (value) =>
-                  validateRequired(value, AUTH_COPY.login.passwordValidationLabel),
-              }}
-              render={({ field: { onChange, value } }) => (
-                <View style={{ gap: spacing[1] }}>
-                  <Input
-                    ref={passwordRef}
-                    label={AUTH_COPY.login.passwordLabel}
-                    keyboardType="default"
-                    secureTextEntry={!showPassword}
-                    textContentType="none"
-                    autoComplete="off"
-                    returnKeyType="go"
-                    onSubmitEditing={() => void handleLogin()}
-                    value={value}
-                    onChangeText={onChange}
-                    leftIcon={
-                      <AppSymbol
-                        name="password"
-                        color={palette.textMuted}
-                        size={18}
-                        weight="regular"
-                      />
-                    }
-                    rightIcon={
-                      <Pressable
-                        accessible
-                        accessibilityRole="button"
-                        accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-                        accessibilityHint={
-                          showPassword
-                            ? "Hides the password characters"
-                            : "Shows the password characters"
+                <Controller
+                  control={control}
+                  name="password"
+                  rules={{
+                    validate: (value) =>
+                      validateRequired(value, AUTH_COPY.login.passwordValidationLabel),
+                  }}
+                  render={({ field: { onChange, value } }) => (
+                    <View style={{ gap: spacing[1] }}>
+                      <Input
+                        ref={passwordRef}
+                        label={AUTH_COPY.login.passwordLabel}
+                        secureTextEntry={!showPassword}
+                        textContentType="password"
+                        autoComplete="current-password"
+                        returnKeyType="go"
+                        onSubmitEditing={() => void handleLogin()}
+                        value={value}
+                        onChangeText={onChange}
+                        leftIcon={
+                          <AppSymbol
+                            name="password"
+                            color={palette.textMuted}
+                            size={18}
+                            weight="regular"
+                          />
                         }
-                        onPress={() => setShowPassword((current) => !current)}
-                        hitSlop={8}
-                        style={AUTH_EYE_BUTTON_STYLE}
-                      >
-                        {showPassword ? (
-                          <AppSymbol
-                            name="hidePassword"
-                            color={palette.textMuted}
-                            size={18}
-                            weight="regular"
-                          />
-                        ) : (
-                          <AppSymbol
-                            name="showPassword"
-                            color={palette.textMuted}
-                            size={18}
-                            weight="regular"
-                          />
-                        )}
-                      </Pressable>
-                    }
-                    error={!!errors.password}
-                    errorText={errors.password?.message}
-                  />
-                  <View style={{ alignItems: "flex-end" }}>
+                        rightIcon={
+                          <Pressable
+                            accessible
+                            accessibilityRole="button"
+                            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                            accessibilityHint={
+                              showPassword
+                                ? "Hides the password characters"
+                                : "Shows the password characters"
+                            }
+                            onPress={() => setShowPassword((current) => !current)}
+                            hitSlop={8}
+                            style={AUTH_EYE_BUTTON_STYLE}
+                          >
+                            {showPassword ? (
+                              <AppSymbol
+                                name="hidePassword"
+                                color={palette.textMuted}
+                                size={18}
+                                weight="regular"
+                              />
+                            ) : (
+                              <AppSymbol
+                                name="showPassword"
+                                color={palette.textMuted}
+                                size={18}
+                                weight="regular"
+                              />
+                            )}
+                          </Pressable>
+                        }
+                        error={!!errors.password}
+                        errorText={errors.password?.message}
+                      />
+                      <View style={{ alignItems: "flex-end" }}>
+                        <Pressable
+                          accessible
+                          accessibilityRole="button"
+                          accessibilityLabel={AUTH_COPY.login.forgotPasswordLink}
+                          accessibilityHint="Opens password reset"
+                          onPress={openForgotPassword}
+                          hitSlop={8}
+                          style={{ justifyContent: "center", minHeight: 44 }}
+                        >
+                          <AppText variant="bodySmall" tone="accent">
+                            {AUTH_COPY.login.forgotPasswordLink}
+                          </AppText>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
+                />
+              </View>
+
+              {formError ? (
+                <View
+                  accessible={!unconfirmedEmail && !showResetNudge}
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                  style={{
+                    backgroundColor: palette.errorSoft,
+                    borderRadius: componentRadii.card,
+                    gap: spacing[1],
+                    padding: spacing[3],
+                  }}
+                >
+                  <AppText variant="bodySmall" style={{ color: palette.error }}>
+                    {formError}
+                  </AppText>
+                  {unconfirmedEmail ? (
                     <Pressable
-                      accessible
                       accessibilityRole="button"
-                      accessibilityLabel={AUTH_COPY.login.forgotPasswordLink}
-                      accessibilityHint="Opens password reset"
-                      onPress={openForgotPassword}
-                      hitSlop={8}
+                      accessibilityLabel={AUTH_COPY.login.verifyEmailAction}
+                      accessibilityHint="Opens the screen to type the code from the email"
+                      onPress={openEmailVerification}
                       style={{ justifyContent: "center", minHeight: 44 }}
                     >
-                      <AppText variant="bodySmall" tone="accent">
-                        {AUTH_COPY.login.forgotPasswordLink}
+                      <AppText variant="bodyBold" tone="accent">
+                        {AUTH_COPY.login.verifyEmailAction}
                       </AppText>
                     </Pressable>
-                  </View>
+                  ) : null}
+                  {showResetNudge ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Reset password"
+                      accessibilityHint="Opens password reset with your email filled in"
+                      onPress={openForgotPassword}
+                      style={{ justifyContent: "center", minHeight: 44 }}
+                    >
+                      <AppText variant="bodyBold" tone="accent">
+                        Reset password
+                      </AppText>
+                    </Pressable>
+                  ) : null}
                 </View>
-              )}
-            />
-          </View>
-
-          {formError ? (
-            <View
-              accessible={!unconfirmedEmail && !showResetNudge}
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              style={{
-                backgroundColor: palette.errorSoft,
-                borderRadius: componentRadii.card,
-                gap: spacing[1],
-                padding: spacing[3],
-              }}
-            >
-              <AppText variant="bodySmall" style={{ color: palette.error }}>
-                {formError}
-              </AppText>
-              {unconfirmedEmail ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={AUTH_COPY.login.verifyEmailAction}
-                  accessibilityHint="Opens the screen to type the code from the email"
-                  onPress={openEmailVerification}
-                  style={{ justifyContent: "center", minHeight: 44 }}
-                >
-                  <AppText variant="bodyBold" tone="accent">
-                    {AUTH_COPY.login.verifyEmailAction}
-                  </AppText>
-                </Pressable>
               ) : null}
-              {showResetNudge ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Reset password"
-                  accessibilityHint="Opens password reset with your email filled in"
-                  onPress={openForgotPassword}
-                  style={{ justifyContent: "center", minHeight: 44 }}
-                >
-                  <AppText variant="bodyBold" tone="accent">
-                    Reset password
-                  </AppText>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
 
-          <Button
-            label={AUTH_COPY.login.primaryButton}
-            onPress={handleLogin}
-            loading={isSubmitting}
-            disabled={isBusy}
-            rightIcon={
-              <AppSymbol
-                name="forward"
-                size={18}
-                color={isBusy ? palette.textMuted : palette.textOnOrange}
+              <Button
+                label={AUTH_COPY.login.primaryButton}
+                onPress={handleLogin}
+                loading={isSubmitting}
+                disabled={isBusy}
+                rightIcon={
+                  <AppSymbol
+                    name="forward"
+                    size={18}
+                    color={isBusy ? palette.textMuted : palette.textOnOrange}
+                  />
+                }
               />
-            }
-          />
+              {emailCodeFirst ? (
+                <View style={{ alignItems: "center" }}>
+                  <AuthTextLink
+                    label={AUTH_COPY.emailCode.useCode}
+                    onPress={() => {
+                      setPasswordChosen(false);
+                      setFormError(null);
+                    }}
+                  />
+                </View>
+              ) : null}
+            </>
+          )}
         </View>
       </AuthScreenShell>
     </FeedErrorBoundary>
