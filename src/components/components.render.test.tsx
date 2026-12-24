@@ -512,7 +512,7 @@ test("DetailActionBar presses the right action and marks the active one", async 
   assert.deepEqual(pressed, ["save", "tried"]);
 });
 
-test("the main action and each icon are separate chips, with nothing drawn behind them", async () => {
+test("the main action has its own chip and the icons share a second one", async () => {
   const view = await render(
     createElement(DetailActionBar, {
       testID: "bar",
@@ -529,14 +529,14 @@ test("the main action and each icon are separate chips, with nothing drawn behin
   };
   const clear = /^(|transparent|rgba\(0, 0, 0, 0\))$/;
   assert.match(background(view.findByTestId("bar")), clear);
-  for (const label of ["Directions", "Tried", "Save"]) {
-    assert.doesNotMatch(background(view.findByLabel(label)), clear, `${label} has its own chip`);
+  const icons = view.findByTestId("bar-icons");
+  assert.doesNotMatch(background(icons), clear);
+  assert.doesNotMatch(background(view.findByLabel("Directions")), clear);
+  assert.equal(icons?.contains(view.findByLabel("Directions")), false);
+  for (const label of ["Tried", "Save"]) {
+    assert.ok(icons?.contains(view.findByLabel(label)), `${label} is in the icon chip`);
+    assert.match(background(view.findByLabel(label)), clear, `${label} draws no chip of its own`);
   }
-  assert.notEqual(
-    background(view.findByLabel("Directions")),
-    background(view.findByLabel("Save")),
-    "only the main action is filled",
-  );
 });
 
 async function holdDown(view: Awaited<ReturnType<typeof render>>, target: HTMLElement | null) {
