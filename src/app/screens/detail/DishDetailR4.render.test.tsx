@@ -157,16 +157,16 @@ test("Share is in the header and Like is gone: the bar holds Directions, Tried, 
   assert.ok(bar.querySelector('[aria-label="Add a photo of this dish"]'));
 });
 
-test("price and rating each sit in the middle of their half, with their lines left aligned", async () => {
+test("price and rating are left aligned in the card and centred top to bottom", async () => {
   stubReviews([]);
   const { view } = await open();
   for (const id of ["dish-fact-price", "dish-fact-rating"]) {
     const side = view.findByTestId(id);
-    assert.ok(side?.parentElement, id);
-    assert.equal(getComputedStyle(side).alignItems, "flex-start");
-    const half = getComputedStyle(side.parentElement);
-    assert.equal(half.alignItems, "center");
-    assert.equal(half.justifyContent, "center");
+    assert.ok(side, id);
+    const style = getComputedStyle(side);
+    assert.equal(style.alignItems, "flex-start");
+    assert.equal(style.justifyContent, "center");
+    assert.equal(side.parentElement, view.findByTestId("dish-fact-card"));
   }
 });
 
