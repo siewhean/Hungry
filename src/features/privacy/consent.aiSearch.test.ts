@@ -61,6 +61,20 @@ test("answerAnalyticsConsent, setAiSearchConsent, enforcePreConsentAnalytics, an
   await syncConsentsWithAccount();
   assert.equal(useConsentStore.getState().accountChecked, true);
 
+  // Also cover syncConsentsWithAccount branch when server has analytics: null & phone has analyticsAsked: true.
+  const { getHungryService } = await import("@/lib/services/serviceProvider");
+  const privacy = getHungryService().privacy as {
+    getConsents: () => Promise<{ aiSearch: boolean; analytics: boolean | null }>;
+  };
+  const origGetConsents = privacy.getConsents;
+  privacy.getConsents = async () => ({ aiSearch: false, analytics: null });
+  try {
+    useConsentStore.getState().setAnalyticsAsked(true);
+    await syncConsentsWithAccount();
+  } finally {
+    privacy.getConsents = origGetConsents;
+  }
+
   useSessionStore.setState({
     isAuthenticated: prevAuth,
     isAuthReady: prevReady,

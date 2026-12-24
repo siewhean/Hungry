@@ -160,6 +160,23 @@ test("rankForYou applies likedDishes, distanceDecay, reserveFresh, and preferBui
     forYouReason({ ...d1, tasteVector: neutral }, { ...neutral, spicy: 4 }),
     /Close to your palate/,
   );
+  // Single-word axis match in joinWords(words.length === 1)
+  assert.match(
+    forYouReason({ ...d1, tasteVector: { ...neutral, spicy: 8 } }, { ...neutral, spicy: 8 }),
+    /Spicy, the way you like it/,
+  );
+
+  // Fallback when <3 open dishes exist + favourites/adventurous openness
+  const closedPicks = rankForYou([d1, d2], {
+    tasteVector: { ...neutral, spicy: 8 },
+    dietaryFlags: [],
+    openness: "adventurous",
+    openStateByVenueId: new Map([
+      [d1.venueId, "closed"],
+      [d2.venueId, "open"],
+    ]),
+  });
+  assert.equal(closedPicks.length, 2);
 
   const stalls: HereStall[] = [
     { venue: { id: "v1" } as never, dishes: [{ ...d1, foodTypeTag: "Noodles", price: 4.5 }] },
@@ -175,6 +192,7 @@ test("rankForYou applies likedDishes, distanceDecay, reserveFresh, and preferBui
   assert.equal(PRICE_BANDS.length, 3);
   assert.deepEqual(stallCuisines(stalls[0]), ["noodles"]);
   assert.deepEqual(cuisineOptions(stalls), ["noodles", "rice"]);
+  assert.equal(filterHereStalls(stalls, {}).length, 3);
   assert.equal(filterHereStalls(stalls, { cuisine: "noodles" }).length, 1);
   assert.equal(filterHereStalls(stalls, { priceBand: "under5" }).length, 1);
   assert.equal(filterHereStalls(stalls, { priceBand: "5to8" }).length, 1);

@@ -131,6 +131,26 @@ test("flushOnboardingAnswers resets on account switch and handles registerAlerts
   const mockPrefs = await syncOnboardingBatch(USER_ID, null);
   assert.ok(Array.isArray(mockPrefs.usualAreaIds));
 
+  // Exercise Supabase response validation in syncOnboardingBatch.
+  const { getServiceProvider, resetServiceProvider, setServiceProvider } =
+    await import("@/lib/services/serviceProvider");
+  setServiceProvider({ ...getServiceProvider(), mode: "supabase" });
+  try {
+    const supaPrefs = await syncOnboardingBatch(USER_ID, null, async () => ({
+      usual_areas: ["jurong-west", 123 as unknown as string],
+      meal_times: { breakfast: "08:00", lunch: "bad-time" },
+    }));
+    assert.deepEqual(supaPrefs.usualAreaIds, ["jurong-west"]);
+    assert.deepEqual(supaPrefs.mealTimes, { breakfast: "08:00" });
+
+    await assert.rejects(
+      () => syncOnboardingBatch(USER_ID, null, async () => null as never),
+      /did not return meal and area preferences/,
+    );
+  } finally {
+    resetServiceProvider();
+  }
+
   // Concurrent flush shares inFlight promise; syncBatch error keeps pendingBatch for retry.
   useOnboardingAnswersStore.setState({
     preferencesUserId: "new-user",
