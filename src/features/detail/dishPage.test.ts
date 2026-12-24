@@ -157,3 +157,17 @@ test("PKG-1.6: zero-photo dish promotes safety-checked public review photos with
     0,
   );
 });
+
+test("withoutRemovedReview excludes the reported review and blocked authors", () => {
+  const reviews = [
+    { id: "r1", authorId: "u1" },
+    { id: "r2", authorId: "u2" },
+    { id: "r3" },
+  ] as unknown as Review[];
+
+  const filtered = withoutRemovedReview(reviews, "r1", new Set(["u2"]));
+  assert.deepEqual(
+    filtered.map((r) => r.id),
+    ["r3"],
+  );
+});

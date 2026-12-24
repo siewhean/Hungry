@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { setAnalyticsSink } from "@/lib/analytics";
 import { useConsentStore } from "@/store/useConsentStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import {
@@ -106,4 +107,30 @@ test("answerAnalyticsConsent, setAiSearchConsent, enforcePreConsentAnalytics, an
     isAuthReady: prevReady,
     authenticatedUserId: prevUserId,
   });
+});
+
+test("answerAnalyticsConsent enables PostHog sink when configured and subscribeConsentSync waits for auth ready", async () => {
+  const prevDisable = process.env.EXPO_PUBLIC_DISABLE_POSTHOG;
+  const prevKey = process.env.EXPO_PUBLIC_POSTHOG_API_KEY;
+  const prevAuth = useSessionStore.getState().isAuthenticated;
+  const prevReady = useSessionStore.getState().isAuthReady;
+  try {
+    process.env.EXPO_PUBLIC_DISABLE_POSTHOG = "0";
+    process.env.EXPO_PUBLIC_POSTHOG_API_KEY = "phc_test_key";
+    useSessionStore.setState({ isAuthenticated: false, isAuthReady: false });
+    const stop = subscribeConsentSync();
+    stop();
+    await answerAnalyticsConsent(true);
+    assert.equal(useConsentStore.getState().analyticsAsked, true);
+
+    useConsentStore.setState({ aiSearchAllowed: true });
+    assert.equal(await ensureAiSearchConsent(), true);
+  } finally {
+    setAnalyticsSink(null);
+    if (prevDisable === undefined) delete process.env.EXPO_PUBLIC_DISABLE_POSTHOG;
+    else process.env.EXPO_PUBLIC_DISABLE_POSTHOG = prevDisable;
+    if (prevKey === undefined) delete process.env.EXPO_PUBLIC_POSTHOG_API_KEY;
+    else process.env.EXPO_PUBLIC_POSTHOG_API_KEY = prevKey;
+    useSessionStore.setState({ isAuthenticated: prevAuth, isAuthReady: prevReady });
+  }
 });
