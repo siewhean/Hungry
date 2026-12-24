@@ -1987,5 +1987,6 @@ Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwor
 ### PAGE-POLISH-202612 · 2026-12-24
 
 - Unit suite: 3,680 tests, 195 failures, all of them also failing on the redesign branch; none new, 19 older failures now pass. Changed render tests compared file by file with the redesign branch.
+- Render suite: 1,556 tests, 55 failures, all also failing on the redesign branch (86 there).
 - Typecheck adds no errors. n-plus-one, rate-limit and migration-safety checks fail identically on the redesign branch; race and asset checks pass.
 - All 56 routes opened in the browser build at 390 light and 320 dark with no page errors. Not checked on a phone.
