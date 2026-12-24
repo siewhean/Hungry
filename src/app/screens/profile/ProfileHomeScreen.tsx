@@ -21,16 +21,14 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
-  Badge,
+  Avatar,
   Button,
-  CircularGlassButton,
   EmptyState,
-  HeroBentoStatCard,
   PressableScale,
   SegmentedPillControl,
 } from "@/components/ui";
 import { HungryPlusQuickSheet } from "@/features/paywall/HungryPlusQuickSheet";
-import { BAO_LOOK_LIST, BAO_LOOK_META } from "@/features/mascot/baoAssets";
+import { BAO_LOOK_META } from "@/features/mascot/baoAssets";
 import { getOwnProfileHandle } from "@/lib/services/profileHandle";
 import { useHungryPlusStore } from "@/store/useHungryPlusStore";
 import { ShareLinkCard } from "@/components/social";
@@ -64,7 +62,7 @@ import { useProfileStore } from "@/store/useProfileStore";
 import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import { hasActivePreferenceSignals } from "@/lib/ai/preferenceEngineV3";
 import { usePublishedPostStore } from "@/store/usePublishedPostStore";
-import { BaoAvatarStill, BaoMascot } from "@/components/mascot/BaoMascot";
+import { BaoAvatarStill } from "@/components/mascot/BaoMascot";
 import { SINGAPORE_NOODLE_COLLECTION_01_META } from "@/features/paywall/munchyCostumeMeta";
 import { useMascotStore } from "@/store/useMascotStore";
 import { PendingDeletionBanner } from "@/features/auth/PendingDeletionBanner";
@@ -184,9 +182,6 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   const passportEnabled = FEATURE_FLAGS.passportEnabled;
   const storiesEnabled = FEATURE_FLAGS.storiesEnabled;
   const [isTasteShareSheetOpen, setIsTasteShareSheetOpen] = useState(false);
-  // A profile photo that fails to load falls back to initials, never a blank circle.
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  useEffect(() => setAvatarFailed(false), [profile.avatarUrl]);
   const [profilePosts, setProfilePosts] = useState<StallPost[]>([]);
   // Server rows fetched so far (offset for the next page) and whether another page may exist.
   const [loadedPostRows, setLoadedPostRows] = useState(0);
@@ -244,18 +239,6 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     trackAnalyticsEvent("profile_review_nudge_tapped", {});
     rootNavigation.navigate("ReviewStack", { screen: "ReviewMain" });
   }, [rootNavigation]);
-  // 76 inside the 80pt ring and its 2pt border on each side.
-  const avatarInitials = useMemo(
-    () =>
-      profile.displayName
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase())
-        .join("") || "HU",
-    [isAuthenticated, profile.displayName],
-  );
-
   const isFocused = useIsFocused();
   // One event per visit to the tab, not per re-render.
   useEffect(() => {
@@ -469,7 +452,9 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     [profile.favouriteDishIds, profile.reviewedDishIds],
   );
   // Seen by a signed-in diner who has pins, or dishes to pin, on a backend that stores pins.
+  // The Food Portfolio's top picks do the same job, so beside it only existing pins show.
   const showcaseEligible =
+    (!FEATURE_FLAGS.foodPortfolioEnabled || pinnedDishIds.length > 0) &&
     isAuthenticated &&
     pinnedDishesLoaded &&
     pinnedDishesSupported &&
@@ -570,6 +555,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     () => hasActivePreferenceSignals(preferenceStateV3),
     [preferenceStateV3],
   );
+
   const avoidCount = useMemo(
     () =>
       Object.keys(preferenceStateV3.penalties.dislikedDishIds).length +
@@ -578,6 +564,10 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       Object.keys(preferenceStateV3.penalties.axisPenalties).length,
     [preferenceStateV3],
   );
+  const tastePaletteLabel =
+    avoidCount > 0
+      ? `Taste Palette · ${avoidCount} ${avoidCount === 1 ? "avoid" : "avoids"}`
+      : "See your Taste Palette";
 
   const handleShareTaste = useCallback(async () => {
     if (!isAuthenticated || !hasTasteFingerprint) return;
@@ -744,12 +734,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       ? {
           key: "following",
           label: "Following",
-          value:
-            followCounts === "unavailable"
-              ? STAT_UNAVAILABLE
-              : followCounts
-                ? followCounts.followingCount
-                : null,
+          value: followingValue,
           onPressIn: () => preloadRoute(navigation, "Following"),
           onPress: () => navigation.navigate("Following"),
         }
@@ -851,93 +836,140 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             Taste Fingerprint
           </AppText>
         </View>
-        {hasTasteFingerprint ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Share Taste Fingerprint"
-            accessibilityHint="Opens sharing options for your Taste Fingerprint"
-            onPress={handleShareTaste}
-            hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              minHeight: 44,
-              minWidth: 44,
-              justifyContent: "center",
-            }}
-          >
-            <AppSymbol name="send" size={16} color={palette.accentText} />
-            {compactTasteHeader ? null : (
-              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                Share
-              </AppText>
-            )}
-          </Pressable>
-        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Share Taste Fingerprint"
+          accessibilityHint="Opens sharing options for your Taste Fingerprint"
+          onPress={handleShareTaste}
+          hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            minHeight: 44,
+            minWidth: 44,
+            justifyContent: "center",
+          }}
+        >
+          <AppSymbol name="send" size={16} color={palette.accentText} />
+          {compactTasteHeader ? null : (
+            <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
+              Share
+            </AppText>
+          )}
+        </Pressable>
       </View>
       <AppText style={{ fontWeight: "600" }}>{tastePersonaSummary}</AppText>
-      {hasTasteFingerprint ? (
-        <View style={{ gap: spacing[1] }} testID="profile-palate-summary">
-          {palate.mild.length > 0 ? (
-            <AppText variant="bodySmall" testID="profile-palate-mild">
-              You like it less {joinWithAnd(palate.mild.map((name) => name.toLowerCase()))} than
-              most.
-            </AppText>
-          ) : null}
-          <AppText variant="micro" tone="secondary">
-            A dish has one standard level for everyone. Your palate decides how strong it tastes to
-            you, and dish pages show that.
+      <View style={{ gap: spacing[1] }} testID="profile-palate-summary">
+        {palate.mild.length > 0 ? (
+          <AppText variant="bodySmall" testID="profile-palate-mild">
+            You like it less {joinWithAnd(palate.mild.map((name) => name.toLowerCase()))} than most.
           </AppText>
-        </View>
-      ) : null}
-      {hasTasteFingerprint ? (
-        <View style={{ alignItems: "center", gap: spacing[3] }}>
-          <TasteRadar vector={profile.tasteVector} />
-          <Button
-            label="See your Taste Palette"
-            testID="profile-open-taste-palette"
-            accessibilityHint="Shows what Hungry has learned about your taste"
-            onPress={() => rootNavigation.navigate("TastePalette")}
-          />
-          <Button
-            label="Retake the taste quiz"
-            variant="secondary"
-            onPress={() =>
-              rootNavigation.navigate("OnboardingStack", {
-                screen: "TasteQuiz",
-                params: { mode: "profile" },
-              })
-            }
-          />
-        </View>
-      ) : (
-        <View style={{ gap: spacing[2] }}>
-          {hasV3Preferences ? (
-            <Button
-              label="See your Taste Palette"
-              testID="profile-open-taste-palette"
-              accessibilityHint="Shows what Hungry has learned about your taste"
-              onPress={() => rootNavigation.navigate("TastePalette")}
-            />
-          ) : null}
-          <Button
-            label="Take the taste quiz"
-            variant="secondary"
-            size="sm"
-            fullWidth={false}
-            onPress={() =>
-              rootNavigation.navigate("OnboardingStack", {
-                screen: "TasteQuiz",
-                params: { mode: "profile" },
-              })
-            }
-            style={{ alignSelf: "flex-start", minHeight: 44 }}
-          />
-        </View>
-      )}
+        ) : null}
+        <AppText variant="micro" tone="secondary">
+          A dish has one standard level for everyone. Your palate decides how strong it tastes to
+          you, and dish pages show that.
+        </AppText>
+      </View>
+      <View style={{ alignItems: "center", gap: spacing[3] }}>
+        <TasteRadar vector={profile.tasteVector} />
+        <Button
+          label={tastePaletteLabel}
+          testID="profile-open-taste-palette"
+          accessibilityHint="Shows what Hungry has learned about your taste"
+          onPress={() => rootNavigation.navigate("TastePalette")}
+        />
+        <Button
+          label="Retake the taste quiz"
+          variant="secondary"
+          onPress={() =>
+            rootNavigation.navigate("OnboardingStack", {
+              screen: "TasteQuiz",
+              params: { mode: "profile" },
+            })
+          }
+        />
+      </View>
     </View>
   );
+
+  // Before the quiz there is nothing to chart, so the card only offers the quiz.
+  const quizCard = (
+    <View
+      testID="profile-taste-quiz-card"
+      style={{
+        backgroundColor: palette.orangeLight,
+        borderRadius: componentRadii.card,
+        gap: spacing[3],
+        padding: spacing[4],
+      }}
+    >
+      <View style={{ gap: spacing[1] }}>
+        <AppText variant="h3" accessibilityRole="header">
+          Find your taste
+        </AppText>
+        <AppText variant="bodySmall">
+          Answer a few quick questions and Hungry will show how each dish will taste to you.
+        </AppText>
+      </View>
+      <Button
+        label="Take the taste quiz"
+        onPress={() =>
+          rootNavigation.navigate("OnboardingStack", {
+            screen: "TasteQuiz",
+            params: { mode: "profile" },
+          })
+        }
+      />
+      {hasV3Preferences ? (
+        <Button
+          label={tastePaletteLabel}
+          variant="secondary"
+          testID="profile-open-taste-palette"
+          accessibilityHint="Shows what Hungry has learned about your taste"
+          onPress={() => rootNavigation.navigate("TastePalette")}
+        />
+      ) : null}
+    </View>
+  );
+
+  const costumeTotal = SINGAPORE_NOODLE_COLLECTION_01_META.length;
+  const baoCard = (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel="Open Bao Wardrobe"
+      onPress={() => rootNavigation.navigate("MascotCustomisation")}
+      testID="profile-munchy-wardrobe-card"
+      style={{
+        alignItems: "center",
+        backgroundColor: palette.surface,
+        borderColor: palette.border,
+        borderRadius: componentRadii.card,
+        borderWidth: 1,
+        flexDirection: "row",
+        gap: spacing[3],
+        paddingHorizontal: spacing[4],
+        paddingVertical: spacing[2],
+      }}
+    >
+      <BaoAvatarStill look={equippedBaoLook} size={72} />
+      <View style={{ flex: 1, gap: spacing[0.5] }}>
+        <AppText variant="bodyBold">Bao Wardrobe</AppText>
+        <AppText tone="secondary" variant="bodySmall">
+          {`Wearing ${BAO_LOOK_META[equippedBaoLook].fullName} · ${unlockedCostumeCount}/${costumeTotal} noodle badges`}
+        </AppText>
+      </View>
+      <AppSymbol color={palette.textMuted} name="chevronRight" size={18} />
+    </PressableScale>
+  );
+
+  // With no reviews and a Food Portfolio above, its own empty page already asks for a first dish.
+  const showReviews =
+    socialFeedEnabled ||
+    !FEATURE_FLAGS.foodPortfolioEnabled ||
+    ownReviews === null ||
+    ownReviewsFailed ||
+    ownReviews.length > 0;
 
   return (
     <ProfileScreenShell
@@ -949,11 +981,6 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           {showActivityBell ? (
             <ActivityBellButton viewerId={profile.id} size={headerActionSize} />
           ) : null}
-          <CircularGlassButton
-            icon="streak"
-            accessibilityLabel="Open Bao Wardrobe"
-            onPress={() => rootNavigation.navigate("MascotCustomisation")}
-          />
           <PressableScale
             testID="profile-menu"
             accessibilityRole="button"
@@ -1024,73 +1051,28 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             },
           ]}
         >
-          {/* Nudge-style Profile Header Block: bold displayName + PLUS pill + @handle left, floating Munchy right */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing[3],
-              marginBottom: 0,
-            }}
-          >
-            <View style={{ flex: 1, gap: spacing[1] }}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: spacing[2],
-                }}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Edit profile photo"
+              onPressIn={() => preloadRoute(navigation, "EditProfile")}
+              onPress={() => navigation.navigate("EditProfile")}
+              testID="profile-avatar"
+            >
+              <Avatar name={profile.displayName} uri={profile.avatarUrl} size={72} />
+            </PressableScale>
+            <View style={{ flex: 1, gap: spacing[0.5], minWidth: 0 }}>
+              <AppText
+                variant="h1"
+                accessibilityRole="header"
+                numberOfLines={2}
+                style={{ color: palette.text }}
               >
-                <AppText
-                  variant="h1"
-                  accessibilityRole="header"
-                  numberOfLines={2}
-                  style={{ color: palette.text }}
-                >
-                  {profile.displayName}
-                </AppText>
-                {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
-                    }
-                    haptic
-                    onPress={() => setQuickPlusVisible(true)}
-                    style={{
-                      backgroundColor: isHungryPlusMember
-                        ? palette.orangeControl
-                        : palette.orangeLight,
-                      borderColor: isHungryPlusMember ? palette.orangeControl : palette.orange,
-                      borderWidth: 1,
-                      borderRadius: radii.pill,
-                      paddingHorizontal: spacing[2.5],
-                      paddingVertical: spacing[1],
-                      minHeight: 32,
-                      justifyContent: "center",
-                    }}
-                  >
-                    <AppText
-                      variant="micro"
-                      style={{
-                        color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
-                        fontWeight: "700",
-                      }}
-                    >
-                      + PLUS
-                    </AppText>
-                  </PressableScale>
-                ) : null}
-              </View>
+                {profile.displayName}
+              </AppText>
               {profileHandle ? (
-                <AppText variant="bodySmall" tone="secondary">
+                <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
                   @{profileHandle}
-                </AppText>
-              ) : null}
-              {profile.bio ? (
-                <AppText variant="bodySmall" tone="secondary" testID="profile-bio">
-                  {profile.bio}
                 </AppText>
               ) : null}
               {memberSince ? (
@@ -1098,147 +1080,82 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                   Member since {memberSince}
                 </AppText>
               ) : null}
-              {gamificationEnabled ? <FoodCredBadge size="sm" /> : null}
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  gap: spacing[2],
-                  marginTop: spacing[1],
-                }}
-              >
-                <Button
-                  label="Edit"
-                  variant="secondary"
-                  size="sm"
-                  fullWidth={false}
-                  onPressIn={() => preloadRoute(navigation, "EditProfile")}
-                  onPress={() => navigation.navigate("EditProfile")}
-                  style={{ alignSelf: "flex-start", minHeight: 44 }}
-                />
-                {canShareProfile ? (
-                  <Button
-                    label="Share profile"
-                    variant="secondary"
-                    size="sm"
-                    fullWidth={false}
-                    leftIcon={<AppSymbol name="share" size={16} color={palette.text} />}
-                    accessibilityHint="Shares a link to your Hungry profile"
-                    onPress={() => void handleShareProfile()}
-                    style={{ alignSelf: "flex-start", minHeight: 44 }}
-                  />
-                ) : null}
-              </View>
             </View>
-
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="Open Bao Wardrobe"
-              haptic
-              onPress={() => rootNavigation.navigate("MascotCustomisation")}
-              style={{ alignItems: "center", justifyContent: "center", gap: spacing[1] }}
+          </View>
+          {profile.bio ? (
+            <AppText variant="bodySmall" testID="profile-bio">
+              {profile.bio}
+            </AppText>
+          ) : null}
+          {gamificationEnabled || FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+            <View
+              style={{
+                alignItems: "center",
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: spacing[2],
+              }}
             >
-              <BaoMascot
-                look={equippedBaoLook}
-                size={136}
-                interactive={false}
-                showAura
-                entrance="hop"
-                testID="profile-bao-mascot"
-                accessibilityLabel={`${BAO_LOOK_META[equippedBaoLook].fullName}, tap to open Bao Wardrobe`}
+              {gamificationEnabled ? <FoodCredBadge size="sm" /> : null}
+              {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
+                  }
+                  haptic
+                  hitSlop={6}
+                  onPress={() => setQuickPlusVisible(true)}
+                  style={{
+                    backgroundColor: isHungryPlusMember
+                      ? palette.orangeControl
+                      : palette.orangeLight,
+                    borderRadius: radii.pill,
+                    justifyContent: "center",
+                    minHeight: 32,
+                    paddingHorizontal: spacing[3],
+                  }}
+                >
+                  <AppText
+                    variant="micro"
+                    style={{
+                      color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {isHungryPlusMember ? "Hungry+" : "Try Hungry+"}
+                  </AppText>
+                </PressableScale>
+              ) : null}
+            </View>
+          ) : null}
+          <View style={{ flexDirection: "row", gap: spacing[2] }}>
+            <Button
+              label="Edit"
+              accessibilityLabel="Edit profile"
+              variant="secondary"
+              size="sm"
+              fullWidth={false}
+              onPressIn={() => preloadRoute(navigation, "EditProfile")}
+              onPress={() => navigation.navigate("EditProfile")}
+              style={{ flex: 1, minHeight: 44 }}
+            />
+            {canShareProfile ? (
+              <Button
+                label="Share"
+                accessibilityLabel="Share profile"
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                leftIcon={<AppSymbol name="share" size={16} color={palette.text} />}
+                accessibilityHint="Shares a link to your Hungry profile"
+                onPress={() => void handleShareProfile()}
+                style={{ flex: 1, minHeight: 44 }}
               />
-              <Badge label={BAO_LOOK_META[equippedBaoLook].name} tone="orange" />
-            </PressableScale>
+            ) : null}
           </View>
 
-          {/* 2x2 Overview Bento Grid */}
-          <View style={{ gap: spacing[2.5] }}>
-            <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
-              <HeroBentoStatCard
-                title="SAVED"
-                value={String(savedCount ?? 0)}
-                accessibilityLabel={
-                  savedCount === null ? "Saved, unavailable" : `Saved ${savedCount}`
-                }
-                icon="saved"
-                iconColor={palette.saved}
-                onPress={() => rootNavigation.navigate("MainTabs", { screen: "Saved" })}
-              />
-              <HeroBentoStatCard
-                title="REVIEWS"
-                value={String(ownReviewCount ?? 0)}
-                icon="review"
-                iconColor={palette.orangeText}
-                onPress={handleReviewsCardPress}
-              />
-            </View>
-            {FEATURE_FLAGS.followConnectionsEnabled ? (
-              <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
-                <HeroBentoStatCard
-                  title="FOLLOWERS"
-                  value={followersValue === null ? "–" : String(followersValue)}
-                  accessibilityLabel={
-                    followersValue === STAT_UNAVAILABLE
-                      ? "Followers, unavailable"
-                      : followersValue === 1
-                        ? "Follower 1"
-                        : `Followers ${followersValue ?? 0}`
-                  }
-                  icon="profile"
-                  iconColor={palette.textSecondary}
-                  onPress={() => navigation.navigate("Followers")}
-                />
-                <HeroBentoStatCard
-                  title="FOLLOWING"
-                  value={followingValue === null ? "–" : String(followingValue)}
-                  accessibilityLabel={
-                    followingValue === STAT_UNAVAILABLE
-                      ? "Following, unavailable"
-                      : `Following ${followingValue ?? 0}`
-                  }
-                  icon="following"
-                  iconColor={palette.textSecondary}
-                  onPress={() => navigation.navigate("Following")}
-                />
-              </View>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
-              <HeroBentoStatCard
-                title="TASTE PALETTE"
-                value={
-                  avoidCount > 0
-                    ? `${avoidCount} avoids`
-                    : hasTasteFingerprint || hasV3Preferences
-                      ? "Active"
-                      : "Set up"
-                }
-                subtitle="Palate & dislikes"
-                icon="tasteFingerprint"
-                iconColor={palette.accentText}
-                onPress={() => rootNavigation.navigate("TastePalette")}
-                testID="profile-bento-taste-palette"
-              />
-              <HeroBentoStatCard
-                title="WARDROBE"
-                value={`${unlockedCostumeCount}/${SINGAPORE_NOODLE_COLLECTION_01_META.length}`}
-                subtitle="20 dishes / costume"
-                icon="streak"
-                iconColor={palette.warningText}
-                onPress={() => rootNavigation.navigate("MascotCustomisation")}
-              />
-            </View>
-            {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
-              <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
-                <HeroBentoStatCard
-                  title="HUNGRY+"
-                  value={isHungryPlusMember ? "Active" : "Free"}
-                  icon="passport"
-                  iconColor={palette.orangeText}
-                  onPress={() => setQuickPlusVisible(true)}
-                />
-              </View>
-            ) : null}
-          </View>
+          <ProfileStatRow stats={stats} testID="profile-follow-counts" />
           {followRequestLabel ? (
             <Pressable
               accessibilityRole="button"
@@ -1281,13 +1198,15 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 label="Write a review"
                 size="sm"
                 fullWidth={false}
-                leftIcon={<AppSymbol name="compose" size={16} color={palette.textOnOrange} />}
+                leftIcon={<AppSymbol name="compose" size={16} color={palette.textOnPrimary} />}
                 onPress={openReviewComposer}
                 style={{ alignSelf: "flex-end", minHeight: 44 }}
               />
             </View>
           ) : null}
         </View>
+
+        {hasTasteFingerprint ? baoCard : quizCard}
 
         {/* Your posted dishes, top three and stalls (Food Portfolio flag). */}
         {hasAccountProfile && FEATURE_FLAGS.foodPortfolioEnabled ? (
@@ -1319,53 +1238,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           />
         ) : null}
 
-        {hasTasteFingerprint ? (
-          <>
-            {passportCard}
-            {tasteCard}
-          </>
-        ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open Bao Wardrobe"
-          onPress={() => rootNavigation.navigate("MascotCustomisation")}
-          testID="profile-munchy-wardrobe-card"
-          style={{
-            alignItems: "center",
-            backgroundColor: palette.surface,
-            borderColor: palette.border,
-            borderRadius: componentRadii.card,
-            borderWidth: 1,
-            flexDirection: "row",
-            gap: spacing[3],
-            padding: spacing[4],
-          }}
-        >
-          <View
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.orangeLight,
-              borderRadius: radii.pill,
-              height: 48,
-              justifyContent: "center",
-              width: 48,
-            }}
-          >
-            <BaoAvatarStill look={equippedBaoLook} size={42} />
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <AppText variant="bodyBold">Bao Wardrobe</AppText>
-            <AppText tone="secondary" variant="bodySmall">
-              Wearing {BAO_LOOK_META[equippedBaoLook].fullName} · {BAO_LOOK_LIST.length} looks ·{" "}
-              {unlockedCostumeCount}/{SINGAPORE_NOODLE_COLLECTION_01_META.length} noodle badges
-            </AppText>
-            <AppText tone="accent" variant="micro">
-              Switch Bao&apos;s outfit &amp; milestone flair
-            </AppText>
-          </View>
-          <AppSymbol color={palette.textMuted} name="chevronRight" size={18} />
-        </Pressable>
+        {hasTasteFingerprint ? tasteCard : baoCard}
+        {passportCard}
         {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
           <HungryPlusQuickSheet
             visible={quickPlusVisible}
@@ -1376,109 +1250,167 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           />
         ) : null}
 
-        {/* What you ate comes first: your reviews, with the photos you posted. */}
-        <View style={{ gap: spacing[4] }}>
-          <View
-            style={{
-              alignItems: "center",
-              flexDirection: "row",
-              justifyContent: "space-between",
-            }}
-          >
-            <AppText variant="h2">{socialFeedEnabled ? "Recent activity" : "Your reviews"}</AppText>
-            {FEATURE_FLAGS.reviewCreationEnabled ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="View all reviews"
-                onPress={handleReviewsCardPress}
-                hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
-                style={{ justifyContent: "center", minHeight: 44 }}
-              >
-                <AppText variant="bodySmall" style={{ color: palette.accentText }}>
-                  View all{ownReviewCount !== null ? ` (${ownReviewCount})` : ""}
-                </AppText>
-              </Pressable>
+        {showReviews ? (
+          <View style={{ gap: spacing[4] }}>
+            <View
+              style={{
+                alignItems: "center",
+                flexDirection: "row",
+                justifyContent: "space-between",
+              }}
+            >
+              <AppText variant="h2">
+                {socialFeedEnabled ? "Recent activity" : "Your reviews"}
+              </AppText>
+              {FEATURE_FLAGS.reviewCreationEnabled ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="View all reviews"
+                  onPress={handleReviewsCardPress}
+                  hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+                  style={{ justifyContent: "center", minHeight: 44 }}
+                >
+                  <AppText variant="bodySmall" style={{ color: palette.accentText }}>
+                    View all{ownReviewCount !== null ? ` (${ownReviewCount})` : ""}
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+            {socialFeedEnabled ? (
+              <SegmentedPillControl
+                options={[
+                  {
+                    label: "Posts",
+                    value: "posts" as const,
+                    accessibilityLabel: "Show profile posts",
+                  },
+                  ...(FEATURE_FLAGS.reviewCreationEnabled
+                    ? [
+                        {
+                          label: "Reviews",
+                          value: "reviews" as const,
+                          accessibilityLabel: "Show profile reviews",
+                        },
+                      ]
+                    : []),
+                ]}
+                value={activeShareTab}
+                onChange={setActiveShareTab}
+              />
             ) : null}
-          </View>
-          {socialFeedEnabled ? (
-            <SegmentedPillControl
-              options={[
-                {
-                  label: "Posts",
-                  value: "posts" as const,
-                  accessibilityLabel: "Show profile posts",
-                },
-                ...(FEATURE_FLAGS.reviewCreationEnabled
-                  ? [
-                      {
-                        label: "Reviews",
-                        value: "reviews" as const,
-                        accessibilityLabel: "Show profile reviews",
-                      },
-                    ]
-                  : []),
-              ]}
-              value={activeShareTab}
-              onChange={setActiveShareTab}
-            />
-          ) : null}
-          {activeShareTab === "posts" ? (
-            sortedProfilePosts.length ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  marginHorizontal: -spacing[4],
-                }}
-              >
-                {sortedProfilePosts.map((post) => {
-                  const image = (
-                    <View style={{ flex: 1 }}>
-                      <AccessibleImage
-                        decorative
-                        source={{ uri: post.mediaUrl }}
-                        style={{ width: "100%", height: "100%" }}
-                        contentFit="cover"
-                      />
-                    </View>
-                  );
-                  // The post detail lives in Activity; with Activity off a tile is a photo.
-                  return FEATURE_FLAGS.activityEnabled ? (
-                    <Pressable
-                      key={post.id}
-                      aria-label={`Open post ${post.caption || post.id}`}
-                      accessibilityLabel={`Open post ${post.caption || post.id}`}
-                      accessibilityRole="button"
-                      role="button"
-                      testID={`profile-post-tile-${post.id}`}
-                      style={{
-                        width: "33.333%",
-                        aspectRatio: 1,
-                      }}
-                      onPress={() =>
-                        rootNavigation.navigate("ActivityPostDetail", {
-                          postId: post.id,
-                        })
-                      }
-                    >
-                      {image}
-                    </Pressable>
-                  ) : (
-                    <View
-                      key={post.id}
-                      testID={`profile-post-tile-${post.id}`}
-                      style={{ width: "33.333%", aspectRatio: 1 }}
-                    >
-                      {image}
-                    </View>
-                  );
-                })}
+            {activeShareTab === "posts" ? (
+              sortedProfilePosts.length ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    marginHorizontal: -spacing[4],
+                  }}
+                >
+                  {sortedProfilePosts.map((post) => {
+                    const image = (
+                      <View style={{ flex: 1 }}>
+                        <AccessibleImage
+                          decorative
+                          source={{ uri: post.mediaUrl }}
+                          style={{ width: "100%", height: "100%" }}
+                          contentFit="cover"
+                        />
+                      </View>
+                    );
+                    // The post detail lives in Activity; with Activity off a tile is a photo.
+                    return FEATURE_FLAGS.activityEnabled ? (
+                      <Pressable
+                        key={post.id}
+                        aria-label={`Open post ${post.caption || post.id}`}
+                        accessibilityLabel={`Open post ${post.caption || post.id}`}
+                        accessibilityRole="button"
+                        role="button"
+                        testID={`profile-post-tile-${post.id}`}
+                        style={{
+                          width: "33.333%",
+                          aspectRatio: 1,
+                        }}
+                        onPress={() =>
+                          rootNavigation.navigate("ActivityPostDetail", {
+                            postId: post.id,
+                          })
+                        }
+                      >
+                        {image}
+                      </Pressable>
+                    ) : (
+                      <View
+                        key={post.id}
+                        testID={`profile-post-tile-${post.id}`}
+                        style={{ width: "33.333%", aspectRatio: 1 }}
+                      >
+                        {image}
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : !postsLoaded ? (
+                <ProfileGridSkeleton />
+              ) : postsLoadFailed ? (
+                <EmptyState
+                  title="Couldn't load posts"
+                  body="Check your connection and try again."
+                  icon={
+                    <AppSymbol
+                      name="noPosts"
+                      size={36}
+                      weight="regular"
+                      color={palette.textSecondary}
+                    />
+                  }
+                  ctaLabel="Retry"
+                  onPress={() => setPostsReloadKey((key) => key + 1)}
+                />
+              ) : (
+                <EmptyState
+                  title="No posts yet"
+                  body="Published posts will appear here."
+                  icon={
+                    <AppSymbol
+                      name="noPosts"
+                      size={36}
+                      weight="regular"
+                      color={palette.textSecondary}
+                    />
+                  }
+                />
+              )
+            ) : ownReviews === null ? (
+              <ProfileReviewsSkeleton />
+            ) : ownReviews.length ? (
+              <View style={{ gap: spacing[3] }}>
+                {inlineReviews.map((review, index) => (
+                  <ProfileReviewCard
+                    key={review.id}
+                    review={review}
+                    dish={reviewDishInfo(review.dishId)}
+                    onOpenDish={review.dishId ? () => openReviewedDish(review, index) : undefined}
+                    menu={
+                      ownReviewEditor.enabled ? (
+                        <OwnReviewMenuButton onPress={() => ownReviewEditor.openActions(review)} />
+                      ) : undefined
+                    }
+                  />
+                ))}
+                {ownReviews.length > OWN_REVIEWS_INLINE_LIMIT ? (
+                  <Button
+                    label="See all reviews"
+                    variant="ghost"
+                    size="sm"
+                    onPress={handleReviewsCardPress}
+                  />
+                ) : null}
+                {ownReviewEditor.dialog}
               </View>
-            ) : !postsLoaded ? (
-              <ProfileGridSkeleton />
-            ) : postsLoadFailed ? (
+            ) : ownReviewsFailed ? (
               <EmptyState
-                title="Couldn't load posts"
+                title="Couldn't load reviews"
                 body="Check your connection and try again."
                 icon={
                   <AppSymbol
@@ -1489,12 +1421,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                   />
                 }
                 ctaLabel="Retry"
-                onPress={() => setPostsReloadKey((key) => key + 1)}
+                onPress={() => setOwnReviewsReloadKey((key) => key + 1)}
               />
             ) : (
               <EmptyState
-                title="No posts yet"
-                body="Published posts will appear here."
+                title="No reviews yet"
+                body="Rate a dish you've eaten and it will show up here."
                 icon={
                   <AppSymbol
                     name="noPosts"
@@ -1504,93 +1436,29 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                   />
                 }
               />
-            )
-          ) : ownReviews === null ? (
-            <ProfileReviewsSkeleton />
-          ) : ownReviews.length ? (
-            <View style={{ gap: spacing[3] }}>
-              {inlineReviews.map((review, index) => (
-                <ProfileReviewCard
-                  key={review.id}
-                  review={review}
-                  dish={reviewDishInfo(review.dishId)}
-                  onOpenDish={review.dishId ? () => openReviewedDish(review, index) : undefined}
-                  menu={
-                    ownReviewEditor.enabled ? (
-                      <OwnReviewMenuButton onPress={() => ownReviewEditor.openActions(review)} />
-                    ) : undefined
-                  }
-                />
-              ))}
-              {ownReviews.length > OWN_REVIEWS_INLINE_LIMIT ? (
-                <Button
-                  label="See all reviews"
-                  variant="ghost"
-                  size="sm"
-                  onPress={handleReviewsCardPress}
-                />
-              ) : null}
-              {ownReviewEditor.dialog}
-            </View>
-          ) : ownReviewsFailed ? (
-            <EmptyState
-              title="Couldn't load reviews"
-              body="Check your connection and try again."
-              icon={
-                <AppSymbol
-                  name="noPosts"
-                  size={36}
-                  weight="regular"
-                  color={palette.textSecondary}
-                />
-              }
-              ctaLabel="Retry"
-              onPress={() => setOwnReviewsReloadKey((key) => key + 1)}
-            />
-          ) : (
-            <EmptyState
-              title="No reviews yet"
-              body="Rate a dish you've eaten and it will show up here."
-              icon={
-                <AppSymbol
-                  name="noPosts"
-                  size={36}
-                  weight="regular"
-                  color={palette.textSecondary}
-                />
-              }
-            />
-          )}
-          {activeShareTab === "posts" && hasMorePosts ? (
-            <Button
-              label="Load more"
-              variant="ghost"
-              size="sm"
-              loading={isLoadingMorePosts}
-              onPress={loadMoreProfilePosts}
-            />
-          ) : null}
-        </View>
+            )}
+            {activeShareTab === "posts" && hasMorePosts ? (
+              <Button
+                label="Load more"
+                variant="ghost"
+                size="sm"
+                loading={isLoadingMorePosts}
+                onPress={loadMoreProfilePosts}
+              />
+            ) : null}
+          </View>
+        ) : null}
 
-        <View style={{ gap: spacing[4] }}>
-          {hasTasteFingerprint ? null : (
-            <>
-              {passportCard}
-              {tasteCard}
-            </>
-          )}
-
-          {stallSubmissions.length > 0 ? (
-            <Button
-              label="See my stall submissions"
-              variant="ghost"
-              size="sm"
-              fullWidth={false}
-              onPress={() => navigation.navigate("StallSubmissions")}
-              style={{ alignSelf: "flex-start", minHeight: 44 }}
-            />
-          ) : null}
-        </View>
+        {stallSubmissions.length > 0 ? (
+          <Button
+            label="See my stall submissions"
+            variant="ghost"
+            size="sm"
+            fullWidth={false}
+            onPress={() => navigation.navigate("StallSubmissions")}
+            style={{ alignSelf: "flex-start", minHeight: 44 }}
+          />
+        ) : null}
 
         <BottomSheetModal
           ref={shareSheetRef}

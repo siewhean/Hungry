@@ -13,7 +13,7 @@ test("Stitch stall layout keeps catalogue and review evidence dynamic", () => {
   assert.doesNotMatch(stall, /Signature dishes/);
   assert.match(stall, /<AppText variant="h2">Reviews<\/AppText>/);
   assert.doesNotMatch(stall, /Community Highlights/);
-  assert.match(stall, /ratingSummary\s*\?/);
+  assert.match(stall, /<StallFactCard[\s\S]*?rating=\{ratingSummary\}/);
   // Menu tiles and rows live in StallMenuDish.
   const menuDish = readRepoFile("src/components/stall/StallMenuDish.tsx");
   assert.match(menuDish, /dish\.reviewCount > 0/);
@@ -31,7 +31,7 @@ test("Stitch dish layout keeps taste, rating, price, and menu data dynamic", () 
   assert.match(dish, /dish\.mustOrder\s*\?/);
   assert.match(dish, /verifiedTaste \|\| eligibleDinerTaste \? \(\s*<DishTasteCard/);
   assert.match(dish, /hasEstimate=\{verifiedTaste\}/);
-  assert.match(dish, /\{tasteEstimate\}/);
+  assert.match(dish, /: tasteEstimate,/);
   assert.match(readRepoFile("src/components/dish/DishTasteCard.tsx"), /perceivedTasteRows\(/);
   assert.match(dish, /formatDishPrice\(item\)/);
   // The header rating comes from the dish's own score and count, never fixed text.

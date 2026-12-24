@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { isValidElement, type ReactNode } from "react";
 import { Alert, Share, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 
 import { useHungryTheme } from "@/theme";
-import { AppSymbol } from "./AppSymbol";
+import { AppSymbol, type AppSymbolName } from "./AppSymbol";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 
@@ -14,11 +14,22 @@ const showDebugErrorDetails =
   (process.env.EXPO_PUBLIC_APP_ENV !== undefined &&
     process.env.EXPO_PUBLIC_APP_ENV !== "production");
 
+/** Why the page has nothing to show; picks the symbol when a page passes no icon of its own. */
+export type EmptyStateKind = "error" | "offline" | "search";
+
+const KIND_SYMBOLS: Record<EmptyStateKind, AppSymbolName> = {
+  error: "retry",
+  offline: "offline",
+  search: "searchEmpty",
+};
+
 interface EmptyStateProps {
   title: string;
   /** Optional: a title and its buttons often say it all. */
   body?: string;
+  /** A symbol sits in a soft circle; an illustration is drawn as it is. */
   icon?: ReactNode;
+  kind?: EmptyStateKind;
   ctaLabel?: string;
   onPress?: () => void;
   errorMessage?: string;
@@ -31,6 +42,7 @@ export function EmptyState({
   title,
   body,
   icon,
+  kind,
   ctaLabel,
   onPress,
   errorMessage,
@@ -38,10 +50,18 @@ export function EmptyState({
   sendErrorContext,
   onSendError,
 }: EmptyStateProps) {
-  const { spacing, palette } = useHungryTheme();
-  const renderIcon = icon ?? (
-    <AppSymbol name="info" size={34} weight="regular" color={palette.textSecondary} />
-  );
+  const { palette, radii, spacing } = useHungryTheme();
+  const symbol =
+    icon ??
+    (kind ? (
+      <AppSymbol
+        name={KIND_SYMBOLS[kind]}
+        size={32}
+        weight="regular"
+        color={palette.textSecondary}
+      />
+    ) : null);
+  const isSymbol = isValidElement(symbol) && symbol.type === AppSymbol;
   const reportContext = sendErrorContext ?? "Hungry screen";
   const resolvedOnSendError = !showDebugErrorDetails
     ? undefined
@@ -72,10 +92,23 @@ export function EmptyState({
         padding: spacing[4],
       }}
     >
-      <View style={{ alignItems: "center", justifyContent: "center", opacity: 0.9 }}>
-        {renderIcon}
-      </View>
-      <AppText variant="h3" style={{ textAlign: "center" }}>
+      {symbol ? (
+        <View
+          style={[
+            { alignItems: "center", justifyContent: "center" },
+            isSymbol && {
+              backgroundColor: palette.bgSoft,
+              borderRadius: radii.pill,
+              height: 72,
+              marginBottom: spacing[1],
+              width: 72,
+            },
+          ]}
+        >
+          {symbol}
+        </View>
+      ) : null}
+      <AppText variant="h3" accessibilityRole="header" style={{ textAlign: "center" }}>
         {title}
       </AppText>
       {body ? (
@@ -88,7 +121,14 @@ export function EmptyState({
           {errorMessage}
         </AppText>
       ) : null}
-      {ctaLabel ? <Button label={ctaLabel} onPress={onPress} /> : null}
+      {ctaLabel ? (
+        <Button
+          label={ctaLabel}
+          onPress={onPress}
+          fullWidth={false}
+          style={{ marginTop: spacing[2], minWidth: 200 }}
+        />
+      ) : null}
       {resolvedOnSendError ? (
         <Button
           label={sendErrorLabel ?? "Send error"}

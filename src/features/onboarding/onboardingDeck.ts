@@ -8,6 +8,7 @@ export const RESULT_SIZE = 3;
 export const MIN_GRID_LIKES = 3;
 
 type WithId = { id: string };
+type WithName = WithId & { name: string };
 
 /** The grid: the best-ranked dishes first. */
 export function gridDishes<T extends WithId>(pool: readonly T[]): T[] {
@@ -30,14 +31,23 @@ export function swipeDishes<T extends WithId>(
 
 /**
  * The top picks: never a dish the person passed on, and dishes they have not hearted yet come
- * before ones they have (they already know those). Ranking order is otherwise kept.
+ * before ones they have (they already know those). Ranking order is otherwise kept. Three picks
+ * are three different dishes: a second "Chicken Rice" only fills a gap.
  */
-export function resultDishes<T extends WithId>(
+export function resultDishes<T extends WithName>(
   pool: readonly T[],
   signals: { liked: readonly string[]; passed: readonly string[] },
 ): T[] {
   const allowed = pool.filter((dish) => !signals.passed.includes(dish.id));
   const unseen = allowed.filter((dish) => !signals.liked.includes(dish.id));
   const hearted = allowed.filter((dish) => signals.liked.includes(dish.id));
-  return [...unseen, ...hearted].slice(0, RESULT_SIZE);
+  const names = new Set<string>();
+  const first: T[] = [];
+  const repeats: T[] = [];
+  for (const dish of [...unseen, ...hearted]) {
+    const name = dish.name.trim().toLowerCase();
+    (names.has(name) ? repeats : first).push(dish);
+    names.add(name);
+  }
+  return [...first, ...repeats].slice(0, RESULT_SIZE);
 }

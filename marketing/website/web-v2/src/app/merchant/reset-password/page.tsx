@@ -48,7 +48,7 @@ export default function MerchantResetPasswordPage() {
                   <div className={styles.formRow}>
                     <label className={styles.formLabel} htmlFor="merchant-new-password">New password</label>
                     <input id="merchant-new-password" name="password" type="password"
-                      className={styles.formInput} autoComplete="new-password" minLength={8} maxLength={1024} required />
+                      className={styles.formInput} autoComplete="new-password" minLength={10} maxLength={1024} required />
                   </div>
                   <button type="submit" className={styles.loginSubmitBtn} disabled={pending}>
                     {pending ? "Updating…" : "Update password"}

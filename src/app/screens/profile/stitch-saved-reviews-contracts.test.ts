@@ -24,7 +24,7 @@ test("Stitch reviews use the viewer's real review data and preserve review actio
 
 test("Stitch saved dishes keep live saved state and use safe directions", () => {
   const source = read("src/app/screens/profile/SavedDishesSection.tsx");
-  const card = read("src/components/saved/SavedDishCard.tsx");
+  const card = read("src/components/saved/SavedDishRow.tsx");
 
   assert.match(source, /toggleFavourite\(input, \{ surface: "saved" \}\)/);
   assert.match(source, /preloadRoute\(rootNavigation, "DishDetail", \{ dishId: dish\.id \}\)/);

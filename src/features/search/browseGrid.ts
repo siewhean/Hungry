@@ -298,12 +298,15 @@ export function describeResultsSummary(input: {
   query?: string;
   placeName?: string;
   widened: boolean;
+  /** Location is off, so "near" means near the centre of Singapore, not near the diner. */
+  fromCentre?: boolean;
 }): string {
   const found = describeMatchCount(input.count, input.mode);
   const count = input.hasQuery && input.query ? `${found} for “${input.query}”` : found;
   if (input.placeName !== undefined) return `${count} at ${input.placeName}`;
   if (input.hasQuery) return count;
-  return `${count}${input.widened ? " in Singapore" : " within 3 km"}`;
+  if (input.widened) return `${count} in Singapore`;
+  return `${count} ${input.fromCentre ? "near central Singapore" : "within 3 km"}`;
 }
 
 /** "12 dishes", "1 stall", "100+ dishes"; the server caps the count at 100. */

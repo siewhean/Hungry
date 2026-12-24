@@ -3,7 +3,7 @@ import { View, Pressable } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
-import { AccessibleImage, AppSymbol, AppText, Input } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText, CircularGlassButton, Input } from "@/components/ui";
 import { validateEmail } from "@/features/auth/validation";
 import { PROFILE_BIO_MAX_LENGTH } from "@/features/profile/profileBio";
 import {
@@ -244,15 +244,11 @@ export function EditProfileScreen({ navigation }: Props) {
       title="Edit profile"
       keyboardAvoiding
       headerLeft={
-        <Pressable
-          accessibilityRole="button"
+        <CircularGlassButton
+          icon="back"
           accessibilityLabel="Cancel"
-          hitSlop={8}
           onPress={() => navigation.goBack()}
-          style={{ justifyContent: "center", minHeight: 44, paddingRight: spacing[2] }}
-        >
-          <AppSymbol name="back" size={22} color={palette.text} />
-        </Pressable>
+        />
       }
       headerRight={
         <Pressable

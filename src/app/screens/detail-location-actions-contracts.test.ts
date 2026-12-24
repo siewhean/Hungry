@@ -13,7 +13,7 @@ test("detail screens show full food-centre location, weekly hours, and maps acti
   const safeLinking = read("src/lib/security/safeLinking.ts");
 
   assert.match(stallDetail, /resolveStallOpenInfo\(\{\s*venue,/);
-  assert.match(stallDetail, /hoursRows\.map/);
+  assert.match(stallDetail, /week=\{hoursRows\}/);
   // Maps opens the stall's listing by name + building + postcode, never bare coordinates.
   assert.match(stallDetail, /openTrustedMapsUrl\(\s*buildStallMapsUrl\(/);
   assert.doesNotMatch(stallDetail, /buildMapsSearchUrl\(stallAddress, stallPin\)/);

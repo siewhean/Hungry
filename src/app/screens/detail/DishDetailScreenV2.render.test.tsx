@@ -441,7 +441,7 @@ test("a missing dish and a failed read keep the dish page's own states", async (
 
 // ─── Rails with no photos (R4-STALL-5 shared item) ────────────────────────────────────────
 
-test("a 'More from' rail shows every sibling as a photo card, with a quiet tile when it has no photo", async () => {
+test("a 'More from' rail with no photos at all shows every sibling as a short text card", async () => {
   stubReviews([]);
   const dish = pickDish();
   const siblings = getDataRepository()
@@ -461,9 +461,10 @@ test("a 'More from' rail shows every sibling as a photo card, with a quiet tile 
     view.findByLabel(new RegExp(`^Open ${siblings[0].name}`)),
     "the sibling is still listed as a card",
   );
-  assert.ok(
-    view.findByLabel(`${siblings[0].name}, no photo yet`) !== null,
-    "a sibling with no photo keeps the same card with a quiet tile",
+  assert.equal(
+    view.findByLabel(`${siblings[0].name}, no photo yet`),
+    null,
+    "no grey picture tile when no dish in the rail has a photo",
   );
 });
 
@@ -671,4 +672,33 @@ test("a stall read that carried the schedule column is not followed by a schedul
     );
     await view.unmount();
   }
+});
+
+test("the dish bar leads with Directions, the diet notice is in words and nothing claims a fit", async () => {
+  stubReviews([]);
+  const dish = pickDish();
+  const repository = getDataRepository();
+  const original = repository.getDishById.bind(repository);
+  stub(repository, "getDishById", ((id: string) => {
+    const found = original(id);
+    return found && id === dish.id
+      ? { ...found, dietaryFlags: [], halalStatus: "unknown", tasteConfidence: 0 }
+      : found;
+  }) as never);
+  useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["pork_free"] },
+  }));
+  const view = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dish.id },
+  });
+  await view.settle();
+  assert.match(view.findByTestId("dish-detail-directions")?.textContent ?? "", /Directions/);
+  assert.match(
+    view.findByTestId("dish-detail-dietary-warning")?.textContent ?? "",
+    /\(Pork-free\)/,
+  );
+  assert.match(view.text(), /Halal not confirmedAsk the stall before you order\./);
+  assert.equal(view.findByTestId("dish-palate-recommendation"), null);
+  assert.ok(view.findByTestId("dish-preference-question"));
 });

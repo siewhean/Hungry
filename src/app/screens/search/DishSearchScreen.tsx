@@ -35,7 +35,9 @@ import {
   useExperimentVariant,
 } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
-import { formatBrowseDistance } from "@/features/search/browseGrid";
+import { formatBrowseDistance, ratingPillText } from "@/features/search/browseGrid";
+import { PriceWithBasis } from "@/components/dish/PriceLabels";
+import { SearchResultRow } from "@/components/search/SearchResultRow";
 import { ResultsNotes } from "@/features/search/ResultsNotes";
 import {
   TYPEAHEAD_DISH_LIMIT,
@@ -114,7 +116,6 @@ export function DishSearchScreen() {
   const navigation = useNavigation<RootNavigation>();
   const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
     useHungryTheme();
-  const fullWidthRailStyle = { marginHorizontal: -semanticSpacing.screenEdge };
   const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
   const reduceMotion = useReduceMotion();
   const recentSearches = useSearchStore((state) => state.recentSearches);
@@ -443,14 +444,21 @@ export function DishSearchScreen() {
 
   return (
     // "handled" lets the clear (x) work on the first tap while the keyboard is up.
-    <Screen contentContainerStyle={{ paddingTop: spacing[2] }}>
+    <Screen fullWidth contentContainerStyle={{ paddingTop: spacing[2] }}>
       <Animated.View
         style={{
           gap: spacing[5],
           opacity: entryOpacity,
         }}
       >
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+        <View
+          style={{
+            alignItems: "center",
+            flexDirection: "row",
+            gap: spacing[3],
+            paddingHorizontal: semanticSpacing.screenEdge,
+          }}
+        >
           <IconButton
             variant="ghost"
             accessibilityLabel="Go back"
@@ -508,22 +516,23 @@ export function DishSearchScreen() {
           </View>
         </View>
         {offlineCopy ? (
-          <ResultsNotes
-            notes={[
-              {
-                id: "offline",
-                testID: "search-home-offline-copy",
-                text: "You're seeing a saved copy of the catalog. It may be out of date.",
-              },
-            ]}
-          />
+          <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
+            <ResultsNotes
+              notes={[
+                {
+                  id: "offline",
+                  testID: "search-home-offline-copy",
+                  text: "You're seeing a saved copy of the catalog. It may be out of date.",
+                },
+              ]}
+            />
+          </View>
         ) : null}
         {!trimmedSearchText ? (
           <RailScrollView
             horizontal
             testID="search-quick-filters-rail"
             showsHorizontalScrollIndicator={false}
-            style={fullWidthRailStyle}
             contentContainerStyle={railContentStyle}
           >
             {[
@@ -571,7 +580,10 @@ export function DishSearchScreen() {
           </RailScrollView>
         ) : null}
         {showTypeahead ? (
-          <View accessibilityLabel="Search suggestions" style={{ gap: spacing[3] }}>
+          <View
+            accessibilityLabel="Search suggestions"
+            style={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Search for ${trimmedSearchText}`}
@@ -695,63 +707,67 @@ export function DishSearchScreen() {
           </View>
         ) : null}
         {trimmedSearchText ? (
-          <ChipGroup
-            options={CATEGORY_OPTIONS}
-            selectedIds={selectedCategory ? [selectedCategory] : []}
-            onSelect={(category) => {
-              const next = selectedCategory === category ? undefined : category;
-              setSelectedCategory(next);
-              trackAnalyticsEvent("category_chip_tapped", { category, selected: Boolean(next) });
-            }}
-          />
-        ) : (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Tune your taste profile"
-            onPress={() => {
-              if (isAuthenticated) {
-                navigation.navigate("OnboardingStack", {
-                  screen: "TasteQuiz",
-                  params: { mode: "profile" },
-                });
-                return;
-              }
-              navigation.navigate("MainTabs", {
-                screen: "Profile",
-                params: { screen: "ProfileHome" },
-              });
-            }}
-            style={[
-              shadows.card,
-              {
-                alignItems: "center",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: componentRadii.card,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: spacing[3],
-                padding: spacing[4],
-              },
-            ]}
-          >
-            <View
-              style={{
-                backgroundColor: palette.orangeLight,
-                borderRadius: radii.md,
-                padding: spacing[3],
+          <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
+            <ChipGroup
+              options={CATEGORY_OPTIONS}
+              selectedIds={selectedCategory ? [selectedCategory] : []}
+              onSelect={(category) => {
+                const next = selectedCategory === category ? undefined : category;
+                setSelectedCategory(next);
+                trackAnalyticsEvent("category_chip_tapped", { category, selected: Boolean(next) });
               }}
+            />
+          </View>
+        ) : (
+          <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Tune your taste profile"
+              onPress={() => {
+                if (isAuthenticated) {
+                  navigation.navigate("OnboardingStack", {
+                    screen: "TasteQuiz",
+                    params: { mode: "profile" },
+                  });
+                  return;
+                }
+                navigation.navigate("MainTabs", {
+                  screen: "Profile",
+                  params: { screen: "ProfileHome" },
+                });
+              }}
+              style={[
+                shadows.card,
+                {
+                  alignItems: "center",
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  borderRadius: componentRadii.card,
+                  borderWidth: 1,
+                  flexDirection: "row",
+                  gap: spacing[3],
+                  padding: spacing[4],
+                },
+              ]}
             >
-              <AppSymbol name="yourTaste" color={palette.orange} size={24} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="h3">Tune your palate</AppText>
-              <AppText variant="bodySmall" tone="secondary">
-                Set how much spice, sweetness and richness you enjoy
-              </AppText>
-            </View>
-            <AppSymbol name="chevronRight" color={palette.textMuted} size={20} />
-          </PressableScale>
+              <View
+                style={{
+                  backgroundColor: palette.orangeLight,
+                  borderRadius: radii.md,
+                  padding: spacing[3],
+                }}
+              >
+                <AppSymbol name="yourTaste" color={palette.orange} size={24} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="h3">Tune your palate</AppText>
+                <AppText variant="bodySmall" tone="secondary">
+                  Set how much spice, sweetness and richness you enjoy
+                </AppText>
+              </View>
+              <AppSymbol name="chevronRight" color={palette.textMuted} size={20} />
+            </PressableScale>
+          </View>
         )}
         {showRecents ? (
           <View style={{ gap: spacing[2] }}>
@@ -760,6 +776,7 @@ export function DishSearchScreen() {
                 alignItems: "center",
                 flexDirection: "row",
                 justifyContent: "space-between",
+                paddingHorizontal: semanticSpacing.screenEdge,
               }}
             >
               <AppText variant="h2" accessibilityRole="header">
@@ -790,7 +807,6 @@ export function DishSearchScreen() {
                   gap={spacing[2]}
                   horizontalPadding={semanticSpacing.screenEdge}
                   reduceMotion={reduceMotion}
-                  style={fullWidthRailStyle}
                   testID="recent-searches-row"
                 >
                   {queries.map((query) => (
@@ -847,7 +863,13 @@ export function DishSearchScreen() {
         ) : null}
         {!trimmedSearchText && popularFoodTypes.length > 0 ? (
           <View accessibilityLabel="Popular dishes" style={{ gap: spacing[2] }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                paddingHorizontal: semanticSpacing.screenEdge,
+              }}
+            >
               <AppText variant="h2" accessibilityRole="header">
                 Hawker classics
               </AppText>
@@ -859,7 +881,6 @@ export function DishSearchScreen() {
               horizontal
               testID="search-hawker-classics-rail"
               showsHorizontalScrollIndicator={false}
-              style={fullWidthRailStyle}
               contentContainerStyle={railContentStyle}
             >
               {popularFoodTypes.slice(0, 6).map((item) => (
@@ -898,7 +919,7 @@ export function DishSearchScreen() {
           </View>
         ) : null}
         {!trimmedSearchText && featuredDishes.length > 0 ? (
-          <View style={{ gap: spacing[3] }}>
+          <View style={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}>
             <View
               style={{
                 alignItems: "center",
@@ -925,10 +946,26 @@ export function DishSearchScreen() {
               </Pressable>
             </View>
             {featuredDishes.map((dish, position) => (
-              <PressableScale
+              <SearchResultRow
                 key={dish.id}
-                accessibilityRole="button"
                 accessibilityLabel={`View ${dish.name} from ${dish.venueName}`}
+                title={dish.name}
+                stallName={dish.venueName}
+                place={dish.buildingName || "Singapore"}
+                distance={
+                  featuredLocationApproximate || dish.distanceMeters == null
+                    ? undefined
+                    : formatBrowseDistance(dish.distanceMeters)
+                }
+                price={
+                  dish.price != null ? (
+                    <PriceWithBasis
+                      dish={{ price: dish.price, priceRange: "", priceBasis: dish.priceBasis }}
+                    />
+                  ) : undefined
+                }
+                rating={ratingPillText(dish.rating, dish.reviewCount)}
+                imageUrl={dish.imageUrl}
                 onPress={() => {
                   trackAnalyticsEvent("search_home_featured_opened", {
                     position,
@@ -940,89 +977,12 @@ export function DishSearchScreen() {
                     prefill: dishPrefillFrom(dish),
                   });
                 }}
-                style={[
-                  shadows.card,
-                  {
-                    alignItems: "center",
-                    backgroundColor: palette.surface,
-                    borderRadius: componentRadii.card,
-                    flexDirection: "row",
-                    gap: spacing[3],
-                    padding: spacing[3],
-                  },
-                ]}
-              >
-                {dish.imageUrl ? (
-                  <AccessibleImage
-                    source={{ uri: dish.imageUrl }}
-                    accessibilityLabel={dish.name}
-                    contentFit="cover"
-                    fallback={<FeaturedDishPlaceholder />}
-                    style={{ borderRadius: radii.md, height: 88, width: 88 }}
-                  />
-                ) : (
-                  <FeaturedDishPlaceholder />
-                )}
-                <View style={{ flex: 1, gap: spacing[1] }}>
-                  <AppText variant="bodyBold" numberOfLines={2}>
-                    {dish.name}
-                  </AppText>
-                  <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                    {dish.venueName}
-                  </AppText>
-                  <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                    {dish.buildingName || "Singapore"}
-                    {dish.distanceMeters != null
-                      ? ` · ${formatBrowseDistance(dish.distanceMeters)}`
-                      : ""}
-                  </AppText>
-                  {/* A rating with no reviews behind it is not a rating (no "0.0" star). */}
-                  <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                    {dish.rating != null && (dish.reviewCount ?? 0) > 0 ? (
-                      <>
-                        <AppSymbol name="rating" color={palette.ratingStar} size={12} />
-                        <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                          {`${dish.rating.toFixed(1)} (${dish.reviewCount})`}
-                        </AppText>
-                      </>
-                    ) : null}
-                    {dish.rating != null && (dish.reviewCount ?? 0) > 0 && dish.price != null ? (
-                      <AppText variant="micro" tone="secondary">
-                        ·
-                      </AppText>
-                    ) : null}
-                    {dish.price != null ? (
-                      <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                        {`S$${dish.price.toFixed(2)}`}
-                      </AppText>
-                    ) : null}
-                  </View>
-                </View>
-              </PressableScale>
+              />
             ))}
           </View>
         ) : null}
       </Animated.View>
     </Screen>
-  );
-}
-
-/** The tile a featured dish shows when it has no photo or its photo fails to load. */
-function FeaturedDishPlaceholder() {
-  const { palette, radii } = useHungryTheme();
-  return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: palette.orangeLight,
-        borderRadius: radii.md,
-        height: 88,
-        justifyContent: "center",
-        width: 88,
-      }}
-    >
-      <AppSymbol name="dish" color={palette.orange} size={28} />
-    </View>
   );
 }
 

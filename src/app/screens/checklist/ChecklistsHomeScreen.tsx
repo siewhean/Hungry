@@ -130,6 +130,8 @@ export function ChecklistsHomeScreen() {
           onPress={handleCreateChecklist}
           disabled={isCreating}
           variant="primary"
+          size="sm"
+          fullWidth={false}
         />
       </View>
 

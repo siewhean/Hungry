@@ -9,13 +9,18 @@ import {
   getNearestSingaporeAreaWithin,
 } from "@/lib/geo/singaporeBuildings";
 import { getDataRepository, getServiceProvider } from "@/lib/services/serviceProvider";
-import type { DiscoveryLocationFeed } from "@/lib/services/types";
+import type { DataRepository, DiscoveryLocationFeed } from "@/lib/services/types";
 import { useCurrentPlace } from "@/features/discover/currentPlace";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useUIStore } from "@/store/useUIStore";
 import type { DishDetail, VenueSummary } from "@/types/domain";
-import { type DiscoverRepositoryLookup } from "@/features/discover/stallShowcase";
+
+export type DiscoverRepositoryLookup = Pick<
+  DataRepository,
+  "getDishById" | "listDishesByVenue" | "listVenuesByBuilding"
+>;
+
 /** Stable empties so memos keyed on the feed do not rerun every render. */
 const EMPTY_FEED_VENUES: DiscoveryLocationFeed["venues"] = [];
 const EMPTY_FEED_RESULTS: DiscoveryLocationFeed["results"] = [];
@@ -75,10 +80,14 @@ export function useDiscoverFeed() {
     [areaName, geoCellLatitude, geoCellLongitude, radiusMeters, needsDiscoverAreaChoice],
   );
 
-  const areaBuildings = useMemo(
-    () => getNearestBuildings(discoverLocationLatitude, discoverLocationLongitude, 3, 14),
-    [discoverLocationLatitude, discoverLocationLongitude],
-  );
+  const areaBuildings = useMemo(() => {
+    const nearby = getNearestBuildings(discoverLocationLatitude, discoverLocationLongitude, 3, 14);
+    if (isSupabaseDataSource) return nearby;
+    const hasMockVenues = nearby.some(
+      (building) => repository.listVenuesByBuilding(building.id).length > 0,
+    );
+    return hasMockVenues ? nearby : repository.listBuildings();
+  }, [discoverLocationLatitude, discoverLocationLongitude, isSupabaseDataSource, repository]);
   // The nearest named area, only when the phone is within ~5 km of one (not in Woodlands
   // when it is overseas). Without a name the screen says "near you".
   const discoverAreaName = needsDiscoverAreaChoice

@@ -9,6 +9,7 @@ import { StallHeroFallback } from "@/components/stall/StallHeroFallback";
 import {
   menuDishAccessibilityLabel,
   shouldUseMenuList,
+  menuHasPhotos,
   StallMenuDishCard,
   StallMenuDishRow,
 } from "@/components/stall/StallMenuDish";
@@ -34,20 +35,20 @@ const dishOf = (overrides: Partial<DishDetail>): DishDetail =>
     ...overrides,
   }) as unknown as DishDetail;
 
-test("StallHelpFillCard names only what is missing and offers one button per ask", async () => {
+test("StallHelpFillCard names only what is missing and offers one row per ask", async () => {
   const asked: string[] = [];
   const view = await render(
     createElement(StallHelpFillCard, {
       missing: ["menu", "reviews"],
       onAddMenuPhoto: () => asked.push("menu"),
-      onWriteReview: () => asked.push("review"),
+      onAddDish: () => asked.push("dish"),
     }),
   );
-  assert.match(view.container.textContent ?? "", /No menu or reviews yet\. Know this stall\?/);
+  assert.match(view.container.textContent ?? "", /No menu or reviews yet\. Help the next diner\./);
   assert.ok(!view.container.textContent?.includes("Add opening hours"), "no hours ask when absent");
-  await view.press(view.findByText("Add a menu/stall photo"));
-  await view.press(view.findByText("Write the first review"));
-  assert.deepEqual(asked, ["menu", "review"]);
+  await view.press(view.findByText("Add a menu photo"));
+  await view.press(view.findByText("Add a dish you ate"));
+  assert.deepEqual(asked, ["menu", "dish"]);
 });
 
 test("StallHeroFallback shows initials when the stall has no logo, and says the photo is unavailable", async () => {
@@ -184,4 +185,17 @@ test("Must order uses the dish page's sentence-case chip on menu cards and rows"
   const row = await render(createElement(StallMenuDishRow, { dish, onPress: () => {} }));
   assert.match(row.container.textContent ?? "", /Must order/);
   assert.doesNotMatch(row.container.textContent ?? "", /MUST ORDER/);
+});
+
+test("a menu with no photos drops the photo area but keeps the Must order chip", async () => {
+  const dish = dishOf({ mustOrder: true, imageUrl: "", gallery: [] });
+  assert.equal(menuHasPhotos([dish]), false);
+  assert.equal(menuHasPhotos([dish, dishOf({ imageUrl: "https://cdn.hungry.sg/a.jpg" })]), true);
+  const props = { dish, onPress: () => {}, width: 160, isLeftColumn: true };
+  const bare = await render(createElement(StallMenuDishCard, { ...props, showPhotoArea: false }));
+  assert.equal(bare.container.querySelector('[aria-label="Laksa, no photo yet"]'), null);
+  assert.match(bare.container.textContent ?? "", /Must order/);
+  await cleanup();
+  const mixed = await render(createElement(StallMenuDishCard, props));
+  assert.ok(mixed.container.querySelector('[aria-label="Laksa, no photo yet"]'));
 });

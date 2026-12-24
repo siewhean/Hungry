@@ -30,7 +30,7 @@ export const DECIDE_EXIT_MS = 220;
 const MAX_DRAG_TILT = 12;
 
 /** Resting poses: the top card tilts left; the two behind fan out to the right and peek out. */
-const POSES = [
+export const DECK_POSES = [
   { rotate: -2, x: 0, y: 0, scale: 1, opacity: 1 },
   { rotate: 4, x: 14, y: 8, scale: 0.96, opacity: 1 },
   { rotate: 8, x: 26, y: 16, scale: 0.92, opacity: 0.6 },
@@ -63,7 +63,7 @@ function DeckLayer({
 }) {
   const { palette, radii, spacing } = useHungryTheme();
   const threshold = width * DECIDE_COMMIT_SHARE;
-  const poses = reduceMotion ? FLAT_POSES : POSES;
+  const poses = reduceMotion ? FLAT_POSES : DECK_POSES;
 
   // Only the card being dragged moves; the cards behind follow its progress toward the front.
   const layerStyle = useAnimatedStyle(() => {

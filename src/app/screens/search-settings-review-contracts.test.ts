@@ -40,7 +40,7 @@ test("search grid: load-more retry, stable location, analytics and labelled cont
     read("src/features/search/browseGrid.ts"),
     /id === BUDGET_FILTER \? BUDGET_MAX_PRICE : parseBudgetCapFromFilter\(id\)/,
   );
-  assert.match(grid, /Location is off, so distances are from central Singapore\./);
+  assert.match(grid, /Use my location\. Distances are hidden because location is off/);
   assert.doesNotMatch(grid, /fontSize: 10/);
 });
 

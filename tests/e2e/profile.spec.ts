@@ -36,7 +36,7 @@ test.describe("profile page walk", () => {
       expect(overflow).toBeLessThanOrEqual(0);
 
       await page.getByRole("button", { name: /^Saved \d+/ }).click();
-      await expect(page.getByRole("tab", { name: "Saved dishes" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: /^Saved( dishes)?$/ }).first()).toBeVisible();
     });
   }
 
@@ -47,7 +47,7 @@ test.describe("profile page walk", () => {
       await openProfile(page, width);
       const row = page.getByTestId("profile-follow-counts");
       for (const label of ["Saved"]) {
-        const text = row.getByText(label, { exact: true });
+        const text = row.getByText(new RegExp(`^${label}$`, "i")).first();
         const box = await text.boundingBox();
         expect(box, `${label} is on screen`).not.toBeNull();
         // One line of the 12pt label is 16-18pt tall; a word broken over two lines would be 32+.
@@ -86,7 +86,7 @@ test.describe("profile page walk", () => {
   test("Edit profile with a draft asks before leaving", async ({ page }) => {
     await openProfile(page, 375);
 
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const nameInput = page.getByLabel(/Display name|Name/i).first();
     await nameInput.fill("Wei Ming Edited");
 
