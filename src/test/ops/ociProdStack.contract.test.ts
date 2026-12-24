@@ -116,6 +116,9 @@ test("auth settings match supabase/config.toml", () => {
   for (const uri of config.match(/hungry:\/\/auth\/[a-z-]+/g) ?? []) {
     assert.ok(allowList.includes(uri), `${uri} missing from GOTRUE_URI_ALLOW_LIST`);
   }
+  const merchantReset = "https://usehungry.com/api/merchant/reset-password";
+  assert.ok(config.includes(`"${merchantReset}"`), "merchant reset URL missing from config.toml");
+  assert.ok(allowList.includes(merchantReset), "merchant reset URL missing from GOTRUE_URI_ALLOW_LIST");
 });
 
 test("kong routes auth, rest, storage and functions, and leaves emailed links open", () => {
