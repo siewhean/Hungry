@@ -219,6 +219,7 @@ export function FeaturedVisitorsScreen() {
           </View>
         ) : error ? (
           <EmptyState
+            kind="error"
             title="Unable to load visitors"
             body="Try reloading the visitor list."
             errorMessage={error}

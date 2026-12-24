@@ -122,8 +122,16 @@ export function StallAlertsSettings() {
         editorial
         iconTone="neutral"
         label="Push notifications"
-        description="Control whether Hungry sends alerts to your devices."
-        icon={<AppSymbol name="notificationsOff" size={20} color={palette.textSecondary} />}
+        description="Alerts from Hungry on your devices."
+        icon={
+          <AppSymbol
+            name={
+              permissionDenied || !preferences.pushEnabled ? "notificationsOff" : "notifications"
+            }
+            size={20}
+            color={palette.textSecondary}
+          />
+        }
         type="toggle"
         isEnabled={preferences.pushEnabled}
         busy={isBusy}
@@ -202,8 +210,8 @@ export function StallAlertsSettings() {
         <SettingsRow
           editorial
           iconTone="neutral"
-          label="Follow requests"
-          description="When someone asks to follow your private profile."
+          label="Likes and people you follow"
+          description="Likes on your dishes, follow requests and new dishes from people you follow."
           icon={<AppSymbol name="followRequests" size={20} color={palette.textSecondary} />}
           type="toggle"
           isEnabled={preferences.socialActivity}

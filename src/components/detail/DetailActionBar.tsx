@@ -17,6 +17,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { CheckmarkSymbol } from "@/components/dish/dishSymbols";
 import { AppText } from "@/components/ui/AppText";
@@ -39,7 +40,7 @@ const NativeToolbar = (() => {
 type IconComponent = ComponentType<{ size?: number; color?: string; fill?: string }>;
 
 /** Height above the safe area reserved for the toolbar and its gap. */
-export const DETAIL_ACTION_BAR_CLEARANCE = 60;
+export const DETAIL_ACTION_BAR_CLEARANCE = 68;
 
 export type DetailHoldOption = {
   id: string;
@@ -81,7 +82,18 @@ export type DetailAction = {
   holdLoading?: boolean;
 };
 
+/** The one main action, drawn as a filled button that takes the rest of the bar's width. */
+export type DetailPrimaryAction = {
+  label: string;
+  icon: IconComponent;
+  onPress: () => void;
+  accessibilityLabel?: string;
+  testID?: string;
+};
+
 type Props = {
+  /** With a main action the bar spans the page; without one it hugs its icons on the right. */
+  primary?: DetailPrimaryAction;
   /** Icon buttons on the right, each captioned. Each may have its own hold menu. */
   actions: DetailAction[];
   testID?: string;
@@ -89,6 +101,8 @@ type Props = {
 
 const ICON_SIZE = 22;
 const TARGET_SIZE = 48;
+/** The main action and the chip of icons beside it are one height. */
+const CHIP_HEIGHT = 56;
 /** Icon buttons sit close together: narrower than tall, with hit slop making up the rest. */
 const ICON_BUTTON_MIN_WIDTH = 44;
 const LONG_PRESS_MS = 320;
@@ -110,10 +124,10 @@ function playToggleHaptic(action: DetailAction) {
 }
 
 /**
- * The compact bottom toolbar on dish and stall pages. Holding a button with options
- * opens a small menu above it.
+ * The floating bottom buttons on dish and stall pages: the main action in its own chip, then the
+ * icons together in a second one. Holding a button with options opens a small menu above it.
  */
-export function DetailActionBar({ actions, testID }: Props) {
+export function DetailActionBar({ actions, primary, testID }: Props) {
   const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -121,7 +135,7 @@ export function DetailActionBar({ actions, testID }: Props) {
   const [shownMenuId, setShownMenuId] = useState<string | null>(null);
   const reduceMotion = useReduceMotion();
   const menuProgress = useSharedValue(0);
-  const [barWidth, setBarWidth] = useState(0);
+  const [iconChipWidth, setIconChipWidth] = useState(0);
   const [buttonFrames, setButtonFrames] = useState<Record<string, { x: number; width: number }>>(
     {},
   );
@@ -129,6 +143,7 @@ export function DetailActionBar({ actions, testID }: Props) {
   const barRight = Math.max(insets.right, spacing[4]);
   const leftGap = Math.max(insets.left, spacing[4]);
   const { width } = useWindowDimensions();
+  const chipGap = width < 360 ? spacing[1] : spacing[2];
   const menuOpen = openMenuId !== null;
 
   useEffect(() => {
@@ -167,8 +182,8 @@ export function DetailActionBar({ actions, testID }: Props) {
   // Line the menu's right edge up with the held button, inside the screen edge.
   const heldFrame = shownMenuId ? buttonFrames[shownMenuId] : undefined;
   const anchoredMenuRight =
-    barWidth > 0 && heldFrame
-      ? barRight + Math.max(0, barWidth - (heldFrame.x + heldFrame.width) - spacing[1])
+    iconChipWidth > 0 && heldFrame
+      ? barRight + Math.max(0, iconChipWidth - (heldFrame.x + heldFrame.width))
       : barRight;
   const menuMinWidth = Math.min(200, width - leftGap - barRight);
   const menuRight = Math.min(anchoredMenuRight, width - leftGap - menuMinWidth);
@@ -176,118 +191,178 @@ export function DetailActionBar({ actions, testID }: Props) {
   const renderBar = () => (
     <View
       testID={testID}
-      onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
       style={{
         alignItems: "center",
-        backgroundColor: NativeToolbar ? "transparent" : palette.surface,
-        borderColor: palette.border,
-        borderRadius: radii.pill,
-        borderWidth: NativeToolbar ? 0 : StyleSheet.hairlineWidth,
         bottom,
         flexDirection: "row",
+        gap: chipGap,
         maxWidth: width - barRight - leftGap,
-        paddingHorizontal: spacing[1.5],
-        paddingVertical: spacing[1],
         position: "absolute",
         right: barRight,
+        ...(primary ? { left: leftGap } : {}),
       }}
     >
-      {NativeToolbar ? (
-        <NativeToolbar
-          dark={colorScheme === "dark"}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
-      {actions.map((action) => {
-        const Icon = action.icon;
-        const color = action.active
-          ? palette.orange
-          : action.mutedWhenInactive
-            ? palette.textMuted
-            : palette.text;
-        const hasHold = Boolean(action.holdOptions?.length || action.onHoldOpen);
-        const openHold = () => {
-          if (!hasHold) return;
-          action.onHoldOpen?.();
-          openMenu(action.id);
-        };
-        return (
-          <PressableScale
-            key={action.id}
-            onLayout={(event) => {
-              const { x, width } = event.nativeEvent.layout;
-              setButtonFrames((current) =>
-                current[action.id]?.x === x && current[action.id]?.width === width
-                  ? current
-                  : { ...current, [action.id]: { x, width } },
-              );
-            }}
-            accessibilityHint={
-              action.accessibilityHint ??
-              (hasHold ? `Hold for more ${action.label.toLowerCase()} options` : undefined)
-            }
-            accessibilityLabel={action.accessibilityLabel ?? action.label}
-            accessibilityRole={action.role ?? "button"}
-            accessibilityState={
-              action.role === "checkbox"
-                ? { checked: Boolean(action.active), disabled: action.disabled }
-                : { selected: Boolean(action.active), disabled: action.disabled }
-            }
-            accessibilityActions={
-              hasHold ? [{ name: "longpress", label: `${action.label} options` }] : undefined
-            }
-            onAccessibilityAction={(event) => {
-              if (event.nativeEvent.actionName === "longpress") openHold();
-            }}
-            delayLongPress={LONG_PRESS_MS}
-            disabled={action.disabled || action.loading}
-            hitSlop={{ left: 2, right: 2 }}
-            onLongPress={hasHold ? openHold : undefined}
-            onPress={() => {
-              playToggleHaptic(action);
-              action.onPress();
-            }}
-            style={{
-              alignItems: "center",
-              borderRadius: componentRadii.button,
-              flexShrink: 1,
-              justifyContent: "center",
-              minHeight: TARGET_SIZE,
-              minWidth: ICON_BUTTON_MIN_WIDTH,
-              opacity: action.disabled ? 0.5 : 1,
-              paddingHorizontal: spacing[1],
-            }}
+      {primary ? (
+        <PressableScale
+          accessibilityLabel={primary.accessibilityLabel ?? primary.label}
+          accessibilityRole="button"
+          onPress={() => {
+            tapHaptic();
+            primary.onPress();
+          }}
+          testID={primary.testID}
+          style={{
+            alignItems: "center",
+            backgroundColor: palette.orangeControl,
+            borderRadius: radii.pill,
+            flex: 1,
+            flexDirection: "row",
+            gap: spacing[1],
+            justifyContent: "center",
+            minHeight: CHIP_HEIGHT,
+            paddingHorizontal: spacing[1.5],
+          }}
+        >
+          <primary.icon color={palette.textOnPrimary} size={16} />
+          <AppText
+            variant={width < 360 ? "bodySmallBold" : "bodyBold"}
+            numberOfLines={1}
+            style={{ color: palette.textOnPrimary, flexShrink: 1 }}
           >
-            {action.loading ? (
-              <ActivityIndicator color={palette.orange} size="small" />
-            ) : (
-              <Icon
-                color={color}
-                fill={action.active && action.fillWhenActive ? palette.orange : "none"}
-                size={ICON_SIZE}
-              />
-            )}
-            <AppText
-              variant="micro"
-              numberOfLines={1}
-              style={{
-                color: action.active ? palette.orangeText : color,
-                fontWeight: action.active ? "800" : "600",
-                marginTop: 2,
-              }}
-            >
-              {action.caption ?? action.label}
-            </AppText>
-          </PressableScale>
-        );
-      })}
+            {primary.label}
+          </AppText>
+        </PressableScale>
+      ) : null}
+      {actions.length > 0 ? (
+        <View
+          testID={testID ? `${testID}-icons` : undefined}
+          onLayout={(event) => setIconChipWidth(event.nativeEvent.layout.width)}
+          style={{
+            alignItems: "center",
+            backgroundColor: NativeToolbar ? "transparent" : palette.surface,
+            borderColor: palette.border,
+            borderRadius: radii.pill,
+            borderWidth: NativeToolbar ? 0 : StyleSheet.hairlineWidth,
+            flexDirection: "row",
+            flexShrink: 1,
+            gap: spacing[1],
+            minHeight: CHIP_HEIGHT,
+            paddingHorizontal: spacing[1.5],
+          }}
+        >
+          {NativeToolbar ? (
+            <NativeToolbar
+              dark={colorScheme === "dark"}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+          {actions.map((action) => {
+            const Icon = action.icon;
+            const color = action.active
+              ? palette.orange
+              : action.mutedWhenInactive
+                ? palette.textMuted
+                : palette.text;
+            const hasHold = Boolean(action.holdOptions?.length || action.onHoldOpen);
+            const openHold = () => {
+              if (!hasHold) return;
+              action.onHoldOpen?.();
+              openMenu(action.id);
+            };
+            return (
+              <PressableScale
+                key={action.id}
+                onLayout={(event) => {
+                  const { x, width } = event.nativeEvent.layout;
+                  setButtonFrames((current) =>
+                    current[action.id]?.x === x && current[action.id]?.width === width
+                      ? current
+                      : { ...current, [action.id]: { x, width } },
+                  );
+                }}
+                accessibilityHint={
+                  action.accessibilityHint ??
+                  (hasHold ? `Hold for more ${action.label.toLowerCase()} options` : undefined)
+                }
+                accessibilityLabel={action.accessibilityLabel ?? action.label}
+                accessibilityRole={action.role ?? "button"}
+                accessibilityState={
+                  action.role === "checkbox"
+                    ? { checked: Boolean(action.active), disabled: action.disabled }
+                    : { selected: Boolean(action.active), disabled: action.disabled }
+                }
+                accessibilityActions={
+                  hasHold ? [{ name: "longpress", label: `${action.label} options` }] : undefined
+                }
+                onAccessibilityAction={(event) => {
+                  if (event.nativeEvent.actionName === "longpress") openHold();
+                }}
+                delayLongPress={LONG_PRESS_MS}
+                disabled={action.disabled || action.loading}
+                hitSlop={{ left: 2, right: 2 }}
+                onLongPress={hasHold ? openHold : undefined}
+                onPress={() => {
+                  playToggleHaptic(action);
+                  action.onPress();
+                }}
+                style={{
+                  alignItems: "center",
+                  borderRadius: componentRadii.button,
+                  flexShrink: 1,
+                  justifyContent: "center",
+                  minHeight: TARGET_SIZE,
+                  minWidth: ICON_BUTTON_MIN_WIDTH,
+                  opacity: action.disabled ? 0.5 : 1,
+                  paddingHorizontal: spacing[1],
+                }}
+              >
+                {action.loading ? (
+                  <ActivityIndicator color={palette.orange} size="small" />
+                ) : (
+                  <Icon
+                    color={color}
+                    fill={action.active && action.fillWhenActive ? palette.orange : "none"}
+                    size={ICON_SIZE}
+                  />
+                )}
+                <AppText
+                  variant="micro"
+                  numberOfLines={1}
+                  style={{
+                    color: action.active ? palette.orangeText : color,
+                    fontWeight: action.active ? "800" : "600",
+                    marginTop: 2,
+                  }}
+                >
+                  {action.caption ?? action.label}
+                </AppText>
+              </PressableScale>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 
   return (
     <>
-      {actions.length > 0 ? renderBar() : null}
+      {primary ? (
+        // The page fades out behind the bar, so no row looks cut by it.
+        <LinearGradient
+          pointerEvents="none"
+          colors={[palette.detailHeroGradientStart, palette.detailHeroGradientMid, palette.bg]}
+          locations={[0, 0.35, 1]}
+          style={{
+            bottom: 0,
+            height: bottom + CHIP_HEIGHT + spacing[6],
+            left: 0,
+            position: "absolute",
+            right: 0,
+          }}
+        />
+      ) : null}
+      {primary || actions.length > 0 ? renderBar() : null}
 
       {menuOpen ? (
         <Pressable
@@ -318,7 +393,7 @@ export function DetailActionBar({ actions, testID }: Props) {
               borderColor: palette.border,
               borderRadius: componentRadii.card,
               borderWidth: 1,
-              bottom: bottom + TARGET_SIZE + spacing[4],
+              bottom: bottom + CHIP_HEIGHT + spacing[2],
               elevation: OVERLAY_Z + 1,
               maxWidth: Math.min(280, width - leftGap - menuRight),
               minWidth: menuMinWidth,

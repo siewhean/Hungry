@@ -301,6 +301,10 @@ test("the summary names the place instead of a radius (SEARCH-X2, SEARCH-12)", (
   assert.equal(describeResultsSummary(base), "24 stalls within 3 km");
   assert.equal(describeResultsSummary({ ...base, widened: true }), "24 stalls in Singapore");
   assert.equal(
+    describeResultsSummary({ ...base, fromCentre: true }),
+    "24 stalls near central Singapore",
+  );
+  assert.equal(
     describeResultsSummary({ ...base, placeName: "Maxwell Food Centre" }),
     "24 stalls at Maxwell Food Centre",
   );

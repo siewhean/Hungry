@@ -1,4 +1,4 @@
-export { SavedDishCard, type SavedDishLayout } from "./SavedDishCard";
+export { SavedDishRow } from "./SavedDishRow";
 export { SavedMapView, type SavedMapViewPin } from "./SavedMapView";
 export { SavedStallRow } from "./SavedStallRow";
 export { SwipeToRemove } from "./SwipeToRemove";

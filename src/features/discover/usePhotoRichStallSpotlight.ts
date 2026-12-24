@@ -5,7 +5,7 @@ import {
   STALL_SPOTLIGHT_COUNT,
   type StallSpotlightItem,
 } from "@/features/discover/stallSpotlight";
-import type { DiscoverRepositoryLookup } from "@/features/discover/stallShowcase";
+import type { DiscoverRepositoryLookup } from "@/features/discover/useDiscoverFeed";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
 

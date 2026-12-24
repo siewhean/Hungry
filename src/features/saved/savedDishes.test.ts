@@ -20,7 +20,6 @@ import {
 import {
   fitSavedPins,
   groupSavedMapPins,
-  savedListHasPhotos,
   visibleSavedSections,
 } from "@/features/saved/savedDishes";
 
@@ -190,15 +189,6 @@ test("Saved sections are Dishes, Stalls and Lists; Posts only while the feed is 
   assert.deepEqual(visibleSavedSections(true), ["dishes", "stalls", "lists", "posts"]);
 });
 
-test("photo cards only when most saved dishes have a photo", () => {
-  const withPhoto = { id: "a", name: "A", imageUrl: "x" };
-  const without = { id: "b", name: "B" };
-  assert.equal(savedListHasPhotos([]), false);
-  assert.equal(savedListHasPhotos([without, without, withPhoto]), false);
-  assert.equal(savedListHasPhotos([withPhoto, without]), false, "half photographed stays rows");
-  assert.equal(savedListHasPhotos([withPhoto, withPhoto, withPhoto, without]), true);
-});
-
 test("dishes at one stall share a pin; dishes with no point are counted apart", () => {
   const { pins, notOnMap } = groupSavedMapPins([
     {
@@ -252,4 +242,32 @@ test("fitSavedPins centres on the pins and zooms in for a single one", () => {
   assert.ok(Math.abs(two.center.latitude - 1.35) < 1e-9);
   assert.ok(two.zoom < 16 && two.zoom >= 10);
   assert.equal(fitSavedPins([]).zoom, 11);
+});
+
+test("dishes that tie or lack a distance or rating keep the order they were saved in", () => {
+  const ids = (list: SavedDishCard[]) => list.map((entry) => entry.id);
+  const unknown = [dish("a"), dish("b"), dish("c", NEAR)];
+  assert.deepEqual(ids(sortSavedDishes(unknown, "nearest", ORIGIN)), ["c", "a", "b"]);
+  const rated = [
+    dish("none-1"),
+    dish("few", { rating: 4.5, reviewCount: 2 }),
+    dish("none-2"),
+    dish("many", { rating: 4.5, reviewCount: 9 }),
+    dish("many-later", { rating: 4.5, reviewCount: 9 }),
+  ];
+  assert.deepEqual(ids(sortSavedDishes(rated, "top_rated", ORIGIN)), [
+    "many",
+    "many-later",
+    "few",
+    "none-1",
+    "none-2",
+  ]);
+});
+
+test("a saved dish with no stall id or stall name still gets its own pin", () => {
+  const { pins } = groupSavedMapPins([dish("Kaya toast", NEAR)]);
+  assert.deepEqual(
+    pins.map((pin) => [pin.id, pin.venueName]),
+    [["1.301,103.851", "Kaya toast"]],
+  );
 });

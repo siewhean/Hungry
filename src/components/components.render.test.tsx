@@ -512,6 +512,33 @@ test("DetailActionBar presses the right action and marks the active one", async 
   assert.deepEqual(pressed, ["save", "tried"]);
 });
 
+test("the main action has its own chip and the icons share a second one", async () => {
+  const view = await render(
+    createElement(DetailActionBar, {
+      testID: "bar",
+      primary: { label: "Directions", icon: () => null, onPress: () => undefined },
+      actions: [
+        { id: "tried", label: "Tried", icon: () => null, onPress: () => undefined },
+        { id: "save", label: "Save", icon: () => null, onPress: () => undefined },
+      ],
+    }),
+  );
+  const background = (node: HTMLElement | null) => {
+    assert.ok(node);
+    return getComputedStyle(node).backgroundColor;
+  };
+  const clear = /^(|transparent|rgba\(0, 0, 0, 0\))$/;
+  assert.match(background(view.findByTestId("bar")), clear);
+  const icons = view.findByTestId("bar-icons");
+  assert.doesNotMatch(background(icons), clear);
+  assert.doesNotMatch(background(view.findByLabel("Directions")), clear);
+  assert.equal(icons?.contains(view.findByLabel("Directions")), false);
+  for (const label of ["Tried", "Save"]) {
+    assert.ok(icons?.contains(view.findByLabel(label)), `${label} is in the icon chip`);
+    assert.match(background(view.findByLabel(label)), clear, `${label} draws no chip of its own`);
+  }
+});
+
 async function holdDown(view: Awaited<ReturnType<typeof render>>, target: HTMLElement | null) {
   assert.ok(target, "hold target not found");
   const init = { bubbles: true, cancelable: true, button: 0 };

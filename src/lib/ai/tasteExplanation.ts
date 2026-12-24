@@ -88,14 +88,15 @@ export function explainDishForPalate(
 
   if (!hasPersonalPalate || !userVector || trust === "unknown") {
     const rating = dish.rating ?? 0;
-    const reviews = dish.reviewCount ?? 0;
+    // A rating of 0 or a count of 0 means nobody has rated it: never call that popular.
+    const reviews = dish.reviewCount;
     return {
       headline:
-        rating >= 4.4 && reviews >= 10
+        rating >= 4.4 && (reviews ?? 0) >= 10
           ? "Top-rated crowd favourite"
-          : rating >= 4.0
-            ? "Highly rated nearby"
-            : "Popular local pick",
+          : rating >= 4.0 && reviews !== 0
+            ? "Highly rated by diners"
+            : "Worth a first try",
       chips: [],
       matchPercent: null,
     };
@@ -147,7 +148,7 @@ export function explainDishForPalate(
   }
 
   return {
-    headline: "Balanced pick near you",
+    headline: "A balanced pick",
     chips: [],
     matchPercent,
   };

@@ -97,7 +97,7 @@ test("Food Portfolio shortcuts on dish and stall pages open the unified composer
   const stall = read("src/app/screens/detail/StallDetailScreen.tsx");
   assert.match(
     stall,
-    /FEATURE_FLAGS\.foodPortfolioEnabled && !stallIsEmpty \? \([\s\S]{0,200}label="Add a dish here"[\s\S]{0,500}openWriteReview\(\)/,
+    /label="Write a review"[\s\S]{0,200}onPress=\{openWriteReview\}[\s\S]{0,200}testID="stall-inline-review"/,
   );
   const composer = read("src/app/screens/review/ReviewScreen.tsx");
   assert.match(

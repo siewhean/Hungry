@@ -88,6 +88,11 @@ export function installFakeSupabase() {
   const originalLoad = internals._load;
   internals._load = function load(request: string, ...rest: unknown[]) {
     if (request === "@supabase/supabase-js") return { createClient: () => client };
+    // The service warms review photos through expo-image, whose native half node cannot load.
+    // Render tests already stub it as a real component.
+    if (request === "expo-image" && typeof document === "undefined") {
+      return { Image: { prefetch: async () => true } };
+    }
     return originalLoad.call(this, request, ...rest);
   };
 

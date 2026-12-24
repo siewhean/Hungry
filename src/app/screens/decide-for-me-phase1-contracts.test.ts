@@ -27,13 +27,14 @@ test("Decide For Me shows distance, Directions and Save, and respects the budget
   assert.match(candidates, /withinBudget\.length \? withinBudget : ranked/);
 });
 
-test("Decide For Me has no fake cart, routes back to Discover, and tracks its funnel", () => {
+test("Decide For Me has no fake cart, leaves by the back arrow, and tracks its funnel", () => {
   const screen = read("src/app/screens/discover/DecideForMeResultScreen.tsx");
 
   assert.doesNotMatch(screen, /Add to cart|useCartStore|useOrderStore|handleAddToCart/);
   assert.doesNotMatch(screen, /Sparkles/);
   assert.doesNotMatch(screen, /MUST ORDER|Palate Match|WHY THIS DISH/);
-  assert.match(screen, /navigation\.navigate\("MainTabs", \{ screen: "Discover" \}\)/);
+  assert.match(screen, /accessibilityLabel="Go back"/);
+  assert.doesNotMatch(screen, /Back to Discover/);
   assert.doesNotMatch(screen, /navigate\("SearchHome"\)/);
   // Home does not track the trigger itself, so the screen does unless Discover opened it.
   // The entry surface comes from the route params, not the screen below.

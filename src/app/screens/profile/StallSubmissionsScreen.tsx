@@ -72,6 +72,7 @@ export function StallSubmissionsScreen({ navigation }: Props) {
           <ProfileReviewsSkeleton />
         ) : loadFailed ? (
           <EmptyState
+            kind="error"
             title="Couldn't load your submissions"
             body="Check your connection and try again."
             ctaLabel="Retry"

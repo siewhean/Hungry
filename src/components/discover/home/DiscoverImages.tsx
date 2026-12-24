@@ -1,51 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import type { StyleProp, ViewStyle } from "react-native";
-import { View } from "react-native";
-import { Utensils } from "@/components/ui/appSymbolIcons";
 
+import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { AccessibleImage } from "@/components/ui";
 import { STALL_ROW_THUMBNAIL_SIZE } from "@/components/discover/home/homeLayout";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import { preferThumbnailVariantUrl } from "@/lib/services/catalog/media";
 import type { Bite } from "@/lib/services/types";
-import { useHungryTheme } from "@/theme";
 import type { VenueSummary } from "@/types/domain";
-import { AppSymbol } from "@/components/ui/AppSymbol";
-
-function DiscoverDishImagePlaceholder({
-  accessibilityLabel,
-  iconSize,
-  style,
-}: {
-  accessibilityLabel: string;
-  iconSize: number;
-  style: StyleProp<ViewStyle>;
-}) {
-  const { palette } = useHungryTheme();
-
-  return (
-    <View
-      accessibilityRole="image"
-      accessibilityLabel={accessibilityLabel}
-      style={[
-        {
-          alignItems: "center",
-          backgroundColor: palette.bgSoft,
-          justifyContent: "center",
-          overflow: "hidden",
-        },
-        style,
-      ]}
-    >
-      <AppSymbol
-        name="fork.knife"
-        fallback={Utensils}
-        size={Math.min(iconSize, 24)}
-        color={palette.textMuted}
-      />
-    </View>
-  );
-}
 
 export function DiscoverBiteImage({
   bite,
@@ -65,7 +26,8 @@ export function DiscoverBiteImage({
           const trimmed = raw.trim();
           if (!trimmed) return [];
           const thumb = preferThumbnailVariantUrl(trimmed);
-          return thumb !== trimmed ? [thumb, trimmed] : [trimmed];
+          // The card is wide enough that the small file looks soft, so it is only the spare.
+          return thumb !== trimmed ? [trimmed, thumb] : [trimmed];
         })
         .filter((imageUrl, index, list) => list.indexOf(imageUrl) === index),
     [bite.mediaUrls, bite.photoUrl],
@@ -104,13 +66,7 @@ export function DiscoverBiteImage({
     );
   }
 
-  return (
-    <DiscoverDishImagePlaceholder
-      accessibilityLabel={`${bite.dishName} photo unavailable`}
-      iconSize={36}
-      style={{ height, width: "100%" }}
-    />
-  );
+  return <NoDishPhoto designed dishName={bite.dishName} style={{ height, width: "100%" }} />;
 }
 
 export function DiscoverStallThumbnail({ venue }: { venue: VenueSummary }) {

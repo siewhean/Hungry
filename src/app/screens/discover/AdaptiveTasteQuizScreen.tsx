@@ -100,6 +100,7 @@ export function AdaptiveTasteQuizScreen() {
           <Skeleton height={120} width="100%" />
         ) : (
           <EmptyState
+            kind="error"
             title={completed ? "Quiz complete" : "Quiz unavailable"}
             body={
               completed

@@ -10,14 +10,17 @@ type Props = {
   /** False when location is off: Nearest is shown but tells the diner to turn location on. */
   hasLocation: boolean;
   onChange: (sort: SavedSort) => void;
+  /** Shows the current sort as text beside the icon. */
+  labelled?: boolean;
 };
 
 /**
- * Sort as an icon button (arrow.up.arrow.down) instead of a row of chips. The menu floats over
+ * Sort as an icon button (arrow.up.arrow.down), with its current choice beside it when
+ * `labelled`, instead of a row of chips. The menu floats over
  * the page under the button (absolute, so opening it never reflows the row) as three radio
  * rows with a check on the current one. The current choice is in the button's label.
  */
-export function SavedSortMenu({ value, hasLocation, onChange }: Props) {
+export function SavedSortMenu({ value, hasLocation, onChange, labelled = false }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   const [open, setOpen] = useState(false);
   const [anchorX, setAnchorX] = useState(200);
@@ -37,12 +40,19 @@ export function SavedSortMenu({ value, hasLocation, onChange }: Props) {
         onPress={() => setOpen((current) => !current)}
         style={{
           alignItems: "center",
+          flexDirection: "row",
+          gap: spacing[1],
           justifyContent: "center",
           minHeight: 44,
           minWidth: 44,
         }}
       >
-        <AppSymbol name="sort" color={palette.orangeText} size={20} />
+        <AppSymbol name="sort" color={palette.orangeText} size={labelled ? 16 : 20} />
+        {labelled ? (
+          <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
+            {SAVED_SORT_LABELS[value]}
+          </AppText>
+        ) : null}
       </Pressable>
       {open ? (
         <>

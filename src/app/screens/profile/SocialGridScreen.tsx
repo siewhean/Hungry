@@ -242,6 +242,7 @@ export function SocialGridScreen() {
         </View>
       ) : loadFailed && items.length === 0 ? (
         <EmptyState
+          kind="error"
           title="Couldn't load this content"
           body="Check your connection and try again."
           ctaLabel="Retry"
@@ -249,6 +250,7 @@ export function SocialGridScreen() {
         />
       ) : items.length === 0 ? (
         <EmptyState
+          kind="search"
           title={`No ${type} content found`}
           body="Add content to see it appear in this grid."
         />

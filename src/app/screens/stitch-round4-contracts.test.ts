@@ -4,12 +4,13 @@ import test from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("dish page: Order on under the stall card, inline stars, and an evidence-based taste display", () => {
+test("dish page: stall, reviews, taste, then delivery; inline stars, and an evidence-based taste display", () => {
   const dish = read("src/app/screens/detail/DishDetailScreenV2.tsx");
   const stallCard = dish.indexOf("stall details`}");
   const orderOn = dish.search(/Order on\s*<\/AppText>/);
   const radar = dish.indexOf("<DishTasteCard");
-  assert.ok(stallCard > 0 && orderOn > stallCard && radar > orderOn);
+  const reviews = dish.indexOf(">Reviews</AppText>");
+  assert.ok(stallCard > 0 && reviews > stallCard && radar > reviews && orderOn > radar);
   // Inline scoring writes through the composer’s review service. Tried keeps its optional popup.
   assert.match(dish, /Rate this dish/);
   assert.match(dish, /onPress=\{\(\) => void submitQuickRating\(rating\)\}/);
@@ -75,10 +76,11 @@ test("stall page: description only, hours on one row, website, filter beside the
     stall,
     /"h2">Menu<\/AppText>\s+\{menuStatus === "ready" &&[\s\S]*?<MenuFilterDropdown/,
   );
-  const card = stall.indexOf("Opening hours, ${operatingStatusLabel}");
+  // The food comes first: rating and hours, then the menu, then delivery.
+  const card = stall.indexOf("<StallFactCard");
   const orderOn = stall.search(/Order on\s*<\/AppText>/);
   const menu = stall.indexOf('<AppText variant="h2">Menu</AppText>');
-  assert.ok(card > 0 && orderOn > card && menu > card);
+  assert.ok(card > 0 && menu > card && orderOn > menu);
 });
 
 test("area search: animated placeholder and a results list with no map", () => {

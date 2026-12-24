@@ -321,6 +321,7 @@ test("the header has no three-dot menu and no Sign out on the profile page", asy
 });
 
 test("own profile: pin up to four favourite dishes from the dishes you saved or reviewed", async () => {
+  flags.foodPortfolioEnabled = false;
   const saved = useProfileStore.getState().profile.favouriteDishIds;
   assert.ok(saved.length > 0, "the demo user has saved dishes");
   const stored: string[][] = [];
@@ -704,6 +705,7 @@ function runShowcaseLive() {
 }
 
 test("PROF4-V7: the showcase experiment is a draft whose fallback shows the row", async () => {
+  flags.foodPortfolioEnabled = false;
   assert.equal(EXPERIMENTS.profile_favourites_showcase_v1.status, "draft");
   assert.equal(EXPERIMENTS.profile_favourites_showcase_v1.fallback, "test");
   assert.equal(EXPERIMENTS.profile_favourites_showcase_v1.primaryMetric, "profile_shared");
@@ -713,6 +715,7 @@ test("PROF4-V7: the showcase experiment is a draft whose fallback shows the row"
 });
 
 test("PROF4-V7: running, the control arm leaves the row out and the test arm shows it, both exposed", async () => {
+  flags.foodPortfolioEnabled = false;
   runShowcaseLive();
   stub(getHungryService().profile, "listFavouriteDishIds", async () => []);
 
@@ -738,4 +741,16 @@ test("PROF4-V7: a backend without the pins table is never exposed to the showcas
   setExperimentFlagSource(fake.source);
   await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
   assert.equal(fake.state.exposed.includes("profile_favourites_showcase_v1"), false);
+});
+
+test("beside the Food Portfolio, pinned dishes show only if you already have some", async () => {
+  flags.foodPortfolioEnabled = true;
+  stub(getHungryService().profile, "listFavouriteDishIds", async () => []);
+  const none = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
+  assert.equal(none.findByLabel("Pin favourite dishes"), null, "top picks already do this job");
+  await cleanup();
+
+  stub(getHungryService().profile, "listFavouriteDishIds", async () => ["dish-1"]);
+  const pinned = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
+  assert.ok(pinned.findByLabel("Edit favourite dishes"), "old pins can still be changed");
 });

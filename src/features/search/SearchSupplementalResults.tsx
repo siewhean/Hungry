@@ -113,6 +113,7 @@ export function SearchSupplementalResults({
         <ActivityIndicator accessibilityLabel="Finding matches" color={palette.orange} />
       ) : current.failed ? (
         <EmptyState
+          kind="error"
           title="Search unavailable"
           ctaLabel="Retry"
           onPress={() => {
@@ -171,6 +172,7 @@ export function SearchSupplementalResults({
         </>
       ) : (
         <EmptyState
+          kind="search"
           title={segment === "people" ? "No public profile with that handle" : "No reviews found"}
         />
       )}
