@@ -98,3 +98,34 @@ test("the meal-picks opt-in checks existing phone permission and updates the acc
     push.updatePreferences = original;
   }
 });
+
+test("flushOnboardingAnswers resets on account switch and handles registerAlerts errors safely", async () => {
+  useOnboardingAnswersStore.getState().reset();
+  useOnboardingAnswersStore.setState({
+    preferencesUserId: "old-user",
+    likedDishIds: ["d1"],
+    wantsMealPicks: true,
+  });
+  await flushOnboardingAnswers(
+    "new-user",
+    async () => {
+      throw new Error("push failed");
+    },
+    async () => PLACE_AND_MEAL,
+  );
+  assert.equal(useOnboardingAnswersStore.getState().preferencesUserId, "new-user");
+
+  // Also cover registerAlerts error catch when wantsMealPicks is true for the same user.
+  useOnboardingAnswersStore.setState({
+    preferencesUserId: "new-user",
+    wantsMealPicks: true,
+  });
+  await flushOnboardingAnswers(
+    "new-user",
+    async () => {
+      throw new Error("push failed");
+    },
+    async () => PLACE_AND_MEAL,
+  );
+  useOnboardingAnswersStore.getState().reset();
+});

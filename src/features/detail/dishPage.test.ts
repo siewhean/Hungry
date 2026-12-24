@@ -113,4 +113,17 @@ test("PKG-1.6: zero-photo dish promotes safety-checked public review photos with
       attribution: "Diner review photo",
     },
   ]);
+
+  const aiMedia = resolveDishHeroMedia(
+    dish("https://media.usehungry.com/catalog/dish-assets/laksa.webp", []),
+    [],
+  );
+  assert.deepEqual(aiMedia, [
+    {
+      url: "https://media.usehungry.com/catalog/dish-assets/laksa.webp",
+      source: "dish",
+      isAiGenerated: true,
+      attribution: "Illustration",
+    },
+  ]);
 });

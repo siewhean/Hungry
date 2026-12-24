@@ -95,3 +95,38 @@ test("rankForYou prioritizes main meals over snacks/desserts at lunch & dinner a
   assert.ok(!ids.includes("pancake"), "Munchi Pancakes snack must not hijack dinner picks");
   assert.deepEqual(ids.sort(), ["open-bak-kut-teh", "open-char-kway-teow", "open-chicken-rice"]);
 });
+
+test("rankForYou applies likedDishes, distanceDecay, reserveFresh, and preferBuildingId", () => {
+  const mk = (id: string, buildingId: string, distanceMeters: number) =>
+    ({
+      id,
+      venueId: `v-${id}`,
+      venueName: `Stall ${id}`,
+      buildingId,
+      name: `Laksa ${id}`,
+      price: 5.5,
+      distanceMeters,
+      dietaryFlags: [],
+      foodTypeTag: "noodles",
+      tasteTags: ["spicy"],
+      reviewCount: 2,
+      tasteConfidence: 0.9,
+      tasteVector: { sweet: 4, spicy: 7, sour: 4, salty: 7, rich: 7, aromatic: 7 },
+    }) as unknown as Parameters<typeof rankForYou>[0][number];
+
+  const d1 = mk("d1", "bldg-other", 80);
+  const d2 = mk("d2", "bldg-mall", 300);
+  const d3 = mk("d3", "bldg-mall", Number.NaN);
+
+  const picks = rankForYou([d1, d2, d3], {
+    tasteVector: { sweet: 4, spicy: 7, sour: 4, salty: 7, rich: 7, aromatic: 7 },
+    dietaryFlags: [],
+    preferBuildingId: "bldg-mall",
+    likedDishes: [d1],
+    reserveFresh: true,
+    openness: "mix",
+    distanceDecay: true,
+    mealSlot: "lunch",
+  });
+  assert.equal(picks[0]?.dish.buildingId, "bldg-mall");
+});

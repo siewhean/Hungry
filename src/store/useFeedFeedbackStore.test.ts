@@ -149,4 +149,12 @@ test("recordSearchIntent and snoozeDishForToday respect allowSearchHistory and e
   useFeedFeedbackStore.getState().snoozeDishForToday("d2", 1_000_000 + SNOOZE_DISH_MS + 100);
   assert.equal(useFeedFeedbackStore.getState().snoozedDishIds.d1, undefined);
   assert.ok(useFeedFeedbackStore.getState().snoozedDishIds.d2 > 1_000_000);
+
+  // Retain active snooze and trim recentImpressions past MAX_RECENT_IMPRESSIONS (120).
+  useFeedFeedbackStore.getState().snoozeDishForToday("d3", 1_000_000 + SNOOZE_DISH_MS + 200);
+  assert.ok(useFeedFeedbackStore.getState().snoozedDishIds.d2 > 1_000_000);
+  useFeedFeedbackStore.getState().recordRailImpressions([]);
+  const many = Array.from({ length: 130 }, (_, idx) => `trim-${idx}`);
+  useFeedFeedbackStore.getState().recordRailImpressions(many, 2_000_000);
+  assert.equal(Object.keys(useFeedFeedbackStore.getState().recentImpressions).length, 120);
 });
