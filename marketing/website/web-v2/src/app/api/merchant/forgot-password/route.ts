@@ -11,6 +11,10 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // another browser, or by someone who only has the email, cannot set a password.
 const RECOVERY_VERIFIER_COOKIE = "hungry_merchant_recovery_verifier";
 const RESET_API_PATH = "/api/merchant/reset-password";
+// Covers this route and the reset route, so a verifier already issued to this browser can be reused.
+const RECOVERY_VERIFIER_PATH = "/api/merchant";
+// base64url of 48 random bytes, the only form this route issues.
+const RECOVERY_VERIFIER_PATTERN = /^[A-Za-z0-9_-]{64}$/;
 const SENT_MESSAGE = "If this email has portal access, reset instructions will arrive shortly.";
 
 function withRecoveryVerifier(request: NextRequest, verifier: string) {
@@ -18,8 +22,8 @@ function withRecoveryVerifier(request: NextRequest, verifier: string) {
   response.cookies.set(RECOVERY_VERIFIER_COOKIE, verifier, {
     httpOnly: true,
     maxAge: 3600,
-    path: RESET_API_PATH,
-    // Only the same-site POST from the reset page reads it back.
+    path: RECOVERY_VERIFIER_PATH,
+    // Only same-site POSTs from the merchant pages send it back.
     sameSite: "strict",
     secure: request.nextUrl.protocol === "https:",
   });
@@ -47,9 +51,19 @@ export async function POST(request: NextRequest) {
       return jsonError("Enter a valid email address.", 400);
     }
 
-    const verifier = randomBytes(48).toString("base64url");
+    // Chosen before the upstream call so that success and failure answer alike. Reusing it keeps an
+    // earlier emailed link working.
+    const existing = request.cookies.get(RECOVERY_VERIFIER_COOKIE)?.value;
+    const verifier = existing && RECOVERY_VERIFIER_PATTERN.test(existing)
+      ? existing
+      : randomBytes(48).toString("base64url");
     const challenge = createHash("sha256").update(verifier).digest("base64url");
-    await sendPasswordResetEmail(email, `${request.nextUrl.origin}${RESET_API_PATH}`, challenge);
+    try {
+      await sendPasswordResetEmail(email, `${request.nextUrl.origin}${RESET_API_PATH}`, challenge);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("not configured")) throw error;
+      console.error("Merchant password reset request failed", error);
+    }
 
     return withRecoveryVerifier(request, verifier);
   } catch (error) {
