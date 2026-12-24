@@ -35,16 +35,31 @@ function removeLegacySnapshot(): void {
   );
 }
 
+/** The account id, or "guest". */
+function currentOwner(): string {
+  const { useSessionStore } =
+    require("@/store/useSessionStore") as typeof import("@/store/useSessionStore");
+  return useSessionStore.getState().authenticatedUserId?.trim() || "guest";
+}
+
+/** Who a saved copy belongs to, read from its key. Undefined when the key does not say. */
+function snapshotOwner(key: unknown): string | undefined {
+  try {
+    const owner: unknown = JSON.parse(String(key))[0];
+    return typeof owner === "string" ? owner : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * One account's saved results for one area. It names the account itself: the catalog request
  * scope counts sign-ins since launch, so it differs between launches and can repeat between
  * accounts.
  */
 export function discoverSnapshotKey(args: ReturnType<typeof getDiscoverReadArgs>): string {
-  const { useSessionStore } =
-    require("@/store/useSessionStore") as typeof import("@/store/useSessionStore");
   return JSON.stringify([
-    useSessionStore.getState().authenticatedUserId?.trim() || "guest",
+    currentOwner(),
     args.areaName ?? null,
     args.geoCellLatitude,
     args.geoCellLongitude,
@@ -126,6 +141,9 @@ export function peekHydratedDiscoverSnapshot(
 
 export function saveDiscoverSnapshot(key: string, feed: DiscoveryLocationFeed): void {
   if (feed.isFallback) return;
+  // A late answer for an account that has since signed out must not leave a copy behind.
+  const owner = snapshotOwner(key);
+  if (owner && owner !== "guest" && owner !== currentOwner()) return;
   if (feed.venues.length === 0) {
     // The live answer for this area is now empty: the older copy must not come back.
     if (hydratedSnapshot?.key === key) clearDiscoverSnapshotCache();
@@ -143,6 +161,32 @@ export function saveDiscoverSnapshot(key: string, feed: DiscoveryLocationFeed): 
   void Promise.resolve(safeAsyncStorage.setItem(storageKey, JSON.stringify(snapshot))).catch(
     () => undefined,
   );
+}
+
+/**
+ * For when the app learns there is no session and nobody was signed in: a guest's copy stays.
+ * Any other copy is removed, including one still being read from disk.
+ */
+export async function clearAccountDiscoverSnapshot(): Promise<void> {
+  removeLegacySnapshot();
+  const storageKey = snapshotStorageKey();
+  if (!storageKey) return;
+  const startedAt = clearCount;
+  let key: unknown = hydratedSnapshot?.key;
+  if (key === undefined) {
+    try {
+      const raw = await safeAsyncStorage.getItem(storageKey);
+      // A copy restored or saved during the read is the one that counts.
+      key = hydratedSnapshot?.key;
+      if (key === undefined) {
+        if (!raw) return;
+        key = (JSON.parse(raw) as StoredDiscoverSnapshot | null)?.key;
+      }
+    } catch {
+      // A copy that cannot be read cannot be shown to be a guest's: remove it.
+    }
+  }
+  if (startedAt === clearCount && snapshotOwner(key) !== "guest") clearDiscoverSnapshotCache();
 }
 
 export function clearDiscoverSnapshotCache(): void {

@@ -211,3 +211,60 @@ test("signing out removes an older version's saved copy, even if the delete fail
   assert.equal(await safeAsyncStorage.getItem(legacyKey), null);
   assert.equal(useSessionStore.getState().isAuthenticated, false);
 });
+
+/** A cold launch: nothing in memory, one copy on disk, and Supabase reports no session. */
+async function coldLaunchCopy(owner: "guest" | "account-a") {
+  useSessionStore.getState().clearSession();
+  const key = JSON.stringify([owner, ...JSON.parse(currentKey()).slice(1)]);
+  clearCachedDiscoverFeed();
+  const storageKey = `hungry:discover-snapshot:v2:${catalogProjectHost()}`;
+  await safeAsyncStorage.setItem(
+    storageKey,
+    JSON.stringify({ key, savedAt: Date.now() - 1000, feed: savedFeed }),
+  );
+  return { key, storageKey };
+}
+const launchWithNoSession = () =>
+  useSessionStore.getState().applyAuthStateFromSession({ isAuthenticated: false, userId: null });
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("a guest's saved results survive a launch with no session and are shown", async () => {
+  const { storageKey } = await coldLaunchCopy("guest");
+  launchWithNoSession();
+  await flush();
+  assert.ok(await safeAsyncStorage.getItem(storageKey));
+
+  installReads();
+  const { view, feed } = await mountFeed();
+  await view.settle();
+  assert.equal(feed().supabaseFeedVenues.length, 1);
+});
+
+test("an account's saved results do not survive a launch with no session", async () => {
+  for (const restore of ["none", "before", "after"]) {
+    const { key, storageKey } = await coldLaunchCopy("account-a");
+    const early = restore === "before" ? hydrateDiscoverSnapshot() : undefined;
+    launchWithNoSession();
+    const late = restore === "after" ? hydrateDiscoverSnapshot() : undefined;
+    await Promise.all([early, late]);
+    await flush();
+    assert.equal(await safeAsyncStorage.getItem(storageKey), null, restore);
+    assert.equal(peekHydratedDiscoverSnapshot(key), undefined, restore);
+  }
+});
+
+test("a late answer for a signed-out account is not saved", async () => {
+  const { key, storageKey } = await coldLaunchCopy("account-a");
+  await safeAsyncStorage.removeItem(storageKey);
+  saveDiscoverSnapshot(key, savedFeed);
+  await flush();
+  assert.equal(await safeAsyncStorage.getItem(storageKey), null);
+  assert.equal(peekHydratedDiscoverSnapshot(key), undefined);
+});
+
+test("signing out still removes a guest's saved results", async () => {
+  const { storageKey } = await coldLaunchCopy("guest");
+  useSessionStore.getState().signOut();
+  await flush();
+  assert.equal(await safeAsyncStorage.getItem(storageKey), null);
+});
