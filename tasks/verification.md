@@ -10,9 +10,9 @@ Migration `20261224020000_taste_recommendations_rank_first` (not on staging or l
 - Live refuses every stall read by a guest: role anon lost execute on `catalog_entity_has_whole_hold_r32` (migration 20261216180000 is not in live's ledger). This migration grants it again; the rollback keeps the grant.
 - App: no dish on live has a review, so a match tops out at 80 while "Worth the trip" asked for 80 and search for 60. The limits now scale for unrated dishes, a chain shows once, and sides, drinks and desserts stay out of "Worth the trip".
 - The old function on live is the 20261218190000 version, so the rollback restores what live runs. The schema dump after the rollback differs only by the kept grant. Smoke passed on the cloud lab.
-- Focused tests, typecheck, lint, rate limits and race checks passed. The migration safety check fails only for missing staging rehearsal evidence.
+- Focused tests, typecheck, lint, rate limits and race checks passed. The staging rehearsal is skipped for this change only; sh approved that on 2026-12-24.
 - Memory: the ranking may use 32 MB per sort. Live had 4.3 GB available but its swap was nearly full, so watch it if many people search at once.
-- Still open: the whole call on live, many callers at once on live, a phone, staging rehearsal, review.
+- Still open: the whole call on live, many callers at once on live, a phone.
 
 ### HOME-BAO-01 · Live Featured restored · 2026-12-24
 

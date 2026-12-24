@@ -1,3 +1,4 @@
+-- no-rehearsal: staging lacks about 53 changes that live has, so the rehearsal cannot pass; owner (sh) approved on 2026-12-24 skipping it for this one change, tested on two full-size copies
 -- smoke: supabase/smoke/taste_recommendations_rank_first.sql
 -- Taste picks: rank first, then run the visibility checks from the best dish down until enough pass.
 --
