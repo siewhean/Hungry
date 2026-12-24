@@ -165,7 +165,8 @@ export function StallMenuDishCard({
     setImageFailed(false);
   }, [photo]);
   const featured = isStallsPick(dish.availabilityFlags);
-  const photoHeight = Math.round(width * 0.72);
+  // Square: at two columns a shorter crop cuts most dishes off.
+  const photoHeight = Math.round(width);
   const imageStyle = {
     width: "100%" as const,
     height: photoHeight,
@@ -207,6 +208,9 @@ export function StallMenuDishCard({
         {showPhotoArea && (dish.mustOrder || featured) ? (
           <View
             style={{
+              // The amber chip is see-through in dark mode, so it needs its own ground on a photo.
+              backgroundColor: featured ? undefined : palette.surface,
+              borderRadius: radii.pill,
               left: spacing[2],
               position: "absolute",
               top: spacing[2],

@@ -66,8 +66,11 @@ const BITE_OPTIONS_ACTION = "moreOptions";
 const hasPhotoUrl = (bite: Bite) =>
   [bite.photoUrl, ...(bite.mediaUrls ?? [])].some((url) => url.trim().length > 0);
 
-/** Wide enough for a dish name on two lines, narrow enough that the next card shows. */
-export function compactBiteCardWidth(screenWidth: number) {
+/** The photo is most of the card: height as a share of its width. */
+const BITE_PHOTO_RATIO = 0.8;
+
+/** Wide enough to see the food, narrow enough that the next card shows. */
+export function biteCardWidth(screenWidth: number) {
   return Math.round(Math.min(screenWidth * 0.62, 260));
 }
 
@@ -173,7 +176,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
         ) : null}
         <View style={chrome.biteCardBody}>
           <AppText
-            variant={compact ? "bodyBold" : "bodySmallBold"}
+            variant="bodyBold"
             numberOfLines={compact ? 2 : 1}
             style={{
               color: palette.text,
@@ -330,10 +333,9 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
       compact: !cards.slice(0, initialCount ?? RAIL_PAGE_SIZE).some(hasPhotoUrl),
     };
   }
-  // Until the first cards arrive, expect none: photos are rare.
-  const compact = compactRef.current?.compact ?? true;
-  const cardWidth = compact ? compactBiteCardWidth(layout.screenWidth) : layout.cardWidth;
-  const imageHeight = compact ? 0 : layout.imageHeight;
+  const compact = compactRef.current?.compact ?? false;
+  const cardWidth = biteCardWidth(layout.screenWidth);
+  const imageHeight = compact ? 0 : Math.round(cardWidth * BITE_PHOTO_RATIO);
   const impressionSentRef = useRef(false);
   const cardsRef = useRef(cards);
   cardsRef.current = cards;

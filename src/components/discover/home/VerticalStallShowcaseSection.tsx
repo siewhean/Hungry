@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { PriceWithBasis } from "@/components/dish/PriceLabels";
 import { SearchResultRow } from "@/components/search/SearchResultRow";
 import { AppText, Button } from "@/components/ui";
+import { getDiscoverCardImage, getDishImageCandidates } from "@/features/discover/bites";
 import type { DiscoverStallShowcaseCard } from "@/features/discover/stallShowcase";
 import { getStallRowOpenLabel } from "@/features/discover/homeStalls";
 import { ratingPillText } from "@/features/search/browseGrid";
@@ -56,7 +57,8 @@ export function VerticalStallShowcaseSection({
               detail={openLabel}
               price={dish.price > 0 ? <PriceWithBasis dish={dish} /> : undefined}
               rating={rating}
-              imageUrl={card.venueCoverUrl ?? card.spreadImageUrls[0]}
+              // The dish named on the row, never the storefront or another dish.
+              imageUrl={getDiscoverCardImage(getDishImageCandidates(dish)).imageUrl || undefined}
               logoUrl={venue.logoUrl}
               onPress={() => onOpenCard(card)}
               onPressIn={() => onPrefetchCard(card)}

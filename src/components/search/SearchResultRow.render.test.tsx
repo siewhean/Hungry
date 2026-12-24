@@ -1,6 +1,6 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
-import React from "react";
+import React, { act } from "react";
 import { View } from "react-native";
 
 import { cleanup, render } from "@/test/render";
@@ -57,4 +57,19 @@ test("the action sits beside the row's button and does not open the row", async 
 test("the loading row has no text to read out", async () => {
   const view = await render(<SearchResultRowSkeleton />);
   assert.equal(view.text().trim(), "");
+});
+
+test("a photo leads the row, and one that fails to load gives way to the stall's initials", async () => {
+  const uri = "https://example.com/laksa.jpg";
+  const view = await render(<SearchResultRow {...base} imageUrl={uri} onPress={() => {}} />);
+  const photo = () =>
+    view.container.querySelector<HTMLElement & { __triggerError?: () => void }>(
+      `[data-uri="${uri}"]`,
+    );
+  assert.ok(photo());
+  assert.doesNotMatch(view.text(), /KK/);
+  await act(async () => photo()?.__triggerError?.());
+  assert.equal(photo(), null);
+  assert.match(view.text(), /KK/);
+  assert.match(view.text(), /Laksa.*Katong Kitchen/s);
 });

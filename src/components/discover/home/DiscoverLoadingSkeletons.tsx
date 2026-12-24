@@ -90,7 +90,7 @@ export function DiscoverFoodRailLoadingSkeleton({
               </>
             ) : (
               <>
-                <SkeletonText variant="bodySmallBold" width="82%" />
+                <SkeletonText variant="bodyBold" width="82%" />
                 <SkeletonText variant="micro" width="58%" />
               </>
             )}

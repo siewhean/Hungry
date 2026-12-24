@@ -243,7 +243,10 @@ test("SR4 re-audit: Search home fits a 320 screen and a failed featured photo sh
   assert.match(source, /<View style=\{\{ flex: 1, minWidth: 0 \}\}>\s*<Input/);
   assert.match(source, /style=\{\{ minHeight: 48, minWidth: 0, paddingVertical: 0 \}\}/);
   assert.match(source, /<SearchResultRow/);
-  assert.match(read("src/components/search/SearchResultRow.tsx"), /fallback=\{placeholder\}/);
+  assert.match(
+    read("src/components/search/SearchResultRow.tsx"),
+    /onError=\{\(\) => setFailedUrl\(photo\)\}/,
+  );
 });
 
 test("SR4 timing: stall text search picks candidates from indexed lookups, one set per word", () => {

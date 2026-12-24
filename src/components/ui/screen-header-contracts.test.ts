@@ -367,7 +367,6 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /const discoverRailCardWidth = Math\.round\(Math\.min\(screenWidth \* 0\.43, 184\)\)/,
   );
-  assert.match(discover, /const discoverRailImageHeight = discoverRailCardWidth/);
   assert.match(
     discover,
     /const decisionCardWidth = \(screenWidth - semanticSpacing\.screenEdge \* 2 - decisionCardGap\) \/ 2/,

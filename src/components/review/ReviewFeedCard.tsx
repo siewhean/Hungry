@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 
-import { AccessibleImage } from "@/components/ui/AccessibleImage";
+import { DishPhotoBanner } from "@/components/dish/DishPhotoBanner";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { AppText } from "@/components/ui/AppText";
 import { Avatar } from "@/components/ui/Avatar";
@@ -11,7 +11,6 @@ import type { ReviewFeedItem } from "@/features/review/reviewFeed";
 import { useHungryTheme } from "@/theme";
 import { ReviewStars } from "./ReviewStars";
 
-const PHOTO_SIZE = 72;
 const AVATAR_SIZE = 40;
 /** Below this width the avatar goes, so the words keep a readable column. */
 const AVATAR_MIN_WINDOW = 360;
@@ -30,7 +29,7 @@ type Props = {
 
 /**
  * One review on the Reviews page: who, how many stars, which dish and where, and their words.
- * A photo sits at the side when there is one. Without one (or when it fails to load) the words
+ * A photo leads, full width, when there is one. Without one (or when it fails to load) the words
  * get the room instead, so a review is never a grey box.
  */
 export const ReviewFeedCard = memo(function ReviewFeedCard({
@@ -45,7 +44,7 @@ export const ReviewFeedCard = memo(function ReviewFeedCard({
   const { width } = useWindowDimensions();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const { review } = item;
-  const photo = (review.photoThumbnails?.[0] || review.photos[0])?.trim();
+  const photo = (review.photos[0] || review.photoThumbnails?.[0])?.trim();
   const showPhoto = Boolean(photo) && photo !== failedUri;
   const rating = review.rating ?? 0;
   const words = review.text.trim();
@@ -84,91 +83,88 @@ export const ReviewFeedCard = memo(function ReviewFeedCard({
         borderColor: showPhoto ? palette.border : palette.bgSoft,
         borderRadius: componentRadii.card,
         borderWidth: StyleSheet.hairlineWidth,
-        flexDirection: "row",
-        gap: spacing[3],
-        padding: spacing[3],
       }}
     >
-      {width >= AVATAR_MIN_WINDOW ? (
-        <Avatar uri={review.authorAvatarUrl} name={review.authorName} size={AVATAR_SIZE} />
-      ) : null}
-      {/* The card's label already says all of this, so a screen reader hears it once. */}
-      <View
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        style={{ flex: 1, gap: spacing[0.5] }}
-      >
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1.5] }}>
-          <AppText variant="bodySmall" tone="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
-            {review.authorName}
-          </AppText>
-          {rating > 0 ? <ReviewStars rating={rating} size={14} /> : null}
-        </View>
-        <AppText variant="bodyBold" numberOfLines={2}>
-          {item.dishName}
-        </AppText>
-        <View style={{ flexDirection: "row" }}>
-          <AppText variant="micro" tone="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
-            {item.venueName}
-          </AppText>
-          {dateLabel ? (
-            <AppText variant="micro" tone="secondary" numberOfLines={1} style={{ flexShrink: 0 }}>
-              {item.venueName ? `\u00a0· ${dateLabel}` : dateLabel}
-            </AppText>
-          ) : null}
-        </View>
-        {words ? (
-          <AppText
-            variant={showPhoto ? "bodySmall" : "body"}
-            numberOfLines={showPhoto ? 2 : 4}
-            style={{ marginTop: spacing[1] }}
-          >
-            {showPhoto ? words : `“${words}”`}
-          </AppText>
-        ) : tags ? (
-          <AppText variant="bodySmall" tone="secondary" style={{ marginTop: spacing[1] }}>
-            {tags}
-          </AppText>
-        ) : null}
-      </View>
-      {showPhoto ? (
-        <View>
-          <AccessibleImage
-            testID="review-card-photo"
-            source={{ uri: photo }}
-            recyclingKey={photo}
-            transition={0}
-            style={{
-              backgroundColor: palette.bgSoft,
-              borderRadius: radii.md,
-              height: PHOTO_SIZE,
-              width: PHOTO_SIZE,
-            }}
-            contentFit="cover"
-            decorative
-            onError={() => setFailedUri(photo ?? null)}
-          />
+      {photo && showPhoto ? (
+        <DishPhotoBanner
+          testID="review-card-photo"
+          uri={photo}
+          onError={() => setFailedUri(photo)}
+          style={{
+            borderTopLeftRadius: componentRadii.card,
+            borderTopRightRadius: componentRadii.card,
+          }}
+        >
           {review.photos.length > 1 ? (
             <View
               style={{
                 backgroundColor: palette.mediaScrimStrong,
                 borderRadius: radii.pill,
-                padding: spacing[1],
+                padding: spacing[1.5],
                 position: "absolute",
-                right: spacing[1],
-                top: spacing[1],
+                right: spacing[2],
+                top: spacing[2],
               }}
             >
               <AppSymbol
                 name="square.on.square"
                 fallback={Images}
                 color={palette.white}
-                size={12}
+                size={16}
               />
             </View>
           ) : null}
-        </View>
+        </DishPhotoBanner>
       ) : null}
+      <View style={{ flexDirection: "row", gap: spacing[3], padding: spacing[3] }}>
+        {width >= AVATAR_MIN_WINDOW ? (
+          <Avatar uri={review.authorAvatarUrl} name={review.authorName} size={AVATAR_SIZE} />
+        ) : null}
+        {/* The card's label already says all of this, so a screen reader hears it once. */}
+        <View
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          style={{ flex: 1, gap: spacing[0.5] }}
+        >
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1.5] }}>
+            <AppText
+              variant="bodySmall"
+              tone="secondary"
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
+              {review.authorName}
+            </AppText>
+            {rating > 0 ? <ReviewStars rating={rating} size={14} /> : null}
+          </View>
+          <AppText variant="bodyBold" numberOfLines={2}>
+            {item.dishName}
+          </AppText>
+          <View style={{ flexDirection: "row" }}>
+            <AppText variant="micro" tone="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {item.venueName}
+            </AppText>
+            {dateLabel ? (
+              <AppText variant="micro" tone="secondary" numberOfLines={1} style={{ flexShrink: 0 }}>
+                {item.venueName ? `\u00a0· ${dateLabel}` : dateLabel}
+              </AppText>
+            ) : null}
+          </View>
+          {words ? (
+            <AppText
+              variant={showPhoto ? "bodySmall" : "body"}
+              numberOfLines={showPhoto ? 2 : 4}
+              style={{ marginTop: spacing[1] }}
+            >
+              {showPhoto ? words : `“${words}”`}
+            </AppText>
+          ) : tags ? (
+            <AppText variant="bodySmall" tone="secondary" style={{ marginTop: spacing[1] }}>
+              {tags}
+            </AppText>
+          ) : null}
+        </View>
+      </View>
     </PressableScale>
   );
 });

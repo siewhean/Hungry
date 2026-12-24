@@ -26,7 +26,8 @@ export function DiscoverBiteImage({
           const trimmed = raw.trim();
           if (!trimmed) return [];
           const thumb = preferThumbnailVariantUrl(trimmed);
-          return thumb !== trimmed ? [thumb, trimmed] : [trimmed];
+          // The card is wide enough that the small file looks soft, so it is only the spare.
+          return thumb !== trimmed ? [trimmed, thumb] : [trimmed];
         })
         .filter((imageUrl, index, list) => list.indexOf(imageUrl) === index),
     [bite.mediaUrls, bite.photoUrl],

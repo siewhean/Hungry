@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
+import { DISH_PHOTO_ASPECT, DishPhotoBanner } from "@/components/dish/DishPhotoBanner";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AccessibleImage, AppSymbol, AppText, PressableScale, Skeleton } from "@/components/ui";
+import { AppSymbol, AppText, PressableScale, Skeleton } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 
 const PICTURE_SIZE = 88;
@@ -36,8 +37,9 @@ export type SearchResultRowProps = {
 };
 
 /**
- * One dish or stall in a list: name first, picture at the side. It reads the same with or
- * without a photo, because most dishes do not have one. Shared by Search and Quick bites.
+ * One dish or stall in a list. A photo leads, full width, so people see the food before they
+ * read. Without one (or when it fails to load) it is a short row beside the stall's logo or
+ * initials. Shared by Home, Search and Quick bites.
  */
 export function SearchResultRow({
   title,
@@ -58,19 +60,8 @@ export function SearchResultRow({
 }: SearchResultRowProps) {
   const { componentCornerCurve, componentRadii, palette, radii, shadows, spacing } =
     useHungryTheme();
-  const placeholder = (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: palette.orangeLight,
-        height: "100%",
-        justifyContent: "center",
-        width: "100%",
-      }}
-    >
-      <StallLogoMark logoUrl={logoUrl} name={stallName ?? title} size={48} borderWidth={2} />
-    </View>
-  );
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const photo = imageUrl && imageUrl !== failedUrl ? imageUrl : undefined;
 
   // The action sits beside the card's button, not inside it: a button inside a button is invalid
   // HTML on web and breaks hydration.
@@ -85,38 +76,45 @@ export function SearchResultRow({
         style={[
           shadows.card,
           {
-            alignItems: "center",
             backgroundColor: palette.surface,
             borderRadius: componentRadii.card,
-            flexDirection: "row",
-            gap: spacing[3],
-            padding: spacing[3],
-            paddingRight: action ? ACTION_SIZE + spacing[2] : spacing[3],
           },
+          photo
+            ? null
+            : {
+                alignItems: "center",
+                flexDirection: "row",
+                gap: spacing[3],
+                padding: spacing[3],
+                paddingRight: action ? ACTION_SIZE + spacing[2] : spacing[3],
+              },
           componentCornerCurve,
         ]}
       >
-        <View
-          style={{
-            borderRadius: radii.md,
-            height: PICTURE_SIZE,
-            overflow: "hidden",
-            width: PICTURE_SIZE,
-          }}
-        >
-          {imageUrl ? (
-            <AccessibleImage
-              source={{ uri: imageUrl }}
-              contentFit="cover"
-              decorative
-              fallback={placeholder}
-              style={{ height: PICTURE_SIZE, width: PICTURE_SIZE }}
-            />
-          ) : (
-            placeholder
-          )}
-        </View>
-        <View style={{ flex: 1, gap: spacing[0.5] }}>
+        {photo ? (
+          <DishPhotoBanner
+            uri={photo}
+            onError={() => setFailedUrl(photo)}
+            style={{
+              borderTopLeftRadius: componentRadii.card,
+              borderTopRightRadius: componentRadii.card,
+            }}
+          />
+        ) : (
+          <View
+            style={{
+              alignItems: "center",
+              backgroundColor: palette.orangeLight,
+              borderRadius: radii.md,
+              height: PICTURE_SIZE,
+              justifyContent: "center",
+              width: PICTURE_SIZE,
+            }}
+          >
+            <StallLogoMark logoUrl={logoUrl} name={stallName ?? title} size={48} borderWidth={2} />
+          </View>
+        )}
+        <View style={{ gap: spacing[0.5], ...(photo ? { padding: spacing[3] } : { flex: 1 }) }}>
           <AppText variant="bodyBold" numberOfLines={2}>
             {title}
           </AppText>
@@ -180,12 +178,19 @@ export function SearchResultRow({
         <View
           pointerEvents="box-none"
           style={{
-            bottom: 0,
+            alignItems: "center",
             justifyContent: "center",
             position: "absolute",
-            right: spacing[1],
-            top: 0,
             width: ACTION_SIZE,
+            ...(photo
+              ? {
+                  backgroundColor: palette.surface,
+                  borderRadius: radii.pill,
+                  height: ACTION_SIZE,
+                  right: spacing[2],
+                  top: spacing[2],
+                }
+              : { bottom: 0, right: spacing[1], top: 0 }),
           }}
         >
           {action}
@@ -195,22 +200,21 @@ export function SearchResultRow({
   );
 }
 
-/** The row's shape while the results load. */
+/** The photo card's shape while the results load. */
 export function SearchResultRowSkeleton() {
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   return (
     <View
       style={{
-        alignItems: "center",
         backgroundColor: palette.surface,
         borderRadius: componentRadii.card,
-        flexDirection: "row",
-        gap: spacing[3],
-        padding: spacing[3],
+        overflow: "hidden",
       }}
     >
-      <Skeleton width={PICTURE_SIZE} height={PICTURE_SIZE} borderRadius={radii.md} />
-      <View style={{ flex: 1, gap: spacing[2] }}>
+      <View style={{ aspectRatio: DISH_PHOTO_ASPECT }}>
+        <Skeleton width="100%" height="100%" borderRadius={0} />
+      </View>
+      <View style={{ gap: spacing[2], padding: spacing[3] }}>
         <Skeleton width="80%" height={16} />
         <Skeleton width="60%" height={12} />
         <Skeleton width="40%" height={12} />

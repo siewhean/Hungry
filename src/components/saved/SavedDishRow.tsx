@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { DishPhotoBanner } from "@/components/dish/DishPhotoBanner";
 import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { AppText } from "@/components/ui/AppText";
@@ -30,25 +31,13 @@ const PHOTO_SIZE = 72;
 const LOGO_SIZE = 48;
 
 /**
- * The dish photo, or a placeholder tile when there is none or it fails to load: the stall's logo
- * when it has one (so the tile says whose dish this is), else the fork-and-knife mark.
+ * The tile of a dish with no photo: the stall's logo when it has one (so the tile says whose dish
+ * this is), else the fork-and-knife mark.
  */
-function DishPhoto({ uri, logoUri }: { uri?: string; logoUri?: string }) {
+function NoPhotoTile({ logoUri }: { logoUri?: string }) {
   const { palette, radii } = useHungryTheme();
-  const [failed, setFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const box = { borderRadius: radii.md, height: PHOTO_SIZE, width: PHOTO_SIZE };
-  if (uri && !failed) {
-    return (
-      <AccessibleImage
-        source={{ uri }}
-        style={box}
-        contentFit="cover"
-        decorative
-        onError={() => setFailed(true)}
-      />
-    );
-  }
   return (
     <View
       testID="saved-dish-photo-placeholder"
@@ -76,7 +65,8 @@ function DishPhoto({ uri, logoUri }: { uri?: string; logoUri?: string }) {
 
 /**
  * One saved dish: what it is, where it is and how far, what it costs and how it is rated. The
- * whole row opens the dish. Directions is one tap; everything else is in the row's More menu.
+ * whole row opens the dish, and its photo leads, full width, when there is one. Directions is one
+ * tap; everything else is in the row's More menu.
  */
 export function SavedDishRow({
   dish,
@@ -90,7 +80,9 @@ export function SavedDishRow({
   onToggleTried,
   onReview,
 }: Props) {
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const photo = dish.imageUrl && dish.imageUrl !== failedUrl ? dish.imageUrl : undefined;
   const placeLine = [dish.venueName, savedDishPlaceLine(dish)].filter(Boolean).join(" · ");
   const hasRating = dish.rating !== undefined && (dish.reviewCount ?? 0) > 0;
   const openLabel = `Open ${dish.name}${dish.venueName ? ` at ${dish.venueName}` : ""}`;
@@ -138,10 +130,29 @@ export function SavedDishRow({
         accessibilityLabel={openLabel}
         onPress={onOpen}
         onPressIn={onPressIn}
-        style={{ alignItems: "center", flex: 1, flexDirection: "row", gap: spacing[3] }}
+        style={
+          photo
+            ? { flex: 1, gap: spacing[2] }
+            : { alignItems: "center", flex: 1, flexDirection: "row", gap: spacing[3] }
+        }
       >
-        <DishPhoto uri={dish.imageUrl} logoUri={dish.logoUrl} />
-        <View style={{ flex: 1, gap: spacing[0.5] }}>
+        {photo ? (
+          <DishPhotoBanner
+            testID="saved-dish-photo"
+            uri={photo}
+            onError={() => setFailedUrl(photo)}
+            style={{ borderRadius: radii.lg }}
+          />
+        ) : (
+          <NoPhotoTile logoUri={dish.logoUrl} />
+        )}
+        <View
+          style={{
+            gap: spacing[0.5],
+            // Room for the two buttons beside the words, under the photo.
+            ...(photo ? { minHeight: 44, paddingRight: 44 * 2 } : { flex: 1 }),
+          }}
+        >
           <AppText variant="bodyBold" numberOfLines={2}>
             {dish.name}
           </AppText>
@@ -204,7 +215,13 @@ export function SavedDishRow({
           </View>
         </View>
       </PressableScale>
-      <View>
+      <View
+        style={
+          photo
+            ? { bottom: spacing[2], flexDirection: "row-reverse", position: "absolute", right: 0 }
+            : undefined
+        }
+      >
         <OverflowMenu
           inList
           accessibilityLabel={`More options for ${dish.name}`}

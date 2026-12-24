@@ -52,7 +52,7 @@ const photoOf = (view: Awaited<ReturnType<typeof card>>) =>
     `[data-uri="${PHOTO}"]`,
   );
 
-test("a card says who, stars, dish, stall, date and words, with the photo beside them", async () => {
+test("a card says who, stars, dish, stall, date and words, with the photo on top", async () => {
   const view = await card();
   assert.match(view.text(), /Emma.*Katong Laksa.*Laksa Stall\s· 3 days ago.*Rich broth\./);
   assert.ok(view.findByLabel("Rated 4 out of 5"));
@@ -62,6 +62,11 @@ test("a card says who, stars, dish, stall, date and words, with the photo beside
       "Emma's review of Katong Laksa at Laksa Stall, rated 4 of 5, 3 days ago. Rich broth.",
     ),
   );
+});
+
+test("the card shows the full photo, not its small copy", async () => {
+  const view = await card({ photoThumbnails: ["https://example.com/a-small.jpg"] });
+  assert.ok(photoOf(view));
 });
 
 test("without a photo the words are quoted and there is no picture", async () => {

@@ -480,7 +480,6 @@ export function DiscoverHomeScreen({
   const decisionCardGap = discoverContentGap;
   const decisionCardInnerGap = spacing[2];
   const discoverRailCardWidth = Math.round(Math.min(screenWidth * 0.43, 184));
-  const discoverRailImageHeight = discoverRailCardWidth;
   const decisionCardWidth = (screenWidth - semanticSpacing.screenEdge * 2 - decisionCardGap) / 2;
   const decisionCardPadding = spacing[2];
   const decisionCardIconSize = 36;
@@ -2764,12 +2763,10 @@ export function DiscoverHomeScreen({
 
   const discoverRailLayout = useMemo<DiscoverRailLayout>(
     () => ({
-      cardWidth: discoverRailCardWidth,
       contentGap: discoverContentGap,
-      imageHeight: discoverRailImageHeight,
       screenWidth,
     }),
-    [discoverContentGap, discoverRailCardWidth, discoverRailImageHeight, screenWidth],
+    [discoverContentGap, screenWidth],
   );
   // Omit distances when the launch area is a default instead of a location the diner picked.
   const getBiteLabel = useCallback(
