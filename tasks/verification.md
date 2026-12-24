@@ -4,11 +4,15 @@
 
 Migration `20261224020000_taste_recommendations_rank_first` (not on staging or live). `get_taste_recommendations` ran row security's publication check on every dish on sale; it now ranks first and checks from the best dish down.
 
-- sh's Mac, synthetic lab with live's four select policies (352,000 dishes): 8 calls as guest, diner with favourites and merchant. Every row and position identical to the old function. 11 to 18 s became 0.2 to 1.2 s; a merchant list of 41,193 rows took 6.6 s (was 16.8 s).
-- Cloud lab (342,000 dishes): 18 more calls, including no place, no radius, null inputs, two diets, no match and favourites. 40 to 48 s became 0.02 to 1.3 s.
-- The old function on live is the 20261218190000 version (compared with the 2026-12-24 schema dump), so the rollback restores what live runs. Schema dump after the rollback equals the one before on both labs. Smoke passed on the cloud lab.
-- 764 tests that read migrations or smokes, typecheck, lint, rate limits and race checks passed. The migration safety check fails only for missing staging rehearsal evidence.
-- Still open: timing on live hardware, staging rehearsal, review.
+- sh's Mac, synthetic lab with live's four select policies (352,000 dishes, 43% with a photo): 8 calls as guest, diner with favourites and merchant. Every row and position identical to the old function. 11 to 18 s became 0.25 to 0.55 s. A merchant list of 41,193 rows (100,000 asked for, which the app never does) takes 9.3 s (was 16.8 s).
+- Cloud lab (342,000 dishes): 18 calls, including no place, no radius, null inputs, two diets, no match and favourites. Identical rows. 40 to 48 s became 0.02 to 0.9 s.
+- Live hardware, read-only session, the ranking statements only, nothing installed: city centre 8 km 3.1 s on the first run, then 1.7 s; Jurong West 8 km 0.85 to 1.1 s; "chicken rice" 3 km 1.4 to 1.6 s; 3 km in the east 0.6 to 0.75 s. Reading the cards adds about 0.08 s (0.2 s on the first run). The first version took 7 to 14 s in the city centre: the photo rights check ran on 140,000 dishes.
+- Live refuses every stall read by a guest: role anon lost execute on `catalog_entity_has_whole_hold_r32` (migration 20261216180000 is not in live's ledger). This migration grants it again; the rollback keeps the grant.
+- App: no dish on live has a review, so a match tops out at 80 while "Worth the trip" asked for 80 and search for 60. The limits now scale for unrated dishes, a chain shows once, and sides, drinks and desserts stay out of "Worth the trip".
+- The old function on live is the 20261218190000 version, so the rollback restores what live runs. The schema dump after the rollback differs only by the kept grant. Smoke passed on the cloud lab.
+- Focused tests, typecheck, lint, rate limits and race checks passed. The migration safety check fails only for missing staging rehearsal evidence.
+- Memory: the ranking may use 32 MB per sort. Live had 4.3 GB available but its swap was nearly full, so watch it if many people search at once.
+- Still open: the whole call on live, many callers at once on live, a phone, staging rehearsal, review.
 
 ### HOME-BAO-01 · Live Featured restored · 2026-12-24
 

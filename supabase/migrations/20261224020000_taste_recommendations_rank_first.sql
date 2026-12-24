@@ -38,6 +38,7 @@ security definer
 set search_path = pg_catalog, public, extensions, pg_temp
 set plan_cache_mode = 'force_custom_plan' -- the best plan depends on which filters are present
 set jit = off -- compiling the plan took longer than running it
+set work_mem = '32MB' -- a city centre search sorts and joins about 35 MB, on disk with the default 4 MB
 as $$
 #variable_conflict use_column
 declare
@@ -181,7 +182,13 @@ begin
       else v_no_photo
     end as score
   from scored s
-  join public.dishes d on d.id = s.id
+  -- "offset 0" keeps this a lookup per remaining dish instead of a second read of every dish.
+  cross join lateral (
+    select i.image_url, i.media_approved_for_display, i.media_rights_status, i.media_source_url
+    from public.dishes i
+    where i.id = s.id
+    offset 0
+  ) d
   where s.score_without_photo >= coalesce((select c.score from cutoff c), '-infinity'::double precision)
   order by score desc, s.id
   limit p_keep;

@@ -40,6 +40,7 @@ test("a photo's rights are checked only for dishes that could still make the lis
     ranking,
     /where s\.score_without_photo >= coalesce\(\(select c\.score from cutoff c\)/,
   );
+  assert.match(ranking, /cross join lateral \([\s\S]*where i\.id = s\.id\s+offset 0/);
 });
 
 test("the caller's own row security decides which ranked dishes are shown", () => {
