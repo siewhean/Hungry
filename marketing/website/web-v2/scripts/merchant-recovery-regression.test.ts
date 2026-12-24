@@ -87,4 +87,66 @@ test("merchant recovery binds the mailed code to the original browser, then upda
   assert.equal(response.status, 200);
   assert.equal(updated, true);
   assert.equal(response.cookies.get(verifier.name)?.maxAge, 0);
+  assert.equal(response.cookies.get(verifier.name)?.path, "/api/merchant");
+  assert.equal(response.cookies.get(recoveryCode.name)?.path, "/api/merchant/reset-password");
+});
+
+test("forgot-password answers the same way whether or not the upstream call succeeds", async (context) => {
+  const savedFetch = globalThis.fetch;
+  const savedError = console.error;
+  const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const previousKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://database.example.test";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-publishable-key";
+  context.after(() => {
+    globalThis.fetch = savedFetch;
+    console.error = savedError;
+    if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = previousKey;
+  });
+  let upstreamStatus = 200;
+  let receivedChallenge = "";
+  const logged: unknown[][] = [];
+  console.error = (...args: unknown[]) => void logged.push(args);
+  globalThis.fetch = async (_input, init) => {
+    receivedChallenge = JSON.parse(String(init?.body)).code_challenge;
+    return Response.json({}, { status: upstreamStatus });
+  };
+
+  const { POST: requestReset } = await import("../src/app/api/merchant/forgot-password/route");
+  const ask = async (cookie?: string) => {
+    const response = await requestReset(merchantRequest("/api/merchant/forgot-password", {
+      email: "merchant@example.test",
+    }, cookie));
+    const issued = response.cookies.get("hungry_merchant_recovery_verifier");
+    assert.ok(issued, "verifier cookie is always set");
+    return { status: response.status, body: await response.json(), issued };
+  };
+  // Everything about the cookie except its random value and the clock-derived expiry.
+  const attributes = (cookie: object) => ({ ...cookie, value: undefined, expires: undefined });
+
+  const succeeded = await ask();
+  upstreamStatus = 429;
+  const failed = await ask();
+  assert.equal(failed.status, succeeded.status);
+  assert.deepEqual(failed.body, succeeded.body);
+  assert.deepEqual(attributes(failed.issued), attributes(succeeded.issued));
+  assert.equal(succeeded.issued.path, "/api/merchant");
+  assert.equal(succeeded.issued.httpOnly, true);
+  assert.equal(succeeded.issued.sameSite, "strict");
+  assert.equal(succeeded.issued.secure, true);
+  assert.equal(succeeded.issued.maxAge, 3600);
+  assert.equal(logged.length, 1);
+  assert.ok(!logged.flat().map(String).join(" ").includes("merchant@example.test"));
+
+  upstreamStatus = 200;
+  const reused = await ask(`${succeeded.issued.name}=${succeeded.issued.value}`);
+  assert.equal(reused.issued.value, succeeded.issued.value);
+  assert.equal(receivedChallenge, createHash("sha256").update(succeeded.issued.value).digest("base64url"));
+
+  const replaced = await ask(`${succeeded.issued.name}=not-a-verifier`);
+  assert.notEqual(replaced.issued.value, "not-a-verifier");
+  assert.match(replaced.issued.value, /^[A-Za-z0-9_-]{64}$/);
 });
