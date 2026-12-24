@@ -2037,5 +2037,4 @@ Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwor
 
 - After merging the redesign branch at 3632b33: unit suite 3,698 tests, 0 failures, 2 skipped; render suite 1,576 tests, 0 failures. Typecheck clean, eslint 0 errors.
 - Guards pass: n-plus-one, rate-limits, races, assets, migration-safety. `test:coverage` fails its ratchet on both branches (branches 86.7% against an 87.1% baseline); baseline left as it is.
-- Typecheck adds no errors. n-plus-one, rate-limit and migration-safety checks fail identically on the redesign branch; race and asset checks pass.
 - All 56 routes opened in the browser build at 390 light and 320 dark with no page errors. Not checked on a phone.
