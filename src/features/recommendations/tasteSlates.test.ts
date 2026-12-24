@@ -42,6 +42,19 @@ function item(
   };
 }
 
+test("Worth the trip never sends a diner across town for a side, drink or dessert", () => {
+  const picks = pickWorthTheTrip(
+    ["Teh Tarik", "Prata Kosong", "Mango Pudding", "Nasi Lemak"].map((name) =>
+      item(name, `v-${name}`, { rating: 4.8, reviews: 20 }),
+    ),
+    new Set(),
+  );
+  assert.deepEqual(
+    picks.map((dish) => dish.name),
+    ["Prata Kosong", "Nasi Lemak"],
+  );
+});
+
 test("Worth the trip keeps well-reviewed or strongly matched dishes beyond the nearby stalls", () => {
   const picks = pickWorthTheTrip(
     [

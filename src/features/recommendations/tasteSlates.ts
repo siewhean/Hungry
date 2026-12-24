@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 
+import { isMainDish } from "@/features/discover/mainDishes";
 import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tasteEngine";
 import { canShowTastePercent, tasteTrust } from "@/lib/ai/tasteTrust";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -68,7 +69,7 @@ export function worthTheTripRequest(
   };
 }
 
-/** Further-out dishes that earn the trip: never at a stall Home already shows. */
+/** Further-out meals that earn the trip: no sides, drinks or desserts, no stall Home shows. */
 export function pickWorthTheTrip(
   items: readonly RankedRecommendation[],
   nearbyVenueIds: ReadonlySet<string>,
@@ -76,6 +77,7 @@ export function pickWorthTheTrip(
 ): DishDetail[] {
   const earned = items.filter(({ dish, matchPercent }) => {
     if (nearbyVenueIds.has(dish.venueId) || tasteTrust(dish) === "unknown") return false;
+    if (!isMainDish(dish)) return false;
     const reviewed =
       (dish.rating ?? 0) >= TRIP_MIN_RATING && (dish.reviewCount ?? 0) >= TRIP_MIN_REVIEWS;
     const strongMatch = canShowTastePercent(dish) && matchPercent >= TRIP_MIN_VERIFIED_MATCH;
@@ -202,7 +204,6 @@ function useSlate(
       if (timer) clearTimeout(timer);
     };
     // `key` holds everything `load` reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return items;
 }
