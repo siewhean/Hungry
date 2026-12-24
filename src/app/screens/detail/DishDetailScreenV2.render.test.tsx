@@ -672,3 +672,34 @@ test("a stall read that carried the schedule column is not followed by a schedul
     await view.unmount();
   }
 });
+
+test("stall card shows the stall logo instead of a generic pin", async () => {
+  stubReviews([]);
+  const dish = pickDish();
+  const venue = getDataRepository().getVenueById(dish.venueId);
+  assert.ok(venue);
+  const logoUrl = "https://cdn.hungry.sg/logos/tian-tian-logo.png";
+  stubLiveDishReads({
+    getDishDetail: async () => dish,
+    getStallHeader: async () => ({
+      ...venue,
+      logoUrl,
+    }),
+    listStallMenuPage: async () => ({ dishes: [dish] }),
+    getVenueOpeningSchedule: async () => undefined,
+    getPublicMerchantProfile: async () => undefined,
+  });
+  const view = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dish.id, source: "home" },
+  });
+  await view.settle();
+  const uris = Array.from(view.container.querySelectorAll('[data-stub="expo-image.Image"]')).map(
+    (el) => el.getAttribute("data-uri"),
+  );
+  assert.ok(
+    uris.includes(logoUrl),
+    `expected stall card to render StallLogoMark with ${logoUrl}, got ${JSON.stringify(uris)}`,
+  );
+  await view.unmount();
+});
