@@ -9,6 +9,7 @@ import { StallHeroFallback } from "@/components/stall/StallHeroFallback";
 import {
   menuDishAccessibilityLabel,
   shouldUseMenuList,
+  menuHasPhotos,
   StallMenuDishCard,
   StallMenuDishRow,
 } from "@/components/stall/StallMenuDish";
@@ -184,4 +185,17 @@ test("Must order uses the dish page's sentence-case chip on menu cards and rows"
   const row = await render(createElement(StallMenuDishRow, { dish, onPress: () => {} }));
   assert.match(row.container.textContent ?? "", /Must order/);
   assert.doesNotMatch(row.container.textContent ?? "", /MUST ORDER/);
+});
+
+test("a menu with no photos drops the photo area but keeps the Must order chip", async () => {
+  const dish = dishOf({ mustOrder: true, imageUrl: "", gallery: [] });
+  assert.equal(menuHasPhotos([dish]), false);
+  assert.equal(menuHasPhotos([dish, dishOf({ imageUrl: "https://cdn.hungry.sg/a.jpg" })]), true);
+  const props = { dish, onPress: () => {}, width: 160, isLeftColumn: true };
+  const bare = await render(createElement(StallMenuDishCard, { ...props, showPhotoArea: false }));
+  assert.equal(bare.container.querySelector('[aria-label="Laksa, no photo yet"]'), null);
+  assert.match(bare.container.textContent ?? "", /Must order/);
+  await cleanup();
+  const mixed = await render(createElement(StallMenuDishCard, props));
+  assert.ok(mixed.container.querySelector('[aria-label="Laksa, no photo yet"]'));
 });

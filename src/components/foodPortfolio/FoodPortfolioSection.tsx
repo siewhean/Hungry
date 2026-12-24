@@ -406,7 +406,7 @@ export function FoodPortfolioSection({
           <Button
             testID="food-portfolio-post"
             label="Add a dish"
-            leftIcon={<AppSymbol name="camera" size={18} color={palette.textOnOrange} />}
+            leftIcon={<AppSymbol name="camera" size={18} color={palette.textOnPrimary} />}
             onPress={openComposer}
           />
         ) : null}

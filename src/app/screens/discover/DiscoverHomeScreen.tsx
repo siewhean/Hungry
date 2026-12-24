@@ -3637,7 +3637,7 @@ export function DiscoverHomeScreen({
                 >
                   <AppSymbol
                     name="decideForMe"
-                    color={palette.textOnOrange}
+                    color={palette.textOnPrimary}
                     size={decisionCardIconGraphicSize}
                   />
                 </View>

@@ -77,7 +77,11 @@ import { FoodDirectorySection } from "@/components/stall/FoodDirectorySection";
 import { StallHeroFallback } from "@/components/stall/StallHeroFallback";
 import { StallHelpFillCard } from "@/components/stall/StallHelpFillCard";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { getStallDishPhotos, StallMenuDishCard } from "@/components/stall/StallMenuDish";
+import {
+  getStallDishPhotos,
+  menuHasPhotos,
+  StallMenuDishCard,
+} from "@/components/stall/StallMenuDish";
 import { prefetchImages } from "@/features/navigation/prefetch";
 import { MenuFilterDropdown } from "@/components/stall/MenuFilterDropdown";
 import { isPromotablePublicReview } from "@/features/detail/dishPage";
@@ -1212,6 +1216,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
     orderedMenuDishes,
     trimmedMenuQuery,
   ]);
+  const showMenuPhotos = useMemo(() => menuHasPhotos(dishes), [dishes]);
   const visibleMenuDishes = useMemo(
     () => filteredMenuDishes.slice(0, visibleMenuItemCount),
     [filteredMenuDishes, visibleMenuItemCount],
@@ -2284,6 +2289,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                         isLeftColumn={index % MENU_GRID_COLUMNS === 0}
                                         onPress={openMenuDish}
                                         likelyMatch={likelyMatchIds.has(dish.id)}
+                                        showPhotoArea={showMenuPhotos}
                                       />
                                     ))}
                                   </View>
@@ -2309,6 +2315,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                   isLeftColumn={index % MENU_GRID_COLUMNS === 0}
                                   onPress={openMenuDish}
                                   likelyMatch={likelyMatchIds.has(dish.id)}
+                                  showPhotoArea={showMenuPhotos}
                                 />
                               ))}
                             </View>

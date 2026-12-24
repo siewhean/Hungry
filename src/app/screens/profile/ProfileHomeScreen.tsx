@@ -1198,7 +1198,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 label="Write a review"
                 size="sm"
                 fullWidth={false}
-                leftIcon={<AppSymbol name="compose" size={16} color={palette.textOnOrange} />}
+                leftIcon={<AppSymbol name="compose" size={16} color={palette.textOnPrimary} />}
                 onPress={openReviewComposer}
                 style={{ alignSelf: "flex-end", minHeight: 44 }}
               />

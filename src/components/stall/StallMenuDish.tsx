@@ -38,6 +38,14 @@ export function shouldUseMenuList(dishes: readonly DishDetail[]) {
   return withPhoto * 2 < dishes.length;
 }
 
+/**
+ * With no photos in the whole menu, tiles drop the photo area: a wall of grey squares says
+ * nothing. Decided on the loaded menu, so filtering does not flip the layout.
+ */
+export function menuHasPhotos(dishes: readonly DishDetail[]) {
+  return dishes.some((dish) => getStallDishPhotos(dish).length > 0);
+}
+
 /** Screen-reader label for a menu tile: name, price or sold out. */
 export function menuDishAccessibilityLabel(dish: DishDetail, likelyMatch = false) {
   const status = isSoldOut(dish.availabilityFlags)
@@ -139,10 +147,13 @@ export function StallMenuDishCard({
   dish,
   onPress,
   likelyMatch = false,
+  showPhotoArea = true,
   width,
   isLeftColumn: _isLeftColumn,
 }: MenuDishProps & {
   width: number;
+  /** False when nothing on the menu has a photo (menuHasPhotos). */
+  showPhotoArea?: boolean;
   /** Kept for compatibility; modern cards use clean spacing gutters instead of shared hairlines. */
   isLeftColumn: boolean;
 }) {
@@ -180,7 +191,7 @@ export function StallMenuDishCard({
       ]}
     >
       <View>
-        {photo && !imageFailed ? (
+        {!showPhotoArea ? null : photo && !imageFailed ? (
           <AccessibleImage
             source={{ uri: photo }}
             accessibilityLabel={`${dish.name} photo`}
@@ -193,7 +204,7 @@ export function StallMenuDishCard({
         ) : (
           <NoDishPhoto dishName={dish.name} style={imageStyle} />
         )}
-        {dish.mustOrder || featured ? (
+        {showPhotoArea && (dish.mustOrder || featured) ? (
           <View
             style={{
               left: spacing[2],
@@ -205,6 +216,11 @@ export function StallMenuDishCard({
           </View>
         ) : null}
         <View style={{ gap: spacing[1], padding: spacing[3] }}>
+          {showPhotoArea ? null : featured ? (
+            <StallPickLabel />
+          ) : dish.mustOrder ? (
+            <MustOrderChip />
+          ) : null}
           {likelyMatch ? <LikelyMatchLabel /> : null}
           <AppText variant="bodySmallBold" numberOfLines={2}>
             {dish.name}
