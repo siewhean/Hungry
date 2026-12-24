@@ -87,10 +87,7 @@ export function resolveDishHeroMedia(
   }));
 }
 
-/**
- * The page's reviews after one was reported or its author blocked: the reported review goes,
- * and so does every other review by an author who is now blocked.
- */
+/** Filters out the reported review and any reviews from blocked authors. */
 export function withoutRemovedReview(
   reviews: readonly Review[],
   removedId: string,

@@ -61,18 +61,44 @@ test("answerAnalyticsConsent, setAiSearchConsent, enforcePreConsentAnalytics, an
   await syncConsentsWithAccount();
   assert.equal(useConsentStore.getState().accountChecked, true);
 
-  // Also cover syncConsentsWithAccount branch when server has analytics: null & phone has analyticsAsked: true.
+  // Also cover syncConsentsWithAccount branch when server has analytics: null & phone has analyticsAsked: true,
+  // plus error handling in answerAnalyticsConsent and subscribeConsentSync.
   const { getHungryService } = await import("@/lib/services/serviceProvider");
   const privacy = getHungryService().privacy as {
     getConsents: () => Promise<{ aiSearch: boolean; analytics: boolean | null }>;
+    saveConsents: (patch: { analytics?: boolean; aiSearch?: boolean }) => Promise<unknown>;
   };
   const origGetConsents = privacy.getConsents;
+  const origSaveConsents = privacy.saveConsents;
   privacy.getConsents = async () => ({ aiSearch: false, analytics: null });
   try {
     useConsentStore.getState().setAnalyticsAsked(true);
     await syncConsentsWithAccount();
+
+    privacy.saveConsents = async () => {
+      throw new Error("save failed");
+    };
+    useSessionStore.setState({ isAuthenticated: true });
+    await answerAnalyticsConsent(true);
+
+    let capturedError: unknown = null;
+    privacy.getConsents = async () => {
+      throw new Error("sync failed");
+    };
+    useSessionStore.setState({
+      isAuthReady: true,
+      isAuthenticated: true,
+      authenticatedUserId: "u-err",
+    });
+    const stopErrSync = subscribeConsentSync((err) => {
+      capturedError = err;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    stopErrSync();
+    assert.ok(capturedError instanceof Error);
   } finally {
     privacy.getConsents = origGetConsents;
+    privacy.saveConsents = origSaveConsents;
   }
 
   useSessionStore.setState({
