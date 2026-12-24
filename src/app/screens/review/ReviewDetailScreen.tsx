@@ -39,7 +39,7 @@ import { ReviewShareStudioModal } from "@/components/share/ReviewShareStudio";
 import { webShareUrl } from "@/constants/links";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useOwnReviewEditor } from "@/features/profile/useOwnReviewEditor";
-import { shareLink } from "@/features/share/messagingShare";
+import { shareReviewLink } from "@/features/review/shareReviewLink";
 import { canShareCardImage } from "@/features/share/shareCardImage";
 import { reportError } from "@/lib/monitoring/reportError";
 import {
@@ -273,18 +273,15 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
   })}${review.editedAt ? " · edited" : ""}`;
 
   const shareLinkOnly = () =>
-    shareLink(
+    shareReviewLink(
       {
-        kind: "review",
-        id: review.id,
-        message: `${review.authorName} reviewed ${entry.dishName}${entry.venueName ? ` at ${entry.venueName}` : ""} on Hungry`,
-        url: webShareUrl("review", review.id),
+        reviewId: review.id,
+        authorName: review.authorName,
+        dishName: entry.dishName,
+        venueName: entry.venueName,
       },
-      "system_share",
-    ).catch((error: unknown) => {
-      reportError(error, { screen: "ReviewDetailScreen", action: "share_review" });
-      showToast({ message: "Couldn't open sharing. Try again.", tone: "warning" });
-    });
+      "ReviewDetailScreen",
+    );
   // Your own review shares as a picture card (Strava style); someone else's review as a link,
   // so nobody's photo lands on a stranger's Story. Builds without the picture modules share links.
   const shareReview = () => {

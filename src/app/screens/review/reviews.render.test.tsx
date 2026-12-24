@@ -248,7 +248,7 @@ test("a review card names the dish, stall and words, and opening it sends review
   });
   const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
   const card = view.findByTestId("review-tile-r1");
-  assert.match(card?.textContent ?? "", /Emma.*Katong Laksa.*Laksa Stall.*Silky noodles/);
+  assert.match(card?.textContent ?? "", /Katong Laksa.*Laksa Stall.*Silky noodles.*Emma/);
 
   await view.press(card);
   const opened = getTrackedAnalyticsEvents().find((event) => event.event === "review_opened");
@@ -854,4 +854,22 @@ test("review_feed_viewed fires once per focus, not for a preloaded tab (REV-21)"
   emit("focus");
   await view.settle();
   assert.equal(reviewEvents("review_feed_viewed").length, 2);
+});
+
+test("liking from a Reviews card saves the vote without opening the review", async () => {
+  const votes: [string, boolean][] = [];
+  useLiveReviews({
+    listRecentReviewsPage: async () => ({
+      entries: [entry("r-like", "user-emma")],
+      hasMore: false,
+    }),
+    setReviewHelpful: async (id: string, helpful: boolean) => void votes.push([id, helpful]),
+  });
+  const navigation = createFakeNavigation();
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews", navigation });
+  await view.press(view.findByLabel("Like Emma's review"));
+  await view.settle();
+  assert.deepEqual(votes, [["r-like", true]]);
+  assert.ok(view.findByLabel("Like Emma's review, 1 like"));
+  assert.deepEqual(navigation.calls, []);
 });

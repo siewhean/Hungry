@@ -7,7 +7,6 @@ import {
   assertSourceIncludes,
   readHomeSource,
   readRepoFile,
-  segmentBetween,
 } from "@/test/sourceContracts";
 
 test("user auth and onboarding flows cover account, taste, dietary, and location state", () => {
@@ -190,11 +189,6 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
   const dishDetail = readRepoFile("src/app/screens/detail/DishDetailScreenV2.tsx");
   const stallDetail = readRepoFile("src/app/screens/detail/StallDetailScreen.tsx");
   const discover = readHomeSource();
-  const userModeStallPress = segmentBetween(
-    discover,
-    'buttonId: "vertical_stall_showcase_card"',
-    'navigation.navigate("MapZoomedIn"',
-  );
 
   assertSourceIncludes(
     dishDetail,
@@ -248,10 +242,7 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
     ],
     "StallDetailScreen removed map/cart/rating/fade regressions",
   );
-  assert.match(
-    userModeStallPress,
-    /navigation\.navigate\("StallDetail", \{ venueId: card\.venue\.id \}\)/,
-  );
+  assert.match(discover, /navigation\.navigate\("StallDetail", \{ venueId: item\.venue\.id \}\)/);
 });
 
 test("review tab covers loading state, review cards, and bite card icon/sheet boundaries", () => {

@@ -9,13 +9,18 @@ import {
   getNearestSingaporeAreaWithin,
 } from "@/lib/geo/singaporeBuildings";
 import { getDataRepository, getServiceProvider } from "@/lib/services/serviceProvider";
-import type { DiscoveryLocationFeed } from "@/lib/services/types";
+import type { DataRepository, DiscoveryLocationFeed } from "@/lib/services/types";
 import { useCurrentPlace } from "@/features/discover/currentPlace";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useUIStore } from "@/store/useUIStore";
 import type { DishDetail, VenueSummary } from "@/types/domain";
-import { type DiscoverRepositoryLookup } from "@/features/discover/stallShowcase";
+
+export type DiscoverRepositoryLookup = Pick<
+  DataRepository,
+  "getDishById" | "listDishesByVenue" | "listVenuesByBuilding"
+>;
+
 /** Stable empties so memos keyed on the feed do not rerun every render. */
 const EMPTY_FEED_VENUES: DiscoveryLocationFeed["venues"] = [];
 const EMPTY_FEED_RESULTS: DiscoveryLocationFeed["results"] = [];

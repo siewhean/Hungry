@@ -203,73 +203,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /const nearestChainCards = dedupeNearestVenueCandidates\([\s\S]*filteredCards,[\s\S]*\(card\) => card\.venue,[\s\S]*\(card\) => card\.venue\.distanceMeters \?\? card\.topDish\?\.distanceMeters/,
   );
-  assert.match(discover, /type DiscoverStallShowcaseCard = \{/);
-  assert.match(discover, /id: string/);
-  assert.match(discover, /imageSource: ImageSourcePropType \| null/);
-  assert.match(discover, /const STALL_SHOWCASE_CARD_LIMIT = 30/);
-  // A stall with no photo shows its logo; a stock photo of another dish is never rotated in.
-  assert.doesNotMatch(discover, /STALL_SHOWCASE_FALLBACK_IMAGES|venueIndex %/);
-  assert.match(discover, /function buildStallShowcaseCardsFromVenues/);
-  assert.match(discover, /repositoryLookup: Pick<DiscoverRepositoryLookup/);
-  assert.match(
-    discover,
-    /const uniqueVenues = Array\.from\(new Map\(venues\.map\(\(venue\) => \[venue\.id, venue\]\)\)\.values\(\)\)/,
-  );
-  // One card per stall, never padded with repeats.
-  assert.match(discover, /return uniqueVenues\.flatMap\(\(venue\) =>/);
-  assert.match(
-    discover,
-    /const heroDish = repositoryLookup\.getDishById\(venue\.topDishId\) \?\? venueDishes\[0\]/,
-  );
-  assert.doesNotMatch(discover, /heroCandidates/);
-  assert.doesNotMatch(discover, /function extendStallShowcaseCards/);
-  assert.doesNotMatch(discover, /cards\[index % cards\.length\]/);
-  assert.match(discover, /const image = getDiscoverCardImage\(\[/);
-  assert.match(discover, /\.\.\.getDishImageCandidates\(heroDish\)/);
-  assert.match(discover, /imageSource: image\.imageUrl \? \{ uri: image\.imageUrl \} : null/);
+  // Home ends with the stalls in the area: the second list under it is gone (sh, 2026-12-24).
+  assert.doesNotMatch(discover, /StallShowcase|STALL_SHOWCASE/);
   assert.match(discover, /logoUrl=\{venue\.logoUrl\}/);
-  assert.match(discover, /function VerticalStallShowcaseSection/);
-  assert.match(discover, /const unfilteredStallShowcaseCards = useMemo/);
-  assert.match(discover, /const stallShowcaseCards = useMemo/);
-  assert.match(discover, /return filteredCards\.slice\(0, STALL_SHOWCASE_CARD_LIMIT\)/);
-  // Home lists the first few; "See all stalls" opens the rest.
-  assert.match(
-    discover,
-    /const visibleCards = useMemo\(\(\) => cards\.slice\(0, STALL_SHOWCASE_ROW_LIMIT\), \[cards\]\)/,
-  );
-  assert.match(discover, /const showcaseVenuePool = \[\.\.\.areaVenues, \.\.\.allDiscoverVenues\]/);
-  assert.match(
-    discover,
-    /return buildStallShowcaseCardsFromVenues\(showcaseVenuePool, repositoryLookup\)/,
-  );
-  assert.match(
-    discover,
-    /matchesDiscoverChipSelection\(product, \[\s*venue\.name,\s*heroDish\.name,\s*\.\.\.product\.tasteTags,/,
-  );
-  // The showcase is plain rows in the page scroll: no nested scroller, parallax or scroll lock.
   assert.doesNotMatch(discover, /Animated\.ScrollView/);
-  // (Sideways rows of equal cards do snap, via railSnapProps; the showcase grid must not.)
-  assert.doesNotMatch(
-    readFileSync(
-      path.join(process.cwd(), "src/components/discover/home/VerticalStallShowcaseSection.tsx"),
-      "utf8",
-    ),
-    /snapToInterval|railSnapProps/,
-  );
   assert.doesNotMatch(discover, /scrollY\.interpolate/);
-  assert.doesNotMatch(discover, /isStallShowcaseGestureActive/);
-  assert.doesNotMatch(discover, /onTopBoundaryPull|updateParentScrollLock|handleDiscoverScrollEnd/);
-  assert.doesNotMatch(discover, /buildLoopingStallShowcaseImageSources/);
-  // One row per stall, shared with search, so a stall without a photo reads as well as one with.
-  assert.match(discover, /visibleCards\.map\(\(card\) =>/);
-  assert.match(discover, /<SearchResultRow/);
-  assert.doesNotMatch(discover, /secondaryProducts\.map/);
-  assert.match(discover, /onOpenCard=\{openStallShowcaseCard\}/);
-  assert.match(discover, /onPrefetchCard=\{prefetchStallShowcaseCard\}/);
-  assert.match(
-    discover,
-    /Stalls \$\{discoverAreaPhrase\}[\s\S]*renderStallRail[\s\S]*stallShowcaseCards\.length \? \([\s\S]*<VerticalStallShowcaseSection/,
-  );
   assert.match(discover, /No matching results/);
   assert.match(discover, /Try removing a filter\./);
   assert.doesNotMatch(discover, /NoFoodForFilter|No food for this filter|BowlIllustrationV2/);

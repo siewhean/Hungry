@@ -68,14 +68,20 @@ test("M5/M6: the mock feed returns only newer reviews for `after` and keeps pagi
 
 test("M1: a review has its own page, deep link, web page and share link", async () => {
   assert.equal(webShareUrl("review", "abc-123"), "https://usehungry.com/review/abc-123");
-  // The Reviews grid opens each review on its own page, which carries the share link.
+  // A Reviews card opens its review; the card and the review page share one link.
   const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
   assert.match(feed, /navigation\.navigate\("ReviewDetail", \{ reviewId: item\.review\.id \}\)/);
   assert.doesNotMatch(feed, /webShareUrl\("dish"/);
   assert.match(
-    read("src/app/screens/review/ReviewDetailScreen.tsx"),
-    /url: webShareUrl\("review", review\.id\)/,
+    read("src/features/review/shareReviewLink.ts"),
+    /url: webShareUrl\("review", target\.reviewId\)/,
   );
+  for (const file of [
+    "src/app/screens/review/ReviewDetailScreen.tsx",
+    "src/components/review/ReviewCardActions.tsx",
+  ]) {
+    assert.match(read(file), /shareReviewLink\(/);
+  }
   const types = read("src/app/navigation/navigationTypes.ts");
   assert.match(types, /ReviewDetail: \{ reviewId: string \}/);
   const navigator = read("src/app/navigation/RootNavigator.tsx");
@@ -161,7 +167,7 @@ test("M12: guests are sent to sign in or email support instead of a failing repo
   assert.match(feed, /text: "Email support"/);
 });
 
-test("L1/L9/L10: cards take primitives and 44pt targets, with no Helpful vote", () => {
+test("L1/L9/L10: the Reviews screen leaves the like to its cards", () => {
   const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
   assert.doesNotMatch(feed, /helpfulActive|createHelpfulVoteQueue|review_helpful_toggled/);
   assert.doesNotMatch(feed, /interaction: InteractionState/);

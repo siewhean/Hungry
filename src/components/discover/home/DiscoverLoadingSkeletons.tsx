@@ -8,7 +8,6 @@ import {
   STALL_ROW_THUMBNAIL_SIZE,
   getFoodStyleButtonMetrics,
 } from "@/components/discover/home/homeLayout";
-import { SearchResultRowSkeleton } from "@/components/search/SearchResultRow";
 import { useHungryTheme } from "@/theme";
 
 // Every skeleton below is built from the same sizes, frames and text line heights as the card it
@@ -142,22 +141,5 @@ export function DiscoverStallListLoadingSkeleton({ rowCount = 3 }: { rowCount?: 
         </View>
       ))}
     </>
-  );
-}
-
-/** "More near you": the stall rows, under their real title. */
-export function VerticalStallShowcaseLoadingSkeleton({ areaPhrase }: { areaPhrase: string }) {
-  const { spacing } = useHungryTheme();
-  return (
-    <View style={{ gap: spacing[3] }}>
-      <AppText variant="h2" accessibilityRole="header">
-        More {areaPhrase}
-      </AppText>
-      <View style={{ gap: spacing[2] }}>
-        {[0, 1, 2].map((row) => (
-          <SearchResultRowSkeleton key={row} />
-        ))}
-      </View>
-    </View>
   );
 }

@@ -47,6 +47,7 @@ import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore
 import { getDistanceMetersFromCoordinates } from "@/lib/geo/distance";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
+import type { ReviewHelpfulState } from "@/features/review/reviewHelpful";
 import { useHungryTheme } from "@/theme";
 import {
   listReviewFeedItems,
@@ -779,6 +780,23 @@ export function ReviewFeedScreen({
     [navigation, recordStallSignal, serviceProviderMode],
   );
 
+  // The loaded pages remember a like, so a card scrolled away and back still shows it.
+  const handleLikeChange = useCallback((reviewId: string, state: ReviewHelpfulState) => {
+    const apply = (item: ReviewFeedItem) =>
+      item.review.id === reviewId
+        ? {
+            ...item,
+            review: {
+              ...item.review,
+              helpfulCount: state.count,
+              viewerFoundHelpful: state.helpful,
+            },
+          }
+        : item;
+    setServiceReviewItems((current) => current?.map(apply) ?? current);
+    setSearchState((current) => (current ? { ...current, items: current.items.map(apply) } : null));
+  }, []);
+
   const renderItem = useCallback(
     ({ item, index }: { item: ReviewFeedItem; index: number }) => (
       <ReviewFeedCard
@@ -793,9 +811,20 @@ export function ReviewFeedScreen({
         })}
         onPress={handleOpenReview}
         onLongPress={handleSafetyPress}
+        isOwn={Boolean(
+          isAuthenticated && item.review.authorId && item.review.authorId === viewerId,
+        )}
+        onLikeChange={handleLikeChange}
       />
     ),
-    [canEditOwnReviews, handleOpenReview, handleSafetyPress, isAuthenticated, viewerId],
+    [
+      canEditOwnReviews,
+      handleLikeChange,
+      handleOpenReview,
+      handleSafetyPress,
+      isAuthenticated,
+      viewerId,
+    ],
   );
 
   // Cards just below the screen load their photos before the user scrolls to them.

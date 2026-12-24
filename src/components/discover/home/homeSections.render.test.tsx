@@ -15,13 +15,10 @@ import {
   DiscoverFoodRailLoadingSkeleton,
   DiscoverStallListLoadingSkeleton,
   PopularFoodStyleSkeleton,
-  VerticalStallShowcaseLoadingSkeleton,
 } from "@/components/discover/home/DiscoverLoadingSkeletons";
 import { DiscoverSearchPlaceholder } from "@/components/discover/home/DiscoverSearchPlaceholder";
 import { PopularFoodStyleItem } from "@/components/discover/home/PopularFoodStyleItem";
-import { VerticalStallShowcaseSection } from "@/components/discover/home/VerticalStallShowcaseSection";
 import { POPULAR_FOOD_STYLES } from "@/features/discover/popularFoodStyles";
-import { buildStallShowcaseCardsFromVenues } from "@/features/discover/stallShowcase";
 import type { Bite } from "@/lib/services/types";
 import { cleanup, render } from "@/test/render";
 import type { DishDetail, VenueSummary } from "@/types/domain";
@@ -81,36 +78,6 @@ test("popularFoodStyles lists unique, searchable dishes that each carry a bowl p
     assert.ok(style.query.length > 0, `${style.id} has a search query`);
     assert.ok(style.imageSource, `${style.id} has a picture`);
   }
-});
-
-test("stallShowcase gives each stall one card led by its top dish; no photo leaves the image empty, never another dish", () => {
-  const dishes: Record<string, DishDetail[]> = {
-    v1: ["d1", "d2", "d3", "d4", "d5", "d6"].map((id) => dish(id)),
-    v2: [dish("d9", { imageUrl: "https://example.test/d9.jpg" })],
-    v3: [],
-  };
-  const byId = new Map(
-    Object.values(dishes)
-      .flat()
-      .map((entry) => [entry.id, entry]),
-  );
-  const cards = buildStallShowcaseCardsFromVenues(
-    [venue(), venue(), venue({ id: "v2", topDishId: "d9" }), venue({ id: "v3", topDishId: "" })],
-    {
-      getDishById: (id) => byId.get(id),
-      listDishesByVenue: (venueId) => dishes[venueId] ?? [],
-    },
-  );
-
-  assert.deepEqual(
-    cards.map((card) => card.id),
-    ["v1", "v2"],
-    "a repeated stall shows once and a stall with no dishes is skipped",
-  );
-  assert.equal(cards[0].heroDish.id, "d1");
-  assert.equal(cards[0].products.length, 4, "at most four dishes per card");
-  assert.equal(cards[0].imageSource, null, "no photo: the card shows the stall logo (H5-1)");
-  assert.deepEqual(cards[1].imageSource, { uri: "https://example.test/d9.jpg" });
 });
 
 test("DiscoverSearchPlaceholder is a read-only field so the whole bar opens Search", async () => {
@@ -198,116 +165,6 @@ test("DiscoverBiteRail shows its dishes, the reason line, and opens the full lis
   assert.deepEqual(opened, ["bite-1"]);
   await view.press(view.findByLabel("See all quick bites"));
   assert.deepEqual(seeAll, ["quickBites"]);
-});
-
-test("VerticalStallShowcaseSection lists stall rows, opens a stall and leads to the full list", async () => {
-  const cards = buildStallShowcaseCardsFromVenues([venue()], {
-    getDishById: () => dish("d1"),
-    listDishesByVenue: () => [dish("d1")],
-  });
-  const opened: string[] = [];
-  let sawAll = 0;
-  const view = await render(
-    <VerticalStallShowcaseSection
-      cards={cards}
-      areaPhrase="stalls in this area"
-      onOpenCard={(card) => opened.push(card.id)}
-      onPrefetchCard={() => undefined}
-      onSeeAll={() => (sawAll += 1)}
-    />,
-  );
-  assert.match(view.text(), /More stalls in this area/);
-  // Spoken as one line, with nothing said about a part that is missing.
-  await view.press(
-    view.findByLabel("Dish d1 at Ah Seng Fish Soup, S$6.80, rated 4.6, Open 24 hours"),
-  );
-  assert.deepEqual(opened, ["v1"]);
-  await view.press(view.findByLabel("See all stalls"));
-  assert.equal(sawAll, 1);
-});
-
-test("a stall row shows the photo of the dish it names, not the storefront or another dish", async () => {
-  const cards = buildStallShowcaseCardsFromVenues(
-    [
-      venue({ imageUrl: "https://example.test/shop.jpg" }),
-      venue({ id: "v2", name: "Lao Ban Beancurd", topDishId: "d2" }),
-    ],
-    {
-      getDishById: (id) => dish(id, id === "d1" ? { imageUrl: PHOTO } : {}),
-      listDishesByVenue: () => [dish("d9", { imageUrl: "https://example.test/other.jpg" })],
-    },
-  );
-  const view = await render(
-    <VerticalStallShowcaseSection
-      cards={cards}
-      areaPhrase="near you"
-      onOpenCard={() => undefined}
-      onPrefetchCard={() => undefined}
-      onSeeAll={() => undefined}
-    />,
-  );
-  const shown = Array.from(view.container.querySelectorAll("[data-uri]")).map((image) =>
-    image.getAttribute("data-uri"),
-  );
-  assert.deepEqual(shown, [PHOTO]);
-});
-
-test("a stall with no photo shows its own logo mark, not a picture of another dish (H5-1)", async () => {
-  const cards = buildStallShowcaseCardsFromVenues(
-    [
-      venue({ id: "v1", name: "Ah Seng Fish Soup" }),
-      venue({ id: "v2", name: "Lao Ban Beancurd", topDishId: "d2" }),
-      venue({ id: "v3", name: "Tian Tian Chicken Rice", topDishId: "d3" }),
-    ],
-    {
-      getDishById: (id) => dish(id),
-      listDishesByVenue: (venueId) => [
-        dish(venueId === "v1" ? "d1" : venueId === "v2" ? "d2" : "d3"),
-      ],
-    },
-  );
-  assert.ok(cards.every((card) => card.imageSource === null));
-  const view = await render(
-    <VerticalStallShowcaseSection
-      cards={cards}
-      areaPhrase="across Singapore"
-      onOpenCard={() => undefined}
-      onPrefetchCard={() => undefined}
-      onSeeAll={() => undefined}
-    />,
-  );
-  for (const name of ["Ah Seng Fish Soup", "Lao Ban Beancurd", "Tian Tian Chicken Rice"]) {
-    assert.ok(view.findByLabel(`${name} stall logo unavailable`), `${name} shows its logo mark`);
-  }
-  assert.equal(
-    view.container.querySelectorAll('[data-stub="expo-image.Image"]').length,
-    0,
-    "no stock photo is drawn",
-  );
-});
-
-test("a showcase card reads dish first, then stall and price, and drops the area (H5-6)", async () => {
-  const cards = buildStallShowcaseCardsFromVenues(
-    [venue({ name: "Pasta Express", unitNumber: "#01-12" })],
-    {
-      getDishById: () => dish("d1", { name: "Wild Truffle Mushroom Tagliatelle", price: 14 }),
-      listDishesByVenue: () => [
-        dish("d1", { name: "Wild Truffle Mushroom Tagliatelle", price: 14 }),
-      ],
-    },
-  );
-  const view = await render(
-    <VerticalStallShowcaseSection
-      cards={cards}
-      areaPhrase="across Singapore"
-      onOpenCard={() => undefined}
-      onPrefetchCard={() => undefined}
-      onSeeAll={() => undefined}
-    />,
-  );
-  const text = view.text();
-  assert.match(text, /Wild Truffle Mushroom TagliatellePasta Express.*S\$14\.00/);
-  assert.doesNotMatch(text, /#01-12/, "the unit and area are left to the stall page");
 });
 
 test("the rating shows a star symbol, never a text glyph (H5 icons)", async () => {
@@ -444,12 +301,6 @@ test("the stall-list skeleton shows the logo, four text lines and a chevron, in 
   const row = rows.container.firstElementChild as HTMLElement;
   assert.equal(row.style.getPropertyValue("flex-direction"), "row");
   assert.equal(row.querySelectorAll("[aria-label='Loading content']").length, 6);
-});
-
-test("the More-near-you skeleton draws stall rows under the real title", async () => {
-  const rows = await render(<VerticalStallShowcaseLoadingSkeleton areaPhrase="near you" />);
-  assert.ok(rows.findByText("More near you"));
-  assert.ok(rows.container.querySelectorAll("[aria-label='Loading content']").length >= 9);
 });
 
 async function renderRail(cards: Bite[], resetKey = "first") {

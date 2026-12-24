@@ -43,6 +43,8 @@ const card = (review?: Partial<ReviewFeedItem["review"]>, props: object = {}) =>
       holdAction: null,
       onPress: () => undefined,
       onLongPress: () => undefined,
+      isOwn: false,
+      onLikeChange: () => undefined,
       ...props,
     }),
   );
@@ -52,9 +54,9 @@ const photoOf = (view: Awaited<ReturnType<typeof card>>) =>
     `[data-uri="${PHOTO}"]`,
   );
 
-test("a card says who, stars, dish, stall, date and words, with the photo on top", async () => {
+test("a card reads photo, dish, stall, date and words, then who wrote it and their stars", async () => {
   const view = await card();
-  assert.match(view.text(), /Emma.*Katong Laksa.*Laksa Stall\s· 3 days ago.*Rich broth\./);
+  assert.match(view.text(), /Katong Laksa.*Laksa Stall\s· 3 days ago.*Rich broth\..*Emma/);
   assert.ok(view.findByLabel("Rated 4 out of 5"));
   assert.ok(photoOf(view));
   assert.ok(

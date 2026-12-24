@@ -199,7 +199,6 @@ import { StallRailCard } from "@/components/discover/home/StallRailCard";
 import {
   DiscoverStallListLoadingSkeleton,
   PopularFoodStyleSkeleton,
-  VerticalStallShowcaseLoadingSkeleton,
 } from "@/components/discover/home/DiscoverLoadingSkeletons";
 import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome";
 import { DiscoverChipIcon } from "@/components/discover/home/DiscoverChipIcon";
@@ -217,15 +216,9 @@ import {
   PopularFoodStyleItem,
   type PopularFoodStyleItemData,
 } from "@/components/discover/home/PopularFoodStyleItem";
-import { VerticalStallShowcaseSection } from "@/components/discover/home/VerticalStallShowcaseSection";
 import { putFavouritesFirst } from "@/features/discover/favouriteOrder";
 import { POPULAR_FOOD_STYLES } from "@/features/discover/popularFoodStyles";
 import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
-import {
-  buildStallShowcaseCardsFromVenues,
-  STALL_SHOWCASE_CARD_LIMIT,
-  type DiscoverStallShowcaseCard,
-} from "@/features/discover/stallShowcase";
 
 /** Home suggests people until you follow this many. */
 const HOME_PEOPLE_FOLLOW_THRESHOLD = 5;
@@ -1764,35 +1757,6 @@ export function DiscoverHomeScreen({
     }
     setIsMenuLessGroupOpen((open) => !open);
   }, [foldedStallCards.length, isMenuLessGroupOpen]);
-  // "More from" never repeats "Stalls in": stalls already in that list are left out.
-  const listedStallIds = useMemo(
-    () => new Set(unfilteredAreaStallCards.map((card) => card.venue.id)),
-    [unfilteredAreaStallCards],
-  );
-  const unfilteredStallShowcaseCards = useMemo(() => {
-    // Live builds have one feed page, and every stall in it is already under "Stalls in", so
-    // "More from" would always be empty: it is not built there (HOME-X6).
-    if (isSupabaseDataSource) return [];
-    const showcaseVenuePool = [...areaVenues, ...allDiscoverVenues].filter(
-      (venue) => !listedStallIds.has(venue.id),
-    );
-    return buildStallShowcaseCardsFromVenues(showcaseVenuePool, repositoryLookup);
-  }, [allDiscoverVenues, areaVenues, isSupabaseDataSource, listedStallIds, repositoryLookup]);
-  const stallShowcaseCards = useMemo(() => {
-    const filteredCards = isDiscoverFiltering
-      ? unfilteredStallShowcaseCards.filter(({ venue, heroDish, products }) =>
-          products.some((product) =>
-            matchesDiscoverChipSelection(product, [
-              venue.name,
-              heroDish.name,
-              ...product.tasteTags,
-            ]),
-          ),
-        )
-      : unfilteredStallShowcaseCards;
-
-    return filteredCards.slice(0, STALL_SHOWCASE_CARD_LIMIT);
-  }, [isDiscoverFiltering, matchesDiscoverChipSelection, unfilteredStallShowcaseCards]);
   const isLiveFeedUnavailable =
     isSupabaseDataSource &&
     supabaseFeedVenues.length === 0 &&
@@ -2404,8 +2368,7 @@ export function DiscoverHomeScreen({
     budgetCards.length === 0 &&
     (!isLateNightMakanVisible || lateNightCards.length === 0) &&
     dietaryNearbyCards.length === 0 &&
-    areaStallCards.length === 0 &&
-    stallShowcaseCards.length === 0;
+    areaStallCards.length === 0;
   const handleDecideForMe = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     trackAnalyticsEvent("decide_for_me_triggered", {
@@ -2694,72 +2657,6 @@ export function DiscoverHomeScreen({
       8,
     );
   }, [unfilteredEditorChoiceCards, unfilteredQuickBiteCards, unfilteredTrendingCards]);
-
-  // Press-in (not the idle warm-up below): also start the page's own reads.
-  const warmStallShowcaseCard = useCallback(
-    (card: DiscoverStallShowcaseCard) => {
-      prefetchStallDetail(card.venue.id, repository);
-      prefetchDishDetail(card.heroDish.id, repository);
-      prefetchImages(
-        card.products.flatMap(
-          (product) => getDiscoverCardImage(getDishImageCandidates(product)).candidateUrls,
-        ),
-        4,
-      );
-      if (isUserMode) {
-        preloadRoute(navigation, "StallDetail", { venueId: card.venue.id });
-      }
-    },
-    [isUserMode, navigation, repository],
-  );
-
-  /** A press on a showcase card also starts the stall page's own reads. */
-  const prefetchStallShowcaseCard = useCallback(
-    (card: DiscoverStallShowcaseCard) => {
-      warmStallShowcaseCard(card);
-      prefetchStallPage(card.venue.id);
-    },
-    [warmStallShowcaseCard],
-  );
-
-  const openStallShowcaseCard = useCallback(
-    (card: DiscoverStallShowcaseCard) => {
-      scheduleIdleWork(
-        () => {
-          recordTasteInteraction({
-            type: "dish_result_click",
-            surface: "discover",
-            dish: card.heroDish,
-            dishId: card.heroDish.id,
-            buttonId: "vertical_stall_showcase_card",
-          });
-        },
-        { timeout: 500, fallbackDelayMs: 80 },
-      );
-
-      if (isUserMode) {
-        markCatalogTap("stall", card.venue.id);
-        navigation.navigate("StallDetail", { venueId: card.venue.id });
-        return;
-      }
-
-      navigation.navigate("MapZoomedIn", { buildingId: card.venue.buildingId });
-    },
-    [isUserMode, navigation, recordTasteInteraction],
-  );
-
-  useEffect(() => {
-    const cancelPrefetch = scheduleIdleWork(
-      () => {
-        stallShowcaseCards.slice(0, 2).forEach(warmStallShowcaseCard);
-      },
-      { timeout: 700, fallbackDelayMs: 160 },
-    );
-
-    return () => {
-      cancelPrefetch();
-    };
-  }, [warmStallShowcaseCard, stallShowcaseCards]);
 
   const discoverRailLayout = useMemo<DiscoverRailLayout>(
     () => ({
@@ -4233,18 +4130,6 @@ export function DiscoverHomeScreen({
                   ) : null}
                 </View>
               </View>
-            ) : null}
-
-            {showDiscoverFilterRailSkeleton ? (
-              <VerticalStallShowcaseLoadingSkeleton areaPhrase={discoverAreaPhrase} />
-            ) : stallShowcaseCards.length ? (
-              <VerticalStallShowcaseSection
-                cards={stallShowcaseCards}
-                areaPhrase={discoverAreaPhrase}
-                onOpenCard={openStallShowcaseCard}
-                onPrefetchCard={prefetchStallShowcaseCard}
-                onSeeAll={() => navigation.navigate("BrowseStalls")}
-              />
             ) : null}
           </>
         )}

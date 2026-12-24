@@ -13,7 +13,6 @@ const HOME_FILES = [
   "src/components/discover/TrendingList.tsx",
   "src/components/discover/home/DiscoverBiteRail.tsx",
   "src/components/discover/home/PopularFoodStyleItem.tsx",
-  "src/components/discover/home/VerticalStallShowcaseSection.tsx",
 ] as const;
 
 const EMOJI = /\p{Extended_Pictographic}/u;
@@ -67,10 +66,4 @@ test("every review taste tag names an AppSymbol row, so the UI never prints its 
     assert.doesNotMatch(JSON.stringify(meta), EMOJI, `${tag} still carries an emoji`);
   }
   assert.equal(new Set(tags.map(([, meta]) => meta.symbol)).size, 12, "one symbol per tag");
-});
-
-test("the stall showcase never rotates a stock photo of another dish in (H5-1)", () => {
-  const source = readRepoFile("src/features/discover/stallShowcase.ts");
-  assert.doesNotMatch(source, /FALLBACK_IMAGES|popularFoodStyles|% /);
-  assert.match(source, /imageSource: image\.imageUrl \? \{ uri: image\.imageUrl \} : null/);
 });

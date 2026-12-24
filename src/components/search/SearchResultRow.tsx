@@ -39,7 +39,7 @@ export type SearchResultRowProps = {
 /**
  * One dish or stall in a list. A photo leads, full width, so people see the food before they
  * read. Without one (or when it fails to load) it is a short row beside the stall's logo or
- * initials. Shared by Home, Search and Quick bites.
+ * initials. Shared by Search and Quick bites.
  */
 export function SearchResultRow({
   title,

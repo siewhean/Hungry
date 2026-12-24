@@ -20,7 +20,8 @@ test("Review feed cards do not render bottom bites sections", () => {
   assert.doesNotMatch(reviewFeed, /useDelayedLoadingSkeleton\(isBitesLoading\)/);
   assert.doesNotMatch(reviewFeed, /bitesByDishId/);
   assert.doesNotMatch(reviewFeed, /activeCommentBite/);
-  // The Reviews tab is a list of cards (sh, 2026-12-23). Cards carry no like, save, share or comment actions.
+  // The Reviews tab is a list of cards (sh, 2026-12-23), with share and like at the bottom right
+  // (sh, 2026-12-24). Cards carry no save or comment actions.
   // Round six audit (sh, 2026-11-04): photos are optional, so a review without one still shows.
   assert.match(reviewFeed, /<ReviewFeedCard/);
   assert.doesNotMatch(reviewFeed, /numColumns/);
