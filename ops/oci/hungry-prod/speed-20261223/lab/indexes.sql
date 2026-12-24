@@ -1,0 +1,22 @@
+set search_path=public,extensions;
+CREATE INDEX n1 ON catalog_dish_search_names USING gin (release_id, name gin_trgm_ops) WITH (fastupdate=off);
+CREATE INDEX n2 ON catalog_dish_search_names USING gin (release_id, food_type gin_trgm_ops) WITH (fastupdate=off);
+ALTER TABLE catalog_raw_dish_cards ADD PRIMARY KEY (release_id,id);
+CREATE INDEX d_venue ON catalog_raw_dish_cards (release_id, venue_id, rating DESC, id);
+CREATE INDEX d_food ON catalog_raw_dish_cards (release_id, food_type) WHERE food_type IS NOT NULL;
+CREATE INDEX d_name_t ON catalog_raw_dish_cards USING gin (release_id, name gin_trgm_ops);
+CREATE INDEX d_food_t ON catalog_raw_dish_cards USING gin (release_id, food_type gin_trgm_ops) WHERE food_type IS NOT NULL;
+CREATE INDEX d_vname_t ON catalog_raw_dish_cards USING gin (release_id, venue_name gin_trgm_ops);
+CREATE INDEX d_bname_t ON catalog_raw_dish_cards USING gin (release_id, building_name gin_trgm_ops) WHERE building_name IS NOT NULL;
+CREATE INDEX d_loc ON catalog_raw_dish_cards USING gist (release_id, listing_location);
+-- the older release-less word indexes also still exist live
+CREATE INDEX d_name_o ON catalog_raw_dish_cards USING gin (name gin_trgm_ops);
+CREATE INDEX d_food_o ON catalog_raw_dish_cards USING gin (food_type gin_trgm_ops) WHERE food_type IS NOT NULL;
+CREATE INDEX d_vname_o ON catalog_raw_dish_cards USING gin (venue_name gin_trgm_ops);
+CREATE INDEX d_bname_o ON catalog_raw_dish_cards USING gin (building_name gin_trgm_ops) WHERE building_name IS NOT NULL;
+ALTER TABLE catalog_raw_venue_cards ADD PRIMARY KEY (release_id,id);
+CREATE INDEX v_name ON catalog_raw_venue_cards USING gin (name gin_trgm_ops);
+CREATE INDEX v_bname ON catalog_raw_venue_cards USING gin (building_name gin_trgm_ops) WHERE building_name IS NOT NULL;
+CREATE INDEX v_build ON catalog_raw_venue_cards (release_id, building_id);
+CREATE INDEX v_unit ON catalog_raw_venue_cards (release_id, app_private.catalog_search_unit(unit_number));
+CREATE INDEX v_loc ON catalog_raw_venue_cards USING gist (release_id, listing_location);
