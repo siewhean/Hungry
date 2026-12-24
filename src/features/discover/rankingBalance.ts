@@ -115,9 +115,13 @@ export function historyWeight(likedCount: number, openness: FoodOpenness = "mix"
   return historyMin + (historyMax - historyMin) * progress;
 }
 
+/** Share of the score taken by how good a meal the dish is right now, when the server scored it. */
+export const MEAL_SCORE_WEIGHT = 0.4;
+
 /**
  * Turns a 0-100 taste match into the Home score: blended with how well the dish's tags match the
- * diner's liked dishes (returning diners), plus the review-backed rating points.
+ * diner's liked dishes (returning diners) and how well it suits the time of day (`mealScore`), plus
+ * the review-backed rating points.
  */
 export function buildHomeScorer(
   likedDishes: readonly DishSummary[],
@@ -130,6 +134,10 @@ export function buildHomeScorer(
       weight > 0
         ? (1 - weight) * tasteMatch + weight * 100 * tagMatchScore(dish, affinity)
         : tasteMatch;
-    return blended + qualityPoints(dish.rating, dish.reviewCount);
+    const timely =
+      dish.mealScore === undefined
+        ? blended
+        : (1 - MEAL_SCORE_WEIGHT) * blended + MEAL_SCORE_WEIGHT * 100 * dish.mealScore;
+    return timely + qualityPoints(dish.rating, dish.reviewCount);
   };
 }
