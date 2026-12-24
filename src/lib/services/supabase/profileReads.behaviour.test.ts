@@ -61,3 +61,47 @@ test("getPublicProfile throws when the private-profile card fails, so the screen
   fake.rpc.get_profile_card = () => ({ data: [] });
   assert.equal(await service.profile.getPublicProfile(OTHER), undefined, "no card is not found");
 });
+
+test("a burst of taste signals shares one set of profile reads", async () => {
+  const signal = () =>
+    service.recommendations.recordExplicitFeedback({
+      feedbackType: "dish_like",
+      surface: "home",
+      dishId: "unknown-dish",
+    } as never);
+  await Promise.all([signal(), signal(), signal()]);
+  assert.equal(fake.queriesOn("user_profiles").length, 1);
+  assert.equal(fake.queriesOn("privacy_settings").length, 1);
+  assert.equal(fake.queriesOn("user_favourite_dishes").length, 1);
+  assert.equal(fake.callsTo("record_taste_interaction_event").length, 3, "every signal is sent");
+
+  // Nothing is kept: a later signal reads the profile again.
+  await signal();
+  assert.equal(fake.queriesOn("user_profiles").length, 2);
+});
+
+test("overlapping food and stall history reads share one request each", async () => {
+  await Promise.all([
+    service.recommendations.getFoodHistory(),
+    service.recommendations.getFoodHistory(),
+    service.recommendations.getStallHistory(),
+    service.recommendations.getStallHistory(),
+  ]);
+  assert.equal(fake.callsTo("get_my_food_history").length, 1);
+  assert.equal(fake.queriesOn("user_stall_affinities").length, 1);
+});
+
+test("a failed taste-picks read keeps the database error code", async () => {
+  fake.rpc.get_taste_recommendations = () => ({
+    error: { message: "canceling statement due to statement timeout", code: "57014" },
+  });
+  await assert.rejects(
+    service.recommendations.getSlate({
+      surface: "home",
+      tasteProfile: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
+      dietaryFlags: [],
+      liveOnly: true,
+    }),
+    { code: "57014" },
+  );
+});

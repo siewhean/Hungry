@@ -1,8 +1,9 @@
+import type { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import { catalogProjectHost } from "@/lib/services/catalogReads";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
 import { safeAsyncStorage } from "@/store/persistStorage";
 
-const SNAPSHOT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+export const SNAPSHOT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const SNAPSHOT_MAX_ITEMS = 40;
 const PREFETCH_IMAGE_COUNT = 8;
 
@@ -14,11 +15,30 @@ interface StoredDiscoverSnapshot {
 
 let hydratedSnapshot: StoredDiscoverSnapshot | null = null;
 let hydratingPromise: Promise<void> | null = null;
+/** Bumped by a clear, so a disk read already under way cannot bring the cleared copy back. */
+let clearCount = 0;
 
 function snapshotStorageKey(): string | null {
   const host = catalogProjectHost();
   if (!host) return null;
-  return `hungry:discover-snapshot:v1:${host}`;
+  return `hungry:discover-snapshot:v2:${host}`;
+}
+
+/**
+ * One account's saved results for one area. It names the account itself: the catalog request
+ * scope counts sign-ins since launch, so it differs between launches and can repeat between
+ * accounts.
+ */
+export function discoverSnapshotKey(args: ReturnType<typeof getDiscoverReadArgs>): string {
+  const { useSessionStore } =
+    require("@/store/useSessionStore") as typeof import("@/store/useSessionStore");
+  return JSON.stringify([
+    useSessionStore.getState().authenticatedUserId?.trim() || "guest",
+    args.areaName ?? null,
+    args.geoCellLatitude,
+    args.geoCellLongitude,
+    args.radiusMeters,
+  ]);
 }
 
 function compactFeedForSnapshot(feed: DiscoveryLocationFeed): DiscoveryLocationFeed {
@@ -54,10 +74,12 @@ export async function hydrateDiscoverSnapshot(): Promise<void> {
   if (!storageKey) return;
   if (hydratingPromise) return hydratingPromise;
 
-  hydratingPromise = (async () => {
+  const startedAt = clearCount;
+  const reading = (async () => {
     try {
       const raw = await safeAsyncStorage.getItem(storageKey);
-      if (!raw) return;
+      // Cleared, or a live answer was saved, while the disk was being read.
+      if (!raw || startedAt !== clearCount || hydratedSnapshot) return;
       const parsed = JSON.parse(raw) as StoredDiscoverSnapshot | null;
       if (
         !parsed ||
@@ -73,11 +95,12 @@ export async function hydrateDiscoverSnapshot(): Promise<void> {
     } catch {
       // Ignore corrupt or unavailable disk snapshots.
     } finally {
-      hydratingPromise = null;
+      if (startedAt === clearCount) hydratingPromise = null;
     }
   })();
+  hydratingPromise = reading;
 
-  return hydratingPromise;
+  return reading;
 }
 
 export function peekHydratedDiscoverSnapshot(
@@ -90,7 +113,12 @@ export function peekHydratedDiscoverSnapshot(
 }
 
 export function saveDiscoverSnapshot(key: string, feed: DiscoveryLocationFeed): void {
-  if (feed.isFallback || feed.venues.length === 0) return;
+  if (feed.isFallback) return;
+  if (feed.venues.length === 0) {
+    // The live answer for this area is now empty: the older copy must not come back.
+    if (hydratedSnapshot?.key === key) clearDiscoverSnapshotCache();
+    return;
+  }
   const storageKey = snapshotStorageKey();
   if (!storageKey) return;
   const compact = compactFeedForSnapshot(feed);
@@ -108,4 +136,8 @@ export function saveDiscoverSnapshot(key: string, feed: DiscoveryLocationFeed): 
 export function clearDiscoverSnapshotCache(): void {
   hydratedSnapshot = null;
   hydratingPromise = null;
+  clearCount += 1;
+  const storageKey = snapshotStorageKey();
+  if (!storageKey) return;
+  void Promise.resolve(safeAsyncStorage.removeItem(storageKey)).catch(() => undefined);
 }

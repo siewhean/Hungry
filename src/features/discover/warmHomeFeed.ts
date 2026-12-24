@@ -1,6 +1,7 @@
 import { DISCOVER_FIRST_PAGE_LIMIT } from "@/features/discover/bites";
 import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import {
+  discoverSnapshotKey,
   hydrateDiscoverSnapshot,
   prefetchFeedDishImages,
   saveDiscoverSnapshot,
@@ -59,12 +60,12 @@ export async function warmHomeFeed(): Promise<void> {
   void hydrateDiscoverSnapshot();
   const scope = catalogRequestScope();
   const args = getDiscoverReadArgs(useLocationStore.getState());
-  const key = discoverFirstPageKey(scope, args);
+  const snapshotKey = discoverSnapshotKey(args);
   // Home owns the user-visible error or retry. Splash never delays navigation for this promise.
   await loadDiscoverFirstPage(scope, args)
     .then((feed) => {
       if (feed && !feed.isFallback && feed.venues.length > 0) {
-        saveDiscoverSnapshot(key, feed);
+        saveDiscoverSnapshot(snapshotKey, feed);
         prefetchFeedDishImages(feed);
       }
     })
