@@ -146,7 +146,7 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   assert.match(grid, /maxLength=\{CATALOG_QUERY_MAX_CHARS\}/);
   // L10: the location-off note offers to turn location on (there is no area picker).
   assert.doesNotMatch(grid, /ManualLocationPicker/);
-  assert.match(grid, /Turn on location/);
+  assert.match(grid, /label="Use my location"/);
   // L12: one stable press handler; the live query is read from a ref when a card is tapped.
   assert.match(grid, /onOpen=\{handleOpen\}/);
   assert.match(grid, /queryRef\.current \|\| undefined/);

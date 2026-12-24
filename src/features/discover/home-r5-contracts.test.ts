@@ -38,7 +38,8 @@ test("every Home card and row presses through PressableScale (0.97, off under Re
     "src/components/discover/TrendingList.tsx",
     "src/components/discover/home/DiscoverBiteRail.tsx",
     "src/components/discover/home/PopularFoodStyleItem.tsx",
-    "src/components/discover/home/VerticalStallShowcaseSection.tsx",
+    // The stalls list on Home draws the same row as search.
+    "src/components/search/SearchResultRow.tsx",
   ];
   for (const file of cardFiles) {
     assert.match(readRepoFile(file), /<PressableScale\b/, `${file} cards need press feedback`);

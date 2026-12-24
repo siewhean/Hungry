@@ -602,7 +602,7 @@ test("own profile header: initials without a photo, the photo when set, and one 
   const view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome", navigation });
   assert.equal(view.findByTestId("profile-avatar")?.textContent, "WM");
   assert.equal(
-    document.body.querySelectorAll('[aria-label="Open Munchy Wardrobe"]').length,
+    document.body.querySelectorAll('[aria-label="Open Bao Wardrobe"]').length,
     1,
     "the wardrobe is offered once",
   );
@@ -629,7 +629,7 @@ test("own profile before the quiz: the quiz card comes first and no empty finger
   assert.equal(view.findByText("Taste Fingerprint"), null);
   assert.ok(
     quiz.compareDocumentPosition(view.findByTestId("profile-munchy-wardrobe-card") as Node) & 4,
-    "the quiz sits above Munchy",
+    "the quiz sits above Bao",
   );
 });
 

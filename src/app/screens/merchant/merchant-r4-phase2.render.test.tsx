@@ -166,18 +166,19 @@ test("R4-12: the Menu groups dishes under section headers with counts, A to Z, o
   const text = view.text();
   assert.ok(text.indexOf("Drinks") < text.indexOf("Noodles"));
   assert.ok(text.indexOf("Noodles") < text.indexOf("Other"));
+  // The page title is the first heading.
   const headers = Array.from(document.querySelectorAll('[role="heading"]')).map((el) =>
     el.textContent?.trim(),
   );
-  assert.deepEqual(headers, ["Drinks1", "Noodles2", "Other1"]);
+  assert.deepEqual(headers, ["Menu", "Drinks1", "Noodles2", "Other1"]);
 });
 
-test("R4-12: a menu without sections has no headers", async () => {
+test("R4-12: a menu without sections has no headers below the page title", async () => {
   const base = await baseDish();
   stub("getMenu", async () => [dish(base, "d1", "Laksa"), dish(base, "d2", "Teh")]);
   const { view } = await renderMenu();
   assert.match(view.text(), /Laksa/);
-  assert.equal(document.querySelectorAll('[role="heading"]').length, 0);
+  assert.equal(document.querySelectorAll('[role="heading"]').length, 1);
 });
 
 test("R4-11: a sold-out dish shows one 'Sold out' signal and the price is on the row", async () => {

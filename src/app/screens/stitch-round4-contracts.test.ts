@@ -76,10 +76,11 @@ test("stall page: description only, hours on one row, website, filter beside the
     stall,
     /"h2">Menu<\/AppText>\s+\{menuStatus === "ready" &&[\s\S]*?<MenuFilterDropdown/,
   );
-  const card = stall.indexOf("Opening hours, ${operatingStatusLabel}");
+  // The food comes first: rating and hours, then the menu, then delivery.
+  const card = stall.indexOf("<StallFactCard");
   const orderOn = stall.search(/Order on\s*<\/AppText>/);
   const menu = stall.indexOf('<AppText variant="h2">Menu</AppText>');
-  assert.ok(card > 0 && orderOn > card && menu > card);
+  assert.ok(card > 0 && menu > card && orderOn > menu);
 });
 
 test("area search: animated placeholder and a results list with no map", () => {

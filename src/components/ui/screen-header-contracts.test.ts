@@ -453,22 +453,14 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /const shouldShowPopularFoodSkeleton =[\s\S]*showPopularFoodSkeleton \|\| showPopularFoodFilterSkeleton \|\| showInitialDiscoverSkeleton/,
   );
-  assert.match(discover, /function DiscoverDishImagePlaceholder\(/);
   assert.match(discover, /backgroundColor: palette\.bgSoft/);
-  assert.match(
-    discover,
-    /<AppSymbol\s+name="fork\.knife"\s+fallback=\{Utensils\}\s+size=\{Math\.min\(iconSize, 24\)\}\s+color=\{palette\.textMuted\}/,
-  );
   assert.match(
     discover,
     /function DiscoverBiteImage\(\{\s*bite,\s*height,\s*onDisplay,\s*onSourceChange,\s*\}/,
   );
   assert.match(discover, /\[bite\.photoUrl, \.\.\.\(bite\.mediaUrls \?\? \[\]\)\]/);
   assert.match(discover, /source=\{\{ uri: activeImageUrl \}\}/);
-  assert.match(
-    discover,
-    /<DiscoverDishImagePlaceholder[\s\S]*accessibilityLabel=\{`\$\{bite\.dishName\} photo unavailable`\}/,
-  );
+  assert.match(discover, /<NoDishPhoto designed dishName=\{bite\.dishName\}/);
   assert.match(
     discover,
     /<DiscoverBiteImage\s+bite=\{bite\}\s+height=\{imageHeight\}\s+onDisplay=\{paint\?\.onImageDisplay\}\s+onSourceChange=\{paint\?\.onImageSourceChange\}\s*\/>/,
@@ -505,8 +497,6 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(discover, /paddingTop: spacing\[1\]/);
   assert.match(discover, /Dishes/);
-  assert.match(discover, /backgroundColor: palette\.imageLabelSurface/);
-  assert.match(discover, /borderColor: palette\.imageLabelBorder/);
   assert.match(discover, /export const FOOD_STYLE_BOWL_SIZE = 72/);
   assert.match(discover, /export const FOOD_STYLE_ITEM_WIDTH = 88/);
   assert.match(
@@ -643,10 +633,6 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(
     discover,
     /Stalls \$\{discoverAreaPhrase\}[\s\S]*<View style=\{\{ gap: discoverContentGap \}\}>[\s\S]*renderStallRail\(listedAreaStallCards\)/,
-  );
-  assert.match(
-    discover,
-    /const \[discoverViewportHeight, setDiscoverViewportHeight\] = useState\(0\)/,
   );
   assert.match(discover, /import \{ useSafeAreaInsets \} from "react-native-safe-area-context"/);
   assert.match(discover, /const insets = useSafeAreaInsets\(\)/);

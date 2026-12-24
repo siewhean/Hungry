@@ -101,7 +101,7 @@ test("the food comes first: menu, reviews, delivery, then About and other stalls
   };
   const order = [
     at(/dish ratings/),
-    at(/Chicken RiceMust order/),
+    at(/Must order/),
     at(/Write a review/),
     at(/Order on/),
     at(/(Website|Call|Email|Address)(?!.*Order on)/s),

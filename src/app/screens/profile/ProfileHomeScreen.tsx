@@ -556,6 +556,19 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     [preferenceStateV3],
   );
 
+  const avoidCount = useMemo(
+    () =>
+      Object.keys(preferenceStateV3.penalties.dislikedDishIds).length +
+      Object.keys(preferenceStateV3.penalties.avoidedTokens).length +
+      Object.keys(preferenceStateV3.penalties.penalizedFamilies).length +
+      Object.keys(preferenceStateV3.penalties.axisPenalties).length,
+    [preferenceStateV3],
+  );
+  const tastePaletteLabel =
+    avoidCount > 0
+      ? `Taste Palette · ${avoidCount} ${avoidCount === 1 ? "avoid" : "avoids"}`
+      : "See your Taste Palette";
+
   const handleShareTaste = useCallback(async () => {
     if (!isAuthenticated || !hasTasteFingerprint) return;
     setIsTasteShareSheetOpen(true);
@@ -861,7 +874,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       <View style={{ alignItems: "center", gap: spacing[3] }}>
         <TasteRadar vector={profile.tasteVector} />
         <Button
-          label="See your Taste Palette"
+          label={tastePaletteLabel}
           testID="profile-open-taste-palette"
           accessibilityHint="Shows what Hungry has learned about your taste"
           onPress={() => rootNavigation.navigate("TastePalette")}
@@ -910,7 +923,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       />
       {hasV3Preferences ? (
         <Button
-          label="See your Taste Palette"
+          label={tastePaletteLabel}
           variant="secondary"
           testID="profile-open-taste-palette"
           accessibilityHint="Shows what Hungry has learned about your taste"
