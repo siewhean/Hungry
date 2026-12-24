@@ -346,7 +346,7 @@ export function ReviewShareStudio({ card, link, source, onClose }: ReviewShareSt
             loading={sharing}
             disabled={!ready}
             accessibilityHint="Opens the share sheet with this card as a picture"
-            leftIcon={<AppSymbol name="share" color={palette.textOnOrange} size={18} />}
+            leftIcon={<AppSymbol name="share" color={palette.textOnPrimary} size={18} />}
             onPress={() => void sharePicture()}
           />
         </View>

@@ -15,13 +15,10 @@ import {
   DiscoverFoodRailLoadingSkeleton,
   DiscoverStallListLoadingSkeleton,
   PopularFoodStyleSkeleton,
-  VerticalStallShowcaseLoadingSkeleton,
 } from "@/components/discover/home/DiscoverLoadingSkeletons";
 import { DiscoverSearchPlaceholder } from "@/components/discover/home/DiscoverSearchPlaceholder";
 import { PopularFoodStyleItem } from "@/components/discover/home/PopularFoodStyleItem";
-import { VerticalStallShowcaseSection } from "@/components/discover/home/VerticalStallShowcaseSection";
 import { POPULAR_FOOD_STYLES } from "@/features/discover/popularFoodStyles";
-import { buildStallShowcaseCardsFromVenues } from "@/features/discover/stallShowcase";
 import type { Bite } from "@/lib/services/types";
 import { cleanup, render } from "@/test/render";
 import type { DishDetail, VenueSummary } from "@/types/domain";
@@ -83,36 +80,6 @@ test("popularFoodStyles lists unique, searchable dishes that each carry a bowl p
   }
 });
 
-test("stallShowcase gives each stall one card led by its top dish; no photo leaves the image empty, never another dish", () => {
-  const dishes: Record<string, DishDetail[]> = {
-    v1: ["d1", "d2", "d3", "d4", "d5", "d6"].map((id) => dish(id)),
-    v2: [dish("d9", { imageUrl: "https://example.test/d9.jpg" })],
-    v3: [],
-  };
-  const byId = new Map(
-    Object.values(dishes)
-      .flat()
-      .map((entry) => [entry.id, entry]),
-  );
-  const cards = buildStallShowcaseCardsFromVenues(
-    [venue(), venue(), venue({ id: "v2", topDishId: "d9" }), venue({ id: "v3", topDishId: "" })],
-    {
-      getDishById: (id) => byId.get(id),
-      listDishesByVenue: (venueId) => dishes[venueId] ?? [],
-    },
-  );
-
-  assert.deepEqual(
-    cards.map((card) => card.id),
-    ["v1", "v2"],
-    "a repeated stall shows once and a stall with no dishes is skipped",
-  );
-  assert.equal(cards[0].heroDish.id, "d1");
-  assert.equal(cards[0].products.length, 4, "at most four dishes per card");
-  assert.equal(cards[0].imageSource, null, "no photo: the card shows the stall logo (H5-1)");
-  assert.deepEqual(cards[1].imageSource, { uri: "https://example.test/d9.jpg" });
-});
-
 test("DiscoverSearchPlaceholder is a read-only field so the whole bar opens Search", async () => {
   const view = await render(<DiscoverSearchPlaceholder isActive={false} isNarrow />);
   const input = view.container.querySelector("input");
@@ -123,7 +90,16 @@ test("DiscoverSearchPlaceholder is a read-only field so the whole bar opens Sear
 
 test("DiscoverImages falls back to a labelled placeholder when a dish has no photo", async () => {
   const view = await render(<DiscoverBiteImage bite={bite()} height={120} />);
-  assert.ok(view.findByLabel("Sliced Fish Soup photo unavailable"));
+  assert.ok(view.findByLabel("Sliced Fish Soup, no photo yet"));
+
+  const r2 = "https://media.usehungry.com/catalog/dish-assets/abc/v1";
+  const photo = await render(
+    <DiscoverBiteImage bite={{ ...bite(), photoUrl: `${r2}/detail.webp` }} height={190} />,
+  );
+  assert.ok(
+    photo.container.querySelector(`[data-uri="${r2}/detail.webp"]`),
+    "the big card shows the sharp file, not the small one",
+  );
 
   const thumbnail = await render(<DiscoverStallThumbnail venue={venue()} />);
   assert.ok(thumbnail.container.firstElementChild, "the stall thumbnail renders");
@@ -162,7 +138,7 @@ test("PopularFoodStyleItem prefetches on press-in and opens its search on press"
 test("DiscoverBiteRail shows its dishes, the reason line, and opens the full list from the title", async () => {
   const opened: string[] = [];
   const seeAll: string[] = [];
-  const layout = { cardWidth: 160, contentGap: 12, imageHeight: 100, screenWidth: 390 };
+  const layout = { contentGap: 12, screenWidth: 390 };
   const view = await render(
     <DiscoverBiteRail
       buttonId="rail"
@@ -191,90 +167,8 @@ test("DiscoverBiteRail shows its dishes, the reason line, and opens the full lis
   assert.deepEqual(seeAll, ["quickBites"]);
 });
 
-test("VerticalStallShowcaseSection shows the stall grid and opens a stall", async () => {
-  const cards = buildStallShowcaseCardsFromVenues([venue()], {
-    getDishById: () => dish("d1"),
-    listDishesByVenue: () => [dish("d1")],
-  });
-  const opened: string[] = [];
-  const view = await render(
-    <VerticalStallShowcaseSection
-      cards={cards}
-      areaPhrase="stalls in this area"
-      pageHeight={700}
-      cardWidth={358}
-      onOpenCard={(card) => opened.push(card.id)}
-      onPrefetchCard={() => undefined}
-    />,
-  );
-  assert.match(view.text(), /More stalls in this area/);
-  assert.match(view.text(), /1 stall/);
-  await view.press(view.findByLabel("Open Ah Seng Fish Soup details"));
-  assert.deepEqual(opened, ["v1"]);
-});
-
-test("a stall with no photo shows its own logo mark, not a picture of another dish (H5-1)", async () => {
-  const cards = buildStallShowcaseCardsFromVenues(
-    [
-      venue({ id: "v1", name: "Ah Seng Fish Soup" }),
-      venue({ id: "v2", name: "Lao Ban Beancurd", topDishId: "d2" }),
-      venue({ id: "v3", name: "Tian Tian Chicken Rice", topDishId: "d3" }),
-    ],
-    {
-      getDishById: (id) => dish(id),
-      listDishesByVenue: (venueId) => [
-        dish(venueId === "v1" ? "d1" : venueId === "v2" ? "d2" : "d3"),
-      ],
-    },
-  );
-  assert.ok(cards.every((card) => card.imageSource === null));
-  const view = await render(
-    <VerticalStallShowcaseSection
-      cards={cards}
-      areaPhrase="across Singapore"
-      pageHeight={700}
-      cardWidth={358}
-      onOpenCard={() => undefined}
-      onPrefetchCard={() => undefined}
-    />,
-  );
-  for (const name of ["Ah Seng Fish Soup", "Lao Ban Beancurd", "Tian Tian Chicken Rice"]) {
-    assert.ok(view.findByLabel(`${name} stall logo unavailable`), `${name} shows its logo mark`);
-  }
-  assert.equal(
-    view.container.querySelectorAll('[data-stub="expo-image.Image"]').length,
-    0,
-    "no stock photo is drawn",
-  );
-});
-
-test("a showcase card reads dish first, then stall and price, and drops the area (H5-6)", async () => {
-  const cards = buildStallShowcaseCardsFromVenues(
-    [venue({ name: "Pasta Express", unitNumber: "#01-12" })],
-    {
-      getDishById: () => dish("d1", { name: "Wild Truffle Mushroom Tagliatelle", price: 14 }),
-      listDishesByVenue: () => [
-        dish("d1", { name: "Wild Truffle Mushroom Tagliatelle", price: 14 }),
-      ],
-    },
-  );
-  const view = await render(
-    <VerticalStallShowcaseSection
-      cards={cards}
-      areaPhrase="across Singapore"
-      pageHeight={700}
-      cardWidth={358}
-      onOpenCard={() => undefined}
-      onPrefetchCard={() => undefined}
-    />,
-  );
-  const text = view.text();
-  assert.match(text, /Wild Truffle Mushroom TagliatellePasta Express · S\$14\.00/);
-  assert.doesNotMatch(text, /#01-12/, "the unit and area are left to the stall page");
-});
-
 test("the rating shows a star symbol, never a text glyph (H5 icons)", async () => {
-  const layout = { cardWidth: 160, contentGap: 12, imageHeight: 100, screenWidth: 390 };
+  const layout = { contentGap: 12, screenWidth: 390 };
   const view = await render(
     <DiscoverBiteRail
       buttonId="rail"
@@ -356,7 +250,7 @@ test("a dish-card skeleton has the frame, padding, gaps and line heights of the 
       getCardLabel={(item) => item.dishName}
       isLoading={false}
       isVisible
-      layout={{ cardWidth: 200, contentGap: 8, imageHeight: 130, screenWidth: 390 }}
+      layout={{ contentGap: 8, screenWidth: 390 }}
       onOpenBite={() => undefined}
       onPrefetchBite={() => undefined}
       onPrefetchCollection={() => undefined}
@@ -368,11 +262,11 @@ test("a dish-card skeleton has the frame, padding, gaps and line heights of the 
     />,
   );
   const skeleton = await render(
-    <DiscoverFoodRailLoadingSkeleton cardWidth={200} imageHeight={130} />,
+    <DiscoverFoodRailLoadingSkeleton cardWidth={242} imageHeight={0} />,
   );
 
   const realCard = real.container.querySelector<HTMLElement>("[role='button'][aria-label$='Soup']");
-  const skeletonCard = skeleton.container.querySelector<HTMLElement>("[style*='width: 200px']");
+  const skeletonCard = skeleton.container.querySelector<HTMLElement>("[style*='width: 242px']");
   assert.ok(realCard && skeletonCard);
   assert.deepEqual(frameOf(skeletonCard), frameOf(realCard), "same frame");
 
@@ -386,8 +280,8 @@ test("a dish-card skeleton has the frame, padding, gaps and line heights of the 
   const skeletonLines = Array.from(
     skeletonBody.querySelectorAll<HTMLElement>("[aria-label='Loading content']"),
   ).map((node) => parseFloat((node.parentElement as HTMLElement).style.height));
-  // Dish name, stall, price (and the rating when there is one): the same lines, top to bottom.
-  assert.deepEqual(skeletonLines.slice(0, 3), realLines.slice(0, 3));
+  // The dish name holds two lines, then the stall and the price: the same lines, top to bottom.
+  assert.deepEqual(skeletonLines.slice(1, 4), realLines.slice(0, 3));
 });
 
 test("the palate rail's skeleton adds the reason line the real cards show", async () => {
@@ -399,7 +293,7 @@ test("the palate rail's skeleton adds the reason line the real cards show", asyn
     view.container
       .querySelectorAll("[style*='width: 200px']")[0]
       .lastElementChild?.querySelectorAll("[aria-label='Loading content']").length;
-  assert.equal((lines(withReason) ?? 0) - (lines(plain) ?? 0), 1);
+  assert.equal((lines(withReason) ?? 0) - (lines(plain) ?? 0), 2);
 });
 
 test("the stall-list skeleton shows the logo, four text lines and a chevron, in the real row's frame", async () => {
@@ -409,12 +303,57 @@ test("the stall-list skeleton shows the logo, four text lines and a chevron, in 
   assert.equal(row.querySelectorAll("[aria-label='Loading content']").length, 6);
 });
 
-test("the stall-grid skeleton fills three rows of two cards under the real title", async () => {
-  const grid = await render(
-    <VerticalStallShowcaseLoadingSkeleton areaPhrase="near you" cardWidth={358} pageHeight={700} />,
+async function renderRail(cards: Bite[], resetKey = "first") {
+  const rail = (next: Bite[], key: string) => (
+    <DiscoverBiteRail
+      buttonId="rail"
+      canSeeAll
+      cards={next}
+      getCardLabel={(card) => `Open ${card.dishName}`}
+      isLoading={false}
+      isVisible={false}
+      layout={{ contentGap: 12, screenWidth: 390 }}
+      onOpenBite={() => undefined}
+      onPrefetchBite={() => undefined}
+      onPrefetchCollection={() => undefined}
+      onSeeAll={() => undefined}
+      rail="quickBites"
+      reasons={new Map([["d1", "Salty and rich, the way you like it"]])}
+      resetKey={key}
+      seeAllLabel="See all"
+      title="Dishes near you"
+      variant="price"
+    />
   );
-  assert.ok(grid.findByText("More near you"));
-  assert.equal(grid.container.querySelectorAll("[style*='min-height']").length >= 6, true);
-  // 6 photos + 6 names + 6 stall lines + the count.
-  assert.equal(grid.container.querySelectorAll("[aria-label='Loading content']").length, 19);
+  const view = await render(rail(cards, resetKey));
+  return { view, update: (next: Bite[], key: string) => view.rerender(rail(next, key)) };
+}
+
+const PHOTO = "https://photos.test/soup.jpg";
+
+test("a rail where no dish has a photo drops the pictures and leads with the dish name", async () => {
+  const { view, update } = await renderRail([bite(), bite({ id: "bite-2", dishId: "d2" })]);
+  const card = view.findByLabel("Open Sliced Fish Soup") as HTMLElement;
+  assert.equal(card.style.width, "242px", "62% of the screen, so the next card shows");
+  assert.doesNotMatch(view.text(), /No photo yet/);
+  assert.match(
+    view.text(),
+    /Sliced Fish SoupAh Seng Fish SoupSalty and rich, the way you like itS\$6\.80.*4\.6/,
+  );
+  // More cards arrive with a photo among them: the rail keeps its shape until its contents reset.
+  const withPhoto = [bite({ photoUrl: PHOTO }), bite({ id: "bite-2", dishId: "d2" })];
+  await update(withPhoto, "first");
+  assert.equal(view.container.querySelector(`[data-uri="${PHOTO}"]`), null);
+  await update(withPhoto, "second");
+  assert.ok(view.container.querySelector(`[data-uri="${PHOTO}"]`));
+});
+
+test("a rail with one photo keeps picture cards, and the rest say there is no photo yet", async () => {
+  const { view } = await renderRail([
+    bite({ photoUrl: PHOTO }),
+    bite({ id: "bite-2", dishId: "d2", dishName: "Ban Mian" }),
+  ]);
+  assert.ok(view.container.querySelector(`[data-uri="${PHOTO}"]`));
+  assert.equal((view.findByLabel("Open Ban Mian") as HTMLElement).style.width, "242px");
+  assert.match(view.text(), /No photo yet/);
 });

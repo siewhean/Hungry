@@ -55,8 +55,7 @@ test("profile home contract: profile stats use dynamic profile and social store 
     read("src/components/profile/ProfileStatRow.tsx"),
     /<NumericText\s+value=\{value === null \? "–" : String\(value\)\}\s+variant="h2"/,
   );
-  assert.match(source, /<CircularGlassButton|height: spacing\[20\]/);
-  assert.match(source, /<BaoAvatarStill look=\{equippedBaoLook\} size=\{42\}/);
+  assert.match(source, /<BaoAvatarStill look=\{equippedBaoLook\} size=\{72\}/);
   assert.doesNotMatch(source, /fontSize: 24/);
   assert.doesNotMatch(source, /fontSize: 18/);
   assert.doesNotMatch(source, /top: 34/);

@@ -35,7 +35,9 @@ import {
   useExperimentVariant,
 } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
-import { formatBrowseDistance } from "@/features/search/browseGrid";
+import { formatBrowseDistance, ratingPillText } from "@/features/search/browseGrid";
+import { PriceWithBasis } from "@/components/dish/PriceLabels";
+import { SearchResultRow } from "@/components/search/SearchResultRow";
 import { ResultsNotes } from "@/features/search/ResultsNotes";
 import {
   TYPEAHEAD_DISH_LIMIT,
@@ -944,10 +946,26 @@ export function DishSearchScreen() {
               </Pressable>
             </View>
             {featuredDishes.map((dish, position) => (
-              <PressableScale
+              <SearchResultRow
                 key={dish.id}
-                accessibilityRole="button"
                 accessibilityLabel={`View ${dish.name} from ${dish.venueName}`}
+                title={dish.name}
+                stallName={dish.venueName}
+                place={dish.buildingName || "Singapore"}
+                distance={
+                  featuredLocationApproximate || dish.distanceMeters == null
+                    ? undefined
+                    : formatBrowseDistance(dish.distanceMeters)
+                }
+                price={
+                  dish.price != null ? (
+                    <PriceWithBasis
+                      dish={{ price: dish.price, priceRange: "", priceBasis: dish.priceBasis }}
+                    />
+                  ) : undefined
+                }
+                rating={ratingPillText(dish.rating, dish.reviewCount)}
+                imageUrl={dish.imageUrl}
                 onPress={() => {
                   trackAnalyticsEvent("search_home_featured_opened", {
                     position,
@@ -959,89 +977,12 @@ export function DishSearchScreen() {
                     prefill: dishPrefillFrom(dish),
                   });
                 }}
-                style={[
-                  shadows.card,
-                  {
-                    alignItems: "center",
-                    backgroundColor: palette.surface,
-                    borderRadius: componentRadii.card,
-                    flexDirection: "row",
-                    gap: spacing[3],
-                    padding: spacing[3],
-                  },
-                ]}
-              >
-                {dish.imageUrl ? (
-                  <AccessibleImage
-                    source={{ uri: dish.imageUrl }}
-                    accessibilityLabel={dish.name}
-                    contentFit="cover"
-                    fallback={<FeaturedDishPlaceholder />}
-                    style={{ borderRadius: radii.md, height: 88, width: 88 }}
-                  />
-                ) : (
-                  <FeaturedDishPlaceholder />
-                )}
-                <View style={{ flex: 1, gap: spacing[1] }}>
-                  <AppText variant="bodyBold" numberOfLines={2}>
-                    {dish.name}
-                  </AppText>
-                  <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                    {dish.venueName}
-                  </AppText>
-                  <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                    {dish.buildingName || "Singapore"}
-                    {dish.distanceMeters != null
-                      ? ` · ${formatBrowseDistance(dish.distanceMeters)}`
-                      : ""}
-                  </AppText>
-                  {/* A rating with no reviews behind it is not a rating (no "0.0" star). */}
-                  <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                    {dish.rating != null && (dish.reviewCount ?? 0) > 0 ? (
-                      <>
-                        <AppSymbol name="rating" color={palette.ratingStar} size={12} />
-                        <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                          {`${dish.rating.toFixed(1)} (${dish.reviewCount})`}
-                        </AppText>
-                      </>
-                    ) : null}
-                    {dish.rating != null && (dish.reviewCount ?? 0) > 0 && dish.price != null ? (
-                      <AppText variant="micro" tone="secondary">
-                        ·
-                      </AppText>
-                    ) : null}
-                    {dish.price != null ? (
-                      <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                        {`S$${dish.price.toFixed(2)}`}
-                      </AppText>
-                    ) : null}
-                  </View>
-                </View>
-              </PressableScale>
+              />
             ))}
           </View>
         ) : null}
       </Animated.View>
     </Screen>
-  );
-}
-
-/** The tile a featured dish shows when it has no photo or its photo fails to load. */
-function FeaturedDishPlaceholder() {
-  const { palette, radii } = useHungryTheme();
-  return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: palette.orangeLight,
-        borderRadius: radii.md,
-        height: 88,
-        justifyContent: "center",
-        width: 88,
-      }}
-    >
-      <AppSymbol name="dish" color={palette.orange} size={28} />
-    </View>
   );
 }
 

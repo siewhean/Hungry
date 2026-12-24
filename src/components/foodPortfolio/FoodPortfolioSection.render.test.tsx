@@ -192,10 +192,10 @@ test("another person's portfolio: top picks, bests, diary, stalls tab, taps open
     }),
   );
   assert.ok(view.findByText("Food Portfolio"));
-  // Dishes, Stalls and Rank sit under the header; Rank opens the Leaderboard.
-  assert.ok(view.findByLabel("Dishes 3"));
-  assert.ok(view.findByLabel("Stalls 2"));
-  await view.press(view.findByLabel("Rank #7"));
+  // The counts sit in the tabs, and the rank by the title opens the Leaderboard.
+  assert.ok(view.findByLabel("Show diary, 3"));
+  assert.ok(view.findByLabel("Show stalls, 2"));
+  await view.press(view.findByTestId("food-portfolio-rank"));
   assert.deepEqual(lastNavigate(navigation), ["Leaderboard"]);
   assert.equal(view.findByTestId("food-portfolio-top-empty-2"), null, "no slots to fill on theirs");
   assert.ok(view.findByText("Top picks"));
@@ -210,7 +210,7 @@ test("another person's portfolio: top picks, bests, diary, stalls tab, taps open
   await view.press(view.findByTestId("food-portfolio-tile-c"));
   assert.deepEqual(lastNavigate(navigation), ["ActivityPostDetail", { postId: "c" }]);
 
-  await view.press(view.findByLabel("Show stalls"));
+  await view.press(view.findByLabel("Show stalls, 2"));
   assert.ok(view.findByTestId("food-portfolio-stalls"));
   assert.ok(view.findByText("Hill Street"));
   assert.ok(view.findByText("1 dish"));
@@ -230,12 +230,11 @@ test("your own portfolio: Only me shows a lock, Add a dish opens the composer, t
     }),
   );
   assert.ok(view.findByText("My bests"));
-  assert.ok(view.findByLabel("Dishes 4"), "your own diary counts Only me entries");
+  assert.ok(view.findByLabel("Show diary, 4"), "your own diary counts Only me entries");
   assert.ok(view.findByLabel("Open Dish d at Hill Street, Only me"));
   await view.press(view.findByTestId("food-portfolio-post"));
   assert.deepEqual(lastNavigate(navigation), ["Post"]);
-  // Not on the board yet: the Rank stat shows a dash.
-  assert.ok(view.findByLabel("Rank, unavailable"));
+  assert.equal(view.findByTestId("food-portfolio-rank"), null, "not on the board yet: no rank");
   // Two of three places filled: the third is a dotted slot that starts choosing.
   await view.press(view.findByTestId("food-portfolio-top-empty-2"));
   assert.ok(view.findByTestId("food-portfolio-edit-bar"));
@@ -485,4 +484,37 @@ test("Following feed from a stall page shows only that stall's dishes, and the c
   assert.equal(view.findByTestId("following-feed-post-x1"), null);
   await view.press(view.findByLabel("Showing dishes at Tian Tian. Show all dishes"));
   assert.ok(view.findByTestId("following-feed-post-x1"));
+});
+
+test("a dish without a photo shows its name on the diary tile, once under a top pick", async () => {
+  const noPhoto = bite("n", { photoUrl: "" });
+  stubPortfolio({
+    diary: [entry(noPhoto, { pickKinds: ["overall"] })],
+    picks: { topThree: [{ place: 1, post: noPhoto }], bests: [] },
+  });
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  assert.ok(view.findByTestId("food-portfolio-tile-n")?.textContent?.includes("Dish n"));
+  assert.equal(view.findByTestId("food-portfolio-top-n")?.textContent?.includes("Dish n"), false);
+});
+
+test("with no picks yet, one row starts choosing instead of three empty boxes", async () => {
+  stubPortfolio({ picks: { topThree: [], bests: [] } });
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  assert.equal(view.findByTestId("food-portfolio-top-empty-0"), null);
+  await view.press(view.findByTestId("food-portfolio-pick-top-three"));
+  assert.ok(view.findByTestId("food-portfolio-edit-bar"));
 });

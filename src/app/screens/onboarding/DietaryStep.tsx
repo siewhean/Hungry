@@ -127,7 +127,11 @@ export function DietaryStep({
         ) : null}
       </View>
       {searching && visible.length === 0 ? (
-        <EmptyState title="No match" body="Try another word, like halal, vegetarian or nuts." />
+        <EmptyState
+          kind="search"
+          title="No match"
+          body="Try another word, like halal, vegetarian or nuts."
+        />
       ) : null}
       {showBudget ? (
         <View

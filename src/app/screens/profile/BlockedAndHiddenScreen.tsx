@@ -98,6 +98,7 @@ export function BlockedAndHiddenScreen() {
         </View>
       ) : loadError ? (
         <EmptyState
+          kind="error"
           title="Couldn't load this list"
           body="Check your connection and try again."
           errorMessage={loadError}

@@ -49,13 +49,6 @@ export function OnboardingResultsScreen({ navigation }: Props) {
   useOnboardingScreenViewed("results");
   const { palette, radii, spacing } = useHungryTheme();
   const tasteVector = useProfileStore((state) => state.profile.tasteVector);
-  const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
-  const manualLocation = useLocationStore((state) => state.manualLocation);
-  const activeAreaLabel =
-    manualLocation ||
-    (usualAreaIds?.[0]
-      ? usualAreaIds[0].replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-      : "your area");
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const isAuthenticated = useSessionStore((s) => s.isAuthenticated);
@@ -132,9 +125,11 @@ export function OnboardingResultsScreen({ navigation }: Props) {
         pose={dishes.length ? "celebrate" : "clipboard"}
         lineId="results"
         text={
-          dishes.length > 0
-            ? `What I’d try in ${activeAreaLabel}.`
-            : "Your picks will show up on Home."
+          state.status === "loading"
+            ? "Finding your first picks."
+            : dishes.length > 0
+              ? "Here is what I would eat first."
+              : "Your picks will show up on Home."
         }
       />
       {state.status === "loading" ? (
@@ -164,11 +159,18 @@ export function OnboardingResultsScreen({ navigation }: Props) {
       ) : null}
       {state.status === "ready" && dishes.length === 0 ? (
         <AppText variant="bodySmall" tone="secondary">
-          No picks match your preferences in {activeAreaLabel} yet. You can continue to Home.
+          No picks match your preferences yet. You can continue to Home.
+        </AppText>
+      ) : null}
+
+      {dishes.length > 0 ? (
+        <AppText variant="bodySmall" tone="secondary">
+          From Jurong West, where Hungry starts.
         </AppText>
       ) : null}
 
       {dishes.map((dish, index) => {
+        const lead = index === 0;
         const reasons = dishReasonChips(dish.tasteVector, tasteVector);
         const price = formatDishPrice(dish);
         const detail = [
@@ -183,58 +185,79 @@ export function OnboardingResultsScreen({ navigation }: Props) {
           : pendingSavedIds.includes(dish.id);
         return (
           <StaggeredEntrance key={dish.id} index={index}>
-            <Card style={{ borderRadius: radii.lg, overflow: "hidden", padding: 0 }}>
-              <View>
-                <ResultDishPhoto dish={dish} height={150} />
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isSaved ? `Remove ${dish.name} from saved` : `Save ${dish.name}`
-                  }
-                  testID={`onboarding-result-save-${dish.id}`}
-                  onPress={() => toggleSaveResultDish(dish)}
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: palette.surface,
-                    borderRadius: radii.pill,
-                    height: 38,
-                    justifyContent: "center",
-                    position: "absolute",
-                    right: spacing[2],
-                    top: spacing[2],
-                    width: 38,
-                  }}
-                >
-                  <AppSymbol
-                    name={isSaved ? "saved" : "save"}
-                    size={18}
-                    color={isSaved ? palette.orangeText : palette.textSecondary}
-                  />
-                </PressableScale>
+            <Card
+              style={{
+                borderRadius: radii.lg,
+                flexDirection: lead ? "column" : "row",
+                overflow: "hidden",
+                padding: 0,
+              }}
+            >
+              <View style={lead ? undefined : { width: 104 }}>
+                <ResultDishPhoto dish={dish} height={lead ? 180 : 104} />
               </View>
-              <View style={{ gap: spacing[1], padding: spacing[3] }}>
-                <AppText variant="h3" numberOfLines={2}>
+              <View
+                style={{
+                  flex: lead ? undefined : 1,
+                  gap: spacing[1],
+                  justifyContent: "center",
+                  padding: spacing[3],
+                }}
+              >
+                <AppText
+                  variant={lead ? "h2" : "bodyBold"}
+                  numberOfLines={2}
+                  // Clear of the save button.
+                  style={lead ? undefined : { paddingRight: 40 }}
+                >
                   {dish.name}
                 </AppText>
                 <AppText variant="bodySmall" tone="secondary" numberOfLines={2}>
                   {detail}
                 </AppText>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
-                  {(reasons.length > 0 ? reasons : ["In your launch area"]).map((reason) => (
-                    <View
-                      key={reason}
-                      style={{
-                        backgroundColor: palette.orangeLight,
-                        borderRadius: radii.pill,
-                        paddingHorizontal: spacing[2],
-                        paddingVertical: spacing[1],
-                      }}
-                    >
-                      <AppText variant="micro">{reason}</AppText>
-                    </View>
-                  ))}
-                </View>
+                {lead && reasons.length > 0 ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
+                    {reasons.map((reason) => (
+                      <View
+                        key={reason}
+                        style={{
+                          backgroundColor: palette.orangeLight,
+                          borderRadius: radii.pill,
+                          paddingHorizontal: spacing[2],
+                          paddingVertical: spacing[1],
+                        }}
+                      >
+                        <AppText variant="micro">{reason}</AppText>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
               </View>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isSaved ? `Remove ${dish.name} from saved` : `Save ${dish.name}`
+                }
+                testID={`onboarding-result-save-${dish.id}`}
+                onPress={() => toggleSaveResultDish(dish)}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: palette.surface,
+                  borderRadius: radii.pill,
+                  height: 38,
+                  justifyContent: "center",
+                  position: "absolute",
+                  right: spacing[2],
+                  top: spacing[2],
+                  width: 38,
+                }}
+              >
+                <AppSymbol
+                  name={isSaved ? "saved" : "save"}
+                  size={18}
+                  color={isSaved ? palette.orangeText : palette.textSecondary}
+                />
+              </PressableScale>
             </Card>
           </StaggeredEntrance>
         );

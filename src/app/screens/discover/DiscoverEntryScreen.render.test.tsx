@@ -1847,7 +1847,7 @@ test("the dietary row reads further pages when the nearest dishes are all cakes"
   for (const name of shown) assert.ok(text.indexOf(name) > mealAt, `${name} comes after the meal`);
 });
 
-test("tapping the Home refresh button rotates to a fresh set of unseen dishes", async () => {
+test("pulling Home down rotates to a fresh set of unseen dishes", async () => {
   const rows = Array.from({ length: 14 }, (_, i) =>
     feedRow(i + 1, {
       venue_name: `Refresh Stall ${i + 1}`,
@@ -1865,16 +1865,15 @@ test("tapping the Home refresh button rotates to a fresh set of unseen dishes", 
     refreshEpoch: 0,
   });
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-  const refreshButton = view.findByTestId("home-refresh-button");
-  assert.ok(refreshButton, "Home refresh button should be rendered beside the search bar");
+  assert.equal(view.findByTestId("home-refresh-button"), null, "the pull is the only refresh");
   const firstEpoch = m.useHomeVarietyStore.getState().refreshEpoch;
   assert.equal(firstEpoch, 0);
 
-  await view.press(refreshButton);
+  await pullToRefresh(view.findByText("Jurong West")!);
   await view.settle();
 
   const afterState = m.useHomeVarietyStore.getState();
-  assert.equal(afterState.refreshEpoch, 1, "refreshEpoch increments on Home refresh tap");
+  assert.equal(afterState.refreshEpoch, 1, "refreshEpoch increments on a pull");
   assert.ok(
     afterState.recentShownIds.length > 0,
     "previously shown dishes are recorded immediately on refresh",

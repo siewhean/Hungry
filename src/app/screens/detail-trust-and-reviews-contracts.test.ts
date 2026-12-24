@@ -102,7 +102,7 @@ test("stall header shows rating, price, status, actions and delivery links", () 
   assert.match(read("src/components/stall/StallInteractionBar.tsx"), /label: "Directions"/);
   assert.match(stallDetail, /openMerchantContact\("phone"/);
   assert.match(stallDetail, /openMerchantContact\("email"/);
-  assert.match(stallDetail, /formatSgPhone\(merchantProfile\.contactPhone\)/);
+  assert.match(stallDetail, /value: formatSgPhone\(contactPhone\)/);
   assert.doesNotMatch(stallDetail, /label="Call"/);
   assert.match(stallDetail, /<DeliveryButtonRow/);
   assert.match(stallDetail, /cachedVenue && serviceProviderMode !== "supabase"/);

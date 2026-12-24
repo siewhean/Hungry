@@ -19,9 +19,8 @@ test("Browse Dishes and Stalls page the active catalog service with a loading st
   assert.match(source, /<ActivityIndicator color=\{palette\.orange\}/);
   assert.match(
     source,
-    /const loadingLabel = mode === "dishes" \? "Finding dishes" : "Finding stalls"/,
+    /accessibilityLabel=\{mode === "dishes" \? "Finding dishes" : "Finding stalls"\}/,
   );
-  assert.match(source, /accessibilityLabel=\{loadingLabel\}/);
   assert.match(
     source,
     /onEndReached=\{\(\) => \{\s*if \(nextCursor && !isLoadingMore && !isLoading && !(loadMoreFailed|loadMoreError)\)/,

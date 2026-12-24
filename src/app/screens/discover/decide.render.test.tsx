@@ -141,7 +141,7 @@ test("the deck is titled by the Singapore meal time, with no quiz chips, radius 
   assert.ok(view.findByLabel("Undo"));
 });
 
-test("a card with no photo is the orange plate, never a stock photo", async () => {
+test("a card with no photo is the text card, never a stock photo", async () => {
   serve([dish("a", "Chicken Rice")]);
   const view = await renderResult({ surface: "push" });
   assert.ok(view.findByTestId("decide-no-photo"));
@@ -302,7 +302,7 @@ test("a failed load says so and retries, instead of claiming no match", async ()
   });
   const view = await renderResult({ surface: "push" });
   assert.match(view.text(), /Couldn't load picks/);
-  assert.doesNotMatch(view.text(), /No match found/);
+  assert.doesNotMatch(view.text(), /Nothing within 1\.0 km yet/);
   assert.equal(events("decide_for_me_no_match").length, 0);
 
   fail = false;
@@ -357,6 +357,9 @@ test("MD-D3 with no location the result screen asks for it instead of the area p
   const view = await renderResult({ surface: "push" });
   assert.ok(view.findByTestId("location-gate"));
   assert.equal(view.findByText("Choose your area"), null);
+  // Nothing is picked yet, so nothing says it is; the back arrow is the only way out.
+  assert.doesNotMatch(view.text(), /Picked for you|Back to Discover/);
+  assert.match(view.text(), /Where are you eating\?/);
   assert.equal(searchCalls.length, 0, "nothing is searched without a location");
 });
 
@@ -406,7 +409,7 @@ test("the no-match screen is a title and a way to look further", async () => {
   serve([]);
   const view = await renderResult({ surface: "push" });
   await view.settle();
-  assert.match(view.text(), /No match found/);
+  assert.match(view.text(), /Nothing within 1\.0 km yet/);
   assert.equal(events("decide_for_me_no_match").length, 1);
   await view.press(view.findByText("Look within 2.0 km"));
   assert.equal(searchCalls.at(-1)?.radius, 2000);

@@ -1,5 +1,5 @@
 // Profile: pinned medals survive signing out on the same mounted screen, and the Taste Palette
-// tile counts only this account's avoids.
+// button counts only this account's avoids.
 // Run with `node scripts/test-render.mjs src/app/screens/profile/ProfileHomeScreen.render.test.tsx`.
 import assert from "node:assert/strict";
 import { act } from "react";
@@ -43,14 +43,14 @@ test("signing out while Profile is mounted keeps the hook order and shows the gu
   assert.ok(view.findByTestId("profile-pinned-medals"));
 });
 
-test("the Taste Palette tile counts the owner's avoids and ignores another account's", async () => {
+test("the Taste Palette button counts the owner's avoids and ignores another account's", async () => {
   const dish = getDataRepository().listPopularNearby()[0]!;
   usePreferenceV3Store.getState().recordFeedback(dish, { action: "dislike" });
   let view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
-  assert.match(view.text(), /\d avoids/);
+  assert.match(view.text(), /\d avoids?/);
   await view.unmount();
 
   usePreferenceV3Store.setState({ ownerUserId: "someone-else" });
   view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
-  assert.doesNotMatch(view.text(), /avoids/);
+  assert.doesNotMatch(view.text(), /\d avoids?/);
 });

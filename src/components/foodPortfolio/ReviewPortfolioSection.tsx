@@ -11,16 +11,11 @@ import { dishTypeWords, entryName } from "@/features/foodPortfolio/portfolioEntr
 import type { Bite } from "@/lib/services/types";
 import { useHungryTheme } from "@/theme";
 
-/** Dishes a portfolio needs before its picks show as a label on reviews. */
-export const PORTFOLIO_LABEL_MIN_DISHES = 5;
-
 export type PortfolioEntryChoice = "public" | "private";
 
 type Props = {
   enabled: boolean;
   onToggle: (enabled: boolean) => void;
-  /** A portfolio entry is a post, so it needs a photo. */
-  hasPhoto: boolean;
   visibility: PortfolioEntryChoice;
   onVisibilityChange: (visibility: PortfolioEntryChoice) => void;
   /** The dish's type ("chicken rice"); without one the dish cannot be a best. */
@@ -41,24 +36,11 @@ export function bestSwitchDescription(
     : `Your first best ${dishTypeWords(foodType)}.`;
 }
 
-function portfolioDestinationSummary({
-  enabled,
-  visibility,
-  hasPhoto,
-}: {
-  enabled: boolean;
-  visibility: PortfolioEntryChoice;
-  hasPhoto: boolean;
-}): string {
-  if (!enabled) return "Posts as a public review only.";
-  if (visibility === "private") {
-    return hasPhoto
-      ? "Private diary entry on your Profile only."
-      : "Add a photo above to save a private diary entry.";
-  }
-  return hasPhoto
-    ? "Posts to Reviews & your Food Portfolio."
-    : "Posts to Reviews · add a photo to save in Portfolio.";
+function portfolioDestinationSummary(enabled: boolean, visibility: PortfolioEntryChoice): string {
+  if (!enabled) return "Shows in Reviews only.";
+  return visibility === "private"
+    ? "Only you can see it."
+    : "Shows in Reviews and your Food Portfolio.";
 }
 
 /**
@@ -69,7 +51,6 @@ function portfolioDestinationSummary({
 export function ReviewPortfolioSection({
   enabled,
   onToggle,
-  hasPhoto,
   visibility,
   onVisibilityChange,
   foodType,
@@ -79,7 +60,7 @@ export function ReviewPortfolioSection({
 }: Props) {
   const { palette, radii, spacing } = useHungryTheme();
   const canBeBest = Boolean(foodType?.trim()) && visibility === "public";
-  const summary = portfolioDestinationSummary({ enabled, visibility, hasPhoto });
+  const summary = portfolioDestinationSummary(enabled, visibility);
 
   return (
     <GlassSurface
@@ -109,17 +90,7 @@ export function ReviewPortfolioSection({
 
       {enabled ? (
         <View style={{ gap: spacing[3] }}>
-          <View style={[styles.divider, { backgroundColor: palette.border }]} />
-
           <View style={{ gap: spacing[2] }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
-              <AppSymbol
-                name={visibility === "private" ? "profilePrivate" : "profilePublic"}
-                size={16}
-                color={palette.textSecondary}
-              />
-              <AppText variant="bodySmallBold">Who can see it</AppText>
-            </View>
             <SegmentedPillControl
               testID="review-portfolio-visibility"
               glass
@@ -130,11 +101,11 @@ export function ReviewPortfolioSection({
               value={visibility}
               onChange={onVisibilityChange}
             />
-            <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
-              {visibility === "private"
-                ? "Only you see it. It earns no points and can't be one of your bests."
-                : "Visible on Reviews and your public Food Portfolio."}
-            </AppText>
+            {visibility === "private" ? (
+              <AppText variant="micro" tone="secondary">
+                It earns no points and cannot be one of your bests.
+              </AppText>
+            ) : null}
           </View>
 
           {canBeBest && foodType ? (
@@ -165,10 +136,6 @@ export function ReviewPortfolioSection({
               </View>
             </>
           ) : null}
-
-          <AppText variant="micro" tone="muted">
-            {`Add ${PORTFOLIO_LABEL_MIN_DISHES} public dishes to unlock your taste label on reviews.`}
-          </AppText>
         </View>
       ) : null}
     </GlassSurface>
@@ -200,15 +167,5 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-  },
-  photoCue: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  addPhotoPill: {
-    minHeight: 34,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
   },
 });

@@ -15,7 +15,7 @@ test("review editor subscribes with selectors and asks for a dish on the general
   assert.doesNotMatch(review, /useReviewDraftStore\(\)/);
   assert.match(review, /const selectDish = useReviewDraftStore\(\(state\) => state\.selectDish\)/);
   assert.match(review, /<Screen\s+keyboardAvoiding\s+title=\{editorTitle\(\)\}/);
-  assert.match(review, /function editorTitle\(\): string \{\s*return "Post";/);
+  assert.match(review, /function editorTitle\(\): string \{\s*return "Review";/);
   assert.doesNotMatch(review, /title="Create Post"/);
   assert.doesNotMatch(review, /dishes\[0\]/);
   assert.match(
@@ -88,11 +88,11 @@ test("recommend is unanswered by default and derived from the rating when skippe
 test("review editor: dish required, stars optional, modal picker and protected draft", async () => {
   const review = read("src/app/screens/review/ReviewScreen.tsx");
   const order = [
-    // Dish anchor, then photo strip, star rating, and open review text in the main card.
+    // Dish anchor, then stars, words and the optional photo in the main card.
     "{dishSection}",
-    "{photoSection}",
     "{ratingSection}",
     "{textSection}",
+    "{photoSection}",
   ];
   assert.match(review, /title="Photo \(optional\)"/);
   const positions = order.map((marker) => review.indexOf(marker));
@@ -146,11 +146,11 @@ test("media picker and star rating are usable with a screen reader", () => {
   assert.match(stars, /onAccessibilityAction=/);
   assert.match(stars, /min: 0, max, now: value/);
   assert.match(stars, /`Rating, \$\{value > 0/);
-  // Grid tiles say whose review it is, of what, where and when.
-  const feed = read("src/app/screens/review/ReviewFeedScreen.tsx");
+  // Review cards say whose review it is, of what, where and when.
+  const card = read("src/components/review/ReviewFeedCard.tsx");
   assert.match(
-    feed,
-    /accessibilityLabel=\{`\$\{item\.review\.authorName\}'s review of \$\{item\.dishName\} at \$\{item\.venueName\}/,
+    card,
+    /accessibilityLabel=\{`\$\{review\.authorName\}'s review of \$\{item\.dishName\} at \$\{item\.venueName\}/,
   );
 });
 

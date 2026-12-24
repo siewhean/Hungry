@@ -289,15 +289,14 @@ export const EXPERIMENTS = {
     ],
   },
   /**
-   * Saved > Dishes list: large photo cards (control) or compact rows, about five to a screen.
-   * Read in SavedDishes once the dish list has loaded, and only for a list where most dishes have
-   * a photo (a list without photos is always rows). The PostHog flag exists and is off until
-   * launch, so everyone gets the fallback until it is switched on.
+   * Saved > Dishes list: large photo cards or compact rows. Concluded without a test: pre-launch
+   * traffic cannot reach the 1,500 per arm it needs, and most dishes have no photo, so everyone
+   * gets the rows and the photo card is gone.
    */
   saved_card_density_v1: {
     variants: ["control", "compact_rows"],
-    fallback: "control",
-    status: "running",
+    fallback: "compact_rows",
+    status: "concluded",
     surface: "saved-lists",
     hypothesis:
       "Compact rows, about five to a screen, get more saved dishes opened per Saved visit than large photo cards.",
@@ -427,13 +426,13 @@ export const EXPERIMENTS = {
     minSamplePerArm: 390,
   },
   /**
-   * Dish name and stars on Reviews grid tiles. Control keeps photo and date only (sh, 9ae387b).
-   * Exposed once a focused, non-empty live grid is on screen (ReviewFeedScreen).
+   * Dish name and stars on the Reviews page. Concluded without a test: pre-launch traffic is too
+   * small, and the photo grid is now a list of cards that always name the dish and its stars.
    */
   review_tile_labels_v1: {
     variants: ["control", "labels"],
-    fallback: "control",
-    status: "running",
+    fallback: "labels",
+    status: "concluded",
     surface: "reviews",
     hypothesis:
       "Showing the dish name and stars on Reviews grid tiles lets people pick what to open, so more exposed users open a review and go on to the dish.",
