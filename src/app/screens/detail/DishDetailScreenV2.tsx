@@ -97,6 +97,7 @@ import { DishLoadingPreview } from "@/components/dish/DishLoadingPreview";
 import { DishReviewCard } from "@/components/dish/DishReviewCard";
 import { DishReviewSummary } from "@/components/dish/DishReviewSummary";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
+import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import { DishHeroPlaceholder } from "@/components/dish/DishHeroPlaceholder";
 import {
   AddToListSymbol,
@@ -106,7 +107,6 @@ import {
   ChevronForwardSymbol,
   RatingStarSymbol,
   ShareSymbol,
-  StallPinSymbol,
   TriedOffSymbol,
   TriedOnSymbol,
 } from "@/components/dish/dishSymbols";
@@ -1817,18 +1817,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         opacity: pressed ? 0.78 : 1,
                       })}
                     >
-                      <View
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: palette.orangeLight,
-                          borderRadius: radii.pill,
-                          height: 38,
-                          justifyContent: "center",
-                          width: 38,
-                        }}
-                      >
-                        <StallPinSymbol color={palette.orange} size={18} />
-                      </View>
+                      <StallLogoMark
+                        logoUrl={sanitizeCatalogImageUrl(venue?.logoUrl)}
+                        name={venueName}
+                        size={42}
+                        borderWidth={2}
+                      />
                       <View style={{ flex: 1, gap: 2 }}>
                         <AppText variant="bodyBold" numberOfLines={2}>
                           {venueName}
