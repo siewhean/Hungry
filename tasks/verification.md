@@ -1,5 +1,15 @@
 # Hungry Verification
 
+### TASTE-PICKS-SPEED · Taste picks rank first · 2026-12-24
+
+Migration `20261224020000_taste_recommendations_rank_first` (not on staging or live). `get_taste_recommendations` ran row security's publication check on every dish on sale; it now ranks first and checks from the best dish down.
+
+- sh's Mac, synthetic lab with live's four select policies (352,000 dishes): 8 calls as guest, diner with favourites and merchant. Every row and position identical to the old function. 11 to 18 s became 0.2 to 1.2 s; a merchant list of 41,193 rows took 6.6 s (was 16.8 s).
+- Cloud lab (342,000 dishes): 18 more calls, including no place, no radius, null inputs, two diets, no match and favourites. 40 to 48 s became 0.02 to 1.3 s.
+- The old function on live is the 20261218190000 version (compared with the 2026-12-24 schema dump), so the rollback restores what live runs. Schema dump after the rollback equals the one before on both labs. Smoke passed on the cloud lab.
+- 764 tests that read migrations or smokes, typecheck, lint, rate limits and race checks passed. The migration safety check fails only for missing staging rehearsal evidence.
+- Still open: timing on live hardware, staging rehearsal, review.
+
 ### HOME-BAO-01 · Live Featured restored · 2026-12-24
 
 Physical iPhone, 02:03 SGT. Signed QA bundle SHA-256 `443db98edd912848615bdcbcdd300b005961139569ffecaff00c0faadd02e551` on `feat/ui-ux-redesign-liquid-glass` at `9d9780b7b` with working changes. The screenshot in the chat visualization directory at `iphone-20261224/featured-stalls.png` shows Polar Puffs & Cakes below Top 3 with the hero, prices, three visible tiles and a fourth partially visible, logo and Pioneer MRT Station distance. No rating was invented.
