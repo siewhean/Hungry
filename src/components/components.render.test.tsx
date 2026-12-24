@@ -515,16 +515,11 @@ test("DetailActionBar presses the right action and marks the active one", async 
 async function holdDown(view: Awaited<ReturnType<typeof render>>, target: HTMLElement | null) {
   assert.ok(target, "hold target not found");
   const init = { bubbles: true, cancelable: true, button: 0 };
-  const PointerCtor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent;
-  const down = PointerCtor
-    ? new PointerCtor("pointerdown", init)
-    : new window.MouseEvent("mousedown", init);
-  target.dispatchEvent(down);
+  // react-native-web's responder system listens for mouse/touch events, not pointer events, and jsdom
+  // 29 now defines PointerEvent, so the old "use PointerEvent when present" branch sent events nobody heard.
+  target.dispatchEvent(new window.MouseEvent("mousedown", init));
   await new Promise((resolve) => setTimeout(resolve, 600));
-  const up = PointerCtor
-    ? new PointerCtor("pointerup", init)
-    : new window.MouseEvent("mouseup", init);
-  target.dispatchEvent(up);
+  target.dispatchEvent(new window.MouseEvent("mouseup", init));
   await view.settle();
 }
 
