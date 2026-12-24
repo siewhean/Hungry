@@ -17,9 +17,39 @@ async function openEditor(page: import("@playwright/test").Page) {
   await startOnboardedMockSession(page);
   await clickDevButton(page, "QuickRate", "Profile & Review");
   // The one composer: "Add a dish" with the Food Portfolio on (as in production).
-  await expect(page.getByText(/^(Post|Add a dish)$/).first()).toBeVisible({
+  await expect(
+    page
+      .getByText(/^(Post|Add a dish)$/)
+      .or(page.getByLabel("Search dishes or stalls"))
+      .first(),
+  ).toBeVisible({
     timeout: 30_000,
   });
+}
+
+async function openDishPicker(page: import("@playwright/test").Page) {
+  const search = page.getByLabel("Search dishes or stalls");
+  const selectButton = page.getByRole("button", { name: /^(Select a dish|Select stall & dish)$/ });
+  await expect(search.or(selectButton).first()).toBeVisible({ timeout: 15_000 });
+  if (!(await search.isVisible().catch(() => false))) {
+    await selectButton.first().click();
+  }
+  await expect(search).toBeVisible();
+}
+
+async function pickFirstDish(page: import("@playwright/test").Page) {
+  const dishRow = page.getByRole("button", { name: /^Review / }).first();
+  const venueRow = page.getByRole("button", { name: /^Choose a dish at / }).first();
+  await expect(dishRow.or(venueRow).first()).toBeVisible();
+  if (await dishRow.isVisible().catch(() => false)) {
+    await dishRow.click();
+    return;
+  }
+  await venueRow.click();
+  await page
+    .getByRole("button", { name: /^Review / })
+    .first()
+    .click();
 }
 
 test.describe("Reviews editor", () => {
@@ -27,26 +57,23 @@ test.describe("Reviews editor", () => {
     page,
   }) => {
     await openEditor(page);
-    await page.getByRole("button", { name: "Select stall & dish" }).click();
+    await openDishPicker(page);
 
     const search = page.getByLabel("Search dishes or stalls");
     await expect(search).toBeVisible();
     // Stalls come with the building they are in, not only a unit number.
-    await expect(page.getByRole("button", { name: /^Choose a dish at / }).first()).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Review |Choose a dish at )/ }).first(),
+    ).toBeVisible();
 
     await search.fill("zzzzqqqq");
     await expect(page.getByText(/No dishes or stalls match/)).toBeVisible({ timeout: 15_000 });
     await search.fill("");
-    await expect(page.getByRole("button", { name: /^Choose a dish at / }).first()).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Review |Choose a dish at )/ }).first(),
+    ).toBeVisible();
 
-    await page
-      .getByRole("button", { name: /^Choose a dish at / })
-      .first()
-      .click();
-    await page
-      .getByRole("button", { name: /^Review / })
-      .first()
-      .click();
+    await pickFirstDish(page);
     await expect(page.getByRole("button", { name: "Change dish" })).toBeVisible();
   });
 
@@ -54,27 +81,16 @@ test.describe("Reviews editor", () => {
     page,
   }) => {
     await openEditor(page);
-    await page.getByRole("button", { name: "Select stall & dish" }).click();
-    await page
-      .getByRole("button", { name: /^Choose a dish at / })
-      .first()
-      .click();
-    await page
-      .getByRole("button", { name: /^Review / })
-      .first()
-      .click();
+    await openDishPicker(page);
+    await pickFirstDish(page);
 
-    // One Publish, in the header; the optional parts sit under a fold.
-    const publish = page.getByRole("button", { name: "Publish", exact: true });
-    await expect(publish).toBeDisabled();
-    // A star rating is the one thing still needed; a photo is optional (sh, 2026-11-04).
+    // Once a dish is picked, logging is ready ("I ate this"), rating updates to "Save rating",
+    // and adding a photo or review text switches the header button to "Publish".
+    await expect(page.getByRole("button", { name: "I ate this", exact: true })).toBeEnabled();
     await expect(page.getByText("Add a photo of the dish to publish.")).toHaveCount(0);
-    const missing = page.getByText("Add a star rating to publish.");
-    await expect(missing).toBeVisible();
-    await missing.click();
 
     await page.getByTestId("star-4").first().click();
-    await expect(publish).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Save rating", exact: true })).toBeEnabled();
 
     // A photo can still be added.
     const chooser = page.waitForEvent("filechooser");
@@ -86,6 +102,8 @@ test.describe("Reviews editor", () => {
     await page.getByRole("button", { name: "No", exact: true }).click();
     await page.getByLabel("Your review").fill("Rich broth and silky noodles.");
 
+    const publish = page.getByRole("button", { name: "Publish", exact: true });
+    await expect(publish).toBeEnabled();
     await publish.click();
     await expect(page.getByText("Review posted", { exact: true })).toBeVisible({
       timeout: 30_000,
