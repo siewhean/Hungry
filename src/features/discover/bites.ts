@@ -1,5 +1,6 @@
 import { isRelease01BlockedImageUrl } from "@/constants/release01";
 import { classifyDishCourse, coursePriorityRank } from "@/features/discover/dishCourse";
+import { keepMealDishes } from "@/features/discover/mealPicks";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import type { Bite, DataRepository, SearchResult } from "@/lib/services/types";
 import type { DishDetail, StallPost } from "@/types/domain";
@@ -369,7 +370,7 @@ export async function getDiscoverFeedBites(options: {
     (feed?.venues ?? []).map((venue) => [venue.id, venue.operatingHours] as const),
   );
   return {
-    bites: (feed?.results ?? []).map(searchResultToDiscoverBite),
+    bites: keepMealDishes(feed?.results ?? [], ({ dish }) => dish).map(searchResultToDiscoverBite),
     venueHours: (venueId) => hoursByVenueId.get(venueId) || undefined,
     isFallback: Boolean(feed?.isFallback),
   };

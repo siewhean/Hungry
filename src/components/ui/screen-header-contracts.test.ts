@@ -249,7 +249,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /const discoverBiteCollections = useMemo/);
   assert.match(
     discover,
-    /const discoverBaseBites = useMemo\([\s\S]*getDiscoverBites\(repository\)\.filter/,
+    /const areaBites = useMemo\([\s\S]*?getDiscoverBites\(repository\)\)\.filter\(/,
+  );
+  assert.match(
+    discover,
+    /const discoverBaseBites = useMemo\(\s*\(\) => keepMealDishes\(areaBites,/,
   );
   assert.match(discover, /getDiscoverBiteCollections\(\s*discoverBaseBites,\s*biteDishLookup,/);
   assert.match(discover, /const discoverDishById = useMemo/);

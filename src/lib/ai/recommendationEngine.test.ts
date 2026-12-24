@@ -354,3 +354,17 @@ test("appendRankedPages strictly preserves earlier pages even when later pages h
   );
   assert.equal(afterPage1[afterPage1.length - 1].dishId, "b1");
 });
+
+test("before a palate is set, the server's better meal picks lead", () => {
+  const dishes = [0.2, undefined, 0.9].map((mealScore, index) =>
+    makeDish({ id: `meal-${index}`, name: `Chicken Rice ${index}`, mealScore }),
+  );
+  const { bites } = recommendBites(dishes.map(makeBite), new Map(dishes.map((d) => [d.id, d])), {
+    tasteVector: NEUTRAL_TASTE_VECTOR,
+    mealSlot: "lunch",
+  });
+  assert.deepEqual(
+    bites.map((bite) => bite.dishId),
+    ["meal-2", "meal-0", "meal-1"],
+  );
+});
