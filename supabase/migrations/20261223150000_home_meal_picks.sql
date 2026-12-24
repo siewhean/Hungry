@@ -1,3 +1,4 @@
+-- no-rehearsal: staging lacks about 53 changes that live has, so the rehearsal cannot pass; owner (sh) approved on 2026-12-24 testing this one change on a copy of the live structure instead
 -- smoke: supabase/smoke/home_meal_picks.sql
 -- Home shows one dish per stall, and get_discovery_feed_by_location picks it without knowing what
 -- the dish is: with no photos or ratings yet the dish id decides, so drinks, sides and desserts
