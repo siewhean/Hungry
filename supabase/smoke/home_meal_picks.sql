@@ -9,9 +9,6 @@ insert into public.venues (id, building_id, name, floor, operating_hours, latitu
 values
   ('smoke-hmp-v1', 'smoke-hmp-building', 'Smoke HMP Rice Stall', '1', '09:00-17:00', 1.1500, 103.5000),
   ('smoke-hmp-v2', 'smoke-hmp-building', 'Smoke HMP Drinks Stall', '1', '09:00-17:00', 1.1500, 103.5000);
-update public.venues
-set location = st_setsrid(st_makepoint(103.5000, 1.1500), 4326)::geography
-where id like 'smoke-hmp-v%' and location is null;
 
 insert into public.dishes (
   id, venue_id, building_id, name, price, rating_avg, review_count, distance_meters,
