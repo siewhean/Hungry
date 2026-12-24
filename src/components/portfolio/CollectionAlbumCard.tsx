@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { FolderHeart, Plus } from "lucide-react-native";
+import { FolderHeart, Plus } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { AppText } from "@/components/ui/AppText";
@@ -82,7 +82,7 @@ export function NewCollectionTile({ width, onPress }: { width: number; onPress: 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="New collection"
+      accessibilityLabel="New list"
       onPress={() => {
         tapHaptic();
         onPress();
@@ -119,7 +119,7 @@ export function NewCollectionTile({ width, onPress }: { width: number; onPress: 
           <AppSymbol name="plus" fallback={Plus} size={22} color={palette.textOnOrange} />
         </View>
       </View>
-      <AppText variant="bodyBold">New collection</AppText>
+      <AppText variant="bodyBold">New list</AppText>
       <AppText variant="micro" tone="muted">
         Group dishes your way
       </AppText>

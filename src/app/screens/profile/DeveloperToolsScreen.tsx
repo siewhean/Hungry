@@ -5,6 +5,11 @@ import { useEffect, useReducer, useState } from "react";
 import { Platform, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 
+import { getRootNavigation } from "@/app/navigation/getRootNavigation";
+import type {
+  OnboardingStackParamList,
+  RootStackParamList,
+} from "@/app/navigation/navigationTypes";
 import { FeedbackSheet } from "@/components/feedback/FeedbackSheet";
 import { SettingsRow, SettingsSection } from "@/components/settings";
 import { AppSymbol, AppText, CelebrationBurst, Chip, FeedErrorBoundary } from "@/components/ui";
@@ -64,7 +69,8 @@ function Bomb(): never {
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
 
 export function DeveloperToolsScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<Parameters<typeof getRootNavigation>[0]>();
+  const rootNavigation = getRootNavigation(navigation);
   const { palette, spacing } = useHungryTheme();
   const showToast = useUIStore((state) => state.showToast);
   const lock = useDeveloperToolsStore((state) => state.lock);
@@ -139,8 +145,151 @@ export function DeveloperToolsScreen() {
 
   const recentReads = getCatalogDiagnosticsSnapshot().slice(0, 6);
 
+  const onboardingRoutes: {
+    label: string;
+    description?: string;
+    screen: keyof OnboardingStackParamList;
+    params?: OnboardingStackParamList[keyof OnboardingStackParamList];
+  }[] = [
+    {
+      label: "Replay full onboarding (Welcome)",
+      description: "Starts from Screen 1 with Bao",
+      screen: "OnboardingWelcome",
+    },
+    { label: "Name", screen: "OnboardingName" },
+    { label: "Location permission", screen: "LocationPermission" },
+    {
+      label: "Manual location picker",
+      screen: "ManualLocationPicker",
+      params: { mode: "onboarding" },
+    },
+    { label: "Usual areas", screen: "OnboardingAreas", params: { mode: "onboarding" } },
+    { label: "Meal times", screen: "OnboardingMealTimes", params: { mode: "onboarding" } },
+    { label: "Palate intro", screen: "OnboardingPalateIntro" },
+    {
+      label: "Dietary preferences",
+      screen: "DietaryPreferences",
+      params: { mode: "onboarding", initialPhase: "dietary" },
+    },
+    { label: "Taste quiz", screen: "TasteQuiz", params: { mode: "onboarding" } },
+    { label: "Dish grid", screen: "OnboardingDishGrid" },
+    { label: "Price budget", screen: "OnboardingPrice" },
+    { label: "Food openness", screen: "FoodOpenness", params: { mode: "onboarding" } },
+    { label: "Swipe deck", screen: "OnboardingSwipe" },
+    { label: "Loading", screen: "OnboardingLoading" },
+    { label: "Results", screen: "OnboardingResults" },
+    { label: "Meal picks", screen: "OnboardingMealPicks" },
+    { label: "Account / Auth", screen: "OnboardingAuth" },
+  ];
+
+  const appRoutes: {
+    label: string;
+    description?: string;
+    navigate: () => void;
+  }[] = [
+    {
+      label: "Home (Discover)",
+      description: "Includes Featured stalls & Top 3 picks",
+      navigate: () => rootNavigation.navigate("MainTabs", { screen: "Home" }),
+    },
+    {
+      label: "Search",
+      navigate: () => rootNavigation.navigate("SearchHome"),
+    },
+    {
+      label: "Discover Map",
+      navigate: () => rootNavigation.navigate("DiscoverMap"),
+    },
+    {
+      label: "Decide For Me",
+      navigate: () => rootNavigation.navigate("DecideForMeQuiz"),
+    },
+    {
+      label: "Food Styles",
+      navigate: () => rootNavigation.navigate("FoodStyles"),
+    },
+    {
+      label: "Browse Dishes",
+      navigate: () => rootNavigation.navigate("BrowseDishes"),
+    },
+    {
+      label: "Browse Stalls",
+      navigate: () => rootNavigation.navigate("BrowseStalls"),
+    },
+    {
+      label: "Bao Wardrobe",
+      description: "Switch Bao's 5 3D Rive looks & noodle badges",
+      navigate: () => rootNavigation.navigate("MascotCustomisation"),
+    },
+    {
+      label: "Taste Palette",
+      navigate: () => rootNavigation.navigate("TastePalette"),
+    },
+    {
+      label: "Passport",
+      navigate: () => rootNavigation.navigate("PassportScreen"),
+    },
+    {
+      label: "Reviews",
+      navigate: () => rootNavigation.navigate("MainTabs", { screen: "Reviews" }),
+    },
+    {
+      label: "Saved",
+      navigate: () => rootNavigation.navigate("MainTabs", { screen: "Saved" }),
+    },
+    {
+      label: "Activity Inbox",
+      navigate: () => rootNavigation.navigate("ActivityInbox"),
+    },
+    {
+      label: "Hungry+ Paywall",
+      navigate: () => rootNavigation.navigate("HungryPlusPaywall", { source: "developer_tools" }),
+    },
+  ];
+
   return (
     <ProfileScreenShell title="Developer tools" testID="developer-tools-screen">
+      <SettingsSection
+        title="Onboarding launcher"
+        description="Jump straight to any onboarding step to test Bao and data flow."
+        collapsible
+        defaultCollapsed={false}
+      >
+        {onboardingRoutes.map((item, index) => (
+          <SettingsRow
+            key={item.screen}
+            label={item.label}
+            description={item.description}
+            type="navigation"
+            isLast={index === onboardingRoutes.length - 1}
+            onPress={() =>
+              rootNavigation.navigate("OnboardingStack", {
+                screen: item.screen,
+                params: item.params,
+              } as RootStackParamList["OnboardingStack"])
+            }
+          />
+        ))}
+      </SettingsSection>
+
+      <SettingsSection
+        title="App pages"
+        description="Open any core screen directly."
+        collapsible
+        defaultCollapsed={false}
+      >
+        {appRoutes.map((item, index) => (
+          <SettingsRow
+            key={item.label}
+            label={item.label}
+            description={item.description}
+            type="navigation"
+            isLast={index === appRoutes.length - 1}
+            onPress={item.navigate}
+          />
+        ))}
+      </SettingsSection>
+
       <SettingsSection
         title="This build"
         description="Press and hold a row to copy the whole list."

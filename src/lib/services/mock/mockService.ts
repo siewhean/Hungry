@@ -17,7 +17,7 @@ import {
 } from "@/features/auth/mockAuth";
 import { PROFILE_BIO_MAX_LENGTH } from "@/features/profile/profileBio";
 import { validateDisplayName } from "@/features/profile/profileName";
-import { normalizeReviewPatch } from "@/features/review/reviewEdit";
+import { normalizeReviewPatch, normalizeReviewTags } from "@/features/review/reviewEdit";
 import { REVIEW_SEARCH_MIN_LENGTH, reviewMatchesQuery } from "@/features/review/reviewSearch";
 import { MERCHANT_DEEP_LINKS } from "@/features/merchant/merchantDeepLinks";
 import { buildMerchantInsights, buildWeeklySummaryInsight } from "@/features/merchant/insightRules";
@@ -653,6 +653,15 @@ function isMockInboxReviewModerationHidden(interaction: CustomerInteraction): bo
  * Mirrors the Supabase review read policies: hide report-threshold reviews from everyone but
  * their author, blocked authors, and reviews the viewer reported.
  */
+function recomputeMockDishRating(dish: (typeof dishes)[number]) {
+  const rated = dish.reviews.filter((review) => review.rating >= 1 && review.rating <= 5);
+  dish.reviewCount = rated.length;
+  dish.rating =
+    rated.length > 0
+      ? Math.round((rated.reduce((sum, review) => sum + review.rating, 0) / rated.length) * 10) / 10
+      : 0;
+}
+
 /** The dish holding the signed-in user's own review; throws like the RLS-scoped update. */
 function findMockOwnReviewDish(reviewId: string, action: "edit" | "delete") {
   const dish = dishes.find((item) =>
@@ -1786,6 +1795,10 @@ export const hungryService: HungryService = {
       return resolve(undefined);
     },
 
+    async getAccountIdentity() {
+      return { email: "", providers: ["email"] };
+    },
+
     async canChangePassword() {
       return resolve(_isAuthenticated && _authProvider === "email");
     },
@@ -2076,6 +2089,16 @@ export const hungryService: HungryService = {
       return resolve(dishes.filter((d) => d.venueId === venueId));
     },
 
+    async listDishesForVenues(venueIds) {
+      const allowed = new Set(venueIds);
+      const grouped: Record<string, DishDetail[]> = {};
+      for (const dish of dishes) {
+        if (!allowed.has(dish.venueId)) continue;
+        (grouped[dish.venueId] ??= []).push(dish);
+      }
+      return resolve(grouped);
+    },
+
     async listPopularNearby(_lat?, _lng?) {
       return resolve([...dishes].sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 6));
     },
@@ -2204,7 +2227,7 @@ export const hungryService: HungryService = {
           caption: draft.portfolio.caption,
           tags: draft.tags,
           tasteStamp: draft.portfolio.tasteStamp,
-          rating: draft.rating,
+          rating: draft.rating ?? 0,
           author: draft.portfolio.author,
         });
         if (draft.portfolio.visibility === "private") {
@@ -2213,6 +2236,28 @@ export const hungryService: HungryService = {
         }
         portfolioPostId = bite.id;
         if (draft.clientReviewId) _mockReviewEntryIds.set(draft.clientReviewId, bite.id);
+      }
+      // Mock: persist submitted review on the dish so feed, dish detail & cross-user reads see it.
+      const targetDish = dishes.find((item) => item.id === draft.dishId);
+      if (targetDish) {
+        const reviewId = draft.clientReviewId ?? `mock-review-${Date.now()}`;
+        if (!targetDish.reviews.some((item) => item.id === reviewId)) {
+          const newReview = {
+            id: reviewId,
+            authorId: _profile.id,
+            authorName: _profile.displayName,
+            authorAvatarUrl: _profile.avatarUrl,
+            rating: draft.rating ?? 0,
+            createdAt: new Date().toISOString(),
+            text: draft.text ?? "",
+            tags: normalizeReviewTags(draft.tags ?? []),
+            wouldRecommend: draft.wouldRecommend ?? true,
+            photos: draft.photos ?? [],
+            helpfulCount: 0,
+          };
+          targetDish.reviews = [newReview, ...targetDish.reviews];
+          recomputeMockDishRating(targetDish);
+        }
       }
       // Mock: persist the reviewed dish into the in-memory profile
       if (!_profile.reviewedDishIds.includes(draft.dishId)) {
@@ -2279,14 +2324,18 @@ export const hungryService: HungryService = {
       const dish = findMockOwnReviewDish(reviewId, "edit");
       const normalized = normalizeReviewPatch(patch);
       dish.reviews = dish.reviews.map((review) =>
-        review.id === reviewId ? { ...review, ...normalized } : review,
+        review.id === reviewId
+          ? { ...review, ...normalized, editedAt: new Date().toISOString() }
+          : review,
       );
+      recomputeMockDishRating(dish);
       return resolve(undefined);
     },
 
-    async deleteReview(reviewId) {
+    async deleteReview(reviewId, _options) {
       const dish = findMockOwnReviewDish(reviewId, "delete");
       dish.reviews = dish.reviews.filter((review) => review.id !== reviewId);
+      recomputeMockDishRating(dish);
       _helpfulReviewIds.delete(reviewId);
       _mockDeletedReviewIds.add(reviewId);
       return resolve(undefined);
@@ -2496,6 +2545,12 @@ export const hungryService: HungryService = {
     },
   },
 
+  feedback: {
+    async submit() {
+      return "sent";
+    },
+  },
+
   push: {
     async getPreferences() {
       return resolve({ ..._pushPreferences });
@@ -2664,6 +2719,10 @@ export const hungryService: HungryService = {
           showFoodContextOverlay: draft.showFoodContextOverlay,
         }),
       );
+      if (draft.visibility === "private") {
+        _mockPrivatePostIds.add(newBite.id);
+        await setPublishedStallPostVisibility(newBite.id, "private");
+      }
       return resolve(newBite);
     },
 
@@ -5384,6 +5443,15 @@ export const hungryService: HungryService = {
     },
     async markAllActivityRead() {
       return resolve(0);
+    },
+  },
+
+  mascot: {
+    async recordDishTry(_costumeSlug: string, _dishId: string) {
+      return resolve(undefined);
+    },
+    async equipCostume(_costumeSlug: string | null) {
+      return resolve(undefined);
     },
   },
 };

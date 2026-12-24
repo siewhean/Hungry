@@ -14,14 +14,17 @@ import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 // Runs right after sign-in, before the account's favourites have loaded; the server
 // toggle deletes an existing save, so check the server's list first. Resolves false
 // when the account's saves could not be read or the save itself failed.
-export async function saveDishAfterSignIn(dish: DishDetail): Promise<boolean> {
+export async function saveDishAfterSignIn(
+  dish: DishDetail,
+  stillCurrent: () => boolean = () => true,
+): Promise<boolean> {
   const savedIds = await getHungryService()
     .profile.getFavouriteDishIds()
     .catch((error: unknown) => {
       reportError(error, { screen: "finish_guest_action", action: "read_favourites" });
       return null;
     });
-  if (!savedIds) return false;
+  if (!savedIds || !stillCurrent()) return false;
   if (savedIds.includes(dish.id)) return true;
   const profile = useProfileStore.getState();
   if (profile.profile.favouriteDishIds.includes(dish.id)) return true;
@@ -58,8 +61,13 @@ export type DishTriedResult = { saved: boolean; pointsAwarded: number; stallMark
 export async function markDishTried(
   dish: { id: string; venueId: string },
   facts: TriedDishFacts,
+  stillCurrent: () => boolean = () => true,
 ): Promise<DishTriedResult> {
-  if (!(await useProfileStore.getState().setDishTried(dish.id, true))) {
+  if (
+    !stillCurrent() ||
+    !(await useProfileStore.getState().setDishTried(dish.id, true)) ||
+    !stillCurrent()
+  ) {
     return { saved: false, pointsAwarded: 0, stallMarkFailed: false };
   }
   const userId = useProfileStore.getState().profile.id;
@@ -70,6 +78,7 @@ export async function markDishTried(
   await stalls.loadInteractions(userId).catch((error: unknown) => {
     reportError(error, { screen: "DishDetail", action: "load_stall_interactions" });
   });
+  if (!stillCurrent()) return { saved: false, pointsAwarded: 0, stallMarkFailed: false };
   if (useStallInteractionStore.getState().getInteraction(dish.venueId)?.isTried) {
     return { saved: true, pointsAwarded: 0, stallMarkFailed: false };
   }
@@ -131,6 +140,7 @@ export async function followStallAfterSignIn(stallId: string) {
 export async function saveStallAfterSignIn(
   stallId: string,
   onNewlySaved?: () => void,
+  stillCurrent: () => boolean = () => true,
 ): Promise<boolean> {
   const userId = useProfileStore.getState().profile.id;
   const stalls = useStallInteractionStore.getState();
@@ -141,7 +151,7 @@ export async function saveStallAfterSignIn(
       reportError(error, { screen: "finish_guest_action", action: "load_stall_interactions" });
       return false;
     });
-  if (!loaded) return false;
+  if (!loaded || !stillCurrent()) return false;
   if (useStallInteractionStore.getState().interactions[stallId]?.isSaved) return true;
   return stalls
     .toggleSaved(userId, stallId)

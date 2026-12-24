@@ -17,7 +17,7 @@ import {
   MoreHorizontal,
   PlayCircle,
   Send,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 import type { NavigationProp } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

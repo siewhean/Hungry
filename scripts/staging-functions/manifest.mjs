@@ -75,7 +75,7 @@ export const FUNCTIONS = [
     guard: "worker",
     tokenEnv: "NOTIFICATION_WORKER_TOKEN",
     required: ["NOTIFICATION_WORKER_TOKEN"],
-    optional: ["EXPO_ACCESS_TOKEN"],
+    optional: ["EXPO_ACCESS_TOKEN", "RESEND_API_KEY", "RESEND_FROM", "FEEDBACK_INBOX_TO", "REPORT_DIGEST_TO"],
   },
   {
     // tag-dishes calls the AI provider: GEMINI_API_KEY, or AI_PROVIDER=anthropic + ANTHROPIC_API_KEY.

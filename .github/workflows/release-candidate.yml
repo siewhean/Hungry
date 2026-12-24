@@ -127,6 +127,13 @@ jobs:
             test -n "${!name}" || { echo "Required release-candidate secret ${name} is unavailable." >&2; exit 1; }
           done
 
+      - name: Require Mapbox release configuration
+        env:
+          EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ vars.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN || secrets.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN }}
+          RNMAPBOX_MAPS_DOWNLOAD_TOKEN: ${{ secrets.RNMAPBOX_MAPS_DOWNLOAD_TOKEN }}
+          HUNGRY_MAPBOX_NATIVE_DOWNLOAD_REQUIRED: ${{ vars.HUNGRY_MAPBOX_NATIVE_DOWNLOAD_REQUIRED }}
+        run: bash scripts/check-mapbox-release.sh
+
       # Self-hosted Supabase: target the database by connection string (no linked cloud project).
       - name: Supabase migration dry run
         env:

@@ -1,3 +1,9 @@
+import { isDishIntentTransportAvailable } from "@/lib/services/waveAccountOperations";
+import {
+  flushMutationOutbox,
+  overlayPendingDishMembership,
+  useMutationOutboxStore,
+} from "./useMutationOutboxStore";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -7,6 +13,9 @@ import {
   processExplicitFeedback,
   type ExplicitFeedbackEvent,
 } from "@/lib/ai/tasteEngine";
+import { updateTasteClusters, type TasteCluster } from "@/lib/ai/multiInterestTaste";
+import { resolveSearchQueryToIntent } from "@/lib/ai/searchIntentVector";
+import { getCurrentMealSlot } from "@/features/discover/mealTime";
 import {
   getDataRepository,
   getHungryService,
@@ -72,6 +81,7 @@ export interface ProvisionalOnboardingMigration {
   userId: string;
   onboardingVersion: 1;
   capturedAt: string;
+  displayName?: string;
   tasteProfile?: TasteProfile;
   /**
    * The blended profile computed once against the saved account profile, so a
@@ -137,11 +147,27 @@ function withNeutralTasteProfile(profile: UserProfile): UserProfile {
   };
 }
 
+export interface LikedDishSummary {
+  dishId: string;
+  name: string;
+  cuisineTags: string[];
+  foodTypeTag?: string;
+  tasteVector: TasteVector;
+  tasteConfidence?: number;
+  updatedAt: string;
+}
+
+const MAX_LIKED_DISH_SUMMARIES = 100;
+
 interface ProfileState {
   profile: UserProfile;
   /** Extended taste profile with psychometric secondary axes */
   tasteProfile: TasteProfile;
   tasteInteractionEvents: TasteInteractionEvent[];
+  /** Bounded cache of liked/reviewed dish metadata so cross-area affinity works everywhere. */
+  likedDishSummaries: Record<string, LikedDishSummary>;
+  /** Multi-interest taste cluster centroids (max 4, Pinterest PinnerSage pattern). */
+  tasteClusters: TasteCluster[];
   reviewEntries: Record<
     string,
     { rating: number; text: string; tags: string[]; createdAt: string }
@@ -233,6 +259,7 @@ const FEEDBACK_CONFIDENCE_DELTAS: Record<ExplicitFeedbackEvent["type"], number> 
   rating_3_star: 0.01,
   rating_2_star: 0.015,
   rating_1_star: 0.02,
+  logged: 0.015,
   hawker_tag_positive: 0.01,
   hawker_tag_negative: 0.01,
   search_query: 0.003,
@@ -328,6 +355,7 @@ function clampConfidence(value: number) {
 }
 
 function getRatingFeedbackType(rating: number): ExplicitFeedbackEvent["type"] {
+  if (rating <= 0) return "logged";
   if (rating >= 5) return "rating_5_star";
   if (rating >= 4) return "rating_4_star";
   if (rating >= 3) return "rating_3_star";
@@ -496,7 +524,9 @@ function getSearchInteractionVector(profile: UserProfile, query?: string) {
     )
     .slice(0, 5);
 
-  if (matchingDishes.length === 0) return undefined;
+  if (matchingDishes.length === 0) {
+    return resolveSearchQueryToIntent(normalizedQuery)?.tasteVector;
+  }
   return averageTasteVectors(
     matchingDishes.map((dish) => dish.tasteVector),
     profile.tasteVector,
@@ -522,6 +552,8 @@ export const useProfileStore = create<ProfileState>()(
       ),
       tasteProfile: NEUTRAL_TASTE_PROFILE,
       tasteInteractionEvents: [],
+      likedDishSummaries: {},
+      tasteClusters: [],
       reviewEntries: {},
       provisionalOnboardingMigration: undefined,
       favouritesRehydrationFailed: false,
@@ -578,8 +610,25 @@ export const useProfileStore = create<ProfileState>()(
           });
       },
       applyProfile: (profile) => {
+        const favouriteDishIds = overlayPendingDishMembership(
+          profile.id,
+          "save",
+          profile.favouriteDishIds,
+        );
+        const reviewedDishIds = overlayPendingDishMembership(
+          profile.id,
+          "tried",
+          profile.reviewedDishIds,
+        );
         set({
-          profile: withNeutralTasteProfile(ensureSupabaseCompatibleProfile(profile)),
+          profile: withNeutralTasteProfile(
+            ensureSupabaseCompatibleProfile({
+              ...profile,
+              favouriteDishIds,
+              reviewedDishIds,
+              stats: { ...profile.stats, favouritesCount: favouriteDishIds.length },
+            }),
+          ),
           tasteProfile: profile.tasteProfile ?? {
             ...NEUTRAL_TASTE_PROFILE,
             vector: profile.tasteVector,
@@ -629,16 +678,17 @@ export const useProfileStore = create<ProfileState>()(
               if (!session.isAuthenticated || session.authenticatedUserId !== targetUserId) {
                 return;
               }
+              const visibleIds = overlayPendingDishMembership(targetUserId, "save", ids);
               set((state) => {
                 if (state.profile.id !== targetUserId) return {};
                 return {
                   favouritesRehydrationFailed: false,
                   profile: withNeutralTasteProfile({
                     ...state.profile,
-                    favouriteDishIds: ids,
+                    favouriteDishIds: visibleIds,
                     stats: {
                       ...state.profile.stats,
-                      favouritesCount: ids.length,
+                      favouritesCount: visibleIds.length,
                     },
                   }),
                 };
@@ -790,6 +840,14 @@ export const useProfileStore = create<ProfileState>()(
         }
         if (getServiceProvider().mode === "mock") {
           pendingFavouriteDishToggles.delete(dishId);
+          trackFavouriteResult(!wasFavourite);
+          return { status: wasFavourite ? "removed" : "saved" };
+        }
+
+        if (ownerUserId && isStillOwner() && isDishIntentTransportAvailable()) {
+          useMutationOutboxStore.getState().enqueue(ownerUserId, "save", dishId, !wasFavourite);
+          pendingFavouriteDishToggles.delete(dishId);
+          void flushMutationOutbox(ownerUserId);
           trackFavouriteResult(!wasFavourite);
           return { status: wasFavourite ? "removed" : "saved" };
         }
@@ -1154,9 +1212,22 @@ export const useProfileStore = create<ProfileState>()(
         }),
       setDishTried: async (dishId, tried) => {
         const previousIds = get().profile.reviewedDishIds;
-        if (tried) get().addReviewedDish(dishId);
-        else get().removeReviewedDish(dishId);
+        if (tried) {
+          get().addReviewedDish(dishId);
+          const knownDish = getDataRepository().getDishById(dishId);
+          if (knownDish) {
+            const { useMascotStore } =
+              require("./useMascotStore") as typeof import("./useMascotStore");
+            useMascotStore.getState().recordDishTry(knownDish);
+          }
+        } else get().removeReviewedDish(dishId);
         if (!shouldSyncAuthenticatedProfile(get().profile)) return true;
+        const ownerId = getSessionStoreState().authenticatedUserId;
+        if (ownerId && ownerId === get().profile.id && isDishIntentTransportAvailable()) {
+          useMutationOutboxStore.getState().enqueue(ownerId, "tried", dishId, tried);
+          void flushMutationOutbox(ownerId);
+          return true;
+        }
         try {
           const savedIds = await getHungryService().profile.setDishTried(dishId, tried);
           set((state) => ({ profile: { ...state.profile, reviewedDishIds: savedIds } }));
@@ -1274,6 +1345,48 @@ export const useProfileStore = create<ProfileState>()(
             applied: true,
           });
 
+          const isPositiveClusterSignal =
+            feedbackType === "saved" ||
+            feedbackType === "dish_like" ||
+            feedbackType === "dish_result_click" ||
+            feedbackType === "hawker_tag_positive" ||
+            feedbackType === "rating_4_star" ||
+            feedbackType === "rating_5_star";
+
+          const nowIso = new Date().toISOString();
+          const nextClusters = isPositiveClusterSignal
+            ? updateTasteClusters(
+                state.tasteClusters,
+                interactionVector,
+                feedbackType === "rating_5_star" || feedbackType === "saved" ? 1.25 : 0.85,
+                getCurrentMealSlot(),
+                nowIso,
+              )
+            : state.tasteClusters;
+
+          let nextSummaries = state.likedDishSummaries;
+          if (isPositiveClusterSignal && input.dish?.id) {
+            const merged: Record<string, LikedDishSummary> = {
+              ...state.likedDishSummaries,
+              [input.dish.id]: {
+                dishId: input.dish.id,
+                name: input.dish.name,
+                cuisineTags: input.dish.cuisineTags ?? [],
+                foodTypeTag: input.dish.foodTypeTag,
+                tasteVector: input.dish.tasteVector,
+                tasteConfidence: input.dish.tasteConfidence,
+                updatedAt: nowIso,
+              },
+            };
+            const entries = Object.entries(merged);
+            if (entries.length > MAX_LIKED_DISH_SUMMARIES) {
+              entries.sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt));
+              nextSummaries = Object.fromEntries(entries.slice(0, MAX_LIKED_DISH_SUMMARIES));
+            } else {
+              nextSummaries = merged;
+            }
+          }
+
           return {
             profile: {
               ...state.profile,
@@ -1284,6 +1397,8 @@ export const useProfileStore = create<ProfileState>()(
               ...state.tasteProfile,
               vector: updatedTasteVector,
             },
+            tasteClusters: nextClusters,
+            likedDishSummaries: nextSummaries,
             tasteInteractionEvents: appendTasteEvent(state.tasteInteractionEvents, event),
           };
         });
@@ -1323,6 +1438,8 @@ export const useProfileStore = create<ProfileState>()(
           ),
           tasteProfile: NEUTRAL_TASTE_PROFILE,
           tasteInteractionEvents: [],
+          likedDishSummaries: {},
+          tasteClusters: [],
           reviewEntries: {},
           provisionalOnboardingMigration: undefined,
           favouritesRehydrationFailed: false,
@@ -1388,10 +1505,11 @@ function getAffinitySignal(
 export function selectFoodHistoryRows(
   state: Pick<ProfileState, "foodHistory" | "profile">,
 ): UserDishAffinity[] {
-  const repository = getDataRepository();
+  const isSupabase = getServiceProvider().mode === "supabase";
+  const repository = isSupabase ? undefined : getDataRepository();
   return mergeFoodHistory(
     state.foodHistory,
-    deriveLocalFoodHistory(state.profile, (dishId) => repository.getDishById(dishId)),
+    deriveLocalFoodHistory(state.profile, (dishId) => repository?.getDishById(dishId)),
   );
 }
 

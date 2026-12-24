@@ -49,7 +49,7 @@ export function OnboardingPalateRevealScreen({ navigation }: Props) {
         />
       }
     >
-      <MascotLine pose="celebrate" lineId="palate-reveal" text={line} />
+      <MascotLine pose="thinking" lineId="palate-reveal" text={line} />
       {example ? (
         <AppText variant="bodyBold" style={{ textAlign: "center" }}>
           {example}

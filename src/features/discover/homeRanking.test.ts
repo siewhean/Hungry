@@ -21,6 +21,7 @@ function dish(id: string, overrides: Partial<DishDetail> = {}): DishDetail {
     reviewCount: 3,
     price: 5,
     tasteVector: NEUTRAL,
+    tasteConfidence: 0.9,
     dietaryFlags: [],
     ...overrides,
   } as DishDetail;

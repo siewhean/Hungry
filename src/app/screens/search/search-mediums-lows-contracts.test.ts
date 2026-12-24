@@ -136,10 +136,10 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   assert.match(grid, /\+\$\{outlets\} \$\{outlets === 1 \? "outlet" : "outlets"\}/);
   // M10: ways forward from an empty result.
   const emptyState = read("src/features/search/SearchEmptyState.tsx");
-  assert.match(grid, /onClearFilters=\{filterCount \? clearFilters : undefined\}/);
+  assert.match(grid, /onClearFilters=\{shownFilterCount \? clearFilters : undefined\}/);
   assert.match(grid, /onWiden=\{radiusInPlay \?/);
   assert.match(emptyState, /label="Clear filters"/);
-  assert.match(emptyState, /label="Search all Singapore"/);
+  assert.match(emptyState, /label="Search all of Singapore"/);
   assert.match(emptyState, /Did you mean "\$\{suggestedQuery\}"\?/);
   // L8: the field can grow with the system font size, and takes at most 80 characters.
   assert.match(grid, /minHeight: 48/);
@@ -151,7 +151,10 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   // L12: one stable press handler; the live query is read from a ref when a card is tapped.
   assert.match(grid, /onOpen=\{handleOpen\}/);
   assert.match(grid, /queryRef\.current \|\| undefined/);
-  assert.doesNotMatch(grid, /onPress=\{\(\) => \{\s*navigation\.navigate\("CatalogRawDetail"/);
+  assert.doesNotMatch(
+    grid,
+    /onPress=\{\(\) => \{\s*navigation\.navigate\("(DishDetail|StallDetail)"/,
+  );
   // L4/L9: no v1-only prop, clearer loading text, one verification badge.
   assert.doesNotMatch(grid, /estimatedItemSize|@ts-ignore/);
   assert.match(grid, /Finding dishes/);
@@ -178,8 +181,11 @@ test("M8: one search event for guests and members; zero results only for submitt
     grid,
     /allowSearchHistory \? \{ query: committedQuery\.slice\(0, CATALOG_QUERY_MAX_CHARS\) \}/,
   );
-  // The Halal chip is reported as "dietary".
-  assert.match(grid, /filter === "Halal" \? "dietary" : filter/);
+  // Dietary chips (Halal, Vegetarian, Vegan) are reported as "dietary".
+  assert.match(
+    grid,
+    /filter === "Halal" \|\| filter === "Vegetarian" \|\| filter === "Vegan" \? "dietary" : filter/,
+  );
   assert.doesNotMatch(read("src/store/useSearchStore.ts"), /search_submitted/);
 });
 
@@ -188,7 +194,8 @@ test("L6/L7: recents come from submitted queries, and a Discover chip logs only 
   const home = read("src/app/screens/search/DishSearchScreen.tsx");
   const discover = read("src/app/screens/discover/DiscoverHomeScreen.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
-  assert.match(grid, /if \(options\.remember\) rememberSearch\(committed\)/);
+  assert.match(grid, /if \(options\.remember\) setRecentSubmission\(committed\)/);
+  assert.match(grid, /resultsSettled && items\.length > 0 && !isOfflineCopy/);
   assert.match(grid, /remember: !fromDiscoverChip/);
   assert.match(discover, /source: "discover_chip"/);
   assert.doesNotMatch(discover, /rememberSearch/);

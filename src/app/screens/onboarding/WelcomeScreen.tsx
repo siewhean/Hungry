@@ -6,8 +6,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
-import { AccessibleImage, AppSymbol, AppText, Button, type AppSymbolName } from "@/components/ui";
-import { HUNGRY_LOGO_ICON, HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
+import { Mascot } from "@/components/onboarding/Mascot";
+import { AppSymbol, AppText, Button, type AppSymbolName } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { clearPendingDishSave } from "@/features/auth/pendingDishSave";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
@@ -15,6 +15,10 @@ import { AnalyticsConsentDialog } from "@/features/privacy/AnalyticsConsentDialo
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useRiseIn } from "@/lib/motion/uiMotion";
 import { useConsentStore } from "@/store/useConsentStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { useLocationStore } from "@/store/useLocationStore";
+import { useProfileStore } from "@/store/useProfileStore";
+import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useHungryTheme } from "@/theme";
 import { trackOnboardingStepViewed } from "./OnboardingProgress";
@@ -29,7 +33,10 @@ const VALUE_PROPS: { symbol: AppSymbolName; text: string }[] = [
 ];
 
 export function WelcomeScreen({ navigation }: Props) {
-  const { palette } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
+  const [choosingArea, setChoosingArea] = useState(false);
+  const [areaId, setAreaId] = useState("jurong-west");
+  const [budget, setBudget] = useState<number>();
   const insets = useSafeAreaInsets();
   const setReturningAccountIntent = useSessionStore((state) => state.setReturningAccountIntent);
   const { height: SCREEN_H } = useWindowDimensions();
@@ -70,6 +77,76 @@ export function WelcomeScreen({ navigation }: Props) {
     getRootNavigation(navigation).navigate("AuthStack", { screen: "Login" });
   };
 
+  if (choosingArea) {
+    const chooseArea = () => {
+      const area = SORTED_SINGAPORE_AREAS.find(({ id }) => id === areaId);
+      if (!area) return;
+      useLocationStore.getState().setManualSelection(area.name, area.coordinate);
+      useProfileStore.getState().setMaxDishBudget(budget, { surface: "onboarding" });
+      const answers = useOnboardingAnswersStore.getState();
+      if (!answers.usualAreaIds.includes(area.id)) answers.toggleUsualArea(area.id);
+      useSessionStore.getState().startGuestBrowsing();
+    };
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: palette.bg,
+          paddingHorizontal: spacing[4],
+          paddingTop: insets.top + spacing[4],
+          paddingBottom: insets.bottom + spacing[4],
+          gap: spacing[3],
+        }}
+      >
+        <Button label="Back" variant="ghost" onPress={() => setChoosingArea(false)} />
+        <AppText variant="h2" accessibilityRole="header">
+          Where would you like to eat?
+        </AppText>
+        <ScrollView accessibilityRole="radiogroup">
+          {SORTED_SINGAPORE_AREAS.map(({ id, name }) => (
+            <Pressable
+              key={id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: id === areaId }}
+              onPress={() => setAreaId(id)}
+              style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing[2] }}
+            >
+              <AppText tone={id === areaId ? "default" : "secondary"}>
+                {id === areaId ? `✓ ${name}` : name}
+              </AppText>
+            </Pressable>
+          ))}
+        </ScrollView>
+        <AppText variant="bodyBold">Price per dish</AppText>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Price per dish"
+          style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
+        >
+          {[
+            { label: "Any price", value: undefined },
+            { label: "Up to S$5", value: 5 },
+          ].map(({ label, value }) => (
+            <Pressable
+              key={label}
+              accessibilityRole="radio"
+              accessibilityLabel={label}
+              accessibilityState={{ checked: budget === value }}
+              aria-checked={budget === value}
+              onPress={() => setBudget(value)}
+              style={{ minHeight: 44, paddingHorizontal: spacing[2], justifyContent: "center" }}
+            >
+              <AppText tone={budget === value ? "accent" : "secondary"}>
+                {budget === value ? `✓ ${label}` : label}
+              </AppText>
+            </Pressable>
+          ))}
+        </View>
+        <Button label="Continue" onPress={chooseArea} />
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: palette.bg }}>
       {/* The content scrolls (large text sizes); the Get started button stays pinned below it. */}
@@ -84,37 +161,41 @@ export function WelcomeScreen({ navigation }: Props) {
         }}
       >
         <Animated.View style={entrance}>
-          {/* Logo + wordmark */}
-          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.06 }}>
-            <AccessibleImage
-              source={HUNGRY_LOGO_ICON}
-              contentFit="contain"
-              accessibilityLabel="Hungry logo"
-              style={{
-                width: HUNGRY_LOGO_STANDARD_SIZE,
-                height: HUNGRY_LOGO_STANDARD_SIZE,
-                marginBottom: 12,
-              }}
+          {/* Header Bao mascot + wordmark */}
+          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.03 }}>
+            <Mascot
+              pose="wave"
+              size={118}
+              showAura
+              testID="welcome-bao-mascot"
+              accessibilityLabel="Bao, your Hungry guide"
             />
-            <AppText variant="displaySm" style={{ letterSpacing: -0.5 }}>
+            <AppText variant="h3" style={{ letterSpacing: -0.2, marginTop: spacing[2] }}>
               Hungry
             </AppText>
-            <AppText variant="bodySmall" tone="secondary" style={{ marginTop: 4 }}>
+            <AppText variant="bodySmall" tone="secondary" style={{ marginTop: spacing[1] }}>
               {"Singapore's dish-first food app"}
             </AppText>
           </View>
 
           {/* Headline */}
-          <View style={{ marginTop: SCREEN_H * 0.07 }}>
-            <AppText variant="display" accessibilityRole="header" style={{ marginBottom: 10 }}>
+          <View style={{ marginTop: SCREEN_H * 0.06 }}>
+            <AppText
+              variant="display"
+              accessibilityRole="header"
+              style={{ marginBottom: spacing[2.5] }}
+            >
               {"Find the dish.\nNot just the\nrestaurant."}
             </AppText>
           </View>
 
           {/* Value props */}
-          <View style={{ marginTop: 28, gap: 14 }}>
+          <View style={{ marginTop: spacing[6], gap: spacing[3] }}>
             {VALUE_PROPS.map((item) => (
-              <View key={item.text} style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+              <View
+                key={item.text}
+                style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}
+              >
                 {/* Decorative symbol: screen readers read the text beside it only. */}
                 <View
                   accessibilityElementsHidden
@@ -122,13 +203,13 @@ export function WelcomeScreen({ navigation }: Props) {
                   style={{
                     width: 40,
                     height: 40,
-                    borderRadius: 12,
-                    backgroundColor: `${palette.orange}18`,
+                    borderRadius: radii.md,
+                    backgroundColor: palette.orangeLight,
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <AppSymbol name={item.symbol} color={palette.orange} size={20} />
+                  <AppSymbol name={item.symbol} color={palette.orangeText} size={20} />
                 </View>
                 <AppText variant="bodyBold" style={{ flex: 1 }}>
                   {item.text}
@@ -150,6 +231,9 @@ export function WelcomeScreen({ navigation }: Props) {
       {/* CTA: visible and tappable immediately. */}
       <View style={{ paddingBottom: insets.bottom + 24, paddingHorizontal: 28, paddingTop: 16 }}>
         <Button label="Get started" onPress={handleStart} variant="primary" />
+        {!isAuthenticated ? (
+          <Button label="Look around first" variant="ghost" onPress={() => setChoosingArea(true)} />
+        ) : null}
         {isAuthenticated ? null : (
           <Pressable
             onPress={handleExistingAccountSignIn}

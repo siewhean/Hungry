@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
 import { AccessibleImage, AppText } from "../ui";
 import { CloseSymbol } from "./dishSymbols";
@@ -34,6 +35,10 @@ interface PhotoPagerProps {
   onLeadImageDisplay?: () => void;
   /** Shown when no photo is left: none were given, or every one failed to load. */
   fallback?: ReactNode;
+  /** Automatically advances photos on a calm interval (paused while dragging or viewing full screen). */
+  autoScroll?: boolean;
+  /** Interval between auto-scrolled photos in milliseconds. */
+  autoScrollIntervalMs?: number;
 }
 
 function pageIndex(event: NativeSyntheticEvent<NativeScrollEvent>, width: number) {
@@ -61,7 +66,10 @@ export function PhotoPager({
   onViewerOpen,
   onLeadImageDisplay,
   fallback,
+  autoScroll = false,
+  autoScrollIntervalMs = 4000,
 }: PhotoPagerProps) {
+  const reduceMotion = useReduceMotion();
   const { palette, radii, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -69,16 +77,40 @@ export function PhotoPager({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   // Photos that failed to load (a dead link, a bad connection) are dropped, not left as a blank page.
   const [failedUrls, setFailedUrls] = useState<ReadonlySet<string>>(() => new Set());
+  const inlineScrollRef = useRef<ScrollView>(null);
+  const isDraggingRef = useRef(false);
   const viewerScrollRef = useRef<ScrollView>(null);
+  const initialViewerIndexRef = useRef(0);
+  const lastClosedAtRef = useRef(0);
+  const closeViewer = () => {
+    lastClosedAtRef.current = Date.now();
+    setViewerIndex(null);
+  };
   const entries = photos
     .map((url, idx) => ({ url, attribution: attributions?.[idx]?.trim() || undefined }))
     .filter((entry) => entry.url.trim().length > 0 && !failedUrls.has(entry.url));
   const dropFailedPhoto = (url: string) =>
     setFailedUrls((current) => (current.has(url) ? current : new Set(current).add(url)));
-  if (entries.length === 0) return <>{fallback ?? null}</>;
   const count = entries.length;
   // Photos can shrink after a swipe (a blocked author's photos drop out): no "4 / 3".
-  const index = clampPhotoIndex(storedIndex, count);
+  const index = count > 0 ? clampPhotoIndex(storedIndex, count) : 0;
+
+  useEffect(() => {
+    if (!autoScroll || count <= 1 || viewerIndex !== null || reduceMotion || width <= 0) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      if (isDraggingRef.current) return;
+      setIndex((current) => {
+        const next = (clampPhotoIndex(current, count) + 1) % count;
+        inlineScrollRef.current?.scrollTo({ x: next * width, animated: true });
+        return next;
+      });
+    }, autoScrollIntervalMs);
+    return () => clearInterval(timer);
+  }, [autoScroll, autoScrollIntervalMs, count, reduceMotion, viewerIndex, width]);
+
+  if (count === 0) return <>{fallback ?? null}</>;
   const activeAttribution = entries[index]?.attribution;
   const activeViewerAttribution =
     viewerIndex !== null ? entries[clampPhotoIndex(viewerIndex, count)]?.attribution : undefined;
@@ -87,9 +119,16 @@ export function PhotoPager({
     // The tint shows while a photo loads, instead of a white block.
     <View style={{ backgroundColor: palette.surfaceRaised, height, width }}>
       <ScrollView
+        ref={inlineScrollRef}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
+        onScrollBeginDrag={() => {
+          isDraggingRef.current = true;
+        }}
+        onScrollEndDrag={() => {
+          isDraggingRef.current = false;
+        }}
         onMomentumScrollEnd={(event) => setIndex(pageIndex(event, width))}
         scrollEnabled={count > 1}
       >
@@ -100,6 +139,8 @@ export function PhotoPager({
             accessibilityLabel={`Photo ${position + 1} of ${count}, ${subject}`}
             accessibilityHint="Opens the photo full screen"
             onPress={() => {
+              if (Date.now() - lastClosedAtRef.current < 300) return;
+              initialViewerIndexRef.current = position;
               setViewerIndex(position);
               onViewerOpen?.(position);
             }}
@@ -166,84 +207,86 @@ export function PhotoPager({
         </View>
       ) : null}
 
-      <Modal
-        visible={viewerIndex !== null}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setViewerIndex(null)}
-        onShow={() =>
-          viewerScrollRef.current?.scrollTo({
-            x: (viewerIndex ?? 0) * windowWidth,
-            animated: false,
-          })
-        }
-      >
-        <View style={{ backgroundColor: palette.navy, flex: 1 }}>
-          <ScrollView
-            ref={viewerScrollRef}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            contentOffset={{ x: (viewerIndex ?? 0) * windowWidth, y: 0 }}
-            onMomentumScrollEnd={(event) => {
-              const next = pageIndex(event, windowWidth);
-              setViewerIndex(next);
-            }}
-          >
-            {entries.map(({ url }, position) => (
-              <AccessibleImage
-                key={`${url}-viewer-${position}`}
-                source={{ uri: url }}
-                contentFit="contain"
-                style={{ height: windowHeight, width: windowWidth }}
-                accessibilityLabel={`Photo ${position + 1} of ${count}, ${subject}`}
-                onError={() => dropFailedPhoto(url)}
-              />
-            ))}
-          </ScrollView>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close photos"
-            onPress={() => setViewerIndex(null)}
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.detailImageBadgeSurface,
-              borderRadius: radii.pill,
-              height: 44,
-              justifyContent: "center",
-              position: "absolute",
-              right: spacing[4],
-              top: insets.top + spacing[2],
-              width: 44,
-            }}
-          >
-            <CloseSymbol color={palette.white} size={22} />
-          </Pressable>
-          {activeViewerAttribution || (count > 1 && viewerIndex !== null) ? (
-            <View
-              pointerEvents="none"
-              style={{
-                alignItems: "center",
-                alignSelf: "center",
-                bottom: insets.bottom + spacing[4],
-                gap: spacing[1],
-                position: "absolute",
+      {viewerIndex !== null ? (
+        <Modal
+          visible
+          animationType="fade"
+          transparent={false}
+          statusBarTranslucent
+          onRequestClose={closeViewer}
+          onShow={() =>
+            viewerScrollRef.current?.scrollTo({
+              x: initialViewerIndexRef.current * windowWidth,
+              animated: false,
+            })
+          }
+        >
+          <View style={{ backgroundColor: palette.navy, flex: 1 }}>
+            <ScrollView
+              ref={viewerScrollRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={(event) => {
+                const next = pageIndex(event, windowWidth);
+                setViewerIndex((current) => (current === null ? null : next));
               }}
             >
-              {activeViewerAttribution ? (
-                <AppText variant="micro" style={{ color: palette.white }}>
-                  {activeViewerAttribution}
-                </AppText>
-              ) : null}
-              {count > 1 && viewerIndex !== null ? (
-                <AppText variant="bodySmall" style={{ color: palette.white }}>
-                  {clampPhotoIndex(viewerIndex, count) + 1} / {count}
-                </AppText>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-      </Modal>
+              {entries.map(({ url }, position) => (
+                <AccessibleImage
+                  key={`${url}-viewer-${position}`}
+                  source={{ uri: url }}
+                  contentFit="contain"
+                  style={{ height: windowHeight, width: windowWidth }}
+                  accessibilityLabel={`Photo ${position + 1} of ${count}, ${subject}`}
+                  onError={() => dropFailedPhoto(url)}
+                />
+              ))}
+            </ScrollView>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close photos"
+              onPress={closeViewer}
+              style={{
+                alignItems: "center",
+                backgroundColor: palette.detailImageBadgeSurface,
+                borderRadius: radii.pill,
+                height: 44,
+                justifyContent: "center",
+                position: "absolute",
+                right: spacing[4],
+                top: insets.top + spacing[2],
+                width: 44,
+              }}
+            >
+              <CloseSymbol color={palette.white} size={22} />
+            </Pressable>
+            {activeViewerAttribution || count > 1 ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  alignItems: "center",
+                  alignSelf: "center",
+                  bottom: insets.bottom + spacing[4],
+                  gap: spacing[1],
+                  position: "absolute",
+                }}
+              >
+                {activeViewerAttribution ? (
+                  <AppText variant="micro" style={{ color: palette.white }}>
+                    {activeViewerAttribution}
+                  </AppText>
+                ) : null}
+                {count > 1 ? (
+                  <AppText variant="bodySmall" style={{ color: palette.white }}>
+                    {clampPhotoIndex(viewerIndex, count) + 1} / {count}
+                  </AppText>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }

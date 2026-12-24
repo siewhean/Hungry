@@ -1,3 +1,7 @@
+import { SignupHandleField } from "./SignupHandleField";
+import { getConfiguredDataSource } from "@/lib/services/serviceProvider";
+import { isValidProfileHandle, suggestProfileHandle } from "@/lib/services/profileHandle";
+import { rememberSignupHandle } from "@/features/profile/pendingProfileIdentity";
 import { useRef, useState, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { View, type TextInput } from "react-native";
@@ -19,6 +23,7 @@ import {
 import { EmailCodeField } from "@/features/auth/EmailCodeField";
 import { isReturningAccount } from "@/features/auth/returningAccount";
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { validateDisplayName, validateEmail } from "@/features/auth/validation";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { successHaptic } from "@/lib/haptics";
@@ -89,12 +94,20 @@ export function EmailCodeEntry({
   const emailRef = useRef<TextInput>(null);
   const profileSync = useSignedInProfileSync(screen);
   const emailSuggestion = useEmailSuggestion();
+  const usesHostedHandles = askName && getConfiguredDataSource() === "supabase";
+  const [handleDraft, setHandleDraft] = useState<string | null>(null);
+  const prefilledName = useOnboardingAnswersStore((state) => state.displayName);
   const {
     control,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ defaultValues: { displayName: "", email: initialEmail } });
+  } = useForm<FormValues>({
+    defaultValues: { displayName: prefilledName || "", email: initialEmail },
+  });
+
+  const profileHandle = handleDraft ?? suggestProfileHandle(watch("displayName"));
 
   const sendCode = async (email: string, displayName: string | undefined, resend: boolean) => {
     await getHungryService().auth.signInWithEmailCode(email, { displayName });
@@ -110,7 +123,9 @@ export function EmailCodeEntry({
     setFormError(null);
     const email = values.email.trim().toLowerCase();
     const displayName = askName ? values.displayName.trim() : undefined;
+    if (usesHostedHandles && profileHandle && !isValidProfileHandle(profileHandle)) return;
     try {
+      if (usesHostedHandles) await rememberSignupHandle(profileHandle, email);
       await sendCode(email, displayName, false);
     } catch (error) {
       trackAuthFailed("email_code", "email", error, screen);
@@ -224,6 +239,9 @@ export function EmailCodeEntry({
               />
             )}
           />
+        ) : null}
+        {usesHostedHandles ? (
+          <SignupHandleField value={profileHandle} onChangeText={setHandleDraft} />
         ) : null}
         <Controller
           control={control}

@@ -1,14 +1,17 @@
 // The taste slate hooks: they stay empty without a palate or a point, and load once given both.
 // Run with `npm run test:render`.
 import assert from "node:assert/strict";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import test, { afterEach } from "node:test";
 
 import {
+  TASTE_SEARCH_DEBOUNCE_MS,
   useTasteSearch,
   useTrustedPalate,
   useWorthTheTrip,
 } from "@/features/recommendations/tasteSlates";
+import { getHungryService } from "@/lib/services/serviceProvider";
+import type { RecommendationSlateRequest } from "@/lib/services/types";
 import { cleanup, render, settle } from "@/test/render";
 import type { TasteVector } from "@/types/domain";
 
@@ -43,4 +46,36 @@ test("with a palate the hooks read and settle on a list (possibly empty for the 
   await view.rerender(createElement(Probe, { withPalate: true, query: "n" }));
   await settle();
   assert.ok(view.findByText(/search:0/));
+});
+
+function SearchProbe({ query }: { query: string }) {
+  const search = useTasteSearch(PALATE, query, POINT, []);
+  return createElement("div", null, `search:${search.length}`);
+}
+
+test("the taste search waits for a pause in the typing: one read for the word, not one per letter", async () => {
+  const recommendations = getHungryService().recommendations;
+  const original = recommendations.getSlate;
+  const queries: (string | undefined)[] = [];
+  recommendations.getSlate = async (request: RecommendationSlateRequest) => {
+    queries.push(request.query);
+    return { surface: request.surface, generatedAt: new Date().toISOString(), items: [] };
+  };
+  const wait = (ms: number) =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    });
+  try {
+    const view = await render(createElement(SearchProbe, { query: "lak" }));
+    await wait(100);
+    await view.rerender(createElement(SearchProbe, { query: "laks" }));
+    await wait(100);
+    await view.rerender(createElement(SearchProbe, { query: "laksa" }));
+    await wait(100);
+    assert.deepEqual(queries, [], "nothing is read while the letters keep coming");
+    await wait(TASTE_SEARCH_DEBOUNCE_MS);
+    assert.deepEqual(queries, ["laksa"]);
+  } finally {
+    recommendations.getSlate = original;
+  }
 });

@@ -16,9 +16,11 @@ import Constants from "expo-constants";
 import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
 import { onboardingEntryRoute } from "@/app/navigation/onboardingEntry";
 import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { warmReviewFeed as warmLocalReviewFeed } from "@/features/review/warmReviewFeed";
 import { warmReviewFeed } from "@/features/review/reviewFeedCache";
 import { getServiceProvider } from "@/lib/services/serviceProvider";
 import { HUNGRY_LOGO_ICON, HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useMerchantStore } from "@/store/useMerchantStore";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -29,13 +31,14 @@ import { AppText } from "@/components/ui";
 const SAFE_MAIN_TAB_RETURNS = new Set<keyof MainTabParamList>([
   "Home",
   "Discover",
-  "Review",
+  "Reviews",
+  "Create",
+  "Saved",
   "Profile",
 ]);
 const SAFE_ROOT_RETURNS = new Set<keyof RootStackParamList>([
   "StallDetail",
   "DishDetail",
-  "CatalogRawDetail",
   "SearchHome",
   "SearchResults",
   "BrowseDishes",
@@ -46,6 +49,9 @@ const SAFE_ROOT_RETURNS = new Set<keyof RootStackParamList>([
   "MapZoomedIn",
   "Post",
   "ReviewStack",
+  "Reviews",
+  "HandleLink",
+  "AdaptiveTasteQuiz",
   "WheelStack",
   "ActivityInbox",
   "ActivityPostDetail",
@@ -82,10 +88,10 @@ export function SplashScreen({ navigation }: Props) {
   );
 
   // ── Animated values ───────────────────────────────────────────────────────
-  const logoScale = useRef(new Animated.Value(0.4)).current;
+  const logoScale = useRef(new Animated.Value(0.94)).current;
   const logoOpacity = useRef(new Animated.Value(0)).current;
   const taglineOpacity = useRef(new Animated.Value(0)).current;
-  const dotScale = useRef(new Animated.Value(0.6)).current;
+  const dotScale = useRef(new Animated.Value(0.9)).current;
   const dotOpacity = useRef(new Animated.Value(0)).current;
   const [mountedAt] = useState(() => Date.now());
   // Only a signed-in diner who has finished onboarding lands on Home, so only they warm its feed.
@@ -108,9 +114,9 @@ export function SplashScreen({ navigation }: Props) {
       Animated.parallel([
         Animated.spring(logoScale, {
           toValue: 1,
-          damping: 12,
+          damping: 22,
           mass: 0.8,
-          stiffness: 180,
+          stiffness: 240,
           useNativeDriver: true,
         }),
         Animated.timing(logoOpacity, {
@@ -129,7 +135,8 @@ export function SplashScreen({ navigation }: Props) {
         }),
         Animated.spring(dotScale, {
           toValue: 1,
-          damping: 8,
+          damping: 20,
+          stiffness: 240,
           useNativeDriver: true,
         }),
         Animated.timing(dotOpacity, {
@@ -162,16 +169,25 @@ export function SplashScreen({ navigation }: Props) {
 
   useEffect(() => {
     if (!opensHome) return;
-    void warmHomeFeed();
-    // The Reviews tab opens on the same first page: start it while the splash shows.
-    // A restored session whose profile has not loaded yet has no account id to key it by.
-    const viewerId = useProfileStore.getState().profile.id;
-    if (
-      getServiceProvider().mode === "supabase" &&
-      (!isAuthenticated || viewerId !== "guest-user")
-    ) {
-      void warmReviewFeed(viewerId);
-    }
+    let active = true;
+    void warmHomeFeed().finally(() => {
+      if (!active) return;
+      // The Reviews tab opens on the same first page: start it once Home's first page settles
+      // so cold-start RPCs do not contend for database connections.
+      // A restored session whose profile has not loaded yet has no account id to key it by.
+      const viewerId = useProfileStore.getState().profile.id;
+      if (
+        getServiceProvider().mode === "supabase" &&
+        (!isAuthenticated || viewerId !== "guest-user")
+      ) {
+        void warmReviewFeed(viewerId);
+      } else {
+        void warmLocalReviewFeed();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, opensHome]);
 
   // Leave as soon as auth/bootstrap is ready, keeping only a short minimum.
@@ -186,6 +202,11 @@ export function SplashScreen({ navigation }: Props) {
 
     const remaining = Math.max(0, motion.splashTotal - (Date.now() - mountedAt));
     const timer = setTimeout(() => {
+      if (!isAuthenticated && useSessionStore.getState().isGuestBrowsing) {
+        dismissMerchantModeRestore();
+        navigation.reset({ index: 0, routes: [{ name: "MainTabs", params: { screen: "Home" } }] });
+        return;
+      }
       // Fresh users complete local onboarding before they are offered account
       // creation/sign-in. Main app screens never mount during either step.
       if (!hasCompletedOnboarding && returningAccountIntent && !isAuthenticated) {
@@ -232,6 +253,23 @@ export function SplashScreen({ navigation }: Props) {
         navigation.reset({
           index: 0,
           routes: [{ name: "MerchantTabs", params: { screen: "Dashboard" } }],
+        });
+        return;
+      }
+
+      if (
+        FEATURE_FLAGS.reviewCreationEnabled &&
+        (pending === "Create" ||
+          (typeof pending === "object" &&
+            pending?.name === "MainTabs" &&
+            pending.params?.screen === "Create"))
+      ) {
+        navigation.reset({
+          index: 1,
+          routes: [
+            { name: "MainTabs", params: { screen: "Reviews" } },
+            { name: "ReviewStack", params: { screen: "ReviewMain" } },
+          ],
         });
         return;
       }

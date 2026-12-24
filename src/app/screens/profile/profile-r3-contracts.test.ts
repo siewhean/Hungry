@@ -16,7 +16,7 @@ test("PROF-25: ReleaseProfile has no Sign out; it is at the bottom of Settings a
 });
 
 test("PROF-22: both avatars fit inside their 80pt ring with its 2pt border", () => {
-  assert.match(home, /const avatarSize = spacing\[20\] - 4;/);
+  assert.match(home, /<BaoAvatarStill look=\{equippedBaoLook\}/);
   assert.match(
     other,
     /<Avatar name=\{authorName\} uri=\{resolvedAuthorAvatarUrl\} size=\{spacing\[20\] - 4\}/,
@@ -25,9 +25,9 @@ test("PROF-22: both avatars fit inside their 80pt ring with its 2pt border", () 
 
 test("PROF-X2 / PROF-17: View all is a 44pt target and the own toggle uses tab roles", () => {
   assert.match(home, /accessibilityLabel="View all reviews"[\s\S]{0,260}minHeight: 44/);
-  assert.match(home, /accessibilityRole="tablist"/);
-  assert.match(home, /accessibilityRole="tab"\s+accessibilityLabel="Show profile posts"/);
-  assert.match(home, /accessibilityRole="tab"\s+accessibilityLabel="Show profile reviews"/);
+  assert.match(home, /<SegmentedPillControl/);
+  assert.match(home, /accessibilityLabel:\s*"Show profile posts"/);
+  assert.match(home, /accessibilityLabel:\s*"Show profile reviews"/);
 });
 
 test("PROF-16: one name for the Taste Fingerprint and plain wording", () => {
@@ -45,7 +45,7 @@ test("PROF-18a / PROF-12: a local edit is marked edited, and failures use friend
   const editor = read("src/features/profile/useOwnReviewEditor.tsx");
   assert.match(
     editor,
-    /onUpdated\(\{ \.\.\.editing, \.\.\.patch, editedAt: new Date\(\)\.toISOString\(\) \}\)/,
+    /onUpdated\(\{ \.\.\.editing, \.\.\.nextPatch, editedAt: new Date\(\)\.toISOString\(\) \}\)/,
   );
   assert.doesNotMatch(editor, /error\.message/);
   assert.match(editor, /reportError\(error/);

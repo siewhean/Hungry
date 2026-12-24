@@ -3,6 +3,8 @@ import type { MessageKey } from "./en";
 export const ms: Record<MessageKey, string> = {
   "tab.home": "Utama",
   "tab.post": "Pos",
+  "tab.addDish": "Tambah hidangan",
+  "tab.saved": "Disimpan",
   "tab.reviews": "Ulasan",
   "tab.profile": "Profil",
   "tab.menu": "Menu",

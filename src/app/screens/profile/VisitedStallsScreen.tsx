@@ -1,6 +1,6 @@
 import { Pressable, View } from "react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { MapPin } from "lucide-react-native";
+import { MapPin } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Card, EmptyState } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";

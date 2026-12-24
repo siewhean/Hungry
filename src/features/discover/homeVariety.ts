@@ -11,7 +11,7 @@ export const VARIETY_SPREAD = 10;
 /** Places a dish shown on a recent visit is pushed back, so the top of the rail looks new. */
 export const RECENT_PENALTY = 16;
 /** How many recently shown dishes Home remembers on this phone. */
-export const RECENT_SHOWN_LIMIT = 48;
+export const RECENT_SHOWN_LIMIT = 120;
 /** Away from Home this long, the next visit gets a fresh seed. */
 export const VISIT_GAP_MS = 20 * 60 * 1000;
 
@@ -64,4 +64,44 @@ export function rememberShown(
   limit: number = RECENT_SHOWN_LIMIT,
 ): string[] {
   return [...new Set([...shownIds, ...recent])].slice(0, limit);
+}
+
+/**
+ * Instagram-style refresh rotation: strictly surfaces unseen dishes ahead of recently shown ones
+ * (keeping palate rank order with subtle seeded variety among unseen items), and when the pool
+ * wraps around, resurfaces the oldest-seen dishes first instead of repeating the latest batch.
+ */
+export function rotateFreshOrder<T>(
+  items: readonly T[],
+  idOf: (item: T) => string,
+  options: { seed: number; seenOrder?: readonly string[]; spread?: number },
+): T[] {
+  if (options.seed === 0 || items.length < 2) return [...items];
+  const seenRank = new Map<string, number>();
+  const seenOrder = options.seenOrder ?? [];
+  for (let index = 0; index < seenOrder.length; index += 1) {
+    const id = seenOrder[index];
+    if (!seenRank.has(id)) {
+      seenRank.set(id, index);
+    }
+  }
+  const unseen: T[] = [];
+  const seen: { item: T; rank: number; unit: number }[] = [];
+  for (const item of items) {
+    const id = idOf(item);
+    const rank = seenRank.get(id);
+    if (rank === undefined) {
+      unseen.push(item);
+    } else {
+      seen.push({ item, rank, unit: seededUnit(options.seed, id) });
+    }
+  }
+  const orderedUnseen = varyOrder(unseen, idOf, {
+    seed: options.seed,
+    spread: options.spread,
+  });
+  const orderedSeen = seen
+    .sort((a, b) => b.rank - a.rank || a.unit - b.unit)
+    .map(({ item }) => item);
+  return [...orderedUnseen, ...orderedSeen];
 }

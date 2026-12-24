@@ -27,15 +27,11 @@ from validate_excel_workbook import DEFAULT_WORKBOOK, clean, dedupe_key
 DEFAULT_OUTPUT = Path("src/lib/services/excel/excelCatalog.generated.json")
 MAX_MENU_ITEMS_PER_VENUE = 0
 DEFAULT_COORDINATE = {"latitude": 1.3521, "longitude": 103.8198}
-BAD_IMAGE_HOSTS = (
-    "images.unsplash.com",
-    "source.unsplash.com",
-    "picsum.photos",
-    "wikimedia.org",
-    "food.grab.com/static/images/logo-grabfood",
-    "food.grab.com/static/images/quick-add",
-    "plus-white.svg",
-    "placeholder",
+from catalog_hygiene import (
+    BAD_IMAGE_HOSTS,
+    FOOD_COURT_OPERATOR_NAMES,
+    is_blocked_image_url,
+    is_food_court_operator_name,
 )
 
 BUILDING_COLUMNS = [

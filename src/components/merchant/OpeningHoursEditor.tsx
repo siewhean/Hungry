@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
-import { Clock } from "lucide-react-native";
+import { Clock } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Button, Input } from "@/components/ui";
 import { PromotionDateField } from "@/components/merchant/PromotionDateField";

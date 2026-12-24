@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { FolderHeart } from "lucide-react-native";
+import { FolderHeart } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage, AppSymbol, AppText } from "@/components/ui";
 import { formatPortfolioSummary, isPortfolioLive } from "@/features/checklistPortfolio/listLabels";

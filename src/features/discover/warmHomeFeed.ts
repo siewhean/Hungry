@@ -1,5 +1,10 @@
 import { DISCOVER_FIRST_PAGE_LIMIT } from "@/features/discover/bites";
 import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
+import {
+  hydrateDiscoverSnapshot,
+  prefetchFeedDishImages,
+  saveDiscoverSnapshot,
+} from "@/features/discover/discoverSnapshotCache";
 import { readDiscoverFirstPage } from "@/features/discover/feedCache";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { catalogRequestScope, requireCurrentCatalogScope } from "@/lib/services/catalogReads";
@@ -24,16 +29,26 @@ export function loadDiscoverFirstPage(scope: string, args: ReadArgs, fresh = fal
     discoverFirstPageKey(scope, args),
     async () => {
       requireCurrentCatalogScope(scope);
-      const feed = await discovery.listDiscoveryFeedByLocation({
-        areaName: args.areaName,
-        lat: args.geoCellLatitude,
-        lng: args.geoCellLongitude,
-        radiusMeters: args.radiusMeters,
-        limit: DISCOVER_FIRST_PAGE_LIMIT,
-        deferEnrichment: true,
-      });
+      // A smaller GPS preview bounds the server's spatial candidate scan. Home
+      // still requests the complete radius once the first stalls are visible.
+      // A named area has its own server-side centre and matching rules.
+      const radius = args.areaName ? args.radiusMeters : Math.min(args.radiusMeters, 300);
+      const read = (radiusMeters: number) =>
+        discovery.listDiscoveryFeedByLocation({
+          areaName: args.areaName,
+          lat: args.geoCellLatitude,
+          lng: args.geoCellLongitude,
+          radiusMeters,
+          limit: DISCOVER_FIRST_PAGE_LIMIT,
+          deferEnrichment: true,
+        });
+      const feed = await read(radius);
       requireCurrentCatalogScope(scope);
-      return feed;
+      if (!feed || radius === args.radiusMeters || feed.venues.length || feed.isFallback)
+        return feed;
+      const wider = await read(args.radiusMeters);
+      requireCurrentCatalogScope(scope);
+      return wider;
     },
     fresh,
   );
@@ -41,7 +56,17 @@ export function loadDiscoverFirstPage(scope: string, args: ReadArgs, fresh = fal
 
 export async function warmHomeFeed(): Promise<void> {
   if (getServiceProvider().mode !== "supabase") return;
+  void hydrateDiscoverSnapshot();
+  const scope = catalogRequestScope();
   const args = getDiscoverReadArgs(useLocationStore.getState());
+  const key = discoverFirstPageKey(scope, args);
   // Home owns the user-visible error or retry. Splash never delays navigation for this promise.
-  await loadDiscoverFirstPage(catalogRequestScope(), args).catch(() => undefined);
+  await loadDiscoverFirstPage(scope, args)
+    .then((feed) => {
+      if (feed && !feed.isFallback && feed.venues.length > 0) {
+        saveDiscoverSnapshot(key, feed);
+        prefetchFeedDishImages(feed);
+      }
+    })
+    .catch(() => undefined);
 }

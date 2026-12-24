@@ -1,7 +1,8 @@
+import type { PendingGuestIntent } from "@/features/auth/guestIntent";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { trackAnalyticsEvent } from "@/lib/analytics";
+import { isAnalyticsEnabled, trackAnalyticsEvent } from "@/lib/analytics";
 import { isInternalAccountEmail } from "@/lib/analytics/trafficTag";
 import { resetExperimentSession } from "@/lib/experiments/experiments";
 import { clearShareAttribution, getShareAttribution } from "@/features/share/shareAttribution";
@@ -36,6 +37,10 @@ interface SessionState {
   hasHydrated: boolean;
   isAuthReady: boolean;
   isAuthenticated: boolean;
+  isGuestBrowsing: boolean;
+  guestEntryUrl?: string;
+  pendingGuestIntent?: PendingGuestIntent;
+  startGuestBrowsing: (entryUrl?: string) => void;
   hasCompletedOnboarding: boolean;
   hasSkippedTasteQuiz: boolean;
   /**
@@ -112,6 +117,9 @@ const initialState = {
   hasHydrated: false,
   isAuthReady: false,
   isAuthenticated: false,
+  isGuestBrowsing: false,
+  guestEntryUrl: undefined,
+  pendingGuestIntent: undefined,
   hasCompletedOnboarding: false,
   hasSkippedTasteQuiz: false,
   onboardingCompletionPending: false,
@@ -161,6 +169,10 @@ function syncProfileForAuthState(isAuthenticated: boolean, userId?: string | nul
 }
 
 function clearAccountScopedStores(): void {
+  const { useMutationOutboxStore } =
+    require("./useMutationOutboxStore") as typeof import("./useMutationOutboxStore");
+  useMutationOutboxStore.getState().clear();
+  useSessionStore.setState({ pendingGuestIntent: undefined });
   // Remembered reads (Reviews page, own reviews, follow lists) belong to the account that made them.
   clearCachedReads();
   // The half-finished onboarding run (diet choices included) belongs to this device's last user.
@@ -178,6 +190,11 @@ function clearAccountScopedStores(): void {
   useActivityStore.getState().clearAccountScopedState();
   usePublishedPostStore.getState().clearPosts();
   useStallInteractionStore.getState()._reset();
+  const { useMascotStore } = require("./useMascotStore") as typeof import("./useMascotStore");
+  const { useVisitCheckInStore } =
+    require("./useVisitCheckInStore") as typeof import("./useVisitCheckInStore");
+  useMascotStore.getState().reset();
+  useVisitCheckInStore.getState().reset();
   const { useStallFollowStore } =
     require("./useStallFollowStore") as typeof import("./useStallFollowStore");
   useStallFollowStore.getState()._reset();
@@ -214,9 +231,16 @@ function clearAccountScopedStores(): void {
   const { useFeedFeedbackStore } =
     require("./useFeedFeedbackStore") as typeof import("./useFeedFeedbackStore");
   useFeedFeedbackStore.getState()._reset();
+  // Learned likes, dislikes and avoids (diet and allergy hints included) are one account's own.
+  const { usePreferenceV3Store } =
+    require("./usePreferenceV3Store") as typeof import("./usePreferenceV3Store");
+  usePreferenceV3Store.getState().resetPreferences();
   const { clearCommunitySafetySessionState } =
     require("@/lib/security/communitySafety") as typeof import("@/lib/security/communitySafety");
   clearCommunitySafetySessionState();
+  const { clearReviewFeedWarmCache } =
+    require("@/features/review/warmReviewFeed") as typeof import("@/features/review/warmReviewFeed");
+  clearReviewFeedWarmCache();
 }
 
 function clearAuthenticatedProfile(): void {
@@ -264,6 +288,7 @@ function syncFollowStateFromServer(
 
 function shouldEnablePostHogIdentity() {
   return (
+    isAnalyticsEnabled() &&
     process.env.EXPO_PUBLIC_DISABLE_POSTHOG !== "1" &&
     Boolean(process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim())
   );
@@ -474,6 +499,7 @@ export const useSessionStore = create<SessionState>()(
             state.hasCompletedOnboarding || (options?.completedOnboarding ?? false),
           hasSkippedTasteQuiz: options?.skippedTasteQuiz ?? state.hasSkippedTasteQuiz,
           sessionExpired: false,
+          ...(shouldAuthenticate ? { isGuestBrowsing: false, guestEntryUrl: undefined } : {}),
         }));
         syncProfileForAuthState(shouldAuthenticate, nextUserId);
         if (!shouldAuthenticate) {
@@ -557,6 +583,9 @@ export const useSessionStore = create<SessionState>()(
           returnRoute: undefined,
           sessionExpired: true,
         });
+        const { clearPendingProfileIdentity } =
+          require("@/features/profile/pendingProfileIdentity") as typeof import("@/features/profile/pendingProfileIdentity");
+        void clearPendingProfileIdentity();
         clearAccountScopedStores();
         clearAuthenticatedProfile();
         const wasInternalAccount = resetPostHogUser();
@@ -567,6 +596,7 @@ export const useSessionStore = create<SessionState>()(
           { userId: profileId },
         );
       },
+      startGuestBrowsing: (guestEntryUrl) => set({ isGuestBrowsing: true, guestEntryUrl }),
       dismissSessionExpiry: () => set({ sessionExpired: false }),
       setReturnRoute: (returnRoute) => set({ returnRoute }),
       setAuthNotice: (authNotice) => set({ authNotice }),
@@ -599,6 +629,9 @@ export const useSessionStore = create<SessionState>()(
         const { clearPendingDishSave } =
           require("@/features/auth/pendingDishSave") as typeof import("@/features/auth/pendingDishSave");
         clearPendingDishSave();
+        const { clearPendingProfileIdentity } =
+          require("@/features/profile/pendingProfileIdentity") as typeof import("@/features/profile/pendingProfileIdentity");
+        void clearPendingProfileIdentity();
         clearAccountScopedStores();
         clearAccountLocalHistory();
         clearAuthenticatedProfile();
@@ -676,6 +709,8 @@ export const useSessionStore = create<SessionState>()(
             sessionExpired: false,
             signOutPending: false,
             returningAccountIntent: false,
+            isGuestBrowsing: false,
+            guestEntryUrl: undefined,
           }));
           syncProfileForAuthState(true, session.userId);
           markAccountOnboarded();
@@ -739,7 +774,20 @@ export const useSessionStore = create<SessionState>()(
           authDataSource: null,
           sessionExpired: expired,
         });
+        // A guest's cold launch also lands here. Nobody was signed in, so what the guest told us
+        // stays on the device for when they sign up.
+        const { usePreferenceV3Store } =
+          require("./usePreferenceV3Store") as typeof import("./usePreferenceV3Store");
+        const preferences = usePreferenceV3Store.getState();
+        const keepGuestPreferences =
+          !currentlyAuthenticated && preferences.ownerUserId === "guest-user";
         clearAccountScopedStores();
+        if (keepGuestPreferences) {
+          usePreferenceV3Store.setState({
+            ownerUserId: preferences.ownerUserId,
+            state: preferences.state,
+          });
+        }
         // Sign-in only: never leave the previous account's profile on screen.
         clearAuthenticatedProfile();
         resetPostHogUser();
@@ -759,6 +807,8 @@ export const useSessionStore = create<SessionState>()(
       storage: hungryPersistStorage,
       partialize: (state) => ({
         isAuthenticated: state.isAuthenticated,
+        isGuestBrowsing: state.isGuestBrowsing,
+        pendingGuestIntent: state.pendingGuestIntent,
         authenticatedUserId: state.authenticatedUserId,
         authDataSource: state.authDataSource,
         hasCompletedOnboarding: state.hasCompletedOnboarding,

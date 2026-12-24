@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { getAuthUserProvider, isNewAccount } from "@/features/auth/firstSignIn";
+import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { warmReviewFeed } from "@/features/review/warmReviewFeed";
 import { hydrateShareAttribution } from "@/features/share/shareAttribution";
 import { setAnalyticsSink, trackAnalyticsEvent } from "@/lib/analytics";
 import { applySignedInProfile } from "@/features/auth/applySignedInProfile";
@@ -17,19 +19,14 @@ import {
   setMockServiceProvider,
   setSupabaseServiceProvider,
 } from "@/lib/services/serviceProvider";
+import { applyAnalyticsPreference, shouldEnablePostHogSink } from "@/lib/analytics/preference";
+import { useConsentStore } from "@/store/useConsentStore";
 import { useLifecycleStore } from "@/store/useLifecycleStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { reportError } from "@/lib/monitoring/reportError";
-
-function shouldEnablePostHogSink() {
-  return (
-    process.env.EXPO_PUBLIC_DISABLE_POSTHOG !== "1" &&
-    Boolean(process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim())
-  );
-}
 
 function getProfileStoreState() {
   const { useProfileStore } =
@@ -175,16 +172,34 @@ export function useAppBootstrap() {
     if (hasConfiguredAnalyticsSink.current) return;
     hasConfiguredAnalyticsSink.current = true;
 
-    const cancelTask = runAfterIdle(() => {
-      if (!shouldEnablePostHogSink()) return;
-      const { posthogSink } =
-        require("@/lib/analytics/posthogSink") as typeof import("@/lib/analytics/posthogSink");
-      // Send what was tracked before the sink attached (app_launched,
-      // cold-start shared_link_opened) instead of dropping it.
-      setAnalyticsSink(posthogSink, { replayBufferedEvents: true });
-    });
+    let cancelIdle: (() => void) | undefined;
+    const configure = () => {
+      if (
+        !(useUIStore.persist?.hasHydrated?.() ?? true) ||
+        !(useConsentStore.persist?.hasHydrated?.() ?? true)
+      ) {
+        return;
+      }
+      const enabled =
+        useConsentStore.getState().analyticsAsked && useUIStore.getState().analyticsEnabled;
+      applyAnalyticsPreference(enabled);
+      if (!enabled) return;
+      cancelIdle = runAfterIdle(() => {
+        if (!shouldEnablePostHogSink()) return;
+        const { posthogSink } =
+          require("@/lib/analytics/posthogSink") as typeof import("@/lib/analytics/posthogSink");
+        setAnalyticsSink(posthogSink, { replayBufferedEvents: true });
+      });
+    };
 
-    return cancelTask;
+    configure();
+    const stopUI = useUIStore.persist?.onFinishHydration?.(configure);
+    const stopConsent = useConsentStore.persist?.onFinishHydration?.(configure);
+    return () => {
+      stopUI?.();
+      stopConsent?.();
+      cancelIdle?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -192,20 +207,48 @@ export function useAppBootstrap() {
   }, []);
 
   useEffect(() => {
-    // The saved location is never refreshed in the background, so Home does not shift under the
-    // diner. A fix is read only when none has ever been saved; every other update is the diner's
-    // own action ("Use my location", picking an area, Settings).
-    const readFirstFix = () => {
-      const state = useLocationStore.getState();
-      if (state.lastLocationFixAt !== undefined) return;
-      void state.refreshLocation({ force: true });
+    // Update Home to the diner's current GPS location on every cold launch and when returning
+    // from the background. Never prompts for OS permission and never starts a live watch.
+    const refreshCurrentLocationOnLaunch = () => {
+      void (async () => {
+        const startedAt = Date.now();
+        await useLocationStore.getState().syncLocationPermission({ clearManualOnGrant: true });
+        const state = useLocationStore.getState();
+        if (state.permission !== "granted") return;
+        if (state.manualCoordinate || state.manualLocation || state.manualPlaceName) {
+          await state.clearManualLocation();
+        } else if ((state.lastLocationFixAt ?? 0) < startedAt) {
+          await state.refreshLocation({ force: true });
+        }
+      })();
     };
-    // The persisted permission must be restored before the check.
-    if (useLocationStore.persist.hasHydrated()) {
-      readFirstFix();
-      return undefined;
-    }
-    return useLocationStore.persist.onFinishHydration(readFirstFix);
+
+    const stopHydration = useLocationStore.persist.hasHydrated()
+      ? (refreshCurrentLocationOnLaunch(), undefined)
+      : useLocationStore.persist.onFinishHydration(refreshCurrentLocationOnLaunch);
+
+    let previousAppState = AppState.currentState;
+    const appStateSubscription =
+      typeof AppState?.addEventListener === "function"
+        ? AppState.addEventListener("change", (nextAppState) => {
+            const resumedFromBackground =
+              previousAppState === "background" && nextAppState === "active";
+            previousAppState = nextAppState;
+            if (!resumedFromBackground || !useLocationStore.persist.hasHydrated()) return;
+            void (async () => {
+              await useLocationStore.getState().syncLocationPermission();
+              const state = useLocationStore.getState();
+              if (state.permission === "granted" && !state.manualCoordinate) {
+                await state.refreshLocation({ force: true });
+              }
+            })();
+          })
+        : undefined;
+
+    return () => {
+      stopHydration?.();
+      appStateSubscription?.remove?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -329,6 +372,9 @@ export function useAppBootstrap() {
           isAuthenticated: true,
           userId: user.id,
           email: user.email,
+        });
+        void warmHomeFeed().finally(() => {
+          if (active) void warmReviewFeed();
         });
         const cancelProfileHydration = runAfterIdle(() => {
           void getHungryService()

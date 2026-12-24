@@ -21,7 +21,16 @@ import {
   AccessibilityInfo,
   Alert,
 } from "react-native";
-import { X, Search, Compass, Heart, Plus, ShieldAlert, Sparkles, Check } from "lucide-react-native";
+import {
+  X,
+  Search,
+  Compass,
+  Heart,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+  Check,
+} from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
 
 import {
@@ -168,7 +177,7 @@ function VenueRow({
               position: "absolute",
               top: -6,
               left: -6,
-              backgroundColor: palette.orange,
+              backgroundColor: palette.orangeControl,
               borderRadius: radii.pill,
               width: 20,
               height: 20,
@@ -178,7 +187,12 @@ function VenueRow({
               borderColor: palette.surface,
             }}
           >
-            <AppSymbol name="sparkles" fallback={Sparkles} size={10} color={palette.textOnOrange} />
+            <AppSymbol
+              name="sparkles"
+              fallback={Sparkles}
+              size={10}
+              color={palette.textOnPrimary}
+            />
           </View>
         )}
       </View>
@@ -213,9 +227,9 @@ function VenueRow({
         }}
       >
         {added ? (
-          <AppSymbol name="checkmark" fallback={Check} size={16} color={palette.orange} />
+          <AppSymbol name="checkmark" fallback={Check} size={16} color={palette.orangeText} />
         ) : (
-          <AppSymbol name="plus" fallback={Plus} size={16} color={palette.orange} />
+          <AppSymbol name="plus" fallback={Plus} size={16} color={palette.orangeText} />
         )}
       </View>
     </Pressable>
@@ -561,12 +575,13 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   }}
                   style={{
+                    minHeight: 44,
                     paddingHorizontal: spacing[3],
                     paddingVertical: spacing[2],
                     borderRadius: radii.md,
                     backgroundColor: tab === t.id ? palette.orangeLight : palette.bgSoft,
                     borderWidth: 1,
-                    borderColor: tab === t.id ? palette.orange : palette.border,
+                    borderColor: tab === t.id ? palette.orangeControl : palette.border,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 6,
@@ -578,7 +593,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                         name="magnifyingglass"
                         fallback={Search}
                         size={14}
-                        color={tab === t.id ? palette.orange : palette.text}
+                        color={tab === t.id ? palette.orangeText : palette.text}
                       />
                     )}
                     {t.id === "random" && (
@@ -586,7 +601,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                         name="safari"
                         fallback={Compass}
                         size={14}
-                        color={tab === t.id ? palette.orange : palette.text}
+                        color={tab === t.id ? palette.orangeText : palette.text}
                       />
                     )}
                     {t.id === "category" && (
@@ -594,7 +609,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                         name="plus"
                         fallback={Plus}
                         size={14}
-                        color={tab === t.id ? palette.orange : palette.text}
+                        color={tab === t.id ? palette.orangeText : palette.text}
                       />
                     )}
                     {t.id === "favourites" && (
@@ -602,14 +617,14 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                         name="heart"
                         fallback={Heart}
                         size={14}
-                        color={tab === t.id ? palette.orange : palette.text}
+                        color={tab === t.id ? palette.orangeText : palette.text}
                       />
                     )}
                   </View>
                   <AppText
                     variant="bodySmall"
                     style={{
-                      color: tab === t.id ? palette.orange : palette.text,
+                      color: tab === t.id ? palette.orangeText : palette.text,
                       fontWeight: tab === t.id ? "700" : "500",
                     }}
                   >

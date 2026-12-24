@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { ShieldCheck, Trash2 } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ShieldCheck, Trash2 } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AppText, Button, Card } from "@/components/ui";
@@ -15,6 +16,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "AdminPortfolioFlags">;
 
 export function AdminPortfolioFlagsScreen({ navigation }: Props) {
   const { palette, spacing } = useHungryTheme();
+  const insets = useSafeAreaInsets();
   const [flags, setFlags] = useState<PortfolioFlag[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -60,7 +62,15 @@ export function AdminPortfolioFlagsScreen({ navigation }: Props) {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: palette.bg }}
-      contentContainerStyle={[styles.content, { gap: spacing[4], padding: spacing[4] }]}
+      contentContainerStyle={[
+        styles.content,
+        {
+          gap: spacing[4],
+          padding: spacing[4],
+          paddingTop: Math.max(insets.top, spacing[4]),
+          paddingBottom: Math.max(insets.bottom + spacing[6], spacing[12]),
+        },
+      ]}
     >
       <View style={styles.header}>
         <Pressable
@@ -150,7 +160,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   content: {
-    paddingBottom: 120,
+    paddingBottom: 48,
   },
   header: {
     alignItems: "center",

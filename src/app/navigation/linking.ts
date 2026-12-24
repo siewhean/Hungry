@@ -1,5 +1,6 @@
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { WEB_BASE_URL } from "@/constants/links";
+import { isValidProfileHandle, normalizeProfileHandle } from "@/lib/services/profileHandle";
 import { parseFilterIds } from "@/features/search/browseFilters";
 import { MERCHANT_LINK_SCREENS } from "@/features/merchant/merchantDeepLinks";
 import { parseShareSource, rememberShareAttribution } from "@/features/share/shareAttribution";
@@ -12,6 +13,7 @@ const SAFE_JOIN_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export interface LinkingAuthState {
   isAuthReady: boolean;
   isAuthenticated: boolean;
+  isGuestBrowsing?: boolean;
   hasCompletedOnboarding?: boolean;
   /** Onboarding is done on the device but waits for the account step (OnboardingAuth). */
   onboardingCompletionPending?: boolean;
@@ -55,16 +57,15 @@ function sanitizeRouteParams(name: string, params: unknown): Record<string, unkn
     return undefined;
   }
 
-  if (name === "ReviewDetail" && !isSafeDeepLinkId(next.reviewId)) {
-    return undefined;
-  }
   if (
-    name === "CatalogRawDetail" &&
-    (!isSafeDeepLinkId(next.id) || (next.kind !== "dish" && next.kind !== "venue"))
+    name === "HandleLink" &&
+    (typeof next.handle !== "string" || !isValidProfileHandle(next.handle))
   ) {
     return undefined;
   }
-
+  if (name === "ReviewDetail" && !isSafeDeepLinkId(next.reviewId)) {
+    return undefined;
+  }
   if (name === "PortfolioPublicView" && !isSafeDeepLinkId(next.portfolioId)) {
     return undefined;
   }
@@ -170,21 +171,6 @@ function createAuthState(screen: string, params?: Record<string, unknown>): Link
   return createState("AuthStack", params ? { screen, params, pop: true } : { screen, pop: true });
 }
 
-/**
- * The Supabase provider renders dish and venue detail from released catalog rows,
- * whose ids copy public.dishes/venues ids.
- * Required lazily so linking stays importable without the service graph.
- */
-function isCatalogDeepLinkMode(): boolean {
-  try {
-    const { getServiceProvider } =
-      require("@/lib/services/serviceProvider") as typeof import("@/lib/services/serviceProvider");
-    return getServiceProvider().mode === "supabase";
-  } catch {
-    return false;
-  }
-}
-
 function buildStateFromPath(rawPath: string): LinkingState | undefined {
   const [pathWithoutHash] = rawPath.split("#");
   const [pathname] = pathWithoutHash.split("?");
@@ -222,27 +208,40 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
   // OAuth returns are consumed by WebBrowser.openAuthSessionAsync.
   if (path === "auth/oauth") return undefined;
   // Weekly picks push opens https://usehungry.com/home.
+  if ((parts[0] === "u" || parts[0] === "i") && parts.length === 2) {
+    const decoded = decodePathSegment(parts[1]);
+    const handle = decoded ? normalizeProfileHandle(decoded) : "";
+    return isValidProfileHandle(handle)
+      ? createStateOverHome("HandleLink", { handle, ...(parts[0] === "i" ? { invite: true } : {}) })
+      : undefined;
+  }
+  if (path === "reviews" && FEATURE_FLAGS.reviewCreationEnabled) {
+    return createStateOverHome("Reviews");
+  }
+  if (path === "saved" && FEATURE_FLAGS.favouritesEnabled) {
+    return createState("MainTabs", { screen: "Saved" });
+  }
   if (path === "home") return createState("MainTabs", { screen: "Home" });
+  // Old /catalog/:kind/:id links open the dish or stall page: catalog ids are the same ids.
   if (parts[0] === "catalog") {
-    const kind = parts[1];
     const id = decodePathSegment(parts[2]);
-    return id ? createState("CatalogRawDetail", { kind, id }) : undefined;
+    if (!id) return undefined;
+    if (parts[1] === "dish") {
+      return createStateOverHome("DishDetail", { dishId: id, source: "deep_link" });
+    }
+    return parts[1] === "venue" ? createStateOverHome("StallDetail", { venueId: id }) : undefined;
   }
   // Lunch and dinner suggestion pushes open https://usehungry.com/decide.
   if (path === "decide") return createStateOverHome("DecideForMeResult", { surface: "push" });
   if (parts[0] === "dish") {
     const dishId = decodePathSegment(parts[1]);
     if (!dishId) return undefined;
-    return isCatalogDeepLinkMode()
-      ? createStateOverHome("CatalogRawDetail", { kind: "dish", id: dishId })
-      : createStateOverHome("DishDetail", { dishId, source: "deep_link" });
+    return createStateOverHome("DishDetail", { dishId, source: "deep_link" });
   }
   if (parts[0] === "venue" || parts[0] === "stall") {
     const venueId = decodePathSegment(parts[1]);
     if (!venueId) return undefined;
-    return isCatalogDeepLinkMode()
-      ? createStateOverHome("CatalogRawDetail", { kind: "venue", id: venueId })
-      : createStateOverHome("StallDetail", { venueId });
+    return createStateOverHome("StallDetail", { venueId });
   }
   // Shared reviews: https://usehungry.com/review/:id
   if (FEATURE_FLAGS.reviewCreationEnabled && parts[0] === "review") {
@@ -303,6 +302,15 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
       code ? { screen: "WheelHome", params: { code } } : { screen: "WheelHome" },
     );
   }
+  if (path === "follow-requests" && FEATURE_FLAGS.followConnectionsEnabled) {
+    return createStateOverHome("FollowRequests");
+  }
+  if (path === "following" && FEATURE_FLAGS.foodPortfolioEnabled) {
+    return createStateOverHome("FollowingFeed");
+  }
+  if (path === "leaderboard" && FEATURE_FLAGS.foodPortfolioEnabled) {
+    return createStateOverHome("Leaderboard");
+  }
   return undefined;
 }
 
@@ -322,7 +330,6 @@ function sanitizeLinkingState(state: LinkingState | undefined) {
 const SHARED_LINK_ROUTES = new Set([
   "DishDetail",
   "StallDetail",
-  "CatalogRawDetail",
   "ActivityPostDetail",
   "ReviewDetail",
   "PortfolioPublicView",
@@ -339,6 +346,36 @@ function trackSharedLinkOpened(state: LinkingState, rawPath: string) {
     route: String(route.name),
     ...(source ? { share_source: source } : {}),
   });
+}
+
+const PUBLIC_GUEST_LINK_ROUTES = new Set([
+  "DishDetail",
+  "StallDetail",
+  "Reviews",
+  "ReviewDetail",
+  "PortfolioPublicView",
+  "ActivityPostDetail",
+  "UserProfile",
+  "HandleLink",
+]);
+
+export function isGuestShareUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== "hungry:" &&
+      (parsed.protocol !== "https:" || parsed.hostname !== new URL(WEB_BASE_URL).hostname)
+    ) {
+      return false;
+    }
+    const path =
+      parsed.protocol === "hungry:" ? parsed.hostname + parsed.pathname : parsed.pathname;
+    const state = sanitizeLinkingState(buildStateFromPath(path));
+    const route = state?.routes.at(-1);
+    return route !== undefined && PUBLIC_GUEST_LINK_ROUTES.has(route.name);
+  } catch {
+    return false;
+  }
 }
 
 function isAuthRouteState(state: LinkingState | undefined): boolean {
@@ -438,18 +475,20 @@ export function createRootLinking(
         MainTabs: {
           screens: {
             Home: "home",
+            ...(FEATURE_FLAGS.favouritesEnabled ? { Saved: "saved" } : {}),
           },
         },
         // Param names match what callers pass (dishId/venueId) so generated URLs
         // never render as /venue/undefined.
         DishDetail: "dish/:dishId",
         StallDetail: "venue/:venueId",
-        CatalogRawDetail: "catalog/:kind/:id",
         ...(FEATURE_FLAGS.activityEnabled ? { ActivityPostDetail: "post/:postId" } : {}),
         ...(FEATURE_FLAGS.postCreationEnabled ? { Post: "post" } : {}),
-        ...(FEATURE_FLAGS.reviewCreationEnabled ? { ReviewDetail: "review/:reviewId" } : {}),
-        // Social push notifications open the inbox or the follow requests (sign-in required).
+        ...(FEATURE_FLAGS.reviewCreationEnabled
+          ? { Reviews: "reviews", ReviewDetail: "review/:reviewId" }
+          : {}),
         ...(FEATURE_FLAGS.activityEnabled ? { ActivityInbox: "activity" } : {}),
+        HandleLink: "u/:handle",
         FollowRequests: "follow-requests",
         // The new-dishes digest push opens the Following feed.
         ...(FEATURE_FLAGS.foodPortfolioEnabled
@@ -498,13 +537,10 @@ export function createRootLinking(
       }
       trackSharedLinkOpened(state, path);
 
-      // Mandatory sign-in: no app route opens without an authenticated session.
-      // The link is remembered as the return route (Splash and the post-login
-      // navigation consume it) instead of being dropped, including on a cold
-      // start while auth is still settling.
       const {
         isAuthReady,
         isAuthenticated,
+        isGuestBrowsing,
         hasCompletedOnboarding,
         onboardingCompletionPending,
         returningAccountIntent,
@@ -521,6 +557,9 @@ export function createRootLinking(
         return undefined;
       }
       if (!isAuthenticated) {
+        if (isGuestBrowsing && activeRoute && PUBLIC_GUEST_LINK_ROUTES.has(activeRoute.name)) {
+          return state;
+        }
         rememberRoute(activeRoute);
         return signedOutState(
           hasCompletedOnboarding,

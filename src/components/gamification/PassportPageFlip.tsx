@@ -32,8 +32,8 @@ export function PassportPageFlip({
     }
     turn.value = 0;
     turn.value = withTiming(1, {
-      duration: 520,
-      easing: Easing.out(Easing.cubic),
+      duration: 240,
+      easing: Easing.bezier(0.23, 1, 0.32, 1),
     });
   }, [pageKey, shouldReduceMotion, turn]);
 

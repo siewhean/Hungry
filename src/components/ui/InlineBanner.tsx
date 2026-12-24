@@ -12,10 +12,10 @@ export function InlineBanner({ message, tone = "info" }: InlineBannerProps) {
   const { componentCornerCurve, componentRadii, palette, spacing } = useHungryTheme();
 
   const tones = {
-    info: { bg: palette.infoSoft, fg: palette.info },
-    warning: { bg: palette.warningSoft, fg: palette.warning },
-    error: { bg: palette.errorSoft, fg: palette.error },
-    success: { bg: palette.successSoft, fg: palette.success },
+    info: { bg: palette.infoSoft, fg: palette.infoText },
+    warning: { bg: palette.warningSoft, fg: palette.warningText },
+    error: { bg: palette.errorSoft, fg: palette.errorText },
+    success: { bg: palette.successSoft, fg: palette.successText },
   };
 
   return (

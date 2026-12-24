@@ -1,13 +1,21 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Compass, Heart, Shuffle } from "lucide-react-native";
 
-import { AppText, Button } from "@/components/ui";
+import { MascotLine } from "@/components/onboarding/MascotLine";
+import {
+  AppSymbol,
+  type AppSymbolName,
+  AppText,
+  Button,
+  CircularGlassButton,
+  PressableScale,
+} from "@/components/ui";
 import { FOOD_OPENNESS_OPTIONS } from "@/constants/taste";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { DEFAULT_FOOD_OPENNESS, resolveFoodOpenness } from "@/lib/ai/exploration";
+import { selectHaptic } from "@/lib/haptics";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -20,14 +28,13 @@ import {
   ONBOARDING_ACTIONS_GAP,
   ONBOARDING_ACTIONS_HORIZONTAL_PADDING,
 } from "./layoutConstants";
-import { AppSymbol } from "@/components/ui/AppSymbol";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "FoodOpenness">;
 
-const OPTION_ICONS: Record<FoodOpenness, typeof Heart> = {
-  favourites: Heart,
-  mix: Shuffle,
-  adventurous: Compass,
+const OPTION_ICONS: Record<FoodOpenness, AppSymbolName> = {
+  favourites: "saved",
+  mix: "shuffle",
+  adventurous: "discover",
 };
 
 /** "How open are you to trying new food?" Sets the familiar-versus-new mix of recommendations. */
@@ -68,47 +75,63 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
         style={{
           alignItems: "center",
           flexDirection: "row",
-          minHeight: 64,
+          gap: spacing[2],
+          minHeight: spacing[16],
           paddingHorizontal: spacing[3],
           paddingVertical: spacing[3],
         }}
       >
-        <Pressable
-          accessibilityRole="button"
+        <CircularGlassButton
+          icon="back"
           accessibilityLabel="Back"
           onPress={() => navigation.goBack()}
-          style={{
-            alignItems: "center",
-            borderRadius: radii.pill,
-            height: 44,
-            justifyContent: "center",
-            width: 44,
-          }}
-        >
-          <AppSymbol name="back" size={22} weight="medium" color={palette.text} />
-        </Pressable>
+        />
+        {isSettings ? null : <OnboardingProgress step="openness" />}
       </View>
 
-      <ScrollView contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[3] }}>
-        {isSettings ? null : <OnboardingProgress step="openness" />}
-        <OnboardingHeader
-          title="How open are you to trying new food?"
-          subtitle="We use this to balance dishes you know with new ones. You can change it in Settings."
-        />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          gap: spacing[3],
+          paddingHorizontal: spacing[3],
+          paddingBottom: spacing[8],
+        }}
+      >
+        {isSettings ? (
+          <OnboardingHeader
+            title="How open are you to trying new food?"
+            subtitle="We use this to balance dishes you know with new ones. You can change it in Settings."
+          />
+        ) : (
+          <View style={{ gap: spacing[2] }}>
+            <MascotLine
+              small
+              pose="clipboard"
+              lineId="openness"
+              text="How open are you to trying new food?"
+            />
+            <AppText variant="bodySmall" tone="secondary">
+              We use this to balance dishes you know with new ones. You can change it in Settings.
+            </AppText>
+          </View>
+        )}
 
         <View accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
           {FOOD_OPENNESS_OPTIONS.map((option) => {
             const isSelected = option.value === selected;
-            const Icon = OPTION_ICONS[option.value];
+            const iconName = OPTION_ICONS[option.value];
             return (
-              <Pressable
+              <PressableScale
                 key={option.value}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: isSelected }}
                 aria-checked={isSelected}
                 accessibilityLabel={option.label}
                 accessibilityHint={option.description}
-                onPress={() => setSelected(option.value)}
+                onPress={() => {
+                  selectHaptic();
+                  setSelected(option.value);
+                }}
                 style={{
                   alignItems: "center",
                   backgroundColor: isSelected ? palette.orangeLight : palette.surface,
@@ -117,18 +140,22 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
                   borderWidth: isSelected ? 2 : 1,
                   flexDirection: "row",
                   gap: spacing[3],
-                  minHeight: 78,
+                  minHeight: spacing[20] - spacing[0.5],
                   padding: spacing[3],
                 }}
               >
-                <Icon color={isSelected ? palette.orange : palette.textSecondary} size={22} />
+                <AppSymbol
+                  name={iconName}
+                  color={isSelected ? palette.orangeText : palette.textSecondary}
+                  size={22}
+                />
                 <View style={{ flex: 1, gap: spacing[1] }}>
                   <AppText variant="bodyBold">{option.label}</AppText>
                   <AppText variant="micro" tone="secondary">
                     {option.description}
                   </AppText>
                 </View>
-              </Pressable>
+              </PressableScale>
             );
           })}
         </View>

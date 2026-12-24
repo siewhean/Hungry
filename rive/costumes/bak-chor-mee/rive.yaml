@@ -1,0 +1,4 @@
+name: munchy-bak-chor-mee
+logs:
+  file: build/rive.log
+  problems: build/problems.log

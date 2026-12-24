@@ -264,7 +264,20 @@ test("SET4-12: the chosen reason is sent with the deletion request, none when sk
     );
   }
 
+  const storage = hungryPersistStorage;
+  assert.ok(storage, "persist storage exists");
+  const removed: string[] = [];
+  const removeItem = storage.removeItem;
+  stub(storage, "removeItem", (name: string) => {
+    removed.push(name);
+    return removeItem(name);
+  });
+
   assert.equal((await deleteWith("Privacy concerns"))?.properties.reason_choice, "privacy");
+  assert.ok(
+    ["hungry-profile-v1", "hungry-preference-v3-v1"].every((name) => removed.includes(name)),
+    "the profile and the learned preferences leave the device with the account",
+  );
   assert.equal((await deleteWith(null))?.properties.reason_choice, "none");
 });
 
@@ -515,15 +528,12 @@ test("R5: in-place actions have no disclosure arrow; rows that open another scre
     "Reset selected location",
     "Contact us",
     "Sign out",
+    /^Profile visibility/,
   ]) {
     const row = view.findByLabel(label);
-    assert.ok(row, label);
-    assert.equal(row.querySelector(ARROW), null, `${label} has no arrow`);
+    assert.ok(row, String(label));
+    assert.equal(row.querySelector(ARROW), null, `${String(label)} has no arrow`);
   }
-  assert.ok(
-    view.findByLabel("Profile visibility")?.querySelector(ARROW),
-    "Profile visibility keeps it",
-  );
 });
 
 test("R5: section headers are small secondary text, and Your taste never folds", async () => {
@@ -574,7 +584,7 @@ test("R5: the AI features switch saves before it moves", async () => {
   assert.ok(reports.some((report) => report.area === "settings_ai_search_consent"));
 });
 
-test("R5: turning an alert on while the phone blocks notifications explains it in the interface, not an alert", async () => {
+test("R5: turning the master push switch on while the phone blocks notifications explains it in the interface, not an alert", async () => {
   const notifications = require("expo-notifications") as {
     getPermissionsAsync: () => Promise<{ granted: boolean; status: string }>;
     requestPermissionsAsync: () => Promise<{ granted: boolean; status: string }>;
@@ -594,7 +604,7 @@ test("R5: turning an alert on while the phone blocks notifications explains it i
   const view = await render(createElement(StallAlertsSettings));
   assert.doesNotMatch(view.text(), /Notifications are off for Hungry/);
 
-  await view.press(view.findByLabel("Weekly picks"));
+  await view.press(view.findByLabel("Push notifications"));
   await view.settle();
   assert.match(view.text(), /Notifications are off for Hungry/);
   assert.match(useUIStore.getState().toast?.message ?? "", /Allow notifications for Hungry/);

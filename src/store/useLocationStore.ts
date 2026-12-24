@@ -30,7 +30,7 @@ interface LocationState {
   /** Drops the manual pick and returns to device location (fresh fix when allowed). */
   clearManualLocation: () => Promise<void>;
   /** Re-reads the OS permission without prompting, e.g. when the app returns to the foreground. */
-  syncLocationPermission: () => Promise<void>;
+  syncLocationPermission: (options?: { clearManualOnGrant?: boolean }) => Promise<void>;
   resetLocationState: () => void;
 }
 
@@ -221,9 +221,18 @@ export const useLocationStore = create<LocationState>()(
               set(getDeniedLocationState(get().manualLocation));
               return false;
             }
-            const result = await Location.getCurrentPositionAsync({
-              accuracy: Location.Accuracy.Balanced,
-            });
+            let fixTimeout: ReturnType<typeof setTimeout> | undefined;
+            const result = await Promise.race([
+              Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.Balanced,
+              }),
+              new Promise<never>((_, reject) => {
+                fixTimeout = setTimeout(
+                  () => reject(new Error("Location fix timed out")),
+                  LOCATION_FIX_TIMEOUT_MS,
+                );
+              }),
+            ]).finally(() => clearTimeout(fixTimeout));
             if (get().permission !== "granted" || get().manualCoordinate) return false;
             set({
               currentLocation: {
@@ -287,18 +296,29 @@ export const useLocationStore = create<LocationState>()(
           set({ currentLocation: defaultLocation, lastLocationFixAt: undefined });
         }
       },
-      syncLocationPermission: async () => {
+      syncLocationPermission: async (options) => {
         const getPermission = loadExpoLocationModule()?.getForegroundPermissionsAsync;
         if (typeof getPermission !== "function") return;
         try {
           const { status } = await getPermission();
           const state = get();
-          if (status === "granted" && state.permission !== "granted") {
-            set({
-              permission: "granted",
-              gpsBadgeState: state.manualCoordinate ? "manual" : "live",
-            });
-            await get().refreshLocation({ force: true });
+          if (status === "granted") {
+            if (options?.clearManualOnGrant) {
+              set({
+                permission: "granted",
+                manualLocation: undefined,
+                manualPlaceName: undefined,
+                manualCoordinate: undefined,
+                gpsBadgeState: "live",
+              });
+              await get().refreshLocation({ force: true });
+            } else if (state.permission !== "granted") {
+              set({
+                permission: "granted",
+                gpsBadgeState: state.manualCoordinate ? "manual" : "live",
+              });
+              await get().refreshLocation({ force: true });
+            }
           } else if (status === "denied" && state.permission !== "denied") {
             set(getDeniedLocationState(state.manualLocation));
           } else if (status === "undetermined" && state.permission !== "unknown") {

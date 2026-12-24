@@ -58,7 +58,7 @@ test("Screen header contract: shared app headers use one fixed title treatment",
   assert.match(expandableSearch, /accessibilityLabel="Close search"/);
   assert.match(expandableSearch, /styles\.tapAwayLayer/);
   assert.match(expandableSearch, /useNativeDriver: false/);
-  assert.match(expandableSearch, /duration: motion\.searchExpand/);
+  assert.match(expandableSearch, /duration: reducedMotion \? 150 : motion\.searchExpand/);
   assert.match(expandableSearch, /outputRange: \[0\.92, 1\]/);
   assert.match(expandableSearch, /width: expandedWidth/);
   assert.doesNotMatch(expandableSearch, /outputRange: \[0, expandedWidth\]/);
@@ -83,7 +83,7 @@ test("Screen header contract: live Discover, Review, and New Post headers use Ap
     reviews.match(/function ReviewSearchQuerySummary[\s\S]*?\n}\n\n\/\//)?.[0] ?? "";
   assert.match(
     discover,
-    /\$\{hasManualAreaPick \? "Showing food in" : "You are at"\} \$\{discoverHeaderLabel\}/,
+    /\$\{hasManualAreaPick \|\| needsDiscoverAreaChoice \? "Showing food in" : "You are at"\} \$\{discoverHeaderLabel\}/,
   );
   assert.doesNotMatch(discover, /<AppHeader[\s\S]*title="Discover"/);
   assert.match(
@@ -156,7 +156,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /onPress=\{openSearchHome\}/);
   assert.doesNotMatch(discover, /const \[isSearchExpanded, setIsSearchExpanded\]/);
   assert.doesNotMatch(discover, /searchRevealProgress|revealSearch|hideSearch/);
-  assert.match(discover, /SearchX/);
+  assert.match(discover, /<AppSymbol\s+name="searchEmpty"/);
   // One page-level empty state with a way out, not an empty block per section.
   assert.doesNotMatch(discover, /FilteredResultsEmptyState/);
   assert.match(discover, /ctaLabel=\{filteredEmptyCtaLabel\}/);
@@ -188,7 +188,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     ["quickBites", "quickBiteEndlessCards"],
     ["editorChoice", "editorChoiceEndlessCards"],
     ["budget", "budgetEndlessCards"],
-    ["lateNight", "lateNightRailCards"],
+    ["lateNight", "lateNightEndlessCards"],
   ]) {
     assert.match(discover, new RegExp(`rail="${rail}"[\\s\\S]*?cards=\\{${cards}\\}`));
   }
@@ -243,7 +243,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /const columnGap = spacing\[2\]/);
   assert.match(discover, /const rowGap = spacing\[1\.5\]/);
   assert.match(discover, /const columnCardWidth = \(cardWidth - columnGap\) \/ 2/);
-  assert.match(discover, /const maxTallCardHeight = columnCardWidth \* 1\.1/);
+  assert.match(discover, /const maxTallCardHeight = columnCardWidth \* 1\.32/);
   assert.match(
     discover,
     /const cardImageHeight = Math\.max\(0, Math\.floor\(tallCardHeight - compactCardDetailsHeight\)\)/,
@@ -273,7 +273,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.doesNotMatch(discover, /onTopBoundaryPull|updateParentScrollLock|handleDiscoverScrollEnd/);
   assert.doesNotMatch(discover, /buildLoopingStallShowcaseImageSources/);
   assert.match(discover, /showcaseRows\.map\(\(rowCards, rowIndex\) =>/);
-  assert.match(discover, /source=\{card\.imageSource\}/);
+  assert.match(read("src/features/discover/stallShowcase.ts"), /imageSource:/);
   assert.match(
     discover,
     /bottom: spacing\[2\],[\s\S]*right: spacing\[2\],[\s\S]*<AppSymbol name="rating" size=\{11\} color=\{palette\.starFill\} \/>[\s\S]*\{card\.heroDish\.rating\.toFixed\(1\)\}/,
@@ -370,7 +370,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(discover, /chipId === "halal"[\s\S]*dietaryFlags\.includes\("halal"\)/);
   assert.match(discover, /chipId === "spicy"[\s\S]*tasteVector\.spicy >= 6/);
-  assert.match(discover, /chipId === "cheap"[\s\S]*dish\.price < HOME_CHEAP_PRICE_LIMIT/);
+  assert.match(discover, /chipId === "cheap"[\s\S]*HOME_CHEAP_PRICE_LIMIT/);
   // Follows are back (2026-11-08 connection plan): Home opens a person only from its
   // "People you may know" rail, never from a dish or stall card.
   assert.equal(discover.match(/navigation\.navigate\("UserProfile"/g)?.length ?? 0, 1);
@@ -386,8 +386,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /const quickBitePool = useMemo\([\s\S]*filterDiscoverBites\(discoverBiteCollections\.quickBites\)/,
   );
-  assert.match(discover, /const discoverRailCardWidth = screenWidth \* 0\.55/);
-  assert.match(discover, /const discoverRailImageHeight = 130/);
+  assert.match(
+    discover,
+    /const discoverRailCardWidth = Math\.round\(Math\.min\(screenWidth \* 0\.43, 184\)\)/,
+  );
+  assert.match(discover, /const discoverRailImageHeight = discoverRailCardWidth/);
   assert.match(
     discover,
     /const decisionCardWidth = \(screenWidth - semanticSpacing\.screenEdge \* 2 - decisionCardGap\) \/ 2/,
@@ -425,7 +428,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   // A chip filters each full pool before the rails are cut, and a dish keeps to one rail.
   assert.match(
     discover,
-    /const \[pickedTrendingCards, quickBiteCards, editorChoiceCards, budgetCards, lateNightCards\] =\s*useMemo\([\s\S]*pickRailsWithoutRepeats\([\s\S]*filterDiscoverBites\(discoverBiteCollections\.trending\)[\s\S]*tasteOrdered\.bites[\s\S]*filterDiscoverBites\(discoverBiteCollections\.editorChoice\)[\s\S]*filterDiscoverBites\(discoverBiteCollections\.budget\)[\s\S]*filterDiscoverBites\(discoverBiteCollections\.lateNight\)/,
+    /const \[quickBiteCards, pickedTrendingCards, editorChoiceCards, budgetCards, lateNightCards\] =\s*useMemo\([\s\S]*pickRailsWithoutRepeats\([\s\S]*tasteOrdered\.bites[\s\S]*trendingPool[\s\S]*editorChoicePool[\s\S]*budgetPool[\s\S]*lateNightPool/,
   );
   // The first rail wins a shared dish; "Most reviewed" yields to it (round five, H5-2).
   assert.match(discover, /const trendingCards = useMemo\([\s\S]*dropDishesShownElsewhere\(/);
@@ -434,10 +437,13 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /onPress=\{\(\) => onSeeAll\(rail\)\}/);
   assert.match(discover, /onSeeAll: openDiscoverCollection/);
   assert.match(
-    discover,
-    /S\$\{bite\.price\.toFixed\(2\)\}[\s\S]*<AppSymbol name="rating" size=\{12\} color=\{palette\.starFill\} \/>[\s\S]*\{bite\.rating\.toFixed\(1\)\}/,
+    read("src/components/discover/home/DiscoverBiteRail.tsx"),
+    /S\$\{bite\.price\.toFixed\(2\)\}[\s\S]*<AppSymbol name="rating" size=\{12\} color=\{palette\.(?:starFill|ratingStar)\} \/>[\s\S]*\{bite\.rating\.toFixed\(1\)\}/,
   );
-  assert.match(discover, /title="Budget < S\$8"[\s\S]*label="Value"/);
+  assert.match(
+    discover,
+    /title=\{`Budget ≤ S\$\$\{Math\.round\(userBudgetRailCeiling\)\}`\}[\s\S]*label="Value"/,
+  );
   assert.match(
     discover,
     /navigation\.navigate\("DishDetail",\s*\{\s*dishId: bite\.dishId,\s*source: "home",/,
@@ -445,7 +451,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /const isLateNightMakanVisible = isLateNightHour\(currentHour\)/);
   assert.match(
     discover,
-    /\{isLateNightMakanVisible &&\s*shouldRenderDiscoverRail\(\s*lateNightCards\.length,\s*MIN_DISCOVER_RAIL_ITEMS,?\s*\) \? \([\s\S]*title="Late night eats"[\s\S]*cards=\{lateNightRailCards\}/,
+    /\{mealSlot !== "supper" &&\s*isLateNightMakanVisible &&\s*shouldRenderDiscoverRail\(\s*lateNightCards\.length,\s*MIN_DISCOVER_RAIL_ITEMS,?\s*\) \? \([\s\S]*title="Late night eats"[\s\S]*cards=\{lateNightEndlessCards\}/,
   );
   assert.match(
     discover,
@@ -541,7 +547,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /Dishes, stalls, or hawker centres…/);
   assert.match(discover, /useMovingSearchPlaceholder/);
   assert.match(discover, /\{movingSearchPlaceholder\}/);
-  assert.doesNotMatch(discover, /flexWrap: "wrap"/);
+  assert.match(discover, /<FilterChipRail\s+options=\{sortedChips\}/);
   assert.match(
     discover,
     /<Screen scroll=\{false\} fullWidth style=\{\{ backgroundColor: themeTints\.bg \}\}>/,
@@ -613,7 +619,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(
     discover,
-    /name="dice"\s*fallback=\{Dices\}\s*color=\{palette\.textOnOrange\}\s*size=\{decisionCardIconGraphicSize\}/,
+    /name="decideForMe"\s*color=\{palette\.textOnOrange\}\s*size=\{decisionCardIconGraphicSize\}/,
   );
   // Cards grow with large text instead of clipping at a fixed 72.
   assert.match(discover, /minHeight: 56,[\s\S]*flex: 1/);
@@ -630,7 +636,10 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   const discoverReadArgs = read("src/features/discover/discoverReadArgs.ts");
   const liveDiscoverFeed = read("src/features/discover/useLiveDiscoverFeed.ts");
   assert.match(discoverReadArgs, /const DISCOVER_AREA_RADIUS_METERS = 3000/);
-  assert.match(discoverReadArgs, /const DISCOVER_ISLAND_RADIUS_METERS = 30_000/);
+  assert.match(
+    discoverReadArgs,
+    /const HOME_LAUNCH_AREA = usualAreasFor\(\["jurong-west"\]\)\[0\]/,
+  );
   assert.match(
     discover,
     /const isSupabaseDataSource = getServiceProvider\(\)\.mode === "supabase"/,
@@ -647,11 +656,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   );
   assert.match(
     discover,
-    /const discoverAreaCountLabel = isSupabaseDataSource[\s\S]*\? getDiscoverAreaCountLabel\(\{[\s\S]*isFeedLoaded:\s*supabaseDiscoveryFeed !== null && \(!isDiscoverFeedPartial \|\| isDiscoverFeedFirstPageOnly\),[\s\S]*isFirstPageOnly: isDiscoverFeedFirstPageOnly,[\s\S]*rpcCount: areaVenueCount,[\s\S]*: String\(areaVenues\.length\)/,
+    /const discoverAreaCountLabel = isSupabaseDataSource[\s\S]*\? getDiscoverAreaCountLabel\(\{[\s\S]*isFeedLoaded: supabaseDiscoveryFeed !== null,[\s\S]*isFirstPageOnly: isDiscoverFeedPartial \|\| isDiscoverFeedFirstPageOnly,[\s\S]*rpcCount: areaVenueCount,[\s\S]*: String\(areaVenues\.length\)/,
   );
   // A new area's incomplete feed cannot inherit the previously displayed total.
   assert.match(discover, /const shownCountLabel = discoverAreaCountLabel;/);
-  assert.match(discover, /shownCountLabel === null \? null : shownCountLabel !== "0" \? \(/);
+  assert.match(discover, /shownCountLabel && shownCountLabel !== "0" \? \(/);
   assert.match(discover, /<NumericText\s+value=\{shownCountLabel\}/);
   assert.doesNotMatch(discover, /<NumericText\s+value="–"/);
   assert.match(
@@ -739,7 +748,7 @@ test("Discover V1 contract: browse cards open the image-feed browse mode", () =>
   assert.match(searchResults, /<FlashList[\s\S]*numColumns=\{2\}/);
   // Edge to edge: each cell is half the screen.
   assert.match(searchResults, /const itemWidth = width \/ 2;/);
-  assert.match(searchResults, /navigation\.navigate\("CatalogRawDetail"/);
+  assert.match(searchResults, /navigation\.navigate\("DishDetail"/);
   assert.match(searchResults, /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/);
   assert.doesNotMatch(searchResults, /Dishes nearby/);
   assert.doesNotMatch(searchResults, /Stalls & restaurants nearby/);
@@ -758,7 +767,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(quickBites, /export const COLLECTION_COPY/);
   assert.match(quickBites, /getDiscoverBites/);
   assert.match(quickBites, /function getQuickBiteImageUrls/);
-  assert.match(quickBites, /images=\{imageUrls\}/);
+  assert.match(quickBites, /images=\{imageUrls\.slice\(0, 1\)\}/);
   assert.match(discoverBites, /export function getDiscoverBiteCollection/);
   assert.match(discoverBites, /export function syncBiteWithDish/);
   assert.match(discoverBites, /dishName: dish\.name/);
@@ -808,7 +817,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /quickBites: imagePriorityBites/);
   assert.match(
     discoverBites,
-    /budget: sortBitesByImagePriority\(\s*bitesWithImages\.filter\(\(bite\) => bite\.price < BUDGET_PRICE_CEILING\),?\s*\)/,
+    /budget: sortBudgetBitesByDishPriority\(\s*bitesWithImages\.filter\(\(bite\) => bite\.price < BUDGET_PRICE_CEILING\)/,
   );
   // Top rated needs a rating and some reviews behind it.
   assert.match(
@@ -853,7 +862,7 @@ test("Discover collapses empty rails and offers pull-to-refresh plus one error s
   }
   assert.match(
     discover,
-    /refreshControl=\{\s*<RefreshControl[\s\S]*refreshing=\{isDiscoverRefreshing\}/,
+    /refreshControl=\{\s*<RefreshControl[\s\S]*refreshing=\{isDiscoverRefreshing \|\| isManualRefreshing\}/,
   );
   assert.match(discover, /const discoverLoadError = live\?\.phase === "failed" && !live\.feed/);
   assert.match(

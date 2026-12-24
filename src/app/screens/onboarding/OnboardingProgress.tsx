@@ -65,7 +65,7 @@ export function trackOnboardingAreaPickerViewed() {
   trackAnalyticsEvent("onboarding_area_picker_viewed", { surface: "onboarding" });
 }
 
-/** Where each step sits in the 22-screen slider flow (the taste step here is the dietary part). */
+/** Where each step sits in the 15-screen slider flow (the taste step here is the dietary part). */
 const SLIDER_FLOW_SCREEN: Record<OnboardingStep, OnboardingFlowScreen> = {
   welcome: "splash",
   location: "location",
@@ -77,7 +77,7 @@ const SLIDER_FLOW_SCREEN: Record<OnboardingStep, OnboardingFlowScreen> = {
 
 /**
  * The one progress indicator every onboarding screen shows: "Step x of N". With the slider
- * onboarding on it is the single bar across all 22 screens instead.
+ * onboarding on it is the single bar across all 15 screens instead.
  * `subProgress` (0 to 1) fills part of the current segment, for the questions inside a step;
  * `detail` is the sentence that goes with it ("Question 3 of 7").
  */

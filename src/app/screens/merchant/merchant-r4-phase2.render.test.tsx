@@ -315,7 +315,11 @@ test("R4-15: before verification a live dish opens read-only with a way to verif
   });
   assert.match(view.text(), /Verify your stall to edit dishes/);
   assert.equal(view.findByText("Save dish"), null);
-  assert.ok(view.findByText("Remove from menu"), "removing is still allowed");
+  assert.equal(
+    view.findByText("Remove from menu"),
+    null,
+    "unverified merchants cannot remove live dishes",
+  );
   await view.press(view.findByText("Open verification"));
   assert.deepEqual(view.navigation.calls.filter((c) => c.method === "navigate").pop()?.args, [
     "VerificationCentre",

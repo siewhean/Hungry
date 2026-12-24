@@ -319,7 +319,7 @@ function ProfileConnectionsScreen({ navigation }: Props) {
   const firstRemembered = useMemo(
     () => (connectionsKey ? rememberedConnections(connectionsKey) : undefined),
     // Read once, when the screen opens; tab switches read their own key in the load effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
     [],
   );
   const [people, setPeople] = useState<UserProfileItem[]>(firstRemembered?.people ?? []);

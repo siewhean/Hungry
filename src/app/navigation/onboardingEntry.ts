@@ -34,7 +34,12 @@ export function onboardingEntryRoute(): {
     return { name: "OnboardingStack", params: { screen: "OnboardingWelcome" } };
   }
   const order = stackOrder();
-  const targetIndex = order.indexOf(draft.route);
+  const resumeRoute =
+    FEATURE_FLAGS.sliderOnboardingEnabled &&
+    (draft.route === "TasteQuiz" || draft.route === "OnboardingPalateReveal")
+      ? "DietaryPreferences"
+      : draft.route;
+  const targetIndex = order.indexOf(resumeRoute);
   // A draft saved by the other flow (the flag changed since) is not in this order: start over.
   if (targetIndex < 0) {
     useOnboardingDraftStore.getState().clearDraft();

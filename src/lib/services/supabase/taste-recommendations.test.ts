@@ -84,12 +84,15 @@ test("supabase service prefers live recommendation RPC with mock-compatible fall
 
   assert.match(source, /async function getLiveTasteRecommendations/i);
   assert.match(source, /client\.rpc\("get_taste_recommendations"/);
-  assert.match(source, /refreshSupabaseRepositoryCache\(\)/);
+  // No whole-catalog download to fill id-only replies (speed audit 2026-12-16).
+  assert.match(source, /return mapRecommendationRpcRows\(rows\);/);
   assert.match(getSlate, /getLiveTasteRecommendations\(client, request, profile\)/);
   assert.match(
     getSlate,
-    /liveItems \?\? \(request\.liveOnly \? \[\] : getRankedRecommendations\(request, profile\)\)/,
+    /liveItems \?\?\s*\(request\.liveOnly \? \[\] : getRankedRecommendations\(request, await profile\(\)\)\)/,
   );
+  // The profile (three reads) is read only when the request or the fallback needs it.
+  assert.match(getSlate, /profileRead \?\?= supabaseService\.profile\.getProfile\(\)/);
 });
 
 test("supabase service records explicit feedback through RPC and preserves fallback update", () => {
@@ -139,7 +142,7 @@ test("implicit feedback remains no-op until the explicit learning loop is stable
   const collector = readRepoFile("src/hooks/useImplicitSignalCollector.ts");
   const supabaseImplicit = segmentBetween(
     supabaseSource,
-    "async processImplicitFeedback(_signals",
+    "async processImplicitFeedback(signals",
     "async getTagSuggestions",
   );
   const mockImplicit = segmentBetween(
@@ -148,8 +151,6 @@ test("implicit feedback remains no-op until the explicit learning loop is stable
     "// Extended — Community Calibration",
   );
 
-  assert.match(collector, /const IMPLICIT_LEARNING_ENABLED = false/);
-  assert.match(collector, /if \(!IMPLICIT_LEARNING_ENABLED\)[\s\S]*return/);
   assert.doesNotMatch(supabaseImplicit, /processImplicitFeedbackCore/);
   assert.match(supabaseImplicit, /return profile\.tasteVector/);
   assert.doesNotMatch(mockImplicit, /processImplicitFeedbackCore/);

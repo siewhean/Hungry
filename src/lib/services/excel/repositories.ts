@@ -1,3 +1,4 @@
+import { repairCatalogueText } from "@/lib/services/catalogText";
 import { similarityScore } from "@/lib/ai/similarityScore";
 import { runRecommendationPipeline } from "@/lib/ai/tasteEngine";
 import { calculateDistanceMeters } from "@/lib/geo/distance";
@@ -122,7 +123,7 @@ const buildings: BuildingSummary[] = catalog.buildings.map((row) => {
   const record = asRecord(catalog.buildingColumns, row);
   return {
     id: asString(record.id),
-    name: asString(record.name),
+    name: repairCatalogueText(asString(record.name)),
     type: asString(record.type) as BuildingSummary["type"],
     coordinate: {
       latitude: asNumber(record.latitude, 1.3521),
@@ -143,7 +144,7 @@ const venues: ExcelVenue[] = catalog.venues.map((row) => {
   return {
     id: asString(record.id),
     buildingId: asString(record.buildingId),
-    name: asString(record.name),
+    name: repairCatalogueText(asString(record.name)),
     unitNumber: asString(record.unitNumber),
     floor: asString(record.floor),
     isOpen: asBoolean(record.isOpen),
@@ -181,7 +182,7 @@ const dishes: DishDetail[] = catalog.dishes.map((row) => {
     venueName: venue?.name ?? "",
     unitNumber: venue?.unitNumber ?? "",
     floor: venue?.floor ?? "",
-    name: asString(record.name),
+    name: repairCatalogueText(asString(record.name)),
     foodTypeTag: asString(record.foodTypeTag) || undefined,
     imageUrl,
     distanceMeters: 0,

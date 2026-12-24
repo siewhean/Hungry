@@ -5,7 +5,15 @@ import { FoodPortfolioSection } from "@/components/foodPortfolio/FoodPortfolioSe
 import { FavouriteDishesRow } from "@/components/profile/FavouriteDishesRow";
 import { ProfileReviewCard } from "@/components/profile/ProfileReviewCard";
 import { ProfileStatRow, type ProfileStat } from "@/components/profile/ProfileStatRow";
-import { AccessibleImage, AppSymbol, AppText, Avatar, Button, EmptyState } from "@/components/ui";
+import {
+  AccessibleImage,
+  AppSymbol,
+  AppText,
+  Avatar,
+  Button,
+  EmptyState,
+  SegmentedControl,
+} from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { FollowPillButton } from "@/components/social/FollowPillButton";
@@ -318,7 +326,7 @@ export function UserProfileContent({
         reportError(error, { screen: "UserProfile", action: "load_follow_status" });
         return null;
       }),
-    ]).then(([{ counts }, serverFollowStatus]) => {
+    ]).then(([{ ok, counts }, serverFollowStatus]) => {
       if (!isActive) return;
       const serverIsFollowing =
         serverFollowStatus === null ? null : serverFollowStatus === "approved";
@@ -331,8 +339,8 @@ export function UserProfileContent({
         serverIsFollowing ?? Boolean(useSocialStore.getState().followedUserIds[resolvedAuthorId]);
       setServerFollowState({
         userId: resolvedAuthorId,
-        followersCount: counts?.followersCount ?? null,
-        followingCount: counts?.followingCount ?? null,
+        followersCount: ok ? (counts?.followersCount ?? 0) : null,
+        followingCount: ok ? (counts?.followingCount ?? 0) : null,
         viewerIsFollowing,
       });
     });
@@ -386,20 +394,58 @@ export function UserProfileContent({
     isRequested: isFollowRequested,
     followsYou,
   });
-  // Private account the viewer does not follow: header and follow counts only.
-  const isPrivateLocked =
-    !isSelf &&
-    !isFollowingAuthor &&
-    publicProfile?.id === resolvedAuthorId &&
-    publicProfile?.isPrivate === true &&
-    publicProfile.canViewContent !== true;
+  // All Hungry accounts are public; keep block/deactivation hiding via canReadContent.
+  const isPrivateLocked = publicProfile?.canViewContent === false;
   const canReadContent = publicProfileStatus === "loaded" && !isSelf && !isPrivateLocked;
+  const [authorLists, setAuthorLists] = useState<
+    { id: string; name: string; visibility: string; itemCount?: number }[]
+  >([]);
+  useEffect(() => {
+    if (!canReadContent || !resolvedAuthorId) {
+      setAuthorLists([]);
+      return;
+    }
+    let active = true;
+    void getHungryService()
+      .portfolio?.getPortfolios({ userId: resolvedAuthorId })
+      .then((lists) => {
+        if (!active || !Array.isArray(lists)) return;
+        const visible = lists.filter(
+          (item) =>
+            item.visibility === "public" ||
+            (item.visibility === "followers_only" && isFollowingAuthor),
+        );
+        setAuthorLists(visible);
+      })
+      .catch(() => {
+        if (active) setAuthorLists([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canReadContent, resolvedAuthorId, isFollowingAuthor]);
+  const [shareableAuthorId, setShareableAuthorId] = useState<string>();
+  useEffect(() => {
+    if (!canReadContent || !resolvedAuthorId || publicProfile?.isPrivate) return;
+    let active = true;
+    void getHungryService()
+      .reviews.getProfileEntrySummary?.(resolvedAuthorId)
+      .then((summary) => {
+        if (active) setShareableAuthorId(summary?.hasPublic ? resolvedAuthorId : undefined);
+      })
+      .catch((error: unknown) =>
+        reportError(error, { screen: "UserProfile", action: "load_entry_summary" }),
+      );
+    return () => {
+      active = false;
+    };
+  }, [canReadContent, resolvedAuthorId, publicProfile?.isPrivate]);
   const { dishIds: pinnedDishIds } = useProfileFavouriteDishes(resolvedAuthorId, canReadContent);
   // How close their taste is to yours; null (and hidden) when the server has nothing to say.
   const [tasteMatch, setTasteMatch] = useState<number | null>(null);
   useEffect(() => {
     setTasteMatch(null);
-    if (!resolvedAuthorId || !canReadContent) return;
+    if (!resolvedAuthorId || !canReadContent || !isViewerSignedIn) return;
     let isMounted = true;
     void getHungryService()
       .profile.getTasteMatch(resolvedAuthorId)
@@ -412,7 +458,7 @@ export function UserProfileContent({
     return () => {
       isMounted = false;
     };
-  }, [canReadContent, resolvedAuthorId]);
+  }, [canReadContent, isViewerSignedIn, resolvedAuthorId]);
   const memberSince =
     publicProfile?.id === resolvedAuthorId && publicProfile?.createdAt
       ? formatMemberSince(publicProfile.createdAt)
@@ -496,11 +542,13 @@ export function UserProfileContent({
   // A private account you do not follow shows only the follow counts. With the Food Portfolio the
   // row reads Reviews, Followers, Following; the Portfolio's own row carries Dishes, Stalls and
   // Rank. Without it, the stalls count closes the row (the visited-stalls list is never shown).
-  const stats: ProfileStat[] = isPrivateLocked
-    ? followStats
-    : FEATURE_FLAGS.foodPortfolioEnabled
-      ? [reviewsStat, ...followStats]
-      : [reviewsStat, ...followStats, { key: "stalls", label: "Stalls", value: stallsCount }];
+  const stats: ProfileStat[] = (
+    isPrivateLocked
+      ? followStats
+      : FEATURE_FLAGS.foodPortfolioEnabled
+        ? [reviewsStat, ...followStats]
+        : [reviewsStat, ...followStats, { key: "stalls", label: "Stalls", value: stallsCount }]
+  ).filter((stat) => stat.key === "followers" || stat.key === "following" || stat.value !== 0);
 
   // A wrong or deleted id (or an account hidden from this viewer) is not a profile: no fake
   // "Hungry member" with a Follow button. A failed read keeps the name from the link, if any.
@@ -535,20 +583,24 @@ export function UserProfileContent({
       headerRight={
         resolvedAuthorId && !isSelf ? (
           <View style={{ flexDirection: "row" }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Share ${authorName}'s profile`}
-              accessibilityHint="Shares a link to this Hungry profile"
-              hitSlop={8}
-              onPress={() =>
-                void shareProfileLink(resolvedAuthorId, authorName).catch((error) =>
-                  reportError(error, { screen: "UserProfile", action: "share_profile" }),
-                )
-              }
-              style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
-            >
-              <AppSymbol name="share" size={20} color={palette.text} />
-            </Pressable>
+            {canReadContent &&
+            !publicProfile?.isPrivate &&
+            shareableAuthorId === resolvedAuthorId ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Share ${authorName}'s profile`}
+                accessibilityHint="Shares a link to this Hungry profile"
+                hitSlop={8}
+                onPress={() =>
+                  void shareProfileLink(resolvedAuthorId, authorName).catch((error) =>
+                    reportError(error, { screen: "UserProfile", action: "share_profile" }),
+                  )
+                }
+                style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
+              >
+                <AppSymbol name="share" size={20} color={palette.text} />
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`More options for ${authorName}`}
@@ -593,7 +645,7 @@ export function UserProfileContent({
           </View>
 
           <View style={{ flex: 1, gap: spacing[1] }}>
-            <AppText variant="h1" numberOfLines={2}>
+            <AppText variant="displaySm" accessibilityRole="header" numberOfLines={2}>
               {authorName}
             </AppText>
             {authorBio ? (
@@ -622,7 +674,6 @@ export function UserProfileContent({
                 accessibilityRole="button"
                 accessibilityLabel={`${tasteMatchLabel(tasteMatch)} with your taste`}
                 accessibilityHint={`Compares your palate with ${authorName}'s`}
-                hitSlop={{ top: 12, bottom: 12 }}
                 onPress={() =>
                   rootNavigation.navigate("TasteCompare", {
                     userId: resolvedAuthorId,
@@ -635,6 +686,7 @@ export function UserProfileContent({
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 4,
+                  minHeight: 44,
                 }}
               >
                 <AppSymbol name="tasteFingerprint" size={14} color={palette.accentText} />
@@ -689,7 +741,7 @@ export function UserProfileContent({
                   alignItems: "center",
                   flexDirection: "row",
                   gap: spacing[2],
-                  minHeight: 32,
+                  minHeight: 44,
                 }}
               >
                 <AppSymbol name="people" size={16} color={palette.textSecondary} />
@@ -712,6 +764,8 @@ export function UserProfileContent({
                 }
                 icon={<LockHeartIllustration testID="private-profile-art" />}
               />
+            ) : publicProfileStatus === "loading" ? (
+              <ProfileGridSkeleton />
             ) : (
               <View style={{ gap: spacing[4], marginTop: spacing[2] }}>
                 {/* Their posted dishes, top three and stalls (Food Portfolio flag). */}
@@ -727,63 +781,58 @@ export function UserProfileContent({
                     rootNavigation.navigate("DishDetail", { dishId, source: "user_profile" })
                   }
                 />
+                {authorLists.length > 0 ? (
+                  <View style={{ gap: spacing[2] }}>
+                    <AppText variant="h2">Lists</AppText>
+                    <View style={{ gap: spacing[2] }}>
+                      {authorLists.map((list) => (
+                        <Pressable
+                          key={list.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open list ${list.name}`}
+                          onPress={() =>
+                            rootNavigation.navigate("PortfolioPublicView", { portfolioId: list.id })
+                          }
+                          style={{
+                            borderColor: palette.border,
+                            borderRadius: radii.md,
+                            borderWidth: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            paddingHorizontal: spacing[3],
+                            paddingVertical: spacing[3],
+                            minHeight: 48,
+                          }}
+                        >
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <AppText variant="bodyBold" numberOfLines={1}>
+                              {list.name}
+                            </AppText>
+                            <AppText variant="micro" tone="secondary">
+                              {list.visibility === "followers_only" ? "Followers only" : "Public"}
+                              {typeof list.itemCount === "number"
+                                ? ` · ${list.itemCount} items`
+                                : ""}
+                            </AppText>
+                          </View>
+                          <AppSymbol name="chevronRight" size={16} color={palette.textSecondary} />
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
                 <AppText variant="h2">{activeTab === "posts" ? "Posts" : "Reviews"}</AppText>
                 {showPosts() ? (
-                  <View
-                    accessibilityRole="tablist"
-                    style={{
-                      alignSelf: "stretch",
-                      flexDirection: "row",
-                      borderWidth: 1,
-                      borderRadius: componentRadii.button,
-                      borderColor: palette.border,
-                      backgroundColor: palette.surface,
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Pressable
-                      accessibilityRole="tab"
-                      accessibilityLabel="Show posts"
-                      accessibilityState={{ selected: activeTab === "posts" }}
-                      onPress={() => setActiveTab("posts")}
-                      style={{
-                        flex: 1,
-                        paddingVertical: spacing[2],
-                        alignItems: "center",
-                        backgroundColor: activeTab === "posts" ? palette.orange : "transparent",
-                      }}
-                    >
-                      <AppText
-                        style={{
-                          fontWeight: activeTab === "posts" ? 700 : 500,
-                          color: activeTab === "posts" ? palette.textOnOrange : palette.text,
-                        }}
-                      >
-                        Posts
-                      </AppText>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="tab"
-                      accessibilityLabel="Show reviews"
-                      accessibilityState={{ selected: activeTab === "reviews" }}
-                      onPress={() => setActiveTab("reviews")}
-                      style={{
-                        flex: 1,
-                        paddingVertical: spacing[2],
-                        alignItems: "center",
-                        backgroundColor: activeTab === "reviews" ? palette.orange : "transparent",
-                      }}
-                    >
-                      <AppText
-                        style={{
-                          fontWeight: activeTab === "reviews" ? 700 : 500,
-                          color: activeTab === "reviews" ? palette.textOnOrange : palette.text,
-                        }}
-                      >
-                        Reviews
-                      </AppText>
-                    </Pressable>
-                  </View>
+                  <SegmentedControl
+                    accessibilityLabel="Profile content tabs"
+                    options={[
+                      { value: "posts", label: "Posts", accessibilityLabel: "Show posts" },
+                      { value: "reviews", label: "Reviews", accessibilityLabel: "Show reviews" },
+                    ]}
+                    value={activeTab}
+                    onChange={setActiveTab}
+                  />
                 ) : null}
 
                 {activeItemsCount > 0 ? (

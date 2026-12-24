@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, View } from "react-native";
-import { Trash2 } from "lucide-react-native";
+import { Trash2 } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Avatar, Button, Card } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

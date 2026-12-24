@@ -289,10 +289,9 @@ export function classifyHomeText(text: string): HomeCategoryId | undefined {
 
 /** Kinds worth showing first at this Singapore hour; the rest follow in the usual order. */
 export function timeOfDayPriority(hour: number): readonly HomeCategoryId[] {
-  if (hour >= 5 && hour < 10) return ["breakfast", "drinks", "noodles"];
-  if (hour >= 10 && hour < 14) return ["rice", "noodles", "malay"];
-  if (hour >= 14 && hour < 17) return ["dessert", "drinks", "breakfast"];
-  if (hour >= 17 && hour < 21) return ["chinese", "seafood", "rice"];
+  if (hour >= 5 && hour < 11) return ["breakfast", "drinks", "noodles"];
+  if (hour >= 11 && hour < 17) return ["rice", "noodles", "malay"];
+  if (hour >= 17 && hour < 22) return ["chinese", "seafood", "rice"];
   return ["soup", "indian", "malay"];
 }
 

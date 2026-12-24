@@ -20,12 +20,18 @@ import {
   type ExperimentFlagSource,
 } from "@/lib/experiments/experiments";
 import type {
+  CatalogFirstLetterAnswer,
+  CatalogFirstLetterRequest,
   CatalogPage,
   CatalogPageRequest,
   CatalogRawDishCard,
   CatalogRawVenueCard,
 } from "@/lib/services/catalog";
-import { CatalogRateLimitedError, CatalogReleaseExpiredError } from "@/lib/services/catalog";
+import {
+  CatalogRateLimitedError,
+  CatalogReleaseExpiredError,
+  CatalogUnavailableError,
+} from "@/lib/services/catalog";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import type { MoodSearchIntent } from "@/types/domain";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -128,7 +134,7 @@ test("place-scoped results name the place and offer no radius widening (SEARCH-X
   assert.equal(requests[0]?.buildingId, "maxwell");
   assert.match(view.text(), /No stalls at Maxwell Food Centre/);
   assert.doesNotMatch(view.text(), /within 3 km/);
-  assert.equal(view.findByText("Search all Singapore"), null);
+  assert.equal(view.findByText("Search all of Singapore"), null);
   // X8: without text inside a place the order is really "Top rated".
   assert.match(view.text(), /Top rated/);
 });
@@ -137,13 +143,13 @@ test("browsing near the user still offers to widen, and the summary says within 
   stubCatalog({ listDishes: async () => page<CatalogRawDishCard>([]) });
   const view = await renderResults({ browseMode: "dishes" });
   assert.match(view.text(), /No dishes within 3 km/);
-  assert.ok(view.findByText("Search all Singapore"));
+  assert.ok(view.findByText("Search all of Singapore"));
   assert.match(view.text(), /Nearest/, "Best match without text is shown as Nearest");
   // SEARCH-16: the mode switch is a tablist of tabs; sort options are radios.
   const tabs = view.container.querySelectorAll('[role="tab"]');
   assert.deepEqual(
     Array.from(tabs).map((tab) => tab.textContent),
-    ["Dishes", "Stalls"],
+    ["Dishes", "Stalls", "Reviews"],
   );
   assert.equal(view.container.querySelectorAll('[role="radio"]').length, 4);
 });
@@ -161,13 +167,15 @@ test("a signed-out grid says to sign in instead of an empty Retry (SEARCH-3)", a
 });
 
 test("a one-letter query clears the old results (SEARCH-X3)", async () => {
-  stubCatalog({ listDishes: async () => page([dishCard("1")]) });
+  // A server without the first-letter read: the hint, as before.
+  stubCatalog({ listDishes: async () => page([dishCard("1")]), listFirstLetter: async () => null });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
   await wait(300);
   assert.match(view.text(), /Dish 1/);
   const input = view.findByTestId("browse-results-search-input");
   await view.type(input, "l");
-  await wait(50);
+  // The first-letter read is asked first (a short pause); this server has none.
+  await wait(300);
   assert.match(view.text(), /Type at least 2 letters/);
   assert.doesNotMatch(view.text(), /Dish 1/);
 });
@@ -278,7 +286,7 @@ function stallCard(id: string, overrides: Partial<CatalogRawVenueCard> = {}): Ca
   };
 }
 
-test("stall cards show the matched dish and the main price, and open the stall (SR4-3, SR4-4, SR4-8, SR4-9)", async () => {
+test("stall cards show the main price without the matched menu item, and open the stall (SR4-3, SR4-4, SR4-8, SR4-9)", async () => {
   stubCatalog({
     listVenues: async () =>
       page([
@@ -293,7 +301,8 @@ test("stall cards show the matched dish and the main price, and open the stall (
   });
   const view = await renderResults({ browseMode: "stalls", initialQuery: "laksa" });
   await wait(400);
-  assert.match(view.text(), /Signature Laksa · S\$6\.00/, "the dish that matched the query");
+  assert.doesNotMatch(view.text(), /Signature Laksa/, "menu item is not shown below stall name");
+  assert.match(view.text(), /Mains around S\$5\.00/, "the typical price of the mains");
   assert.match(view.text(), /Mains around S\$7\.50/, "the typical price of the mains");
   // A stall with a logo shows it; one without falls back to its initials.
   assert.equal(view.findByLabel("Laksa House v1 stall logo unavailable"), null);
@@ -345,7 +354,10 @@ test("the results header is one search row; modes, chips and the count scroll wi
   assert.equal(view.findByTestId("search-filters-badge")?.textContent, "1");
   // The mode tabs, the selected chip and the count are in the list header, not the sticky row.
   const tabs = Array.from(view.container.querySelectorAll('[role="tab"]'));
-  assert.equal(tabs.length, 2);
+  assert.deepEqual(
+    tabs.map((tab) => tab.textContent),
+    ["Dishes", "Stalls", "Reviews"],
+  );
   assert.ok(tabs.every((tab) => !row.contains(tab)));
   const selected = view.findByLabel("Remove Halal filter");
   assert.ok(selected && !row.contains(selected));
@@ -394,6 +406,55 @@ test("the Filters sheet offers the release's common food types and sends them as
   assert.deepEqual(requests.at(-1)?.foodKeywords, []);
 });
 
+test("a food group shows its types, and picking a type narrows the group to it", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request: CatalogPageRequest) => {
+      requests.push(request);
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+    suggest: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  await wait(400);
+  assert.equal(
+    view.findByText("Kopi & Teh"),
+    null,
+    "a group's types stay hidden until it is picked",
+  );
+  await view.press(view.findByText("Drinks"));
+  await wait(400);
+  assert.ok(requests.at(-1)?.foodKeywords?.includes("Drinks"));
+  await view.press(view.findByText("Kopi & Teh"));
+  await wait(400);
+  assert.deepEqual(requests.at(-1)?.foodKeywords, ["Kopi & Teh"]);
+  assert.ok(view.findByLabel("Filters and sort, 1 on"));
+});
+
+test("Vegetarian is offered beside Halal and is reported only as a dietary choice", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request: CatalogPageRequest) => {
+      requests.push(request);
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  await wait(400);
+  await view.press(view.findByText("Vegetarian"));
+  await wait(400);
+  assert.ok(requests.at(-1)?.dietaryFlags?.includes("vegetarian"));
+  assert.equal(
+    getTrackedAnalyticsEvents().some(
+      (event) =>
+        event.event === "search_filter_changed" && event.properties.filter === "Vegetarian",
+    ),
+    false,
+  );
+});
+
 test("no filters on: Filters has no badge and the summary echoes the query (SR4-6, SR4-25)", async () => {
   stubCatalog({ listDishes: async () => page([dishCard("1")]), listPlaces: async () => [] });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
@@ -427,7 +488,7 @@ test("one note shows at a time and dismissing it brings up the next; location is
   assert.equal(view.findByLabel("Notes about these results"), null);
 });
 
-test("Dishes and Stalls are top tabs and the parsed filters stay in the chip rail (SR5-5)", async () => {
+test("Dishes, Stalls and Reviews are top tabs and the parsed filters stay in the chip rail (SR5-5)", async () => {
   stubCatalog({ listDishes: async () => page([dishCard("1")]), listPlaces: async () => [] });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "halal laksa" });
   await wait(400);
@@ -436,17 +497,128 @@ test("Dishes and Stalls are top tabs and the parsed filters stay in the chip rai
   assert.ok(chips && tablist);
   assert.ok(!tablist.contains(chips), "filter chips are not inside the tab bar");
   const tabs = [...tablist.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
-  assert.deepEqual(tabs, ["Dishes", "Stalls"]);
+  assert.deepEqual(tabs, ["Dishes", "Stalls", "Reviews"]);
 });
 
 test("the too-short hint is a live region (SR4-29)", async () => {
-  stubCatalog({ listDishes: async () => page([dishCard("1")]), listPlaces: async () => [] });
+  stubCatalog({
+    listDishes: async () => page([dishCard("1")]),
+    listPlaces: async () => [],
+    listFirstLetter: async () => null,
+  });
   const view = await renderResults({ browseMode: "dishes" });
   await view.type(view.findByTestId("browse-results-search-input"), "l");
-  await wait(50);
+  await wait(300);
   const hint = view.findByText(/Type at least 2 letters/);
   assert.ok(hint);
   assert.equal(hint.closest("[aria-live]")?.getAttribute("aria-live"), "polite");
+});
+
+function firstLetterAnswer(
+  overrides: Partial<CatalogFirstLetterAnswer> = {},
+): CatalogFirstLetterAnswer {
+  return {
+    releaseId: "release-1",
+    prefix: "k",
+    basis: "popular",
+    dishes: [
+      dishCard("kopi", { name: "Kopi O", venueName: "Kopi Corner" }),
+      dishCard("kway", { name: "Kway Chap", venueName: "Ah Seng" }),
+      dishCard("kampong", { name: "Kampong Fried Rice", venueName: "Uncle Lim" }),
+    ],
+    stalls: [stallCard("k1", { name: "Kopi Corner" })],
+    ...overrides,
+  };
+}
+
+test("one letter fills the grid with the dishes that start with it, meals first, and says so", async () => {
+  const asked: CatalogFirstLetterRequest[] = [];
+  stubCatalog({
+    listDishes: async () => page([dishCard("1")]),
+    listPlaces: async () => [],
+    listFirstLetter: async (request) => {
+      asked.push(request);
+      return firstLetterAnswer();
+    },
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await wait(300);
+  await view.type(view.findByTestId("browse-results-search-input"), "k");
+  await wait(400);
+  assert.doesNotMatch(view.text(), /Dish 1/, "the old results are gone");
+  assert.doesNotMatch(view.text(), /Type at least 2 letters/);
+  assert.match(view.text(), /Popular dishes starting with “k”/);
+  const text = view.text();
+  assert.ok(text.indexOf("Kway Chap") < text.indexOf("Kopi O"), "the drink comes after the meals");
+  assert.ok(text.indexOf("Kampong Fried Rice") < text.indexOf("Kopi O"));
+  assert.equal(asked.at(-1)?.prefix, "k");
+  await view.press(view.findByLabel(/^Kway Chap,/));
+  const call = view.navigation.calls.at(-1);
+  assert.equal(call?.args[0], "DishDetail");
+  assert.equal((call?.args[1] as { dishId?: string }).dishId, "kway");
+});
+
+test("one letter on the Stalls tab lists the stalls that start with it", async () => {
+  stubCatalog({
+    listVenues: async () => page<CatalogRawVenueCard>([]),
+    listPlaces: async () => [],
+    listFirstLetter: async () => firstLetterAnswer(),
+  });
+  const view = await renderResults({ browseMode: "stalls", initialQuery: "k" });
+  await wait(400);
+  assert.match(view.text(), /Popular stalls starting with “k”/);
+  assert.match(view.text(), /Kopi Corner/);
+});
+
+test("one letter with a filter on keeps the hint: the first-letter read applies no filters", async () => {
+  let asked = 0;
+  stubCatalog({
+    listDishes: async () => page<CatalogRawDishCard>([]),
+    listPlaces: async () => [],
+    listFirstLetter: async () => {
+      asked += 1;
+      return firstLetterAnswer();
+    },
+  });
+  const view = await renderResults({
+    browseMode: "dishes",
+    initialFilter: "Halal",
+    initialQuery: "k",
+  });
+  await wait(400);
+  assert.match(view.text(), /Type at least 2 letters/);
+  assert.doesNotMatch(view.text(), /Kway Chap/);
+  assert.equal(asked, 0);
+});
+
+test("a signed-in diner's palate and diet go with the first letter; the grid says it is for them", async () => {
+  const asked: CatalogFirstLetterRequest[] = [];
+  const profile = useProfileStore.getState().profile;
+  useProfileStore.setState({
+    profile: {
+      ...profile,
+      dietaryPreferences: ["halal"],
+      tasteVector: { sweet: 2, spicy: 9, sour: 4, salty: 6, rich: 8, aromatic: 7 },
+    },
+  });
+  useSessionStore.setState({ hasSkippedTasteQuiz: false });
+  try {
+    stubCatalog({
+      listDishes: async () => page<CatalogRawDishCard>([]),
+      listPlaces: async () => [],
+      listFirstLetter: async (request) => {
+        asked.push(request);
+        return firstLetterAnswer({ basis: request.tasteVector ? "taste" : "popular" });
+      },
+    });
+    const view = await renderResults({ browseMode: "dishes", initialQuery: "k" });
+    await wait(400);
+    assert.deepEqual(asked.at(-1)?.tasteVector, [2, 9, 4, 6, 8, 7]);
+    assert.deepEqual(asked.at(-1)?.dietaryFlags, ["halal"]);
+    assert.match(view.text(), /Dishes for you starting with “k”/);
+  } finally {
+    useProfileStore.setState({ profile });
+  }
 });
 
 for (const [width, cardWidth] of [
@@ -606,7 +778,7 @@ test("a card with no rating shows no rating, and both cards are the same size (S
   assert.equal(rated.style.height, unrated.style.height, "the cards are one height");
 });
 
-test("the offline copy keeps the catalog page for a stall tap", async () => {
+test("a stall tap opens the stall page, whatever release the list came from", async () => {
   stubCatalog({
     listVenues: async () => ({
       ...page([stallCard("v1")]),
@@ -619,8 +791,41 @@ test("the offline copy keeps the catalog page for a stall tap", async () => {
   await view.press(view.findByLabel(/^Laksa House v1,/));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["CatalogRawDetail", { kind: "venue", id: "v1", releaseId: "excel-fallback-1" }],
+    args: ["StallDetail", { venueId: "v1" }],
   });
+});
+
+test("a dish tap opens the dish page, whatever release the list came from", async () => {
+  for (const releaseId of ["release-1", "excel-fallback-v1"]) {
+    stubCatalog({ listDishes: async () => ({ ...page([dishCard("1")]), releaseId }) });
+    const view = await renderResults({ browseMode: "dishes" });
+    await view.press(view.findByLabel(/^Dish 1\b/));
+    const call = view.navigation.calls.at(-1);
+    assert.equal(call?.method, "navigate", releaseId);
+    assert.equal(call?.args[0], "DishDetail", releaseId);
+    assert.equal((call?.args[1] as { dishId?: string }).dishId, "1", releaseId);
+    await cleanup();
+    restore?.();
+  }
+});
+
+test("a failed search shows Catalog unavailable with Retry, and Retry reads again", async () => {
+  let reads = 0;
+  stubCatalog({
+    listDishes: async () => {
+      reads += 1;
+      if (reads === 1) throw new CatalogUnavailableError();
+      return page([dishCard("1")]);
+    },
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await wait(300);
+  assert.match(view.text(), /Catalog unavailable/);
+  assert.doesNotMatch(view.text(), /Dish 1/);
+  await view.press(view.findByText("Retry"));
+  await wait(300);
+  assert.match(view.text(), /Dish 1/);
+  assert.doesNotMatch(view.text(), /Catalog unavailable/);
 });
 
 test("Search home: a stall suggestion with a venue id opens the stall; a chain's name searches", async () => {
@@ -694,7 +899,12 @@ test("Search home types ahead: Search “xyz” first, then the top dishes and s
     method: "navigate",
     args: [
       "DishDetail",
-      { dishId: "1", source: "search_typeahead", catalogFallback: { releaseId: "release-1" } },
+      {
+        dishId: "1",
+        source: "search_typeahead",
+        // The row names the stall, so the dish page starts its stall read with the dish read.
+        prefill: { name: "Curry Laksa", price: 5.5, venueId: "venue-1", venueName: "Laksa House" },
+      },
     ],
   });
   await view.press(view.findByLabel("Open Laksa House at Maxwell Food Centre"));
@@ -727,6 +937,61 @@ test("Search home typeahead: nothing found says so and the search row stays (SR4
   await wait(700);
   assert.match(view.text(), /No matches for “zzzzq”/);
   assert.ok(view.findByLabel("Search for zzzzq"), "the search row is still there");
+});
+
+test("Search home answers from the first letter: popular dishes, meals first, and stalls", async () => {
+  const asked: CatalogFirstLetterRequest[] = [];
+  const pageReads: string[] = [];
+  stubCatalog({
+    suggest: async () => [],
+    listDishes: async (request: CatalogPageRequest) => {
+      if (request.query) pageReads.push(request.query);
+      return page<CatalogRawDishCard>([]);
+    },
+    listVenues: async (request: CatalogPageRequest) => {
+      if (request.query) pageReads.push(request.query);
+      return page<CatalogRawVenueCard>([]);
+    },
+    listFirstLetter: async (request) => {
+      asked.push(request);
+      return firstLetterAnswer();
+    },
+  });
+  const view = await renderHome();
+  await typeHome(view, "k");
+  assert.ok(view.findByLabel("Search for k"), "the search row shows from the first letter");
+  await wait(400);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]?.prefix, "k");
+  assert.match(view.text(), /Popular dishes/);
+  assert.match(view.text(), /Popular stalls/);
+  const text = view.text();
+  // Three rows: the two meals, then the drink only because nothing else is left.
+  assert.ok(text.indexOf("Kway Chap") < text.indexOf("Kampong Fried Rice"));
+  assert.ok(text.indexOf("Kampong Fried Rice") < text.indexOf("Kopi O"));
+  assert.deepEqual(pageReads, [], "one or two letters never send the full searches");
+
+  await view.press(view.findByLabel("Open Kway Chap from Ah Seng"));
+  assert.deepEqual(view.navigation.calls.at(-1)?.args[0], "DishDetail");
+  const opened = getTrackedAnalyticsEvents().filter(
+    (event) => event.event === "search_typeahead_opened",
+  );
+  assert.equal(opened.at(-1)?.properties.first_letter, true);
+});
+
+test("Search home on a server without the first-letter read shows no rows and no error", async () => {
+  stubCatalog({
+    suggest: async () => [],
+    listDishes: async () => page<CatalogRawDishCard>([]),
+    listVenues: async () => page<CatalogRawVenueCard>([]),
+    listFirstLetter: async () => null,
+  });
+  const view = await renderHome();
+  await typeHome(view, "k");
+  await wait(400);
+  assert.ok(view.findByLabel("Search for k"));
+  assert.equal(view.findByLabel("Finding matches"), null);
+  assert.doesNotMatch(view.text(), /Couldn't load matches|No matches/);
 });
 
 test("Search home typeahead: a failed load says so, is reported once, and keeps the search row (SR4-13)", async () => {
@@ -776,6 +1041,38 @@ test("Search home: one Near me entry, a Halal chip without a check mark, 44 pt r
   assert.equal(remove?.style.height, "44px");
 });
 
+test("Search rails extend beyond page gutters and both recent rows remain actionable", async () => {
+  useSearchStore.setState({ recentSearches: ["laksa", "satay", "prata", "chicken rice"] });
+  stubCatalog({
+    suggest: async () => [{ kind: "food_type", label: "Laksa" }],
+    listDishes: async () => page<CatalogRawDishCard>([]),
+  });
+  const view = await renderHome();
+  const rows = [
+    ...view.container.querySelectorAll<HTMLElement>('[data-testid="recent-searches-row"]'),
+  ];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent ?? "", /laksa.*prata/);
+  assert.match(rows[1].textContent ?? "", /satay.*chicken rice/);
+  const rails = [
+    ...rows,
+    view.findByTestId("search-quick-filters-rail"),
+    view.findByTestId("search-hawker-classics-rail"),
+  ];
+  for (const rail of rails) {
+    assert.ok(rail);
+    assert.equal(getComputedStyle(rail).marginLeft, "0px");
+    assert.equal(getComputedStyle(rail).marginRight, "0px");
+  }
+  await view.press(view.findByLabel("Remove satay from recent searches"));
+  assert.equal(view.findByLabel("Search satay again"), null);
+  await view.press(view.findByLabel("Search chicken rice again"));
+  const [route, params] = view.navigation.calls.at(-1)?.args ?? [];
+  assert.equal(route, "SearchResults");
+  assert.equal((params as { initialQuery?: string })?.initialQuery, "chicken rice");
+  assert.equal((params as { source?: string })?.source, "search_recent");
+});
+
 test("ParsedQueryChips: diet and price words become filters and removable chips (SR4-2)", async () => {
   const requests: CatalogPageRequest[] = [];
   stubCatalog({
@@ -786,6 +1083,10 @@ test("ParsedQueryChips: diet and price words become filters and removable chips 
     listPlaces: async () => [],
   });
   const view = await renderResults({ browseMode: "dishes", initialQuery: "halal laksa under $5" });
+  const filterRail = view.findByTestId("search-results-filter-rail");
+  assert.ok(filterRail);
+  assert.equal(getComputedStyle(filterRail).marginLeft, "-16px");
+  assert.equal(getComputedStyle(filterRail).marginRight, "-16px");
   await wait(400);
   const first = requests.at(-1);
   assert.equal(first?.query, "laksa", "the filter words are not searched for");
@@ -962,33 +1263,43 @@ test("parsed filters that find nothing fall back to the whole text, with a note 
   assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
 });
 
-test('SR5-1: "halal laksa under $5" with no halal tags relaxes to the dish words, never the raw text', async () => {
+test("a halal request never displays unconfirmed matches", async () => {
   const requests: CatalogPageRequest[] = [];
   stubCatalog({
     listDishes: async (request) => {
       requests.push(request);
-      const filtered = (request.dietaryFlags?.length ?? 0) > 0 || request.maxPrice !== undefined;
-      // Only a request for exactly "laksa" with no filters finds the dish.
-      return page(!filtered && request.query === "laksa" ? [dishCard("1", { name: "Laksa" })] : []);
+      return { ...page<CatalogRawDishCard>([]), halalUnconfirmedCount: 3 };
     },
+    listVenues: async () => page<CatalogRawVenueCard>([]),
     listPlaces: async () => [],
     suggest: async () => [],
   });
-  const view = await renderResults({
-    browseMode: "dishes",
-    initialQuery: "halal laksa under $5",
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "halal laksa under $5" });
+  await wait(500);
+  assert.ok(requests.every((request) => request.dietaryFlags?.includes("halal")));
+  assert.match(
+    view.findByTestId("search-halal-note")?.textContent ?? "",
+    /3 matching dishes have unconfirmed Halal status/,
+  );
+  assert.ok(view.findByTestId("search-empty-state"));
+  assert.ok(view.findByText("Nearest matches"));
+  assert.ok(view.findByText("Add this dish"));
+});
+
+test("a submitted query enters recents only after a matching page", async () => {
+  useSearchStore.setState({ recentSearches: [] });
+  stubCatalog({
+    listDishes: async (request) =>
+      page(request.query === "laksa" ? [dishCard("test", { name: "Laksa" })] : []),
+    listVenues: async () => page<CatalogRawVenueCard>([]),
+    listPlaces: async () => [],
+    suggest: async () => [],
   });
-  await wait(500);
-  await wait(500);
-  assert.equal(requests[0]?.query, "laksa");
-  assert.equal(requests.at(-1)?.query, "laksa", "the raw text 'under 5' words are never sent");
-  assert.deepEqual(requests.at(-1)?.dietaryFlags, []);
-  assert.equal(requests.at(-1)?.maxPrice, undefined);
-  const note = view.findByTestId("search-parsed-relaxed-note");
-  assert.ok(note);
-  assert.match(note.textContent ?? "", /Nothing matched with Halal, Under S\$5/);
-  assert.match(note.textContent ?? "", /these results are for "laksa"/);
-  assert.match(view.text(), /Laksa/);
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "zzzxq" });
+  assert.deepEqual(useSearchStore.getState().recentSearches, []);
+  await view.unmount();
+  await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  assert.deepEqual(useSearchStore.getState().recentSearches, ["laksa"]);
 });
 
 test("SR5-1: when even the dish words find nothing there is no claim, just the empty state", async () => {
@@ -1413,7 +1724,7 @@ test("SEARCH-20: an expired release mid-scroll reloads page 1 on the active rele
   assert.equal(view.findByText(/Couldn't load more|Retry/), null);
 });
 
-test("SEARCH-19: Search all Singapore applies only to the scope it was tapped for", async () => {
+test("SEARCH-19: Search all of Singapore applies only to the scope it was tapped for", async () => {
   const requests: { mode: string; request: CatalogPageRequest }[] = [];
   stubCatalog({
     listDishes: async (request) => {
@@ -1427,7 +1738,7 @@ test("SEARCH-19: Search all Singapore applies only to the scope it was tapped fo
     listPlaces: async () => [],
   });
   const view = await renderResults({ browseMode: "dishes" });
-  await view.press(view.findByText("Search all Singapore"));
+  await view.press(view.findByText("Search all of Singapore"));
   await wait(100);
   await view.settle();
   assert.equal(requests.at(-1)?.request.radiusMeters, 30_000, "widened for this browse");
@@ -1441,7 +1752,7 @@ test("SEARCH-19: Search all Singapore applies only to the scope it was tapped fo
   const last = requests.at(-1);
   assert.equal(last?.mode, "stalls");
   assert.notEqual(last?.request.radiusMeters, 30_000, "a new scope starts at the normal radius");
-  assert.ok(view.findByText("Search all Singapore"), "and offers to widen again");
+  assert.ok(view.findByText("Search all of Singapore"), "and offers to widen again");
 });
 
 test("SEARCH-9: a typed query that settles sends one search_query; quick typing sends none", async () => {

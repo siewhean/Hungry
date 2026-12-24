@@ -28,10 +28,6 @@ import { useHungryTheme } from "@/theme";
 
 /** A picture is taken once the photos have loaded; after this long it is taken anyway. */
 const PHOTO_WAIT_MS = 4000;
-const CARD_TOP = "#FF7A1A";
-const CARD_BOTTOM = "#C2410C";
-const CARD_TEXT = "#FFFFFF";
-const CARD_TILE = "rgba(255,255,255,0.18)";
 
 export interface FoodPortfolioCardData {
   kind: FoodPortfolioCardKind;
@@ -56,9 +52,12 @@ export function FoodPortfolioShareCard({
   onPhotosSettled?: () => void;
   testID?: string;
 }) {
+  const { palette } = useHungryTheme();
   const u = width / FOOD_PORTFOLIO_CARD_BASE_WIDTH;
   const height = foodPortfolioCardHeight(width);
   const photos = (card.photos ?? []).slice(0, FOOD_PORTFOLIO_CARD_PHOTOS);
+  const columns = photos.length <= 1 ? 1 : photos.length <= 4 ? 2 : 3;
+  const slotCount = photos.length <= 1 ? 1 : photos.length <= 4 ? 4 : FOOD_PORTFOLIO_CARD_PHOTOS;
   const settledRef = useRef(new Set<number>());
   const settle = (index: number) => {
     settledRef.current.add(index);
@@ -69,21 +68,23 @@ export function FoodPortfolioShareCard({
     // Only when the card changes.
   }, [card.kind, photos.length]);
 
-  const tile = (FOOD_PORTFOLIO_CARD_BASE_WIDTH - 48 - 8 * 2) / 3;
+  const tile = (FOOD_PORTFOLIO_CARD_BASE_WIDTH - 48 - 8 * (columns - 1)) / columns;
 
   return (
     <LinearGradient
       testID={testID}
-      colors={[CARD_TOP, CARD_BOTTOM]}
+      colors={[palette.orange, palette.orangeDark]}
       style={{ width, height, padding: 24 * u, justifyContent: "space-between" }}
     >
       <View style={{ gap: 4 * u }}>
-        <AppText style={{ color: CARD_TEXT, fontSize: 14 * u, fontWeight: "700", opacity: 0.85 }}>
+        <AppText
+          style={{ color: palette.white, fontSize: 14 * u, fontWeight: "700", opacity: 0.85 }}
+        >
           {card.kind === "rank" ? "Hungry leaderboard" : "My Food Portfolio"}
         </AppText>
         <AppText
           numberOfLines={1}
-          style={{ color: CARD_TEXT, fontSize: 26 * u, fontWeight: "800", lineHeight: 32 * u }}
+          style={{ color: palette.white, fontSize: 26 * u, fontWeight: "800", lineHeight: 32 * u }}
         >
           {card.ownerName}
         </AppText>
@@ -92,11 +93,11 @@ export function FoodPortfolioShareCard({
       {card.kind === "portfolio" ? (
         <View style={{ gap: 12 * u }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 * u }}>
-            {Array.from({ length: FOOD_PORTFOLIO_CARD_PHOTOS }, (_, index) => (
+            {Array.from({ length: slotCount }, (_, index) => (
               <View
                 key={index}
                 style={{
-                  backgroundColor: CARD_TILE,
+                  backgroundColor: palette.inverseSurfaceSoft,
                   borderRadius: 10 * u,
                   height: tile * u,
                   overflow: "hidden",
@@ -117,7 +118,7 @@ export function FoodPortfolioShareCard({
             ))}
           </View>
           {card.statLine ? (
-            <AppText style={{ color: CARD_TEXT, fontSize: 18 * u, fontWeight: "700" }}>
+            <AppText style={{ color: palette.white, fontSize: 18 * u, fontWeight: "700" }}>
               {card.statLine}
             </AppText>
           ) : null}
@@ -125,20 +126,27 @@ export function FoodPortfolioShareCard({
       ) : (
         <View style={{ gap: 6 * u }}>
           <AppText
-            style={{ color: CARD_TEXT, fontSize: 120 * u, fontWeight: "900", lineHeight: 132 * u }}
+            style={{
+              color: palette.white,
+              fontSize: 120 * u,
+              fontWeight: "900",
+              lineHeight: 132 * u,
+            }}
           >
             {card.rank?.headline ?? ""}
           </AppText>
-          <AppText style={{ color: CARD_TEXT, fontSize: 24 * u, fontWeight: "800" }}>
+          <AppText style={{ color: palette.white, fontSize: 24 * u, fontWeight: "800" }}>
             {card.rank ? `on the board ${card.rank.periodLabel}` : ""}
           </AppText>
-          <AppText style={{ color: CARD_TEXT, fontSize: 18 * u, fontWeight: "600", opacity: 0.9 }}>
+          <AppText
+            style={{ color: palette.white, fontSize: 18 * u, fontWeight: "600", opacity: 0.9 }}
+          >
             {card.rank?.detail ?? ""}
           </AppText>
         </View>
       )}
 
-      <AppText style={{ color: CARD_TEXT, fontSize: 14 * u, fontWeight: "700", opacity: 0.85 }}>
+      <AppText style={{ color: palette.white, fontSize: 14 * u, fontWeight: "700", opacity: 0.85 }}>
         {FOOD_PORTFOLIO_CARD_FOOTER}
       </AppText>
     </LinearGradient>

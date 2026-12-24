@@ -1,4 +1,4 @@
-import { Check } from "lucide-react-native";
+import { Check } from "@/components/ui/appSymbolIcons";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { AppSymbol, AppText } from "@/components/ui";

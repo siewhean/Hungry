@@ -1,5 +1,9 @@
 # Lessons
 
+- HOME-BAO-01 · Count distinct usable photos after applying dietary filters and again after media errors. Test each named Bao reaction in the shipped animation file as well as in the component.
+
+- When adding sections to Hungry Home or Profile, preserve the existing screen hierarchy unless the user approves a layout change. Place new sections alongside related content.
+
 - When a Stitch screen replaces a root-level page whose native header is hidden, preserve an explicit back control and test its fallback destination; a visual reference without a back icon does not prove the app has another exit path.
 
 - Figma is the visual source of truth for any screen that already exists there; do not preserve an older in-app layout when it conflicts with the approved design.
@@ -143,3 +147,28 @@
 - In React Native Web, a Pressable rendered as a button cannot contain another button, and native-only `accessible` props should not reach raw SVG DOM nodes. Browser smoke should select the visible Stitch tab before asserting content in a non-default tab.
 
 - Exercise the hosted `extra_float_digits` setting when a pagination cursor carries a float through JSON. Check that ties survive each page and that legacy continuation uses the same score.
+
+- Avoid `grep -q` in an early-closing pipeline under `set -o pipefail` when the producer can receive SIGPIPE; consume the full input (for example, `grep ... >/dev/null`) so device checks remain reliable. For Xcode build scripts, pass paths containing spaces as quoted arguments rather than embedding them in `sh -c` strings.
+
+- 2026-12-18 · Bao V1 · Use the centre of the supplied Bao sheet and the four costume attachments with orange skin. Preserve the visual reference through layered still assembly and get visual approval before rigging. Avoid the rejected procedural reconstruction.
+
+- 2026-12-18 BAO-3D · Use the reference silhouette and compare the actual 3D renders at multiple angles. Layer reassembly and mesh coverage alone cannot establish likeness or garment fit.
+
+- Bao reference review · Show the previous and current 3D portraits beside the supplied image. Inspect image likeness separately from coverage and compare browser materials against Cycles. Keep the whole outfit on a single pivot.
+- 2026-12-19 · Bao fitting · Preserve the reference body's complete limb geometry, materials and motion when dressing it. Fit openings around the swept joints and inspect both endpoints from the side and below. Confirm child collection visibility and exclude imported bone helpers when reloading Blender portraits.
+
+- Bao polish · Mechanical coverage can miss shoulder openings outside sampled heights. Inspect both side views and measure visible arm and shoe area at the same projection. Judge likeness separately against the artwork.
+
+- Bao proportions · Measure the face opening and lower front as shares of costume width. Check the near palm and exposed sole at three-quarter view. A lining can pass coverage checks and still extend like shorts in the step.
+
+- Bao costume review · Test both 3D collisions and projected visibility. A bow can cover a hand without touching it. Check the underside visually for exposed filling even when all coverage rays hit clothing.
+
+- 2026-12-22 · BAO-STRIDE · Exercise the default animation the viewer plays, including parent transforms. Check both legs and every foot vertex in ankle coordinates at keys, between keys and on the video timeline. Use one camera for costume comparisons.
+
+- 2026-12-22 · BAO-RIVE · Define both trigger properties and default trigger instances. Verify the emitted file responds to real clicks and both trigger paths. Use the support-foot region for contact checks since a ribbon can reach lower in projection.
+- BAO-IDLE · Verify actual bundled file pixel changes over the full loop. A 60 Hz timeline alone does not establish motion cadence.
+- 2026-12-23 BAO-GESTURES · Use a single tap owner and check both timed and triggered transitions in Rive. Avoid host scaling that changes leg length.
+
+- 2026-12-24 · HOME-BAO-01 · Gate hidden settings rows with the same native build eligibility as the destination route. Verify on a production-configured QA phone. A successful install and a loaded Home screen require separate evidence.
+
+- 2026-12-24 · HOME-BAO-01 · Trace actual approved image rights values and dietary joins through the same mapper used on Home. Test automatic dietary-only filtering and verify live card pixels before reporting visibility.

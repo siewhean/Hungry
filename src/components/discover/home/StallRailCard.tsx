@@ -5,12 +5,81 @@ import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/component
 import { useHungryTheme } from "@/theme";
 
 /** Height of the picture band at the top of a stall card. */
-export const STALL_RAIL_IMAGE_HEIGHT = 156;
+export const STALL_RAIL_IMAGE_HEIGHT = 180;
+
+/**
+ * A 2- or 3-dish signature spread mosaic used as a stall card hero when no storefront cover
+ * photo (`venue.imageUrl`) is available. Keeps individual dish photos distinct instead of
+ * pretending one dish is the entire stall.
+ */
+export function StallSpreadMosaic({
+  urls,
+  height,
+  gap = 2,
+}: {
+  urls: string[];
+  height: number;
+  gap?: number;
+}) {
+  const tiles = urls.slice(0, 3);
+  if (tiles.length < 2) return null;
+
+  if (tiles.length === 2) {
+    return (
+      <View style={{ flexDirection: "row", gap, height, width: "100%" }}>
+        {tiles.map((uri) => (
+          <AccessibleImage
+            key={uri}
+            source={{ uri }}
+            style={{ flex: 1, height: "100%" }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={120}
+            decorative
+          />
+        ))}
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ flexDirection: "row", gap, height, width: "100%" }}>
+      <AccessibleImage
+        source={{ uri: tiles[0] }}
+        style={{ flex: 1.25, height: "100%" }}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={120}
+        decorative
+      />
+      <View style={{ flex: 1, gap, height: "100%" }}>
+        <AccessibleImage
+          source={{ uri: tiles[1] }}
+          style={{ flex: 1, width: "100%" }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={120}
+          decorative
+        />
+        <AccessibleImage
+          source={{ uri: tiles[2] }}
+          style={{ flex: 1, width: "100%" }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={120}
+          decorative
+        />
+      </View>
+    </View>
+  );
+}
 
 interface StallRailCardProps {
   name: string;
-  /** A photo of the stall's food (or the stall); without one the logo sits on a soft band. */
+  /** Verified stall cover photo; when missing, `spreadImageUrls` or the logo is shown. */
   imageUrl?: string;
+  /** Up to 3 distinct dish photos for a signature-spread mosaic when `imageUrl` is absent. */
+  spreadImageUrls?: string[];
   logoUrl?: string;
   /** The top dish's rating; hidden while it has no reviews. */
   rating?: number;
@@ -22,6 +91,7 @@ interface StallRailCardProps {
   /** A last line: "Be the first to review" (accent) or "Menu coming soon". */
   note?: { text: string; accent?: boolean };
   width: number;
+  imageHeight?: number;
   /** Closed stalls are dimmed, not hidden. */
   dimmed?: boolean;
   accessibilityLabel: string;
@@ -41,6 +111,7 @@ const STALL_OPTIONS_ACTION = "stallOptions";
 export function StallRailCard({
   name,
   imageUrl,
+  spreadImageUrls,
   logoUrl,
   rating,
   openLabel,
@@ -48,6 +119,7 @@ export function StallRailCard({
   locationLabel,
   note,
   width,
+  imageHeight,
   dimmed = false,
   accessibilityLabel,
   onPress,
@@ -55,6 +127,7 @@ export function StallRailCard({
   onOptions,
 }: StallRailCardProps) {
   const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
+  const resolvedImageHeight = imageHeight ?? width;
   return (
     <PressableScale
       accessibilityRole="button"
@@ -90,7 +163,7 @@ export function StallRailCard({
         style={{
           alignItems: "center",
           backgroundColor: palette.bgSoft,
-          height: STALL_RAIL_IMAGE_HEIGHT,
+          height: resolvedImageHeight,
           justifyContent: "center",
         }}
       >
@@ -98,12 +171,23 @@ export function StallRailCard({
           <>
             <AccessibleImage
               source={{ uri: imageUrl }}
-              style={{ height: STALL_RAIL_IMAGE_HEIGHT, width: "100%" }}
+              style={{ height: resolvedImageHeight, width: "100%" }}
               contentFit="cover"
               cachePolicy="memory-disk"
               transition={120}
               decorative
             />
+            <StallLogoMark
+              borderWidth={2}
+              logoUrl={logoUrl}
+              name={name}
+              size={40}
+              style={{ bottom: spacing[2], left: spacing[2], position: "absolute" }}
+            />
+          </>
+        ) : spreadImageUrls && spreadImageUrls.length >= 2 ? (
+          <>
+            <StallSpreadMosaic urls={spreadImageUrls} height={resolvedImageHeight} />
             <StallLogoMark
               borderWidth={2}
               logoUrl={logoUrl}
@@ -139,7 +223,7 @@ export function StallRailCard({
                 paddingVertical: 2,
               }}
             >
-              <AppSymbol name="rating" size={11} color={palette.starFill} />
+              <AppSymbol name="rating" size={11} color={palette.ratingStar} />
               <AppText variant="micro">{rating.toFixed(1)}</AppText>
             </View>
           ) : null}

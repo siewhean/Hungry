@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import {
@@ -9,8 +9,8 @@ import {
   Share2,
   Store,
   UserPlus,
-} from "lucide-react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+} from "@/components/ui/appSymbolIcons";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {
@@ -40,6 +40,9 @@ import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { FeedEmptyIllustration } from "@/components/icons/food/SocialIllustrations";
 
+import { useSessionStore } from "@/store/useSessionStore";
+
+import { useWeeklyRecapStore } from "@/store/useWeeklyRecapStore";
 type Props = NativeStackScreenProps<RootStackParamList, "ActivityInbox">;
 
 export function ActivityInboxScreen({ navigation }: Props) {
@@ -177,6 +180,18 @@ export function ActivityInboxScreen({ navigation }: Props) {
   );
 }
 
+const CORRECTION_KIND_LABELS: Record<string, string> = {
+  closed: "Stall is closed",
+  wrong_price: "Price is wrong",
+  wrong_hours: "Opening hours are wrong",
+  wrong_unit: "Stall unit is wrong",
+  wrong_address: "Address should be a named location",
+  wrong_dish_info: "Dish details are wrong",
+  duplicate: "Duplicate listing",
+  sold_out: "Sold out today",
+  other: "Other issue",
+};
+
 function UpdatesTab({
   navigation,
   updates,
@@ -189,6 +204,8 @@ function UpdatesTab({
   onRefresh: () => Promise<void>;
 }) {
   const { palette, spacing, semanticSpacing, radii } = useHungryTheme();
+  const insets = useSafeAreaInsets();
+  const [selectedUpdate, setSelectedUpdate] = useState<ActivityUpdate | null>(null);
   const readActivityIds = useActivityStore((state) => state.readActivityIds);
   const markActivityRead = useActivityStore((state) => state.markActivityRead);
   const fetchMoreActivityEvents = useActivityStore((state) => state.fetchMoreActivityEvents);
@@ -212,6 +229,11 @@ function UpdatesTab({
   // Mock mode has no server read to wait for.
   const isFirstLoad = !hasLoadedActivity && getServiceProvider().mode !== "mock";
 
+  const recapOwner = useSessionStore((state) => state.authenticatedUserId);
+  const recapWeek = useWeeklyRecapStore((state) =>
+    recapOwner ? state.archived[recapOwner] : undefined,
+  );
+
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -229,6 +251,13 @@ function UpdatesTab({
         paddingBottom: spacing[12],
       }}
     >
+      {recapWeek !== undefined ? (
+        <Button
+          label="Your week in food"
+          variant="secondary"
+          onPress={() => navigation.navigate("WeeklyRecap", { week: recapWeek })}
+        />
+      ) : null}
       {activityLoadFailed && rows.length > 0 ? (
         <Pressable
           accessibilityRole="button"
@@ -250,8 +279,12 @@ function UpdatesTab({
 
       {rows.map((update) => {
         const post = update.postId ? postById.get(update.postId) : undefined;
-        const kindColor = update.kind === "like" ? palette.error : palette.orange;
+        const kindColor = update.kind === "like" ? palette.errorText : palette.orangeText;
         const isUnread = update.isUnread;
+        const isSystemUpdate =
+          update.kind === "catalog_correction" ||
+          update.kind === "board" ||
+          update.kind === "submission";
         const description =
           update.kind === "follow_request"
             ? `${update.actorName} requested to follow you. Open follow requests`
@@ -260,6 +293,48 @@ function UpdatesTab({
               : update.kind === "follow"
                 ? `${update.actorName} started following you. Open their profile`
                 : `${update.actorName} ${update.text}${update.target ? `: ${update.target}` : ""}. ${formatTimeAgo(update.time)}`;
+
+        const kindIcon =
+          update.kind === "like" ? (
+            <AppSymbol
+              name="heart"
+              fallback={Heart}
+              size={isSystemUpdate ? 20 : 11}
+              color={kindColor}
+            />
+          ) : update.kind === "share" ? (
+            <AppSymbol
+              name="square.and.arrow.up"
+              fallback={Share2}
+              size={isSystemUpdate ? 20 : 11}
+              color={kindColor}
+            />
+          ) : update.kind === "submission" ? (
+            <AppSymbol
+              name="storefront"
+              fallback={Store}
+              size={isSystemUpdate ? 20 : 11}
+              color={kindColor}
+            />
+          ) : update.kind === "catalog_correction" ? (
+            <AppSymbol name="done" size={isSystemUpdate ? 20 : 11} color={kindColor} />
+          ) : update.kind === "board" ? (
+            <AppSymbol name="leaderboard" size={isSystemUpdate ? 20 : 11} color={kindColor} />
+          ) : update.kind === "follow_request" || update.kind === "follow" ? (
+            <AppSymbol
+              name="person.badge.plus"
+              fallback={UserPlus}
+              size={isSystemUpdate ? 20 : 11}
+              color={kindColor}
+            />
+          ) : (
+            <AppSymbol
+              name="ellipsis.bubble"
+              fallback={MessageCircleMore}
+              size={isSystemUpdate ? 20 : 11}
+              color={kindColor}
+            />
+          );
 
         return (
           <Pressable
@@ -289,44 +364,52 @@ function UpdatesTab({
                   postId: update.postId,
                   updateId: update.id,
                 });
+                return;
               }
+              setSelectedUpdate(update);
             }}
             style={[stylesInline.updateRow, { gap: spacing[3] }]}
           >
-            <Avatar uri={update.actorAvatarUrl} name={update.actorName} size={40} />
-            <View style={[stylesInline.kindBadge, { backgroundColor: palette.bgSoft }]}>
-              {update.kind === "like" ? (
-                <AppSymbol name="heart" fallback={Heart} size={20} color={kindColor} />
-              ) : update.kind === "share" ? (
-                <AppSymbol
-                  name="square.and.arrow.up"
-                  fallback={Share2}
-                  size={20}
-                  color={kindColor}
-                />
-              ) : update.kind === "submission" ? (
-                <AppSymbol name="storefront" fallback={Store} size={20} color={kindColor} />
-              ) : update.kind === "board" ? (
-                <AppSymbol name="leaderboard" size={20} color={kindColor} />
-              ) : update.kind === "follow_request" || update.kind === "follow" ? (
-                <AppSymbol
-                  name="person.badge.plus"
-                  fallback={UserPlus}
-                  size={20}
-                  color={kindColor}
-                />
-              ) : (
-                <AppSymbol
-                  name="ellipsis.bubble"
-                  fallback={MessageCircleMore}
-                  size={20}
-                  color={kindColor}
-                />
-              )}
-            </View>
-            <View style={{ flex: 1, gap: spacing[1] }}>
+            {isSystemUpdate ? (
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: palette.orangeLight,
+                  borderRadius: radii.pill,
+                  height: 40,
+                  justifyContent: "center",
+                  width: 40,
+                }}
+              >
+                {kindIcon}
+              </View>
+            ) : (
+              <View style={{ height: 40, position: "relative", width: 40 }}>
+                <Avatar uri={update.actorAvatarUrl} name={update.actorName} size={40} />
+                <View
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: palette.surface,
+                    borderColor: palette.bg,
+                    borderRadius: radii.pill,
+                    borderWidth: 1.5,
+                    bottom: -2,
+                    height: 18,
+                    justifyContent: "center",
+                    position: "absolute",
+                    right: -2,
+                    width: 18,
+                  }}
+                >
+                  {kindIcon}
+                </View>
+              </View>
+            )}
+            <View style={{ flex: 1, gap: spacing[0.5] }}>
               <View style={stylesInline.rowBetween}>
-                <AppText variant="bodySmallBold">{update.actorName}</AppText>
+                <AppText variant="bodySmallBold" numberOfLines={1} style={{ flex: 1 }}>
+                  {update.actorName}
+                </AppText>
                 <AppText variant="micro" tone="secondary">
                   {formatTimeAgo(update.time)}
                 </AppText>
@@ -335,7 +418,7 @@ function UpdatesTab({
                 {update.text}
               </AppText>
               {update.target ? (
-                <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                <AppText variant="micro" tone="muted" numberOfLines={1}>
                   {update.target}
                 </AppText>
               ) : null}
@@ -344,19 +427,18 @@ function UpdatesTab({
               {post ? (
                 <AccessibleImage
                   source={{ uri: post.mediaUrl }}
-                  style={{ width: 56, height: 56, borderRadius: radii.md }}
+                  style={{ width: 52, height: 52, borderRadius: radii.md }}
                   decorative
                 />
               ) : null}
-              <View style={stylesInline.updateUnreadSlot}>
-                {isUnread ? (
-                  <UnreadDot
-                    accessibilityLabel="Unread update"
-                    backgroundColor={palette.orangeControl}
-                    borderColor={palette.bg}
-                  />
-                ) : null}
-              </View>
+              {isUnread ? (
+                <UnreadDot
+                  accessibilityLabel="Unread update"
+                  backgroundColor={palette.orangeControl}
+                  borderColor={palette.bg}
+                />
+              ) : null}
+              <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
             </View>
           </Pressable>
         );
@@ -395,13 +477,164 @@ function UpdatesTab({
         />
       ) : null}
 
-      {rows.length === 0 && !isFirstLoad && !activityLoadFailed ? (
+      {rows.length === 0 && recapWeek === undefined && !isFirstLoad && !activityLoadFailed ? (
         <EmptyState
           title="No updates yet"
           body="Activity updates will appear here."
           icon={<FeedEmptyIllustration testID="activity-empty-art" />}
         />
       ) : null}
+
+      <Modal
+        visible={selectedUpdate !== null}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setSelectedUpdate(null)}
+      >
+        <View
+          style={{
+            backgroundColor: "rgba(0,0,0,0.45)",
+            flex: 1,
+            justifyContent: "center",
+            paddingHorizontal: spacing[4],
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              borderRadius: radii.xl,
+              borderWidth: StyleSheet.hairlineWidth,
+              gap: spacing[4],
+              padding: spacing[4],
+            }}
+          >
+            <View
+              style={{
+                alignItems: "center",
+                flexDirection: "row",
+                justifyContent: "space-between",
+                gap: spacing[2],
+              }}
+            >
+              <View
+                style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], flex: 1 }}
+              >
+                <View
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: palette.orangeLight,
+                    borderRadius: radii.pill,
+                    height: 32,
+                    justifyContent: "center",
+                    width: 32,
+                  }}
+                >
+                  <AppSymbol name="done" size={18} color={palette.orangeText} />
+                </View>
+                <AppText variant="h3" style={{ flex: 1 }} numberOfLines={2}>
+                  {selectedUpdate?.correctionDetail?.venueName ??
+                    selectedUpdate?.actorName ??
+                    "Update"}
+                </AppText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close update details"
+                onPress={() => setSelectedUpdate(null)}
+                style={{
+                  alignItems: "center",
+                  height: 36,
+                  justifyContent: "center",
+                  width: 36,
+                }}
+              >
+                <AppSymbol name="close" size={20} color={palette.textSecondary} />
+              </Pressable>
+            </View>
+
+            {selectedUpdate?.correctionDetail ? (
+              <View style={{ gap: spacing[3] }}>
+                <View
+                  style={{
+                    backgroundColor: palette.bgSoft,
+                    borderRadius: radii.lg,
+                    gap: spacing[1],
+                    padding: spacing[3],
+                  }}
+                >
+                  <AppText variant="micro" tone="muted" style={{ fontWeight: "700" }}>
+                    WHAT CHANGED
+                  </AppText>
+                  <AppText variant="bodyBold">
+                    {selectedUpdate.correctionDetail.changeSummary}
+                  </AppText>
+                  {selectedUpdate.correctionDetail.venueAddress ? (
+                    <AppText variant="bodySmall" tone="secondary">
+                      {selectedUpdate.correctionDetail.venueAddress}
+                    </AppText>
+                  ) : null}
+                </View>
+
+                <View
+                  style={{
+                    backgroundColor: palette.bgSoft,
+                    borderRadius: radii.lg,
+                    gap: spacing[1],
+                    padding: spacing[3],
+                  }}
+                >
+                  <AppText variant="micro" tone="muted" style={{ fontWeight: "700" }}>
+                    WHAT YOU REPORTED
+                  </AppText>
+                  <AppText variant="bodySmallBold">
+                    {CORRECTION_KIND_LABELS[selectedUpdate.correctionDetail.kind] ??
+                      selectedUpdate.correctionDetail.kind}
+                  </AppText>
+                  {selectedUpdate.correctionDetail.note ? (
+                    <AppText variant="bodySmall" tone="secondary">
+                      {`"${selectedUpdate.correctionDetail.note}"`}
+                    </AppText>
+                  ) : null}
+                </View>
+
+                <View style={{ flexDirection: "row", gap: spacing[2] }}>
+                  {selectedUpdate.correctionDetail.dishId ? (
+                    <Button
+                      label="View dish"
+                      onPress={() => {
+                        const dishId = selectedUpdate.correctionDetail!.dishId!;
+                        setSelectedUpdate(null);
+                        navigation.navigate("DishDetail", { dishId, source: "activity_post" });
+                      }}
+                    />
+                  ) : selectedUpdate.correctionDetail.venueId ? (
+                    <Button
+                      label="View stall"
+                      onPress={() => {
+                        const venueId = selectedUpdate.correctionDetail!.venueId;
+                        setSelectedUpdate(null);
+                        navigation.navigate("StallDetail", { venueId });
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            ) : selectedUpdate ? (
+              <View style={{ gap: spacing[2] }}>
+                <AppText variant="body">{selectedUpdate.text}</AppText>
+                {selectedUpdate.target ? (
+                  <AppText variant="bodySmall" tone="secondary">
+                    {selectedUpdate.target}
+                  </AppText>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -446,10 +679,8 @@ const stylesInline = StyleSheet.create({
   updateMediaSlot: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 6,
-    height: 56,
-    justifyContent: "flex-start",
-    width: 76,
+    gap: 8,
+    justifyContent: "flex-end",
   },
   updateUnreadSlot: {
     alignItems: "center",

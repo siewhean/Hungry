@@ -2,6 +2,22 @@
 const { defineConfig } = require("eslint/config");
 const expoConfig = require("eslint-config-expo/flat");
 
+const restrictedNativeImports = [
+  {
+    name: "expo-haptics",
+    message: 'Import haptics from "@/lib/haptics" so Settings > Haptic feedback is respected.',
+  },
+  {
+    name: "expo-audio",
+    message: 'Play sounds through "@/lib/sounds" so Settings > Sounds is respected.',
+  },
+];
+
+const restrictedIcons = {
+  name: "lucide-react-native",
+  message: 'Use AppSymbol or the named icons in "@/components/ui/appSymbolIcons".',
+};
+
 module.exports = defineConfig([
   expoConfig,
   {
@@ -34,23 +50,7 @@ module.exports = defineConfig([
       "import/no-duplicates": "off",
       "@typescript-eslint/no-empty-object-type": "off",
       "@typescript-eslint/no-useless-constructor": "off",
-      // Haptics must go through src/lib/haptics.ts so the Settings switch applies everywhere.
-      "no-restricted-imports": [
-        "error",
-        {
-          paths: [
-            {
-              name: "expo-haptics",
-              message:
-                'Import haptics from "@/lib/haptics" so Settings > Haptic feedback is respected.',
-            },
-            {
-              name: "expo-audio",
-              message: 'Play sounds through "@/lib/sounds" so Settings > Sounds is respected.',
-            },
-          ],
-        },
-      ],
+      "no-restricted-imports": ["error", { paths: restrictedNativeImports }],
 
       // eslint-config-expo 57 ships eslint-plugin-react-hooks v7, which adds React Compiler
       // rules as errors. Existing code predates them (~280 hits); keep them visible as warnings
@@ -67,5 +67,21 @@ module.exports = defineConfig([
   {
     files: ["src/lib/haptics.ts", "src/lib/sounds.ts"],
     rules: { "no-restricted-imports": "off" },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/components/ui/AppSymbol.tsx",
+      "src/components/ui/appSymbolIcons.tsx",
+      "src/lib/haptics.ts",
+      "src/lib/sounds.ts",
+    ],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [...restrictedNativeImports, restrictedIcons] }],
+    },
+  },
+  {
+    files: ["src/lib/haptics.ts", "src/lib/sounds.ts"],
+    rules: { "no-restricted-imports": ["error", { paths: [restrictedIcons] }] },
   },
 ]);

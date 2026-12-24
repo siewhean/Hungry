@@ -2,6 +2,7 @@ import * as Linking from "expo-linking";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   NavigationContainer,
+  StackActions,
   createNavigationContainerRef,
   getPathFromState,
   type Theme,
@@ -15,6 +16,7 @@ import { SplashScreen } from "@/app/screens/SplashScreen";
 import { AuthStack } from "@/app/screens/auth/AuthStack";
 import { OnboardingStack } from "@/app/screens/onboarding/OnboardingStack";
 import { PointsScoreBar } from "@/components/leaderboard/PointsScoreBar";
+import { CostumeUnlockModal } from "@/components/mascot/CostumeUnlockModal";
 import { FloatingToast } from "@/components/ui";
 import { trackScreen } from "@/features/feedback/screenTracking";
 import { UserProfileScreen } from "@/app/screens/profile/UserProfileScreen";
@@ -37,7 +39,14 @@ export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 type RootRouteName = keyof RootStackParamList;
 type MainTabRouteName = keyof MainTabParamList;
 
-const MAIN_TAB_ROUTES = new Set<MainTabRouteName>(["Home", "Discover", "Review", "Profile"]);
+const MAIN_TAB_ROUTES = new Set<MainTabRouteName>([
+  "Home",
+  "Discover",
+  "Reviews",
+  "Create",
+  "Saved",
+  "Profile",
+]);
 
 const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "Splash",
@@ -53,7 +62,9 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "MerchantClaimExplainer",
   "DishDetail",
   "DishReviews",
-  "CatalogRawDetail",
+  "Reviews",
+  "AdaptiveTasteQuiz",
+  "HandleLink",
   "SearchHome",
   "SearchResults",
   "BrowseDishes",
@@ -83,19 +94,25 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "EditProfile",
   "ChangePassword",
   "DesignGallery",
+  "HungryPlusPaywall",
   "PostComposerV2",
   "StoryViewer",
   "AddStory",
   "PassportScreen",
+  "WeeklyRecap",
   "MissionsScreen",
   "PortfolioPublicView",
+  "PortfolioDetail",
+  "PortfolioCreate",
+  "Leaderboard",
+  "FollowingFeed",
   "AdminPortfolioFlags",
   "Offline",
   "NotFound",
   "UserProfile",
 ]);
 
-const PROTECTED_MAIN_TAB_ROUTES = new Set<MainTabRouteName>(["Profile"]);
+const PROTECTED_MAIN_TAB_ROUTES = new Set<MainTabRouteName>(["Profile", "Saved", "Create"]);
 
 const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "MerchantTabs",
@@ -109,6 +126,7 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "UserFollowing",
   "EditProfile",
   "ChangePassword",
+  "Settings",
   "Favourites",
   "ReviewHistory",
   "ReviewStack",
@@ -117,8 +135,13 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "MerchantClaimExplainer",
   "StallVisited",
   "PassportScreen",
+  "WeeklyRecap",
   "MissionsScreen",
+  "Leaderboard",
+  "FollowingFeed",
   "AdminPortfolioFlags",
+  "PortfolioDetail",
+  "PortfolioCreate",
 ]);
 
 function isMainTabRouteName(value: string): value is MainTabRouteName {
@@ -131,11 +154,13 @@ function isRootRouteName(value: string): value is RootRouteName {
 
 function isReleaseRouteAvailable(routeName: RootRouteName | MainTabRouteName): boolean {
   switch (routeName) {
-    case "Review":
+    case "Create":
+    case "Reviews":
     case "ReviewHistory":
     case "ReviewStack":
       return FEATURE_FLAGS.reviewCreationEnabled;
     case "Favourites":
+    case "Saved":
       return FEATURE_FLAGS.favouritesEnabled;
     case "DiscoverMap":
     case "MapZoomedIn":
@@ -149,12 +174,21 @@ function isReleaseRouteAvailable(routeName: RootRouteName | MainTabRouteName): b
       return FEATURE_FLAGS.activityEnabled;
     case "Crave":
       return FEATURE_FLAGS.craveEnabled;
+    case "HungryPlusPaywall":
+      return FEATURE_FLAGS.hungryPlusPaywallEnabled;
     default:
       return true;
   }
 }
 
-function getMainTabScreen(params: unknown): MainTabRouteName {
+type MainTabsRouteState = {
+  params?: unknown;
+  state?: { index?: number; routes: readonly { name: string }[] };
+};
+
+function getMainTabScreen({ params, state }: MainTabsRouteState): MainTabRouteName {
+  const selectedTab = state?.routes[state.index ?? 0]?.name;
+  if (selectedTab && isMainTabRouteName(selectedTab)) return selectedTab;
   if (params && typeof params === "object" && "screen" in params) {
     const screen = (params as { screen?: unknown }).screen;
     if (typeof screen === "string" && isMainTabRouteName(screen)) {
@@ -186,13 +220,13 @@ function getActiveReturnRoute() {
   ) {
     return undefined;
   }
-  if (activeRoute.name === "MainTabs") return getMainTabScreen(activeRoute.params);
+  if (activeRoute.name === "MainTabs") return getMainTabScreen(activeRoute);
   return toPendingRoute(activeRoute);
 }
 
-function isAuthRequiredRoute(route: { name: string; params?: unknown }): boolean {
+function isAuthRequiredRoute(route: MainTabsRouteState & { name: string }): boolean {
   if (route.name === "MainTabs") {
-    return PROTECTED_MAIN_TAB_ROUTES.has(getMainTabScreen(route.params));
+    return PROTECTED_MAIN_TAB_ROUTES.has(getMainTabScreen(route));
   }
   return PROTECTED_ROOT_ROUTES.has(route.name as RootRouteName);
 }
@@ -225,10 +259,6 @@ const loadMapZoomedInScreen = () =>
   (
     require("@/app/screens/discover/MapZoomedInScreen") as typeof import("@/app/screens/discover/MapZoomedInScreen")
   ).MapZoomedInScreen;
-const loadPostComposerScreen = () =>
-  (
-    require("@/app/screens/post/PostComposerScreen") as typeof import("@/app/screens/post/PostComposerScreen")
-  ).PostComposerScreen;
 const loadEditProfileScreen = () =>
   (
     require("@/app/screens/profile/EditProfileScreen") as typeof import("@/app/screens/profile/EditProfileScreen")
@@ -253,18 +283,46 @@ const loadDishDetailScreenV2 = () =>
   (
     require("@/app/screens/detail/DishDetailScreenV2") as typeof import("@/app/screens/detail/DishDetailScreenV2")
   ).DishDetailScreenV2;
+const loadReviewsScreen = () =>
+  (
+    require("@/app/screens/review/ReviewFeedScreen") as typeof import("@/app/screens/review/ReviewFeedScreen")
+  ).ReviewFeedScreen;
+const loadAdaptiveTasteQuizScreen = () =>
+  (
+    require("@/app/screens/discover/AdaptiveTasteQuizScreen") as typeof import("@/app/screens/discover/AdaptiveTasteQuizScreen")
+  ).AdaptiveTasteQuizScreen;
+const loadHandleLinkScreen = () =>
+  (
+    require("@/app/screens/profile/ProfileHandleLinkScreen") as typeof import("@/app/screens/profile/ProfileHandleLinkScreen")
+  ).ProfileHandleLinkScreen;
 const loadDishReviewsScreen = () =>
   (
     require("@/app/screens/detail/DishReviewsScreen") as typeof import("@/app/screens/detail/DishReviewsScreen")
   ).DishReviewsScreen;
-const loadCatalogRawDetailScreen = () =>
-  (
-    require("@/app/screens/catalog/CatalogRawDetailScreen") as typeof import("@/app/screens/catalog/CatalogRawDetailScreen")
-  ).CatalogRawDetailScreen;
 const loadStallDetailScreen = () =>
   (
     require("@/app/screens/detail/StallDetailScreen") as typeof import("@/app/screens/detail/StallDetailScreen")
   ).StallDetailScreen;
+const loadPortfolioDetailScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioDetailScreen") as typeof import("@/app/screens/portfolio/PortfolioDetailScreen")
+  ).PortfolioDetailScreen;
+const loadPortfolioCreateScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioCreateScreen") as typeof import("@/app/screens/portfolio/PortfolioCreateScreen")
+  ).PortfolioCreateScreen;
+const loadPortfolioEditScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioEditScreen") as typeof import("@/app/screens/portfolio/PortfolioEditScreen")
+  ).PortfolioEditScreen;
+const loadPortfolioItemPickerScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioItemPickerScreen") as typeof import("@/app/screens/portfolio/PortfolioItemPickerScreen")
+  ).PortfolioItemPickerScreen;
+const loadPortfolioCollaboratorsScreen = () =>
+  (
+    require("@/app/screens/portfolio/PortfolioCollaboratorsScreen") as typeof import("@/app/screens/portfolio/PortfolioCollaboratorsScreen")
+  ).PortfolioCollaboratorsScreen;
 const loadReportProblemScreen = () =>
   (
     require("@/app/screens/detail/ReportProblemScreen") as typeof import("@/app/screens/detail/ReportProblemScreen")
@@ -319,6 +377,10 @@ const loadTastePaletteScreen = () =>
   (
     require("@/app/screens/profile/TastePaletteScreen") as typeof import("@/app/screens/profile/TastePaletteScreen")
   ).TastePaletteScreen;
+const loadMascotCustomisationScreen = () =>
+  (
+    require("@/app/screens/profile/MascotCustomisationScreen") as typeof import("@/app/screens/profile/MascotCustomisationScreen")
+  ).MascotCustomisationScreen;
 const loadTasteCompareScreen = () =>
   (
     require("@/app/screens/profile/TasteCompareScreen") as typeof import("@/app/screens/profile/TasteCompareScreen")
@@ -371,13 +433,17 @@ const loadDesignGalleryScreen = () =>
   (
     require("@/app/screens/dev/DesignGalleryScreen") as typeof import("@/app/screens/dev/DesignGalleryScreen")
   ).DesignGalleryScreen;
-const loadMerchantTabs = () =>
-  (require("@/app/navigation/MerchantTabs") as typeof import("@/app/navigation/MerchantTabs"))
-    .MerchantTabs;
 const loadPostComposerScreenV2 = () =>
   (
     require("@/app/screens/post/PostComposerScreenV2") as typeof import("@/app/screens/post/PostComposerScreenV2")
   ).PostComposerScreenV2;
+const loadHungryPlusPaywallScreen = () =>
+  (
+    require("@/app/screens/paywall/HungryPlusPaywallRouteScreen") as typeof import("@/app/screens/paywall/HungryPlusPaywallRouteScreen")
+  ).HungryPlusPaywallRouteScreen;
+const loadMerchantTabs = () =>
+  (require("@/app/navigation/MerchantTabs") as typeof import("@/app/navigation/MerchantTabs"))
+    .MerchantTabs;
 const loadStoryViewerScreen = () =>
   (
     require("@/app/screens/home/StoryViewerScreen") as typeof import("@/app/screens/home/StoryViewerScreen")
@@ -391,6 +457,10 @@ const loadDeveloperLauncherScreen = () =>
     require("@/app/screens/dev/DeveloperLauncherScreen") as typeof import("@/app/screens/dev/DeveloperLauncherScreen")
   ).DeveloperLauncherScreen;
 // Gamification screens
+const loadWeeklyRecap = () =>
+  (
+    require("@/app/screens/profile/WeeklyRecapScreen") as typeof import("@/app/screens/profile/WeeklyRecapScreen")
+  ).WeeklyRecapScreen;
 const loadPassportScreen = () =>
   (
     require("@/app/screens/profile/PassportScreen") as typeof import("@/app/screens/profile/PassportScreen")
@@ -432,6 +502,7 @@ const MODAL_ROOT_ROUTES = new Set<RootRouteName>([
   "MerchantClaimExplainer",
   "StoryViewer",
   "AddStory",
+  "HungryPlusPaywall",
 ]);
 
 function topRootRouteIsModal(): boolean {
@@ -469,8 +540,22 @@ function CredEarnedToastHost() {
   return <CredEarnedToast />;
 }
 
+function LegacyAddDishRoute({
+  route,
+}: {
+  route: { params?: { venueId?: string; dishId?: string } };
+}) {
+  useEffect(() => {
+    if (!navigationRef.isReady() || !useSessionStore.getState().isAuthenticated) return;
+    const params = { screen: "ReviewMain", params: route.params } as const;
+    navigationRef.dispatch(StackActions.replace("ReviewStack", params));
+  }, [route.params]);
+  return null;
+}
+
 export function RootNavigator({ theme }: { theme: Theme }) {
   const isDeveloperLauncherAvailable = __DEV__ || isE2eDeveloperLauncherBuild();
+  const isGuestBrowsing = useSessionStore((state) => state.isGuestBrowsing);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const isAuthReady = useSessionStore((state) => state.isAuthReady);
   const hasCompletedOnboarding = useSessionStore((state) => state.hasCompletedOnboarding);
@@ -493,6 +578,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
         return {
           isAuthReady: state.isAuthReady,
           isAuthenticated: state.isAuthenticated,
+          isGuestBrowsing: state.isGuestBrowsing,
           hasCompletedOnboarding: state.hasCompletedOnboarding,
           onboardingCompletionPending: state.onboardingCompletionPending,
           returningAccountIntent: state.returningAccountIntent,
@@ -503,7 +589,11 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       }),
       getPathFromState: withoutEmailParam(getPathFromState),
       // Tapped push notifications open their deep link through the same linking rules.
-      getInitialURL: async () => (await Linking.getInitialURL()) ?? getInitialNotificationUrl(),
+      getInitialURL: async () => {
+        const guestEntryUrl = useSessionStore.getState().guestEntryUrl;
+        if (guestEntryUrl) useSessionStore.setState({ guestEntryUrl: undefined });
+        return guestEntryUrl ?? (await Linking.getInitialURL()) ?? getInitialNotificationUrl();
+      },
       subscribe: (listener: (url: string) => void) => {
         const urlSubscription = Linking.addEventListener("url", ({ url }) => listener(url));
         const unsubscribeNotifications = subscribeToNotificationOpens(listener);
@@ -524,6 +614,23 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       navigationRef.resetRoot({
         index: 0,
         routes: [{ name: "MainTabs", params: { screen: "Home" } }],
+      });
+      return;
+    }
+
+    if (
+      FEATURE_FLAGS.reviewCreationEnabled &&
+      (returnRoute === "Create" ||
+        (typeof returnRoute === "object" &&
+          returnRoute?.name === "MainTabs" &&
+          returnRoute.params?.screen === "Create"))
+    ) {
+      navigationRef.resetRoot({
+        index: 1,
+        routes: [
+          { name: "MainTabs", params: { screen: "Reviews" } },
+          { name: "ReviewStack", params: { screen: "ReviewMain" } },
+        ],
       });
       return;
     }
@@ -550,7 +657,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       const params = returnRoute.params as { screen?: unknown } | undefined;
       navigationRef.resetRoot({
         index: 0,
-        routes: [{ name: "MainTabs", params: { screen: getMainTabScreen(params) } }],
+        routes: [{ name: "MainTabs", params: { ...params, screen: getMainTabScreen({ params }) } }],
       });
     } else if (isRootRouteName(returnRoute.name) && isReleaseRouteAvailable(returnRoute.name)) {
       navigationRef.resetRoot({
@@ -669,29 +776,27 @@ export function RootNavigator({ theme }: { theme: Theme }) {
     passwordRecoveryInProgress,
   ]);
 
-  useEffect(() => {
-    if (!navigationRef.isReady()) {
-      return;
-    }
-    if (!isAuthReady) {
-      return;
-    }
-
+  const protectGuestRoute = useCallback(() => {
+    if (!navigationRef.isReady()) return;
+    const session = useSessionStore.getState();
+    if (!session.isAuthReady || session.isAuthenticated) return;
     const rootState = navigationRef.getRootState();
     const activeRoute = rootState?.routes[rootState.index];
-
-    if (!isAuthenticated && activeRoute && isAuthRequiredRoute(activeRoute)) {
-      const mainTabScreen =
-        activeRoute.name === "MainTabs" ? getMainTabScreen(activeRoute.params) : "Home";
-
-      setReturnRoute(activeRoute.name === "MainTabs" ? mainTabScreen : toPendingRoute(activeRoute));
-
+    if (!activeRoute || !isAuthRequiredRoute(activeRoute)) return;
+    const pending =
+      activeRoute.name === "MainTabs" ? getMainTabScreen(activeRoute) : toPendingRoute(activeRoute);
+    setReturnRoute(pending);
+    if (activeRoute.name !== "AuthStack") {
+      // Reset onto MainTabs -> AuthStack/Login so tapping Back lands safely on Discover rather
+      // than popping back onto the protected route in an infinite guard loop.
       navigationRef.resetRoot({
-        index: 0,
-        routes: [{ name: "AuthStack", params: { screen: "Login" } }],
+        index: 1,
+        routes: [{ name: "MainTabs" }, { name: "AuthStack", params: { screen: "Login" } }],
       });
     }
-  }, [isAuthenticated, isAuthReady, setReturnRoute]);
+  }, [setReturnRoute]);
+
+  useEffect(() => protectGuestRoute(), [isAuthenticated, isAuthReady, protectGuestRoute]);
 
   return (
     <>
@@ -707,13 +812,16 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           }
         }}
         onStateChange={(state) => {
+          protectGuestRoute();
           trackScreen(state);
           resetScrollBack();
         }}
       >
         <RootStack.Navigator
           id="Root"
-          initialRouteName={isDeveloperLauncherAvailable ? "DeveloperLauncher" : "Splash"}
+          initialRouteName={
+            isDeveloperLauncherAvailable && !isGuestBrowsing ? "DeveloperLauncher" : "Splash"
+          }
           screenOptions={{ headerShown: false }}
         >
           {isDeveloperLauncherAvailable ? (
@@ -744,7 +852,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             </>
           ) : null}
           {FEATURE_FLAGS.postCreationEnabled ? (
-            <RootStack.Screen getComponent={loadPostComposerScreen} name="Post" />
+            <RootStack.Screen component={LegacyAddDishRoute} name="Post" />
           ) : null}
           <RootStack.Screen getComponent={loadEditProfileScreen} name="EditProfile" />
           <RootStack.Screen getComponent={loadChangePasswordScreen} name="ChangePassword" />
@@ -759,7 +867,11 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           <RootStack.Screen component={UserProfileScreen} name="UserProfile" />
           <RootStack.Screen getComponent={loadDishDetailScreenV2} name="DishDetail" />
           <RootStack.Screen getComponent={loadDishReviewsScreen} name="DishReviews" />
-          <RootStack.Screen getComponent={loadCatalogRawDetailScreen} name="CatalogRawDetail" />
+          <RootStack.Screen getComponent={loadAdaptiveTasteQuizScreen} name="AdaptiveTasteQuiz" />
+          <RootStack.Screen getComponent={loadHandleLinkScreen} name="HandleLink" />
+          {FEATURE_FLAGS.reviewCreationEnabled ? (
+            <RootStack.Screen getComponent={loadReviewsScreen} name="Reviews" />
+          ) : null}
           <RootStack.Screen getComponent={loadStallDetailScreen} name="StallDetail" />
           <RootStack.Screen
             getComponent={loadStallVisitedScreen}
@@ -791,11 +903,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             />
           ) : null}
           {FEATURE_FLAGS.reviewCreationEnabled ? (
-            <RootStack.Screen
-              getComponent={loadReviewStack}
-              name="ReviewStack"
-              options={{ presentation: "modal" }}
-            />
+            <RootStack.Screen getComponent={loadReviewStack} name="ReviewStack" />
           ) : null}
           {FEATURE_FLAGS.hungryWheelEnabled ? (
             <RootStack.Screen getComponent={loadWheelStack} name="WheelStack" />
@@ -820,6 +928,10 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             <RootStack.Screen getComponent={loadLeaderboardScreen} name="Leaderboard" />
           ) : null}
           <RootStack.Screen getComponent={loadTastePaletteScreen} name="TastePalette" />
+          <RootStack.Screen
+            getComponent={loadMascotCustomisationScreen}
+            name="MascotCustomisation"
+          />
           <RootStack.Screen getComponent={loadTasteCompareScreen} name="TasteCompare" />
           <RootStack.Screen getComponent={loadBlockedAndHiddenScreen} name="BlockedAndHidden" />
           {FEATURE_FLAGS.foodPortfolioEnabled && FEATURE_FLAGS.followConnectionsEnabled ? (
@@ -838,6 +950,31 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           <RootStack.Screen getComponent={loadDecideForMeResultScreen} name="DecideForMeResult" />
           <RootStack.Screen getComponent={loadOfflineStateScreen} name="Offline" />
           <RootStack.Screen getComponent={loadNotFoundScreen} name="NotFound" />
+          {FEATURE_FLAGS.portfoliosEnabled ? (
+            <>
+              <RootStack.Screen getComponent={loadPortfolioDetailScreen} name="PortfolioDetail" />
+              <RootStack.Screen getComponent={loadPortfolioCreateScreen} name="PortfolioCreate" />
+              <RootStack.Screen getComponent={loadPortfolioEditScreen} name="PortfolioEdit" />
+              <RootStack.Screen
+                getComponent={loadPortfolioItemPickerScreen}
+                name="PortfolioItemPicker"
+              />
+              <RootStack.Screen
+                getComponent={loadPortfolioCollaboratorsScreen}
+                name="PortfolioCollaborators"
+              />
+            </>
+          ) : null}
+          {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
+            <RootStack.Screen
+              getComponent={loadHungryPlusPaywallScreen}
+              name="HungryPlusPaywall"
+              options={{
+                presentation: "fullScreenModal",
+                animation: "slide_from_bottom",
+              }}
+            />
+          ) : null}
           {!FEATURE_FLAGS.release01CoreOnly ? (
             <RootStack.Screen getComponent={loadQuickBitesScreen} name="QuickBites" />
           ) : null}
@@ -871,6 +1008,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           {FEATURE_FLAGS.passportEnabled ? (
             <RootStack.Screen getComponent={loadPassportScreen} name="PassportScreen" />
           ) : null}
+          <RootStack.Screen getComponent={loadWeeklyRecap} name="WeeklyRecap" />
           {FEATURE_FLAGS.gamificationEnabled ? (
             <RootStack.Screen getComponent={loadMissionsScreen} name="MissionsScreen" />
           ) : null}
@@ -902,6 +1040,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
         <PointsScoreBar onOpenLeaderboard={() => navigationRef.navigate("Leaderboard")} />
       ) : null}
       <StampMomentHostMount onOpenPassport={() => navigationRef.navigate("PassportScreen")} />
+      <CostumeUnlockModal onOpenWardrobe={() => navigationRef.navigate("MascotCustomisation")} />
     </>
   );
 }

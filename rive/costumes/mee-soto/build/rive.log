@@ -1,0 +1,6 @@
+[10:13:49.702] rive  verified (0 bytes, 39ms, 0 errors, 0 warnings)
+[10:17:12.613] rive  verified (0 bytes, 38ms, 0 errors, 0 warnings)
+[10:17:14.525] rive  no scripts to sign, writing unsigned riv
+[10:17:14.556] rive  watermarked: Hungry is on a plan with the Rive splash screen. Upgrade to publish without it: https://rive.app/pricing?utm_source=cli&utm_medium=watermark&utm_campaign=cli-upgrade
+[10:17:14.559] rive  published rive/costumes/mee-soto/build/munchy-mee-soto.riv (431692 bytes, 930ms, 0 errors, 0 warnings)
+[10:17:14.574] rive  exported rive/costumes/mee-soto/build/munchy-mee-soto.rev (444117 bytes)

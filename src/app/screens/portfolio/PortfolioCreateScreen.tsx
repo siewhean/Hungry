@@ -54,8 +54,16 @@ export function PortfolioCreateScreen({ navigation }: Props) {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: palette.bg, paddingTop: Math.max(insets.top, spacing[4]) }}
-      contentContainerStyle={[styles.content, { gap: spacing[4], padding: spacing[4] }]}
+      style={{ flex: 1, backgroundColor: palette.bg }}
+      contentContainerStyle={[
+        styles.content,
+        {
+          gap: spacing[4],
+          padding: spacing[4],
+          paddingTop: Math.max(insets.top, spacing[4]),
+          paddingBottom: Math.max(insets.bottom + spacing[6], spacing[12]),
+        },
+      ]}
     >
       <View style={styles.header}>
         <Pressable
@@ -116,7 +124,7 @@ export function PortfolioCreateScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   content: {
-    paddingBottom: 120,
+    paddingBottom: 48,
   },
   header: {
     alignItems: "center",

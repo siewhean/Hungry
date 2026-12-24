@@ -1,4 +1,9 @@
-import { getHungryService } from "@/lib/services/serviceProvider";
+import { similarityScore } from "@/lib/ai/similarityScore";
+import {
+  getHungryService,
+  getOnboardingZoneDishes,
+  getServiceProvider,
+} from "@/lib/services/serviceProvider";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import type { DishDetail } from "@/types/domain";
@@ -43,10 +48,12 @@ export async function loadTastePicks(count: number): Promise<DishDetail[]> {
 
 let cached: { key: string; promise: Promise<DishDetail[]> } | null = null;
 
-function poolKey(): string {
+function poolKey(count: number): string {
   const { tasteVector, dietaryPreferences, maxDishBudget } = useProfileStore.getState().profile;
   const { coordinate, isApproximate } = getEffectiveLocation(useLocationStore.getState());
   return JSON.stringify([
+    count,
+    getServiceProvider().mode,
     tasteVector,
     dietaryPreferences,
     maxDishBudget ?? null,
@@ -60,18 +67,32 @@ export function clearOnboardingDishPool(): void {
 }
 
 /**
- * The dishes the new onboarding shows: taste-ranked, every one carrying the diet and fitting the
- * budget, topped up with popular dishes nearby. Fetched once per set of answers, so the grid,
+ * Published Jurong West dishes with approved photos, filtered to the diner’s diet and budget. Fetched once per set of answers, so the grid,
  * the swipe and the results share one request; a changed answer fetches again. A failed fetch is
  * not remembered, so Retry really retries.
  */
 export function loadOnboardingDishPool(
   count: number = ONBOARDING_POOL_SIZE,
 ): Promise<DishDetail[]> {
-  const key = poolKey();
+  const key = poolKey(count);
   if (cached?.key === key) return cached.promise;
   const promise = (async () => {
-    const { dietaryPreferences, maxDishBudget } = useProfileStore.getState().profile;
+    const { dietaryPreferences, maxDishBudget, tasteVector } = useProfileStore.getState().profile;
+    if (getServiceProvider().mode !== "mock") {
+      const zoneDishes = await getOnboardingZoneDishes();
+      const ranked = [...zoneDishes].sort(
+        (left, right) =>
+          similarityScore(right.tasteVector, tasteVector) -
+          similarityScore(left.tasteVector, tasteVector),
+      );
+      return buildResultPicks({
+        ranked,
+        popular: [],
+        count,
+        dietaryFlags: dietaryPreferences,
+        maxDishBudget,
+      }).map(({ dish }) => dish);
+    }
     const ranked = await loadTastePicks(count);
     const matches = buildResultPicks({
       ranked,

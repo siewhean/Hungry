@@ -34,25 +34,27 @@ function resolveWith(config: ReturnType<typeof loadMetroConfig>, filePath: strin
   return resolveRequest ? resolveRequest(context, "irrelevant", "ios") : context.resolveRequest();
 }
 
-test("production Metro bundles stub out mock and Excel data sources", () => {
-  const config = loadMetroConfig("production");
-  const stub = join(servicesDir, "excel/releaseBundleStub.js");
+for (const appEnv of ["production", "staging"]) {
+  test(`${appEnv} Metro bundles stub out mock and Excel data sources`, () => {
+    const config = loadMetroConfig(appEnv);
+    const stub = join(servicesDir, "excel/releaseBundleStub.js");
 
-  for (const file of [
-    "mock/mockService.ts",
-    "mock/repositories.ts",
-    "mock/data.ts",
-    "excel/excelService.ts",
-    "excel/repositories.ts",
-    "excel/excelCatalog.generated.json",
-    "catalog/excelFallback.ts",
-  ]) {
-    assert.equal(resolveWith(config, join(servicesDir, file)).filePath, stub, file);
-  }
+    for (const file of [
+      "mock/mockService.ts",
+      "mock/repositories.ts",
+      "mock/data.ts",
+      "excel/excelService.ts",
+      "excel/repositories.ts",
+      "excel/excelCatalog.generated.json",
+      "catalog/excelFallback.ts",
+    ]) {
+      assert.equal(resolveWith(config, join(servicesDir, file)).filePath, stub, file);
+    }
 
-  const supabaseService = join(servicesDir, "supabase/supabaseService.ts");
-  assert.equal(resolveWith(config, supabaseService).filePath, supabaseService);
-});
+    const supabaseService = join(servicesDir, "supabase/supabaseService.ts");
+    assert.equal(resolveWith(config, supabaseService).filePath, supabaseService);
+  });
+}
 
 test("non-production Metro bundles keep the real mock and Excel modules", () => {
   const config = loadMetroConfig("development");

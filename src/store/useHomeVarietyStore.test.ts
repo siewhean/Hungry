@@ -5,7 +5,13 @@ import { RECENT_SHOWN_LIMIT, VISIT_GAP_MS } from "@/features/discover/homeVariet
 import { useHomeVarietyStore } from "./useHomeVarietyStore";
 
 beforeEach(() => {
-  useHomeVarietyStore.setState({ seed: 7, avoidIds: [], recentShownIds: [], lastSeenAt: 1_000 });
+  useHomeVarietyStore.setState({
+    seed: 7,
+    avoidIds: [],
+    recentShownIds: [],
+    lastSeenAt: 1_000,
+    refreshEpoch: 0,
+  });
 });
 
 test("a quick return keeps the seed, so the cards do not move", () => {
@@ -51,4 +57,19 @@ test("only the latest dishes are remembered", () => {
   const many = Array.from({ length: RECENT_SHOWN_LIMIT + 5 }, (_, index) => `d${index}`);
   useHomeVarietyStore.getState().recordShown(many);
   assert.equal(useHomeVarietyStore.getState().recentShownIds.length, RECENT_SHOWN_LIMIT);
+});
+
+test("reshuffle with justShownIds records them newest-first and increments refreshEpoch", () => {
+  useHomeVarietyStore.getState().reshuffle(["x", "y"]);
+  const first = useHomeVarietyStore.getState();
+  assert.deepEqual(first.recentShownIds, ["x", "y"]);
+  assert.deepEqual(first.avoidIds, ["x", "y"]);
+  assert.equal(first.refreshEpoch, 1);
+  assert.notEqual(first.seed, 0);
+
+  useHomeVarietyStore.getState().reshuffle(["z", "x"]);
+  const second = useHomeVarietyStore.getState();
+  assert.deepEqual(second.recentShownIds, ["z", "x", "y"]);
+  assert.deepEqual(second.avoidIds, ["z", "x", "y"]);
+  assert.equal(second.refreshEpoch, 2);
 });

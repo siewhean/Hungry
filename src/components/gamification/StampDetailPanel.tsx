@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { ChevronRight, X } from "lucide-react-native";
+import { ChevronRight, X } from "@/components/ui/appSymbolIcons";
 
 import {
   PassportStampArt,

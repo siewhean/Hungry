@@ -353,6 +353,17 @@ const STUBS = [
   [/^@react-native-menu\/menu$/, {}],
   [/^@expo\/vector-icons/, {}],
   [
+    /^@rive-app\/react-native$/,
+    {
+      Fit: { Contain: "contain" },
+      useRiveFile: () => ({ riveFile: null, isLoading: false, error: null }),
+      useViewModelInstance: () => ({ instance: null }),
+      useRiveNumber: () => ({ setValue: () => {} }),
+      useRiveBoolean: () => ({ setValue: () => {} }),
+      useRiveTrigger: () => ({ trigger: () => {} }),
+    },
+  ],
+  [
     /^expo-image$/,
     {
       // Renders like the other stubs, plus a hook for tests: `el.__triggerError()` runs the
@@ -516,6 +527,7 @@ for (const extension of [
   ".mp4",
   ".ttf",
   ".otf",
+  ".riv",
   ".json5",
 ]) {
   Module._extensions[extension] = (module, filename) => {

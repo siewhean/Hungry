@@ -19,6 +19,7 @@ export type SavedSearchState = {
   query: string;
   status: "idle" | "loading" | "ready" | "error";
   results: SavedSearchResults;
+  retry?: () => void;
 };
 
 const EMPTY: SavedSearchResults = { dishes: [], stalls: [], lists: [], reviews: [], total: 0 };
@@ -61,6 +62,7 @@ export function useSavedSearch({
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [names, setNames] = useState<{ key: string; rows: Map<string, string> } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const active = query !== "";
   const listKey = lists.map((list) => list.id).join(",");
 
@@ -89,7 +91,7 @@ export function useSavedSearch({
       current = false;
     };
     // reviews are read once; the lists key reloads items when the diner's lists change.
-  }, [active, listKey, userId]);
+  }, [active, listKey, retryKey, userId]);
 
   const wanted = useMemo(
     () => collectSearchNameIds({ lists, itemsByList, reviews: reviews ?? [] }),
@@ -125,7 +127,7 @@ export function useSavedSearch({
       current = false;
     };
     // wantedKey stands for `wanted`.
-  }, [active, reviews, wantedKey]);
+  }, [active, reviews, retryKey, wantedKey]);
 
   const results = useMemo(
     () =>
@@ -143,8 +145,13 @@ export function useSavedSearch({
     [active, dishes, itemsByList, lists, names, query, reviews, stalls],
   );
 
-  if (!active) return { query, status: "idle", results: EMPTY };
-  if (failed && results.total === 0) return { query, status: "error", results };
+  const retry = () => {
+    setFailed(false);
+    setRetryKey((k) => k + 1);
+  };
+
+  if (!active) return { query, status: "idle", results: EMPTY, retry };
+  if (failed && results.total === 0) return { query, status: "error", results, retry };
   const ready = reviews !== null && names?.key === wantedKey;
-  return { query, status: ready ? "ready" : "loading", results };
+  return { query, status: ready ? "ready" : "loading", results, retry };
 }

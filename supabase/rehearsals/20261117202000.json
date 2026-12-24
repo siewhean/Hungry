@@ -1,0 +1,14 @@
+{
+  "version": "20261117202000",
+  "name": "20261117202000_notification_receipts",
+  "result": "pass",
+  "rehearsed_at": "2026-11-17T13:34:37Z",
+  "staging_ref": "uuylnktiipkmcweyqnpd",
+  "prod_schema_matched": true,
+  "git_sha": "33c1fec29565cd30789f5eaab62a2e3127c74f0e",
+  "up_sha256": "ed3ffdfcac6a300beefe7ac3e0f63e562692a1159394448907e8a1a336c74b30",
+  "down_sha256": "feab52ade3bbaea21d752285b86e49af96a1023027e7cb520e61826450857fbb",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/notification_receipt_integrity.sql"]
+}

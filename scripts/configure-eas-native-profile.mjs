@@ -10,18 +10,28 @@ const RELEASED_ANDROID_PERMISSIONS = new Set([
   "android.permission.VIBRATE",
 ]);
 const REMOVED_ANDROID_PERMISSIONS = new Set([
+  "android.permission.ACCESS_BACKGROUND_LOCATION",
   "android.permission.FOREGROUND_SERVICE",
+  "android.permission.FOREGROUND_SERVICE_LOCATION",
   "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
   "android.permission.MODIFY_AUDIO_SETTINGS",
+  "android.permission.POST_NOTIFICATIONS",
   "android.permission.READ_EXTERNAL_STORAGE",
+  "android.permission.READ_MEDIA_AUDIO",
   "android.permission.READ_MEDIA_IMAGES",
   "android.permission.READ_MEDIA_VIDEO",
+  "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+  "android.permission.RECEIVE_BOOT_COMPLETED",
   "android.permission.RECORD_AUDIO",
   "android.permission.SYSTEM_ALERT_WINDOW",
+  "android.permission.USE_BIOMETRIC",
+  "android.permission.USE_FINGERPRINT",
   "android.permission.WRITE_EXTERNAL_STORAGE",
+  "com.google.android.gms.permission.AD_ID",
 ]);
 const REMOVED_INFO_PLIST_KEYS = [
   "DEV_CLIENT_TRY_TO_LAUNCH_LAST_BUNDLE",
+  "NSAllowsLocalNetworking",
   "NSBonjourServices",
   "NSLocalNetworkUsageDescription",
   "NSLocationAlwaysUsageDescription",
@@ -104,6 +114,7 @@ function writeReleasedInfoPlist(root) {
   for (const key of REMOVED_INFO_PLIST_KEYS) {
     contents = removePlistEntry(contents, key);
   }
+  contents = contents.replace(/\s*<string>exp\+hungry-mobile<\/string>/g, "");
   writeFileSync(plistPath, contents);
 }
 
@@ -115,6 +126,12 @@ function writeReleasedEntitlements(root) {
 function writeReleasedAndroidManifest(root) {
   const manifestPath = path.join(root, "android", "app", "src", "main", "AndroidManifest.xml");
   let contents = readFileSync(manifestPath, "utf8");
+  if (!contents.includes("xmlns:tools=")) {
+    contents = contents.replace(
+      "<manifest ",
+      '<manifest xmlns:tools="http://schemas.android.com/tools" ',
+    );
+  }
   for (const permission of REMOVED_ANDROID_PERMISSIONS) {
     const escapedPermission = permission.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     contents = contents.replace(
@@ -122,10 +139,16 @@ function writeReleasedAndroidManifest(root) {
       "",
     );
   }
+  const removeTags = [...REMOVED_ANDROID_PERMISSIONS]
+    .sort()
+    .map((p) => `  <uses-permission android:name="${p}" tools:node="remove"/>`)
+    .join("\n");
+  contents = contents.replace(/(<manifest[^>]*>)/, `$1\n${removeTags}`);
   contents = contents.replace(
     /\s*<service android:name="expo\.modules\.audio\.service\.AudioControlsService"[\s\S]*?<\/service>/g,
     "",
   );
+  contents = contents.replace(/\s*<data android:scheme="exp\+hungry-mobile"\/>/g, "");
   writeFileSync(manifestPath, contents);
 }
 

@@ -239,10 +239,9 @@ export function hourSectionTitle(hour: number, here = false, meal?: MealKey): st
   if (meal === "lunch") return `Lunch ${where}`;
   if (meal === "dinner") return here ? "Dinner here" : "Dinner tonight";
   if (meal === "supper") return `Supper ${where}`;
-  if (isLateNightHour(hour)) return "Late night";
-  if (hour < 10) return `Breakfast ${where}`;
-  if (hour < 14) return `Lunch ${where}`;
-  if (hour < 17) return "Afternoon treats";
+  if (isLateNightHour(hour)) return `Supper ${where}`;
+  if (hour < 11) return `Breakfast ${where}`;
+  if (hour < 17) return `Lunch ${where}`;
   return here ? "Dinner here" : "Dinner tonight";
 }
 

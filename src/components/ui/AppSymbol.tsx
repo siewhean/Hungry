@@ -10,6 +10,7 @@ import {
   Bell,
   BellOff,
   BellRing,
+  Dices,
   Bike,
   CakeSlice,
   Calendar,
@@ -64,10 +65,12 @@ import {
   RotateCcw,
   Salad,
   Search,
+  SearchX,
   Scale,
   Settings2,
   Share2,
   Shield,
+  Shuffle,
   SlidersHorizontal,
   Smartphone,
   Snowflake,
@@ -106,7 +109,7 @@ import {
   type LucideIcon,
   type LucideProps,
 } from "lucide-react-native";
-import { Platform, View } from "react-native";
+import { Platform, View, type StyleProp, type ViewStyle } from "react-native";
 
 import type { ReviewTasteTagSymbol } from "@/types/domain";
 import { HalalMark } from "./HalalMark";
@@ -122,6 +125,12 @@ type SFSymbolName = Extract<SymbolViewProps["name"], string>;
 const APP_SYMBOLS = {
   rankedByPeople: { ios: "star.bubble.fill", lucide: MessageSquareHeart },
   nearYou: { ios: "mappin.and.ellipse", lucide: MapPin },
+  discover: { ios: "safari.fill", lucide: Compass },
+  shuffle: { ios: "shuffle", lucide: Shuffle },
+  tasteCompare: { ios: "person.2.fill", lucide: Users },
+  passport: { ios: "book.closed.fill", lucide: Award },
+  review: { ios: "text.bubble.fill", lucide: MessageSquare },
+  profile: { ios: "person.fill", lucide: User },
   yourTaste: { ios: "slider.horizontal.3", lucide: SlidersHorizontal },
   selected: { ios: "checkmark", lucide: Check },
   noPhoto: { ios: "fork.knife", lucide: Utensils },
@@ -213,6 +222,8 @@ const APP_SYMBOLS = {
   addStall: { ios: "plus.rectangle.on.rectangle", lucide: ImagePlus },
   // Search
   search: { ios: "magnifyingglass", lucide: Search },
+  searchEmpty: { ios: "exclamationmark.magnifyingglass", lucide: SearchX },
+  decideForMe: { ios: "dice", lucide: Dices },
   /** The clear button of a search field. */
   clear: { ios: "xmark.circle.fill", lucide: CircleX },
   /** Dismiss or remove a chip or a row. */
@@ -314,6 +325,9 @@ type RawSymbolProps = AppSymbolBaseProps & {
   fallback: ComponentType<LucideProps>;
   /** Fills the Lucide fallback; SF Symbols are filled by picking the `.fill` name. */
   filled?: boolean;
+  /** SVG options forwarded when a caller needs a named AppSymbol to fit an icon slot. */
+  fallbackProps?: Omit<LucideProps, "style">;
+  glyphStyle?: LucideProps["style"];
 };
 
 export type AppSymbolProps = RegistrySymbolProps | RawSymbolProps;
@@ -342,7 +356,7 @@ export function AppSymbol(props: AppSymbolProps) {
     );
   }
 
-  if (isRegistryName(props.name)) {
+  if (!("fallbackProps" in props) && isRegistryName(props.name)) {
     const symbol = APP_SYMBOLS[props.name];
     const size = props.size ?? 22;
     const weight = props.weight ?? "semibold";
@@ -379,7 +393,20 @@ export function AppSymbol(props: AppSymbolProps) {
     );
   }
 
-  const { name, fallback: Fallback, filled = false, weight } = props as RawSymbolProps;
+  const {
+    name,
+    fallback,
+    filled = false,
+    weight,
+    fallbackProps,
+    glyphStyle,
+  } = props as RawSymbolProps;
+  const Fallback =
+    (
+      fallback as typeof fallback & {
+        symbolFallback?: ComponentType<LucideProps>;
+      }
+    ).symbolFallback ?? fallback;
   const size = props.size ?? 16;
   return (
     <View
@@ -388,7 +415,10 @@ export function AppSymbol(props: AppSymbolProps) {
       accessibilityRole={labelled ? "image" : undefined}
       accessibilityLabel={accessibilityLabel}
       aria-hidden={!labelled}
-      style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}
+      style={[
+        { width: size, height: size, alignItems: "center", justifyContent: "center" },
+        glyphStyle as StyleProp<ViewStyle>,
+      ]}
     >
       {Platform.OS === "ios" ? (
         <SymbolView
@@ -400,7 +430,7 @@ export function AppSymbol(props: AppSymbolProps) {
           style={{ width: size, height: size }}
         />
       ) : (
-        <Fallback size={size} color={color} fill={filled ? color : "none"} />
+        <Fallback size={size} color={color} fill={filled ? color : "none"} {...fallbackProps} />
       )}
     </View>
   );

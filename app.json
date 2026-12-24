@@ -6,7 +6,7 @@
     "runtimeVersion": {
       "policy": "fingerprint"
     },
-    "icon": "./assets/images/Logo/hungry_logo_icon_transparent.png",
+    "icon": "./assets/images/Logo/hungry_logo_icon.png",
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/6d724772-04c3-4823-91bc-a1f7604c9f15"
@@ -43,8 +43,23 @@
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/review/" },
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/portfolio/" },
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/user/" },
+            { "scheme": "https", "host": "usehungry.com", "path": "/reviews" },
+            { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/u/" },
+            { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/i/" },
             { "scheme": "https", "host": "usehungry.com", "pathPrefix": "/join/" },
-            { "scheme": "https", "host": "usehungry.com", "path": "/home" }
+            { "scheme": "https", "host": "usehungry.com", "path": "/home" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/dish/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/stall/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/venue/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/post/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/review/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/portfolio/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/user/" },
+            { "scheme": "https", "host": "www.usehungry.com", "path": "/reviews" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/u/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/i/" },
+            { "scheme": "https", "host": "www.usehungry.com", "pathPrefix": "/join/" },
+            { "scheme": "https", "host": "www.usehungry.com", "path": "/home" }
           ],
           "category": ["BROWSABLE", "DEFAULT"]
         }

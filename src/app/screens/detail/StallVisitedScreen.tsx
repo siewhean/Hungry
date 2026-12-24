@@ -22,11 +22,14 @@ export function StallVisitedScreen({ navigation, route }: Props) {
   const { venueId } = route.params;
   const reviewedDishIds = useProfileStore((state) => state.profile.reviewedDishIds);
   const [loaded, setLoaded] = useState<{ stallName: string; dishes: VisitedSheetDish[] }>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let active = true;
     const discovery = getHungryService().discovery;
-    // One venue read and one menu read, side by side; a failed read shows the sheet with no dishes.
+    setLoadFailed(false);
+    // One venue read and one menu read, side by side; a failed read shows the sheet with retry.
     void Promise.all([discovery.getVenue(venueId), discovery.listDishesByVenue(venueId)])
       .then(([venue, menu]) => {
         if (!active) return;
@@ -41,12 +44,15 @@ export function StallVisitedScreen({ navigation, route }: Props) {
       })
       .catch((error) => {
         reportError(error, { screen: "StallVisited", action: "load_dishes" });
-        if (active) setLoaded({ stallName: "this stall", dishes: [] });
+        if (active) {
+          setLoadFailed(true);
+          setLoaded({ stallName: "this stall", dishes: [] });
+        }
       });
     return () => {
       active = false;
     };
-  }, [reviewedDishIds, venueId]);
+  }, [reloadKey, reviewedDishIds, venueId]);
 
   // Replace, not push: closing the review lands back on the stall, not on this sheet.
   const startReview = (dishId?: string) =>
@@ -58,6 +64,11 @@ export function StallVisitedScreen({ navigation, route }: Props) {
   return (
     <StallVisitedSheet
       loading={!loaded}
+      loadFailed={loadFailed}
+      onRetry={() => {
+        setLoaded(undefined);
+        setReloadKey((k) => k + 1);
+      }}
       stallName={loaded?.stallName ?? ""}
       dishes={loaded?.dishes ?? []}
       onPickDish={(dish) => {

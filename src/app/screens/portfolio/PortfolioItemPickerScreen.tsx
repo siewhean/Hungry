@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Check, Search } from "lucide-react-native";
+import { Check, Search } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ProfileStackParamList } from "@/app/navigation/navigationTypes";
@@ -130,8 +130,16 @@ export function PortfolioItemPickerScreen({ navigation, route }: Props) {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: palette.bg, paddingTop: Math.max(insets.top, spacing[4]) }}
-      contentContainerStyle={[styles.content, { gap: spacing[4], padding: spacing[4] }]}
+      style={{ flex: 1, backgroundColor: palette.bg }}
+      contentContainerStyle={[
+        styles.content,
+        {
+          gap: spacing[4],
+          padding: spacing[4],
+          paddingTop: Math.max(insets.top, spacing[4]),
+          paddingBottom: Math.max(insets.bottom + spacing[6], spacing[12]),
+        },
+      ]}
     >
       <View style={styles.header}>
         <Pressable
@@ -265,7 +273,7 @@ export function PortfolioItemPickerScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   content: {
-    paddingBottom: 120,
+    paddingBottom: 48,
   },
   header: {
     alignItems: "center",

@@ -11,7 +11,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { Search, X } from "lucide-react-native";
+import { Search, X } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { useMovingSearchPlaceholder } from "@/features/search/useMovingSearchPlaceholder";
@@ -75,6 +75,7 @@ export function ExpandableSearchLauncher({
     componentSizes,
     motion,
     palette,
+    reducedMotion,
     shadows,
     spacing,
     typography,
@@ -127,13 +128,13 @@ export function ExpandableSearchLauncher({
     searchRevealProgress.setValue(0);
     Animated.timing(searchRevealProgress, {
       toValue: 1,
-      duration: motion.searchExpand,
-      easing: Easing.out(Easing.cubic),
+      duration: reducedMotion ? 150 : motion.searchExpand,
+      easing: Easing.bezier(0.23, 1, 0.32, 1),
       useNativeDriver: false,
     }).start(() => {
       searchInputRef.current?.focus();
     });
-  }, [isSearchExpanded, motion.searchExpand, searchRevealProgress]);
+  }, [isSearchExpanded, motion.searchExpand, reducedMotion, searchRevealProgress]);
 
   const hideSearch = useCallback(() => {
     if (!isSearchExpanded) return;
@@ -141,8 +142,8 @@ export function ExpandableSearchLauncher({
     searchRevealProgress.stopAnimation(() =>
       Animated.timing(searchRevealProgress, {
         toValue: 0,
-        duration: motion.searchCollapse,
-        easing: Easing.in(Easing.cubic),
+        duration: reducedMotion ? 120 : motion.searchCollapse,
+        easing: Easing.bezier(0.23, 1, 0.32, 1),
         useNativeDriver: false,
       }).start(() => {
         setIsSearchExpanded(false);
@@ -150,7 +151,7 @@ export function ExpandableSearchLauncher({
         onBlur?.();
       }),
     );
-  }, [isSearchExpanded, motion.searchCollapse, onBlur, searchRevealProgress]);
+  }, [isSearchExpanded, motion.searchCollapse, onBlur, reducedMotion, searchRevealProgress]);
 
   // Pressing clear blurs the input first; keep the bar open so one tap clears.
   const isClearingRef = useRef(false);
@@ -301,9 +302,15 @@ export function ExpandableSearchLauncher({
               accessibilityRole="button"
               accessibilityLabel="Clear search"
               accessibilityHint="Clears the current search query"
-              hitSlop={8}
+              hitSlop={13}
               onPressIn={handleClearPressIn}
               onPress={handleClear}
+              style={{
+                minHeight: 44,
+                minWidth: 44,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
             >
               <AppSymbol name="xmark" fallback={X} size={18} color={palette.textMuted} />
             </Pressable>

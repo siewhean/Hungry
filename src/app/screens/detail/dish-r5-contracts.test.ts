@@ -80,12 +80,17 @@ test("DISH5-6: the hold menu springs with Reanimated and honours Reduce Motion; 
   assert.doesNotMatch(back, /0\.92/);
 });
 
-test("DISH5-10: the dish and stall pages ask for the same darker call-to-action orange", () => {
-  assert.match(screen, /highContrastCta/);
-  assert.match(bar, /palette\.orangeControl/);
+test("dish and stall details share a trailing glass toolbar and put review writing inline", () => {
+  assert.match(screen, /testID="dish-inline-review"/);
   assert.match(
-    read("src/components/stall/StallInteractionBar.tsx"),
-    /highContrastCta\n\s+testID="stall-action-bar"/,
+    read("src/app/screens/detail/StallDetailScreen.tsx"),
+    /testID="stall-inline-review"/,
+  );
+  assert.match(bar, /right: barRight/);
+  assert.doesNotMatch(bar, /PostIconButton/);
+  assert.match(
+    read("modules/detail-toolbar/ios/HungryDetailToolbarModule.swift"),
+    /UIGlassEffect\(style: \.regular\)/,
   );
 });
 

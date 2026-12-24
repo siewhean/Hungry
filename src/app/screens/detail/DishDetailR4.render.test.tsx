@@ -70,8 +70,12 @@ function review(id: string, over: Partial<Review> = {}): Review {
 }
 
 function stubReviews(entries: Review[]) {
-  stub(getHungryService().reviews, "listRecentReviews", (async () =>
-    entries.map((entry) => ({ review: entry }) as RecentReviewFeedEntry)) as never);
+  const feed = entries.map((entry) => ({ review: entry }) as RecentReviewFeedEntry);
+  stub(getHungryService().reviews, "listRecentReviews", (async () => feed) as never);
+  stub(getHungryService().reviews, "listRecentReviewsPage", (async () => ({
+    entries: feed,
+    hasMore: false,
+  })) as never);
 }
 
 /** A dish with a usable taste estimate and no review from this diner. */
@@ -146,8 +150,9 @@ test("Share is in the header and Like is gone: the bar holds only Tried and Save
   assert.ok(bar);
   assert.equal(bar.querySelector(`[aria-label="Share ${dish.name}"]`), null, "no Share in the bar");
   assert.equal(bar.querySelector('[aria-label="Share"]'), null);
-  // Tried, Save, Add a dish (Food Portfolio) and the call to action.
-  assert.equal(bar.querySelectorAll('[role="button"], [role="checkbox"]').length, 4);
+  // Tried, Save, and Add a dish are in the toolbar. Review writing lives inline.
+  assert.equal(bar.querySelectorAll('[role="button"], [role="checkbox"]').length, 3);
+  assert.ok(view.findByTestId("dish-inline-review"));
   assert.ok(bar.querySelector('[aria-label="Add a dish"]'), "Add a dish sits in the bar");
 });
 
@@ -156,7 +161,7 @@ test("the Tried caption is the same short word before and after the mark", async
   const { view } = await open();
   const bar = view.findByTestId("dish-action-bar");
   assert.ok(bar);
-  assert.match(bar.textContent ?? "", /Write a review/);
+  assert.ok(view.findByTestId("dish-inline-review"));
   assert.doesNotMatch(bar.textContent ?? "", /Mark tried/);
   assert.match(bar.textContent ?? "", /Tried/);
 });
@@ -176,6 +181,10 @@ test("the header opens the share sheet", async () => {
 
 test("without a palate the heading is 'How it tastes' and the quiz line is a button", async () => {
   stubReviews([]);
+  stub(getHungryService().discovery, "getDishDisplayFacts", async () => ({
+    savedCount: 0,
+    tasteVerified: true,
+  }));
   setPalate(false);
   const { view } = await open();
   assert.ok(view.findByText("How it tastes"));
@@ -183,36 +192,44 @@ test("without a palate the heading is 'How it tastes' and the quiz line is a but
   const quiz = view.findByLabel("Take the taste quiz");
   assert.ok(quiz, "the quiz line is a real button");
   await view.press(quiz);
-  assert.deepEqual(view.navigation.calls.find((call) => call.args[0] === "OnboardingStack")?.args, [
-    "OnboardingStack",
-    { screen: "TasteQuiz", params: { mode: "profile" } },
-  ]);
+  assert.deepEqual(
+    view.navigation.calls.find((call) => call.args[0] === "AdaptiveTasteQuiz")?.args,
+    ["AdaptiveTasteQuiz"],
+  );
 });
 
 test("with a palate the heading says 'to you'", async () => {
   stubReviews([]);
+  stub(getHungryService().discovery, "getDishDisplayFacts", async () => ({
+    savedCount: 0,
+    tasteVerified: true,
+  }));
   setPalate(true);
   const { view } = await open();
   assert.ok(view.findByText("How it tastes to you"));
 });
 
-test("diner ratings are drawn over the estimate and the legend says how many diners", async () => {
+test("diner ratings are drawn over the verified taste and the legend names both", async () => {
   stubReviews([]);
+  stub(getHungryService().discovery, "getDishDisplayFacts", async () => ({
+    savedCount: 0,
+    tasteVerified: true,
+  }));
   stub(getHungryService().discovery, "getDishTasteRatingSummary", (async () => ({
     spicy: { average: 4.5, raters: 5 },
     rich: { average: 8, raters: 3 },
   })) as never);
   const { view } = await open();
   assert.match(view.text(), /From 5 diners/);
-  assert.match(view.text(), /Typical taste \(estimate\)/);
+  assert.match(view.text(), /Verified taste/);
 });
 
-test("with no axis rated by 3 diners the chart is the estimate alone", async () => {
+test("unverified taste with no diner evidence reads as a one-line estimate", async () => {
   stubReviews([]);
   stub(getHungryService().discovery, "getDishTasteRatingSummary", (async () => ({})) as never);
   const { view } = await open();
   assert.doesNotMatch(view.text(), /From \d+ diner/);
-  assert.match(view.text(), /Typical taste \(estimate\)/);
+  assert.match(view.text(), /Taste estimate:/);
 });
 
 test("a failed taste summary keeps the estimate and is reported once", async () => {
@@ -222,7 +239,7 @@ test("a failed taste summary keeps the estimate and is reported once", async () 
   }) as never);
   const reports = await collectReports(async () => {
     const { view } = await open();
-    assert.match(view.text(), /Typical taste \(estimate\)/);
+    assert.match(view.text(), /Taste estimate:/);
   });
   assert.equal(reports.filter((report) => report.action === "load_taste_summary").length, 1);
 });
@@ -325,13 +342,21 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
       createdAt: new Date(Date.UTC(2026, 9, 20, 12, 0, 0) - index * 60000).toISOString(),
     }),
   );
-  stub(getHungryService().reviews, "listRecentReviews", (async (options: { beforeId?: string }) => {
+  stub(getHungryService().reviews, "listRecentReviewsPage", (async (options: {
+    beforeId?: string;
+  }) => {
     const start = options.beforeId
       ? all.findIndex((entry) => entry.id === options.beforeId) + 1
       : 0;
-    return all
+    const slice = all
       .slice(start, start + 50)
       .map((entry) => ({ review: entry }) as RecentReviewFeedEntry);
+    const last = slice[slice.length - 1]?.review;
+    return {
+      entries: slice,
+      hasMore: start + 50 < all.length,
+      nextCursor: last ? { before: last.createdAt, beforeId: last.id } : undefined,
+    };
   }) as never);
   const dish = pickDish();
   const view = await renderScreen(DishReviewsScreen as never, {
@@ -346,9 +371,12 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
 
 test("a failed read shows a retry and reports it", async () => {
   let failing = true;
-  stub(getHungryService().reviews, "listRecentReviews", (async () => {
+  stub(getHungryService().reviews, "listRecentReviewsPage", (async () => {
     if (failing) throw new Error("offline");
-    return [{ review: review("ok") } as RecentReviewFeedEntry];
+    return {
+      entries: [{ review: review("ok") } as RecentReviewFeedEntry],
+      hasMore: false,
+    };
   }) as never);
   const dish = pickDish();
   let view!: Awaited<ReturnType<typeof renderScreen>>;
@@ -391,8 +419,11 @@ test("with the toast_cta variant, marking Tried shows one toast and no popup", a
   const { view } = await open();
   await view.press(view.findByLabel("Tried"));
   assert.doesNotMatch(view.text(), /You tried /);
-  assert.equal(useUIStore.getState().toast?.message, "Marked as tried.");
-  assert.ok(view.findByLabel("Rate it"));
+  assert.equal(
+    useUIStore.getState().toast?.message,
+    "Marked as tried. Add a rating or photo in Reviews.",
+  );
+  assert.ok(view.findByLabel("Add a rating or photo"));
 });
 
 test("a diner who already reviewed the dish gets the toast and no popup", async () => {
@@ -574,7 +605,7 @@ test("the popup asks the six taste levels the review editor uses, not word chips
   assert.deepEqual(feltTaste, { dishId: dish.id, values: { spicy: 7.5, rich: 2.5 } });
 });
 
-test("'Write a review' from the popup carries the taste levels into the review", async () => {
+test("the Post action from the popup carries the taste levels into the review", async () => {
   stubReviews([]);
   stubTried();
   setExperimentOverride("dish_tried_prompt_v1", "control");
@@ -583,11 +614,7 @@ test("'Write a review' from the popup carries the taste levels into the review",
   await view.press(view.findByLabel("Tried"));
   await view.press(view.findByTestId("star-5"));
   await view.press(view.findByLabel("Sour: Very"));
-  // The bar has a "Write a review" too; this one is inside the popup.
-  const popupButton = Array.from(
-    view.findByTestId("tried-prompt-scroll")?.querySelectorAll<HTMLElement>("*") ?? [],
-  ).find((element) => element.textContent === "Write a review" && element.children.length === 0);
-  await view.press(popupButton ?? null);
+  await view.press(view.findByLabel("Add a rating or photo"));
   const { feltTaste, draft } = useReviewDraftStore.getState();
   assert.equal(draft.rating, 5);
   assert.deepEqual(feltTaste.values, { sour: 10 });

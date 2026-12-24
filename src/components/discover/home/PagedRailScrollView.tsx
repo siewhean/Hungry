@@ -10,16 +10,25 @@ import { RailScrollView } from "@/components/ui";
 import { isNearRailEnd, nextRailCount, RAIL_PAGE_SIZE } from "@/features/discover/railPaging";
 
 /**
- * A sideways row that opens on `initialCount` cards and shows the next page as the diner nears
- * the end. `resetKey` puts it back on its first cards (a chip or filter changed). Once every card
- * it holds is on show, nearing the end calls `onReachEnd`, so the row can fetch more.
+ * A sideways row that opens on `initialCount` unique cards and reveals more as the diner nears
+ * the end. `resetKey` puts it back on its first cards only when `resetKey` actually changes
+ * (a chip, area, or session refresh changed), never when `initialCount` or `items.length` grows.
+ * Once every loaded card is on show and `hasMore` is true, nearing the end calls `onReachEnd`,
+ * and when new unique items arrive asynchronously they are revealed automatically without snapping
+ * back to card 0. When no more pages exist (`!hasMore`), scrolling stops cleanly with natural
+ * rubber-band bounce — items are never duplicated or modulo-cycled.
  */
 export function PagedRailScrollView<T>({
   items,
   initialCount = RAIL_PAGE_SIZE,
   pageSize = RAIL_PAGE_SIZE,
   resetKey,
+  infiniteLoop: _deprecatedInfiniteLoop = false,
+  hasMore = false,
+  isLoadingMore = false,
+  getItemKey,
   renderItem,
+  renderFooter,
   onReachEnd,
   onScroll,
   ...scrollProps
@@ -28,35 +37,118 @@ export function PagedRailScrollView<T>({
   initialCount?: number;
   pageSize?: number;
   resetKey?: string;
+  /** @deprecated Rails no longer modulo-loop; kept as optional no-op for caller compatibility. */
+  infiniteLoop?: boolean;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  getItemKey?: (item: T, index: number) => string;
   renderItem: (item: T, index: number) => ReactNode;
+  renderFooter?: () => ReactNode;
   onReachEnd?: () => void;
 }) {
+  const uniqueItems = useMemo(() => {
+    if (!getItemKey || items.length <= 1) return items;
+    const seen = new Set<string>();
+    const deduped: T[] = [];
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      const key = getItemKey(item, i);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(item);
+    }
+    return deduped;
+  }, [getItemKey, items]);
+
   const [shown, setShown] = useState(initialCount);
   const scrollRef = useRef<ScrollView>(null);
+  const initialCountRef = useRef(initialCount);
+  initialCountRef.current = initialCount;
+  const prevResetKeyRef = useRef(resetKey);
+  const pendingRevealRef = useRef(false);
+  const prevLengthRef = useRef(uniqueItems.length);
+  const lastLoadedLengthRef = useRef<number | null>(null);
+  const wasLoadingRef = useRef(isLoadingMore);
+  const consecutiveEmptyLoadsRef = useRef(0);
+
   useEffect(() => {
-    setShown(initialCount);
+    if (prevResetKeyRef.current === resetKey) return;
+    prevResetKeyRef.current = resetKey;
+    pendingRevealRef.current = false;
+    lastLoadedLengthRef.current = null;
+    consecutiveEmptyLoadsRef.current = 0;
+    setShown(initialCountRef.current);
     scrollRef.current?.scrollTo({ x: 0, animated: false });
-  }, [initialCount, resetKey]);
-  const visible = useMemo(() => items.slice(0, shown), [items, shown]);
+  }, [resetKey]);
+
+  useEffect(() => {
+    const prevLength = prevLengthRef.current;
+    prevLengthRef.current = uniqueItems.length;
+    if (uniqueItems.length <= prevLength) return;
+    lastLoadedLengthRef.current = null;
+    consecutiveEmptyLoadsRef.current = 0;
+    setShown((count) => {
+      if (!pendingRevealRef.current && count < prevLength) return count;
+      pendingRevealRef.current = false;
+      return Math.min(uniqueItems.length, Math.max(count, prevLength) + pageSize);
+    });
+  }, [pageSize, uniqueItems.length]);
+
+  useEffect(() => {
+    const wasLoading = wasLoadingRef.current;
+    wasLoadingRef.current = isLoadingMore;
+    if (wasLoading && !isLoadingMore) {
+      lastLoadedLengthRef.current = null;
+      if (
+        pendingRevealRef.current &&
+        hasMore &&
+        shown >= uniqueItems.length &&
+        consecutiveEmptyLoadsRef.current < 3
+      ) {
+        consecutiveEmptyLoadsRef.current += 1;
+        onReachEnd?.();
+      } else if (!hasMore) {
+        pendingRevealRef.current = false;
+      }
+    }
+  }, [hasMore, isLoadingMore, onReachEnd, shown, uniqueItems.length]);
+
+  const renderedItems = useMemo(() => {
+    const count = Math.min(shown, uniqueItems.length);
+    return uniqueItems.slice(0, count).map((item, index) => renderItem(item, index));
+  }, [renderItem, shown, uniqueItems]);
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       onScroll?.(event);
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       if (
-        isNearRailEnd({
+        !isNearRailEnd({
           offset: contentOffset.x,
           viewportWidth: layoutMeasurement.width,
           contentWidth: contentSize.width,
         })
       ) {
-        if (shown >= items.length) onReachEnd?.();
+        return;
+      }
+
+      if (shown < uniqueItems.length) {
+        const nextShown = nextRailCount(shown, uniqueItems.length, pageSize);
+        if (hasMore && !isLoadingMore && uniqueItems.length - nextShown <= pageSize * 2) {
+          onReachEnd?.();
+        }
         setShown((count) =>
-          count >= items.length ? count : nextRailCount(count, items.length, pageSize),
+          count >= uniqueItems.length ? count : nextRailCount(count, uniqueItems.length, pageSize),
         );
+      } else if (hasMore && !isLoadingMore && onReachEnd) {
+        if (lastLoadedLengthRef.current !== uniqueItems.length) {
+          lastLoadedLengthRef.current = uniqueItems.length;
+          pendingRevealRef.current = true;
+          onReachEnd();
+        }
       }
     },
-    [items.length, onReachEnd, onScroll, pageSize, shown],
+    [hasMore, isLoadingMore, onReachEnd, onScroll, pageSize, shown, uniqueItems.length],
   );
 
   return (
@@ -68,7 +160,8 @@ export function PagedRailScrollView<T>({
       {...scrollProps}
       onScroll={handleScroll}
     >
-      {visible.map(renderItem)}
+      {renderedItems}
+      {renderFooter?.()}
     </RailScrollView>
   );
 }

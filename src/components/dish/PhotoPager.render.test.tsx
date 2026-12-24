@@ -80,3 +80,19 @@ test("PKG-1.6: inline attribution stays tied to the visible inline photo when an
   });
   assert.equal(view.findByTestId("dish-hero-photo-attribution")?.textContent, "Photo by Diner B");
 });
+
+test("tapping a photo opens the viewer and pressing Close photos unmounts it without looping", async () => {
+  const view = await render(
+    createElement(PhotoPager, {
+      photos: photos(2),
+      width: 320,
+      height: 200,
+      subject: "Laksa",
+    }),
+  );
+  assert.equal(view.findByLabel("Close photos"), null, "viewer starts closed");
+  await view.press(view.findByLabel("Photo 1 of 2, Laksa"));
+  assert.ok(view.findByLabel("Close photos"), "viewer opens on tap");
+  await view.press(view.findByLabel("Close photos"));
+  assert.equal(view.findByLabel("Close photos"), null, "viewer unmounts cleanly on close");
+});

@@ -1,6 +1,21 @@
-import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  Pressable,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic } from "@/lib/haptics";
+import { EASE_OUT, REDUCED_FADE_MS, SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 import { AppText } from "./AppText";
 
@@ -40,6 +55,25 @@ export function UnderlineTabs<T extends string>({
   testID,
 }: Props<T>) {
   const { palette, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
+  const [tabLayouts, setTabLayouts] = useState<Record<string, { x: number; width: number }>>({});
+  const indicatorX = useSharedValue(0);
+  const activeLayout = tabLayouts[value];
+
+  useEffect(() => {
+    if (!activeLayout) return;
+    const targetX = activeLayout.x + (activeLayout.width - UNDERLINE_WIDTH) / 2;
+    if (reduceMotion) {
+      indicatorX.value = withTiming(targetX, { duration: REDUCED_FADE_MS, easing: EASE_OUT });
+      return;
+    }
+    indicatorX.value = withSpring(targetX, SPRING_SNAPPY);
+  }, [activeLayout, indicatorX, reduceMotion]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.value }],
+  }));
+
   return (
     <View
       testID={testID}
@@ -52,6 +86,7 @@ export function UnderlineTabs<T extends string>({
           flexDirection: "row",
           justifyContent: fill ? undefined : "center",
           gap: fill ? 0 : spacing[6],
+          position: "relative",
         },
         style,
       ]}
@@ -65,18 +100,27 @@ export function UnderlineTabs<T extends string>({
             accessibilityLabel={tab.accessibilityLabel ?? tab.label}
             accessibilityState={{ selected }}
             aria-selected={selected}
+            onLayout={(event: LayoutChangeEvent) => {
+              const { x, width } = event.nativeEvent.layout;
+              setTabLayouts((prev) => {
+                const existing = prev[tab.value];
+                if (existing && existing.x === x && existing.width === width) return prev;
+                return { ...prev, [tab.value]: { x, width } };
+              });
+            }}
             onPress={() => {
               if (selected) return;
               selectHaptic();
               onChange(tab.value);
             }}
-            style={{
+            style={({ pressed }) => ({
               alignItems: "center",
               flex: fill ? 1 : undefined,
               justifyContent: "center",
               minHeight: 44,
+              opacity: pressed ? 0.75 : 1,
               paddingHorizontal: fill ? spacing[2] : 0,
-            }}
+            })}
           >
             <AppText
               variant={selected ? "bodyBold" : "body"}
@@ -85,19 +129,38 @@ export function UnderlineTabs<T extends string>({
             >
               {tab.label}
             </AppText>
-            <View
-              style={{
-                backgroundColor: selected ? palette.orange : "transparent",
-                borderRadius: 1,
-                bottom: 0,
-                height: 2,
-                position: "absolute",
-                width: UNDERLINE_WIDTH,
-              }}
-            />
+            {!activeLayout ? (
+              <View
+                style={{
+                  backgroundColor: selected ? palette.orange : "transparent",
+                  borderRadius: 1,
+                  bottom: 0,
+                  height: 2,
+                  position: "absolute",
+                  width: UNDERLINE_WIDTH,
+                }}
+              />
+            ) : null}
           </Pressable>
         );
       })}
+      {activeLayout ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              backgroundColor: palette.orange,
+              borderRadius: 1,
+              bottom: 0,
+              height: 2,
+              left: 0,
+              position: "absolute",
+              width: UNDERLINE_WIDTH,
+            },
+            indicatorStyle,
+          ]}
+        />
+      ) : null}
     </View>
   );
 }

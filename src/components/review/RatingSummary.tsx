@@ -1,5 +1,4 @@
 import { View } from "react-native";
-import { Star } from "lucide-react-native";
 
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { AppText } from "@/components/ui/AppText";
@@ -61,13 +60,7 @@ export function RatingSummary({ rating, count, noun = "rating", size = "md", tes
           const share = litShare(starFill(rating, index));
           return (
             <View key={index} style={{ height: starSize, width: starSize }}>
-              <AppSymbol
-                name="star.fill"
-                fallback={Star}
-                filled
-                size={starSize}
-                color={palette.border}
-              />
+              <AppSymbol name="rating" size={starSize} color={palette.border} />
               {share > 0 ? (
                 <View
                   testID={testID ? `${testID}-star-${index}` : undefined}
@@ -80,13 +73,7 @@ export function RatingSummary({ rating, count, noun = "rating", size = "md", tes
                     width: starSize * share,
                   }}
                 >
-                  <AppSymbol
-                    name="star.fill"
-                    fallback={Star}
-                    filled
-                    size={starSize}
-                    color={palette.starStroke}
-                  />
+                  <AppSymbol name="rating" size={starSize} color={palette.starStroke} />
                 </View>
               ) : null}
             </View>

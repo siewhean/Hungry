@@ -95,7 +95,7 @@ test("Splash's warm-up and the tab share one request, and the answer is remember
   const tab = loadReviewFeedFirstPage("user-a");
   await Promise.all([warm, tab]);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], { limit: 50 });
+  assert.deepEqual(calls[0], { limit: 18 });
   assert.equal(readRememberedReviewFeed("user-a")?.entries.length, 2);
   // After the answer lands the next open asks again, so the grid is never served from memory alone.
   await loadReviewFeedFirstPage("user-a");

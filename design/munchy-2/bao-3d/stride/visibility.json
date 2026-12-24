@@ -1,0 +1,151 @@
+{
+  "classic": {
+    "old": {
+      "Arm_L": 1914,
+      "Arm_R": 2037,
+      "Foot_L": 2627,
+      "Foot_R": 2956
+    },
+    "current": {
+      "Arm_L": 1914,
+      "Arm_R": 2039,
+      "Foot_L": 876,
+      "Foot_R": 930
+    },
+    "standing": null,
+    "toeReveal": [
+      4.6,
+      7.1
+    ]
+  },
+  "burger": {
+    "old": {
+      "Arm_L": 1914,
+      "Arm_R": 2037,
+      "Foot_L": 1759,
+      "Foot_R": 2219
+    },
+    "current": {
+      "Arm_L": 1914,
+      "Arm_R": 2039,
+      "Foot_L": 496,
+      "Foot_R": 560
+    },
+    "standing": {
+      "old": {
+        "foodWidth": 239,
+        "visibleFace": 28.5,
+        "frontDepth": 36.8
+      },
+      "current": {
+        "foodWidth": 239,
+        "visibleFace": 28.9,
+        "frontDepth": 28.1
+      }
+    }
+  },
+  "sushi": {
+    "old": {
+      "Arm_L": 1793,
+      "Arm_R": 1867,
+      "Foot_L": 1768,
+      "Foot_R": 2275
+    },
+    "current": {
+      "Arm_L": 1793,
+      "Arm_R": 1872,
+      "Foot_L": 410,
+      "Foot_R": 431
+    },
+    "standing": {
+      "old": {
+        "foodWidth": 222,
+        "visibleFace": 32.4,
+        "frontDepth": 37.4
+      },
+      "current": {
+        "foodWidth": 222,
+        "visibleFace": 32.4,
+        "frontDepth": 31.1
+      }
+    },
+    "occlusion": [
+      {
+        "standing": true,
+        "yaw": 0,
+        "old": 0,
+        "current": 17
+      },
+      {
+        "standing": true,
+        "yaw": -0.339,
+        "old": 0,
+        "current": 4
+      },
+      {
+        "standing": false,
+        "yaw": 0,
+        "old": 0,
+        "current": 0
+      },
+      {
+        "standing": false,
+        "yaw": -0.339,
+        "old": 0,
+        "current": 0
+      }
+    ]
+  },
+  "dumpling": {
+    "old": {
+      "Arm_L": 1800,
+      "Arm_R": 1878,
+      "Foot_L": 1791,
+      "Foot_R": 2366
+    },
+    "current": {
+      "Arm_L": 1805,
+      "Arm_R": 1884,
+      "Foot_L": 487,
+      "Foot_R": 518
+    },
+    "standing": {
+      "old": {
+        "foodWidth": 234,
+        "visibleFace": 36.4,
+        "frontDepth": 32.9
+      },
+      "current": {
+        "foodWidth": 234,
+        "visibleFace": 36.4,
+        "frontDepth": 27
+      }
+    }
+  },
+  "taco": {
+    "old": {
+      "Arm_L": 1810,
+      "Arm_R": 1904,
+      "Foot_L": 1791,
+      "Foot_R": 2330
+    },
+    "current": {
+      "Arm_L": 1816,
+      "Arm_R": 1909,
+      "Foot_L": 383,
+      "Foot_R": 396
+    },
+    "standing": {
+      "old": {
+        "foodWidth": 261,
+        "visibleFace": 32.2,
+        "frontDepth": 26.5
+      },
+      "current": {
+        "foodWidth": 261,
+        "visibleFace": 32.2,
+        "frontDepth": 22.6
+      }
+    }
+  }
+}

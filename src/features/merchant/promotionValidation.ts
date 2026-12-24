@@ -112,7 +112,8 @@ export function validateMerchantPromotionInput(
   const promotionalPrice = input.promotionalPrice;
   const finalPrice = input.finalPrice ?? promotionalPrice ?? originalPrice;
   const discountPercentage = input.discountPercentage;
-  const isAvailable = input.isAvailable ?? input.status === "active";
+  const isAvailable =
+    input.isAvailable ?? (input.status === "active" || input.status === "scheduled");
 
   if (!title) throw new Error("Promotion title is required.");
   if (title.length > MAX_PROMOTION_TITLE_LENGTH) {

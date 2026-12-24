@@ -27,3 +27,14 @@ test("iPhone offers Google only next to Apple (App Store rule 4.8)", () => {
 test("Apple follows the provider flag and is listed first", () => {
   assert.deepEqual(getEnabledAuthProviders("android", flags(true, true)), ["apple", "google"]);
 });
+
+test("a testing build can show Google on iPhone without Apple", () => {
+  assert.deepEqual(
+    getEnabledAuthProviders("ios", { ...flags(false, true), googleOnIosWithoutApple: true }),
+    ["google"],
+  );
+  assert.deepEqual(
+    getEnabledAuthProviders("ios", { ...flags(false, false), googleOnIosWithoutApple: true }),
+    [],
+  );
+});

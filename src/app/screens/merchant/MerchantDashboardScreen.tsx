@@ -20,7 +20,7 @@ import {
   Settings,
   ChevronRight,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import {
   AppSymbol,
@@ -437,8 +437,10 @@ export function MerchantDashboardScreen() {
           message:
             choice.kind === "open"
               ? "You are open again. Diners see your normal hours."
-              : `Done. Diners see "${getClosureLabel(choice.closedUntil) ?? "Closed"}".`,
-          tone: "success",
+              : !activeOutlet.isLive
+                ? `Saved "${getClosureLabel(choice.closedUntil) ?? "Closed"}". Verify your stall so diners can see your status.`
+                : `Done. Diners see "${getClosureLabel(choice.closedUntil) ?? "Closed"}".`,
+          tone: choice.kind !== "open" && !activeOutlet.isLive ? "warning" : "success",
         });
         setIsClosurePanelOpen(false);
       } catch (e) {
@@ -545,7 +547,10 @@ export function MerchantDashboardScreen() {
   // failed replaces the screen.
   if (error && !analytics) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top"]}>
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: palette.bg }}
+        edges={["top", "left", "right"]}
+      >
         <EmptyState
           title="Unable to load dashboard"
           body="Merchant dashboard data could not be loaded."
@@ -563,7 +568,7 @@ export function MerchantDashboardScreen() {
     return (
       <SafeAreaView
         style={{ flex: 1, backgroundColor: palette.bg, padding: spacing[4], gap: spacing[4] }}
-        edges={["top"]}
+        edges={["top", "left", "right"]}
       >
         <Skeleton height={180} width="100%" style={{ borderRadius: componentRadii.card }} />
         <Skeleton height={180} width="100%" style={{ borderRadius: componentRadii.card }} />
@@ -605,13 +610,13 @@ export function MerchantDashboardScreen() {
     outletStatus === "open" || outletStatus === "live"
       ? palette.success
       : outletStatus === "closed"
-        ? palette.warning
+        ? palette.warningText
         : palette.textMuted;
   const statusBg =
     outletStatus === "open" || outletStatus === "live"
       ? palette.successSoft
       : outletStatus === "closed"
-        ? palette.amber + "20"
+        ? palette.warningSoft
         : palette.bgSoft;
   const profileGaps =
     activeOutlet && summary ? getMerchantProfileGaps(activeOutlet, summary, { contactKnown }) : [];
@@ -620,7 +625,7 @@ export function MerchantDashboardScreen() {
   const analyticsDisclosure = getDataTrustDisclosure("merchantAnalytics");
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top", "left", "right"]}>
       <ScrollView
         contentContainerStyle={{ padding: spacing[4], gap: spacing[6] }}
         refreshControl={

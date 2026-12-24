@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { Check } from "lucide-react-native";
+import { Check } from "@/components/ui/appSymbolIcons";
 
 import { AppText } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

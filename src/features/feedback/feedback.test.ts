@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 
+import { getHungryService } from "@/lib/services/serviceProvider";
+
 import {
   clearTrackedAnalyticsEvents,
   getTrackedAnalyticsEvents,
   setAnalyticsEnabled,
 } from "@/lib/analytics";
 import {
-  DAILY_FEEDBACK_LIMIT,
   GLOBAL_PROMPT_GAP_MS,
   PROMPT_COOLDOWN_MS,
   useFeedbackStore,
@@ -24,7 +25,7 @@ import {
 } from "./feedback";
 
 beforeEach(() => {
-  useFeedbackStore.setState({ settled: {}, lastShownAt: 0, sentAt: [] });
+  useFeedbackStore.setState({ settled: {}, lastShownAt: 0 });
   setAnalyticsEnabled(true);
   clearTrackedAnalyticsEvents();
 });
@@ -67,40 +68,36 @@ test("a thumbs down counts at once; the reason is a separate, optional event", (
   assert.equal(useFeedbackStore.getState().canAsk("search_results"), false);
 });
 
-test("written feedback is trimmed, capped in length and sent as one event", () => {
-  const result = sendFeedback("idea", `  ${"a".repeat(FEEDBACK_MAX_LENGTH + 50)}  `);
-  assert.deepEqual(result, { status: "sent" });
-  const [event] = getTrackedAnalyticsEvents();
-  assert.equal(event?.event, "feedback_submitted");
-  assert.equal(event?.properties.category, "idea");
-  assert.equal((event?.properties.message as string).length, FEEDBACK_MAX_LENGTH);
-});
-
-test("empty feedback sends nothing", () => {
-  assert.deepEqual(sendFeedback("bug", "   "), { status: "empty" });
-  assert.deepEqual(names(), []);
-});
-
-test("with analytics off nothing is sent; the person is given an email instead", () => {
+test("written feedback is trimmed, capped and sent to the first-party service", async (t) => {
+  const submit = t.mock.method(getHungryService().feedback, "submit", async () => "sent");
   setAnalyticsEnabled(false);
-  const result = sendFeedback("bug", "App crashes on the map");
-  assert.equal(result.status, "use_email");
-  assert.match(
-    result.status === "use_email" ? result.mailto : "",
-    /^mailto:usehungrysingapore@gmail\.com\?subject=Hungry%20feedback%3A%20Something%20is%20broken&body=App%20crashes/,
+  const result = await sendFeedback(
+    "request-id",
+    "idea",
+    `  ${"a".repeat(FEEDBACK_MAX_LENGTH + 50)}  `,
   );
+  assert.deepEqual(result, { status: "sent" });
+  assert.deepEqual(submit.mock.calls[0]?.arguments, [
+    {
+      requestId: "request-id",
+      category: "idea",
+      message: "a".repeat(FEEDBACK_MAX_LENGTH),
+    },
+  ]);
   assert.deepEqual(names(), []);
 });
 
-test("written feedback is capped per day", () => {
-  for (let i = 0; i < DAILY_FEEDBACK_LIMIT; i += 1) {
-    assert.equal(sendFeedback("like", `note ${i}`).status, "sent");
-  }
-  assert.equal(sendFeedback("like", "one more").status, "too_many");
-  assert.equal(getTrackedAnalyticsEvents().length, DAILY_FEEDBACK_LIMIT);
-  // A send older than a day stops counting.
-  useFeedbackStore.setState({
-    sentAt: useFeedbackStore.getState().sentAt.map((at) => at - 86_400_001),
+test("empty feedback sends nothing", async (t) => {
+  const submit = t.mock.method(getHungryService().feedback, "submit");
+  assert.deepEqual(await sendFeedback("request-id", "bug", "   "), { status: "empty" });
+  assert.equal(submit.mock.callCount(), 0);
+  assert.deepEqual(names(), []);
+});
+
+test("a rejected save does not claim success or send a feedback analytics event", async (t) => {
+  t.mock.method(getHungryService().feedback, "submit", async () => {
+    throw new Error("network unavailable");
   });
-  assert.equal(sendFeedback("like", "tomorrow").status, "sent");
+  await assert.rejects(sendFeedback("request-id", "bug", "A problem"), /network unavailable/);
+  assert.deepEqual(names(), []);
 });

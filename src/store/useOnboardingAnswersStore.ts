@@ -16,6 +16,15 @@ export function cleanOnboardingName(value: string): string {
   return value.trim().replace(/\s+/g, " ").slice(0, MAX_ONBOARDING_NAME_LENGTH);
 }
 
+export interface OnboardingBatch {
+  id: string;
+  userId: string;
+  liked: string[];
+  passed: string[];
+  usualAreaIds?: string[];
+  mealTimes?: MealTimes;
+}
+
 interface OnboardingAnswersState {
   /** What to call the person; carried into the account step. Empty until they type it. */
   displayName: string;
@@ -29,6 +38,9 @@ interface OnboardingAnswersState {
   passedDishIds: string[];
   /** True once the person asked for lunch and dinner picks (the account step switches them on). */
   wantsMealPicks: boolean;
+  pendingBatch: OnboardingBatch | null;
+  preferencesDirty: boolean;
+  preferencesUserId: string | null;
   setDisplayName: (name: string) => void;
   toggleUsualArea: (areaId: string) => boolean;
   setMealTimes: (times: MealTimes) => void;
@@ -49,6 +61,9 @@ const EMPTY = {
   likedDishIds: [] as string[],
   passedDishIds: [] as string[],
   wantsMealPicks: false,
+  pendingBatch: null,
+  preferencesDirty: false,
+  preferencesUserId: null,
 };
 
 function addCapped(list: readonly string[], id: string): string[] {
@@ -69,17 +84,17 @@ export const useOnboardingAnswersStore = create<OnboardingAnswersState>()(
       toggleUsualArea: (areaId) => {
         const current = get().usualAreaIds;
         if (current.includes(areaId)) {
-          set({ usualAreaIds: current.filter((id) => id !== areaId) });
+          set({ usualAreaIds: current.filter((id) => id !== areaId), preferencesDirty: true });
           return true;
         }
         if (current.length >= MAX_USUAL_AREAS) return false;
-        set({ usualAreaIds: [...current, areaId] });
+        set({ usualAreaIds: [...current, areaId], preferencesDirty: true });
         return true;
       },
       setMealTimes: (mealTimes) => {
         const kept: MealTimes = {};
         for (const meal of MEAL_KEYS) if (mealTimes[meal]) kept[meal] = mealTimes[meal];
-        set({ mealTimes: kept });
+        set({ mealTimes: kept, preferencesDirty: true });
       },
       toggleLikedDish: (dishId) => {
         const { likedDishIds, passedDishIds } = get();
@@ -117,6 +132,17 @@ export const useOnboardingAnswersStore = create<OnboardingAnswersState>()(
     {
       name: "hungry-onboarding-answers-v1",
       storage: hungryPersistStorage,
+      version: 1,
+      migrate: (persisted) => {
+        const previous = persisted as Partial<OnboardingAnswersState>;
+        return {
+          ...EMPTY,
+          ...previous,
+          preferencesDirty: Boolean(
+            previous.usualAreaIds?.length || Object.keys(previous.mealTimes ?? {}).length,
+          ),
+        };
+      },
       partialize: (state) => ({
         displayName: state.displayName,
         usualAreaIds: state.usualAreaIds,
@@ -124,6 +150,9 @@ export const useOnboardingAnswersStore = create<OnboardingAnswersState>()(
         likedDishIds: state.likedDishIds,
         passedDishIds: state.passedDishIds,
         wantsMealPicks: state.wantsMealPicks,
+        pendingBatch: state.pendingBatch,
+        preferencesDirty: state.preferencesDirty,
+        preferencesUserId: state.preferencesUserId,
       }),
     },
   ),

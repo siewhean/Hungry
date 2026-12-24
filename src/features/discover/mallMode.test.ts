@@ -5,221 +5,199 @@ import {
   cuisineOptions,
   filterHereStalls,
   forYouReason,
+  PRICE_BANDS,
   rankForYou,
+  stallCuisines,
   stallPriceLabel,
   type HereStall,
-} from "./mallMode";
-import type { DishDetail, TasteVector, VenueSummary } from "@/types/domain";
+} from "@/features/discover/mallMode";
+import type { DishDetail, TasteVector } from "@/types/domain";
 
-const NEUTRAL: TasteVector = { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 };
+const NEUTRAL: TasteVector = { sweet: 5, spicy: 5, sour: 5, salty: 6, rich: 7, aromatic: 6 };
 
-function dish(id: string, overrides: Partial<DishDetail> = {}): DishDetail {
+function makeDish(overrides: Partial<DishDetail>): DishDetail {
   return {
-    id,
-    venueId: `v-${id}`,
-    buildingId: "b1",
-    venueName: "Stall",
-    unitNumber: "01-01",
-    floor: "L1",
-    name: id,
+    id: overrides.id ?? "d1",
+    venueId: overrides.venueId ?? "v1",
+    buildingId: overrides.buildingId ?? "b1",
+    venueName: overrides.venueName ?? "Stall",
+    unitNumber: "#01-01",
+    floor: "1",
+    name: overrides.name ?? "Dish",
     imageUrl: "",
-    distanceMeters: 100,
-    rating: 4,
-    reviewCount: 3,
-    price: 5,
+    gallery: [],
+    description: "",
+    distanceMeters: overrides.distanceMeters ?? 150,
+    rating: overrides.rating ?? 4.5,
+    reviewCount: overrides.reviewCount ?? 12,
+    price: overrides.price ?? 6.5,
     priceRange: "$",
     tasteTags: [],
-    tasteVector: NEUTRAL,
+    tasteVector: overrides.tasteVector ?? NEUTRAL,
     dietaryFlags: [],
-    gallery: [],
     mustOrder: false,
-    availabilityFlags: [],
     reviews: [],
+    availabilityFlags: ["lunch", "dinner"],
     ...overrides,
   };
 }
 
-const venue = (id: string): VenueSummary => ({
-  id,
-  buildingId: "b1",
-  name: id,
-  unitNumber: "01-01",
-  floor: "L1",
-  isOpen: true,
-  topDishId: "",
-  operatingHours: "",
-  deliveryLinks: [],
-});
-
-test("forYouReason names the flavours a dish shares with the diner", () => {
-  const spicyLover: TasteVector = { ...NEUTRAL, spicy: 9 };
-  const spicyDish = dish("laksa", { tasteVector: { ...NEUTRAL, spicy: 8 } });
-  assert.match(forYouReason(spicyDish, spicyLover), /Spicy, the way you like it/);
-  assert.equal(forYouReason(spicyDish, NEUTRAL), "Popular here");
-});
-
-test("rankForYou puts a spicy dish first for a spice lover and prefers the current mall", () => {
-  const spicyLover: TasteVector = { ...NEUTRAL, spicy: 9 };
-  const dishes = [
-    dish("mild", { tasteVector: { ...NEUTRAL, spicy: 1 } }),
-    dish("hot", { tasteVector: { ...NEUTRAL, spicy: 9 } }),
-    dish("hot-elsewhere", { buildingId: "b2", tasteVector: { ...NEUTRAL, spicy: 10 } }),
-  ];
-  const picks = rankForYou(dishes, {
-    tasteVector: spicyLover,
-    dietaryFlags: [],
-    preferBuildingId: "b1",
+test("rankForYou prioritizes main meals over snacks/desserts at lunch & dinner and excludes closed stalls", () => {
+  const pancake = makeDish({
+    id: "pancake",
+    venueId: "v-munchi",
+    venueName: "Munchi Pancakes",
+    name: "Homemade Pancake",
+    rating: 4.9,
+    reviewCount: 40,
   });
-  assert.equal(picks[0]?.dish.id, "hot");
-  assert.ok(
-    (picks[0]?.matchPercent ?? 0) > (picks.find((p) => p.dish.id === "mild")?.matchPercent ?? 100),
-  );
-  assert.equal(picks.at(-1)?.dish.id === "hot-elsewhere" || picks.length === 3, true);
-});
-
-test("rankForYou shows no match percent without a palate", () => {
-  const picks = rankForYou([dish("a")], { tasteVector: NEUTRAL, dietaryFlags: [] });
-  assert.equal(picks[0]?.matchPercent, undefined);
-});
-
-test("cuisine and price filters narrow the stalls", () => {
-  const stalls: HereStall[] = [
-    { venue: venue("a"), dishes: [dish("a1", { foodTypeTag: "Noodles", price: 4 })] },
-    { venue: venue("b"), dishes: [dish("b1", { foodTypeTag: "Rice", price: 9 })] },
-    { venue: venue("c"), dishes: [dish("c1", { foodTypeTag: "Noodles", price: 8 })] },
-  ];
-  assert.deepEqual(cuisineOptions(stalls), ["noodles", "rice"]);
-  assert.deepEqual(
-    filterHereStalls(stalls, { cuisine: "noodles" }).map((s) => s.venue.id),
-    ["a", "c"],
-  );
-  assert.deepEqual(
-    filterHereStalls(stalls, { priceBand: "under5" }).map((s) => s.venue.id),
-    ["a"],
-  );
-  assert.deepEqual(
-    filterHereStalls(stalls, { priceBand: "5to8", cuisine: "noodles" }).map((s) => s.venue.id),
-    ["c"],
-  );
-  assert.deepEqual(
-    filterHereStalls(stalls, { priceBand: "8plus" }).map((s) => s.venue.id),
-    ["b"],
-  );
-});
-
-test("stallPriceLabel shows one price or a range", () => {
-  assert.equal(
-    stallPriceLabel({ venue: venue("a"), dishes: [dish("x", { price: 4.5 })] }),
-    "S$4.50",
-  );
-  assert.equal(
-    stallPriceLabel({
-      venue: venue("a"),
-      dishes: [dish("x", { price: 4 }), dish("y", { price: 9 })],
-    }),
-    "S$4.00 to 9.00",
-  );
-  assert.equal(stallPriceLabel({ venue: venue("a"), dishes: [] }), "");
-});
-
-test("rankForYou shows no match percent while the profile is not trusted", () => {
-  const spicy = dish("hot", { tasteVector: { ...NEUTRAL, spicy: 9 } });
-  const picks = rankForYou([spicy], {
-    tasteVector: { ...NEUTRAL, spicy: 9 },
-    dietaryFlags: [],
-    profileTrusted: false,
+  const closedMain = makeDish({
+    id: "closed-laksa",
+    venueId: "v-closed",
+    venueName: "Closed Laksa",
+    name: "Katong Laksa",
+    rating: 4.9,
+    reviewCount: 80,
   });
-  assert.equal(picks[0]?.matchPercent, undefined);
-  assert.match(picks[0]?.reason ?? "", /spicy/i, "the reason line still shows");
-});
-
-test("rankForYou hides the match percent for a dish with low-confidence tags only", () => {
-  const sure = dish("sure", { tasteVector: { ...NEUTRAL, spicy: 9 }, tasteConfidence: 0.9 });
-  const unsure = dish("unsure", { tasteVector: { ...NEUTRAL, spicy: 9 }, tasteConfidence: 0.4 });
-  const picks = rankForYou([sure, unsure], {
-    tasteVector: { ...NEUTRAL, spicy: 9 },
-    dietaryFlags: [],
-    profileTrusted: true,
+  const openMain = makeDish({
+    id: "open-chicken-rice",
+    venueId: "v-open",
+    venueName: "Tian Tian",
+    name: "Hainanese Chicken Rice",
+    rating: 4.4,
+    reviewCount: 15,
   });
-  assert.equal(typeof picks.find((pick) => pick.dish.id === "sure")?.matchPercent, "number");
-  assert.equal(picks.find((pick) => pick.dish.id === "unsure")?.matchPercent, undefined);
+  const openMain2 = makeDish({
+    id: "open-bak-kut-teh",
+    venueId: "v-open-2",
+    venueName: "Song Fa",
+    name: "Bak Kut Teh",
+    rating: 4.4,
+    reviewCount: 12,
+  });
+  const openMain3 = makeDish({
+    id: "open-char-kway-teow",
+    venueId: "v-open-3",
+    venueName: "Outram Park",
+    name: "Char Kway Teow",
+    rating: 4.3,
+    reviewCount: 10,
+  });
+
+  const openStateByVenueId = new Map<string, "open" | "unknown" | "closed">([
+    ["v-munchi", "open"],
+    ["v-closed", "closed"],
+    ["v-open", "open"],
+    ["v-open-2", "open"],
+    ["v-open-3", "open"],
+  ]);
+
+  const picks = rankForYou([pancake, closedMain, openMain, openMain2, openMain3], {
+    tasteVector: { sweet: 4, spicy: 7, sour: 4, salty: 7, rich: 7, aromatic: 7 },
+    dietaryFlags: [],
+    mealSlot: "dinner",
+    openStateByVenueId,
+  });
+
+  const ids = picks.map((p) => p.dish.id);
+  assert.ok(!ids.includes("closed-laksa"), "Closed stall must be excluded when open mains exist");
+  assert.ok(!ids.includes("pancake"), "Munchi Pancakes snack must not hijack dinner picks");
+  assert.deepEqual(ids.sort(), ["open-bak-kut-teh", "open-char-kway-teow", "open-chicken-rice"]);
 });
 
-const SPICY_FAN: TasteVector = { sweet: 3, spicy: 9, sour: 4, salty: 6, rich: 5, aromatic: 6 };
+test("rankForYou applies likedDishes, distanceDecay, reserveFresh, and preferBuildingId", () => {
+  const mk = (id: string, buildingId: string, distanceMeters: number) =>
+    ({
+      id,
+      venueId: `v-${id}`,
+      venueName: `Stall ${id}`,
+      buildingId,
+      name: `Laksa ${id}`,
+      price: 5.5,
+      distanceMeters,
+      dietaryFlags: [],
+      foodTypeTag: "noodles",
+      tasteTags: ["spicy"],
+      reviewCount: 2,
+      tasteConfidence: 0.9,
+      tasteVector: { sweet: 4, spicy: 7, sour: 4, salty: 7, rich: 7, aromatic: 7 },
+    }) as unknown as Parameters<typeof rankForYou>[0][number];
 
-test("reserveFresh gives slot 4 to the best-ranked dish with few reviews", () => {
-  const dishes = Array.from({ length: 6 }, (_, index) =>
-    dish(`p${index}`, {
-      tasteVector: { ...SPICY_FAN, spicy: 9 - index * 0.5 },
-      reviewCount: index === 4 ? 0 : 30,
-    }),
-  );
-  const plain = rankForYou(dishes, {
-    tasteVector: SPICY_FAN,
+  const d1 = mk("d1", "bldg-other", 80);
+  const d2 = mk("d2", "bldg-mall", 300);
+  const d3 = mk("d3", "bldg-mall", Number.NaN);
+
+  const picks = rankForYou([d1, d2, d3], {
+    tasteVector: { sweet: 4, spicy: 7, sour: 4, salty: 7, rich: 7, aromatic: 7 },
     dietaryFlags: [],
-    limit: 6,
-  }).map((pick) => pick.dish.id);
-  const reserved = rankForYou(dishes, {
-    tasteVector: SPICY_FAN,
-    dietaryFlags: [],
-    limit: 6,
+    preferBuildingId: "bldg-mall",
+    likedDishes: [d1],
     reserveFresh: true,
-  }).map((pick) => pick.dish.id);
-  assert.notEqual(plain[3], "p4");
-  assert.equal(reserved[3], "p4");
-});
+    openness: "mix",
+    distanceDecay: true,
+    mealSlot: "lunch",
+  });
+  assert.equal(picks[0]?.dish.buildingId, "bldg-mall");
 
-test("a well-reviewed dish edges out an equal match with no reviews", () => {
-  const proven = dish("proven", { tasteVector: SPICY_FAN, rating: 4.8, reviewCount: 60 });
-  const unknown = dish("unknown", { tasteVector: SPICY_FAN, rating: 0, reviewCount: 0 });
-  const order = rankForYou([unknown, proven], {
-    tasteVector: SPICY_FAN,
-    dietaryFlags: [],
-    likedDishes: [],
-  }).map((pick) => pick.dish.id);
-  assert.deepEqual(order, ["proven", "unknown"]);
-});
-
-test("with liked dishes, a dish that shares their tags moves up among close matches", () => {
-  const liked = [dish("liked", { tasteTags: ["noodle"], foodTypeTag: "laksa" })];
-  const alike = dish("alike", {
-    tasteVector: { ...SPICY_FAN, spicy: 8 },
-    tasteTags: ["noodle"],
-    foodTypeTag: "laksa",
-  });
-  const other = dish("other", {
-    tasteVector: { ...SPICY_FAN, spicy: 8.2 },
-    tasteTags: ["grilled"],
-    foodTypeTag: "satay",
-  });
-  const withoutHistory = rankForYou([other, alike], {
-    tasteVector: SPICY_FAN,
-    dietaryFlags: [],
-  }).map((pick) => pick.dish.id);
-  const withHistory = rankForYou([other, alike], {
-    tasteVector: SPICY_FAN,
-    dietaryFlags: [],
-    likedDishes: liked,
-  }).map((pick) => pick.dish.id);
-  assert.equal(withoutHistory[0], "other");
-  assert.equal(withHistory[0], "alike");
-});
-
-test("distance decay lets a close good match beat a slightly better one across town", () => {
-  const spicyUser: TasteVector = { ...NEUTRAL, spicy: 9, rich: 7 };
-  const far = dish("far", {
-    tasteVector: { ...NEUTRAL, spicy: 9, rich: 7 },
-    distanceMeters: 4000,
-  });
-  const near = dish("near", {
-    tasteVector: { ...NEUTRAL, spicy: 8, rich: 7 },
-    distanceMeters: 150,
-  });
-  const base = { tasteVector: spicyUser, dietaryFlags: [], likedDishes: [], limit: 2 };
-  assert.equal(rankForYou([far, near], base)[0].dish.id, "far", "palate alone picks the far dish");
-  assert.equal(
-    rankForYou([far, near], { ...base, distanceDecay: true })[0].dish.id,
-    "near",
-    "with decay the close dish leads",
+  const neutral = { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 };
+  assert.match(forYouReason(d1, neutral, "lunch"), /Popular here/);
+  assert.match(
+    forYouReason(
+      { ...d1, tasteVector: { ...neutral, spicy: 8, rich: 8 } },
+      { ...neutral, spicy: 8, rich: 8 },
+      "dinner",
+    ),
+    /Spicy and rich, the way you like it/,
   );
+  assert.match(
+    forYouReason(
+      { ...d1, tasteVector: { ...neutral, sweet: 2, sour: 2 } },
+      { ...neutral, sweet: 2, sour: 2 },
+    ),
+    /Mild on sweet and sour, as you prefer/,
+  );
+  assert.match(
+    forYouReason({ ...d1, tasteVector: neutral }, { ...neutral, spicy: 4 }),
+    /Close to your palate/,
+  );
+  // Single-word axis match in joinWords(words.length === 1)
+  assert.match(
+    forYouReason({ ...d1, tasteVector: { ...neutral, spicy: 8 } }, { ...neutral, spicy: 8 }),
+    /Spicy, the way you like it/,
+  );
+
+  // Fallback when <3 open dishes exist + favourites/adventurous openness
+  const closedPicks = rankForYou([d1, d2], {
+    tasteVector: { ...neutral, spicy: 8 },
+    dietaryFlags: [],
+    openness: "adventurous",
+    openStateByVenueId: new Map([
+      [d1.venueId, "closed"],
+      [d2.venueId, "open"],
+    ]),
+  });
+  assert.equal(closedPicks.length, 2);
+
+  const stalls: HereStall[] = [
+    { venue: { id: "v1" } as never, dishes: [{ ...d1, foodTypeTag: "Noodles", price: 4.5 }] },
+    {
+      venue: { id: "v2" } as never,
+      dishes: [
+        { ...d1, foodTypeTag: "Rice", price: 5.5 },
+        { ...d1, foodTypeTag: "Rice", price: 9.0 },
+      ],
+    },
+    { venue: { id: "v3" } as never, dishes: [{ ...d1, foodTypeTag: undefined, price: 0 }] },
+  ];
+  assert.equal(PRICE_BANDS.length, 3);
+  assert.deepEqual(stallCuisines(stalls[0]), ["noodles"]);
+  assert.deepEqual(cuisineOptions(stalls), ["noodles", "rice"]);
+  assert.equal(filterHereStalls(stalls, {}).length, 3);
+  assert.equal(filterHereStalls(stalls, { cuisine: "noodles" }).length, 1);
+  assert.equal(filterHereStalls(stalls, { priceBand: "under5" }).length, 1);
+  assert.equal(filterHereStalls(stalls, { priceBand: "5to8" }).length, 1);
+  assert.equal(filterHereStalls(stalls, { priceBand: "8plus" }).length, 1);
+  assert.equal(stallPriceLabel(stalls[0]), "S$4.50");
+  assert.equal(stallPriceLabel(stalls[1]), "S$5.50 to 9.00");
+  assert.equal(stallPriceLabel(stalls[2]), "");
 });

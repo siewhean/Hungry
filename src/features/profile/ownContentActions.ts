@@ -32,10 +32,15 @@ export async function updateOwnReview(reviewId: string, patch: OwnReviewPatch): 
   await methods.updateReview(reviewId, patch);
 }
 
-export async function deleteOwnReview(reviewId: string): Promise<void> {
-  const methods = getReviewEditMethods();
+export async function deleteOwnReview(
+  reviewId: string,
+  options?: { deleteLinkedPost?: boolean },
+): Promise<void> {
+  const methods = getReviewEditMethods() as {
+    deleteReview?: (id: string, opts?: { deleteLinkedPost?: boolean }) => Promise<void>;
+  };
   if (!methods.deleteReview) throw new Error("Deleting reviews is not available yet.");
-  await methods.deleteReview(reviewId);
+  await methods.deleteReview(reviewId, options);
 }
 
 /** The usual "Delete this post?" confirm, for content with nothing linked to it. */

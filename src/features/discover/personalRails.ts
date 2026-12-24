@@ -1,123 +1,62 @@
+import {
+  MEAL_SLOT_META,
+  matchesMealSlot,
+  mealSlotForSingaporeHour,
+  type MealSlot,
+} from "@/features/discover/mealTime";
 import type { Bite } from "@/lib/services/types";
 
-/** The part of the day Home tailors a rail to. Late night has its own rail already. */
+/**
+ * Legacy type kept for callers that previously used "lateNight".
+ * All time-of-day logic now delegates to the canonical 4-slot `mealTime.ts` engine.
+ */
 export type MealPeriod = "breakfast" | "lunch" | "teaTime" | "dinner" | "lateNight";
 
 export function mealPeriodForHour(hour: number): MealPeriod {
-  if (hour >= 5 && hour < 11) return "breakfast";
-  if (hour >= 11 && hour < 15) return "lunch";
-  if (hour >= 15 && hour < 17) return "teaTime";
-  if (hour >= 17 && hour < 22) return "dinner";
-  return "lateNight";
+  const slot = mealSlotForSingaporeHour(hour);
+  return slot === "supper" ? "lateNight" : slot;
+}
+
+function toMealSlot(period: MealPeriod): MealSlot {
+  if (period === "lateNight") return "supper";
+  if (period === "teaTime") return "lunch";
+  return period;
 }
 
 type MealRail = {
   title: string;
   seeAllLabel: string;
-  /** Dish-name words that suit the time of day. */
+  /** Dish-name words that suit the time of day (<= 12 items). */
   keywords: readonly string[];
 };
 
 export const MEAL_RAILS: Record<Exclude<MealPeriod, "lateNight">, MealRail> = {
   breakfast: {
-    title: "Good for breakfast",
-    seeAllLabel: "See breakfast dishes",
-    keywords: [
-      "toast",
-      "kaya",
-      "kopi",
-      "coffee",
-      "congee",
-      "porridge",
-      "prata",
-      "nasi lemak",
-      "egg",
-      "soya",
-      "you tiao",
-      "chee cheong fun",
-      "dim sum",
-      "bread",
-      "pancake",
-      "mee siam",
-    ],
+    title: MEAL_SLOT_META.breakfast.railTitle,
+    seeAllLabel: MEAL_SLOT_META.breakfast.seeAllLabel,
+    keywords: MEAL_SLOT_META.breakfast.keywords,
   },
   lunch: {
-    title: "Lunch picks",
-    seeAllLabel: "See lunch dishes",
-    keywords: [
-      "rice",
-      "noodle",
-      "mee",
-      "laksa",
-      "kway teow",
-      "bee hoon",
-      "hor fun",
-      "nasi",
-      "briyani",
-      "curry",
-      "wanton",
-      "ramen",
-      "soup",
-      "yong tau foo",
-    ],
+    title: MEAL_SLOT_META.lunch.railTitle,
+    seeAllLabel: MEAL_SLOT_META.lunch.seeAllLabel,
+    keywords: MEAL_SLOT_META.lunch.keywords,
   },
   teaTime: {
-    title: "Tea-time treats",
-    seeAllLabel: "See tea-time treats",
-    keywords: [
-      "cake",
-      "kueh",
-      "dessert",
-      "ice",
-      "cendol",
-      "chendol",
-      "tea",
-      "coffee",
-      "toast",
-      "waffle",
-      "tart",
-      "puff",
-      "bubble",
-      "tau huay",
-      "pancake",
-    ],
+    title: MEAL_SLOT_META.lunch.railTitle,
+    seeAllLabel: MEAL_SLOT_META.lunch.seeAllLabel,
+    keywords: MEAL_SLOT_META.lunch.keywords,
   },
   dinner: {
-    title: "Dinner ideas",
-    seeAllLabel: "See dinner dishes",
-    keywords: [
-      "bak kut teh",
-      "crab",
-      "chilli",
-      "prawn",
-      "satay",
-      "steamboat",
-      "hotpot",
-      "claypot",
-      "fish head",
-      "bbq",
-      "rice",
-      "noodle",
-      "curry",
-      "briyani",
-      "steak",
-      "zi char",
-    ],
+    title: MEAL_SLOT_META.dinner.railTitle,
+    seeAllLabel: MEAL_SLOT_META.dinner.seeAllLabel,
+    keywords: MEAL_SLOT_META.dinner.keywords,
   },
 };
 
-/** The dishes whose names suit the part of the day, in the order given. */
+/** The dishes whose course & name suit the part of the day, in the order given. */
 export function bitesForMealPeriod(bites: readonly Bite[], period: MealPeriod): Bite[] {
-  if (period === "lateNight") return [];
-  const { keywords } = MEAL_RAILS[period];
-  // A keyword must start a word: "ice" matches "ice kachang" but not "rice", "tea" not "steak".
-  const patterns = keywords.map(
-    (keyword) => new RegExp(`(^|[^a-z])${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
-  );
-  return bites.filter((bite) => {
-    const name = bite.dishName.toLowerCase();
-    return patterns.some((pattern) => pattern.test(name));
-  });
+  const slot = toMealSlot(period);
+  return bites.filter((bite) => matchesMealSlot(bite, undefined, slot));
 }
 
 /** Words too common in dish names to mean "the same kind of food". */

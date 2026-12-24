@@ -1,8 +1,10 @@
 import React, { useEffect } from "react";
 import { AccessibilityInfo, View, StyleSheet, Modal, Pressable } from "react-native";
+import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { warnHaptic } from "@/lib/haptics";
+import { EASE_OUT } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 
 interface DialogButton {
@@ -26,7 +28,8 @@ interface DialogProps {
  * - Nested action buttons remain reachable; do not group the dialog container as one element.
  */
 export function Dialog({ visible, title, message, buttons, onClose }: DialogProps) {
-  const { componentCornerCurve, componentRadii, palette, spacing, shadows } = useHungryTheme();
+  const { componentCornerCurve, componentRadii, palette, reducedMotion, spacing, shadows } =
+    useHungryTheme();
 
   const hasDestructiveButton = buttons.some((button) => button.style === "destructive");
   useEffect(() => {
@@ -65,12 +68,21 @@ export function Dialog({ visible, title, message, buttons, onClose }: DialogProp
           accessibilityLabel="Close dialog"
           accessibilityHint="Dismisses the dialog"
         />
-        <View
+        <Animated.View
+          entering={
+            reducedMotion
+              ? FadeIn.duration(150)
+              : ZoomIn.duration(180)
+                  .withInitialValues({ transform: [{ scale: 0.95 }] })
+                  .easing(EASE_OUT)
+          }
           accessibilityViewIsModal
           style={[
             styles.container,
             {
               backgroundColor: palette.surface,
+              borderColor: palette.border,
+              borderWidth: 1,
               borderRadius: componentRadii.card,
               borderCurve: componentCornerCurve.borderCurve,
               padding: spacing[6],
@@ -109,7 +121,7 @@ export function Dialog({ visible, title, message, buttons, onClose }: DialogProp
               />
             ))}
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

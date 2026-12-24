@@ -69,7 +69,7 @@ function Particle({
 export function CelebrationBurst({ testID }: { testID?: string }) {
   const { palette } = useHungryTheme();
   const reduceMotion = useReduceMotion();
-  const scale = useSharedValue(reduceMotion ? 1 : 0);
+  const scale = useSharedValue(reduceMotion ? 1 : 0.95);
   useEffect(() => {
     if (reduceMotion) {
       scale.set(1);
@@ -77,8 +77,8 @@ export function CelebrationBurst({ testID }: { testID?: string }) {
     }
     scale.set(
       withSequence(
-        withTiming(1.18, { duration: 180, easing: Easing.out(Easing.cubic) }),
-        withSpring(1, { damping: 12, stiffness: 200 }),
+        withTiming(1.06, { duration: 160, easing: Easing.out(Easing.cubic) }),
+        withSpring(1, { damping: 18, stiffness: 260 }),
       ),
     );
   }, [reduceMotion, scale]);

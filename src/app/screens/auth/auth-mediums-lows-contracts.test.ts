@@ -276,9 +276,13 @@ test("auth-M8: the guest sheet offers sign-up and sign-in, and a dish save survi
   );
   assert.match(
     read("src/app/screens/detail/DishDetailScreenV2.tsx"),
-    /if \(!isAuthenticated\) rememberPendingDishSave\(dish\)/,
+    /kind: "save-dish", targetId: dish\.id/,
   );
   assert.match(read("src/store/useSessionStore.ts"), /returnRoute: state\.returnRoute,/);
+  assert.match(
+    read("src/store/useSessionStore.ts"),
+    /pendingGuestIntent: state\.pendingGuestIntent,/,
+  );
 });
 
 // ── M9 / L10 ─────────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { mergeServerProfileWithProvisional } from "@/features/auth/applySignedInProfile";
 import { NEUTRAL_TASTE_VECTOR } from "@/constants/taste";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -85,10 +86,16 @@ test("M5 and L3: the result fallback respects every dietary flag, and says so wh
     3,
     "every path builds the grid the same way",
   );
-  // The server picks (and the new flow's shared dish pool) are built by the same function.
-  assert.ok(
-    read("src/app/screens/onboarding/tastePicks.ts").match(/buildResultPicks\(/g)?.length === 3,
-    "the server picks use it too",
+  // The release pool filters approved launch-zone picks and does not broaden beyond that set.
+  const tastePicks = read("src/app/screens/onboarding/tastePicks.ts");
+  const livePool = tastePicks.slice(
+    tastePicks.indexOf('mode !== "mock"'),
+    tastePicks.indexOf("const ranked = await loadTastePicks(count);"),
+  );
+  assert.match(livePool, /getOnboardingZoneDishes\(\)/);
+  assert.match(
+    livePool,
+    /buildResultPicks\(\{[\s\S]*popular: \[\][\s\S]*dietaryFlags: dietaryPreferences[\s\S]*maxDishBudget/,
   );
   assert.match(source, /noDietaryPicksMessage\(/);
 
@@ -128,10 +135,30 @@ test("M4: the budget answer is saved on the account and merged at sign-in", () =
   const service = read("src/lib/services/supabase/supabaseService.ts");
   assert.match(service, /maxDishBudget: asNumber\(row\.max_dish_budget\)/);
   assert.match(service, /upsert\(\{ id: userId, max_dish_budget: maxDishBudget \}/);
-  assert.match(
-    read("src/features/auth/applySignedInProfile.ts"),
-    // Re-onboarding: the new single-choice answer (budget) replaces the saved one.
-    /maxDishBudget: provisional\.maxDishBudget \?\? serverProfile\.maxDishBudget/,
+  const saved = { ...useProfileStore.getState().profile, maxDishBudget: 10 };
+  const answer = {
+    userId: saved.id,
+    onboardingVersion: 1 as const,
+    capturedAt: new Date().toISOString(),
+    dietaryPreferences: saved.dietaryPreferences,
+    location: {
+      permission: "unknown" as const,
+      currentLocation: { latitude: 1.3, longitude: 103.7 },
+      gpsBadgeState: "manual" as const,
+    },
+  };
+  assert.equal(
+    mergeServerProfileWithProvisional(saved, { ...answer, maxDishBudget: 6 }).maxDishBudget,
+    6,
+  );
+  assert.equal(mergeServerProfileWithProvisional(saved, answer).maxDishBudget, 10);
+  assert.equal(
+    mergeServerProfileWithProvisional(saved, {
+      ...answer,
+      userId: saved.id + "-other",
+      maxDishBudget: 6,
+    }).maxDishBudget,
+    10,
   );
   const sql = read("supabase/migrations/20261022020000_profile_max_dish_budget.sql");
   assert.match(sql, /add column if not exists max_dish_budget numeric\(6, 2\)/);
@@ -204,7 +231,11 @@ test("L5, L6: location copy is honest, the icon is neutral, and a blocked permis
     /We use your location to show stalls near you\. You can change it anytime\./,
   );
   assert.doesNotMatch(source, /Clock3|errorSoft/);
-  assert.match(source, /icon: Star,\s*iconTone: "textSecondary"/);
+  assert.match(source, /icon: "rating" as AppSymbolName,\s*iconTone: "textSecondary"/);
+  assert.match(
+    read("src/components/ui/AppSymbol.tsx"),
+    /rating: \{ ios: "star.fill", lucide: Star/,
+  );
   // Blocked: an inline note (not a toast over the buttons) and stay, with Open Settings next to
   // Pick my area, even after an area was picked (R4-ONB-11).
   assert.match(source, /setPermissionBlocked\(true\);\s*setBlockedNotice\([\s\S]*?return;/);
@@ -224,8 +255,17 @@ test("L7: the quiz has a visible back arrow on every question", () => {
 });
 
 test("L8: back buttons are 44 points and area rows at least 48", () => {
+  const glass = read("src/components/ui/CircularGlassButton.tsx");
+  assert.match(
+    glass,
+    /Math\.max\(size \?\? componentSizes.touchTarget, componentSizes.touchTarget\)/,
+  );
+  assert.match(glass, /width: resolvedSize, height: resolvedSize/);
+  assert.match(read("src/theme/tokens.ts"), /touchTarget: 44,/);
+  assert.match(picker(), /height: 44,[\s\S]{0,60}width: 44,/);
+  for (const source of [location(), openness()])
+    assert.match(source, /<CircularGlassButton\s+icon="back"/);
   for (const source of [location(), picker(), openness()]) {
-    assert.match(source, /height: 44,[\s\S]{0,60}width: 44,/);
     assert.doesNotMatch(source, /height: 40,/);
   }
   assert.match(picker(), /minHeight: 56,/);
@@ -235,7 +275,13 @@ test("L9: choices are radios in a group, headings are headers, the illustration 
   // The picker is a search box with result rows now, not a radio list of areas.
   assert.match(picker(), /accessibilityLabel=\{`Choose \$\{result\.title\}`\}/);
   assert.match(location(), /<OnboardingHeader/);
-  assert.match(location(), /<AccessibleImage[\s\S]*?decorative/);
+  const illustration = location().match(/<Mascot[\s\S]*?\/>/)?.[0] ?? "";
+  assert.match(illustration, /pose="clipboard"/);
+  assert.doesNotMatch(illustration, /accessibilityLabel/);
+  assert.match(
+    read("src/components/mascot/BaoMascot.tsx"),
+    /accessible=\{Boolean\(accessibilityLabel\)\}/,
+  );
   assert.doesNotMatch(location(), /Location permission illustration/);
   assert.match(quiz(), /<OnboardingHeader title=\{headingText\}/);
 });

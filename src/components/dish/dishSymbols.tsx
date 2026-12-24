@@ -18,7 +18,7 @@ import {
   ThumbsUp,
   Utensils,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { AppSymbol } from "@/components/ui/AppSymbol";
 

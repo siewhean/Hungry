@@ -12,7 +12,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import { Target } from "lucide-react-native";
+import { Target } from "@/components/ui/appSymbolIcons";
 
 import { AchievementBadgeArt, medalMetal } from "@/components/gamification/AchievementBadgeArt";
 import { PassportStampBadge } from "@/components/gamification/PassportStampBadge";

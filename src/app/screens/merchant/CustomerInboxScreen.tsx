@@ -8,9 +8,17 @@ import {
   Platform,
   RefreshControl,
 } from "react-native";
-import { MessageSquare, Star, Send, MoreVertical, CheckCircle2, X } from "lucide-react-native";
+import {
+  MessageSquare,
+  Star,
+  Send,
+  MoreVertical,
+  CheckCircle2,
+  X,
+} from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   AppSymbol,
@@ -94,6 +102,7 @@ function inboxSignature(items: readonly CustomerInteraction[]): string {
 
 export function CustomerInboxScreen() {
   const { palette, radii, spacing } = useHungryTheme();
+  const insets = useSafeAreaInsets();
   const activeOutlet = useMerchantStore(getActiveOutlet);
   const activeOutletId = activeOutlet?.id;
   const { showAlert, dialog } = useMerchantDialog();
@@ -374,7 +383,7 @@ export function CustomerInboxScreen() {
         {unrepliedOnly ? null : <SentimentSummary interactions={interactions} hasMore={hasMore} />}
 
         {/* Interaction List */}
-        <View style={{ gap: spacing[3], paddingBottom: 100 }}>
+        <View style={{ gap: spacing[3], paddingBottom: insets.bottom + spacing[16] }}>
           {isLoading && interactions.length === 0 ? (
             <View style={{ gap: spacing[3], marginTop: spacing[4] }}>
               <Skeleton height={150} borderRadius={radii.md} />
@@ -662,6 +671,7 @@ function ReplyComposer({
   onSent: (text: string) => void;
 }) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const insets = useSafeAreaInsets();
   // Editing starts from the current reply.
   const initialText = interaction.reply?.text ?? "";
   const [text, setText] = useState(initialText);
@@ -743,7 +753,7 @@ function ReplyComposer({
               borderTopLeftRadius: componentRadii.card,
               borderTopRightRadius: componentRadii.card,
               padding: spacing[5],
-              paddingBottom: 40,
+              paddingBottom: Math.max(insets.bottom, spacing[6]),
             },
           ]}
         >
@@ -873,7 +883,7 @@ function ReplyComposer({
             disabled={!text.trim() || isSending}
             onPress={handleSend}
             style={{ marginTop: spacing[4] }}
-            rightIcon={<Send size={18} color={palette.white} />}
+            rightIcon={<Send size={18} color={palette.textOnPrimary} />}
           />
         </View>
       </KeyboardAvoidingView>

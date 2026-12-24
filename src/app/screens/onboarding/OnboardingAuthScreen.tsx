@@ -14,7 +14,10 @@ import { Controller, useForm } from "react-hook-form";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
-import { AppText, Button, Input, AppSymbol } from "@/components/ui";
+import { Mascot } from "@/components/onboarding/Mascot";
+import { AppText, Button, Input, AppSymbol, SegmentedPillControl } from "@/components/ui";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { AUTH_EYE_BUTTON_STYLE } from "@/app/screens/auth/authEyeButton";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useFadeRiseIn } from "@/lib/motion/uiMotion";
 import {
@@ -113,8 +116,9 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
   // Animate tab switch: a short rise and fade on the UI thread; Reduce Motion keeps the fade.
   const tabStyle = useFadeRiseIn(reduceMotion, { distance: 6, resetKey: tab });
 
+  const prefilledName = useOnboardingAnswersStore((state) => state.displayName);
   const signUpForm = useForm<SignUpValues>({
-    defaultValues: { displayName: "", email: "", password: "" },
+    defaultValues: { displayName: prefilledName || "", email: "", password: "" },
   });
   const loginForm = useForm<LoginValues>({
     defaultValues: { email: "", password: "" },
@@ -375,53 +379,38 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             <OnboardingProgress step="account" />
           </View>
 
-          {/* Header */}
-          <View style={{ marginBottom: spacing[6] }}>
-            <OnboardingHeader
-              title="Save your taste profile"
-              subtitle={
-                framing === "test"
-                  ? "Create an account to keep your taste profile and the dishes picked for you."
-                  : "Create an account to keep your preferences and discover more."
-              }
-            />
+          {/* Header with Bao */}
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              gap: spacing[3],
+              marginBottom: spacing[6],
+            }}
+          >
+            <Mascot pose="heart" size={64} />
+            <View style={{ flex: 1 }}>
+              <OnboardingHeader
+                title="Save your taste profile"
+                subtitle={
+                  framing === "test"
+                    ? "Create an account to keep your taste profile and the dishes picked for you."
+                    : "Create an account to keep your preferences and discover more."
+                }
+              />
+            </View>
           </View>
 
           {/* Tab switcher */}
-          <View
-            accessibilityRole="tablist"
-            style={{
-              flexDirection: "row",
-              backgroundColor: palette.bgSoft,
-              borderRadius: 12,
-              padding: 4,
-              marginBottom: 24,
-            }}
-          >
-            {(["signup", "login"] as Tab[]).map((t) => (
-              <Pressable
-                key={t}
-                onPress={() => setTab(t)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === t }}
-                style={{
-                  flex: 1,
-                  justifyContent: "center",
-                  minHeight: 44,
-                  borderRadius: 9,
-                  alignItems: "center",
-                  backgroundColor: tab === t ? palette.surface : "transparent",
-                }}
-              >
-                <AppText
-                  variant={tab === t ? "bodyBold" : "body"}
-                  tone={tab === t ? "default" : "secondary"}
-                >
-                  {t === "signup" ? "Create account" : "Sign in"}
-                </AppText>
-              </Pressable>
-            ))}
-          </View>
+          <SegmentedPillControl<Tab>
+            options={[
+              { label: "Create account", value: "signup" },
+              { label: "Sign in", value: "login" },
+            ]}
+            value={tab}
+            onChange={setTab}
+            style={{ marginBottom: spacing[6] }}
+          />
 
           {/* A provider shows only where it is enabled and allowed (authProviders.ts). */}
           <AuthProviderButtons
@@ -561,6 +550,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                             accessibilityLabel={showPassword ? "Hide password" : "Show password"}
                             onPress={() => setShowPassword((p) => !p)}
                             hitSlop={8}
+                            style={AUTH_EYE_BUTTON_STYLE}
                           >
                             {showPassword ? (
                               <AppSymbol
@@ -587,6 +577,10 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                   )}
                 />
                 {formError ? errorBanner : null}
+                <AppText variant="bodySmall" tone="secondary">
+                  Your profile is public. People can see your reviews and lists. You can change this
+                  in Settings.
+                </AppText>
                 <Button
                   label="Create account"
                   onPress={handleSignUp}
@@ -672,6 +666,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                             accessibilityLabel={showPassword ? "Hide password" : "Show password"}
                             onPress={() => setShowPassword((p) => !p)}
                             hitSlop={8}
+                            style={AUTH_EYE_BUTTON_STYLE}
                           >
                             {showPassword ? (
                               <AppSymbol

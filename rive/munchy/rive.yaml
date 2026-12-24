@@ -1,0 +1,7 @@
+name: munchy
+logs:
+  file: build/rive.log
+  problems: build/problems.log
+push:
+  projectId: 2083257
+  fileId: 2774413

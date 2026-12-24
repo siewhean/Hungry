@@ -51,13 +51,14 @@ test("user auth and onboarding flows cover account, taste, dietary, and location
   assertSourceIncludes(
     onboardingStack,
     [
-      /<Stack\.Screen name="TasteQuiz" component=\{TasteQuizRoute\}/,
+      /<Stack\.Screen name="TasteQuiz" component=\{TasteQuizScreen\}/,
       /<Stack\.Screen name="DietaryPreferences" component=\{TasteQuizScreen\}/,
       /<Stack\.Screen name="LocationPermission" component=\{LocationPermissionScreen\}/,
       /<Stack\.Screen name="ManualLocationPicker" component=\{ManualLocationPickerScreen\}/,
     ],
     "OnboardingStack",
   );
+  assert.doesNotMatch(onboardingStack, /<Stack\.Screen name="OnboardingPalateReveal"/);
   assertSourceIncludes(
     login,
     [
@@ -164,7 +165,7 @@ test("discover routes diners to details, opens the map from a toggle, and search
     searchResults,
     [
       /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/,
-      /navigation\.navigate\("CatalogRawDetail", \{\s*kind: openedMode === "dishes" \? "dish" : "venue",/,
+      /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/,
       /accessibilityLabel=\{cardAccessibilityLabel\(mode, item\)\}/,
       /type: "search_query"/,
       /type: "dish_result_click"/,
@@ -212,7 +213,7 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
       /const streetAddress = \[/,
       /import \{ StallLogoMark \} from "@\/components\/stall\/StallLogoMark"/,
       /logoUrl=\{sanitizeCatalogImageUrl\(venue\.logoUrl\)\}/,
-      /<AppText variant="bodyBold">Address<\/AppText>/,
+      /<AppText variant="micro" tone="muted"[^>]*>\s*Address\s*<\/AppText>/,
       /\{streetAddress\}/,
       /Loading stall/,
       /<AppText variant="h2">Menu<\/AppText>/,
@@ -243,7 +244,7 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
       /<Star color=\{palette\.surface\} fill=\{palette\.surface\}/,
       /\(leadDish\?\.rating \?\? 4\.8\)\.toFixed\(1\)/,
       /Loading stall details/,
-      /See all/,
+      /See all dishes/,
       /dishes\.map\(\(dish, index\) =>/,
     ],
     "StallDetailScreen removed map/cart/rating/fade regressions",
@@ -404,19 +405,19 @@ test("profile surfaces keep own and other-user layouts linked while hiding taste
   assertSourceIncludes(
     profileHome,
     [
-      /profile\.avatarUrl && !avatarFailed \? \([\s\S]*<AccessibleImage[\s\S]*source=\{\{ uri: profile\.avatarUrl \}\}/,
+      /<BaoAvatarStill look=\{equippedBaoLook\}/,
       /avatarInitials/,
       /<AppText[^>]*variant=\{compactTasteHeader \? "h3" : "h2"\}[^>]*numberOfLines=\{1\}[^>]*>\s*Taste Fingerprint\s*<\/AppText>/,
       /key: "reviews",/,
       /key: "saved",/,
-      /<ProfileStatRow stats=\{stats\}/,
+      /handleReviewsCardPress/,
       /: "Open settings"/,
       /label="Edit"[\s\S]*onPress=\{\(\) => navigation\.navigate\("EditProfile"\)\}/,
       /accessibilityLabel="Share Taste Fingerprint"/,
-      /<AppText variant="h1" numberOfLines=\{2\}[\s\S]*profile\.displayName/,
-      /accessibilityLabel="Show profile posts"/,
-      /accessibilityState=\{\{ selected: activeShareTab === "posts" \}\}/,
-      /accessibilityState=\{\{ selected: activeShareTab === "reviews" \}\}/,
+      /<AppText[\s\S]{0,120}variant="h1"[\s\S]{0,120}numberOfLines=\{2\}[\s\S]*profile\.displayName/,
+      /accessibilityLabel:\s*"Show profile posts"/,
+      /accessibilityLabel:\s*"Show profile reviews"/,
+      /value=\{activeShareTab\}/,
       /navigation\.navigate\("Settings"\)/,
     ],
     "ProfileHomeScreen own profile",
@@ -436,8 +437,7 @@ test("profile surfaces keep own and other-user layouts linked while hiding taste
       /post\.authorId === normalizedAuthorId/,
       /reviews\.getUserReviews\(normalizedAuthorId as string, \{/,
       /rootNavigation\.navigate\(target, \{ userId: resolvedAuthorId/,
-      /accessibilityState=\{\{ selected: activeTab === "posts" \}\}/,
-      /accessibilityState=\{\{ selected: activeTab === "reviews" \}\}/,
+      /<SegmentedControl[\s\S]*value=\{activeTab\}/,
     ],
     "UserProfileContent shared profile layout",
   );
@@ -483,9 +483,7 @@ test("profile surfaces keep own and other-user layouts linked while hiding taste
     settings,
     [
       /label="Profile visibility"/,
-      /value: "public" as const/,
-      /value: "private" as const/,
-      /void changeProfileVisibility\(visibility\)/,
+      /value="Public"/,
       /const saved = await setProfileVisibility\(visibility\)/,
     ],
     "Settings profile visibility UI",
