@@ -3,7 +3,7 @@ import test, { beforeEach } from "node:test";
 
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useOnboardingAnswersStore, type OnboardingBatch } from "@/store/useOnboardingAnswersStore";
-import { flushOnboardingAnswers } from "./flushOnboardingAnswers";
+import { flushOnboardingAnswers, syncOnboardingBatch } from "./flushOnboardingAnswers";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const PLACE_AND_MEAL = { usualAreaIds: ["jurong-west"], mealTimes: { lunch: "12:30" } };
@@ -127,5 +127,31 @@ test("flushOnboardingAnswers resets on account switch and handles registerAlerts
     },
     async () => PLACE_AND_MEAL,
   );
+
+  const mockPrefs = await syncOnboardingBatch(USER_ID, null);
+  assert.ok(Array.isArray(mockPrefs.usualAreaIds));
+
+  // Concurrent flush shares inFlight promise; syncBatch error keeps pendingBatch for retry.
+  useOnboardingAnswersStore.setState({
+    preferencesUserId: "new-user",
+    likedDishIds: ["d-err"],
+  });
+  await Promise.all([
+    flushOnboardingAnswers(
+      "new-user",
+      async () => false,
+      async () => {
+        throw new Error("sync failed");
+      },
+    ),
+    flushOnboardingAnswers(
+      "new-user",
+      async () => false,
+      async () => {
+        throw new Error("sync failed");
+      },
+    ),
+  ]);
+  assert.ok(useOnboardingAnswersStore.getState().pendingBatch);
   useOnboardingAnswersStore.getState().reset();
 });

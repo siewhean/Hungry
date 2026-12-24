@@ -5,8 +5,10 @@ import { useConsentStore } from "@/store/useConsentStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import {
   answerAnalyticsConsent,
+  enforcePreConsentAnalytics,
   ensureAiSearchConsent,
   setAiSearchConsent,
+  subscribeConsentSync,
   syncConsentsWithAccount,
 } from "./consent";
 
@@ -24,12 +26,34 @@ test("ensureAiSearchConsent resolves true when allowed and shares a single pendi
   assert.equal(await first, false);
 });
 
-test("answerAnalyticsConsent, setAiSearchConsent, and syncConsentsWithAccount update consent state", async () => {
+test("answerAnalyticsConsent, setAiSearchConsent, enforcePreConsentAnalytics, and subscribeConsentSync", async () => {
   const prevAuth = useSessionStore.getState().isAuthenticated;
-  useSessionStore.setState({ isAuthenticated: false });
+  const prevReady = useSessionStore.getState().isAuthReady;
+  const prevUserId = useSessionStore.getState().authenticatedUserId;
 
+  const stopPreConsent = enforcePreConsentAnalytics();
+  stopPreConsent();
+
+  useSessionStore.setState({
+    isAuthReady: false,
+    isAuthenticated: false,
+    authenticatedUserId: null,
+  });
+  const stopSync = subscribeConsentSync();
+  useSessionStore.setState({
+    isAuthReady: true,
+    isAuthenticated: true,
+    authenticatedUserId: "u-sync",
+  });
+  useSessionStore.setState({ isAuthenticated: false, authenticatedUserId: null });
+  stopSync();
+
+  useSessionStore.setState({ isAuthenticated: false });
   await answerAnalyticsConsent(false);
   assert.equal(useConsentStore.getState().analyticsAsked, true);
+
+  useSessionStore.setState({ isAuthenticated: true });
+  await answerAnalyticsConsent(true);
 
   await setAiSearchConsent(true);
   assert.equal(useConsentStore.getState().aiSearchAllowed, true);
@@ -37,5 +61,9 @@ test("answerAnalyticsConsent, setAiSearchConsent, and syncConsentsWithAccount up
   await syncConsentsWithAccount();
   assert.equal(useConsentStore.getState().accountChecked, true);
 
-  useSessionStore.setState({ isAuthenticated: prevAuth });
+  useSessionStore.setState({
+    isAuthenticated: prevAuth,
+    isAuthReady: prevReady,
+    authenticatedUserId: prevUserId,
+  });
 });

@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   buildDishHeroPhotos,
+  DISH_HERO_PHOTO_LIMIT,
+  isPromotablePublicReview,
   resolveDishHeroMedia,
   withoutRemovedReview,
 } from "@/features/detail/dishPage";
@@ -135,5 +137,23 @@ test("PKG-1.6: zero-photo dish promotes safety-checked public review photos with
     moderationState: idx === 0 ? "removed" : "approved",
     photos: [`https://cdn.hungry.sg/reviews/many-${idx}.jpg`],
   })) as unknown as Review[];
-  assert.equal(resolveDishHeroMedia(dish("", []), manyReviews).length, 8);
+  assert.equal(resolveDishHeroMedia(dish("", []), manyReviews).length, DISH_HERO_PHOTO_LIMIT);
+
+  assert.equal(DISH_HERO_PHOTO_LIMIT, 8);
+  assert.equal(isPromotablePublicReview({ moderationState: "hidden" }), false);
+  assert.equal(isPromotablePublicReview({ moderationState: "removed" }), false);
+  assert.equal(isPromotablePublicReview({ visibility: "private" }), false);
+  assert.equal(isPromotablePublicReview({ visibility: "public" }), true);
+  assert.equal(resolveDishHeroMedia(dish("https://cdn.hungry.sg/only.jpg")).length, 1);
+  assert.equal(
+    resolveDishHeroMedia(dish("", []), [
+      { id: "no-photos", visibility: "public" } as unknown as Review,
+      {
+        id: "dup-blocked",
+        visibility: "public",
+        photos: ["https://images.unsplash.com/photo-1"],
+      } as unknown as Review,
+    ]).length,
+    0,
+  );
 });

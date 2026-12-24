@@ -3,9 +3,12 @@ import test from "node:test";
 
 import { getDataRepository } from "@/lib/services/serviceProvider";
 import { useFoodCredStore } from "./useFoodCredStore";
-import { useMissionStore } from "./useMissionStore";
+import { singaporeMissionWeekKey, useMissionStore } from "./useMissionStore";
 
-test("useMissionStore delegates incrementProgress and syncs FoodCred when repository supports it", async () => {
+test("useMissionStore covers queries, concurrent loadMissions, repo incrementProgress, and fallback", async () => {
+  const weekKey = singaporeMissionWeekKey("u1", new Date("2026-12-23T00:00:00Z"));
+  assert.match(weekKey, /^u1:2026-12-21$/);
+
   const repo = getDataRepository() as unknown as {
     incrementMissionProgress?: (userId: string, missionType: string) => Promise<void>;
     listActiveMissions?: () => Promise<unknown[]>;
@@ -40,17 +43,32 @@ test("useMissionStore delegates incrementProgress and syncs FoodCred when reposi
   repo.getUserFoodCred = async () => ({ totalPoints: 42, levelIndex: 2 });
 
   try {
-    useMissionStore.setState({ missions: [], progressMap: {}, isLoaded: false, loadedKey: null });
+    useMissionStore.getState()._reset();
+    await Promise.all([
+      useMissionStore.getState().loadMissions("user-mission-cov"),
+      useMissionStore.getState().loadMissions("user-mission-cov"),
+    ]);
     await useMissionStore.getState().loadMissions("user-mission-cov");
+    assert.ok(useMissionStore.getState().getMission("m-repo-1"));
+    assert.ok(useMissionStore.getState().getProgress("m-repo-1"));
+    assert.equal(useMissionStore.getState().getActiveMissions().length, 1);
+
     await useMissionStore.getState().incrementProgress("user-mission-cov", "mark_tried");
     assert.equal(incremented, true);
     assert.equal(useMissionStore.getState().progressMap["m-repo-1"]?.currentCount, 1);
     assert.equal(useFoodCredStore.getState().totalPoints, 42);
+
+    // Fallback local increment path when repo.incrementMissionProgress is omitted.
+    repo.incrementMissionProgress = undefined;
+    useMissionStore.getState()._reset();
+    await useMissionStore.getState().loadMissions("user-mission-cov");
+    await useMissionStore.getState().incrementProgress("user-mission-cov", "mark_tried");
+    assert.equal(useMissionStore.getState().getCompletedMissions().length, 0);
   } finally {
     repo.incrementMissionProgress = origIncrement;
     repo.listActiveMissions = origMissions;
     repo.listUserMissionProgress = origProgress;
     repo.getUserFoodCred = origCred;
-    useMissionStore.setState({ missions: [], progressMap: {}, isLoaded: false, loadedKey: null });
+    useMissionStore.getState()._reset();
   }
 });
