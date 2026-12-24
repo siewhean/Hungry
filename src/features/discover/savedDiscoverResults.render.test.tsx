@@ -13,7 +13,7 @@ import {
 import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import { clearCachedDiscoverFeed } from "@/features/discover/feedCache";
 import { useDiscoverFeed } from "@/features/discover/useDiscoverFeed";
-import { CatalogReadError } from "@/lib/services/catalogReads";
+import { CatalogReadError, catalogProjectHost } from "@/lib/services/catalogReads";
 import {
   getServiceProvider,
   resetServiceProvider,
@@ -195,4 +195,19 @@ test("signing out removes the saved results", async () => {
   useSessionStore.getState().clearSession();
   await hydrateDiscoverSnapshot();
   assert.equal(peekHydratedDiscoverSnapshot(key), undefined);
+});
+
+test("signing out removes an older version's saved copy, even if the delete fails", async (context) => {
+  const legacyKey = `hungry:discover-snapshot:v1:${catalogProjectHost()}`;
+  await safeAsyncStorage.setItem(legacyKey, "older copy");
+  const remove = safeAsyncStorage.removeItem.bind(safeAsyncStorage);
+  context.mock.method(safeAsyncStorage, "removeItem", async (name: string) => {
+    await remove(name);
+    if (name === legacyKey) throw new Error("storage unavailable");
+  });
+
+  useSessionStore.getState().signOut();
+
+  assert.equal(await safeAsyncStorage.getItem(legacyKey), null);
+  assert.equal(useSessionStore.getState().isAuthenticated, false);
 });

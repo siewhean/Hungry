@@ -17,11 +17,22 @@ let hydratedSnapshot: StoredDiscoverSnapshot | null = null;
 let hydratingPromise: Promise<void> | null = null;
 /** Bumped by a clear, so a disk read already under way cannot bring the cleared copy back. */
 let clearCount = 0;
+let legacyRemovalStarted = false;
 
 function snapshotStorageKey(): string | null {
   const host = catalogProjectHost();
   if (!host) return null;
   return `hungry:discover-snapshot:v2:${host}`;
+}
+
+/** Earlier app versions saved under v1. That copy is never read, only removed. */
+function removeLegacySnapshot(): void {
+  const host = catalogProjectHost();
+  if (!host) return;
+  legacyRemovalStarted = true;
+  void Promise.resolve(safeAsyncStorage.removeItem(`hungry:discover-snapshot:v1:${host}`)).catch(
+    () => undefined,
+  );
 }
 
 /**
@@ -69,6 +80,7 @@ export function prefetchFeedDishImages(feed: DiscoveryLocationFeed): void {
 }
 
 export async function hydrateDiscoverSnapshot(): Promise<void> {
+  if (!legacyRemovalStarted) removeLegacySnapshot();
   if (hydratedSnapshot) return;
   const storageKey = snapshotStorageKey();
   if (!storageKey) return;
@@ -137,6 +149,7 @@ export function clearDiscoverSnapshotCache(): void {
   hydratedSnapshot = null;
   hydratingPromise = null;
   clearCount += 1;
+  removeLegacySnapshot();
   const storageKey = snapshotStorageKey();
   if (!storageKey) return;
   void Promise.resolve(safeAsyncStorage.removeItem(storageKey)).catch(() => undefined);

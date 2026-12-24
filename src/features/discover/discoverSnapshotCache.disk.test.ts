@@ -9,6 +9,7 @@ process.env.HUNGRY_DISABLE_ASYNC_STORAGE = "1";
 process.env.HUNGRY_DISABLE_SECURE_STORE = "1";
 
 const STORAGE_KEY = "hungry:discover-snapshot:v2:catalog.example.test";
+const LEGACY_KEY = "hungry:discover-snapshot:v1:catalog.example.test";
 const HOUR_MS = 60 * 60 * 1000;
 
 const entry = (index: number) => ({
@@ -29,6 +30,25 @@ async function load() {
   const { safeAsyncStorage } = await import("@/store/persistStorage");
   return { cache, storage: safeAsyncStorage };
 }
+
+test("the first restore removes an older version's copy without showing it", async (context) => {
+  const { cache, storage } = await load();
+  const copy = (key: string) => JSON.stringify({ key, savedAt: Date.now(), feed: feedOf(1) });
+  await storage.setItem(LEGACY_KEY, copy("older"));
+  await storage.setItem(STORAGE_KEY, copy("current"));
+  // The delete reports a failure: the restore carries on all the same.
+  const remove = storage.removeItem.bind(storage);
+  context.mock.method(storage, "removeItem", async (name: string) => {
+    await remove(name);
+    if (name === LEGACY_KEY) throw new Error("storage unavailable");
+  });
+
+  await cache.hydrateDiscoverSnapshot();
+
+  assert.equal(await storage.getItem(LEGACY_KEY), null);
+  assert.equal(cache.peekHydratedDiscoverSnapshot("older"), undefined);
+  assert.ok(cache.peekHydratedDiscoverSnapshot("current"));
+});
 
 test("a saved feed is cut to 40 dishes on disk and read back after a restart", async () => {
   const { cache, storage } = await load();
