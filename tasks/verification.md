@@ -131,6 +131,13 @@ Use the smallest check that matches the change risk.
 
 ### HOME-MEAL-PICKS-20261223
 
+2026-12-24, on the redesign branch, instead of the staging rehearsal (sh approved the skip for this change only):
+
+- Restore of live's 2026-12-24 schema on sh's Mac with 2,000 synthetic dishes: installs, smoke passes, the undo gives back an identical schema, installs again. Guests and signed-in people both get rows with live's missing guest grant reproduced. pgvector was replaced by text there; meal picks do not use it.
+- Cloud test database shaped like live, 342,000 dishes: installs in 41 s, smoke passes, undo exact. 54 calls (3 places, breakfast, lunch, dinner, guest and signed-in): 30 to 100 ms, 60 stalls each.
+- 3,712 unit tests (2 skipped) and 1,531 screen tests, typecheck, lint, migration safety, rate limits, N+1 and race checks pass.
+- Still open: speed on live's hardware, a phone.
+
 - Local PostgreSQL 16 + PostGIS with 342,000 menu rows: up 40-46 s (dish writes wait, reads do not), smoke passes, down then up repeats cleanly, 40-95 ms per call at 8 places.
 - Staging, read-only, with a shortened copy of the rules on the 45 nearest stalls with menus at 8 places: 236 dishes in the first tens for breakfast, lunch and dinner; no drinks or desserts, 7 snacks or sushi, 8 odd choices for breakfast. The rules were then corrected for loaded fries, carrot cake sticks, beef sushi, and wraps and kebabs at breakfast. Speed on staging was not measured.
 - Focused tests, the DiscoverEntryScreen render file (68), typecheck, N+1, race and rate-limit checks pass. Pending: staging rehearsal evidence, live menus.
