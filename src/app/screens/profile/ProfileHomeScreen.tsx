@@ -1152,7 +1152,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           </View>
 
           {/* 2x2 Overview Bento Grid */}
-          <View style={{ gap: spacing[2.5] }}>
+          <View testID="profile-follow-counts" style={{ gap: spacing[2.5] }}>
             <View style={{ flexDirection: "row", gap: spacing[2.5] }}>
               <HeroBentoStatCard
                 title="SAVED"
