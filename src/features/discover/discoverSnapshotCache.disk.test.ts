@@ -8,7 +8,7 @@ process.env.EXPO_PUBLIC_SUPABASE_URL = "https://catalog.example.test";
 process.env.HUNGRY_DISABLE_ASYNC_STORAGE = "1";
 process.env.HUNGRY_DISABLE_SECURE_STORE = "1";
 
-const STORAGE_KEY = "hungry:discover-snapshot:v1:catalog.example.test";
+const STORAGE_KEY = "hungry:discover-snapshot:v2:catalog.example.test";
 const HOUR_MS = 60 * 60 * 1000;
 
 const entry = (index: number) => ({
