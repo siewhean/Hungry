@@ -1381,3 +1381,5 @@ Executed the 7-phase audit remediation on `feat/ui-ux-redesign-liquid-glass`: St
 - 2026-12-24 20:00 SGT · Claude · PAGE-POLISH-202612 · claude/project-thread-7yw057 · Merged the newer redesign branch (kept its emailed-code sign-in) and did sh's four comments on the dish and stall pages: price and rating centred in their halves, photo number in one place on both pages, price range in the chip row, Directions and each icon in its own chip. sh approved merging PR #334. See verification PAGE-POLISH-202612.
 
 - 2026-12-24 19:50 SGT · Claude · PAGE-POLISH-202612 · claude/project-thread-7yw057 · Dish page: price and rating now start at the left of their halves, as sh asked. PR #334 merged into the redesign branch after #333 had gone to main, so this branch now carries the polish to main.
+
+- 2026-12-24 19:55 SGT · Claude · PAGE-POLISH-202612 · claude/project-thread-7yw057 · Dish and stall pages: Directions keeps its own chip and the other icons share one, as sh asked (`DetailActionBar`). Detail and component render tests 193, source contracts 26, 0 failures; typecheck clean. Opened at 390 light and 320 dark, 0 page errors.
