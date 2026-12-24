@@ -25,6 +25,18 @@ export function buildDishHeroPhotos(dish: DishDetail): string[] {
   return Array.from(new Set(photos)).slice(0, DISH_HERO_PHOTO_LIMIT);
 }
 
+/** Filters out the reported review and any reviews from blocked authors. */
+export function withoutRemovedReview(
+  reviews: readonly Review[],
+  removedId: string,
+  blockedAuthorIds: ReadonlySet<string>,
+): Review[] {
+  return reviews.filter(
+    (review) =>
+      review.id !== removedId && !(review.authorId && blockedAuthorIds.has(review.authorId)),
+  );
+}
+
 export function isPromotablePublicReview(review: {
   moderationState?: string;
   visibility?: string;
@@ -85,16 +97,4 @@ export function resolveDishHeroMedia(
     isAiGenerated: true,
     attribution: "Illustration",
   }));
-}
-
-/** Filters out the reported review and any reviews from blocked authors. */
-export function withoutRemovedReview(
-  reviews: readonly Review[],
-  removedId: string,
-  blockedAuthorIds: ReadonlySet<string>,
-): Review[] {
-  return reviews.filter(
-    (review) =>
-      review.id !== removedId && !(review.authorId && blockedAuthorIds.has(review.authorId)),
-  );
 }
