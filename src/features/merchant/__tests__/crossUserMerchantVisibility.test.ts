@@ -146,9 +146,8 @@ test("merchant reply to a diner interaction can be posted and removed cleanly", 
 });
 
 test("scheduled promotions default isAvailable to true and isStallsPick detects featured dishes", async () => {
-  const { validateMerchantPromotionInput } = await import(
-    "@/features/merchant/promotionValidation"
-  );
+  const { validateMerchantPromotionInput } =
+    await import("@/features/merchant/promotionValidation");
   const { isStallsPick } = await import("@/features/merchant/menuSections");
   const futureStart = new Date(Date.now() + 86_400_000).toISOString();
   const futureEnd = new Date(Date.now() + 3 * 86_400_000).toISOString();

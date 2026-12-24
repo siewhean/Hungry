@@ -18,7 +18,7 @@ test("every row of equal cards on Home settles on a whole card", () => {
   assert.equal(
     (read("src/app/screens/discover/DiscoverHomeScreen.tsx").match(/railSnapProps\(/g) ?? [])
       .length,
-    2,
+    3,
     "stall rails and the malls rail",
   );
   for (const file of [

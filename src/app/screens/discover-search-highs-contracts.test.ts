@@ -36,7 +36,7 @@ test("Discover follows the phone's location and offers to turn it on when it is 
     readArgs,
     /const needsAreaChoice = effective\.isApproximate && !location\.manualLocation/,
   );
-  assert.match(readArgs, /needsAreaChoice \? HOME_LAUNCH_AREA\.coordinate/);
+  assert.match(readArgs, /needsAreaChoice \? fallbackArea\.coordinate : effective\.coordinate/);
   assert.match(readArgs, /radiusMeters: DISCOVER_AREA_RADIUS_METERS/);
   assert.match(
     screen,
@@ -46,10 +46,7 @@ test("Discover follows the phone's location and offers to turn it on when it is 
     screen,
     /hasManualAreaPick \|\| needsDiscoverAreaChoice \? "Showing food in" : "You are at"/,
   );
-  assert.match(
-    screen,
-    /accessibilityLabel=\{hasManualAreaPick \? "Use current location" : "Turn on location"\}/,
-  );
+  assert.match(screen, /hasManualAreaPick \? "Use current location" : "Turn on location"/);
   // Round five: the place name in the header opens the area picker so the diner can browse another area.
   assert.match(screen, /Change location\./);
   assert.match(screen, /ManualLocationPicker/);

@@ -103,8 +103,8 @@ export function flushMutationOutbox(ownerId: string): Promise<void> {
       } catch (error) {
         if (generation !== startedIn) return;
         reportError(error, { area: "dish_mutation_outbox" });
-        const code = (error as { code?: string } | null)?.code;
-        if (code === "22023" || code === "23503" || code === "23514" || code === "P0002") {
+        const disposition = classifyOutboxSyncError(error);
+        if (disposition === "drop") {
           store.acknowledge(item.operationId);
           useUIStore.getState().showToast({
             message: "A saved or tried dish could no longer be synced.",
@@ -112,7 +112,7 @@ export function flushMutationOutbox(ownerId: string): Promise<void> {
           });
           continue;
         }
-        if (!isRetryableNetworkError(error)) {
+        if (disposition === "retry_warn") {
           useUIStore.getState().showToast({
             message: "Couldn't sync a saved or tried dish. Hungry will try again.",
             tone: "warning",
@@ -146,4 +146,13 @@ export function overlayPendingDishMembership(
     else result.delete(dishId);
   }
   return [...result];
+}
+
+/** Classifies outbox sync errors into permanent constraint drops vs. silent/warned retries. */
+export function classifyOutboxSyncError(error: unknown): "drop" | "retry_silent" | "retry_warn" {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === "22023" || code === "23503" || code === "23514" || code === "P0002") {
+    return "drop";
+  }
+  return isRetryableNetworkError(error) ? "retry_silent" : "retry_warn";
 }

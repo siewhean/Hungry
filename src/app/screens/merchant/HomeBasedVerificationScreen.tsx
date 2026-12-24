@@ -396,7 +396,11 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
 
       <View
         style={[
-          { padding: spacing[4], borderTopWidth: 1, paddingBottom: Math.max(insets.bottom, spacing[4]) },
+          {
+            padding: spacing[4],
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, spacing[4]),
+          },
           { borderTopColor: palette.border, backgroundColor: palette.bg },
         ]}
       >

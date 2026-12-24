@@ -14,6 +14,7 @@ import { Controller, useForm } from "react-hook-form";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
+import { Mascot } from "@/components/onboarding/Mascot";
 import { AppText, Button, Input, AppSymbol, SegmentedPillControl } from "@/components/ui";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { AUTH_EYE_BUTTON_STYLE } from "@/app/screens/auth/authEyeButton";
@@ -378,16 +379,26 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             <OnboardingProgress step="account" />
           </View>
 
-          {/* Header */}
-          <View style={{ marginBottom: spacing[6] }}>
-            <OnboardingHeader
-              title="Save your taste profile"
-              subtitle={
-                framing === "test"
-                  ? "Create an account to keep your taste profile and the dishes picked for you."
-                  : "Create an account to keep your preferences and discover more."
-              }
-            />
+          {/* Header with Bao */}
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              gap: spacing[3],
+              marginBottom: spacing[6],
+            }}
+          >
+            <Mascot pose="heart" size={64} />
+            <View style={{ flex: 1 }}>
+              <OnboardingHeader
+                title="Save your taste profile"
+                subtitle={
+                  framing === "test"
+                    ? "Create an account to keep your taste profile and the dishes picked for you."
+                    : "Create an account to keep your preferences and discover more."
+                }
+              />
+            </View>
           </View>
 
           {/* Tab switcher */}

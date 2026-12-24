@@ -335,6 +335,7 @@ async function attachBatchedPhotoUrls(
   const signedBySubmissionId = new Map<string, string>();
   for (const [bucket, items] of byBucket.entries()) {
     const paths = items.map((item) => item.path);
+    // n-plus-one-ok: batched createSignedUrls grouped per storage bucket
     const { data: signedRows } = await client.storage.from(bucket).createSignedUrls(paths, 3600);
     if (!Array.isArray(signedRows)) continue;
     const urlByPath = new Map<string, string>();

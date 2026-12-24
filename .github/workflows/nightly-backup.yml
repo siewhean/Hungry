@@ -1,12 +1,13 @@
 name: Nightly backup
 
-# Takes an encrypted copy of production every night and checks how full the free plan is.
+# On demand only. Production moved to the OCI VM on 2026-12-08, and the VM now takes the nightly
+# backup itself (ops/oci/hungry-prod/backup/run-nightly.sh, which emails the owner when a night goes
+# wrong). This workflow still points at the frozen hosted project, and its BACKUP_DB_URL secret was
+# never set, so its nightly schedule failed every night from 2026-11-18. Run it by hand only to take
+# a last copy of hosted prod before that project is deleted.
 # Setup (two secrets, a read-only database login, the age key): supabase/manual/nightly-backup.md
-# Schedules only run from the default branch, so nothing happens until this is merged.
 
 on:
-  schedule:
-    - cron: "40 18 * * *" # 02:40 Singapore time
   workflow_dispatch:
 
 permissions:

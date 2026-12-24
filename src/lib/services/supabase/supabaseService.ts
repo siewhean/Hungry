@@ -48,6 +48,7 @@ import {
   listDiscoveryFeedByLocationViaRpc,
   listDishesByVenueViaRpc,
   listDishesByVenuePageViaRpc,
+  listDishesForVenuesViaBatch,
   listPopularNearbyViaRpc,
   listStallMenuPageViaRpc,
   listVenuesByBuildingViaRpc,
@@ -4276,11 +4277,10 @@ export const supabaseService: HungryService = {
       if (!options?.legacy) return getStallHeaderViaRpc(id);
       const scope = catalogRequestScope();
       try {
-        const [venue, dietaryTags] = await Promise.all([
-          getLegacyStallHeaderViaRpc(id),
-          getVenueDietaryTags(id),
-        ]);
-        return venue && dietaryTags?.length ? { ...venue, dietaryTags } : venue;
+        const venue = await getLegacyStallHeaderViaRpc(id);
+        if (!venue || venue.dietaryTags?.length) return venue;
+        const dietaryTags = await getVenueDietaryTags(id);
+        return dietaryTags?.length ? { ...venue, dietaryTags } : venue;
       } catch (error) {
         requireCurrentCatalogScope(scope);
         const cached = getCachedLegacyStallHeader(id, error);
@@ -4560,6 +4560,8 @@ export const supabaseService: HungryService = {
     },
 
     listStallMenuPage: listStallMenuPageViaRpc,
+    listDishesForVenues: (venueIds, options) =>
+      listDishesForVenuesViaBatch(venueIds, undefined, options?.limit),
     listDiscoveryFeedByLocation: listDiscoveryFeedByLocationViaRpc,
     enrichDiscoveryFeed: enrichDiscoveryFeedViaRpc,
 

@@ -43,6 +43,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [index, setIndex] = useState(0);
+  const [heartCount, setHeartCount] = useState(0);
   const x = useRef(new Animated.Value(0)).current;
   const busyRef = useRef(false);
 
@@ -76,6 +77,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
     if (liked) confirmHaptic();
     else selectHaptic();
     useOnboardingAnswersStore.getState().recordSwipe(dish.id, liked);
+    if (liked) setHeartCount((count) => count + 1);
     const finish = () => {
       x.setValue(0);
       busyRef.current = false;
@@ -142,6 +144,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
         small
         pose="thinking"
         lineId="swipe"
+        reactionKey={heartCount}
         text="Would you eat this? Swipe right for yes, left for no."
       />
 

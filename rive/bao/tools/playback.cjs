@@ -53,36 +53,42 @@ async function check(browser,slug,tier){
       if(key>=0&&(record||[0,16,51,88].includes(key)))frames[key]=canvas.toDataURL().split(',')[1]
     }
     advance(0)
+    // Sample inside each frame so float time accumulation cannot pick the preceding tile.
+    advance(1/120)
     sample(-1)
-    const start=canvas.toDataURL()
-    let glances=0
-    for(let i=1;i<=180;i++){
-      advance(1/30)
-      sample(-1)
-      if([16,48,125].includes(i)&&canvas.toDataURL()!==start)glances++
-    }
-    if(canvas.toDataURL()!==start||glances!==3)throw Error('Idle did not animate and loop '+[glances,start.length,canvas.toDataURL().length,history,soleMin,soleMax])
     for(let i=0;i<90;i++){
       if(i===30)instance.trigger('onTap').trigger()
       if(i)advance(1/30)
       sample(i)
     }
+    // Complete each gesture before the next press. Alternate native click and binding.
+    let frame=90
+    for(const [event,count] of [['click',78],['onTap',42],['click',48]]){
+      if(event==='click'){sm.pointerDown(256,256,0);sm.pointerUp(256,256,0)}
+      else instance.trigger(event).trigger()
+      const atRest=canvas.toDataURL()
+      for(let i=0;i<count;i++){
+        advance(1/30);sample(frame++)
+        if(i===16&&canvas.toDataURL()===atRest)throw Error('No gesture response')
+      }
+    }
     instance.trigger('onEquip').trigger()
     for(let i=0;i<62;i++)advance(1/30)
-    sm.pointerDown(256,256,0);sm.pointerUp(256,256,0)
-    for(let i=0;i<62;i++)advance(1/30)
+    // Leave the machine alone. Every six seconds the next greeting should start.
+    for(let i=0;i<720;i++)advance(1/30)
     return {history,frames,maxJump,soleMin,soleMax}
   },{riv:load('output/'+tier+'/bao-'+slug+'.riv'),wasm:load(runtime+'/rive.wasm'),record:tier==='full'})
   assert.deepEqual(errors,[])
   const {history,frames,maxJump,soleMin,soleMax}=report
-  assert.deepEqual(history,['Idle','React','Idle','React','Idle','React','Idle'])
+  assert.deepEqual(history,['Idle','React','Idle','Wave','Idle','Wink','Idle','Cheer','Idle','React','Idle',
+    'Wave','Idle','Wink','Idle','Cheer','Idle'])
   const scores=[]
   for(const [key,data] of Object.entries(frames)){
     const bytes=Buffer.from(data,'base64')
     if(tier==='full')fs.writeFileSync(path.join(dir,slug+'-'+key+'.png'),bytes)
     if(!['0','16','51','88'].includes(key))continue
-    const id=({0:0,16:3,51:47,88:0})[key]
-    const plate=sharp('projects/'+slug+'/poses.webp').extract({left:id%8*512,top:Math.floor(id/8)*512,width:512,height:512})
+    const id=({0:45,16:91,51:127,88:49})[key]
+    const plate=sharp('projects/'+slug+'/poses.webp').extract({left:id%16*512,top:Math.floor(id/16)*512,width:512,height:512})
     const rgb=img=>img.flatten({background:'#fff6ef'}).raw().toBuffer()
     const a=await rgb(sharp(bytes)),b=await rgb(plate)
     const mae=a.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)/a.length
@@ -92,7 +98,7 @@ async function check(browser,slug,tier){
   assert(soleMax-soleMin<=2)
   assert(maxJump<=3)
   assert(Math.max(...scores)<(tier==='full'?1.5:4))
-  return {slug,tier,history,idleLoopFrames:180,maxSilhouetteDelta:maxJump,plantedToeRange:[soleMin,soleMax],meanErrors:scores}
+  return {slug,tier,history,autoTestSeconds:24,maxSilhouetteDelta:maxJump,plantedToeRange:[soleMin,soleMax],meanErrors:scores}
  }finally{await page.close()}
 }
 async function run(){
@@ -109,7 +115,7 @@ async function run(){
  const stack=looks.map((_,i)=>'[p'+i+']').join('')+'hstack=inputs=5,scale=1920:384:flags=lanczos'
  const result=spawnSync(ff,['-loglevel','error','-y',...args,'-filter_complex',filters+';'+stack,'-c:v','libx264','-pix_fmt','yuv420p','-crf','15','-movflags','+faststart','review/Bao-Rive.mp4'],{stdio:'inherit'})
  assert.equal(result.status,0)
- const images=[0,51].flatMap((key,row)=>looks.map((slug,i)=>({input:path.join(dir,slug+'-'+key+'.png'),left:512*i,top:512*row})))
- await sharp({create:{width:2560,height:1024,channels:3,background:'#fff6ef'}}).composite(images).jpeg({quality:96}).toFile('review/poses.jpg')
+ const images=[0,51,115,184,226].flatMap((key,row)=>looks.map((slug,i)=>({input:path.join(dir,slug+'-'+key+'.png'),left:512*i,top:512*row})))
+ await sharp({create:{width:2560,height:2560,channels:3,background:'#fff6ef'}}).composite(images).jpeg({quality:96}).toFile('review/poses.jpg')
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

@@ -348,7 +348,7 @@ test("visibility uses a radio sheet, not Alert buttons or a check glyph; there i
   const screen = settings();
   // iOS owns appearance and Reduce Motion; Settings only follows them (HIG: no redundant copies).
   assert.doesNotMatch(screen, /title="Theme"|label="Theme"|label="Reduce motion"/);
-  assert.match(screen, /<SettingsChoiceSheet[\s\S]*title="Profile visibility"/);
+  assert.match(screen, /label="Profile visibility"[\s\S]*value="Public"/);
   assert.doesNotMatch(screen, /✓/);
   const sheet = read("src/components/settings/SettingsChoiceSheet.tsx");
   assert.match(sheet, /accessibilityRole="radio"/);

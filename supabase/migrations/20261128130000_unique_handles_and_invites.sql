@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/unique_handles_and_invites.sql
 -- Public identity and single-credit first-signup attribution. Account-owned writes
 -- go through locked RPCs; the existing profile column grants exclude these columns.

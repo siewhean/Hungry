@@ -6,6 +6,7 @@ import { act } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { DishDetailScreenV2 } from "@/app/screens/detail/DishDetailScreenV2";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import {
   resetExperimentSession,
@@ -161,6 +162,7 @@ test("returning to the dish page reloads its reviews and the dish (DISH-1, X6)",
 
   // The diner writes a review in the editor, then comes back to the still-mounted page.
   reviews.current = [review("r-new", useProfileStore.getState().profile.id, "Wei Ming")];
+  noteReviewWritten();
   await emit("blur");
   await emit("focus");
   await view.settle();
@@ -390,25 +392,7 @@ for (const outcome of ["missing", "failed"] as const) {
   });
 }
 
-test("a legacy catalog card whose dish page can't be found opens the catalog record instead", async () => {
-  stubReviews([]);
-  stubLiveDishReads({ getDish: async () => undefined });
-  const view = await renderScreen(DishDetailScreenV2 as never, {
-    name: "DishDetail",
-    params: {
-      dishId: "catalog-only-dish",
-      source: "search",
-      catalogFallback: { releaseId: "r-7" },
-    },
-  });
-  assert.deepEqual(view.navigation.calls.find((call) => call.method === "replace")?.args, [
-    "CatalogRawDetail",
-    { kind: "dish", id: "catalog-only-dish", releaseId: "r-7" },
-  ]);
-  assert.doesNotMatch(view.text(), /We can't find this dish/);
-});
-
-test("a strict missing result cannot reopen the dish from a catalog release or prefill", async () => {
+test("a strict missing result cannot reopen the dish from the card's prefill", async () => {
   stubReviews([]);
   stubLiveDishReads({ getDishDetail: async () => undefined });
   const view = await renderScreen(DishDetailScreenV2 as never, {
@@ -417,7 +401,6 @@ test("a strict missing result cannot reopen the dish from a catalog release or p
       dishId: "archived-dish",
       source: "search",
       prefill: { name: "Previously visible dish", venueId: "previous-stall" },
-      catalogFallback: { releaseId: "r-7" },
     },
   });
   assert.match(view.text(), /We can't find this dish/);
@@ -428,7 +411,7 @@ test("a strict missing result cannot reopen the dish from a catalog release or p
   );
 });
 
-test("without a catalog fallback, or when the read failed, the dish page keeps its own states", async () => {
+test("a missing dish and a failed read keep the dish page's own states", async () => {
   stubReviews([]);
   stubLiveDishReads({ getDish: async () => undefined });
   let view = await renderScreen(DishDetailScreenV2 as never, {
@@ -446,13 +429,13 @@ test("without a catalog fallback, or when the read failed, the dish page keeps i
   });
   view = await renderScreen(DishDetailScreenV2 as never, {
     name: "DishDetail",
-    params: { dishId: "offline-dish", catalogFallback: {} },
+    params: { dishId: "offline-dish" },
   });
   assert.match(view.text(), /Couldn't load this dish/);
   assert.equal(
     view.navigation.calls.filter((call) => call.method === "replace").length,
     0,
-    "a network failure offers Try again, not the catalog record",
+    "a network failure offers Try again",
   );
 });
 

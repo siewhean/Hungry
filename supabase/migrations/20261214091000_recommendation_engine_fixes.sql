@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/recommendation_engine_fixes.sql
 -- Recommendation engine & onboarding taste-seeding fixes (local migration).
 

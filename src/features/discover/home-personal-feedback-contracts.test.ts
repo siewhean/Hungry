@@ -28,7 +28,7 @@ test("Not for me records a dismissed taste interaction and confirms with a toast
 test("hidden dishes and muted food types are applied to every rail's source collections", () => {
   const home = readRepoFile(HOME);
   assert.match(home, /buildFoodHistory\(foodHistoryRows\)\.dismissedDishIds/);
-  assert.match(home, /applyFeedbackToBites\(allBiteCollections\./);
+  assert.match(home, /applyFeedbackToBites\(list, options\)/);
   assert.match(home, /dismissedDishIds\.has\(dish\.id\)/, "mall mode drops hidden dishes too");
 });
 

@@ -31,7 +31,7 @@ nav button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px va
 <body>
 <main>
 <header><h1><span>Hungry</span> / Bao</h1>
-<div class="controls" style="margin:0"><select id="size" aria-label="Artwork resolution"><option value="full">Full · 512 px</option><option value="compact">Compact · 256 px</option></select>
+<div class="controls" style="margin:0"><select id="size" aria-label="Artwork resolution"><option value="full">Full · 512 px</option><option value="compact">Compact · 192 px</option></select>
 <button class="small" id="theme" aria-pressed="false">Dark</button></div></header>
 <div id="stage"><canvas id="bao" width="512" height="512" role="button" tabindex="0" aria-label="Play Bao’s reaction"></canvas></div>
 <p id="info" role="status">Loading Bao…</p>
@@ -69,7 +69,7 @@ function select(slug,equip=false){
    onLoad(){
     if(id!==serial)return
     by('pause').disabled=by('react').disabled=false
-    by('info').textContent=name+' · '+(buffer.byteLength/1000000).toFixed(2)+' MB · Tap Bao to react'
+    by('info').textContent=name+' · '+(buffer.byteLength/1000000).toFixed(2)+' MB · Tap Bao for a surprise'
     if(paused)requestAnimationFrame(()=>{if(id===serial)play(false)})
     else if(equip)actor.viewModelInstance.trigger('onEquip').trigger()
    },

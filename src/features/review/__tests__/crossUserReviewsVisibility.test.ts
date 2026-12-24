@@ -3,7 +3,11 @@ import test from "node:test";
 
 import { isGuestShareUrl } from "@/app/navigation/linking";
 import { resolveDishHeroMedia } from "@/features/detail/dishPage";
-import { buildReviewSummary, filterReviews, sortReviews } from "@/features/detail/dishReviewSummary";
+import {
+  buildReviewSummary,
+  filterReviews,
+  sortReviews,
+} from "@/features/detail/dishReviewSummary";
 import { isOwnReview, normalizeReviewPatch } from "@/features/review/reviewEdit";
 import { hungryService } from "@/lib/services/mock/mockService";
 import type { DishDetail, Review } from "@/types/domain";
@@ -253,7 +257,10 @@ test("mock submitReview persists to recent feed and recomputes dish rating on ed
     clientReviewId,
   });
 
-  const feed = await hungryService.reviews.listRecentReviews({ dishIds: [targetDish.id], limit: 20 });
+  const feed = await hungryService.reviews.listRecentReviews({
+    dishIds: [targetDish.id],
+    limit: 20,
+  });
   assert.ok(feed.some((entry) => entry.review.id === clientReviewId));
 
   await hungryService.reviews.updateReview(clientReviewId, { rating: 3, text: "Still good." });

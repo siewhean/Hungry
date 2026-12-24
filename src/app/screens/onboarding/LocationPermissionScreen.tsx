@@ -3,6 +3,7 @@ import { AppState, Linking, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useEffect, useState } from "react";
 
+import { Mascot } from "@/components/onboarding/Mascot";
 import {
   AppSymbol,
   type AppSymbolName,
@@ -11,7 +12,6 @@ import {
   Card,
   CircularGlassButton,
 } from "@/components/ui";
-import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -27,8 +27,6 @@ import {
 } from "./layoutConstants";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "LocationPermission">;
-
-const locationPermissionsGraphic = require("../../../../assets/images/location-permissions-graphic.png");
 
 const FEATURE_ROWS = [
   {
@@ -64,7 +62,7 @@ const COMPACT_ROW_TITLES: Record<string, string> = {
 };
 
 export function LocationPermissionScreen({ navigation }: Props) {
-  const { palette, radii, shadows, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const grantLocation = useLocationStore((state) => state.grantLocation);
   const manualLocation = useLocationStore((state) => state.manualLocation);
   const [isContinuing, setIsContinuing] = useState(false);
@@ -205,17 +203,9 @@ export function LocationPermissionScreen({ navigation }: Props) {
           }}
         >
           <View style={{ gap: spacing[2] }}>
-            <AccessibleImage
-              source={locationPermissionsGraphic}
-              contentFit="contain"
-              decorative
-              style={{
-                alignSelf: "center",
-                height: compact ? spacing[16] + spacing[2] : spacing[20] + spacing[4],
-                width: "100%",
-                maxWidth: 230,
-              }}
-            />
+            <View style={{ alignItems: "center" }}>
+              <Mascot pose="clipboard" size={compact ? 104 : 132} testID="location-bao-mascot" />
+            </View>
             <OnboardingHeader
               title="Discover the best bites around you."
               subtitle="We use your location to show stalls near you. You can change it anytime."
@@ -262,7 +252,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
               label="Open settings"
               accessibilityHint="Opens Settings to turn on location for Hungry"
               onPress={openSettings}
-              style={shadows.floating}
+              variant="secondary"
             />
           ) : (
             <Button
@@ -272,7 +262,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
               }
               onPress={onContinue}
               loading={isContinuing}
-              style={shadows.floating}
+              variant={manualLocation ? "primary" : "secondary"}
             />
           )}
           {/* An area is picked, so Continue leads; Settings stays one tap away. */}

@@ -7,6 +7,8 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { mergeDietaryPreferences, recalibrateTasteProfile } from "@/lib/ai/tasteEngine";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { useLocationStore } from "@/store/useLocationStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import {
   type ProvisionalOnboardingMigration,
   takeGuestSnapshotForSignIn,
@@ -77,8 +79,14 @@ function tasteProfilesMatch(left: TasteProfile, right: TasteProfile) {
     left.fatAffinity === right.fatAffinity &&
     left.textureArchetype === right.textureArchetype &&
     left.neophiliaIndex === right.neophiliaIndex &&
-    left.spiceSeeking === right.spiceSeeking
+    left.spiceSeeking === right.spiceSeeking &&
+    left.foodOpenness === right.foodOpenness
   );
+}
+
+const DEFAULT_DISPLAY_NAMES = new Set(["", "guest", "hungry diner", "diner", "alex tan"]);
+function isDefaultDisplayName(name?: string): boolean {
+  return DEFAULT_DISPLAY_NAMES.has((name ?? "").trim().toLowerCase());
 }
 
 function hasMeaningfulProvisionalTaste(profile: UserProfile, tasteProfile: TasteProfile) {
@@ -113,7 +121,13 @@ function resolveOnboardingTaste(
   if (provisional.resolvedTasteProfile) return provisional.resolvedTasteProfile;
   if (!provisional.tasteProfile) return undefined;
   if (hasNoSavedTaste(serverProfile)) return provisional.tasteProfile;
-  return recalibrateTasteProfile(savedTasteProfile(serverProfile), provisional.tasteProfile);
+  const recalibrated = recalibrateTasteProfile(
+    savedTasteProfile(serverProfile),
+    provisional.tasteProfile,
+  );
+  return provisional.tasteProfile.foodOpenness !== undefined
+    ? { ...recalibrated, foodOpenness: provisional.tasteProfile.foodOpenness }
+    : recalibrated;
 }
 
 function resolveOnboardingDietaryPreferences(
@@ -148,10 +162,12 @@ function createProvisionalMigration(
     return undefined;
   }
 
+  const onboardingName = useOnboardingAnswersStore.getState().displayName.trim();
   return {
     userId,
     onboardingVersion: 1,
     capturedAt: new Date().toISOString(),
+    ...(onboardingName ? { displayName: onboardingName } : {}),
     tasteProfile: hasMeaningfulProvisionalTaste(profile, tasteProfile) ? tasteProfile : undefined,
     dietaryPreferences: [...profile.dietaryPreferences],
     // A single answer: the new onboarding budget replaces a saved one.
@@ -173,8 +189,14 @@ export function mergeServerProfileWithProvisional(
   const tasteProfile = resolveOnboardingTaste(serverProfile, provisional);
   const dietaryPreferences = resolveOnboardingDietaryPreferences(serverProfile, provisional);
 
+  const resolvedDisplayName =
+    provisional.displayName && isDefaultDisplayName(serverProfile.displayName)
+      ? provisional.displayName
+      : serverProfile.displayName;
+
   return {
     ...serverProfile,
+    displayName: resolvedDisplayName,
     tasteVector: tasteProfile?.vector ?? serverProfile.tasteVector,
     tasteProfile: tasteProfile ?? serverProfile.tasteProfile,
     dietaryPreferences: dietaryPreferences ?? serverProfile.dietaryPreferences,
@@ -228,6 +250,18 @@ export async function runProvisionalOnboardingMigration(
       writeWithRetries(
         "dietary_preferences",
         () => operations.updateDietaryPreferences(dietaryPreferences),
+        delays,
+      ),
+    );
+  }
+  if (provisional.displayName && isDefaultDisplayName(profileReady.displayName)) {
+    const nextName = provisional.displayName;
+    pendingWrites.push(() =>
+      writeWithRetries(
+        "display_name",
+        async () => {
+          await getHungryService().profile.updateProfile({ displayName: nextName });
+        },
         delays,
       ),
     );
@@ -287,6 +321,7 @@ export async function applySignedInProfile(
   sessionProfile: UserProfile,
   options: ApplySignedInProfileOptions = {},
 ): Promise<ProfileMigrationResult> {
+  usePreferenceV3Store.getState().adoptGuestPreferences(sessionProfile.id);
   const profileState = useProfileStore.getState();
   const provisionalFromStore = profileState.provisionalOnboardingMigration;
   // The auth listener may already have replaced the onboarding (guest) profile;

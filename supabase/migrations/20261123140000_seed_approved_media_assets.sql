@@ -1,3 +1,5 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
+-- smoke: none data-only seed of 398 approved AI dish media assets into public.media_assets
 -- Seeding 398 approved AI dish media assets into public.media_assets
 insert into public.media_assets (
   id, provider, bucket, object_key, thumbnail_key, content_sha256,

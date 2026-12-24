@@ -10,7 +10,9 @@ type DiscoverLocationInput = Pick<
   ReturnType<typeof useLocationStore.getState>,
   "permission" | "currentLocation" | "manualCoordinate" | "manualLocation"
 > &
-  Partial<Pick<ReturnType<typeof useLocationStore.getState>, "manualPlaceName">>;
+  Partial<Pick<ReturnType<typeof useLocationStore.getState>, "manualPlaceName">> & {
+    usualAreaIds?: readonly string[];
+  };
 
 /**
  * The place and size of the read Home makes for a diner, from where they are. Home and the
@@ -20,7 +22,8 @@ type DiscoverLocationInput = Pick<
 export function getDiscoverReadArgs(location: DiscoverLocationInput) {
   const effective = getEffectiveLocation(location);
   const needsAreaChoice = effective.isApproximate && !location.manualLocation;
-  const coordinate = needsAreaChoice ? HOME_LAUNCH_AREA.coordinate : effective.coordinate;
+  const fallbackArea = usualAreasFor(location.usualAreaIds ?? [])[0] ?? HOME_LAUNCH_AREA;
+  const coordinate = needsAreaChoice ? fallbackArea.coordinate : effective.coordinate;
   return {
     // GPS jitter must not refetch Discover: reads are keyed on a ~200m grid cell.
     geoCellLatitude:
@@ -34,7 +37,7 @@ export function getDiscoverReadArgs(location: DiscoverLocationInput) {
     // area (Jurong West is Jurong Point), not on the place the diner chose.
     areaName: location.manualPlaceName
       ? undefined
-      : (location.manualLocation ?? (needsAreaChoice ? HOME_LAUNCH_AREA.name : undefined)),
+      : (location.manualLocation ?? (needsAreaChoice ? fallbackArea.name : undefined)),
     radiusMeters: DISCOVER_AREA_RADIUS_METERS,
     needsAreaChoice,
   };

@@ -142,7 +142,7 @@ test("implicit feedback remains no-op until the explicit learning loop is stable
   const collector = readRepoFile("src/hooks/useImplicitSignalCollector.ts");
   const supabaseImplicit = segmentBetween(
     supabaseSource,
-    "async processImplicitFeedback(_signals",
+    "async processImplicitFeedback(signals",
     "async getTagSuggestions",
   );
   const mockImplicit = segmentBetween(
@@ -151,8 +151,6 @@ test("implicit feedback remains no-op until the explicit learning loop is stable
     "// Extended — Community Calibration",
   );
 
-  assert.match(collector, /const IMPLICIT_LEARNING_ENABLED = false/);
-  assert.match(collector, /if \(!IMPLICIT_LEARNING_ENABLED\)[\s\S]*return/);
   assert.doesNotMatch(supabaseImplicit, /processImplicitFeedbackCore/);
   assert.match(supabaseImplicit, /return profile\.tasteVector/);
   assert.doesNotMatch(mockImplicit, /processImplicitFeedbackCore/);

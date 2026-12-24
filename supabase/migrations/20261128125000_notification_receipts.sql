@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/wave2_notification_receipts.sql
 -- Acceptance is distinct from provider receipt confirmation; neither proves device delivery.
 alter table public.notification_jobs drop constraint if exists notification_jobs_status_check;

@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/saved_list_reorder_locks.sql
 -- Retain the current public RPC contracts and their parent-row locks. Take each
 -- list's transaction lock after its existing authorization and parent lock, then

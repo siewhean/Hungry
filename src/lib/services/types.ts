@@ -1276,6 +1276,10 @@ export interface HungryService {
       metadata?: Record<string, string | number | boolean | null>;
     }): Promise<void>;
     listDishesByVenue(venueId: string): Promise<DishDetail[]>;
+    listDishesForVenues?(
+      venueIds: readonly string[],
+      options?: { limit?: number },
+    ): Promise<Record<string, DishDetail[]>>;
     /**
      * A stall's menu one page at a time, so the first dishes show at once. With no cursor it
      * returns the page that comes with the venue detail. Throws when a page cannot be read,

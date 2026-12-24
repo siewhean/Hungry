@@ -6,6 +6,7 @@ import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
 import { AppText, Button, Chip } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
+import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
 import {
   MEAL_KEYS,
@@ -18,6 +19,9 @@ import {
 } from "@/features/onboarding/mealTimes";
 import { tapHaptic } from "@/lib/haptics";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { reportError } from "@/lib/monitoring/reportError";
+import { useSessionStore } from "@/store/useSessionStore";
+import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 
@@ -27,9 +31,10 @@ type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingMealTim
  * Screen 5: which meals the person usually eats out, and when. The lunch and dinner times set when
  * the meal-picks push arrives. Optional; Continue is always on.
  */
-export function OnboardingMealTimesScreen({ navigation }: Props) {
+export function OnboardingMealTimesScreen({ navigation, route }: Props) {
   useOnboardingScreenViewed("meal-times");
   const { spacing } = useHungryTheme();
+  const isSettings = route.params?.mode === "settings";
   const [times, setTimes] = useState<MealTimes>(
     () => useOnboardingAnswersStore.getState().mealTimes,
   );
@@ -37,6 +42,20 @@ export function OnboardingMealTimesScreen({ navigation }: Props) {
   const next = () => {
     tapHaptic();
     useOnboardingAnswersStore.getState().setMealTimes(times);
+    if (isSettings) {
+      const userId = useSessionStore.getState().authenticatedUserId;
+      if (userId) {
+        void flushOnboardingAnswers(userId).catch((error) => {
+          reportError(error, {
+            screen: "onboarding_meal_times",
+            action: "flush_onboarding_answers",
+          });
+        });
+      }
+      useUIStore.getState().showToast({ message: "Meal times updated.", tone: "success" });
+      navigation.goBack();
+      return;
+    }
     navigation.navigate(nextOnboardingRoute("OnboardingMealTimes", true));
   };
 
@@ -44,7 +63,7 @@ export function OnboardingMealTimesScreen({ navigation }: Props) {
     <OnboardingFrame
       screen="meal-times"
       onBack={() => navigation.goBack()}
-      footer={<Button label="Continue" onPress={next} />}
+      footer={<Button label={isSettings ? "Save" : "Continue"} onPress={next} />}
     >
       <MascotLine pose="clipboard" lineId="meal-times" text="When do you usually eat out?" />
       <AppText variant="bodySmall" tone="secondary">

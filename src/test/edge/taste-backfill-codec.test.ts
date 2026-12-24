@@ -3,10 +3,11 @@ import { describe, it } from "node:test";
 
 import {
   buildUpsertSql,
-  buildWebChatPrompt,
   expandScoredArchetypes,
   parseWebChatResponse,
 } from "../../../scripts/taste/batchCodec";
+
+import { assignOpaqueIds, buildUntrustedWebChatPrompt } from "../../../scripts/taste/safety.mjs";
 
 describe("Option B batchCodec", () => {
   it("parses compact fenced JSON responses and verbose JSON responses", () => {
@@ -101,15 +102,23 @@ describe("Option B batchCodec", () => {
   });
 
   it("formats a self-contained web-chat prompt", () => {
-    const prompt = buildWebChatPrompt(1, 5, [
+    const idItems = assignOpaqueIds([
       {
         archetypeKey: "laksa::Noodles",
         canonicalName: "laksa",
-        foodCategory: "Noodles",
-        sampleVenue: "Qi Ji",
+        category: "Noodles",
+        venue: "Qi Ji",
       },
     ]);
-    assert.ok(prompt.includes('k="laksa::Noodles"'));
+    const prompt = buildUntrustedWebChatPrompt({
+      batchNumber: 1,
+      totalBatches: 5,
+      systemPrompt: "Score the taste axes.",
+      idItems,
+    });
+    assert.ok(prompt.includes(JSON.stringify(idItems[0]!.id)));
+    assert.ok(!prompt.includes("laksa::Noodles"));
+    assert.match(prompt, /untrusted data/);
     assert.ok(prompt.includes("OUTPUT Format") === false);
     assert.ok(prompt.includes("Output Format"));
   });

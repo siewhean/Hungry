@@ -66,6 +66,7 @@ export function TasteSliderQuizScreen({ navigation, route }: Props) {
     stored ? draftFromStoredQuiz(stored).values[TASTE_SLIDER_ORDER[index]!] : NEUTRAL_SLIDER_VALUE,
   );
   const finishedRef = useRef(false);
+  const [tastePicks, setTastePicks] = useState(0);
 
   const key = TASTE_SLIDER_ORDER[index]!;
   const axis = TASTE_SLIDER_AXES[key];
@@ -177,6 +178,7 @@ export function TasteSliderQuizScreen({ navigation, route }: Props) {
         small
         pose={poseForScreen(tasteFlowScreenAt(index))}
         lineId={`taste-${key}`}
+        reactionKey={tastePicks}
         text={axis.question}
       />
 
@@ -192,7 +194,10 @@ export function TasteSliderQuizScreen({ navigation, route }: Props) {
           value={draft.values[key]}
           unset={!answered}
           onMove={setLiveValue}
-          onSettle={(value) => setDraft((current) => answerTaste(current, key, value))}
+          onSettle={(value) => {
+            if (!answered || value !== draft.values[key]) setTastePicks((count) => count + 1);
+            setDraft((current) => answerTaste(current, key, value));
+          }}
           accessibilityLabel={axis.question}
           accessibilityValueText={
             answered

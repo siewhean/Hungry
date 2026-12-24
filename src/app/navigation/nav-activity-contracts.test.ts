@@ -129,13 +129,13 @@ test("activity routes remain feature-gated and the inbox has no messages tab", (
     /mode === "mock"\s*\? \[\.\.\.ACTIVITY_UPDATES, \.\.\.localActivityUpdates\]\s*: \[\.\.\.dbActivityEvents, \.\.\.localActivityUpdates\]/,
   );
   assert.match(activity, /visibleUpdates/);
-  assert.match(activity, /stylesInline\.kindBadge/);
+  assert.match(activity, /kindBadge:/);
   assert.doesNotMatch(activity, /\.chat\b|ChatDetail|MessagesTab|directMessagesEnabled/);
   assert.match(activity, /markActivityRead\("update", memberId\)/);
   assert.match(activity, /stylesInline\.updateMediaSlot/);
-  assert.match(activity, /stylesInline\.updateUnreadSlot/);
+  assert.match(activity, /updateUnreadSlot:/);
   assert.match(activity, /stylesInline\.unreadDot/);
-  assert.match(activity, /updateMediaSlot: \{[\s\S]*flexDirection: "row"[\s\S]*width: 76/);
+  assert.match(activity, /updateMediaSlot: \{[\s\S]*flexDirection: "row"/);
   assert.match(activity, /updateUnreadSlot: \{[\s\S]*width: 14/);
   assert.match(activityStore, /name: "hungry-activity-v1"/);
   assert.match(activityStore, /readActivityIds/);

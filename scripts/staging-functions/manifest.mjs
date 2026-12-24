@@ -152,4 +152,6 @@ export function manifestProblems(repoRoot) {
 }
 
 // Names read through helpers that take them as arguments (AI provider selection), kept optional.
-const EXTRA_KNOWN = new Set(["AI_PROVIDER", "AI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_WORKSPACE_ID", "GEMINI_API_KEY", "MERCHANT_ALERTS_ENABLED", "REPORT_DIGEST_TO", "SB_EXECUTION_ID", "SB_REGION"]);
+// SUPABASE_INTERNAL_URL is set only by the self-hosted VM compose file (_shared/databaseUrl.ts falls
+// back to SUPABASE_URL), so hosted staging never needs it.
+const EXTRA_KNOWN = new Set(["AI_PROVIDER", "AI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_WORKSPACE_ID", "GEMINI_API_KEY", "MERCHANT_ALERTS_ENABLED", "REPORT_DIGEST_TO", "SB_EXECUTION_ID", "SB_REGION", "SUPABASE_INTERNAL_URL"]);

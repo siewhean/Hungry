@@ -1,3 +1,5 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
+-- smoke: supabase/smoke/media_assets_architecture.sql
 -- Additive migration for Hungry Media Architecture (Cloudflare R2 + Media Assets Registry)
 -- Non-breaking: keeps existing url / storage_path columns and triggers intact.
 

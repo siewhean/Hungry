@@ -1,5 +1,3 @@
-import { Image } from "expo-image";
-
 import { catalogProjectHost } from "@/lib/services/catalogReads";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
 import { safeAsyncStorage } from "@/store/persistStorage";
@@ -38,7 +36,6 @@ function compactFeedForSnapshot(feed: DiscoveryLocationFeed): DiscoveryLocationF
 }
 
 export function prefetchFeedDishImages(feed: DiscoveryLocationFeed): void {
-  if (typeof Image?.prefetch !== "function") return;
   const urls: string[] = [];
   for (const { dish } of feed.results) {
     const uri = dish.imageUrl?.trim() || dish.gallery?.[0]?.trim();
@@ -48,7 +45,7 @@ export function prefetchFeedDishImages(feed: DiscoveryLocationFeed): void {
     }
   }
   if (urls.length === 0) return;
-  void Promise.resolve(Image.prefetch(urls)).catch(() => undefined);
+  void import("expo-image").then(({ Image }) => Image?.prefetch?.(urls)).catch(() => undefined);
 }
 
 export async function hydrateDiscoverSnapshot(): Promise<void> {

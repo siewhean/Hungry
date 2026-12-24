@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/cross_user_visibility_and_integrity_fixes.sql
 -- Consolidated cross-user visibility, portfolio, leaderboard, review & merchant integrity fixes.
 

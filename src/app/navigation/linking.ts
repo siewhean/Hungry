@@ -487,6 +487,7 @@ export function createRootLinking(
         ...(FEATURE_FLAGS.reviewCreationEnabled
           ? { Reviews: "reviews", ReviewDetail: "review/:reviewId" }
           : {}),
+        ...(FEATURE_FLAGS.activityEnabled ? { ActivityInbox: "activity" } : {}),
         HandleLink: "u/:handle",
         FollowRequests: "follow-requests",
         // The new-dishes digest push opens the Following feed.

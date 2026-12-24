@@ -268,7 +268,7 @@ test("live stall shows the header before its independently retryable menu", asyn
 
   const view = await openStall();
   assert.match(view.text(), /Loading stall/);
-  assert.deepEqual(menuCursors, []);
+  assert.deepEqual(menuCursors, [undefined]);
   getHungryService().discovery.listStallMenuPage = undefined;
   await act(async () => resolveHeader(venue));
   assert.ok(view.findByLabel(`${venue.name}, copy stall name`));

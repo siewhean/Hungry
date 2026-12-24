@@ -1,6 +1,7 @@
 // @ts-nocheck
 /* eslint-disable import/no-unresolved */
 import { reportFunctionError, serveWithSentry } from "../_shared/sentry.ts";
+import { databaseApiUrl } from "../_shared/databaseUrl.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.52.0";
 import { timingSafeEqual } from "../_shared/timingSafeEqual.ts";
 import { TIMEOUT_MS } from "../_shared/timeouts.ts";
@@ -168,6 +169,7 @@ async function deliverFeedback(client) {
         });
         if (!response.ok) throw new Error(`feedback_provider_${response.status}`);
         checked(
+          // n-plus-one-ok: per-row finalization after external Resend API call
           await client
             .from("user_feedback")
             .update({ delivered_at: new Date().toISOString() })
@@ -194,7 +196,7 @@ serveWithSentry("send-notifications", async (request) => {
     return toJson(401, { error: "unauthorized" });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const supabaseUrl = databaseApiUrl();
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (!supabaseUrl || !serviceRoleKey) {
     return toJson(500, { error: "missing_supabase_env" });
@@ -418,6 +420,7 @@ serveWithSentry("send-notifications", async (request) => {
     const chunk = messages.slice(offset, offset + 100);
     const authorized =
       checked(
+        // n-plus-one-ok: 100-message Expo Push API chunked batch RPC
         await client.rpc("prepare_notification_dispatch", {
           p_candidates: chunk.map(({ registration, job }) => ({
             job_id: job.id,
@@ -486,6 +489,7 @@ serveWithSentry("send-notifications", async (request) => {
     if (receipts.length) {
       try {
         checked(
+          // n-plus-one-ok: batched receipt recording per 100-message Expo chunk
           await client.rpc("record_notification_ticket_batch", { p_tickets: receipts }),
           "record_tickets",
         );

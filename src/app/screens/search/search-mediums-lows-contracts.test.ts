@@ -135,7 +135,7 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   assert.match(grid, /\+\$\{outlets\} \$\{outlets === 1 \? "outlet" : "outlets"\}/);
   // M10: ways forward from an empty result.
   const emptyState = read("src/features/search/SearchEmptyState.tsx");
-  assert.match(grid, /onClearFilters=\{filterCount \? clearFilters : undefined\}/);
+  assert.match(grid, /onClearFilters=\{shownFilterCount \? clearFilters : undefined\}/);
   assert.match(grid, /onWiden=\{radiusInPlay \?/);
   assert.match(emptyState, /label="Clear filters"/);
   assert.match(emptyState, /label="Search all of Singapore"/);

@@ -128,7 +128,7 @@ test("H29: other-profile stats, tabs and post actions have labels", () => {
     read("src/components/profile/ProfileStatRow.tsx"),
     /\? `\$\{label\}, loading`[\s\S]*?: `\$\{label\} \$\{value\}`/,
   );
-  assert.match(content, /accessibilityRole="tab"/);
+  assert.match(content, /<SegmentedControl[\s\S]*value=\{activeTab\}/);
   assert.match(post, /accessibilityLabel=\{`Like, \$\{interaction\.likeCount\}/);
   assert.match(post, /accessibilityLabel=\{`Save, \$\{interaction\.saveCount\}/);
   assert.match(post, /accessibilityLabel=\{`Share, \$\{interaction\.shareCount\}/);

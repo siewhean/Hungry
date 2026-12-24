@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { MascotLine } from "@/components/onboarding/MascotLine";
 import {
   AppSymbol,
   type AppSymbolName,
@@ -96,10 +97,24 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
           paddingBottom: spacing[8],
         }}
       >
-        <OnboardingHeader
-          title="How open are you to trying new food?"
-          subtitle="We use this to balance dishes you know with new ones. You can change it in Settings."
-        />
+        {isSettings ? (
+          <OnboardingHeader
+            title="How open are you to trying new food?"
+            subtitle="We use this to balance dishes you know with new ones. You can change it in Settings."
+          />
+        ) : (
+          <View style={{ gap: spacing[2] }}>
+            <MascotLine
+              small
+              pose="clipboard"
+              lineId="openness"
+              text="How open are you to trying new food?"
+            />
+            <AppText variant="bodySmall" tone="secondary">
+              We use this to balance dishes you know with new ones. You can change it in Settings.
+            </AppText>
+          </View>
+        )}
 
         <View accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
           {FOOD_OPENNESS_OPTIONS.map((option) => {

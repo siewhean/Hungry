@@ -19,11 +19,6 @@ const ALLOWLIST = {
   // typescript-estree pin ^10, and 10.x has no patched release; the fix is only in 11.x. Build and lint
   // tooling only, not in the app bundle or Edge Functions.
   "GHSA-c859-jr93-m5j4": { name: "minimatch", expires: "2026-12-31" },
-  // glob <=14.0.5 (absolute `ignore` pattern bypassed when root/cwd contains braces). The root glob is
-  // already 14.0.7; the flagged copies are glob 7.2.3 nested under exceljs's archiver-utils, fstream,
-  // rimraf and zip-stream. The 7.x line has no patched release; npm's only fix is downgrading exceljs
-  // to 1.7.0. Used by data and tooling scripts with repo-controlled patterns, not in the app bundle.
-  "GHSA-c6wh-w8c3-cv3g": { name: "glob", expires: "2026-12-31" },
   // css-what <=8.0.0 (selector delimiters re-emitted; deeply nested selectors overflow the stack). The
   // only fix is css-what 8.1.0, which is ESM-only, while css-select 5 (react-native-svg) and
   // cheerio-select 2 (cheerio) require ^6. The app never imports react-native-svg/css, the only path
@@ -31,6 +26,15 @@ const ALLOWLIST = {
   "GHSA-4x64-245j-54h4": { name: "css-what", expires: "2027-03-31" },
   "GHSA-2xp8-p559-r942": { name: "css-what", expires: "2027-03-31" },
   "GHSA-9j36-46c5-8qff": { name: "css-what", expires: "2027-03-31" },
+  // domutils <=3.x (deep-nesting CPU/stack use, getFeed): the fixed 4.x breaks css-select 5, which
+  // react-native-svg 15 requires (adapter.isTag is not a function), and 3.x has no patch. The app never
+  // imports react-native-svg/css, the only path to css-select/domutils. Revisit with the css-what entries.
+  "GHSA-42h4-gpjh-8xhf": { name: "domutils", expires: "2027-03-31" },
+  "GHSA-qx47-vpjg-465w": { name: "domutils", expires: "2027-03-31" },
+  "GHSA-f3vc-4w2g-4762": { name: "domutils", expires: "2027-03-31" },
+  "GHSA-5pwf-qwq7-cwxj": { name: "domutils", expires: "2027-03-31" },
+  "GHSA-pvqx-4ghw-x6gp": { name: "domutils", expires: "2027-03-31" },
+  "GHSA-67qx-9g9r-35qr": { name: "domutils", expires: "2027-03-31" },
 };
 const today = new Date().toISOString().slice(0, 10);
 const entryName = (entry) => (typeof entry === "string" ? entry : entry.name);

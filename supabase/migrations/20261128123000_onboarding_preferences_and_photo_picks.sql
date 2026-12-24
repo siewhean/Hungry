@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/onboarding_preferences_and_photo_picks.sql
 -- Keep the onboarding schedule on the account and apply a retryable batch of taste signals.
 alter table public.user_profiles

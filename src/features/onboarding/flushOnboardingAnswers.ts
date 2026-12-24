@@ -11,13 +11,14 @@ type SyncBatch = (userId: string, batch: OnboardingBatch | null) => Promise<Pref
 export async function syncOnboardingBatch(
   userId: string,
   batch: OnboardingBatch | null,
+  recordBatch: typeof recordOnboardingFeedbackBatch = recordOnboardingFeedbackBatch,
 ): Promise<Preferences> {
   if (getServiceProvider().mode === "mock") {
     const state = useOnboardingAnswersStore.getState();
     return { usualAreaIds: state.usualAreaIds, mealTimes: state.mealTimes };
   }
 
-  const data = await recordOnboardingFeedbackBatch({
+  const data = await recordBatch({
     user_id: userId,
     batch_id: batch?.id,
     usual_areas: batch?.usualAreaIds,

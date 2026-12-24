@@ -1,7 +1,7 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
+-- smoke: none data-only R2 media link backfill for existing dishes
 -- Migration: Link dishes to approved Cloudflare R2 media assets
 -- Matches 3,270 outlet dishes to verified R2 CDN URLs and public.media_assets
-
-begin;
 
 create temp table tmp_dish_r2_updates (
   dish_id text primary key,
@@ -3308,5 +3308,3 @@ from tmp_dish_r2_updates
 on conflict (dish_id, sort_order) do update set
   url = excluded.url,
   media_asset_id = excluded.media_asset_id;
-
-commit;

@@ -10,8 +10,9 @@
  */
 
 import React, { useMemo, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AccessibleImage } from "@/components/ui";
 import { StandardText as Text } from "@/components/ui/AppText";
 
 import { TasteRadar } from "@/components/profile/TasteRadar";
@@ -313,7 +314,12 @@ export function TasteEvalLabScreen({
           </View>
 
           <View style={styles.card}>
-            <Image source={{ uri: dish.imageUrl }} style={styles.cardImage} resizeMode="cover" />
+            <AccessibleImage
+              source={{ uri: dish.imageUrl }}
+              style={styles.cardImage}
+              contentFit="cover"
+              accessibilityLabel={dish.name}
+            />
             <View style={styles.cardBody}>
               <Text style={styles.dishName}>{dish.name}</Text>
               <Text style={styles.dishDescriptor}>{descriptor}</Text>

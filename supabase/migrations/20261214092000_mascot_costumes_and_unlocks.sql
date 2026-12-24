@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/mascot_costumes_and_unlocks.sql
 -- Singapore Noodle Collection 01 mascot costumes & 20-distinct-dish unlock tracking.
 -- STRICT RULE: No Hungry+ subscription bypass. Costumes unlock ONLY at >= 20 distinct dishes.

@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {
+  AccessibleImage,
   AppSymbol,
   AppText,
   Badge,
@@ -17,6 +18,8 @@ import {
   computeAchievements,
 } from "@/features/achievements/achievements";
 import { useAchievementInput } from "@/features/achievements/useAchievementInput";
+import { BaoAvatarStill, BaoMascot } from "@/components/mascot/BaoMascot";
+import { BAO_LOOK_LIST, BAO_LOOK_META, type BaoLookSlug } from "@/features/mascot/baoAssets";
 import { getCostumeProgress } from "@/features/mascot/costumeUnlocks";
 import {
   BASE_MUNCHY_PREVIEW,
@@ -44,14 +47,14 @@ const MOODS: readonly { id: MunchyMood; label: string }[] = [
 ];
 
 /**
- * Profile > Munchy Wardrobe:
- * - 220pt live Rive Munchy stage + 6 mood pills
- * - Wear/Remove for Classic or unlocked costumes
- * - Distinct-dish progress bar (X / 20) + "Find <Dish> nearby" CTA for locked costumes
- * - 3-column All | Unlocked | In Progress grid using lightweight preview-dark.webp thumbnails
+ * Profile > Bao Wardrobe:
+ * - 236pt live Rive Bao stage (default) with 5 interactive 3D looks (Classic, Burger, Sushi, Dumpling, Taco)
+ * - Legacy Singapore Noodle Collection 01 (20-distinct-dish unlock badges) below
  */
 export function MascotCustomisationScreen({ navigation }: Props) {
   const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
+  const equippedBaoLook = useMascotStore((state) => state.equippedBaoLook);
+  const equipBaoLook = useMascotStore((state) => state.equipBaoLook);
   const equippedCostumeSlug = useMascotStore((state) => state.equippedCostumeSlug);
   const equippedFlairAchievementId = useMascotStore((state) => state.equippedFlairAchievementId);
   const triedDishIdsByCostume = useMascotStore((state) => state.triedDishIdsByCostume);
@@ -74,9 +77,14 @@ export function MascotCustomisationScreen({ navigation }: Props) {
     [equippedFlairAchievementId, unlockedFlairs],
   );
 
+  const [previewMode, setPreviewMode] = useState<"bao" | "noodle">("bao");
+  const [selectedBaoLook, setSelectedBaoLook] = useState<BaoLookSlug>(equippedBaoLook);
   const [selectedSlug, setSelectedSlug] = useState<NoodleCostumeSlug | null>(equippedCostumeSlug);
   const [selectedMood, setSelectedMood] = useState<MunchyMood>("happy");
   const [filter, setFilter] = useState<WardrobeFilter>("all");
+
+  const activeBaoMeta = BAO_LOOK_META[selectedBaoLook] ?? BAO_LOOK_META.classic;
+  const isBaoEquipped = selectedBaoLook === equippedBaoLook;
 
   const selectedCostume = useMemo(
     () =>
@@ -103,7 +111,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
   const isEquipped = selectedSlug === equippedCostumeSlug;
 
   return (
-    <ProfileScreenShell title="Munchy Wardrobe" testID="mascot-customisation-screen">
+    <ProfileScreenShell title="Bao Wardrobe" testID="mascot-customisation-screen">
       {/* Live Rive Stage (single Rive view for 60fps memory safety) */}
       <View
         style={[
@@ -150,68 +158,148 @@ export function MascotCustomisationScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        <MunchyMascot
-          costumeSlug={selectedSlug}
-          mood={selectedMood}
-          size={240}
-          showAura
-          entrance="hop"
-          interactive
-          testID="mascot-stage-rive"
-        />
+        {previewMode === "bao" ? (
+          <>
+            <BaoMascot
+              look={selectedBaoLook}
+              size={236}
+              showAura
+              entrance="hop"
+              interactive
+              testID="mascot-stage-rive"
+            />
+            <View style={{ alignItems: "center", gap: spacing[1] }}>
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+                <AppText variant="h2">{activeBaoMeta.fullName}</AppText>
+                {isBaoEquipped ? <Badge label="Wearing" tone="success" /> : null}
+              </View>
+              <AppText tone="secondary" variant="bodySmall">
+                {selectedBaoLook === "classic"
+                  ? "Original Bao — always unlocked"
+                  : "Bao 3D Collection · Interactive Rive look"}
+              </AppText>
+              <AppText tone="muted" variant="micro">
+                Tap Bao to see a reaction
+              </AppText>
+            </View>
+          </>
+        ) : (
+          <>
+            <MunchyMascot
+              costumeSlug={selectedSlug}
+              mood={selectedMood}
+              size={240}
+              showAura
+              entrance="hop"
+              interactive
+              testID="mascot-stage-rive"
+            />
 
-        <View style={{ alignItems: "center", gap: spacing[1] }}>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-            <AppText variant="h2">
-              {selectedCostume ? `${selectedCostume.name} Munchy` : "Classic Munchy"}
-            </AppText>
-            {isEquipped ? <Badge label="Wearing" tone="success" /> : null}
-          </View>
-          <AppText tone="secondary" variant="bodySmall">
-            {selectedCostume
-              ? "Singapore Noodle Collection 01"
-              : "Original Munchy — always unlocked"}
+            <View style={{ alignItems: "center", gap: spacing[1] }}>
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+                <AppText variant="h2">
+                  {selectedCostume ? `${selectedCostume.name} Munchy` : "Classic Munchy"}
+                </AppText>
+                {isEquipped ? <Badge label="Wearing" tone="success" /> : null}
+              </View>
+              <AppText tone="secondary" variant="bodySmall">
+                {selectedCostume
+                  ? "Singapore Noodle Collection 01"
+                  : "Original Munchy — always unlocked"}
+              </AppText>
+            </View>
+
+            {/* 6 Mood Pills */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: spacing[1.5] }}
+            >
+              {MOODS.map((mood) => {
+                const active = selectedMood === mood.id;
+                return (
+                  <PressableScale
+                    key={mood.id}
+                    accessibilityRole="button"
+                    haptic
+                    onPress={() => {
+                      setSelectedMood(mood.id);
+                    }}
+                    style={{
+                      backgroundColor: active ? palette.orangeControl : palette.bgSoft,
+                      borderRadius: radii.pill,
+                      minHeight: 44,
+                      justifyContent: "center",
+                      paddingHorizontal: spacing[3],
+                      paddingVertical: spacing[2],
+                    }}
+                  >
+                    <AppText
+                      variant="micro"
+                      style={{
+                        color: active ? palette.textOnPrimary : palette.textSecondary,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {mood.label}
+                    </AppText>
+                  </PressableScale>
+                );
+              })}
+            </ScrollView>
+          </>
+        )}
+
+        {/* Bao 3D Looks Selector (5 interactive Rive looks) */}
+        <View style={{ gap: spacing[1.5], width: "100%" }} testID="bao-looks-strip">
+          <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
+            BAO OUTFITS ({BAO_LOOK_LIST.length})
           </AppText>
-        </View>
-
-        {/* 6 Mood Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: spacing[1.5] }}
-        >
-          {MOODS.map((mood) => {
-            const active = selectedMood === mood.id;
-            return (
-              <PressableScale
-                key={mood.id}
-                accessibilityRole="button"
-                haptic
-                onPress={() => {
-                  setSelectedMood(mood.id);
-                }}
-                style={{
-                  backgroundColor: active ? palette.orangeControl : palette.bgSoft,
-                  borderRadius: radii.pill,
-                  minHeight: 44,
-                  justifyContent: "center",
-                  paddingHorizontal: spacing[3],
-                  paddingVertical: spacing[2],
-                }}
-              >
-                <AppText
-                  variant="micro"
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: spacing[2] }}
+          >
+            {BAO_LOOK_LIST.map((look) => {
+              const selected = previewMode === "bao" && selectedBaoLook === look.slug;
+              const wearing = equippedBaoLook === look.slug;
+              return (
+                <PressableScale
+                  key={look.slug}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${look.fullName}${wearing ? ", wearing" : ""}`}
+                  testID={`bao-look-tile-${look.slug}`}
+                  haptic
+                  onPress={() => {
+                    setPreviewMode("bao");
+                    setSelectedBaoLook(look.slug);
+                    equipBaoLook(look.slug);
+                    confirmHaptic();
+                  }}
                   style={{
-                    color: active ? palette.textOnPrimary : palette.textSecondary,
-                    fontWeight: "700",
+                    alignItems: "center",
+                    backgroundColor: selected ? palette.orangeLight : palette.bgSoft,
+                    borderColor: selected ? palette.orange : palette.border,
+                    borderRadius: radii.lg,
+                    borderWidth: selected ? 2 : 1,
+                    gap: spacing[1],
+                    paddingHorizontal: spacing[2.5],
+                    paddingVertical: spacing[2],
+                    minWidth: 76,
                   }}
                 >
-                  {mood.label}
-                </AppText>
-              </PressableScale>
-            );
-          })}
-        </ScrollView>
+                  <BaoAvatarStill look={look.slug} size={52} />
+                  <AppText variant="micro" style={{ fontWeight: "700" }}>
+                    {look.name}
+                  </AppText>
+                  <AppText variant="micro" tone={wearing ? "success" : "secondary"}>
+                    {wearing ? "Wearing" : "Ready"}
+                  </AppText>
+                </PressableScale>
+              );
+            })}
+          </ScrollView>
+        </View>
 
         {/* Milestone Flair strip unlocked from Passport achievements */}
         <View style={{ gap: spacing[1.5], width: "100%" }} testID="mascot-milestone-flair-strip">
@@ -286,14 +374,14 @@ export function MascotCustomisationScreen({ navigation }: Props) {
           ) : (
             <Pressable onPress={() => navigation.navigate("PassportScreen")}>
               <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
-                Earn your first Milestone medal in Passport to unlock Munchy flair
+                Earn your first Milestone medal in Passport to unlock Bao flair
               </AppText>
             </Pressable>
           )}
         </View>
 
-        {/* Action area: Wear/Remove for unlocked, or 20-distinct-dish progress + Find nearby */}
-        {selectedSlug === null || selectedProgress?.unlocked ? (
+        {/* Action area for legacy Noodle Collection: Wear/Remove or 20-distinct-dish progress */}
+        {previewMode === "noodle" && (selectedSlug === null || selectedProgress?.unlocked) ? (
           <View style={{ flexDirection: "row", gap: spacing[2], width: "100%" }}>
             <Button
               label={isEquipped ? "Currently wearing" : "Wear costume"}
@@ -319,7 +407,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
               />
             ) : null}
           </View>
-        ) : selectedCostume && selectedProgress ? (
+        ) : previewMode === "noodle" && selectedCostume && selectedProgress ? (
           <View style={{ gap: spacing[2.5], width: "100%" }}>
             <View style={{ gap: spacing[1] }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -363,6 +451,14 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         ) : null}
       </View>
 
+      {/* Legacy 2D Noodle Collection header */}
+      <View style={{ gap: spacing[0.5] }}>
+        <AppText variant="bodyBold">Singapore Noodle Collection 01</AppText>
+        <AppText variant="micro" tone="secondary">
+          Legacy 2D Noodle Collection — eat 20 distinct dishes to unlock
+        </AppText>
+      </View>
+
       {/* Frosted Liquid Glass Filter Tabs */}
       <SegmentedPillControl
         glass
@@ -387,7 +483,10 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         {filter === "all" ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => setSelectedSlug(null)}
+            onPress={() => {
+              setPreviewMode("noodle");
+              setSelectedSlug(null);
+            }}
             style={{
               alignItems: "center",
               backgroundColor: palette.surface,
@@ -411,10 +510,11 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                 width: 64,
               }}
             >
-              <Image
+              <AccessibleImage
                 source={BASE_MUNCHY_PREVIEW}
                 style={{ width: 52, height: 52 }}
-                resizeMode="contain"
+                contentFit="contain"
+                decorative
                 accessibilityIgnoresInvertColors
               />
             </View>
@@ -437,6 +537,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
               accessibilityRole="button"
               onPress={() => {
                 tapHaptic();
+                setPreviewMode("noodle");
                 setSelectedSlug(costume.slug);
               }}
               testID={`mascot-tile-${costume.slug}`}
@@ -463,7 +564,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                   justifyContent: "center",
                 }}
               >
-                <Image
+                <AccessibleImage
                   source={costume.previewImage}
                   style={{
                     width: 72,
@@ -471,7 +572,8 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                     opacity: progress.unlocked ? 1 : 0.7,
                     transform: [{ scale: 1.22 }],
                   }}
-                  resizeMode="contain"
+                  contentFit="contain"
+                  decorative
                 />
               </View>
               <AppText numberOfLines={1} variant="micro" style={{ fontWeight: "700" }}>

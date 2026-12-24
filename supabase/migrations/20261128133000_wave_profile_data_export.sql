@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/wave_profile_data_export.sql
 create or replace function app_private.export_my_data()
 returns jsonb

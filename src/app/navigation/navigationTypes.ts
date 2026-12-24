@@ -51,8 +51,8 @@ export type OnboardingStackParamList = {
   OnboardingWelcome: undefined;
   /** The slider onboarding (flag EXPO_PUBLIC_ENABLE_SLIDER_ONBOARDING): one route per new screen. */
   OnboardingName: undefined;
-  OnboardingAreas: undefined;
-  OnboardingMealTimes: undefined;
+  OnboardingAreas: { mode?: "onboarding" | "settings" } | undefined;
+  OnboardingMealTimes: { mode?: "onboarding" | "settings" } | undefined;
   OnboardingPalateIntro: undefined;
   OnboardingPalateReveal: undefined;
   OnboardingDishGrid: undefined;

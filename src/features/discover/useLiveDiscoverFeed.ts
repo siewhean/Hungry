@@ -26,7 +26,7 @@ import {
   catalogRequestScope,
   type CatalogReadFailure,
 } from "@/lib/services/catalogReads";
-import { getAppEnvironment } from "@/lib/services/supabase/client";
+import { getAppEnvironment } from "@/lib/services/serviceProvider";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
 import { safeAsyncStorage } from "@/store/persistStorage";
 import { useSessionStore } from "@/store/useSessionStore";

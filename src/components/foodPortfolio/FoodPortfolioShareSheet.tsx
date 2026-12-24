@@ -77,7 +77,9 @@ export function FoodPortfolioShareCard({
       style={{ width, height, padding: 24 * u, justifyContent: "space-between" }}
     >
       <View style={{ gap: 4 * u }}>
-        <AppText style={{ color: palette.white, fontSize: 14 * u, fontWeight: "700", opacity: 0.85 }}>
+        <AppText
+          style={{ color: palette.white, fontSize: 14 * u, fontWeight: "700", opacity: 0.85 }}
+        >
           {card.kind === "rank" ? "Hungry leaderboard" : "My Food Portfolio"}
         </AppText>
         <AppText
@@ -124,14 +126,21 @@ export function FoodPortfolioShareCard({
       ) : (
         <View style={{ gap: 6 * u }}>
           <AppText
-            style={{ color: palette.white, fontSize: 120 * u, fontWeight: "900", lineHeight: 132 * u }}
+            style={{
+              color: palette.white,
+              fontSize: 120 * u,
+              fontWeight: "900",
+              lineHeight: 132 * u,
+            }}
           >
             {card.rank?.headline ?? ""}
           </AppText>
           <AppText style={{ color: palette.white, fontSize: 24 * u, fontWeight: "800" }}>
             {card.rank ? `on the board ${card.rank.periodLabel}` : ""}
           </AppText>
-          <AppText style={{ color: palette.white, fontSize: 18 * u, fontWeight: "600", opacity: 0.9 }}>
+          <AppText
+            style={{ color: palette.white, fontSize: 18 * u, fontWeight: "600", opacity: 0.9 }}
+          >
             {card.rank?.detail ?? ""}
           </AppText>
         </View>

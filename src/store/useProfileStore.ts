@@ -81,6 +81,7 @@ export interface ProvisionalOnboardingMigration {
   userId: string;
   onboardingVersion: 1;
   capturedAt: string;
+  displayName?: string;
   tasteProfile?: TasteProfile;
   /**
    * The blended profile computed once against the saved account profile, so a

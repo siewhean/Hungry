@@ -106,12 +106,7 @@ export function useTypeaheadMatches(
           if (!active) return;
           setAnswer({
             query: answerKey,
-            matches: {
-              status: "ready",
-              dishes: dishes.items.slice(0, TYPEAHEAD_DISH_LIMIT),
-              stalls: stalls.items.slice(0, TYPEAHEAD_STALL_LIMIT),
-              releaseId: dishes.releaseId || undefined,
-            },
+            matches: buildTypeaheadMatchesFromPages(dishes, stalls),
           });
         })
         .catch((error) => {
@@ -132,6 +127,28 @@ export function useTypeaheadMatches(
     };
   }, [category, reads, query, latitude, longitude]);
 
+  return resolveTypeaheadViewState(reads, key, answer);
+}
+
+/** Builds the bounded typeahead matches payload from full dish and stall result pages. */
+export function buildTypeaheadMatchesFromPages(
+  dishes: { items: CatalogRawDishCard[]; releaseId?: string },
+  stalls: { items: CatalogRawVenueCard[] },
+): TypeaheadMatches {
+  return {
+    status: "ready",
+    dishes: dishes.items.slice(0, TYPEAHEAD_DISH_LIMIT),
+    stalls: stalls.items.slice(0, TYPEAHEAD_STALL_LIMIT),
+    releaseId: dishes.releaseId || undefined,
+  };
+}
+
+/** Resolves the visible typeahead state (idle, ready, refining from a prefix, or loading). */
+export function resolveTypeaheadViewState(
+  reads: boolean,
+  key: string,
+  answer: { query: string; matches: TypeaheadMatches } | null,
+): TypeaheadMatches {
   if (!reads) return IDLE;
   if (answer?.query === key) return answer.matches;
   // Typing on from an answered text: keep its matches up (marked) rather than flash a skeleton.

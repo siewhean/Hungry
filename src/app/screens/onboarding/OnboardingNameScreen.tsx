@@ -13,6 +13,8 @@ import {
   MAX_ONBOARDING_NAME_LENGTH,
   useOnboardingAnswersStore,
 } from "@/store/useOnboardingAnswersStore";
+import { useProfileStore } from "@/store/useProfileStore";
+import { useSessionStore } from "@/store/useSessionStore";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingName">;
@@ -28,6 +30,11 @@ export function OnboardingNameScreen({ navigation }: Props) {
     if (!trimmed) return;
     tapHaptic();
     useOnboardingAnswersStore.getState().setDisplayName(trimmed);
+    if (!useSessionStore.getState().isAuthenticated) {
+      useProfileStore.setState((state) => ({
+        profile: { ...state.profile, displayName: trimmed },
+      }));
+    }
     navigation.navigate(nextOnboardingRoute("OnboardingName", true));
   };
 

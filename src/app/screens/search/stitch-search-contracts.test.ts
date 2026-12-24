@@ -17,7 +17,7 @@ test("Stitch Search quick filters use supported result filters", () => {
   assert.match(home, /navigation\.navigate\("MainTabs", \{ screen: "Discover" \}\)/);
   assert.match(home, /if \(isAuthenticated\)[\s\S]*screen: "TasteQuiz",[\s\S]*mode: "profile"/);
   assert.match(home, /label: "Near me",\s*filter: undefined/);
-  assert.match(home, /label: "Under S\$6",\s*filter: "Under S\$6"/);
+  assert.match(home, /label: quickBudget\.label,\s*filter: quickBudget\.filterId/);
   assert.match(home, /label: "Halal",\s*filter: "Halal"/);
   // Owner decision (round 2): no Rice chip.
   assert.doesNotMatch(home, /label: "Rice"/);

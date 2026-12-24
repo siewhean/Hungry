@@ -7,7 +7,7 @@ import type { AnalyticsClient } from "@/features/paywall/hungryPlusAnalytics";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { useHungryPlusStore } from "@/store/useHungryPlusStore";
 import { useMascotStore } from "@/store/useMascotStore";
-import { getAppEnvironment } from "@/lib/services/supabase/client";
+import { getAppEnvironment } from "@/lib/services/serviceProvider";
 
 type Props = NativeStackScreenProps<RootStackParamList, "HungryPlusPaywall">;
 

@@ -77,12 +77,7 @@ import { FoodDirectorySection } from "@/components/stall/FoodDirectorySection";
 import { StallHeroFallback } from "@/components/stall/StallHeroFallback";
 import { StallHelpFillCard } from "@/components/stall/StallHelpFillCard";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import {
-  getStallDishPhotos,
-  shouldUseMenuList,
-  StallMenuDishCard,
-  StallMenuDishRow,
-} from "@/components/stall/StallMenuDish";
+import { getStallDishPhotos, StallMenuDishCard } from "@/components/stall/StallMenuDish";
 import { prefetchImages } from "@/features/navigation/prefetch";
 import { MenuFilterDropdown } from "@/components/stall/MenuFilterDropdown";
 import { isPromotablePublicReview } from "@/features/detail/dishPage";
@@ -98,7 +93,7 @@ import { formatTimeAgo } from "@/lib/date/formatTimeAgo";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { sectionScrollOffset } from "@/features/detail/scrollToSection";
 import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
-import { isSupabaseConfigured } from "@/lib/services/supabase/client";
+import { isSupabaseConfigured } from "@/lib/services/serviceProvider";
 import {
   getCatalogRawService,
   getDataRepository,
@@ -857,13 +852,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
             limit: 50,
           });
           if (rows && rows.length > 0) {
+            const localBuildings =
+              serviceProviderMode === "supabase" ? null : repository.listBuildings();
             return filterOtherChainOutlets(
               currentTarget,
               rows.map((item) => ({
                 id: item.id,
                 name: item.name,
                 buildingName:
-                  repository.listBuildings().find((b) => b.id === item.buildingId)?.name ??
+                  localBuildings?.find((b) => b.id === item.buildingId)?.name ??
                   getBuildingById(item.buildingId)?.name,
                 unitNumber: item.unitNumber || undefined,
                 floor: item.floor || undefined,
@@ -872,8 +869,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
             );
           }
         } catch {
-          // Fall through to local repository.
+          // Fall through to local repository in mock mode only.
         }
+      }
+
+      if (serviceProviderMode === "supabase") {
+        return [];
       }
 
       return loadLocalOutlets();
@@ -1240,8 +1241,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
     visibleMenuDishes,
   ]);
   const hasMoreMenuItems = visibleMenuDishes.length < filteredMenuDishes.length;
-  // List rows when most of the menu has no photo, tiles when it does (R4-STALL-5).
-  const menuAsList = useMemo(() => shouldUseMenuList(dishes), [dishes]);
   // The next menu page is read when the diner reaches the end of what is loaded, or filters
   // or searches (which need the whole menu).
   const menuFilterActive =
@@ -2267,96 +2266,51 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                     </AppText>
                                   </View>
                                   <View
-                                    testID={menuAsList ? "stall-menu-list" : "stall-menu-grid"}
-                                    style={
-                                      menuAsList
-                                        ? [
-                                            {
-                                              backgroundColor: palette.surface,
-                                              borderColor: palette.border,
-                                              borderRadius: radii.xl,
-                                              borderWidth: StyleSheet.hairlineWidth,
-                                              overflow: "hidden",
-                                            },
-                                            componentCornerCurve,
-                                          ]
-                                        : {
-                                            flexDirection: "row",
-                                            flexWrap: "wrap",
-                                            gap: spacing[3],
-                                          }
-                                    }
+                                    testID="stall-menu-grid"
+                                    style={{
+                                      flexDirection: "row",
+                                      flexWrap: "wrap",
+                                      gap: spacing[3],
+                                    }}
                                   >
-                                    {group.items.map((dish, index) =>
-                                      menuAsList ? (
-                                        <StallMenuDishRow
-                                          key={dish.id}
-                                          dish={dish}
-                                          onPress={openMenuDish}
-                                          likelyMatch={likelyMatchIds.has(dish.id)}
-                                        />
-                                      ) : (
-                                        <StallMenuDishCard
-                                          key={dish.id}
-                                          dish={dish}
-                                          width={
-                                            (screenWidth - spacing[4] * 2 - spacing[3]) /
-                                            MENU_GRID_COLUMNS
-                                          }
-                                          isLeftColumn={index % MENU_GRID_COLUMNS === 0}
-                                          onPress={openMenuDish}
-                                          likelyMatch={likelyMatchIds.has(dish.id)}
-                                        />
-                                      ),
-                                    )}
+                                    {group.items.map((dish, index) => (
+                                      <StallMenuDishCard
+                                        key={dish.id}
+                                        dish={dish}
+                                        width={
+                                          (screenWidth - spacing[4] * 2 - spacing[3]) /
+                                          MENU_GRID_COLUMNS
+                                        }
+                                        isLeftColumn={index % MENU_GRID_COLUMNS === 0}
+                                        onPress={openMenuDish}
+                                        likelyMatch={likelyMatchIds.has(dish.id)}
+                                      />
+                                    ))}
                                   </View>
                                 </View>
                               ))}
                             </View>
                           ) : (
                             <View
-                              testID={menuAsList ? "stall-menu-list" : "stall-menu-grid"}
-                              style={
-                                menuAsList
-                                  ? [
-                                      {
-                                        backgroundColor: palette.surface,
-                                        borderColor: palette.border,
-                                        borderRadius: radii.xl,
-                                        borderWidth: StyleSheet.hairlineWidth,
-                                        overflow: "hidden",
-                                      },
-                                      componentCornerCurve,
-                                    ]
-                                  : {
-                                      flexDirection: "row",
-                                      flexWrap: "wrap",
-                                      gap: spacing[3],
-                                    }
-                              }
+                              testID="stall-menu-grid"
+                              style={{
+                                flexDirection: "row",
+                                flexWrap: "wrap",
+                                gap: spacing[3],
+                              }}
                             >
-                              {visibleMenuDishes.map((dish, index) =>
-                                menuAsList ? (
-                                  <StallMenuDishRow
-                                    key={dish.id}
-                                    dish={dish}
-                                    onPress={openMenuDish}
-                                    likelyMatch={likelyMatchIds.has(dish.id)}
-                                  />
-                                ) : (
-                                  <StallMenuDishCard
-                                    key={dish.id}
-                                    dish={dish}
-                                    width={
-                                      (screenWidth - spacing[4] * 2 - spacing[3]) /
-                                      MENU_GRID_COLUMNS
-                                    }
-                                    isLeftColumn={index % MENU_GRID_COLUMNS === 0}
-                                    onPress={openMenuDish}
-                                    likelyMatch={likelyMatchIds.has(dish.id)}
-                                  />
-                                ),
-                              )}
+                              {visibleMenuDishes.map((dish, index) => (
+                                <StallMenuDishCard
+                                  key={dish.id}
+                                  dish={dish}
+                                  width={
+                                    (screenWidth - spacing[4] * 2 - spacing[3]) / MENU_GRID_COLUMNS
+                                  }
+                                  isLeftColumn={index % MENU_GRID_COLUMNS === 0}
+                                  onPress={openMenuDish}
+                                  likelyMatch={likelyMatchIds.has(dish.id)}
+                                />
+                              ))}
                             </View>
                           )}
                         </Animated.View>

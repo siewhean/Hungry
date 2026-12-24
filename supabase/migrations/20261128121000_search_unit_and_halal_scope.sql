@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/search_unit_and_halal_scope.sql
 -- Preserve the deployed raw search signatures, indexed text arms, grants and cursor format.
 -- A pasted stall unit becomes an exact indexed scope rather than fuzzy name tokens.

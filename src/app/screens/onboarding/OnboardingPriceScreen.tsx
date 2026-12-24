@@ -54,7 +54,13 @@ export function OnboardingPriceScreen({ navigation }: Props) {
       onBack={() => navigation.goBack()}
       footer={<Button label="Continue" onPress={next} />}
     >
-      <MascotLine small pose="clipboard" lineId="price" text="What would you pay for one dish?" />
+      <MascotLine
+        small
+        pose="clipboard"
+        lineId="price"
+        reactionKey={value}
+        text="What would you pay for one dish?"
+      />
       <FoodSwapStage
         stops={PRICE_STOPS}
         stopIndex={stopIndex}

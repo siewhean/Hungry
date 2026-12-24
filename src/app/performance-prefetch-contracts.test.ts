@@ -62,7 +62,7 @@ test("startup does not block indefinitely on fonts or analytics", () => {
   assert.match(appBody, /fontGraceReached/);
   assert.doesNotMatch(appBody, /Font load delayed/);
   assert.match(bootstrap, /runAfterIdle|requestIdleCallback|setTimeout/);
-  assert.match(bootstrap, /EXPO_PUBLIC_POSTHOG_API_KEY/);
+  assert.match(bootstrap, /shouldEnablePostHogSink/);
   assert.match(bootstrap, /require\("@\/lib\/analytics\/posthogSink"\)/);
   assert.doesNotMatch(bootstrap, /import \{ posthogSink \}/);
 });

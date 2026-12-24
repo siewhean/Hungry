@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/stall_header_dietary_tags.sql
 -- The stall page shows a Halal tag for halal stalls. get_stall_header now also returns the stall's
 -- own dietary tags (venues.dietary_tags, e.g. 'halal' for MUIS certified stalls), so the app no longer

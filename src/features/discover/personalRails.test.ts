@@ -10,7 +10,7 @@ const bite = (id: string, dishName: string) => ({ id, dishId: id, dishName }) as
 test("the hour picks the part of the day", () => {
   assert.equal(mealPeriodForHour(7), "breakfast");
   assert.equal(mealPeriodForHour(12), "lunch");
-  assert.equal(mealPeriodForHour(16), "teaTime");
+  assert.equal(mealPeriodForHour(16), "lunch");
   assert.equal(mealPeriodForHour(19), "dinner");
   assert.equal(mealPeriodForHour(23), "lateNight");
   assert.equal(mealPeriodForHour(2), "lateNight");
@@ -26,7 +26,10 @@ test("a meal rail keeps the dishes that suit the time of day", () => {
     bitesForMealPeriod(bites, "dinner").map((b) => b.id),
     ["b", "c"],
   );
-  assert.deepEqual(bitesForMealPeriod(bites, "lateNight"), []);
+  assert.deepEqual(
+    bitesForMealPeriod(bites, "lateNight").map((b) => b.id),
+    ["b", "c"],
+  );
 });
 
 test("'more like' matches the same kind of dish and leaves the dish itself out", () => {

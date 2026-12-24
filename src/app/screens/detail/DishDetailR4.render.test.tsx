@@ -70,8 +70,12 @@ function review(id: string, over: Partial<Review> = {}): Review {
 }
 
 function stubReviews(entries: Review[]) {
-  stub(getHungryService().reviews, "listRecentReviews", (async () =>
-    entries.map((entry) => ({ review: entry }) as RecentReviewFeedEntry)) as never);
+  const feed = entries.map((entry) => ({ review: entry }) as RecentReviewFeedEntry);
+  stub(getHungryService().reviews, "listRecentReviews", (async () => feed) as never);
+  stub(getHungryService().reviews, "listRecentReviewsPage", (async () => ({
+    entries: feed,
+    hasMore: false,
+  })) as never);
 }
 
 /** A dish with a usable taste estimate and no review from this diner. */
@@ -339,13 +343,21 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
       createdAt: new Date(Date.UTC(2026, 9, 20, 12, 0, 0) - index * 60000).toISOString(),
     }),
   );
-  stub(getHungryService().reviews, "listRecentReviews", (async (options: { beforeId?: string }) => {
+  stub(getHungryService().reviews, "listRecentReviewsPage", (async (options: {
+    beforeId?: string;
+  }) => {
     const start = options.beforeId
       ? all.findIndex((entry) => entry.id === options.beforeId) + 1
       : 0;
-    return all
+    const slice = all
       .slice(start, start + 50)
       .map((entry) => ({ review: entry }) as RecentReviewFeedEntry);
+    const last = slice[slice.length - 1]?.review;
+    return {
+      entries: slice,
+      hasMore: start + 50 < all.length,
+      nextCursor: last ? { before: last.createdAt, beforeId: last.id } : undefined,
+    };
   }) as never);
   const dish = pickDish();
   const view = await renderScreen(DishReviewsScreen as never, {
@@ -360,9 +372,12 @@ test("a full page offers 'Show more reviews' and appends the next page", async (
 
 test("a failed read shows a retry and reports it", async () => {
   let failing = true;
-  stub(getHungryService().reviews, "listRecentReviews", (async () => {
+  stub(getHungryService().reviews, "listRecentReviewsPage", (async () => {
     if (failing) throw new Error("offline");
-    return [{ review: review("ok") } as RecentReviewFeedEntry];
+    return {
+      entries: [{ review: review("ok") } as RecentReviewFeedEntry],
+      hasMore: false,
+    };
   }) as never);
   const dish = pickDish();
   let view!: Awaited<ReturnType<typeof renderScreen>>;

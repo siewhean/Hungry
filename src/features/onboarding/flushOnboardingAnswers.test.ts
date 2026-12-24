@@ -3,7 +3,7 @@ import test, { beforeEach } from "node:test";
 
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useOnboardingAnswersStore, type OnboardingBatch } from "@/store/useOnboardingAnswersStore";
-import { flushOnboardingAnswers } from "./flushOnboardingAnswers";
+import { flushOnboardingAnswers, syncOnboardingBatch } from "./flushOnboardingAnswers";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const PLACE_AND_MEAL = { usualAreaIds: ["jurong-west"], mealTimes: { lunch: "12:30" } };
@@ -97,4 +97,81 @@ test("the meal-picks opt-in checks existing phone permission and updates the acc
   } finally {
     push.updatePreferences = original;
   }
+});
+
+test("flushOnboardingAnswers resets on account switch and handles registerAlerts errors safely", async () => {
+  useOnboardingAnswersStore.getState().reset();
+  useOnboardingAnswersStore.setState({
+    preferencesUserId: "old-user",
+    likedDishIds: ["d1"],
+    wantsMealPicks: true,
+  });
+  await flushOnboardingAnswers(
+    "new-user",
+    async () => {
+      throw new Error("push failed");
+    },
+    async () => PLACE_AND_MEAL,
+  );
+  assert.equal(useOnboardingAnswersStore.getState().preferencesUserId, "new-user");
+
+  // Also cover registerAlerts error catch when wantsMealPicks is true for the same user.
+  useOnboardingAnswersStore.setState({
+    preferencesUserId: "new-user",
+    wantsMealPicks: true,
+  });
+  await flushOnboardingAnswers(
+    "new-user",
+    async () => {
+      throw new Error("push failed");
+    },
+    async () => PLACE_AND_MEAL,
+  );
+
+  const mockPrefs = await syncOnboardingBatch(USER_ID, null);
+  assert.ok(Array.isArray(mockPrefs.usualAreaIds));
+
+  // Exercise Supabase response validation in syncOnboardingBatch.
+  const { getServiceProvider, resetServiceProvider, setServiceProvider } =
+    await import("@/lib/services/serviceProvider");
+  setServiceProvider({ ...getServiceProvider(), mode: "supabase" });
+  try {
+    const supaPrefs = await syncOnboardingBatch(USER_ID, null, async () => ({
+      usual_areas: ["jurong-west", 123 as unknown as string],
+      meal_times: { breakfast: "08:00", lunch: "bad-time" },
+    }));
+    assert.deepEqual(supaPrefs.usualAreaIds, ["jurong-west"]);
+    assert.deepEqual(supaPrefs.mealTimes, { breakfast: "08:00" });
+
+    await assert.rejects(
+      () => syncOnboardingBatch(USER_ID, null, async () => null as never),
+      /did not return meal and area preferences/,
+    );
+  } finally {
+    resetServiceProvider();
+  }
+
+  // Concurrent flush shares inFlight promise; syncBatch error keeps pendingBatch for retry.
+  useOnboardingAnswersStore.setState({
+    preferencesUserId: "new-user",
+    likedDishIds: ["d-err"],
+  });
+  await Promise.all([
+    flushOnboardingAnswers(
+      "new-user",
+      async () => false,
+      async () => {
+        throw new Error("sync failed");
+      },
+    ),
+    flushOnboardingAnswers(
+      "new-user",
+      async () => false,
+      async () => {
+        throw new Error("sync failed");
+      },
+    ),
+  ]);
+  assert.ok(useOnboardingAnswersStore.getState().pendingBatch);
+  useOnboardingAnswersStore.getState().reset();
 });

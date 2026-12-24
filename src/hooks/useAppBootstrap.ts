@@ -207,20 +207,48 @@ export function useAppBootstrap() {
   }, []);
 
   useEffect(() => {
-    // The saved location is never refreshed in the background, so Home does not shift under the
-    // diner. A fix is read only when none has ever been saved; every other update is the diner's
-    // own action ("Use my location", picking an area, Settings).
-    const readFirstFix = () => {
-      const state = useLocationStore.getState();
-      if (state.lastLocationFixAt !== undefined) return;
-      void state.refreshLocation({ force: true });
+    // Update Home to the diner's current GPS location on every cold launch and when returning
+    // from the background. Never prompts for OS permission and never starts a live watch.
+    const refreshCurrentLocationOnLaunch = () => {
+      void (async () => {
+        const startedAt = Date.now();
+        await useLocationStore.getState().syncLocationPermission({ clearManualOnGrant: true });
+        const state = useLocationStore.getState();
+        if (state.permission !== "granted") return;
+        if (state.manualCoordinate || state.manualLocation || state.manualPlaceName) {
+          await state.clearManualLocation();
+        } else if ((state.lastLocationFixAt ?? 0) < startedAt) {
+          await state.refreshLocation({ force: true });
+        }
+      })();
     };
-    // The persisted permission must be restored before the check.
-    if (useLocationStore.persist.hasHydrated()) {
-      readFirstFix();
-      return undefined;
-    }
-    return useLocationStore.persist.onFinishHydration(readFirstFix);
+
+    const stopHydration = useLocationStore.persist.hasHydrated()
+      ? (refreshCurrentLocationOnLaunch(), undefined)
+      : useLocationStore.persist.onFinishHydration(refreshCurrentLocationOnLaunch);
+
+    let previousAppState = AppState.currentState;
+    const appStateSubscription =
+      typeof AppState?.addEventListener === "function"
+        ? AppState.addEventListener("change", (nextAppState) => {
+            const resumedFromBackground =
+              previousAppState === "background" && nextAppState === "active";
+            previousAppState = nextAppState;
+            if (!resumedFromBackground || !useLocationStore.persist.hasHydrated()) return;
+            void (async () => {
+              await useLocationStore.getState().syncLocationPermission();
+              const state = useLocationStore.getState();
+              if (state.permission === "granted" && !state.manualCoordinate) {
+                await state.refreshLocation({ force: true });
+              }
+            })();
+          })
+        : undefined;
+
+    return () => {
+      stopHydration?.();
+      appStateSubscription?.remove?.();
+    };
   }, []);
 
   useEffect(() => {

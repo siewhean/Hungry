@@ -141,7 +141,7 @@ test("P5-13, P5-14: the radar is the hero and the copy reads plainly", () => {
   const home = read("src/app/screens/profile/ProfileHomeScreen.tsx");
   assert.match(
     home,
-    /<ProfileStatRow[\s\S]*\{hasTasteFingerprint \? tasteCard : munchyCard\}\s*\{passportCard\}/,
+    /<ProfileStatRow[\s\S]*\{hasTasteFingerprint \? tasteCard : baoCard\}\s*\{passportCard\}/,
   );
   assert.match(home, /You like it less/);
   assert.doesNotMatch(home, /You prefer mild/);

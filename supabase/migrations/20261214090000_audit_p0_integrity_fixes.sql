@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/audit_p0_integrity_fixes.sql
 -- Consolidated P0 database integrity fixes from full audit & rate-limit gate.
 

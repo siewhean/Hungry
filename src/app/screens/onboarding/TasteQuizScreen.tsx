@@ -18,11 +18,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Check } from "@/components/ui/appSymbolIcons";
 
+import { Mascot } from "@/components/onboarding/Mascot";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { AccessibleImage, Button, AppText } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { NEUTRAL_TASTE_VECTOR, TASTE_DIMENSIONS } from "@/constants/taste";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
+import { syncOnboardingSignalsToPreferenceV3 } from "@/features/onboarding/syncOnboardingToPreferenceV3";
 import { recordQuizResponse } from "@/features/profile/pendingQuizResponse";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
@@ -176,6 +178,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
     flowMode === "profile" ? [...STEPS] : (draft?.quiz?.answeredKeys ?? []),
   );
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [tastePicks, setTastePicks] = useState(0);
   // One finish per screen: a double tap on Continue must not save the quiz twice.
   const finishedRef = useRef(false);
   const optionsFadeAnim = useRef(new Animated.Value(1)).current;
@@ -346,7 +349,17 @@ export function TasteQuizScreen({ navigation, route }: Props) {
       dietaryPreferences.some((flag) => !profile.dietaryPreferences.includes(flag));
     const budgetChanged =
       flowMode !== "profile" || (maxDishBudget ?? null) !== (profile.maxDishBudget ?? null);
-    if (dietaryChanged) setDietaryPreferences(dietaryPreferences, { surface });
+    if (dietaryChanged) {
+      setDietaryPreferences(dietaryPreferences, { surface });
+      if (dietaryPreferences.length > 0) {
+        syncOnboardingSignalsToPreferenceV3({
+          dishes: [],
+          likedDishIds: [],
+          passedDishIds: [],
+          dietaryPreferences,
+        });
+      }
+    }
     if (budgetChanged) setMaxDishBudget(maxDishBudget, { surface });
     if (flowMode === "profile") {
       setSkippedTasteQuiz(false);
@@ -370,9 +383,10 @@ export function TasteQuizScreen({ navigation, route }: Props) {
     );
   };
 
-  // A tap or a swipe is the answer; nothing else marks a question as answered.
+  // React to a deliberate tap, never to scrolling, back navigation or draft hydration.
   const answerTaste = (index: number) => {
     const option = OPTIONS[index]!;
+    if (isOnboardingTaste && selectedIndex !== index) setTastePicks((count) => count + 1);
     setAnsweredKeys((current) =>
       current.includes(currentKey) ? current : [...current, currentKey],
     );
@@ -453,8 +467,21 @@ export function TasteQuizScreen({ navigation, route }: Props) {
     );
   const headingBlock = (
     <View style={{ gap: spacing[2], paddingHorizontal: spacing[3] }}>
-      {/* One heading per screen: the question itself. */}
-      <OnboardingHeader title={headingText} />
+      {/* One heading per screen: the question itself, accompanied by Bao during onboarding. */}
+      {flowMode === "onboarding" ? (
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+          <Mascot
+            pose={inDietaryStep ? "clipboard" : "thinking"}
+            size={56}
+            reactionKey={inDietaryStep ? undefined : tastePicks}
+          />
+          <View style={{ flex: 1 }}>
+            <OnboardingHeader title={headingText} />
+          </View>
+        </View>
+      ) : (
+        <OnboardingHeader title={headingText} />
+      )}
       {inDietaryStep ? null : (
         // Always on screen and always a line tall, so the options sit at the same height on
         // every question (both texts fit one line on the smallest phone).

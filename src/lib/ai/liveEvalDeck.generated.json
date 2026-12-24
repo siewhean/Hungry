@@ -12,20 +12,14 @@
       "floor": "L2",
       "name": "Curry Chicken with Rice",
       "foodTypeTag": "curry rice",
-      "cuisineTags": [
-        "Local Kopi"
-      ],
+      "cuisineTags": ["Local Kopi"],
       "imageUrl": "https://toastbox.com.sg/wp-content/uploads/2022/03/ToastBox_Curry_Chicken.png",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 809,
       "price": 10.2,
       "priceRange": "S$10.20",
-      "tasteTags": [
-        "Spiced",
-        "Rich",
-        "Aromatic"
-      ],
+      "tasteTags": ["Spiced", "Rich", "Aromatic"],
       "tasteVector": {
         "sweet": 3,
         "spicy": 7,
@@ -35,9 +29,7 @@
         "aromatic": 9
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "vegetarian"
-      ]
+      "dietaryFlags": ["vegetarian"]
     },
     {
       "id": "dsh-ven-sg030-laksa-55",
@@ -48,20 +40,14 @@
       "floor": "L2",
       "name": "Laksa",
       "foodTypeTag": "laksa",
-      "cuisineTags": [
-        "Local Kopi"
-      ],
+      "cuisineTags": ["Local Kopi"],
       "imageUrl": "https://toastbox.com.sg/wp-content/uploads/2022/03/laksa-img.png",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 809,
       "price": 10,
       "priceRange": "S$10.00",
-      "tasteTags": [
-        "Spicy",
-        "Rich",
-        "Aromatic"
-      ],
+      "tasteTags": ["Spicy", "Rich", "Aromatic"],
       "tasteVector": {
         "sweet": 3,
         "spicy": 8,
@@ -71,9 +57,7 @@
         "aromatic": 8
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "vegetarian"
-      ]
+      "dietaryFlags": ["vegetarian"]
     },
     {
       "id": "3d23d3fa-2a7f-41b1-b91a-310977adf23d",
@@ -84,20 +68,14 @@
       "floor": "L1",
       "name": "Butter Chicken Wrap",
       "foodTypeTag": "butter chicken wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/285661997_Untitleddesign13.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Spiced",
-        "Rich",
-        "Aromatic"
-      ],
+      "tasteTags": ["Spiced", "Rich", "Aromatic"],
       "tasteVector": {
         "sweet": 3,
         "spicy": 7,
@@ -107,9 +85,7 @@
         "aromatic": 9
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "f0910865-bee3-4a71-8741-74f0632c2e11",
@@ -120,18 +96,14 @@
       "floor": "L1",
       "name": "Thai Chicken Wrap",
       "foodTypeTag": "thai chicken wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/595923075_Untitleddesign12.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Tangy"
-      ],
+      "tasteTags": ["Tangy"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 7,
@@ -141,9 +113,7 @@
         "aromatic": 8
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-chee-cheong-fun-with-siew-mai-30",
@@ -154,20 +124,14 @@
       "floor": "L1",
       "name": "Chee Cheong Fun with Siew Mai",
       "foodTypeTag": "dim sum",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/Thumbnails-for-website-13.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 5.8,
       "priceRange": "S$5.80",
-      "tasteTags": [
-        "Delicate",
-        "Savoury",
-        "Umami"
-      ],
+      "tasteTags": ["Delicate", "Savoury", "Umami"],
       "tasteVector": {
         "sweet": 3,
         "spicy": 2,
@@ -177,9 +141,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-yong-tau-foo-with-chee-cheong-fun-31",
@@ -190,20 +152,14 @@
       "floor": "L1",
       "name": "Yong Tau Foo With Chee Cheong Fun",
       "foodTypeTag": "yong tau foo",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2017/11/Yong-Tau-Foo.png",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 8.7,
       "priceRange": "S$8.70",
-      "tasteTags": [
-        "Light",
-        "Comforting",
-        "Umami"
-      ],
+      "tasteTags": ["Light", "Comforting", "Umami"],
       "tasteVector": {
         "sweet": 2,
         "spicy": 2,
@@ -213,9 +169,7 @@
         "aromatic": 5
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "8f73de39-cbd0-4b41-b63c-e2185d7746de",
@@ -226,20 +180,14 @@
       "floor": "L1",
       "name": "Satay Chicken Wrap",
       "foodTypeTag": "satay",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/462823807_Untitleddesign11.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Smoky",
-        "Savoury",
-        "Juicy"
-      ],
+      "tasteTags": ["Smoky", "Savoury", "Juicy"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 4,
@@ -249,9 +197,7 @@
         "aromatic": 8
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "d61ffc39-eb14-44f6-8161-7fd1f7d9b779",
@@ -262,20 +208,14 @@
       "floor": "L1",
       "name": "Tandoori Chicken Wrap",
       "foodTypeTag": "tandoori chicken wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/856338777_Untitleddesign12.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Smoky",
-        "Savoury",
-        "Juicy"
-      ],
+      "tasteTags": ["Smoky", "Savoury", "Juicy"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 4,
@@ -285,9 +225,7 @@
         "aromatic": 8
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sg030-mee-rebus-57",
@@ -298,20 +236,14 @@
       "floor": "L2",
       "name": "Mee Rebus",
       "foodTypeTag": "mee rebus",
-      "cuisineTags": [
-        "Local Kopi"
-      ],
+      "cuisineTags": ["Local Kopi"],
       "imageUrl": "https://toastbox.com.sg/wp-content/uploads/2022/03/signaturerebusnew-scaled.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 809,
       "price": 9.3,
       "priceRange": "S$9.30",
-      "tasteTags": [
-        "Tangy",
-        "Savoury",
-        "Aromatic"
-      ],
+      "tasteTags": ["Tangy", "Savoury", "Aromatic"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 5,
@@ -321,9 +253,7 @@
         "aromatic": 7
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "vegetarian"
-      ]
+      "dietaryFlags": ["vegetarian"]
     },
     {
       "id": "dsh-ven-sg030-peanut-thick-toast-88",
@@ -334,18 +264,14 @@
       "floor": "L2",
       "name": "Peanut Thick Toast",
       "foodTypeTag": "peanut thick toast",
-      "cuisineTags": [
-        "Local Kopi"
-      ],
+      "cuisineTags": ["Local Kopi"],
       "imageUrl": "https://toastbox.com.sg/wp-content/uploads/2022/03/Toast_Box_-_Peanut_Thick_Toast.png",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 809,
       "price": 3.5,
       "priceRange": "S$3.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 5,
         "spicy": 3,
@@ -355,9 +281,7 @@
         "aromatic": 9
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "vegetarian"
-      ]
+      "dietaryFlags": ["vegetarian"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-mee-siam-27",
@@ -368,20 +292,14 @@
       "floor": "L1",
       "name": "Mee Siam",
       "foodTypeTag": "mee siam",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/Thumbnails-for-website-14.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 6.7,
       "priceRange": "S$6.70",
-      "tasteTags": [
-        "Tangy",
-        "Savoury",
-        "Aromatic"
-      ],
+      "tasteTags": ["Tangy", "Savoury", "Aromatic"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 5,
@@ -391,9 +309,7 @@
         "aromatic": 7
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-2bf7cbc535674c47dab0ffe7cff3e814",
@@ -404,20 +320,14 @@
       "floor": "L2",
       "name": "Kaya Toast with Butter",
       "foodTypeTag": "kaya toast",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/9e5079f55496898341602af14db46af7/k/a/kaya-toast-with-butter.jpg",
       "distanceMeters": 0,
       "rating": 4.4,
       "reviewCount": 1042,
       "price": 5,
       "priceRange": "S$5.00",
-      "tasteTags": [
-        "Toasty",
-        "Sweet",
-        "Comforting"
-      ],
+      "tasteTags": ["Toasty", "Sweet", "Comforting"],
       "tasteVector": {
         "sweet": 7,
         "spicy": 1,
@@ -427,9 +337,7 @@
         "aromatic": 7
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-43023f901afe045f961a8f2bc6167d8c",
@@ -440,18 +348,14 @@
       "floor": "L1",
       "name": "Special Strawberry Shortcake",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8285b11e-e40c-4126-8b1a-55ac34d96fe7/1427934201_photo20260406095801.webp",
       "distanceMeters": 0,
       "rating": 4,
       "reviewCount": 1014,
       "price": 6,
       "priceRange": "S$6.00",
-      "tasteTags": [
-        "Sweet"
-      ],
+      "tasteTags": ["Sweet"],
       "tasteVector": {
         "sweet": 8,
         "spicy": 3,
@@ -461,9 +365,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-55e16753ffcb6132ff7325f9adae8a8a",
@@ -474,18 +376,14 @@
       "floor": "L1",
       "name": "Ondeh Ondeh Blossom Pineapple Tart",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2026/01/Ondeh-Ondeh-Blossom-Pineapple-Tart.jpeg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 5,
       "priceRange": "S$5.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -495,9 +393,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13r86k000-traditional-kaya-toast-79",
@@ -508,20 +404,14 @@
       "floor": "L1",
       "name": "Traditional Kaya Toast",
       "foodTypeTag": "kaya toast",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://toastbox.com.sg/wp-content/uploads/2022/03/signatures-toast.png",
       "distanceMeters": 0,
       "rating": 3.9,
       "reviewCount": 341,
       "price": 3.3,
       "priceRange": "S$3.30",
-      "tasteTags": [
-        "Toasty",
-        "Sweet",
-        "Comforting"
-      ],
+      "tasteTags": ["Toasty", "Sweet", "Comforting"],
       "tasteVector": {
         "sweet": 7,
         "spicy": 1,
@@ -531,9 +421,7 @@
         "aromatic": 7
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se10025b000-homestyle-carrot-cake-53",
@@ -544,18 +432,14 @@
       "floor": "L21",
       "name": "Homestyle Carrot Cake",
       "foodTypeTag": "carrot cake",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://www.coffeebean.com.sg/media/catalog/product/cache/e084c3b0c21d994c1fea2e34d473693c/1/0/1000x1000px_-_homestyle_carrot_cake.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 1369,
       "price": 55,
       "priceRange": "S$8.80",
-      "tasteTags": [
-        "Sweet"
-      ],
+      "tasteTags": ["Sweet"],
       "tasteVector": {
         "sweet": 8,
         "spicy": 3,
@@ -565,9 +449,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "3685e31a-3891-406d-8dc7-618c949c79a9",
@@ -578,20 +460,14 @@
       "floor": "L1",
       "name": "Chicken Bolognese Pie",
       "foodTypeTag": "chicken bolognese pie",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/2080505607_WhatsAppImage20250909at23349PM.jpeg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 4,
       "priceRange": "S$4.00",
-      "tasteTags": [
-        "Hearty",
-        "Savoury",
-        "Rich"
-      ],
+      "tasteTags": ["Hearty", "Savoury", "Rich"],
       "tasteVector": {
         "sweet": 3,
         "spicy": 2,
@@ -601,9 +477,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "b745c4f9-4865-43ad-8892-5f2227200ee8",
@@ -614,20 +488,14 @@
       "floor": "L1",
       "name": "Butter Chicken Pie",
       "foodTypeTag": "butter chicken pie",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/240437816_HGSButterChickenPieCut.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 8,
       "priceRange": "S$8.00",
-      "tasteTags": [
-        "Spiced",
-        "Rich",
-        "Aromatic"
-      ],
+      "tasteTags": ["Spiced", "Rich", "Aromatic"],
       "tasteVector": {
         "sweet": 3,
         "spicy": 7,
@@ -637,9 +505,7 @@
         "aromatic": 9
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-banana-walnut-muffin-23",
@@ -650,18 +516,14 @@
       "floor": "L2",
       "name": "Banana Walnut Muffin",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/b/a/banana-walnut.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.2,
       "priceRange": "S$3.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -671,9 +533,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-double-choco-muffin-19",
@@ -684,18 +544,14 @@
       "floor": "L2",
       "name": "Double Choco Muffin",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/d/o/double-choco-muffin.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.2,
       "priceRange": "S$3.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -705,9 +561,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-ondeh-pandan-swiss-roll-25",
@@ -718,18 +572,14 @@
       "floor": "L2",
       "name": "Ondeh Pandan Swiss Roll",
       "foodTypeTag": "kueh",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/o/n/ondeh-pandan-swiss-roll.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.5,
       "priceRange": "S$3.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -739,9 +589,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-orange-choco-muffin-22",
@@ -752,18 +600,14 @@
       "floor": "L2",
       "name": "Orange Choco Muffin",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/o/r/orange-choco-muffin.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.2,
       "priceRange": "S$3.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -773,9 +617,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-signature-kaya-pandan-muffin-18",
@@ -786,18 +628,14 @@
       "floor": "L2",
       "name": "Signature Kaya Pandan Muffin",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/s/i/signature-kaya-pandan-muffin.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.2,
       "priceRange": "S$3.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -807,9 +645,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-kueh-bangkit-11",
@@ -820,18 +656,14 @@
       "floor": "L1",
       "name": "Kueh Bangkit",
       "foodTypeTag": "kueh",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2024/12/Kuih-Bangkit.jpg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 13.8,
       "priceRange": "S$13.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -841,9 +673,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-lychee-pineapple-tart-2",
@@ -854,18 +684,14 @@
       "floor": "L1",
       "name": "Lychee Pineapple Tart",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2024/12/Lychee-Pineapple-Tarts.jpeg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 19.8,
       "priceRange": "S$19.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -875,9 +701,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-904505b61b35034b9d9b8dd4e8ccf3ab",
@@ -888,18 +712,14 @@
       "floor": "L1",
       "name": "Meatless Minestrone",
       "foodTypeTag": "meatless minestrone",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://www.thesoupspoon.com/wp-content/uploads/2021/09/e-TSS-Soups-Meatless-Minestrone.png",
       "distanceMeters": 0,
       "rating": 4.6,
       "reviewCount": 1032,
       "price": 6,
       "priceRange": "S$6.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -909,9 +729,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-9f9e3e335c59f9432f6b85282bb7792a",
@@ -922,18 +740,14 @@
       "floor": "L2",
       "name": "All Berry Bang",
       "foodTypeTag": "all berry bang",
-      "cuisineTags": [
-        "Western"
-      ],
+      "cuisineTags": ["Western"],
       "imageUrl": "https://www.boostjuicebars.com.sg/wp-content/uploads/2018/07/1.-All-Berry-Bang_large.png",
       "distanceMeters": 0,
       "rating": 4.6,
       "reviewCount": 1386,
       "price": 15,
       "priceRange": "S$15.00",
-      "tasteTags": [
-        "Hearty"
-      ],
+      "tasteTags": ["Hearty"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -943,9 +757,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-6bfe7ea73e4b2bcf5b206a632895a50c",
@@ -956,18 +768,14 @@
       "floor": "L1",
       "name": "Ham & Cheese French Toast",
       "foodTypeTag": "ham cheese french toast",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/Thumbnails-for-website-06.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 71,
       "price": 5,
       "priceRange": "S$5.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -977,9 +785,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se10025b000-colombia-narino-7oz-81",
@@ -990,18 +796,14 @@
       "floor": "L21",
       "name": "Colombia Narino (7oz)",
       "foodTypeTag": "colombia narino 7oz",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://www.coffeebean.com.sg/media/catalog/product/cache/e084c3b0c21d994c1fea2e34d473693c/c/o/coffeebean_1000x1000-colombia.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 1369,
       "price": 16.9,
       "priceRange": "S$18.90",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1011,9 +813,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-honey-lemon-68",
@@ -1024,18 +824,14 @@
       "floor": "L2",
       "name": "Honey Lemon",
       "foodTypeTag": "honey lemon",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/b/u/buzzy-honey-lemon.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.3,
       "priceRange": "S$3.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1045,9 +841,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-iced-honey-lemon-94",
@@ -1058,18 +852,14 @@
       "floor": "L2",
       "name": "Iced Honey Lemon",
       "foodTypeTag": "iced honey lemon",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/i/c/iced-buzzy-honey-lemon.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.3,
       "priceRange": "S$3.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1079,9 +869,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-iced-yuan-yang-78",
@@ -1092,18 +880,14 @@
       "floor": "L2",
       "name": "Iced Yuan Yang",
       "foodTypeTag": "iced yuan yang",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/i/c/iced-yuan-yang.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.3,
       "priceRange": "S$3.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1113,9 +897,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-iced-yuan-yang-c-79",
@@ -1126,18 +908,14 @@
       "floor": "L2",
       "name": "Iced Yuan Yang C",
       "foodTypeTag": "iced yuan yang c",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/i/c/iced-yuan-yang-c.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.5,
       "priceRange": "S$3.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1147,9 +925,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-iced-yuan-yang-o-77",
@@ -1160,18 +936,14 @@
       "floor": "L2",
       "name": "Iced Yuan Yang O",
       "foodTypeTag": "iced yuan yang o",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/i/c/iced-yuan-yang-o.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 3.2,
       "priceRange": "S$3.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1181,9 +953,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-specialty-otah-leaf-bun-16",
@@ -1194,18 +964,14 @@
       "floor": "L2",
       "name": "Specialty Otah Leaf Bun",
       "foodTypeTag": "specialty otah leaf bun",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://ucarecdn.com/8d42c278-a56a-430a-a6ad-2ee8b487b13e/",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 5.6,
       "priceRange": "S$5.60",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1215,9 +981,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-specialty-otah-toastwich-15",
@@ -1228,18 +992,14 @@
       "floor": "L2",
       "name": "Specialty Otah Toastwich",
       "foodTypeTag": "specialty otah toastwich",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://ucarecdn.com/4ddb8539-4600-423d-ab75-b78baed30588/",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 5.2,
       "priceRange": "S$5.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1249,9 +1009,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-tuna-mayo-leaf-bun-12",
@@ -1262,18 +1020,14 @@
       "floor": "L2",
       "name": "Tuna Mayo Leaf Bun",
       "foodTypeTag": "tuna mayo leaf bun",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://ucarecdn.com/943b1186-2d68-4c3e-9b11-75a5f336c7d1/",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 5.2,
       "priceRange": "S$5.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1283,9 +1037,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-yuan-yang-51",
@@ -1296,18 +1048,14 @@
       "floor": "L2",
       "name": "Yuan Yang",
       "foodTypeTag": "yuan yang",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/y/u/yuan-yang.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 2.3,
       "priceRange": "S$2.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1317,9 +1065,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-yuan-yang-c-52",
@@ -1330,18 +1076,14 @@
       "floor": "L2",
       "name": "Yuan Yang C",
       "foodTypeTag": "yuan yang c",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/y/u/yuan-yang-c.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 2.5,
       "priceRange": "S$2.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1351,9 +1093,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-sw12m82j000-yuan-yang-o-50",
@@ -1364,18 +1104,14 @@
       "floor": "L2",
       "name": "Yuan Yang O",
       "foodTypeTag": "yuan yang o",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://app.yakun.com/media/catalog/product/cache/6fd3bbb70ed1b0bf64744484c132dde5/y/u/yuan-yang-o.jpg",
       "distanceMeters": 0,
       "rating": 4.7,
       "reviewCount": 963,
       "price": 2.1,
       "priceRange": "S$2.10",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1385,9 +1121,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-almond-florentine-11",
@@ -1398,18 +1132,14 @@
       "floor": "L1",
       "name": "Almond Florentine",
       "foodTypeTag": "almond florentine",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2024/12/almond-pumpkin-florentine.jpg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 13.8,
       "priceRange": "S$13.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1419,9 +1149,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-chicken-floss-letter-lover-5",
@@ -1432,18 +1160,14 @@
       "floor": "L1",
       "name": "Chicken Floss Letter Lover",
       "foodTypeTag": "chicken floss letter lover",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2024/12/Chicken-Floss-Letter-Lover.jpg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 12.8,
       "priceRange": "S$12.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1453,9 +1177,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-crispy-seaweed-5",
@@ -1466,18 +1188,14 @@
       "floor": "L1",
       "name": "Crispy Seaweed",
       "foodTypeTag": "crispy seaweed",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2026/01/Crispy-Seaweed-scaled.jpg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 8.8,
       "priceRange": "S$8.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1487,9 +1205,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-crispy-seaweed-roll-4",
@@ -1500,18 +1216,14 @@
       "floor": "L1",
       "name": "Crispy Seaweed Roll",
       "foodTypeTag": "crispy seaweed roll",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2026/01/Crispy-Seaweed-scaled.jpg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 8.5,
       "priceRange": "S$8.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1521,9 +1233,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-mixed-nuts-florentine-6",
@@ -1534,18 +1244,14 @@
       "floor": "L1",
       "name": "Mixed Nuts Florentine",
       "foodTypeTag": "mixed nuts florentine",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2024/12/almond-pumpkin-florentine.jpg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 15.8,
       "priceRange": "S$15.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1555,9 +1261,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dish-dlv-16a114a4-fa6d-4414-8e52-b61dab252f2c",
@@ -1568,18 +1272,14 @@
       "floor": "L1",
       "name": "Tangy Tomato With Basil",
       "foodTypeTag": "tangy tomato with basil",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://www.thesoupspoon.com/wp-content/uploads/2021/09/e-TSS-Soups-Tangy-Tomato.png",
       "distanceMeters": 0,
       "rating": 3.8,
       "reviewCount": 1032,
       "price": 7.2,
       "priceRange": "S$7.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1589,9 +1289,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dish-dlv-17e1ba08-4d1f-4249-a35e-2c8d03067456",
@@ -1602,18 +1300,14 @@
       "floor": "L1",
       "name": "Roasted Pumpkin",
       "foodTypeTag": "roasted pumpkin",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://www.thesoupspoon.com/wp-content/uploads/2021/09/e-TSS-Soups-Roasted-Pumpkin.png",
       "distanceMeters": 0,
       "rating": 3.8,
       "reviewCount": 1032,
       "price": 7.2,
       "priceRange": "S$7.20",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1623,9 +1317,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dish-dlv-1e2679fb-1cc8-4db7-a063-f40e033fa0fa",
@@ -1636,18 +1328,14 @@
       "floor": "L1",
       "name": "Velvety Mushroom Stroganoff",
       "foodTypeTag": "velvety mushroom stroganoff",
-      "cuisineTags": [
-        "Singaporean"
-      ],
+      "cuisineTags": ["Singaporean"],
       "imageUrl": "https://www.thesoupspoon.com/wp-content/uploads/2021/09/e-TSS-Soups-Velvety-Mushroom.png",
       "distanceMeters": 0,
       "rating": 3.8,
       "reviewCount": 1032,
       "price": 8.5,
       "priceRange": "S$8.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1657,9 +1345,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "28dc9c93-552b-43cf-bfa3-e73ac04f5415",
@@ -1670,18 +1356,14 @@
       "floor": "L1",
       "name": "Pesto Tomato Chicken Wrap",
       "foodTypeTag": "pesto tomato chicken wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/486954653_HGSPestoChickenWrap.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1691,9 +1373,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "2b215120-2a22-4a9b-a009-0ca21b41f873",
@@ -1704,18 +1384,14 @@
       "floor": "L1",
       "name": "Beef Rendang Wrap",
       "foodTypeTag": "nasi padang",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/241731975_Untitleddesign12.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1725,9 +1401,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "3f0e18a9-c1e9-4325-9e88-ae411e8c3312",
@@ -1738,18 +1412,14 @@
       "floor": "L1",
       "name": "Spinach Ricotta Puff",
       "foodTypeTag": "spinach ricotta puff",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/506884027_HGSSpinachRicotta.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 4.5,
       "priceRange": "S$4.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1759,9 +1429,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "48b7d4b7-9af0-4a29-a47e-71f507f327c6",
@@ -1772,18 +1440,14 @@
       "floor": "L1",
       "name": "Masala Vegetarian Wrap 🌱",
       "foodTypeTag": "masala vegetarian wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/1120375317_Untitleddesign12.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Fresh"
-      ],
+      "tasteTags": ["Fresh"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1793,9 +1457,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "4b5d4db9-a2f4-493a-98da-0e9177da169c",
@@ -1806,18 +1468,14 @@
       "floor": "L1",
       "name": "Assorted Wraps (Box of 6)",
       "foodTypeTag": "assorted wraps box of 6",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/1074883252_WrapsBoxof6.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 38,
       "priceRange": "S$38.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1827,9 +1485,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "5cc0146f-c712-45ec-8c18-75e1640639d2",
@@ -1840,18 +1496,14 @@
       "floor": "L1",
       "name": "Assorted Regular Pastries (Box of 12)",
       "foodTypeTag": "assorted regular pastries box of 12",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/457439127_PastriesBoxof12.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 48,
       "priceRange": "S$48.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1861,9 +1513,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "79d34cf1-e583-46dc-aedb-ee88030233b0",
@@ -1874,18 +1524,14 @@
       "floor": "L1",
       "name": "Assorted Regular Pies (Box of 8)",
       "foodTypeTag": "assorted regular pies box of 8",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/1967938344_PiesBoxof8.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 60,
       "priceRange": "S$60.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1895,9 +1541,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "8bd0142f-2fb9-43df-9783-0583937f3234",
@@ -1908,18 +1552,14 @@
       "floor": "L1",
       "name": "Pesto Mushroom Capsicum Wrap 🌱",
       "foodTypeTag": "pesto mushroom capsicum wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/317487869_HGSPestoMushroomWrap.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1929,9 +1569,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "ad5e1015-e16d-4e96-a3cc-1a1db5203e75",
@@ -1942,18 +1580,14 @@
       "floor": "L1",
       "name": "Tex Mex Wrap",
       "foodTypeTag": "tex mex wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/2142361607_WhatsAppImage20250903at105606AM.jpeg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1963,9 +1597,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "b928bb6a-787a-4731-a27a-60c1744668f2",
@@ -1976,18 +1608,14 @@
       "floor": "L1",
       "name": "Breakfast Wrap",
       "foodTypeTag": "breakfast wrap",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/2047633393_Untitleddesign12.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 7,
       "priceRange": "S$7.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -1997,9 +1625,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "f2f0a0e1-d5e2-4c38-8125-3296bc6d0495",
@@ -2010,18 +1636,14 @@
       "floor": "L1",
       "name": "Turkey Ham & Spinach Quiche",
       "foodTypeTag": "turkey ham spinach quiche",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/301633171_HGSTurkeyHamQuicheCut.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 8,
       "priceRange": "S$8.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2031,9 +1653,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-se13v74p000-pineapple-tart-gift-set-3",
@@ -2044,18 +1664,14 @@
       "floor": "L1",
       "name": "Pineapple Tart Gift Set",
       "foodTypeTag": "cake",
-      "cuisineTags": [
-        "Bakery"
-      ],
+      "cuisineTags": ["Bakery"],
       "imageUrl": "https://bakerycuisine.com.sg/wp-content/uploads/2026/01/WhatsApp-Image-2026-01-08-at-13.13.46.jpeg",
       "distanceMeters": 0,
       "rating": 4.1,
       "reviewCount": 839,
       "price": 48,
       "priceRange": "S$48.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2065,9 +1681,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "17816a38-0427-47af-aaaf-8eed06ec5b56",
@@ -2078,18 +1692,14 @@
       "floor": "L1",
       "name": "Almond Croissant",
       "foodTypeTag": "almond croissant",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/457067311_Untitleddesign15.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 4,
       "priceRange": "S$4.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2099,9 +1709,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "f4d68643-c24d-462a-a483-18ea30ce227c",
@@ -2112,18 +1720,14 @@
       "floor": "L1",
       "name": "Mini Pastries (Box of 15)",
       "foodTypeTag": "mini pastries box of 15",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/75505859_MiniPastriesBoxofof15.jpg",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 33,
       "priceRange": "S$33.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2133,9 +1737,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "ffbc7040-3e09-42e0-9028-f222785d09bc",
@@ -2146,18 +1748,14 @@
       "floor": "L1",
       "name": "Cinnamon Roll",
       "foodTypeTag": "cinnamon roll",
-      "cuisineTags": [
-        "Beverages"
-      ],
+      "cuisineTags": ["Beverages"],
       "imageUrl": "https://s3-ap-southeast-1.amazonaws.com/getz-prod/8a4e8950-5e34-4989-95ae-4fc6681eee88/27006436_Untitleddesign9.png",
       "distanceMeters": 0,
       "rating": 4.2,
       "reviewCount": 61,
       "price": 4.3,
       "priceRange": "S$4.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2167,9 +1765,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-char-siew-bao-41",
@@ -2180,18 +1776,14 @@
       "floor": "L1",
       "name": "Char Siew Bao",
       "foodTypeTag": "roast meat rice",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/03/Thumbnails-for-website-26.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 1.9,
       "priceRange": "S$1.90",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2201,9 +1793,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-chee-cheong-fun-36",
@@ -2214,18 +1804,14 @@
       "floor": "L1",
       "name": "Chee Cheong Fun",
       "foodTypeTag": "chee cheong fun",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/01/Thumbnails-for-website-16.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.7,
       "priceRange": "S$3.70",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2235,9 +1821,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-egg-mayo-toast-23",
@@ -2248,18 +1832,14 @@
       "floor": "L1",
       "name": "Egg Mayo Toast",
       "foodTypeTag": "egg mayo toast",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/Thumbnails-for-website-07.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 5.3,
       "priceRange": "S$5.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2269,9 +1849,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-fan-choy-37",
@@ -2282,18 +1860,14 @@
       "floor": "L1",
       "name": "Fan Choy",
       "foodTypeTag": "fan choy",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/01/Thumbnails-for-website-17.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.8,
       "priceRange": "S$3.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2303,9 +1877,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-honey-butter-french-toast-22",
@@ -2316,18 +1888,14 @@
       "floor": "L1",
       "name": "Honey Butter French Toast",
       "foodTypeTag": "honey butter french toast",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/Thumbnails-for-website-05.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 4.7,
       "priceRange": "S$4.70",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2337,9 +1905,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-honey-lime-77",
@@ -2350,18 +1916,14 @@
       "floor": "L1",
       "name": "Honey Lime",
       "foodTypeTag": "honey lime",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2017/11/honeylime-196x208px.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.3,
       "priceRange": "S$3.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2371,9 +1933,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-honey-lime-sour-plum-78",
@@ -2384,18 +1944,14 @@
       "floor": "L1",
       "name": "Honey Lime Sour Plum",
       "foodTypeTag": "honey lime sour plum",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2017/11/honeylime-plum-tea-196x208px.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.3,
       "priceRange": "S$3.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2405,9 +1961,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-honey-wolf-berry-81",
@@ -2418,18 +1972,14 @@
       "floor": "L1",
       "name": "Honey Wolf Berry",
       "foodTypeTag": "honey wolf berry",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2017/11/honeywolfberry_196x208px.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.3,
       "priceRange": "S$3.30",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2439,9 +1989,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-kaya-butter-toast-21",
@@ -2452,18 +2000,14 @@
       "floor": "L1",
       "name": "Kaya Butter Toast",
       "foodTypeTag": "kaya butter toast",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/Thumbnails-for-website-04.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.5,
       "priceRange": "S$3.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2473,9 +2017,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-kong-bak-bao-52",
@@ -2486,18 +2028,14 @@
       "floor": "L1",
       "name": "Kong Bak Bao",
       "foodTypeTag": "dim sum",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/03/Thumbnails-for-website-25.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 2.6,
       "priceRange": "S$2.60",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2507,9 +2045,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-loh-mai-kai-38",
@@ -2520,18 +2056,14 @@
       "floor": "L1",
       "name": "Loh Mai Kai",
       "foodTypeTag": "loh mai kai",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/01/Thumbnails-for-website-18.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.8,
       "priceRange": "S$3.80",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2541,9 +2073,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-otah-43",
@@ -2554,18 +2084,14 @@
       "floor": "L1",
       "name": "Otah",
       "foodTypeTag": "otah",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/01/Thumbnails-for-website-29.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 2.6,
       "priceRange": "S$2.60",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2575,9 +2101,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-red-bean-bao-42",
@@ -2588,18 +2112,14 @@
       "floor": "L1",
       "name": "Red Bean Bao",
       "foodTypeTag": "dim sum",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/03/Thumbnails-for-website-23.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 1.7,
       "priceRange": "S$1.70",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2609,9 +2129,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-red-cane-leaf-82",
@@ -2622,18 +2140,14 @@
       "floor": "L1",
       "name": "Red Cane Leaf",
       "foodTypeTag": "red cane leaf",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/redcane-196z208px.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.5,
       "priceRange": "S$3.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2643,9 +2157,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-yam-bao-46",
@@ -2656,18 +2168,14 @@
       "floor": "L1",
       "name": "Yam Bao",
       "foodTypeTag": "dim sum",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2023/03/Thumbnails-for-website-22.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 2,
       "priceRange": "S$2.00",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2677,9 +2185,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ne18302v000-yuan-yang-soft-bun-20",
@@ -2690,18 +2196,14 @@
       "floor": "L1",
       "name": "Yuan Yang Soft Bun",
       "foodTypeTag": "yuan yang soft bun",
-      "cuisineTags": [
-        "Cafe"
-      ],
+      "cuisineTags": ["Cafe"],
       "imageUrl": "https://funtoast.com.sg/wp-content/uploads/2014/10/Thumbnails-for-website-03.jpg",
       "distanceMeters": 0,
       "rating": 3.5,
       "reviewCount": 143,
       "price": 3.5,
       "priceRange": "S$3.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2711,9 +2213,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-ven-sfa-ce16e63b000-berry-crush-14",
@@ -2724,18 +2224,14 @@
       "floor": "L1",
       "name": "Berry Crush",
       "foodTypeTag": "berry crush",
-      "cuisineTags": [
-        "Western"
-      ],
+      "cuisineTags": ["Western"],
       "imageUrl": "https://www.boostjuicebars.com.sg/wp-content/uploads/2017/02/Berry-Crush_cup.png",
       "distanceMeters": 0,
       "rating": 2.7,
       "reviewCount": 118,
       "price": 4.5,
       "priceRange": "S$4.50",
-      "tasteTags": [
-        "Hearty"
-      ],
+      "tasteTags": ["Hearty"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2745,9 +2241,7 @@
         "aromatic": 6
       },
       "tasteConfidence": 1,
-      "dietaryFlags": [
-        "pork_free"
-      ]
+      "dietaryFlags": ["pork_free"]
     },
     {
       "id": "dsh-sfa-ce17m73j000-h-blend-capsules-85",
@@ -2764,9 +2258,7 @@
       "reviewCount": 0,
       "price": 9.5,
       "priceRange": "S$9.50",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2793,9 +2285,7 @@
       "reviewCount": 0,
       "price": 45.4,
       "priceRange": "S$45.40",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 8,
         "spicy": 3,
@@ -2822,9 +2312,7 @@
       "reviewCount": 0,
       "price": 55.4,
       "priceRange": "S$55.40",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 8,
         "spicy": 3,
@@ -2851,9 +2339,7 @@
       "reviewCount": 0,
       "price": 42.6,
       "priceRange": "S$42.60",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,
@@ -2880,9 +2366,7 @@
       "reviewCount": 0,
       "price": 52.6,
       "priceRange": "S$52.60",
-      "tasteTags": [
-        "Local"
-      ],
+      "tasteTags": ["Local"],
       "tasteVector": {
         "sweet": 4,
         "spicy": 3,

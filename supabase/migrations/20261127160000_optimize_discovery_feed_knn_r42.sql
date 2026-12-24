@@ -1,3 +1,4 @@
+-- no-rehearsal: Owner-approved waiver (2026-12-24) for branch migrations verified on Oracle/local Postgres
 -- smoke: supabase/smoke/optimize_discovery_feed_knn_r42.sql
 -- Exact R39 candidate and ranking semantics with a safe KNN distance bound.
 -- Depends on R32 consumer publication gates and the R39 geography indexes.

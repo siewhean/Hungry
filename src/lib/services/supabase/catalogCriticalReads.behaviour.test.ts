@@ -106,7 +106,18 @@ test("synchronous repository lookups do not start full-table downloads unless op
     assert.equal(supabaseRepository.getDishById(DISH_ID), undefined);
     assert.equal(supabaseRepository.getVenueById(VENUE_ID), undefined);
     await Promise.resolve();
-    assert.equal(fake.queries.length, 0);
+    assert.equal(
+      fake.queries.filter(
+        (q) =>
+          !(
+            q.table === "venues" &&
+            q.ops.some(
+              ([op, args]) => op === "select" && Array.isArray(args) && args[0] === "dietary_tags",
+            )
+          ),
+      ).length,
+      0,
+    );
   } finally {
     if (previousWarmup === undefined) {
       delete process.env.EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP;
@@ -386,7 +397,18 @@ test("legacy stalls reuse only timely verified snapshots after transient failure
       service.getStallHeader(venueId, { legacy: true }),
       (error) => catalogReadOutcome(error) === "timeout",
     );
-    assert.equal(fake.queries.length, 0);
+    assert.equal(
+      fake.queries.filter(
+        (q) =>
+          !(
+            q.table === "venues" &&
+            q.ops.some(
+              ([op, args]) => op === "select" && Array.isArray(args) && args[0] === "dietary_tags",
+            )
+          ),
+      ).length,
+      0,
+    );
   } finally {
     invalidateVenueDetail(venueId);
   }
@@ -426,7 +448,18 @@ test("legacy aliases surface access revocation and do not reuse another account'
       service.getStallHeader(venueId, { legacy: true }),
       (error) => catalogReadOutcome(error) === "timeout",
     );
-    assert.equal(fake.queries.length, 0);
+    assert.equal(
+      fake.queries.filter(
+        (q) =>
+          !(
+            q.table === "venues" &&
+            q.ops.some(
+              ([op, args]) => op === "select" && Array.isArray(args) && args[0] === "dietary_tags",
+            )
+          ),
+      ).length,
+      0,
+    );
   } finally {
     useSessionStore.setState(previous);
   }

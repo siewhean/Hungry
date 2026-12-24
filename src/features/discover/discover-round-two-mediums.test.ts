@@ -78,9 +78,11 @@ test("M6: granted permission on the default point is approximate, a real fix is 
 });
 
 test("L2: late night is one window, judged on Singapore time and the stall's hours", () => {
-  assert.equal(isLateNightHour(21), true);
+  assert.equal(isLateNightHour(21), false);
+  assert.equal(isLateNightHour(22), true);
   assert.equal(isLateNightHour(3), true);
-  assert.equal(isLateNightHour(4), false);
+  assert.equal(isLateNightHour(4), true);
+  assert.equal(isLateNightHour(5), false);
   assert.equal(isLateNightHour(20), false);
   // 16:30 UTC is 00:30 in Singapore whatever the device zone is.
   assert.equal(getSingaporeHour(new Date("2026-10-21T16:30:00Z")), 0);

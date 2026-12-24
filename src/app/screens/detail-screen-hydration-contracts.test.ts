@@ -29,7 +29,7 @@ test("detail screens hydrate specific Supabase records before showing not-found 
   assert.match(stallDetail, /venue\?\.buildingName \?\? building\?\.name/);
   // Unit is prominent in the header. Centre and distance still open Directions.
   assert.match(stallDetail, /const unit = venue\.unitNumber\?\.trim\(\)/);
-  assert.match(stallDetail, /testID="stall-prominent-unit">\s*\{unitLabel\}/);
+  assert.match(stallDetail, /testID="stall-prominent-unit"[^>]*>\s*\{unitLabel\}/);
   assert.match(stallDetail, /const subtitle = \[buildingLocation\.name, distanceLabel\]/);
   // The Address row adds the street and postcode.
   assert.match(stallDetail, /const streetAddress = \[/);

@@ -1016,6 +1016,7 @@ async function callCancellableRawRpc<T>(
           controller.abort();
         }, READ_TIMEOUT_MS);
       });
+      // n-plus-one-ok: retry loop for single catalog RPC
       const request = client.rpc(name, args);
       const sent =
         typeof request.abortSignal === "function"

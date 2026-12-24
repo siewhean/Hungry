@@ -594,7 +594,7 @@ export const EXPERIMENTS = {
   home_distance_decay_v1: {
     variants: ["control", "decay"],
     fallback: "control",
-    status: "draft",
+    status: "concluded",
     surface: "home",
     hypothesis:
       "Ranking Dishes near you by palate times walking distance gets more dish opens that end in a tried mark than palate order alone.",

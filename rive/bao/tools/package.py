@@ -10,8 +10,8 @@ for row in results:
     slug, tier = row['slug'], row['tier']
     payload = Path('output', tier, 'bao-'+slug+'.riv').read_bytes()
     assert payload.startswith(b'RIVE') and base64.b64decode(assets[tier][slug])==payload
-    assert row['history']==['Idle','React','Idle','React','Idle','React','Idle']
-    assert row['idleLoopFrames']==180
+    assert row['history']==['Idle','React','Idle','Wave','Idle','Wink','Idle','Cheer','Idle','React','Idle','Wave','Idle','Wink','Idle','Cheer','Idle']
+    assert row['autoTestSeconds']==24
     assert row['plantedToeRange'][1]-row['plantedToeRange'][0]<=2
 files = [Path(f) for f in ('README.md','RIVE-LICENSE.txt','Bao.html')]
 for pattern in ('source/*','projects/*/rive.yaml','projects/*/*.rml','projects/*/*.webp','output/*/*.riv','tools/*.cjs','tools/package.py','review/*.mp4','review/*.json','review/*.jpg'):

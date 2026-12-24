@@ -173,9 +173,9 @@ export const CONSOLE_ROUTES: ConsoleRouteDefinition[] = [
     icon: ClipboardList,
     label: "Content Review",
     minRole: "ops",
-    purpose: "Review menu photos, dish drafts, profile edits, and published content changes.",
+    purpose: "Check dishes read from menu photos, then publish each one to its stall or reject it.",
     section: "content",
-    status: "partial",
+    status: "ready",
   },
   {
     dataSources: ["website_console_audit_events"],
