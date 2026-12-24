@@ -70,6 +70,10 @@ export function entryActionSheet(
   });
   if (isTop) options.push({ id: "remove_top_three", label: "Take out of my top three" });
   options.push({ id: "private", label: "Make it Only me" });
+  if (!message && "reviewId" in entry.post && entry.post.reviewId) {
+    message =
+      "Making this Only me hides your diary entry; any linked review stays on the dish unless deleted.";
+  }
   return { title, message, options };
 }
 

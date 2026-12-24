@@ -1,48 +1,134 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Easing, ScrollView, View, type LayoutChangeEvent } from "react-native";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { NavigationContext } from "@react-navigation/native";
+import {
+  Animated,
+  Easing,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+
+import { RailScrollView } from "./RailScrollView";
 
 /** Points the row moves each second. */
 const LOOP_SPEED = 28;
 
+function useOptionalIsFocused(): boolean {
+  const nav = useContext(NavigationContext);
+  const [focused, setFocused] = useState(() => (nav ? nav.isFocused() : true));
+  useEffect(() => {
+    if (!nav) return undefined;
+    setFocused(nav.isFocused());
+    const unsubFocus = nav.addListener("focus", () => setFocused(true));
+    const unsubBlur = nav.addListener("blur", () => setFocused(false));
+    return () => {
+      unsubFocus();
+      unsubBlur();
+    };
+  }, [nav]);
+  return focused;
+}
+
 /**
- * A row of chips that drifts sideways by itself and loops without a gap. The content is drawn
- * twice and the row slides by one content width, so the second copy takes the first one's place.
- * A row that already fits stays put, and with reduced motion it is a plain scrolling row.
+ * A row of chips that drifts sideways by itself. Repeat enough copies to cover the viewport
+ * throughout a full cycle, including when the original group is narrower than the screen.
+ * With reduced motion it is a plain scrolling row.
  */
 export function LoopingRow({
   children,
   gap,
+  direction = "left",
+  horizontalPadding = 0,
   reduceMotion = false,
+  style,
   testID,
 }: {
   children: ReactNode;
   gap: number;
+  direction?: "left" | "right";
+  horizontalPadding?: number;
   reduceMotion?: boolean;
+  style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
   const [viewportWidth, setViewportWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
+  const [isTouching, setIsTouching] = useState(false);
+  const isFocused = useOptionalIsFocused();
   const offset = useRef(new Animated.Value(0)).current;
-  const overflows = contentWidth > viewportWidth && viewportWidth > 0;
-  const shouldLoop = overflows && !reduceMotion;
+  const offsetValueRef = useRef(0);
+  const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const canLoop = contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion && isFocused;
+  const cycleWidth = contentWidth + gap;
+  const additionalCopies =
+    contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion
+      ? Math.ceil(viewportWidth / cycleWidth)
+      : 0;
 
   useEffect(() => {
-    if (!shouldLoop) {
+    const id = offset.addListener(({ value }) => {
+      offsetValueRef.current = value;
+    });
+    return () => offset.removeListener(id);
+  }, [offset]);
+
+  useEffect(() => {
+    if (!canLoop || cycleWidth <= 0) {
+      animationRef.current?.stop();
+      animationRef.current = null;
       offset.setValue(0);
+      offsetValueRef.current = 0;
       return undefined;
     }
-    const distance = contentWidth + gap;
-    const animation = Animated.loop(
-      Animated.timing(offset, {
-        toValue: -distance,
-        duration: (distance / LOOP_SPEED) * 1000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      }),
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [contentWidth, gap, offset, shouldLoop]);
+    if (isTouching) {
+      // Freeze cleanly in place under the user's finger instead of jumping back to x=0.
+      animationRef.current?.stop();
+      animationRef.current = null;
+      return undefined;
+    }
+
+    const movesRight = direction === "right";
+    const startVal = movesRight ? -cycleWidth : 0;
+    const endVal = movesRight ? 0 : -cycleWidth;
+    const current = offsetValueRef.current;
+    const inRange = movesRight
+      ? current >= -cycleWidth && current < 0
+      : current <= 0 && current > -cycleWidth;
+    const resumeFrom = inRange ? current : startVal;
+    const remainingFraction = Math.max(0.05, Math.abs(endVal - resumeFrom) / cycleWidth);
+    const totalDuration = (cycleWidth / LOOP_SPEED) * 1000;
+
+    offset.setValue(resumeFrom);
+    let cancelled = false;
+    const firstLeg = Animated.timing(offset, {
+      toValue: endVal,
+      duration: totalDuration * remainingFraction,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    });
+    animationRef.current = firstLeg;
+    firstLeg.start(({ finished }) => {
+      if (!finished || cancelled) return;
+      offset.setValue(startVal);
+      const loopAnim = Animated.loop(
+        Animated.timing(offset, {
+          toValue: endVal,
+          duration: totalDuration,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      );
+      animationRef.current = loopAnim;
+      loopAnim.start();
+    });
+
+    return () => {
+      cancelled = true;
+      animationRef.current?.stop();
+      animationRef.current = null;
+    };
+  }, [canLoop, cycleWidth, direction, isTouching, offset]);
 
   const measureViewport = (event: LayoutChangeEvent) =>
     setViewportWidth(event.nativeEvent.layout.width);
@@ -51,24 +137,33 @@ export function LoopingRow({
 
   if (reduceMotion) {
     return (
-      <ScrollView
+      <RailScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={style}
         testID={testID}
-        contentContainerStyle={{ gap }}
+        contentContainerStyle={{ gap, paddingHorizontal: horizontalPadding }}
       >
         {children}
-      </ScrollView>
+      </RailScrollView>
     );
   }
 
   return (
-    <View onLayout={measureViewport} style={{ overflow: "hidden" }} testID={testID}>
+    <View
+      onLayout={measureViewport}
+      onTouchStart={() => setIsTouching(true)}
+      onTouchEnd={() => setIsTouching(false)}
+      onTouchCancel={() => setIsTouching(false)}
+      style={[{ overflow: "hidden" }, style]}
+      testID={testID}
+    >
       <Animated.View
         style={{
           alignSelf: "flex-start",
           flexDirection: "row",
           gap,
+          paddingLeft: canLoop ? 0 : horizontalPadding,
           transform: [{ translateX: offset }],
         }}
       >
@@ -78,15 +173,17 @@ export function LoopingRow({
         >
           {children}
         </View>
-        {shouldLoop ? (
+        {Array.from({ length: additionalCopies }, (_, index) => (
           <View
+            key={index}
+            aria-hidden
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap }}
           >
             {children}
           </View>
-        ) : null}
+        ))}
       </Animated.View>
     </View>
   );

@@ -4,7 +4,7 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AppSymbol, AppText } from "@/components/ui";
+import { AppSymbol, AppText, GlassSurface } from "@/components/ui";
 import { getActivityUnreadCount, selectActivitySourceUpdates } from "@/features/home/activity";
 import { preloadRoute } from "@/features/navigation/prefetch";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -13,12 +13,23 @@ import { getServiceProvider } from "@/lib/services/serviceProvider";
 import { useActivityStore } from "@/store/useActivityStore";
 import { useHungryTheme } from "@/theme";
 
+/** The bell reuses an activity list read this recently (the inbox always reads afresh). */
+const BELL_REFRESH_MS = 30_000;
+
 /**
  * The Activity bell for your own Profile header: who followed, liked or commented. With Home
  * on Discover the social feed's bell is hidden, so the Food Portfolio puts it here. The count
  * is read from the server when Profile is shown and when the app comes back to the front.
  */
-export function ActivityBellButton({ viewerId, size }: { viewerId: string; size: number }) {
+export function ActivityBellButton({
+  viewerId,
+  size,
+  glass = false,
+}: {
+  viewerId: string;
+  size: number;
+  glass?: boolean;
+}) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { colorScheme, palette, radii } = useHungryTheme();
   const mode = getServiceProvider().mode;
@@ -42,12 +53,16 @@ export function ActivityBellButton({ viewerId, size }: { viewerId: string; size:
   useFocusEffect(
     useCallback(() => {
       if (mode === "mock") return undefined;
-      void fetchActivityEvents();
+      void fetchActivityEvents({ maxAgeMs: BELL_REFRESH_MS });
       const subscription = AppState.addEventListener("change", (nextState) => {
-        if (nextState === "active") void fetchActivityEvents();
+        if (nextState === "active") void fetchActivityEvents({ maxAgeMs: BELL_REFRESH_MS });
       });
       return () => subscription.remove();
     }, [fetchActivityEvents, mode]),
+  );
+
+  const bellIcon = (
+    <AppSymbol name="notifications" size={22} weight="regular" color={palette.text} />
   );
 
   return (
@@ -66,20 +81,39 @@ export function ActivityBellButton({ viewerId, size }: { viewerId: string; size:
         navigation.navigate("ActivityInbox");
       }}
       hitSlop={2}
-      style={{ alignItems: "center", height: size, justifyContent: "center", width: size }}
+      style={{
+        alignItems: "center",
+        height: size,
+        justifyContent: "center",
+        overflow: "visible",
+        width: size,
+      }}
     >
-      <AppSymbol name="notifications" size={22} weight="regular" color={palette.text} />
+      {glass ? (
+        <GlassSurface
+          variant="regular"
+          borderRadius={radii.pill}
+          style={{ alignItems: "center", height: size, justifyContent: "center", width: size }}
+        >
+          {bellIcon}
+        </GlassSurface>
+      ) : (
+        bellIcon
+      )}
       {unread > 0 && showDot ? (
         <View
           testID="profile-activity-dot"
           style={{
             backgroundColor: colorScheme === "dark" ? palette.orange : palette.accentText,
+            borderColor: palette.bg,
             borderRadius: radii.pill,
-            height: 10,
+            borderWidth: 2,
+            height: 12,
             position: "absolute",
-            right: 4,
-            top: 4,
-            width: 10,
+            right: -1,
+            top: -1,
+            width: 12,
+            zIndex: 2,
           }}
         />
       ) : unread > 0 ? (
@@ -88,14 +122,17 @@ export function ActivityBellButton({ viewerId, size }: { viewerId: string; size:
           style={{
             alignItems: "center",
             backgroundColor: colorScheme === "dark" ? palette.orange : palette.accentText,
+            borderColor: palette.bg,
             borderRadius: radii.pill,
-            height: 18,
+            borderWidth: 2,
+            height: 20,
             justifyContent: "center",
-            minWidth: 18,
-            paddingHorizontal: 4,
+            minWidth: 20,
+            paddingHorizontal: 5,
             position: "absolute",
-            right: 0,
-            top: 0,
+            right: -4,
+            top: -4,
+            zIndex: 2,
           }}
         >
           <AppText

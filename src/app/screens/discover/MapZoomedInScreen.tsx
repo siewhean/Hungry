@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { ChevronLeft, Navigation, Store } from "lucide-react-native";
+import { Navigation, Store } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BottomSheet, { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { MapSurface, type MapSurfaceMarker } from "@/components/map/MapSurface";
-import { AppText, Card, Badge } from "@/components/ui";
+import {
+  AppText,
+  Badge,
+  CircularGlassButton,
+  FeedErrorBoundary,
+  PressableScale,
+} from "@/components/ui";
 import { getBuildingVenues } from "@/features/discovery/discovery";
 import { buildMapsSearchUrl } from "@/features/detail/stallLocation";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -117,140 +123,136 @@ export function MapZoomedInScreen({ navigation, route }: Props) {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: palette.bg }}>
-      <MapSurface
-        style={StyleSheet.absoluteFill}
-        centerCoordinate={building.coordinate}
-        zoomLevel={currentZoom}
-        markers={markers}
-        selectedMarkerId={building.id}
-        currentLocation={isLocationApproximate ? undefined : effectiveLocation}
-        onMarkerPress={handleMarkerPress}
-        onMapPress={() => bottomSheetRef.current?.snapToIndex(1)}
-        onZoomChange={setCurrentZoom}
-      />
+    <FeedErrorBoundary onRetry={() => navigation.replace("MapZoomedIn", route.params)}>
+      <View style={{ flex: 1, backgroundColor: palette.bg }}>
+        <MapSurface
+          style={StyleSheet.absoluteFill}
+          centerCoordinate={building.coordinate}
+          zoomLevel={currentZoom}
+          markers={markers}
+          selectedMarkerId={building.id}
+          currentLocation={isLocationApproximate ? undefined : effectiveLocation}
+          onMarkerPress={handleMarkerPress}
+          onMapPress={() => bottomSheetRef.current?.snapToIndex(1)}
+          onZoomChange={setCurrentZoom}
+        />
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Go back"
-        onPress={() => navigation.goBack()}
-        style={[
-          {
+        <CircularGlassButton
+          icon="back"
+          accessibilityLabel="Go back"
+          onPress={() => navigation.goBack()}
+          style={{
             position: "absolute",
             top: insets.top + spacing[2],
             left: spacing[4],
-            width: 44,
-            height: 44,
-            borderRadius: radii.pill,
-            backgroundColor: palette.surface,
-            alignItems: "center",
-            justifyContent: "center",
-          },
-          shadows.floating,
-        ]}
-      >
-        <AppSymbol name="chevron.backward" fallback={ChevronLeft} size={24} color={palette.text} />
-      </Pressable>
-
-      <BottomSheet
-        ref={bottomSheetRef}
-        index={1}
-        snapPoints={["2%", "35%", "60%"]}
-        enablePanDownToClose={false}
-        backgroundStyle={{
-          backgroundColor: palette.surface,
-          borderTopLeftRadius: radii.xl,
-          borderTopRightRadius: radii.xl,
-        }}
-        handleIndicatorStyle={{ backgroundColor: palette.border, width: 40 }}
-      >
-        <BottomSheetScrollView
-          contentContainerStyle={{
-            paddingBottom: insets.bottom + spacing[5],
-            paddingHorizontal: spacing[3],
-            paddingTop: spacing[6],
           }}
+        />
+
+        <BottomSheet
+          ref={bottomSheetRef}
+          index={1}
+          snapPoints={[60, "35%", "60%"]}
+          enablePanDownToClose={false}
+          backgroundStyle={{
+            backgroundColor: palette.surface,
+            borderTopLeftRadius: radii.xl,
+            borderTopRightRadius: radii.xl,
+          }}
+          handleIndicatorStyle={{ backgroundColor: palette.border, width: 40 }}
         >
-          <View style={{ gap: spacing[4] }}>
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-              }}
-            >
-              <View style={{ flex: 1, gap: spacing[1] }}>
-                <AppText variant="h2">{building.name}</AppText>
-                <AppText variant="bodySmall" tone="secondary">
-                  {building.address}
-                </AppText>
+          <BottomSheetScrollView
+            contentContainerStyle={{
+              paddingBottom: insets.bottom + spacing[5],
+              paddingHorizontal: spacing[3],
+              paddingTop: spacing[6],
+            }}
+          >
+            <View style={{ gap: spacing[4] }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                }}
+              >
+                <View style={{ flex: 1, gap: spacing[1] }}>
+                  <AppText variant="h2">{building.name}</AppText>
+                  <AppText variant="bodySmall" tone="secondary">
+                    {building.address}
+                  </AppText>
+                </View>
+                <Badge
+                  label={openVenueCount > 0 ? `Open now (${openVenueCount})` : "Closed now"}
+                  tone={openVenueCount > 0 ? "success" : "warning"}
+                />
               </View>
-              <Badge
-                label={openVenueCount > 0 ? `Open now (${openVenueCount})` : "Closed now"}
-                tone={openVenueCount > 0 ? "success" : "warning"}
-              />
-            </View>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Directions to ${building.name}`}
-              onPress={openDirections}
-              style={{
-                alignItems: "center",
-                alignSelf: "flex-start",
-                borderColor: palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: spacing[1.5],
-                minHeight: 44,
-                paddingHorizontal: spacing[3],
-              }}
-            >
-              <AppSymbol
-                name="location.fill"
-                fallback={Navigation}
-                size={16}
-                color={palette.orange}
-              />
-              <AppText variant="bodySmall" style={{ fontWeight: "800" }}>
-                Directions
-              </AppText>
-            </Pressable>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={`Directions to ${building.name}`}
+                onPress={openDirections}
+                style={{
+                  alignItems: "center",
+                  alignSelf: "flex-start",
+                  borderColor: palette.border,
+                  borderRadius: radii.pill,
+                  borderWidth: 1,
+                  flexDirection: "row",
+                  gap: spacing[1.5],
+                  minHeight: 44,
+                  paddingHorizontal: spacing[3],
+                }}
+              >
+                <AppSymbol
+                  name="location.fill"
+                  fallback={Navigation}
+                  size={16}
+                  color={palette.orangeText}
+                />
+                <AppText variant="bodySmall" style={{ fontWeight: "800" }}>
+                  Directions
+                </AppText>
+              </PressableScale>
 
-            <View style={{ gap: spacing[2] }}>
-              {featuredStalls.map(({ venue, isOpen }) => (
-                <Pressable
-                  key={venue.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${venue.name}, ${isOpen ? "open now" : "closed now"}`}
-                  onPress={() => navigation.navigate("StallDetail", { venueId: venue.id })}
-                  style={{
-                    backgroundColor: palette.bgSoft,
-                    borderRadius: radii.md,
-                    padding: spacing[3],
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing[3],
-                    borderWidth: 1,
-                    borderColor: palette.border,
-                  }}
-                >
-                  <View style={{ flex: 1, gap: spacing[1] }}>
-                    <AppText variant="h3">{venue.name}</AppText>
-                    <AppText variant="micro" tone="secondary">
-                      {[isOpen ? "Open" : "Closed", venue.unitNumber, venue.operatingHours]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </AppText>
-                  </View>
-                  <AppSymbol name="storefront" fallback={Store} size={16} color={palette.orange} />
-                </Pressable>
-              ))}
+              <View style={{ gap: spacing[2] }}>
+                {featuredStalls.map(({ venue, isOpen }) => (
+                  <PressableScale
+                    key={venue.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${venue.name}, ${isOpen ? "open now" : "closed now"}`}
+                    onPress={() => navigation.navigate("StallDetail", { venueId: venue.id })}
+                    style={{
+                      backgroundColor: palette.bgSoft,
+                      borderRadius: radii.md,
+                      padding: spacing[3],
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: spacing[3],
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    }}
+                  >
+                    <View style={{ flex: 1, gap: spacing[1] }}>
+                      <AppText variant="h3">{venue.name}</AppText>
+                      <AppText variant="micro" tone="secondary">
+                        {[isOpen ? "Open" : "Closed", venue.unitNumber, venue.operatingHours]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </AppText>
+                    </View>
+                    <AppSymbol
+                      name="storefront"
+                      fallback={Store}
+                      size={16}
+                      color={palette.orangeText}
+                    />
+                  </PressableScale>
+                ))}
+              </View>
             </View>
-          </View>
-        </BottomSheetScrollView>
-      </BottomSheet>
-    </View>
+          </BottomSheetScrollView>
+        </BottomSheet>
+      </View>
+    </FeedErrorBoundary>
   );
 }

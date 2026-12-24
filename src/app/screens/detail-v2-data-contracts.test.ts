@@ -47,7 +47,7 @@ test("dish detail V2 bottom bar is labelled, stateful and meets 44px targets", (
   assert.doesNotMatch(dish, /Sparkles/);
   assert.match(dish, /We can't find this dish/);
   // Tried and Save sit in one bar of icon buttons; Share is in the header; no Like, no three-dots menu.
-  assert.match(dish, /<DetailActionBar\s+actions=\{barActions\}\s+cta=/);
+  assert.match(dish, /<DetailActionBar\s+actions=\{barActions\}\s+testID="dish-action-bar"/);
   assert.match(dish, /testID="dish-action-bar"/);
   assert.doesNotMatch(dish, /secondaryActions/);
   assert.match(dish, /label: isDishTried \? "Tried" : "Mark tried"/);
@@ -66,5 +66,8 @@ test("dish detail V2 bottom bar is labelled, stateful and meets 44px targets", (
   assert.match(bar, /accessibilityRole=\{action\.role \?\? "button"\}/);
   assert.match(bar, /checked: Boolean\(action\.active\)/);
   assert.doesNotMatch(bar, /palette\.white/);
-  assert.match(dish, /label: rateItCta && !hasReviewed \? "Rate it" : "Write a review"/);
+  assert.match(
+    dish,
+    /label=\{rateItCta && !hasReviewed \? "Add a rating or photo" : "Write a review"\}/,
+  );
 });

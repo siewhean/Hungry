@@ -4,7 +4,7 @@ type SupabaseFetchOptions = {
   cache?: RequestCache;
   policy?: SupabaseCachePolicyType;
   headers?: HeadersInit;
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   params?: Record<string, string | number | boolean | undefined | null>;
   revalidateSeconds?: number;
   prefer?: string;
@@ -332,15 +332,24 @@ export async function signUpWithPassword({
   };
 }
 
-export async function sendPasswordResetEmail(email: string, redirectTo?: string) {
+/** `codeChallenge` is the S256 challenge: the mailed code then only works with its verifier. */
+export async function sendPasswordResetEmail(
+  email: string,
+  redirectTo: string,
+  codeChallenge: string,
+) {
   if (!isSupabasePublicConfigured()) {
     throw new Error("Supabase Auth is not configured for the Hungry website.");
   }
 
   const response = await fetch(
-    buildUrl("auth/v1/recover", redirectTo ? { redirect_to: redirectTo } : undefined),
+    buildUrl("auth/v1/recover", { redirect_to: redirectTo }),
     {
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({
+        code_challenge: codeChallenge,
+        code_challenge_method: "s256",
+        email,
+      }),
       cache: "no-store",
       headers: {
         apikey: SUPABASE_ANON_KEY,
@@ -355,6 +364,30 @@ export async function sendPasswordResetEmail(email: string, redirectTo?: string)
   }
 }
 
+/** Trades the mailed recovery code for a session, using the verifier kept by the same browser. */
+export async function exchangePasswordRecoveryCode(
+  code: string,
+  verifier: string,
+): Promise<string> {
+  const { data } = await supabaseFetch<{ access_token?: string } | null>("auth/v1/token", {
+    body: { auth_code: code, code_verifier: verifier },
+    method: "POST",
+    params: { grant_type: "pkce" },
+  });
+  if (!data?.access_token) {
+    throw new Error("The password recovery code is not valid.");
+  }
+  return data.access_token;
+}
+
+export async function updateRecoveredPassword(accessToken: string, password: string) {
+  await supabaseFetch("auth/v1/user", {
+    accessToken,
+    body: { password },
+    method: "PUT",
+  });
+}
+
 export async function getUserFromAccessToken(accessToken: string): Promise<SupabaseUser> {
   const { data } = await supabaseFetch<SupabaseUser>("auth/v1/user", {
     accessToken,
@@ -363,4 +396,44 @@ export async function getUserFromAccessToken(accessToken: string): Promise<Supab
     throw new Error("Supabase user session is invalid.");
   }
   return data;
+}
+
+/**
+ * Generates batched signed preview URLs for private Storage objects in one request per bucket
+ * (never N+1), normalizing relative `/object/sign/...` paths returned by Supabase Storage REST.
+ */
+export async function createStorageSignedUrls(
+  bucket: string,
+  paths: string[],
+  expiresInSeconds = 3600,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const uniquePaths = Array.from(new Set(paths.map((p) => p.trim()).filter(Boolean)));
+  if (uniquePaths.length === 0 || !isSupabaseServiceConfigured()) return result;
+
+  const baseUrl = requireSupabaseUrl();
+  const { data } = await supabaseFetchOnDemand<
+    Array<{ error?: string | null; path?: string; signedURL?: string; signedUrl?: string }>
+  >(`storage/v1/object/sign/${encodeURIComponent(bucket)}`, {
+    body: { expiresIn: expiresInSeconds, paths: uniquePaths },
+    method: "POST",
+    serviceRole: true,
+  });
+
+  if (!Array.isArray(data)) return result;
+  for (const row of data) {
+    const itemPath = typeof row?.path === "string" ? row.path : "";
+    const rawSigned =
+      typeof row?.signedUrl === "string"
+        ? row.signedUrl
+        : typeof row?.signedURL === "string"
+          ? row.signedURL
+          : "";
+    if (!itemPath || !rawSigned || row?.error) continue;
+    const fullUrl = rawSigned.startsWith("http")
+      ? rawSigned
+      : `${baseUrl}/storage/v1/${rawSigned.replace(/^\//, "")}`;
+    result.set(itemPath, fullUrl);
+  }
+  return result;
 }

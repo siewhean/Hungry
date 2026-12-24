@@ -119,20 +119,23 @@ Auth sessions are not copied: everyone signs in again at cutover.
 
 ## Keep search data warm
 
-`perf/warm-catalog.sh` runs the reads Search makes (suggestions, dish and stall results for
-common and popular foods) every 5 minutes, so their pages stay in the database's memory. It is
-read-only (the SQL rolls back), runs as the anon role straight in the database (it never counts
-against a diner's request caps), and takes a few seconds of CPU. Measured before it: the first
-"ch" suggestion after a quiet spell took 2.5 s, warm 84 ms.
+`perf/warm-catalog.sh` runs a small set of the reads Search makes (24: suggestions, dish, stall and
+first-letter results for six common foods), so their pages stay in the database's memory. Cron runs
+it every minute; it warms every 10 minutes (`WARM_EVERY`) and within a minute of a publish, and
+otherwise does nothing. It skips while another warm-up, a publish or a clean-up is running, and stops
+if one starts. It is read-only (the SQL rolls back) and runs straight in the database, so it never
+counts against a diner's request caps. Measured 2026-12-22: about 3.3 s a run (the earlier 123-read
+version took about 25 s every 5 minutes). Without it, the first stall search after hours of quiet
+passed a guest's 3 s limit (HTTP 500).
 ```bash
 mkdir -p /opt/hungry-prod/perf /opt/hungry-prod/logs
 cp perf/warm-catalog.sh perf/warm-catalog.sql /opt/hungry-prod/perf/
 /opt/hungry-prod/perf/warm-catalog.sh && tail -1 /opt/hungry-prod/logs/warm-catalog.log
 # crontab -e   (add this line)
-*/5 * * * * /opt/hungry-prod/perf/warm-catalog.sh >/dev/null 2>&1
+* * * * * /opt/hungry-prod/perf/warm-catalog.sh >/dev/null 2>&1
 ```
-Each run adds one line to `/opt/hungry-prod/logs/warm-catalog.log` (`ok ... reads in N ms` or
-`FAILED ...`). To stop it, remove the crontab line.
+Each run adds one line to `/opt/hungry-prod/logs/warm-catalog.log` (`ok ... reads in N ms`,
+`skip ...` or `FAILED ...`). To stop it, remove the crontab line.
 
 Search answers are also cached for 60 s in Cloudflare's Singapore edge by the Worker in
 `ops/cloudflare/catalog-edge-cache` (see its README).

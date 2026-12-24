@@ -8,7 +8,7 @@ import {
 
 const ROUTE_SMOKES = [
   { label: "Home", expectedText: "Chicken Rice" },
-  { label: "Discover", expectedText: "Dishes across Singapore" },
+  { label: "Discover", expectedText: "Dishes in Jurong West" },
   { label: "Search", expectedPlaceholder: "Try laksa or chicken rice" },
   { label: "Dish", expectedText: "Chicken Rice" },
   { label: "Stall", expectedText: "Tian Tian Chicken Rice" },

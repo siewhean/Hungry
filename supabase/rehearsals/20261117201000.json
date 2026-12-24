@@ -1,0 +1,14 @@
+{
+  "version": "20261117201000",
+  "name": "20261117201000_ops_review_integrity",
+  "result": "pass",
+  "rehearsed_at": "2026-11-17T08:46:13Z",
+  "staging_ref": "uuylnktiipkmcweyqnpd",
+  "prod_schema_matched": true,
+  "git_sha": "f4c3b81060f8ee9b60fa8222122b4a50c54e055e",
+  "up_sha256": "25b5ec945a28165dbb5c16ab67d48da3545a35ad176fc6b656c96ed533221fbf",
+  "down_sha256": "e5e353c9fa5ec6cc65b041eb2eb9d6fed9c614b6d82801230e5e110445a63f8d",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/ops_review_integrity.sql"]
+}

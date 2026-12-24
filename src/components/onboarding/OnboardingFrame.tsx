@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FlowProgressBar } from "@/components/onboarding/FlowProgressBar";
+import { CircularGlassButton } from "@/components/ui/CircularGlassButton";
 import type { OnboardingFlowScreen } from "@/features/onboarding/onboardingFlow";
 import { useHungryTheme } from "@/theme";
-import { AppSymbol } from "@/components/ui/AppSymbol";
-
-const ACTIONS_HORIZONTAL_PADDING = 24;
-const ACTIONS_GAP = 10;
-const ACTIONS_BOTTOM_PADDING = 28;
 
 type Props = {
   screen: OnboardingFlowScreen;
@@ -21,60 +23,73 @@ type Props = {
   scroll?: boolean;
 };
 
-/** Back arrow and the one progress bar on top, the content in the middle, buttons below. */
+/** Circular glass back pill + unified progress bar on top, content in the middle, buttons below. */
 export function OnboardingFrame({ screen, onBack, children, footer, scroll = true }: Props) {
   const { palette, spacing } = useHungryTheme();
+  const compact = useWindowDimensions().width < 360;
+  const horizontalPadding = compact ? spacing[2] : spacing[3];
+  const headerMinHeight = compact ? spacing[12] + spacing[1] : spacing[16];
   return (
     <SafeAreaView
       style={{ flex: 1, backgroundColor: palette.bg }}
       edges={["top", "left", "right", "bottom"]}
     >
-      <View
-        style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: spacing[2],
-          minHeight: 64,
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
-        }}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={onBack}
-          style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
-        >
-          <AppSymbol name="back" size={22} weight="medium" color={palette.text} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <FlowProgressBar screen={screen} />
-        </View>
-      </View>
-
-      {scroll ? (
-        <ScrollView
-          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[3] }}
-          keyboardShouldPersistTaps="handled"
-        >
-          {children}
-        </ScrollView>
-      ) : (
-        <View style={{ flex: 1, gap: spacing[3], paddingHorizontal: spacing[3] }}>{children}</View>
-      )}
-
-      {footer ? (
         <View
           style={{
-            gap: ACTIONS_GAP,
-            paddingBottom: ACTIONS_BOTTOM_PADDING,
-            paddingHorizontal: ACTIONS_HORIZONTAL_PADDING,
-            paddingTop: spacing[3],
+            alignItems: "center",
+            flexDirection: "row",
+            gap: spacing[2],
+            minHeight: headerMinHeight,
+            paddingHorizontal: horizontalPadding,
+            paddingVertical: compact ? spacing[1] : spacing[3],
           }}
         >
-          {footer}
+          <CircularGlassButton
+            icon="back"
+            onPress={onBack}
+            accessibilityLabel="Back"
+            iconSize={20}
+          />
+          <View style={{ flex: 1 }}>
+            <FlowProgressBar screen={screen} />
+          </View>
         </View>
-      ) : null}
+
+        {scroll ? (
+          <ScrollView
+            contentContainerStyle={{
+              gap: spacing[3],
+              paddingHorizontal: horizontalPadding,
+              paddingBottom: spacing[8],
+            }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={{ flex: 1, gap: spacing[3], paddingHorizontal: horizontalPadding }}>
+            {children}
+          </View>
+        )}
+
+        {footer ? (
+          <View
+            style={{
+              gap: spacing[2] + spacing[0.5],
+              paddingBottom: spacing[6] + spacing[1],
+              paddingHorizontal: spacing[6],
+              paddingTop: spacing[3],
+            }}
+          >
+            {footer}
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

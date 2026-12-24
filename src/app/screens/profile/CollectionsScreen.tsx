@@ -9,7 +9,7 @@ import {
   Plus,
   Search,
   Utensils,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { AccessibleImage, AppText, Button, Input } from "@/components/ui";

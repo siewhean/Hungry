@@ -10,6 +10,8 @@ import {
   PASSPORT_STAMP_DEFINITIONS,
   getEarnedPassportStamps,
 } from "@/constants/passportConfig";
+import { claimPassportMoments, hasServerPassportMoments } from "@/features/passport/serverMoments";
+import { detectAchievementUnlocks } from "@/features/achievements/unlocks";
 import { computeAchievements } from "@/features/achievements/achievements";
 import { useAchievementInput } from "@/features/achievements/useAchievementInput";
 import { useAchievementsLoopEnabled } from "@/features/passport/useNextStamp";
@@ -17,6 +19,7 @@ import { useWeeklyGoal } from "@/features/passport/useWeeklyGoal";
 import { milestoneReachedThisWeek } from "@/features/passport/weeklyGoal";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
+  trackAchievementUnlocked,
   trackStampMomentDismissed,
   trackStampMomentOpened,
   trackStampMomentShown,
@@ -108,6 +111,7 @@ function StampMomentRuntime({ onOpenPassport, blocked = false }: StampMomentHost
   const [screenReader, setScreenReader] = useState(false);
   /** Stamps there when the session's data first settled; they stay for the Passport to show. */
   const baseline = useRef<Set<string> | null>(null);
+  const checkedMoments = useRef(new Set<string>());
 
   const current: Moment | undefined = queue[0];
   const [visibleId, setVisibleId] = useState<string | null>(null);
@@ -146,13 +150,37 @@ function StampMomentRuntime({ onOpenPassport, blocked = false }: StampMomentHost
       baseline.current = new Set(earned.map((stamp) => stamp.id));
       return;
     }
-    for (const stamp of earned) {
-      if (baseline.current.has(stamp.id) || celebratedStampIds[stamp.id]) continue;
-      baseline.current.add(stamp.id);
-      markStampCelebrated(stamp.id);
-      enqueue({ kind: "stamp", id: stamp.id, stampId: stamp.id });
-    }
-  }, [celebratedStampIds, enqueue, hydrated, markStampCelebrated, progressReady, progressMap]);
+    const pending = earned.filter(
+      (stamp) => !baseline.current?.has(stamp.id) && !celebratedStampIds[stamp.id],
+    );
+    if (!userId || pending.length === 0) return;
+    const originalBaseline = baseline.current;
+    for (const stamp of pending) originalBaseline.add(stamp.id);
+    void claimPassportMoments(
+      userId,
+      pending.map(({ id }) => `stamp:${id}`),
+    ).then((claims) => {
+      if (useProfileStore.getState().profile.id !== userId) return;
+      for (const stamp of pending) {
+        if (!claims) {
+          originalBaseline.delete(stamp.id);
+          continue;
+        }
+        markStampCelebrated(stamp.id);
+        if (claims.has(`stamp:${stamp.id}`)) {
+          enqueue({ kind: "stamp", id: stamp.id, stampId: stamp.id });
+        }
+      }
+    });
+  }, [
+    celebratedStampIds,
+    enqueue,
+    hydrated,
+    markStampCelebrated,
+    progressReady,
+    progressMap,
+    userId,
+  ]);
 
   // This week's goal, met after the data settled. A goal already met then is left for the
   // Passport to celebrate when it is opened.
@@ -180,8 +208,34 @@ function StampMomentRuntime({ onOpenPassport, blocked = false }: StampMomentHost
   const achievementRows = useMemo(() => computeAchievements(achievementInput), [achievementInput]);
   useEffect(() => {
     if (!settled || !userId) return;
-    reportAchievements(userId, achievementRows);
-  }, [achievementRows, reportAchievements, settled, userId]);
+    if (!hasServerPassportMoments()) {
+      reportAchievements(userId, achievementRows);
+      return;
+    }
+    const candidates = detectAchievementUnlocks(achievementRows, {})
+      .unlocks.map((unlock) => ({
+        unlock,
+        id: `achievement:${unlock.achievementId}:${unlock.level}`,
+      }))
+      .filter(({ id }) => !checkedMoments.current.has(`${userId}:${id}`));
+    if (candidates.length === 0) return;
+    for (const { id } of candidates) checkedMoments.current.add(`${userId}:${id}`);
+    void claimPassportMoments(
+      userId,
+      candidates.map(({ id }) => id),
+    ).then((claimed) => {
+      for (const { id, unlock } of candidates) {
+        if (!claimed) checkedMoments.current.delete(`${userId}:${id}`);
+        if (!claimed?.has(id) || useProfileStore.getState().profile.id !== userId) continue;
+        trackAchievementUnlocked({
+          achievementId: unlock.achievementId,
+          level: unlock.level,
+          totalLevels: unlock.totalLevels,
+        });
+        enqueue({ kind: "achievement", id, unlock });
+      }
+    });
+  }, [achievementRows, enqueue, reportAchievements, settled, userId]);
 
   // Show the head of the queue after a short pause.
   useEffect(() => {

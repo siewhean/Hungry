@@ -1,0 +1,4 @@
+name: munchy-mee-rebus
+logs:
+  file: build/rive.log
+  problems: build/problems.log

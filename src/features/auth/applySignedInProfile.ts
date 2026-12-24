@@ -1,3 +1,4 @@
+import { flushPendingProfileIdentity } from "@/features/profile/pendingProfileIdentity";
 import { NEUTRAL_TASTE_PROFILE, NEUTRAL_TASTE_VECTOR } from "@/constants/taste";
 import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
 import { flushPendingQuizResponse } from "@/features/profile/pendingQuizResponse";
@@ -6,6 +7,8 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { mergeDietaryPreferences, recalibrateTasteProfile } from "@/lib/ai/tasteEngine";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { useLocationStore } from "@/store/useLocationStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import {
   type ProvisionalOnboardingMigration,
   takeGuestSnapshotForSignIn,
@@ -29,7 +32,7 @@ type ProfileMigrationOperations = {
   awaitProfile: () => Promise<UserProfile>;
   updateTasteProfile: (profile: TasteProfile) => Promise<void>;
   updateDietaryPreferences: (preferences: UserProfile["dietaryPreferences"]) => Promise<void>;
-  updateMaxDishBudget?: (maxDishBudget: number) => Promise<void>;
+  updateMaxDishBudget?: (maxDishBudget: number | null) => Promise<void>;
   /** Pauses before each extra try of a failed write; none means one try. Tests pass []. */
   retryDelaysMs?: readonly number[];
 };
@@ -76,8 +79,14 @@ function tasteProfilesMatch(left: TasteProfile, right: TasteProfile) {
     left.fatAffinity === right.fatAffinity &&
     left.textureArchetype === right.textureArchetype &&
     left.neophiliaIndex === right.neophiliaIndex &&
-    left.spiceSeeking === right.spiceSeeking
+    left.spiceSeeking === right.spiceSeeking &&
+    left.foodOpenness === right.foodOpenness
   );
+}
+
+const DEFAULT_DISPLAY_NAMES = new Set(["", "guest", "hungry diner", "diner", "alex tan"]);
+function isDefaultDisplayName(name?: string): boolean {
+  return DEFAULT_DISPLAY_NAMES.has((name ?? "").trim().toLowerCase());
 }
 
 function hasMeaningfulProvisionalTaste(profile: UserProfile, tasteProfile: TasteProfile) {
@@ -112,7 +121,13 @@ function resolveOnboardingTaste(
   if (provisional.resolvedTasteProfile) return provisional.resolvedTasteProfile;
   if (!provisional.tasteProfile) return undefined;
   if (hasNoSavedTaste(serverProfile)) return provisional.tasteProfile;
-  return recalibrateTasteProfile(savedTasteProfile(serverProfile), provisional.tasteProfile);
+  const recalibrated = recalibrateTasteProfile(
+    savedTasteProfile(serverProfile),
+    provisional.tasteProfile,
+  );
+  return provisional.tasteProfile.foodOpenness !== undefined
+    ? { ...recalibrated, foodOpenness: provisional.tasteProfile.foodOpenness }
+    : recalibrated;
 }
 
 function resolveOnboardingDietaryPreferences(
@@ -147,10 +162,12 @@ function createProvisionalMigration(
     return undefined;
   }
 
+  const onboardingName = useOnboardingAnswersStore.getState().displayName.trim();
   return {
     userId,
     onboardingVersion: 1,
     capturedAt: new Date().toISOString(),
+    ...(onboardingName ? { displayName: onboardingName } : {}),
     tasteProfile: hasMeaningfulProvisionalTaste(profile, tasteProfile) ? tasteProfile : undefined,
     dietaryPreferences: [...profile.dietaryPreferences],
     // A single answer: the new onboarding budget replaces a saved one.
@@ -172,12 +189,21 @@ export function mergeServerProfileWithProvisional(
   const tasteProfile = resolveOnboardingTaste(serverProfile, provisional);
   const dietaryPreferences = resolveOnboardingDietaryPreferences(serverProfile, provisional);
 
+  const resolvedDisplayName =
+    provisional.displayName && isDefaultDisplayName(serverProfile.displayName)
+      ? provisional.displayName
+      : serverProfile.displayName;
+
   return {
     ...serverProfile,
+    displayName: resolvedDisplayName,
     tasteVector: tasteProfile?.vector ?? serverProfile.tasteVector,
     tasteProfile: tasteProfile ?? serverProfile.tasteProfile,
     dietaryPreferences: dietaryPreferences ?? serverProfile.dietaryPreferences,
-    maxDishBudget: provisional.maxDishBudget ?? serverProfile.maxDishBudget,
+    maxDishBudget:
+      provisional.maxDishBudget !== undefined
+        ? provisional.maxDishBudget
+        : serverProfile.maxDishBudget,
   };
 }
 
@@ -209,39 +235,59 @@ export async function runProvisionalOnboardingMigration(
   const dietaryPreferences = resolveOnboardingDietaryPreferences(profileReady, provisional);
 
   const delays = operations.retryDelaysMs ?? SIGN_IN_WRITE_RETRY_DELAYS_MS;
-  const writes = await Promise.allSettled([
-    resolvedTasteProfile
-      ? writeWithRetries(
-          "taste_profile",
-          () => operations.updateTasteProfile(resolvedTasteProfile),
-          delays,
-        )
-      : Promise.resolve(),
-    dietaryPreferences
-      ? writeWithRetries(
-          "dietary_preferences",
-          () => operations.updateDietaryPreferences(dietaryPreferences),
-          delays,
-        )
-      : Promise.resolve(),
-    provisional.maxDishBudget !== undefined && operations.updateMaxDishBudget
-      ? writeWithRetries(
-          "max_dish_budget",
-          () => operations.updateMaxDishBudget!(provisional.maxDishBudget!),
-          delays,
-        )
-      : Promise.resolve(),
-  ]);
-  const rejected = writes.find(
-    (result): result is PromiseRejectedResult => result.status === "rejected",
-  );
+  const pendingWrites: (() => Promise<void>)[] = [];
+  if (resolvedTasteProfile) {
+    pendingWrites.push(() =>
+      writeWithRetries(
+        "taste_profile",
+        () => operations.updateTasteProfile(resolvedTasteProfile),
+        delays,
+      ),
+    );
+  }
+  if (dietaryPreferences) {
+    pendingWrites.push(() =>
+      writeWithRetries(
+        "dietary_preferences",
+        () => operations.updateDietaryPreferences(dietaryPreferences),
+        delays,
+      ),
+    );
+  }
+  if (provisional.displayName && isDefaultDisplayName(profileReady.displayName)) {
+    const nextName = provisional.displayName;
+    pendingWrites.push(() =>
+      writeWithRetries(
+        "display_name",
+        async () => {
+          await getHungryService().profile.updateProfile({ displayName: nextName });
+        },
+        delays,
+      ),
+    );
+  }
+  if (provisional.maxDishBudget !== undefined && operations.updateMaxDishBudget) {
+    const budget = provisional.maxDishBudget;
+    pendingWrites.push(() =>
+      writeWithRetries("max_dish_budget", () => operations.updateMaxDishBudget!(budget), delays),
+    );
+  }
+
+  let firstError: unknown;
+  for (const write of pendingWrites) {
+    try {
+      await write();
+    } catch (error) {
+      if (firstError === undefined) firstError = error;
+    }
+  }
   const mergedProfile = mergeServerProfileWithProvisional(profileReady, resolvedProvisional);
 
-  if (rejected) {
+  if (firstError !== undefined) {
     return {
       status: "partial_retry_queued",
       profile: mergedProfile,
-      error: rejected.reason,
+      error: firstError,
       resolvedTasteProfile,
     };
   }
@@ -275,6 +321,7 @@ export async function applySignedInProfile(
   sessionProfile: UserProfile,
   options: ApplySignedInProfileOptions = {},
 ): Promise<ProfileMigrationResult> {
+  usePreferenceV3Store.getState().adoptGuestPreferences(sessionProfile.id);
   const profileState = useProfileStore.getState();
   const provisionalFromStore = profileState.provisionalOnboardingMigration;
   // The auth listener may already have replaced the onboarding (guest) profile;
@@ -298,14 +345,13 @@ export async function applySignedInProfile(
 
   // Quiz answers saved on the device before sign-in are recorded now (with quiz_version).
   void flushPendingQuizResponse().catch(() => undefined);
-  // The dishes liked in onboarding and the meal-picks opt-in are sent now that there is an account.
-  void flushOnboardingAnswers().catch(() => undefined);
 
   if (getServiceProvider().mode === "mock") {
     const profile = mergeServerProfileWithProvisional(sessionProfile, provisional);
     useProfileStore.getState().applyProfile(profile);
     if (provisional)
       useProfileStore.getState().clearProvisionalOnboardingMigration(sessionProfile.id);
+    void flushOnboardingAnswers(sessionProfile.id).catch(() => undefined);
     // After the account's profile is in place, so applying it cannot drop the save.
     void flushPendingDishSave().catch(() => undefined);
     return { status: "synced", profile };
@@ -321,8 +367,10 @@ export async function applySignedInProfile(
   void flushPendingDishSave().catch(() => undefined);
 
   if (result.status === "synced") {
+    void flushOnboardingAnswers(sessionProfile.id).catch(() => undefined);
+    void flushPendingProfileIdentity(result.profile);
     useProfileStore.getState().clearProvisionalOnboardingMigration(sessionProfile.id);
-  } else {
+  } else if (result.status === "partial_retry_queued") {
     if (provisional && result.resolvedTasteProfile && !provisional.resolvedTasteProfile) {
       useProfileStore.getState().setProvisionalOnboardingMigration({
         ...provisional,

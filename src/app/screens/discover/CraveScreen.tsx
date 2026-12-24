@@ -7,7 +7,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { Heart, X, ChevronLeft, Sparkles } from "lucide-react-native";
+import { Heart, X, ChevronLeft, Sparkles } from "@/components/ui/appSymbolIcons";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -477,13 +477,13 @@ export function CraveScreen() {
                 height: 72,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: palette.orange,
+                backgroundColor: palette.orangeControl,
                 borderRadius: componentRadii.iconButton,
               },
-              pressed && { scale: 0.9, opacity: 0.9 },
+              pressed && { transform: [{ scale: 0.96 }], opacity: 0.9 },
             ]}
           >
-            <Heart color={palette.textOnOrange} fill={palette.textOnOrange} size={32} />
+            <Heart color={palette.textOnPrimary} fill={palette.textOnPrimary} size={32} />
           </Pressable>
         </View>
       </SafeAreaView>

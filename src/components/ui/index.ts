@@ -46,3 +46,8 @@ export * from "./StickyBottomBar";
 export * from "./UnderlineTabs";
 export * from "./EdgeSwipeZones";
 export * from "./SwipeSections";
+export * from "./GlassSurface";
+export * from "./CircularGlassButton";
+export * from "./SegmentedPillControl";
+export * from "./HeroBentoStatCard";
+export * from "./StaggeredEntrance";

@@ -842,6 +842,7 @@ export type FeedbackType =
   | "rating_3_star"
   | "rating_2_star"
   | "rating_1_star"
+  | "logged"
   | "saved"
   | "unsaved"
   | "search_query"
@@ -897,6 +898,7 @@ const FEEDBACK_WEIGHTS: Record<FeedbackType, number> = {
   rating_3_star: 0.0,
   rating_2_star: -0.05,
   rating_1_star: -0.15,
+  logged: 0.03,
   saved: 0.1,
   unsaved: -0.03,
   search_query: 0.015,

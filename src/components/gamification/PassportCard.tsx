@@ -8,7 +8,7 @@
 
 import { View, Pressable, StyleSheet } from "react-native";
 import Svg, { Circle } from "react-native-svg";
-import { ChevronRight, Compass, Stamp } from "lucide-react-native";
+import { ChevronRight, Compass, Stamp } from "@/components/ui/appSymbolIcons";
 
 import { useMemo } from "react";
 import { useHungryTheme } from "@/theme";

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -15,6 +15,12 @@ import {
 } from "@/features/profile/tastePalette";
 import { hasTasteSignal } from "@/features/profile/tasteFingerprint";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import {
+  hasActivePreferenceSignals,
+  summarizePreferenceStateV3,
+} from "@/lib/ai/preferenceEngineV3";
+import * as Haptics from "@/lib/haptics";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
 import { ProfileScreenShell } from "./ProfileScreenShell";
@@ -93,16 +99,26 @@ function FoodTypeChips({
  * it" arrive in one batched read.
  */
 export function TastePaletteScreen({ navigation }: Props) {
-  const { componentRadii, palette: colors, spacing } = useHungryTheme();
+  const { componentRadii, palette: colors, radii, spacing } = useHungryTheme();
   const vector = useProfileStore((state) => state.profile.tasteVector);
+  const setTasteVector = useProfileStore((state) => state.setTasteVector);
+  const [undoVector, setUndoVector] = useState<typeof vector | null>(null);
   const events = useProfileStore((state) => state.tasteInteractionEvents);
   const foodHistory = useProfileStore((state) => state.foodHistory);
+  const profileId = useProfileStore((state) => state.profile.id);
+  const prefStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profileId));
+  const clearDishDislike = usePreferenceV3Store((state) => state.clearDishDislike);
+  const removeAvoidToken = usePreferenceV3Store((state) => state.removeAvoidToken);
+  const removeAvoidFamily = usePreferenceV3Store((state) => state.removeAvoidFamily);
+  const removeAxisLimit = usePreferenceV3Store((state) => state.removeAxisLimit);
+  const v3Summary = useMemo(() => summarizePreferenceStateV3(prefStateV3), [prefStateV3]);
+  const hasV3Signals = useMemo(() => hasActivePreferenceSignals(prefStateV3), [prefStateV3]);
 
   const tastePalette = useMemo(
     () => buildTastePalette({ vector, events, foodHistory }),
     [events, foodHistory, vector],
   );
-  const hasPalate = hasTasteSignal(vector);
+  const hasPalate = hasTasteSignal(vector) || hasV3Signals;
   const { infoFor } = useReviewDishDetails(tastePalette.shapedBy);
 
   const tracked = useRef(false);
@@ -155,9 +171,230 @@ export function TastePaletteScreen({ navigation }: Props) {
       </View>
 
       <View style={cardStyle} testID="taste-palette-axes">
+        <View
+          style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}
+        >
+          <AppText variant="bodyBold">Tune your taste palette</AppText>
+          {undoVector ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setTasteVector(undoVector);
+                setUndoVector(null);
+              }}
+              testID="taste-palette-undo"
+              style={{
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 44,
+                minWidth: 44,
+                paddingHorizontal: spacing[2],
+              }}
+            >
+              <AppText style={{ color: colors.orangeText }} variant="bodySmallBold">
+                Undo
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
         {tastePalette.axes.map((axis) => (
-          <LevelBar key={axis.key} label={axis.label} level={axis.level} word={axis.word} />
+          <View key={axis.key} style={{ gap: spacing[1] }}>
+            <LevelBar label={axis.label} level={axis.level} word={axis.word} />
+            <View style={{ flexDirection: "row", gap: spacing[2], justifyContent: "flex-end" }}>
+              <Pressable
+                accessibilityLabel={`Decrease ${axis.label}`}
+                accessibilityRole="button"
+                disabled={axis.level <= 0}
+                onPress={() => {
+                  setUndoVector({ ...vector });
+                  setTasteVector({ ...vector, [axis.key]: Math.max(0, axis.level - 1) });
+                }}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: colors.bgSoft,
+                  borderRadius: componentRadii.button,
+                  height: 44,
+                  justifyContent: "center",
+                  minWidth: 44,
+                }}
+              >
+                <AppText variant="bodyBold">-</AppText>
+              </Pressable>
+              <Pressable
+                accessibilityLabel={`Increase ${axis.label}`}
+                accessibilityRole="button"
+                disabled={axis.level >= 10}
+                onPress={() => {
+                  setUndoVector({ ...vector });
+                  setTasteVector({ ...vector, [axis.key]: Math.min(10, axis.level + 1) });
+                }}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: colors.bgSoft,
+                  borderRadius: componentRadii.button,
+                  height: 44,
+                  justifyContent: "center",
+                  minWidth: 44,
+                }}
+              >
+                <AppText variant="bodyBold">+</AppText>
+              </Pressable>
+            </View>
+          </View>
         ))}
+      </View>
+
+      <View style={cardStyle} testID="taste-palette-learned-v3">
+        <AppText variant="bodyBold">Learned preferences &amp; avoids</AppText>
+        {!hasV3Signals ? (
+          <AppText tone="muted" variant="bodySmall">
+            Tap &ldquo;Sounds good&rdquo; or &ldquo;Not for me&rdquo; on any dish to teach Hungry
+            what you love and what to avoid.
+          </AppText>
+        ) : (
+          <View style={{ gap: spacing[3] }}>
+            {v3Summary.avoidedTokenEntries.length > 0 ||
+            v3Summary.penalizedFamilyEntries.length > 0 ||
+            v3Summary.axisCeilingEntries.length > 0 ||
+            v3Summary.dislikedDishEntries.length > 0 ? (
+              <View style={{ gap: spacing[1.5] }}>
+                <AppText variant="bodySmallBold" tone="secondary">
+                  Avoiding (tap to remove)
+                </AppText>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
+                  {v3Summary.dislikedDishEntries.map((item) => (
+                    <Pressable
+                      key={`dish-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Stop hiding ${item.label}`}
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        clearDishDislike(item.id);
+                      }}
+                      style={({ pressed }) => ({
+                        backgroundColor: pressed ? colors.border : colors.bgSoft,
+                        borderColor: colors.border,
+                        borderRadius: radii.pill,
+                        borderWidth: 1,
+                        paddingHorizontal: spacing[3],
+                        paddingVertical: spacing[1.5],
+                      })}
+                    >
+                      <AppText variant="micro" style={{ fontWeight: "700" }}>
+                        × {item.label}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                  {v3Summary.avoidedTokenEntries.map((item) => (
+                    <Pressable
+                      key={`tok-${item.key}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Stop avoiding ${item.label}`}
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        removeAvoidToken(item.key);
+                      }}
+                      style={({ pressed }) => ({
+                        backgroundColor: pressed ? colors.border : colors.bgSoft,
+                        borderColor: colors.border,
+                        borderRadius: radii.pill,
+                        borderWidth: 1,
+                        paddingHorizontal: spacing[3],
+                        paddingVertical: spacing[1.5],
+                      })}
+                    >
+                      <AppText variant="micro" style={{ fontWeight: "700" }}>
+                        × {item.label}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                  {v3Summary.penalizedFamilyEntries.map((item) => (
+                    <Pressable
+                      key={`fam-${item.key}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Stop avoiding ${item.label}`}
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        removeAvoidFamily(item.key);
+                      }}
+                      style={({ pressed }) => ({
+                        backgroundColor: pressed ? colors.border : colors.bgSoft,
+                        borderColor: colors.border,
+                        borderRadius: radii.pill,
+                        borderWidth: 1,
+                        paddingHorizontal: spacing[3],
+                        paddingVertical: spacing[1.5],
+                      })}
+                    >
+                      <AppText variant="micro" style={{ fontWeight: "700" }}>
+                        × {item.label}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                  {v3Summary.axisCeilingEntries.map((item) => (
+                    <Pressable
+                      key={`ax-${item.key}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove limit ${item.label}`}
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        removeAxisLimit(item.key);
+                      }}
+                      style={({ pressed }) => ({
+                        backgroundColor: pressed ? colors.border : colors.bgSoft,
+                        borderColor: colors.border,
+                        borderRadius: radii.pill,
+                        borderWidth: 1,
+                        paddingHorizontal: spacing[3],
+                        paddingVertical: spacing[1.5],
+                      })}
+                    >
+                      <AppText variant="micro" style={{ fontWeight: "700" }}>
+                        × {item.label}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            {v3Summary.topLikes.length > 0 ? (
+              <View style={{ gap: spacing[1.5] }}>
+                <AppText variant="bodySmallBold" tone="secondary">
+                  What you&apos;re enjoying
+                </AppText>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
+                  {v3Summary.topLikes.slice(0, 6).map((item) => {
+                    const label = item.feature
+                      .replace(/^(family|tok|cuisine|type):/, "")
+                      .replace(/^axis:([^:]+):(.*)$/, "$1 ($2)")
+                      .replace(/_/g, " ");
+                    return (
+                      <View
+                        key={item.feature}
+                        style={{
+                          backgroundColor: colors.orangeLight,
+                          borderColor: colors.orange,
+                          borderRadius: radii.pill,
+                          borderWidth: 1,
+                          paddingHorizontal: spacing[3],
+                          paddingVertical: spacing[1.5],
+                        }}
+                      >
+                        <AppText
+                          variant="micro"
+                          style={{ color: colors.orangeText, fontWeight: "700" }}
+                        >
+                          {label}
+                        </AppText>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        )}
       </View>
 
       {tastePalette.loves.length > 0 ? (

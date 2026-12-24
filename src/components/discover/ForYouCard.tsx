@@ -1,12 +1,13 @@
 import { useLayoutEffect } from "react";
 import { Pressable, View } from "react-native";
-import { Bookmark, Star, Store } from "lucide-react-native";
+import { Bookmark, Star, Store } from "@/components/ui/appSymbolIcons";
 
-import { AccessibleImage, AppText } from "@/components/ui";
+import { AccessibleImage, AppText, NumericText } from "@/components/ui";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
 import type { ForYouPick } from "@/features/discover/mallMode";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
+import { useRailPress } from "@/components/ui/railPress";
 
 interface ForYouCardProps {
   pick: ForYouPick;
@@ -30,7 +31,8 @@ export function ForYouCard({
   width,
   measureCatalogPaint,
 }: ForYouCardProps) {
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
+  const railPress = useRailPress({ onPress });
   const { dish } = pick;
   const paint = useCatalogHomeCardVisibility(Boolean(measureCatalogPaint) && dish.price > 0);
   const imageUrl = dish.imageUrl;
@@ -54,20 +56,31 @@ export function ForYouCard({
       accessibilityLabel={`${dish.name} at ${dish.venueName}${
         pick.matchPercent !== undefined ? `, ${pick.matchPercent} percent match` : ""
       }`}
-      onPress={onPress}
+      {...railPress}
       onPressIn={onPressIn}
-      style={{
-        backgroundColor: palette.surface,
-        borderColor: palette.border,
-        borderRadius: componentRadii.card,
-        borderWidth: 1,
-        overflow: "hidden",
-        ...(width ? { width } : {}),
-      }}
+      style={[
+        shadows.card,
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: componentRadii.card,
+          borderWidth: colorScheme === "dark" ? 0 : 1,
+          overflow: "hidden",
+          ...(width ? { width } : {}),
+        },
+      ]}
       testID="for-you-card"
     >
-      {imageUrl ? (
-        <View style={{ height: width ? 150 : 190 }}>
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: palette.bgSoft,
+          height: width ? width : 220,
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        {imageUrl ? (
           <AccessibleImage
             key={imageUrl}
             source={{ uri: imageUrl }}
@@ -77,36 +90,44 @@ export function ForYouCard({
             onError={paint ? () => paint.onImageError(imageUrl) : undefined}
             style={{ height: "100%", width: "100%" }}
           />
-          {pick.matchPercent !== undefined ? (
-            <View
-              style={{
-                backgroundColor: palette.orange,
-                borderRadius: radii.pill,
-                left: spacing[3],
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1],
-                position: "absolute",
-                top: spacing[3],
-              }}
-            >
-              <AppText variant="bodySmallBold" style={{ color: palette.textOnOrange }}>
-                {pick.matchPercent}% match
-              </AppText>
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-      <View style={{ gap: spacing[2], padding: spacing[4] }}>
-        <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing[2] }}>
-          <AppText variant="h2" numberOfLines={2} style={{ flex: 1 }}>
+        ) : (
+          <AppSymbol name="noPhoto" size={width ? 28 : 36} color={palette.textMuted} />
+        )}
+        {pick.matchPercent !== undefined ? (
+          <View
+            style={{
+              backgroundColor: palette.orangeControl,
+              borderRadius: radii.pill,
+              left: spacing[3],
+              paddingHorizontal: spacing[3],
+              paddingVertical: spacing[1],
+              position: "absolute",
+              top: spacing[3],
+            }}
+          >
+            <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
+              {pick.matchPercent}% match
+            </AppText>
+          </View>
+        ) : null}
+      </View>
+      <View
+        style={{ gap: width ? spacing[1.5] : spacing[2], padding: width ? spacing[3] : spacing[4] }}
+      >
+        {width ? (
+          <AppText variant="bodyBold" numberOfLines={2}>
             {dish.name}
           </AppText>
-          {dish.price > 0 ? (
-            <AppText variant="h2" style={{ color: palette.text }}>
-              S${dish.price.toFixed(2)}
+        ) : (
+          <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing[2] }}>
+            <AppText variant="h2" numberOfLines={2} style={{ flex: 1 }}>
+              {dish.name}
             </AppText>
-          ) : null}
-        </View>
+            {dish.price > 0 ? (
+              <NumericText value={`S$${dish.price.toFixed(2)}`} variant="h2" />
+            ) : null}
+          </View>
+        )}
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
           <AppSymbol name="storefront" fallback={Store} size={15} color={palette.textSecondary} />
           <AppText variant="bodySmall" tone="secondary" numberOfLines={1} style={{ flex: 1 }}>
@@ -114,36 +135,48 @@ export function ForYouCard({
             {dish.unitNumber ? ` · ${dish.unitNumber}` : ""}
           </AppText>
         </View>
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
-          {dish.reviewCount > 0 ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-              <AppSymbol
-                name="star.fill"
-                fallback={Star}
-                filled
-                size={15}
-                color={palette.starStroke}
-              />
-              <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
-              <AppText variant="bodySmall" tone="secondary">
-                ({dish.reviewCount})
-              </AppText>
-            </View>
-          ) : null}
-          {dish.savedCount ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-              <AppSymbol
-                name="bookmark"
-                fallback={Bookmark}
-                size={14}
-                color={palette.textSecondary}
-              />
-              <AppText variant="bodySmall" tone="secondary">
-                {dish.savedCount} saved
-              </AppText>
-            </View>
-          ) : null}
-        </View>
+        {dish.reviewCount > 0 || Boolean(dish.savedCount) || (Boolean(width) && dish.price > 0) ? (
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: spacing[2],
+            }}
+          >
+            {width && dish.price > 0 ? (
+              <NumericText value={`S$${dish.price.toFixed(2)}`} variant="bodySmallBold" />
+            ) : null}
+            {dish.reviewCount > 0 ? (
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+                <AppSymbol
+                  name="star.fill"
+                  fallback={Star}
+                  filled
+                  size={15}
+                  color={palette.starStroke}
+                />
+                <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
+                <AppText variant="bodySmall" tone="secondary">
+                  ({dish.reviewCount})
+                </AppText>
+              </View>
+            ) : null}
+            {dish.savedCount ? (
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+                <AppSymbol
+                  name="bookmark"
+                  fallback={Bookmark}
+                  size={14}
+                  color={palette.textSecondary}
+                />
+                <AppText variant="bodySmall" tone="secondary">
+                  {dish.savedCount} saved
+                </AppText>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         <View
           style={{
             alignSelf: "flex-start",
@@ -153,7 +186,7 @@ export function ForYouCard({
             paddingVertical: spacing[1],
           }}
         >
-          <AppText variant="micro" style={{ color: palette.orangeDark }}>
+          <AppText variant="micro" style={{ color: palette.accentText }}>
             {pick.reason}
           </AppText>
         </View>

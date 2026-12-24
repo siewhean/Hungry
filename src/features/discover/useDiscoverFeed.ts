@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { searchResultToDiscoverBite } from "@/features/discover/bites";
-import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
+import { getDiscoverReadArgs, HOME_LAUNCH_AREA } from "@/features/discover/discoverReadArgs";
+import { usualAreasFor } from "@/features/discover/usualAreas";
 import { useLiveDiscoverFeed } from "@/features/discover/useLiveDiscoverFeed";
 import {
   getNearestBuildings,
@@ -11,6 +12,7 @@ import { getDataRepository, getServiceProvider } from "@/lib/services/servicePro
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
 import { useCurrentPlace } from "@/features/discover/currentPlace";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useUIStore } from "@/store/useUIStore";
 import type { DishDetail, VenueSummary } from "@/types/domain";
 import { type DiscoverRepositoryLookup } from "@/features/discover/stallShowcase";
@@ -30,16 +32,19 @@ export function useDiscoverFeed() {
   const manualLocation = useLocationStore((state) => state.manualLocation);
   const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
   const manualPlaceName = useLocationStore((state) => state.manualPlaceName);
+  const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
+  const fallbackArea = useMemo(
+    () => usualAreasFor(usualAreaIds)[0] ?? HOME_LAUNCH_AREA,
+    [usualAreaIds],
+  );
   const grantLocation = useLocationStore((state) => state.grantLocation);
   const showToast = useUIStore((state) => state.showToast);
 
-  const { coordinate: discoverCoordinate } = getEffectiveLocation({
+  const { coordinate: effectiveCoordinate } = getEffectiveLocation({
     permission: locationPermission,
     currentLocation,
     manualCoordinate,
   });
-  const discoverLocationLatitude = discoverCoordinate.latitude;
-  const discoverLocationLongitude = discoverCoordinate.longitude;
   const {
     areaName,
     geoCellLatitude,
@@ -52,7 +57,13 @@ export function useDiscoverFeed() {
     manualCoordinate,
     manualLocation,
     manualPlaceName,
+    usualAreaIds,
   });
+  const discoverCoordinate = needsDiscoverAreaChoice
+    ? fallbackArea.coordinate
+    : effectiveCoordinate;
+  const discoverLocationLatitude = discoverCoordinate.latitude;
+  const discoverLocationLongitude = discoverCoordinate.longitude;
   const discoverArgs = useMemo(
     () => ({
       areaName,
@@ -64,25 +75,22 @@ export function useDiscoverFeed() {
     [areaName, geoCellLatitude, geoCellLongitude, radiusMeters, needsDiscoverAreaChoice],
   );
 
-  const areaBuildings = useMemo(
-    () => getNearestBuildings(discoverLocationLatitude, discoverLocationLongitude, 3, 14),
-    [discoverLocationLatitude, discoverLocationLongitude],
-  );
+  const areaBuildings = useMemo(() => {
+    const nearby = getNearestBuildings(discoverLocationLatitude, discoverLocationLongitude, 3, 14);
+    if (isSupabaseDataSource) return nearby;
+    const hasMockVenues = nearby.some(
+      (building) => repository.listVenuesByBuilding(building.id).length > 0,
+    );
+    return hasMockVenues ? nearby : repository.listBuildings();
+  }, [discoverLocationLatitude, discoverLocationLongitude, isSupabaseDataSource, repository]);
   // The nearest named area, only when the phone is within ~5 km of one (not in Woodlands
   // when it is overseas). Without a name the screen says "near you".
-  // With location off there is no area to name: Discover shows picks across Singapore instead.
   const discoverAreaName = needsDiscoverAreaChoice
-    ? undefined
+    ? fallbackArea.name
     : (manualLocation ??
       getNearestSingaporeAreaWithin(discoverLocationLatitude, discoverLocationLongitude));
-  const discoverLocationLabel = needsDiscoverAreaChoice
-    ? "Singapore"
-    : (discoverAreaName ?? "Near you");
-  const discoverAreaPhrase = needsDiscoverAreaChoice
-    ? "across Singapore"
-    : discoverAreaName
-      ? `in ${discoverAreaName}`
-      : "near you";
+  const discoverLocationLabel = discoverAreaName ?? "Near you";
+  const discoverAreaPhrase = discoverAreaName ? `in ${discoverAreaName}` : "near you";
   const hasManualAreaPick = Boolean(manualLocation || manualCoordinate);
   const handleUseCurrentLocation = useCallback(async () => {
     const hasFix = await grantLocation({ manualLocation });
@@ -98,20 +106,19 @@ export function useDiscoverFeed() {
   // Inside a mall, hawker centre or food court the header names it instead of the area. A real
   // GPS fix or a searched place counts; a searched area or the default point is never "inside".
   const { place: currentPlace, isResolving: isCurrentPlaceResolving } = useCurrentPlace(
-    (locationPermission === "granted" && !manualCoordinate) || (manualCoordinate && manualPlaceName)
+    (locationPermission === "granted" && !manualCoordinate && !needsDiscoverAreaChoice) ||
+      (manualCoordinate && manualPlaceName)
       ? { latitude: discoverLocationLatitude, longitude: discoverLocationLongitude }
       : null,
   );
   const currentPlaceId = currentPlace?.id;
   // The area follows the phone: a mall or hawker centre when inside one, else the nearest area,
-  // and "Singapore" while location is off.
+  // or the launch area when location is off.
   const discoverHeaderLabel =
     currentPlace?.name ??
     manualPlaceName ??
     discoverAreaName ??
-    (needsDiscoverAreaChoice
-      ? "Singapore"
-      : getNearestSingaporeArea(discoverLocationLatitude, discoverLocationLongitude));
+    getNearestSingaporeArea(discoverLocationLatitude, discoverLocationLongitude);
 
   const {
     key: discoverFeedKey,

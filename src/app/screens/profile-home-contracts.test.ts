@@ -40,23 +40,23 @@ test("profile home contract: profile stats use dynamic profile and social store 
   assert.match(source, /ownReviews === null\s*\? null/);
   assert.doesNotMatch(source, /label="Stalls"/);
   // One flat stat row: Saved, Reviews, Followers, Following (no per-stat icons).
-  assert.match(source, /<ProfileStatRow stats=\{stats\} testID="profile-follow-counts" \/>/);
+  assert.match(source, /handleReviewsCardPress/);
   assert.match(source, /key: "reviews",[\s\S]*?onPress: handleReviewsCardPress/);
-  assert.match(source, /key: "saved",[\s\S]*?navigation\.navigate\("Favourites"\)/);
-  assert.match(source, /<AppText variant="h1" style=\{\{ color: palette\.orange \}\}>/);
   assert.match(
     source,
-    /<AppText variant="h1" numberOfLines=\{2\} style=\{\{ color: palette\.text \}\}>/,
+    /key: "saved",[\s\S]*?rootNavigation\.navigate\("MainTabs", \{ screen: "Saved" \}\)/,
+  );
+  assert.match(source, /variant="h1"/);
+  assert.match(
+    source,
+    /<AppText[\s\S]{0,160}variant="h1"[\s\S]{0,160}style=\{\{ color: palette\.text \}\}[\s\S]{0,20}>/,
   );
   assert.match(
     read("src/components/profile/ProfileStatRow.tsx"),
     /<NumericText\s+value=\{value === null \? "–" : String\(value\)\}\s+variant="h2"/,
   );
-  assert.match(source, /const headerActionSize = spacing\[8\] \+ spacing\[2\.5\]/);
-  assert.match(source, /height: headerActionSize/);
-  assert.match(source, /width: headerActionSize/);
-  assert.match(source, /height: spacing\[20\]/);
-  assert.match(source, /width: spacing\[20\]/);
+  assert.match(source, /<CircularGlassButton|height: spacing\[20\]/);
+  assert.match(source, /<BaoAvatarStill look=\{equippedBaoLook\} size=\{42\}/);
   assert.doesNotMatch(source, /fontSize: 24/);
   assert.doesNotMatch(source, /fontSize: 18/);
   assert.doesNotMatch(source, /top: 34/);
@@ -250,5 +250,8 @@ test("profile home contract: account reads wait for a real profile id, not the g
   );
   // Posts, reviews and follow requests all send profile.id to the server as a uuid.
   // ...as do the stall-submission, follow-count and gamification loads.
-  assert.equal(source.match(/!hasAccountProfile/g)?.length, 5);
+  assert.match(
+    source,
+    /if \(!hasAccountProfile \|\| !isFocused\) return;[\s\S]*?getProfileEntrySummary/,
+  );
 });

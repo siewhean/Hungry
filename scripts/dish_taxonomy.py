@@ -23,6 +23,7 @@ class DishTaxonomyEntry:
     cuisine_category: str
     taste_tags: tuple[str, ...]
     taste_vector: TasteVector
+    course: str = "Main"
 
 
 TASTE_PROFILES: dict[str, tuple[tuple[str, ...], TasteVector]] = {
@@ -49,6 +50,15 @@ TASTE_PROFILES: dict[str, tuple[tuple[str, ...], TasteVector]] = {
 }
 
 
+def _infer_course(cuisine_category: str, profile: str) -> str:
+    lowered = cuisine_category.lower()
+    if "beverage" in lowered or profile in {"coffee", "tea", "cold_drink"}:
+        return "Drink"
+    if "dessert" in lowered or profile == "dessert":
+        return "Dessert & bakery"
+    return "Main"
+
+
 def _entry(
     canonical_name: str,
     cuisine_category: str,
@@ -62,6 +72,7 @@ def _entry(
         cuisine_category=cuisine_category,
         taste_tags=tags,
         taste_vector=vector,
+        course=_infer_course(cuisine_category, profile),
     )
 
 
@@ -71,14 +82,16 @@ DISH_TAXONOMY: tuple[DishTaxonomyEntry, ...] = (
     _entry("Hainanese Chicken Rice", "Singaporean", "aromatic_rice", "chicken rice", "steamed chicken rice", "roasted chicken rice"),
     _entry("Nasi Lemak", "Malay", "coconut_rice"),
     _entry("Laksa", "Singaporean", "spicy_noodle", "katong laksa", "curry laksa"),
-    _entry("Char Kway Teow", "Singaporean", "fried_noodle", "char kuay teow", "fried kway teow"),
+    _entry("Char Kway Teow", "Singaporean", "fried_noodle", "char kuay teow", "char kuey teow", "fried kway teow", "ckt"),
     _entry("Hokkien Mee", "Singaporean", "fried_noodle", "fried hokkien prawn mee", "prawn hokkien mee"),
-    _entry("Bak Chor Mee", "Singaporean", "soup_noodle", "minced meat noodle", "minced pork noodle"),
+    _entry("Bak Chor Mee", "Singaporean", "soup_noodle", "minced meat noodle", "minced pork noodle", "bcm"),
     _entry("Wanton Mee", "Chinese", "soup_noodle", "wonton mee", "wanton noodle", "wonton noodle"),
     _entry("Fishball Noodles", "Chinese", "soup_noodle", "fish ball noodle", "fishball noodle"),
     _entry("Mee Rebus", "Malay", "tangy_noodle"),
     _entry("Mee Siam", "Malay", "tangy_noodle"),
-    _entry("Mee Soto", "Malay", "soup_noodle"),
+    _entry("Mee Soto", "Malay", "soup_noodle", "soto ayam"),
+    _entry("Mee Goreng", "Malay", "fried_noodle", "maggi goreng", "mi goreng"),
+    _entry("Fishball Noodles", "Singaporean", "soup_noodle", "fish ball noodle", "fishball mee", "fishball kway teow", "fishball mee pok"),
     _entry("Roti Prata", "Indian", "fried", "roti canai", "plain prata", "egg prata"),
     _entry("Nasi Briyani", "Indian", "aromatic_rice", "nasi biryani", "chicken briyani", "mutton briyani", "biryani"),
     _entry("Nasi Padang", "Malay", "coconut_rice"),
@@ -89,7 +102,7 @@ DISH_TAXONOMY: tuple[DishTaxonomyEntry, ...] = (
     _entry("Bak Kut Teh", "Singaporean", "braised", "pork rib tea", "pork rib soup"),
     _entry("Kway Chap", "Chinese", "braised", "kuay chap"),
     _entry("Lor Mee", "Chinese", "soup_noodle"),
-    _entry("Prawn Noodles", "Singaporean", "soup_noodle", "prawn mee", "har mee"),
+    _entry("Prawn Noodles", "Singaporean", "soup_noodle", "prawn mee", "har mee", "hae mee"),
     _entry("Ban Mian", "Chinese", "soup_noodle", "mee hoon kueh", "handmade noodle"),
     _entry("Curry Chicken", "Singaporean", "curry", "chicken curry"),
     _entry("Satay", "Malay", "grilled", "chicken satay", "beef satay", "mutton satay"),
@@ -99,13 +112,14 @@ DISH_TAXONOMY: tuple[DishTaxonomyEntry, ...] = (
     _entry("Oyster Omelette", "Singaporean", "fried", "orh luak", "oyster egg"),
     _entry("Chai Tow Kway", "Singaporean", "fried_noodle", "fried carrot cake", "radish cake"),
     _entry("Kaya Toast", "Singaporean", "toast"),
-    _entry("Kopi", "Singaporean Beverage", "coffee", "kopi o", "kopi c"),
-    _entry("Teh Tarik", "Malay Beverage", "tea", "pulled tea"),
+    _entry("Kopi", "Singaporean Beverage", "coffee", "kopi o", "kopi c", "iced latte", "latte", "americano"),
+    _entry("Teh Tarik", "Malay Beverage", "tea", "pulled tea", "green tea", "hojicha", "matcha latte"),
     _entry("Milo Dinosaur", "Singaporean Beverage", "cold_drink", "iced milo", "milo drink"),
-    _entry("Bubble Tea", "Taiwanese Beverage", "cold_drink", "boba tea", "pearl milk tea"),
+    _entry("Bubble Tea", "Taiwanese Beverage", "cold_drink", "boba tea", "pearl milk tea", "milk tea", "brown sugar pearl"),
     _entry("Ice Kachang", "Singaporean Dessert", "dessert", "ais kacang"),
     _entry("Chendol", "Singaporean Dessert", "dessert", "cendol"),
     _entry("Tau Huay", "Chinese Dessert", "dessert", "soy beancurd", "soya beancurd", "dou hua"),
+    _entry("Min Jiang Kueh", "Singaporean Dessert", "dessert", "munchi", "ondeh ondeh", "kueh"),
     _entry("Dim Sum", "Cantonese", "steamed", "siew mai", "siu mai", "har gow"),
     _entry("Dumplings", "Chinese", "steamed", "jiaozi", "guo tie", "potstickers"),
     _entry("Fried Rice", "Chinese", "fried_noodle", "yangzhou fried rice", "yang chow fried rice"),

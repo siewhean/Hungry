@@ -84,8 +84,8 @@ export function TasteSlider({
     Animated.timing(position, {
       toValue: snapped,
       duration: SETTLE_MS,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      easing: Easing.bezier(0.23, 1, 0.32, 1),
+      useNativeDriver: true,
     }).start();
   }, [position, reduceMotion]);
 
@@ -181,15 +181,16 @@ export function TasteSlider({
         pointerEvents="none"
         style={{
           alignItems: "center",
-          left: thumbLeft,
+          left: 0,
           position: "absolute",
           top: 0,
+          transform: [{ translateX: thumbLeft }],
           width: THUMB,
         }}
       >
         <AppText
           variant="micro"
-          style={{ color: unset ? palette.textMuted : palette.orange, height: 18 }}
+          style={{ color: unset ? palette.textMuted : palette.orangeText, height: 18 }}
         >
           {unset ? "–" : bubbleLabel(shown, !dragging)}
         </AppText>

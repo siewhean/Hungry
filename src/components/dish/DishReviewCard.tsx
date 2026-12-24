@@ -1,4 +1,4 @@
-import { Pressable, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { PortfolioLabel } from "@/components/foodPortfolio/PortfolioLabel";
 import { PersonFollowPill } from "@/components/social/PersonFollowPill";
@@ -6,6 +6,7 @@ import { AppText, Avatar, Badge } from "@/components/ui";
 import {
   CaptionPreview,
   OwnReviewActions,
+  ReviewModerationNotice,
   ReviewMoreButton,
   ReviewPhotoStrip,
   ReviewReaderActions,
@@ -54,17 +55,20 @@ export function DishReviewCard({
   portfolioLabel = null,
 }: Props) {
   const showRank = boardRank != null && boardRank > 0 && boardRank <= REVIEW_RANK_MAX;
-  const { componentRadii, palette, spacing } = useHungryTheme();
+  const { componentCornerCurve, componentRadii, palette, spacing } = useHungryTheme();
   return (
     <View
-      style={{
-        backgroundColor: palette.surface,
-        borderColor: palette.border,
-        borderRadius: componentRadii.card,
-        borderWidth: 1,
-        gap: spacing[2],
-        padding: spacing[4],
-      }}
+      style={[
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: componentRadii.card,
+          borderWidth: StyleSheet.hairlineWidth,
+          gap: spacing[2],
+          padding: spacing[4],
+        },
+        componentCornerCurve,
+      ]}
     >
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
         {/* One stop per author: avatar and name together, a link only with an account. */}
@@ -76,7 +80,13 @@ export function DishReviewCard({
           }
           disabled={!review.authorId}
           onPress={() => onOpenAuthor(review)}
-          style={{ alignItems: "center", flex: 1, flexDirection: "row", gap: spacing[3] }}
+          style={{
+            alignItems: "center",
+            flex: 1,
+            flexDirection: "row",
+            gap: spacing[3],
+            minHeight: 44,
+          }}
         >
           <Avatar uri={review.authorAvatarUrl} name={review.authorName} size={36} />
           <View style={{ flex: 1, gap: 2 }}>
@@ -84,7 +94,7 @@ export function DishReviewCard({
               {review.authorName}
             </AppText>
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-              <ReviewStars rating={review.rating} />
+              {review.rating > 0 ? <ReviewStars rating={review.rating} /> : null}
               {showRank ? (
                 <Badge
                   label={`#${boardRank}`}
@@ -108,8 +118,19 @@ export function DishReviewCard({
       </View>
       {portfolioLabel ? (
         <View style={{ alignItems: "flex-start" }}>
-          <PortfolioLabel label={portfolioLabel} authorName={review.authorName} />
+          <PortfolioLabel
+            label={portfolioLabel}
+            authorName={review.authorName}
+            onPress={review.authorId ? () => onOpenAuthor(review) : undefined}
+          />
         </View>
+      ) : null}
+      {isOwn && review.moderationState ? (
+        <ReviewModerationNotice
+          state={review.moderationState}
+          reviewId={review.id}
+          dishName={dishName}
+        />
       ) : null}
       <CaptionPreview text={review.text} />
       <ReviewPhotoStrip
@@ -122,16 +143,35 @@ export function DishReviewCard({
       ) : null}
       {review.merchantReply ? (
         <View
-          style={{
-            backgroundColor: palette.bgSoft,
-            borderRadius: componentRadii.card,
-            gap: spacing[1],
-            padding: spacing[3],
-          }}
+          accessible
+          accessibilityLabel={`Reply from the owner: ${review.merchantReply.text}`}
+          style={[
+            {
+              backgroundColor: palette.bgSoft,
+              borderRadius: componentRadii.card,
+              gap: spacing[1],
+              padding: spacing[3],
+            },
+            componentCornerCurve,
+          ]}
         >
-          <AppText variant="micro" style={{ fontWeight: "700" }}>
-            Reply from the owner
-          </AppText>
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "space-between",
+              gap: spacing[2],
+            }}
+          >
+            <AppText variant="micro" style={{ fontWeight: "700" }}>
+              Reply from the owner
+            </AppText>
+            {review.merchantReply.repliedAt ? (
+              <AppText variant="micro" tone="muted">
+                {formatTimeAgo(review.merchantReply.repliedAt)}
+              </AppText>
+            ) : null}
+          </View>
           <AppText variant="bodySmall" tone="secondary">
             {review.merchantReply.text}
           </AppText>
@@ -146,7 +186,7 @@ export function DishReviewCard({
         }}
       >
         <AppText variant="micro" tone="muted">
-          {formatTimeAgo(review.createdAt)}
+          {`${formatTimeAgo(review.createdAt)}${review.editedAt ? " · edited" : ""}`}
         </AppText>
         <ReviewReaderActions
           key={review.id}

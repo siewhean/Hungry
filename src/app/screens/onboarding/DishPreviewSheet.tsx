@@ -1,7 +1,10 @@
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated, { FadeIn, SlideInDown } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppSymbol, AppText, Badge, Button } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
 import { ResultDishPhoto } from "./ResultDishCard";
@@ -27,12 +30,14 @@ export function DishPreviewSheet({
   onClose,
 }: DishPreviewSheetProps) {
   const { palette, radii, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
+  const insets = useSafeAreaInsets();
   if (!dish) return null;
   return (
     <Modal
       transparent
       visible
-      animationType="slide"
+      animationType="fade"
       onRequestClose={onClose}
       accessibilityViewIsModal
     >
@@ -49,7 +54,10 @@ export function DishPreviewSheet({
           accessibilityLabel="Close preview"
           accessibilityHint="Dismisses the dish preview"
         />
-        <View
+        <Animated.View
+          entering={
+            reduceMotion ? FadeIn.duration(150) : SlideInDown.springify().damping(28).stiffness(280)
+          }
           accessibilityViewIsModal
           style={{
             backgroundColor: palette.surface,
@@ -57,8 +65,19 @@ export function DishPreviewSheet({
             borderTopRightRadius: radii.xl,
             maxHeight: "85%",
             overflow: "hidden",
+            paddingBottom: Math.max(insets.bottom, spacing[2]),
           }}
         >
+          <View style={{ alignItems: "center", paddingTop: spacing[2], paddingBottom: spacing[1] }}>
+            <View
+              style={{
+                width: 36,
+                height: spacing[1],
+                borderRadius: radii.pill,
+                backgroundColor: palette.border,
+              }}
+            />
+          </View>
           <ScrollView contentContainerStyle={{ gap: spacing[3], paddingBottom: spacing[4] }}>
             <ResultDishPhoto dish={dish} height={200} />
             <View style={{ gap: spacing[2], paddingHorizontal: spacing[4] }}>
@@ -105,14 +124,14 @@ export function DishPreviewSheet({
                 <AppSymbol
                   name={isSaved ? "saved" : "save"}
                   size={16}
-                  color={isSaved ? palette.saved : palette.surface}
+                  color={isSaved ? palette.saved : palette.textOnPrimary}
                 />
               }
               onPress={onToggleSave}
             />
             <Button label="Close" variant="ghost" onPress={onClose} />
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

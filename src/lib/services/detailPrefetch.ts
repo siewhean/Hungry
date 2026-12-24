@@ -1,4 +1,4 @@
-import { getServiceProvider } from "@/lib/services/serviceProvider";
+import { getServiceProvider, stallReadsV2Enabled } from "@/lib/services/serviceProvider";
 import {
   prefetchDishPageViaRpc,
   prefetchStallPageViaRpc,
@@ -26,9 +26,14 @@ function readsAhead(): boolean {
   return getServiceProvider().mode === "supabase";
 }
 
+/** The stall read the pages will make in this build, so the read ahead is that one. */
+export function stallReadAhead(): { legacy: boolean } {
+  return { legacy: !stallReadsV2Enabled() };
+}
+
 export function prefetchStallPage(venueId: string | undefined, now = Date.now()): void {
   if (!venueId || !readsAhead() || !takePressBudget(now)) return;
-  prefetchStallPageViaRpc(venueId);
+  prefetchStallPageViaRpc(venueId, stallReadAhead());
 }
 
 export function prefetchDishPage(
@@ -37,7 +42,7 @@ export function prefetchDishPage(
   now = Date.now(),
 ): void {
   if (!dishId || !readsAhead() || !takePressBudget(now)) return;
-  prefetchDishPageViaRpc(dishId, venueId);
+  prefetchDishPageViaRpc(dishId, venueId, stallReadAhead());
 }
 
 /** Tests: start with a full budget. */

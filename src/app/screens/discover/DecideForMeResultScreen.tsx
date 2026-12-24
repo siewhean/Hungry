@@ -64,6 +64,8 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { saveDishAfterSignIn } from "@/features/auth/finishGuestAction";
 import { useUIStore } from "@/store/useUIStore";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
+import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
 import { useHungryTheme } from "@/theme";
 import type { OpenState } from "@/utils/operatingHours";
 import type {
@@ -390,15 +392,17 @@ export function DecideForMeResultScreen() {
   const liveTasteVector = profile.tasteVector;
   const toCard = (dish: DishDetail): DecideCardModel => {
     const venue = venueFor(dish.venueId);
+    const palate = explainDishForPalate(dish, profile);
+    const chipReason = decideReasonChip(dish, {
+      saved: savedDishes,
+      liked: likedDishes,
+      tasteVector: liveTasteVector,
+      hasTasteProfile,
+      isExploration: deck.exploration.includes(dish.id),
+    });
     return {
       dish,
-      reason: decideReasonChip(dish, {
-        saved: savedDishes,
-        liked: likedDishes,
-        tasteVector: liveTasteVector,
-        hasTasteProfile,
-        isExploration: deck.exploration.includes(dish.id),
-      }),
+      reason: hasTasteProfile ? palate.headline : chipReason,
       tags: decideCardTags(dish, openStateRef.current.get(dish.venueId)),
       stallName: venue?.name || dish.venueName,
       logoUrl: venue?.logoUrl,
@@ -613,6 +617,9 @@ export function DecideForMeResultScreen() {
   if (loadFailed) {
     return shell(
       <>
+        <View style={{ alignItems: "center" }}>
+          <MunchyEquippedAvatar size={124} mood="surprised" showAura interactive />
+        </View>
         {message("Couldn't load picks", "Check your connection and try again.")}
         <Button
           label="Try again"
@@ -732,8 +739,9 @@ export function DecideForMeResultScreen() {
         accessible
         accessibilityLabel="Finding a dish near you"
         accessibilityLiveRegion="polite"
-        style={{ alignItems: "center", paddingVertical: spacing[8] }}
+        style={{ alignItems: "center", gap: spacing[3], paddingVertical: spacing[8] }}
       >
+        <MunchyEquippedAvatar size={124} mood="thinking" showAura interactive />
         <ActivityIndicator color={palette.orange} size="large" />
       </View>,
     );
@@ -743,6 +751,9 @@ export function DecideForMeResultScreen() {
     const seenEverything = deck.swipes.length > 0;
     return shell(
       <>
+        <View style={{ alignItems: "center" }}>
+          <MunchyEquippedAvatar size={124} mood="surprised" showAura interactive />
+        </View>
         {message(
           seenEverything ? `You've seen every pick within ${radiusKm} km` : "No match found",
           seenEverything ? undefined : `Nothing to pick within ${radiusKm} km yet.`,

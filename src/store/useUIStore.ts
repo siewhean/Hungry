@@ -35,6 +35,7 @@ export interface ReviewSuccessPayload {
   tags?: string[];
   photoUrl?: string;
   authorName?: string;
+  visibility?: "public" | "private";
 }
 
 export type ThemePreference = "system" | "light" | "dark";

@@ -25,11 +25,9 @@ const dishReviewCard = read("src/components/dish/DishReviewCard.tsx");
 
 test("stall reviews are one newest-first query naming each dish, with a write-review path", () => {
   assert.doesNotMatch(stallDetail, /getReviewsForDish/);
-  assert.match(stallDetail, /const targetVenueId = venue\?\.id;/);
-  assert.match(
-    stallDetail,
-    /const optionalVenueId =\s*usesStallMenuPages && menuStatus === "loading" \? undefined : targetVenueId;/,
-  );
+  assert.match(stallDetail, /const targetVenueId = venue\?\.id \?\? \(venueId \|\| undefined\);/);
+  // Reviews load alongside the header and menu (speed audit 2026-12-16).
+  assert.match(stallDetail, /const optionalVenueId = targetVenueId;/);
   assert.match(
     stallDetail,
     /reviews\.listRecentReviewsPage\(\{\s*venueId: optionalVenueId,\s*limit: STALL_COMMUNITY_REVIEW_LIMIT,/,
@@ -41,7 +39,7 @@ test("stall reviews are one newest-first query naming each dish, with a write-re
   );
   assert.match(stallDetail, /Couldn&apos;t load reviews for this stall\./);
   // One "Write a review" pill lives in the sticky bar; the Reviews heading carries no second link.
-  assert.match(stallDetail, /onReview=\{[\s\S]*?openWriteReview/);
+  assert.match(stallDetail, /onPress=\{openWriteReview\}/);
   assert.doesNotMatch(stallDetail, /accessibilityLabel=\{`Write a review for \$\{venue\.name\}`\}/);
   assert.match(
     stallDetail,
@@ -102,11 +100,9 @@ test("stall header shows rating, price, status, actions and delivery links", () 
   assert.match(stallDetail, /onDirections=/);
   assert.match(stallDetail, /<DetailCollapsingHeader[\s\S]*?shareLabel="Share stall"/);
   assert.match(read("src/components/stall/StallInteractionBar.tsx"), /label: "Directions"/);
-  // Phone and email sit in a Contact details card; delivery uses the wide button row.
-  assert.match(stallDetail, /Contact details/);
-  // The phone is the Call chip under the name (formatted), so the card only holds the email.
+  assert.match(stallDetail, /openMerchantContact\("phone"/);
+  assert.match(stallDetail, /openMerchantContact\("email"/);
   assert.match(stallDetail, /formatSgPhone\(merchantProfile\.contactPhone\)/);
-  assert.match(stallDetail, /label="Email"/);
   assert.doesNotMatch(stallDetail, /label="Call"/);
   assert.match(stallDetail, /<DeliveryButtonRow/);
   assert.match(stallDetail, /cachedVenue && serviceProviderMode !== "supabase"/);
@@ -151,7 +147,7 @@ test("dish detail always reads its reviews and only says 'No reviews yet' at zer
   assert.match(dishDetail, /navigation\.navigate\("DishReviews", \{ dishId: dish\.id \}\)/);
   assert.match(dishDetail, /setHasMoreReviews\(entries\.length >= DISH_REVIEW_PAGE_SIZE\)/);
   // The full list pages with the createdAt cursor instead of claiming a total.
-  assert.match(dishReviewsScreen, /before: last\.createdAt,\s*beforeId: last\.id,/);
+  assert.match(dishReviewsScreen, /before,\s*beforeId,/);
   assert.match(dishReviewsScreen, /label="Show more reviews"/);
   assert.match(dishDetail, /dish\.reviewCount === 0 \? \(\s*<EmptyState\s*title="No reviews yet"/);
   assert.match(dishReviewCard, /formatTimeAgo\(review\.createdAt\)/);

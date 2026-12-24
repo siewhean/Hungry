@@ -106,11 +106,10 @@ test("share attribution is cleared once a signup is credited to it", async () =>
   );
 });
 
-test("GPS is read only for a first fix, never refreshed in the background, and activation is tracked", () => {
+test("GPS refreshes on launch after hydration without a continuous watch, and activation is tracked", () => {
   const bootstrap = read("src/hooks/useAppBootstrap.ts");
-  // Home must not shift under the diner: no foreground or launch re-read of a saved location.
-  assert.doesNotMatch(bootstrap, /useLocationStore\.getState\(\)\.refreshLocation\(\)/);
-  assert.match(bootstrap, /onFinishHydration\(readFirstFix\)/);
+  assert.doesNotMatch(bootstrap, /startLocationWatch|stopLocationWatch/);
+  assert.match(bootstrap, /onFinishHydration\(refreshCurrentLocationOnLaunch\)/);
   assert.match(bootstrap, /refreshLocation\(\{ force: true \}\)/);
   assert.match(read("src/store/useProfileStore.ts"), /trackAnalyticsEvent\("activated"/);
 });

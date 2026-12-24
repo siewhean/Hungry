@@ -20,8 +20,15 @@ type Props = {
 export function SavedSortMenu({ value, hasLocation, onChange }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   const [open, setOpen] = useState(false);
+  const [anchorX, setAnchorX] = useState(200);
+  const alignLeft = anchorX < 180;
   return (
-    <View style={{ zIndex: 20 }}>
+    <View
+      style={{ zIndex: 20 }}
+      onLayout={(event) => {
+        setAnchorX(event.nativeEvent.layout.x);
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Sort: ${SAVED_SORT_LABELS[value]}`}
@@ -35,63 +42,80 @@ export function SavedSortMenu({ value, hasLocation, onChange }: Props) {
           minWidth: 44,
         }}
       >
-        <AppSymbol name="sort" color={palette.orange} size={20} />
+        <AppSymbol name="sort" color={palette.orangeText} size={20} />
       </Pressable>
       {open ? (
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Sort saved dishes"
-          style={{
-            backgroundColor: palette.surface,
-            borderColor: palette.border,
-            borderRadius: componentRadii.card,
-            borderWidth: 1,
-            elevation: 6,
-            minWidth: 200,
-            overflow: "hidden",
-            position: "absolute",
-            right: 0,
-            shadowColor: palette.text,
-            shadowOffset: { height: 4, width: 0 },
-            shadowOpacity: 0.12,
-            shadowRadius: 12,
-            top: 48,
-            zIndex: 20,
-          }}
-        >
-          {SAVED_SORTS.map((key) => {
-            const selected = key === value;
-            return (
-              <Pressable
-                key={key}
-                accessibilityRole="radio"
-                accessibilityLabel={
-                  key === "nearest" && !hasLocation
-                    ? "Nearest. Turn on location to use this."
-                    : SAVED_SORT_LABELS[key]
-                }
-                accessibilityState={{ checked: selected }}
-                aria-checked={selected}
-                onPress={() => {
-                  setOpen(false);
-                  onChange(key);
-                }}
-                style={{
-                  alignItems: "center",
-                  flexDirection: "row",
-                  gap: spacing[2],
-                  minHeight: 44,
-                  paddingHorizontal: spacing[3],
-                }}
-              >
-                <View style={{ width: 18 }}>
-                  {selected ? <AppSymbol name="selected" color={palette.orange} size={16} /> : null}
-                </View>
-                <AppText variant="body">{SAVED_SORT_LABELS[key]}</AppText>
-              </Pressable>
-            );
-          })}
-        </View>
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close sort menu"
+            onPress={() => setOpen(false)}
+            style={{
+              position: "absolute",
+              top: -1000,
+              right: -1000,
+              bottom: -1000,
+              left: -1000,
+              zIndex: 19,
+            }}
+          />
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Sort saved dishes"
+            style={{
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              borderRadius: componentRadii.card,
+              borderWidth: 1,
+              elevation: 6,
+              minWidth: 200,
+              overflow: "hidden",
+              position: "absolute",
+              ...(alignLeft ? { left: 0 } : { right: 0 }),
+              shadowColor: palette.navy,
+              shadowOffset: { height: 4, width: 0 },
+              shadowOpacity: 0.12,
+              shadowRadius: 12,
+              top: 48,
+              zIndex: 20,
+            }}
+          >
+            {SAVED_SORTS.map((key) => {
+              const selected = key === value;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="radio"
+                  accessibilityLabel={
+                    key === "nearest" && !hasLocation
+                      ? "Nearest. Turn on location to use this."
+                      : SAVED_SORT_LABELS[key]
+                  }
+                  accessibilityState={{ checked: selected }}
+                  aria-checked={selected}
+                  onPress={() => {
+                    setOpen(false);
+                    onChange(key);
+                  }}
+                  style={{
+                    alignItems: "center",
+                    flexDirection: "row",
+                    gap: spacing[2],
+                    minHeight: 44,
+                    paddingHorizontal: spacing[3],
+                  }}
+                >
+                  <View style={{ width: 18 }}>
+                    {selected ? (
+                      <AppSymbol name="selected" color={palette.orangeText} size={16} />
+                    ) : null}
+                  </View>
+                  <AppText variant="body">{SAVED_SORT_LABELS[key]}</AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
       ) : null}
     </View>
   );

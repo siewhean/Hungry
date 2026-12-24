@@ -8,7 +8,8 @@
  *    so each needs an explicit yes. One yes covers both and is saved on the account before the
  *    app acts on it; the mood-search and ingest-menu-photo Edge Functions check it again.
  */
-import { trackAnalyticsEvent } from "@/lib/analytics";
+import { setAnalyticsSink, trackAnalyticsEvent } from "@/lib/analytics";
+import { applyAnalyticsPreference, shouldEnablePostHogSink } from "@/lib/analytics/preference";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useConsentStore } from "@/store/useConsentStore";
@@ -42,6 +43,12 @@ export function enforcePreConsentAnalytics(): () => void {
 export async function answerAnalyticsConsent(granted: boolean): Promise<void> {
   useUIStore.getState().setAnalyticsEnabled(granted);
   useConsentStore.getState().setAnalyticsAsked(true);
+  applyAnalyticsPreference(granted);
+  if (granted && shouldEnablePostHogSink()) {
+    const { posthogSink } =
+      require("@/lib/analytics/posthogSink") as typeof import("@/lib/analytics/posthogSink");
+    setAnalyticsSink(posthogSink, { replayBufferedEvents: true });
+  }
   // Declining sends nothing, not even this change.
   if (granted) trackAnalyticsEvent("settings_changed", { setting: "usage_analytics", value: true });
   if (!useSessionStore.getState().isAuthenticated) return;

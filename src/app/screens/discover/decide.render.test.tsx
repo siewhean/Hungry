@@ -278,6 +278,7 @@ test("three left swipes on one food type push it back for the session, with a to
   for (let index = 0; index < 3; index += 1) {
     await view.press(view.findByLabel("Not today"));
   }
+  await view.settle();
   assert.match(useUIStore.getState().toast?.message ?? "", /^Got it, fewer laksa (today|tonight)$/);
   assert.ok(view.findByLabel(/^Chicken Rice at/), "the other food type comes first now");
 });

@@ -51,8 +51,8 @@ export type OnboardingStackParamList = {
   OnboardingWelcome: undefined;
   /** The slider onboarding (flag EXPO_PUBLIC_ENABLE_SLIDER_ONBOARDING): one route per new screen. */
   OnboardingName: undefined;
-  OnboardingAreas: undefined;
-  OnboardingMealTimes: undefined;
+  OnboardingAreas: { mode?: "onboarding" | "settings" } | undefined;
+  OnboardingMealTimes: { mode?: "onboarding" | "settings" } | undefined;
   OnboardingPalateIntro: undefined;
   OnboardingPalateReveal: undefined;
   OnboardingDishGrid: undefined;
@@ -125,7 +125,15 @@ export type ProfileStackParamList = {
 };
 
 export type ReviewStackParamList = {
-  ReviewMain: { venueId?: string; dishId?: string } | undefined;
+  ReviewMain:
+    | {
+        venueId?: string;
+        dishId?: string;
+        existingReviewId?: string;
+        initialRating?: number;
+        openPhoto?: boolean;
+      }
+    | undefined;
 };
 
 export type WheelStackParamList = {
@@ -138,9 +146,10 @@ export type WheelStackParamList = {
 export type MainTabParamList = {
   Home: undefined;
   Discover: undefined;
-  /** The Post page between Home and Reviews; reached by the edge swipe, never from the bar. */
+  Reviews: undefined;
+  /** Hidden redirect for saved legacy composer destinations. */
   Create: undefined;
-  Review: undefined;
+  Saved: undefined;
   Profile: NavigatorScreenParams<ProfileStackParamList>;
 };
 
@@ -193,16 +202,17 @@ export type RootStackParamList = {
     source?: DishDetailSource;
     /** What the card already knows: the page paints it at once and starts the stall reads. */
     prefill?: DishPrefill;
-    /** Opened from a catalog card: a dish page that can't be found shows the catalog record. */
-    catalogFallback?: { releaseId?: string };
   };
   /** Every written review of one dish, paged, with sort and a photo filter. */
   DishReviews: { dishId: string };
-  CatalogRawDetail: { kind: "dish" | "venue"; id: string; releaseId?: string };
+  Reviews: undefined;
+  AdaptiveTasteQuiz: undefined;
+  HandleLink: { handle: string; invite?: boolean };
   SearchHome: undefined;
   SearchResults:
     | {
         browseMode?: "dishes" | "stalls";
+        countrywide?: boolean;
         initialQuery?: string;
         foodTypeTag?: string;
         /** Scopes the results to one mall, hawker centre or food court (a catalog building id). */
@@ -210,6 +220,7 @@ export type RootStackParamList = {
         placeName?: string;
         /** One chip or several, comma separated: "Halal", "Halal,Rice" or "Under S$6". */
         initialFilter?: string;
+        initialSort?: "relevance" | "nearby" | "quality" | "price";
         /** Where the search came from; Discover chips already logged their own signal. */
         source?:
           | "discover_chip"
@@ -237,12 +248,19 @@ export type RootStackParamList = {
   /** One review on its own page; opened by review/:reviewId share links. */
   ReviewDetail: { reviewId: string };
   FollowRequests: undefined;
+  PortfolioDetail: { portfolioId: string };
+  PortfolioCreate: undefined;
+  PortfolioEdit: { portfolioId: string };
+  PortfolioItemPicker: { portfolioId: string; mode: "dish" | "stall" };
+  PortfolioCollaborators: { portfolioId: string };
   /** Food Portfolio: newest dishes posted by the people you follow. */
   /** The Feed tab of People; from a stall page, only that stall's dishes. */
   FollowingFeed: { venueId?: string; venueName?: string } | undefined;
   Leaderboard: undefined;
   /** What Hungry has learned about your taste, how sure it is, and what to try next. */
   TastePalette: undefined;
+  /** Munchy Wardrobe: equip unlocked Singapore Noodle costumes and track 20-distinct-dish unlocks. */
+  MascotCustomisation: undefined;
   /** Your palate against another diner's, taste by taste. */
   TasteCompare: { userId: string; userDisplayName?: string };
   /** People the viewer blocked and posts they hid, with Unblock and Unhide. */
@@ -269,10 +287,12 @@ export type RootStackParamList = {
     | {
         collection?: "quickBites" | "trending" | "editorChoice" | "budget" | "lateNight";
         /** Narrows the collection to the dishes that suit this part of the day (Home's meal rail). */
-        mealPeriod?: "breakfast" | "lunch" | "teaTime" | "dinner";
+        mealPeriod?: "breakfast" | "lunch" | "teaTime" | "dinner" | "supper";
         /** The Discover area the list was opened from; GPS is used when absent. */
         latitude?: number;
         longitude?: number;
+        /** In-memory snapshot key of the Home rail that opened this screen. */
+        handoffKey?: string;
       }
     | undefined;
   DeveloperLauncher: undefined;
@@ -283,12 +303,14 @@ export type RootStackParamList = {
   EditProfile: undefined;
   ChangePassword: undefined;
   DesignGallery: undefined;
+  HungryPlusPaywall: { source?: string } | undefined;
   // V2 Prototypes
   PostComposerV2: { venueId?: string; dishId?: string } | undefined;
   StoryViewer: { initialStoryId: string };
   AddStory: undefined;
   // Gamification
   PassportScreen: undefined;
+  WeeklyRecap: { week: number };
   MissionsScreen: undefined;
   // Shared list (root-level access); list detail screens live in ProfileStack only.
   // `follow` finishes the Save tap that sent a signed-out visitor to sign in.

@@ -87,9 +87,24 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** Returns true when the RPC body carries per-user personalization parameters that must never share a cache entry. */
+export function hasPersonalizedBody(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+  const record = parsed as Record<string, unknown>;
+  if (record.p_user_vector !== undefined && record.p_user_vector !== null) return true;
+  if (Array.isArray(record.p_exclude_dish_ids) && record.p_exclude_dish_ids.length > 0) {
+    return true;
+  }
+  return false;
+}
+
 /** The GET request the cached copy is stored under (the Cache API only stores GETs). */
-export async function cacheKeyFor(origin: string, rpc: string, body: string): Promise<Request> {
-  const canonical = canonicalJson(JSON.parse(body));
+export async function cacheKeyFor(
+  origin: string,
+  rpc: string,
+  parsedBody: unknown,
+): Promise<Request> {
+  const canonical = canonicalJson(parsedBody);
   return new Request(`${origin}/__hungry-edge-cache/${rpc}/${await sha256Hex(canonical)}`, {
     method: "GET",
   });
@@ -117,7 +132,11 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
     if (body.length === 0 || body.length > MAX_BODY_BYTES) {
       return withStatus(await deps.fetchOrigin(request), "BYPASS");
     }
-    key = await cacheKeyFor(new URL(request.url).origin, rpc, body);
+    const parsedBody: unknown = JSON.parse(body);
+    if (hasPersonalizedBody(parsedBody)) {
+      return withStatus(await deps.fetchOrigin(request), "BYPASS");
+    }
+    key = await cacheKeyFor(new URL(request.url).origin, rpc, parsedBody);
     const hit = await deps.cache.match(key);
     if (hit) return withStatus(hit, "HIT");
   } catch (error) {

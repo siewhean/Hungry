@@ -7,7 +7,13 @@ import {
   DISCOVER_FEED_CACHE_MAX_AGE_MS,
   discardDiscoverFirstPage,
   peekDiscoverFirstPage,
+  peekSettledDiscoverFirstPage,
 } from "@/features/discover/feedCache";
+import {
+  peekHydratedDiscoverSnapshot,
+  prefetchFeedDishImages,
+  saveDiscoverSnapshot,
+} from "@/features/discover/discoverSnapshotCache";
 import { mergeDiscoverFeeds } from "@/features/discover/feedMerge";
 import { discoverFirstPageKey, loadDiscoverFirstPage } from "@/features/discover/warmHomeFeed";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -15,13 +21,18 @@ import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import {
   CatalogReadError,
+  catalogProjectHost,
   catalogReadOutcome,
   catalogRequestScope,
   type CatalogReadFailure,
 } from "@/lib/services/catalogReads";
+import { getAppEnvironment } from "@/lib/services/serviceProvider";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
+import { safeAsyncStorage } from "@/store/persistStorage";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
+
+const STAGING_DISCOVER_ERROR_KEY = "@hungry/staging-last-discover-error";
 
 type FeedState = {
   key: string;
@@ -83,7 +94,35 @@ export function useLiveDiscoverFeed(
   const key = discoverFirstPageKey(scope, args);
   const [refresh, setRefresh] = useState({ key, attempt: 0 });
   const attempt = refresh.key === key ? refresh.attempt : 0;
-  const [state, setState] = useState<FeedState>();
+  const [state, setState] = useState<FeedState | undefined>(() => {
+    if (!enabled) return undefined;
+    const settled = peekSettledDiscoverFirstPage(key);
+    if (settled && settled.feed.venues.length > 0) {
+      return {
+        key,
+        attempt: 0,
+        phase: "partial",
+        feed: settled.feed,
+        firstPage: settled.feed,
+        preview: settled.feed,
+        expiresAt: settled.expiresAt,
+      };
+    }
+    if (!isOffline) {
+      const snapshot = peekHydratedDiscoverSnapshot(key);
+      if (snapshot && snapshot.feed.venues.length > 0) {
+        return {
+          key,
+          attempt: 0,
+          phase: "partial",
+          feed: snapshot.feed,
+          firstPage: snapshot.feed,
+          preview: snapshot.feed,
+        };
+      }
+    }
+    return undefined;
+  });
   const currentRequest = useRef({
     key,
     attempt,
@@ -176,6 +215,19 @@ export function useLiveDiscoverFeed(
       .then(requireLiveFeed)
       .then((feed) => {
         if (!isCurrent()) return;
+        if (feed.venues.length > 0) {
+          saveDiscoverSnapshot(key, feed);
+          prefetchFeedDishImages(feed);
+          if (getAppEnvironment() === "staging") {
+            try {
+              void Promise.resolve(safeAsyncStorage.removeItem(STAGING_DISCOVER_ERROR_KEY)).catch(
+                () => undefined,
+              );
+            } catch {
+              // Diagnostic cleanup must never affect feed loading.
+            }
+          }
+        }
         setState({
           key,
           attempt,
@@ -191,7 +243,37 @@ export function useLiveDiscoverFeed(
         if (!isCurrent()) return;
         const failure = catalogReadOutcome(error);
         if (failure === "auth") clearCachedDiscoverFeed();
-        if (failure !== "cancelled") reportError(error, { surface: "discover_home_feed" });
+        if (failure !== "cancelled") {
+          reportError(error, { surface: "discover_home_feed" });
+          if (getAppEnvironment() === "staging") {
+            try {
+              const fields =
+                typeof error === "object" && error ? (error as Record<string, unknown>) : {};
+              const diagnostic = JSON.stringify({
+                at: new Date().toISOString(),
+                failure,
+                status:
+                  error instanceof CatalogReadError
+                    ? (error.status ?? null)
+                    : (fields.status ?? null),
+                code:
+                  error instanceof CatalogReadError ? (error.code ?? null) : (fields.code ?? null),
+                name: error instanceof Error ? error.name : typeof error,
+                message: error instanceof Error ? error.message : String(error),
+                host: catalogProjectHost() ?? null,
+                isOffline,
+                areaName: args.areaName ?? null,
+                lat: args.geoCellLatitude,
+                lng: args.geoCellLongitude,
+              });
+              void Promise.resolve(
+                safeAsyncStorage.setItem(STAGING_DISCOVER_ERROR_KEY, diagnostic),
+              ).catch(() => undefined);
+            } catch {
+              // Diagnostic logging must never affect failure handling.
+            }
+          }
+        }
         setState((prior) => {
           const previousFeed = getGeographicFallback(prior);
           const keep =
@@ -288,6 +370,10 @@ export function useLiveDiscoverFeed(
         ) {
           discardDiscoverFirstPage(key);
         }
+        const merged = mergeDiscoverFeeds(first, feed, currentPlaceId);
+        if (merged.venues.length > 0) {
+          saveDiscoverSnapshot(key, merged);
+        }
         setState({
           key,
           attempt,
@@ -295,7 +381,7 @@ export function useLiveDiscoverFeed(
           firstPage: first,
           preview: refreshGeographicPreview(first, feed),
           fullRead: { placeId: currentPlaceId, succeeded: true },
-          feed: mergeDiscoverFeeds(first, feed, currentPlaceId),
+          feed: merged,
           expiresAt: Date.now() + DISCOVER_FEED_CACHE_MAX_AGE_MS,
         });
       } catch (error: unknown) {

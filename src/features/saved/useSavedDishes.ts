@@ -67,6 +67,8 @@ export function useSavedDishes(userKey: string): SavedDishesState {
   const [cards, setCards] = useState<ReadonlyMap<string, SavedDishCard>>(
     () => new Map((remembered?.cards ?? []).map((card) => [card.id, card])),
   );
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
   const [goneIds, setGoneIds] = useState<ReadonlySet<string>>(
     () => new Set(remembered?.goneIds ?? []),
   );
@@ -92,8 +94,8 @@ export function useSavedDishes(userKey: string): SavedDishesState {
     });
     if (loadVersion.current !== version) return;
     if (result.status === "error") {
-      // A failed refresh keeps the remembered dishes on screen.
-      if (showingRemembered.current) return;
+      // A failed refresh keeps the remembered or already-loaded dishes on screen.
+      if (showingRemembered.current || cardsRef.current.size > 0) return;
       setErrorMessage(result.message);
       setStatus("error");
       return;

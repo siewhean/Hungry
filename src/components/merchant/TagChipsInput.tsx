@@ -1,4 +1,4 @@
-import { X } from "lucide-react-native";
+import { X } from "@/components/ui/appSymbolIcons";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 

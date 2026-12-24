@@ -93,7 +93,9 @@ export function MerchantClaimsPanel() {
           <AppText variant="bodySmall" tone="muted">
             {describe(claim)}
           </AppText>
-          {claim.status === "approved" || claim.status === "in_review" ? (
+          {claim.status === "approved" ||
+          claim.status === "in_review" ||
+          claim.status === "submitted" ? (
             <Button
               label={claim.status === "approved" ? "Open Merchant Centre" : "Check again"}
               variant={claim.status === "approved" ? "primary" : "secondary"}

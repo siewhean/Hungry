@@ -1,5 +1,7 @@
-import { ScrollView, View, type TextStyle } from "react-native";
+import { View, type TextStyle } from "react-native";
 
+import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
+import { railSnapProps } from "@/components/discover/home/homeLayout";
 import { AccessibleImage, AppText, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { formatAwayLabel } from "@/features/detail/similarDishes";
@@ -18,8 +20,10 @@ interface MoreLikeThisRailProps {
   items: readonly DishDetail[];
   /** "dish": the dish leads, its stall underneath. "stall": the stall leads, "Try the <dish>". */
   mode: "dish" | "stall";
+  cardWidth?: number;
   venueNameOf: (dish: DishDetail) => string | undefined;
   onOpen: (dish: DishDetail, position: number) => void;
+  infiniteLoop?: boolean;
   testID?: string;
 }
 
@@ -29,15 +33,85 @@ export function MoreLikeThisRail({
   subtitle,
   items,
   mode,
+  cardWidth,
   venueNameOf,
   onOpen,
+  infiniteLoop = false,
   testID,
 }: MoreLikeThisRailProps) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const resolvedWidth = cardWidth ?? TILE_WIDTH;
   if (items.length === 0) return null;
   const hasPhotos = items.some((dish) => sanitizeCatalogImageUrl(dish.imageUrl));
+  const renderTile = (dish: DishDetail, position: number) => {
+    const venueName = venueNameOf(dish);
+    const imageUrl = resolveThumbnailImageUrl(dish.imageUrl);
+    const heading = mode === "stall" ? (venueName ?? dish.name) : dish.name;
+    const detail = mode === "stall" ? `Try the ${dish.name}` : venueName;
+    const away = formatAwayLabel(dish.distanceMeters);
+    const price = formatDishPrice(dish);
+    const label = [`Open ${heading}`, detail, price, away].filter(Boolean).join(", ");
+    return (
+      <PressableScale
+        key={dish.id}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={() => {
+          tapHaptic();
+          onOpen(dish, position);
+        }}
+        style={{
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: componentRadii.card,
+          borderWidth: 1,
+          overflow: "hidden",
+          width: resolvedWidth,
+        }}
+      >
+        {imageUrl ? (
+          <AccessibleImage
+            source={{ uri: imageUrl }}
+            contentFit="cover"
+            style={{ width: "100%", height: resolvedWidth }}
+            decorative
+          />
+        ) : hasPhotos ? (
+          <View
+            style={{
+              backgroundColor: palette.bgSoft,
+              height: resolvedWidth,
+              width: "100%",
+            }}
+          />
+        ) : null}
+        <View style={{ gap: spacing[1], padding: spacing[3] }}>
+          <AppText variant="bodyBold" numberOfLines={1}>
+            {heading}
+          </AppText>
+          {detail ? (
+            <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+              {detail}
+            </AppText>
+          ) : null}
+          <View style={{ flexDirection: "row", gap: spacing[2] }}>
+            {price ? (
+              <AppText variant="price" style={[PRICE_FONT, { color: palette.text }]}>
+                {price}
+              </AppText>
+            ) : null}
+            {away ? (
+              <AppText variant="micro" tone="muted" style={{ alignSelf: "center" }}>
+                {away}
+              </AppText>
+            ) : null}
+          </View>
+        </View>
+      </PressableScale>
+    );
+  };
   return (
-    <View style={{ gap: spacing[3] }} testID={testID}>
+    <View style={{ gap: spacing[2] }} testID={testID}>
       <View style={{ gap: spacing[1] }}>
         <AppText variant="h2" accessibilityRole="header" numberOfLines={2}>
           {title}
@@ -48,80 +122,16 @@ export function MoreLikeThisRail({
           </AppText>
         ) : null}
       </View>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
+      <PagedRailScrollView
+        items={items}
+        initialCount={8}
+        getItemKey={(item) => item.id}
+        resetKey={title}
         style={{ marginHorizontal: -spacing[4] }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
-      >
-        {items.map((dish, position) => {
-          const venueName = venueNameOf(dish);
-          const imageUrl = resolveThumbnailImageUrl(dish.imageUrl);
-          const heading = mode === "stall" ? (venueName ?? dish.name) : dish.name;
-          const detail = mode === "stall" ? `Try the ${dish.name}` : venueName;
-          const away = formatAwayLabel(dish.distanceMeters);
-          const price = formatDishPrice(dish);
-          const label = [`Open ${heading}`, detail, price, away].filter(Boolean).join(", ");
-          return (
-            <PressableScale
-              key={dish.id}
-              accessibilityRole="button"
-              accessibilityLabel={label}
-              onPress={() => {
-                tapHaptic();
-                onOpen(dish, position);
-              }}
-              style={{
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: componentRadii.card,
-                borderWidth: 1,
-                overflow: "hidden",
-                width: TILE_WIDTH,
-              }}
-            >
-              {imageUrl ? (
-                <AccessibleImage
-                  source={{ uri: imageUrl }}
-                  contentFit="cover"
-                  style={{ width: "100%", height: TILE_WIDTH * 0.62 }}
-                  decorative
-                />
-              ) : hasPhotos ? (
-                <View
-                  style={{
-                    backgroundColor: palette.bgSoft,
-                    height: TILE_WIDTH * 0.62,
-                    width: "100%",
-                  }}
-                />
-              ) : null}
-              <View style={{ gap: spacing[1], padding: spacing[3] }}>
-                <AppText variant="bodyBold" numberOfLines={1}>
-                  {heading}
-                </AppText>
-                {detail ? (
-                  <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                    {detail}
-                  </AppText>
-                ) : null}
-                <View style={{ flexDirection: "row", gap: spacing[2] }}>
-                  {price ? (
-                    <AppText variant="price" style={[PRICE_FONT, { color: palette.text }]}>
-                      {price}
-                    </AppText>
-                  ) : null}
-                  {away ? (
-                    <AppText variant="micro" tone="muted" style={{ alignSelf: "center" }}>
-                      {away}
-                    </AppText>
-                  ) : null}
-                </View>
-              </View>
-            </PressableScale>
-          );
-        })}
-      </ScrollView>
+        {...railSnapProps(resolvedWidth, spacing[3])}
+        renderItem={renderTile}
+      />
     </View>
   );
 }

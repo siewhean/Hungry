@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect } from "react";
 import { View, Platform } from "react-native";
-import { ArrowLeftRight, BellRing, Shield, HelpCircle, X } from "lucide-react-native";
+import { ArrowLeftRight, BellRing, Shield, HelpCircle, X } from "@/components/ui/appSymbolIcons";
 import { CommonActions, useNavigation } from "@react-navigation/native";
 
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
@@ -169,7 +169,7 @@ export function MerchantSettingsScreen() {
   const verificationInfo = getVerificationStatusInfo(activeOutlet?.verification);
 
   return (
-    <Screen title="Settings" contentContainerStyle={{ paddingBottom: spacing[6] }}>
+    <Screen title="Settings">
       <View style={{ gap: spacing[5], width: "100%" }}>
         {/* Account Info */}
         <SettingsSection title="Business account">

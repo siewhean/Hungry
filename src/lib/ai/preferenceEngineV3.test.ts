@@ -1,0 +1,350 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  applyPreferenceFeedback,
+  canonicalDishKey,
+  canonicalVenueBrand,
+  clearDislikedDish,
+  createInitialPreferenceStateV3,
+  getDishFeedbackStatus,
+  getSelectableDishAvoidTokens,
+  hasActivePreferenceSignals,
+  isDishSuppressedByPreferenceV3,
+  isStandaloneSideDish,
+  rankDishesV3,
+  removeAvoidedToken,
+  removePenalizedFamily,
+  scoreDishV3,
+  seedPreferencesFromInput,
+  type PreferenceDishInput,
+} from "./preferenceEngineV3";
+
+function makeDish(
+  overrides: Partial<PreferenceDishInput> & { id: string; name: string },
+): PreferenceDishInput {
+  return {
+    price: 6.5,
+    priceRange: "$$",
+    distanceMeters: 400,
+    rating: 4.5,
+    reviewCount: 20,
+    tasteTags: [],
+    cuisineTags: [],
+    tasteVector: { sweet: 4, spicy: 5, sour: 3, salty: 6, rich: 6, aromatic: 6 },
+    tasteConfidence: 0.9,
+    ...overrides,
+  };
+}
+
+test("ingredient-scoped dislike suppresses organ & mala dishes without hurting Laksa or Ramen", () => {
+  let state = createInitialPreferenceStateV3();
+  const laksa = makeDish({
+    id: "d-laksa",
+    name: "Katong Laksa",
+    cuisineTags: ["Singaporean"],
+    tasteVector: { sweet: 5, spicy: 6, sour: 2, salty: 7, rich: 8, aromatic: 8 },
+  });
+  const ramen = makeDish({
+    id: "d-ramen",
+    name: "Tonkotsu Ramen",
+    cuisineTags: ["Japanese"],
+    tasteVector: { sweet: 3, spicy: 2, sour: 1, salty: 8, rich: 9, aromatic: 6 },
+  });
+  const malaOffal = makeDish({
+    id: "d-mala-offal",
+    name: "Mala Pork Organ Soup",
+    tasteVector: { sweet: 2, spicy: 8, sour: 2, salty: 8, rich: 7, aromatic: 7 },
+  });
+  const kwayChap = makeDish({
+    id: "d-kway-chap",
+    name: "Kway Chap (Pork Intestine & Liver)",
+    tasteVector: { sweet: 3, spicy: 1, sour: 1, salty: 7, rich: 6, aromatic: 7 },
+  });
+
+  state = applyPreferenceFeedback(state, laksa, { action: "love" });
+  state = applyPreferenceFeedback(state, ramen, { action: "like" });
+  state = applyPreferenceFeedback(state, malaOffal, {
+    action: "dislike",
+    reason: "ingredient",
+    avoidTokens: ["organ", "mala"],
+  });
+
+  const kwayChapScore = scoreDishV3(state, kwayChap);
+  const laksaScore = scoreDishV3(state, laksa);
+  const ramenScore = scoreDishV3(state, ramen);
+
+  assert.equal(kwayChapScore.verdict, "Avoided");
+  assert.ok(kwayChapScore.penaltyReasons.some((r) => r.includes("organ")));
+  assert.ok(laksaScore.verdict === "Great match" || laksaScore.verdict === "Good match");
+  assert.ok(ramenScore.matchPercent > kwayChapScore.matchPercent + 30);
+});
+
+test("too_spicy penalty demotes extra-spicy dishes while keeping mild spicy dishes strong", () => {
+  let state = createInitialPreferenceStateV3();
+  const mildCurry = makeDish({
+    id: "d-mild",
+    name: "Mild Japanese Chicken Curry",
+    tasteVector: { sweet: 5, spicy: 4, sour: 2, salty: 6, rich: 7, aromatic: 7 },
+  });
+  const fireMala = makeDish({
+    id: "d-fire",
+    name: "Extra Spicy Mala Dry Pot",
+    tasteVector: { sweet: 2, spicy: 9.5, sour: 2, salty: 8, rich: 7, aromatic: 8 },
+  });
+
+  state = applyPreferenceFeedback(state, mildCurry, { action: "love" });
+  state = applyPreferenceFeedback(state, fireMala, {
+    action: "dislike",
+    reason: "too_spicy",
+  });
+
+  const mildRes = scoreDishV3(state, mildCurry);
+  const fireRes = scoreDishV3(state, fireMala);
+  assert.ok(mildRes.matchPercent > 65);
+  assert.ok(fireRes.penaltyReasons.some((r) => r.toLowerCase().includes("spicy")));
+  assert.ok(mildRes.finalScore > fireRes.finalScore + 25);
+});
+
+test("preference beats pure distance: loved dish 1.8km away outranks close disliked/mediocre dish", () => {
+  let state = createInitialPreferenceStateV3();
+  state = seedPreferencesFromInput(state, {
+    likes: ["Crispy Chicken Cutlet", "Western Grill"],
+    dislikes: ["Porridge"],
+    avoidIngredients: ["bittergourd"],
+  });
+
+  const farCutlet = makeDish({
+    id: "d-far",
+    name: "Crispy Chicken Cutlet with Fries",
+    venueId: "v-far",
+    distanceMeters: 1850,
+    tasteVector: { sweet: 3, spicy: 2, sour: 2, salty: 7, rich: 7, aromatic: 6 },
+  });
+  const nearPorridge = makeDish({
+    id: "d-near-porridge",
+    name: "Century Egg Pork Porridge",
+    venueId: "v-near-1",
+    distanceMeters: 60,
+    tasteVector: { sweet: 2, spicy: 0, sour: 1, salty: 6, rich: 5, aromatic: 5 },
+  });
+  const nearBittergourd = makeDish({
+    id: "d-near-bg",
+    name: "Bittergourd Fish Soup",
+    venueId: "v-near-2",
+    distanceMeters: 90,
+    tasteVector: { sweet: 2, spicy: 1, sour: 2, salty: 6, rich: 4, aromatic: 6 },
+  });
+
+  const ranked = rankDishesV3(state, [nearPorridge, nearBittergourd, farCutlet]);
+  assert.equal(ranked[0]?.dish.id, "d-far");
+  assert.equal(ranked[0]?.result.verdict, "Great match");
+  assert.equal(ranked.at(-1)?.result.verdict, "Avoided");
+});
+
+test("dish_style dislike suppresses matching style without harming unrelated spice/flavor axes", () => {
+  let state = createInitialPreferenceStateV3();
+  const laksa = makeDish({
+    id: "d-laksa",
+    name: "Curry Laksa",
+    tasteVector: { sweet: 4, spicy: 7, sour: 2, salty: 7, rich: 8, aromatic: 8 },
+  });
+  const salad = makeDish({
+    id: "d-salad",
+    name: "Grilled Chicken Caesar Salad",
+    foodTypeTag: "salad",
+    tasteVector: { sweet: 3, spicy: 1, sour: 5, salty: 5, rich: 4, aromatic: 4 },
+  });
+
+  state = applyPreferenceFeedback(state, laksa, { action: "love" });
+  state = applyPreferenceFeedback(state, salad, { action: "dislike", reason: "dish_style" });
+
+  const anotherSalad = makeDish({
+    id: "d-salad-2",
+    name: "Smoked Salmon Salad",
+    foodTypeTag: "salad",
+  });
+  assert.equal(scoreDishV3(state, anotherSalad).verdict, "Avoided");
+  assert.ok(scoreDishV3(state, laksa).matchPercent >= 65);
+});
+
+test("standalone vegetable side dishes rank below main meals and rendang avoid blocks rendang bento", () => {
+  let state = createInitialPreferenceStateV3();
+  state = seedPreferencesFromInput(state, {
+    likes: ["Curry Chicken Rice", "Laksa"],
+    avoidIngredients: ["beef", "rendang"],
+    spiceLevel: "high",
+  });
+
+  const morningGlory = makeDish({
+    id: "d-veg",
+    name: "Stir-fried Morning Glory with Sambal",
+    venueId: "v-1",
+    buildingName: "Jurong Point",
+    tasteVector: { sweet: 2, spicy: 7, sour: 1, salty: 7, rich: 5, aromatic: 8 },
+  });
+  const mushroomRendang = makeDish({
+    id: "d-rendang",
+    name: "Signature Lion Mane Mushroom Rendang Bento",
+    venueId: "v-2",
+    buildingName: "Jurong Point",
+  });
+  const curryChicken = makeDish({
+    id: "d-curry",
+    name: "Curry Chicken with Rice",
+    venueId: "v-3",
+    buildingName: "Blk 651",
+    distanceMeters: 900,
+    tasteVector: { sweet: 3, spicy: 7, sour: 1, salty: 7, rich: 8, aromatic: 8 },
+  });
+
+  const ranked = rankDishesV3(state, [morningGlory, mushroomRendang, curryChicken], {
+    maxPerBuilding: 1,
+  });
+  assert.equal(ranked[0]?.dish.id, "d-curry");
+  assert.equal(scoreDishV3(state, mushroomRendang).verdict, "Avoided");
+  assert.ok(
+    scoreDishV3(state, curryChicken).finalScore > scoreDishV3(state, morningGlory).finalScore + 15,
+  );
+});
+
+test("deduplicates same dish across outlets, collapses brand variations, flags Spring Chicken side, and balances spice", () => {
+  assert.equal(canonicalVenueBrand("Pizza Hut (Boon Lay Community Centre)"), "pizza hut");
+  assert.equal(canonicalVenueBrand("Pizza Hut (Nanyang Community Club)"), "pizza hut");
+  assert.equal(canonicalDishKey("McSpicy® with Cheese"), "mcspicy");
+  assert.equal(canonicalDishKey("Double McSpicy"), "mcspicy");
+  assert.equal(isStandaloneSideDish({ name: "Spring Chicken" }), true);
+  assert.equal(isStandaloneSideDish({ name: "Half Spring Chicken Set" }), false);
+
+  let state = createInitialPreferenceStateV3();
+  state = seedPreferencesFromInput(state, {
+    likes: ["Curry Chicken Rice", "Laksa"],
+    spiceLevel: "high",
+  });
+
+  const pizza1 = makeDish({
+    id: "p1",
+    name: "Curry Zazzle Baked Rice",
+    venueId: "v1",
+    venueName: "Pizza Hut (Boon Lay CC)",
+    tasteVector: { sweet: 3, spicy: 7.5, sour: 2, salty: 7, rich: 8, aromatic: 8 },
+  });
+  const pizza2 = makeDish({
+    id: "p2",
+    name: "Curry Zazzle Baked Rice",
+    venueId: "v2",
+    venueName: "Pizza Hut (Nanyang CC)",
+    tasteVector: { sweet: 3, spicy: 7.5, sour: 2, salty: 7, rich: 8, aromatic: 8 },
+  });
+  const mc1 = makeDish({
+    id: "m1",
+    name: "McSpicy® with Cheese",
+    venueId: "v3",
+    venueName: "McDonald's (Pioneer Mall)",
+    tasteVector: { sweet: 2, spicy: 8, sour: 1, salty: 7, rich: 8, aromatic: 6 },
+  });
+  const mc2 = makeDish({
+    id: "m2",
+    name: "Double McSpicy",
+    venueId: "v4",
+    venueName: "McDonald's (291 Boon Lay Way)",
+    tasteVector: { sweet: 2, spicy: 8, sour: 1, salty: 7, rich: 8, aromatic: 6 },
+  });
+  const nonSpicyRich = makeDish({
+    id: "r1",
+    name: "Tonkotsu Ramen",
+    venueId: "v5",
+    venueName: "Ichiban",
+    tasteVector: { sweet: 3, spicy: 1, sour: 1, salty: 8, rich: 9, aromatic: 7 },
+  });
+  const nonSpicySavory = makeDish({
+    id: "r2",
+    name: "Bak Kut Teh Soup Set",
+    venueId: "v6",
+    venueName: "Tradition Soup",
+    tasteVector: { sweet: 2, spicy: 2, sour: 1, salty: 7, rich: 7, aromatic: 9 },
+  });
+
+  const ranked = rankDishesV3(state, [pizza1, pizza2, mc1, mc2, nonSpicyRich, nonSpicySavory], {
+    limit: 4,
+    maxPerBrand: 1,
+    maxPerCanonicalDish: 1,
+    maxHighSpicyRatio: 0.5,
+  });
+
+  assert.equal(ranked.length, 4);
+  const ids = ranked.map((x) => x.dish.id);
+  assert.ok(!(ids.includes("p1") && ids.includes("p2")), "duplicate Pizza Hut dish removed");
+  assert.ok(
+    !(ids.includes("m1") && ids.includes("m2")),
+    "duplicate McDonald's McSpicy variation removed",
+  );
+  const highSpicyCount = ranked.filter((x) => (x.dish.tasteVector?.spicy ?? 0) >= 7).length;
+  assert.ok(highSpicyCount <= 2, "high spicy dishes capped at 50% so rich/aromatic mains appear");
+});
+
+test("management helpers support status, selectable tokens, and undo/removal", () => {
+  let state = createInitialPreferenceStateV3();
+  assert.equal(hasActivePreferenceSignals(state), false);
+
+  const beefBurger = makeDish({ id: "b1", name: "Double Beef Cheese Burger" });
+  const tokens = getSelectableDishAvoidTokens(beefBurger);
+  assert.ok(tokens.some((t) => t.key === "beef"));
+
+  state = applyPreferenceFeedback(state, beefBurger, {
+    action: "dislike",
+    reason: "ingredient",
+    avoidTokens: ["beef"],
+  });
+  assert.equal(hasActivePreferenceSignals(state), true);
+  assert.equal(getDishFeedbackStatus(state, "b1"), "dislike");
+  assert.equal(scoreDishV3(state, beefBurger).verdict, "Avoided");
+
+  state = removeAvoidedToken(state, "beef");
+  state = clearDislikedDish(state, "b1");
+  assert.equal(getDishFeedbackStatus(state, "b1"), null);
+  assert.notEqual(scoreDishV3(state, beefBurger).verdict, "Avoided");
+});
+
+test("general dislike hides the dish, same dish at another outlet, and similar dishes in the same family", () => {
+  let state = createInitialPreferenceStateV3();
+  const laksa1 = makeDish({ id: "l1", name: "Katong Laksa", venueId: "v1" });
+  const laksaSameNameOtherStall = makeDish({ id: "l2", name: "Katong Laksa", venueId: "v2" });
+  const laksaSimilarFamily = makeDish({ id: "l3", name: "Sungei Road Laksa", venueId: "v3" });
+  const chickenRice = makeDish({ id: "cr1", name: "Hainanese Chicken Rice", venueId: "v4" });
+
+  state = applyPreferenceFeedback(state, laksa1, { action: "dislike", reason: "general" });
+
+  assert.equal(isDishSuppressedByPreferenceV3(state, laksa1), true);
+  assert.equal(isDishSuppressedByPreferenceV3(state, laksaSameNameOtherStall), true);
+  assert.equal(isDishSuppressedByPreferenceV3(state, laksaSimilarFamily), true);
+  assert.equal(isDishSuppressedByPreferenceV3(state, chickenRice), false);
+
+  state = clearDislikedDish(state, "l1");
+  state = removePenalizedFamily(state, "laksa");
+  assert.equal(isDishSuppressedByPreferenceV3(state, laksa1), false);
+  assert.equal(isDishSuppressedByPreferenceV3(state, laksaSimilarFamily), false);
+});
+
+test("ingredient-avoided and too_spicy dishes are suppressed from recommendations", () => {
+  let state = createInitialPreferenceStateV3();
+  const mala = makeDish({
+    id: "m1",
+    name: "Mala Beef Pot",
+    tasteVector: { sweet: 2, spicy: 9, sour: 2, salty: 8, rich: 7, aromatic: 8 },
+  });
+  const otherSpicy = makeDish({
+    id: "s1",
+    name: "Super Spicy Tom Yum",
+    tasteVector: { sweet: 3, spicy: 8.5, sour: 7, salty: 7, rich: 5, aromatic: 7 },
+  });
+  const mildChicken = makeDish({
+    id: "c1",
+    name: "Steamed Chicken Rice",
+    tasteVector: { sweet: 2, spicy: 1, sour: 1, salty: 6, rich: 5, aromatic: 6 },
+  });
+
+  state = applyPreferenceFeedback(state, mala, { action: "dislike", reason: "too_spicy" });
+  assert.equal(isDishSuppressedByPreferenceV3(state, otherSpicy), true);
+  assert.equal(isDishSuppressedByPreferenceV3(state, mildChicken), false);
+});

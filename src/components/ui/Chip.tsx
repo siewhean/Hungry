@@ -1,9 +1,10 @@
 import { type ReactNode } from "react";
-import { Pressable, StyleSheet, type StyleProp, View, type ViewStyle } from "react-native";
+import { StyleSheet, type StyleProp, View, type ViewStyle } from "react-native";
 import { selectHaptic } from "@/lib/haptics";
 
 import { useHungryTheme } from "@/theme";
 import { AppText } from "./AppText";
+import { PressableScale } from "./PressableScale";
 
 interface ChipProps {
   label: string;
@@ -31,26 +32,19 @@ export function Chip({
   rightIcon,
   style,
 }: ChipProps) {
-  const {
-    colorScheme,
-    componentCornerCurve,
-    componentRadii,
-    componentSizes,
-    opacity,
-    palette,
-    spacing,
-  } = useHungryTheme();
+  const { colorScheme, componentCornerCurve, componentRadii, componentSizes, palette, spacing } =
+    useHungryTheme();
 
   const chipStyle = {
     backgroundColor:
       selected && solid
-        ? palette.orange
+        ? palette.orangeControl
         : selected
           ? palette.orangeLight
           : colorScheme === "dark"
             ? palette.surfaceRaised
             : palette.surface,
-    borderColor: selected ? palette.orange : palette.border,
+    borderColor: selected ? (solid ? palette.orangeControl : palette.orange) : palette.border,
     borderRadius: componentRadii.button,
     borderCurve: componentCornerCurve.borderCurve,
     minHeight: componentSizes.touchTarget,
@@ -63,12 +57,13 @@ export function Chip({
     <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
       {leftIcon}
       <AppText
+        variant="bodySmallBold"
         style={{
           color:
             selected && solid
-              ? palette.textOnOrange
+              ? palette.textOnPrimary
               : selected
-                ? palette.orange
+                ? palette.orangeText
                 : palette.textSecondary,
           flexShrink: 1,
           fontWeight: selected ? "700" : "500",
@@ -96,7 +91,7 @@ export function Chip({
   }
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
@@ -104,15 +99,10 @@ export function Chip({
         selectHaptic();
         onPress();
       }}
-      style={({ pressed }) => [
-        styles.chip,
-        chipStyle,
-        { opacity: pressed ? opacity.pressed : 1 },
-        style,
-      ]}
+      style={[styles.chip, chipStyle, style]}
     >
       {content}
-    </Pressable>
+    </PressableScale>
   );
 }
 

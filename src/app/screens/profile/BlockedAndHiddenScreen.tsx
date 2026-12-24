@@ -11,8 +11,11 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { ProfileScreenShell } from "./ProfileScreenShell";
 
-// Hidden posts belong to the archived social feed; while it is off only blocks are listed.
-const showHiddenPosts = FEATURE_FLAGS.socialFeedEnabled;
+// Hidden posts can come from Reviews/Activity even when the legacy social feed is off.
+const showHiddenPosts =
+  FEATURE_FLAGS.socialFeedEnabled ||
+  FEATURE_FLAGS.activityEnabled ||
+  FEATURE_FLAGS.reviewCreationEnabled;
 
 /** The Settings row and screen title. */
 export const BLOCKED_AND_HIDDEN_TITLE = showHiddenPosts ? "Blocked and hidden" : "Blocked people";

@@ -112,7 +112,7 @@ test("shows your points, the podium, your pinned row and how points work; a row 
   const view = await renderScreen(LeaderboardScreen as never, { name: "Leaderboard" });
   assert.ok(view.findByText("85"), "total Portfolio points");
   assert.ok(view.findByText("2 of 6 credited posts today"));
-  assert.deepEqual(queries[0], { board: "active", period: "week", scope: "everyone", limit: 50 });
+  assert.deepEqual(queries[0], { board: "active", period: "week", scope: "following", limit: 50 });
   assert.ok(view.findByTestId("leaderboard-row-a"));
   assert.ok(view.findByTestId("leaderboard-own-row"), "you are #51, outside the rows shown");
   assert.ok(view.findByTestId("leaderboard-be-first"), "fewer than 10 people on the board");
@@ -144,11 +144,11 @@ test("switching board, period and scope reads the matching board", async () => {
   assert.deepEqual(queries.at(-1), {
     board: "active",
     period: "all",
-    scope: "everyone",
+    scope: "following",
     limit: 50,
   });
-  await view.press(view.findByText("Following"));
-  assert.equal(queries.at(-1)?.scope, "following");
+  await view.press(view.findByText("Friends"));
+  assert.equal(queries.at(-1)?.scope, "everyone");
   await view.press(view.findByText("Trending"));
   assert.equal(queries.at(-1)?.board, "trending");
   assert.equal(view.findByText("All time"), null, "Trending is always the last 7 days");
@@ -168,6 +168,7 @@ test("an empty board shows its illustration and Add a dish", async () => {
 test("rows below the podium offer Follow for people you do not follow", async () => {
   stubBoard({ rows: [row(1, "a"), row(2, "b"), row(3, "c"), row(4, "d")] });
   const view = await renderScreen(LeaderboardScreen as never, { name: "Leaderboard" });
+  await view.press(view.findByText("Friends"));
   assert.ok(view.findByLabel("Follow Diner d"));
   assert.equal(view.findByLabel("Follow Diner a"), null, "the podium has no pills");
 });

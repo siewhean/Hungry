@@ -105,6 +105,12 @@ To override these locally, you can use `.env.development` or modify the constant
 
 ## Project Status
 
+The [Featured and Bao review](tasks/verification.md#home-bao-01--live-featured-restored--2026-12-24) tracks the verified iPhone Featured card, Welcome wave and intermittent Home timeout under `HOME-BAO-01`.
+
+The local Wave 2 and 3 integration is tracked under `NOV26-WAVES-2-3` in [verification](tasks/verification.md#nov26-waves-2-3). The database smoke checks and full unit suite passed, and an iPhone simulator reached guest Home and Dish Detail. Hosted staging, native accessibility, and signed-device acceptance remain open.
+
+Home and Profile use the pre-Wave hierarchy with the new sections integrated. See [layout verification](tasks/verification.md#home-profile-layout-restore).
+
 Discover and detail loading improvements are in [app review](https://github.com/siewhean/Hungry/pull/294). The [stall RPC migration](https://github.com/siewhean/Hungry/pull/295) merged after hosted rehearsal. Its database rollout is pending. Release-device latency is pending. See `CATALOG-FIRST-PAINT-20261124` in [verification](tasks/verification.md).
 
 Stitch screen iteration (23 October 2026): eight Search, Profile, Achievements,

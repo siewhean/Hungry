@@ -156,6 +156,7 @@ export function Screen({
           alignItems: "center",
           paddingHorizontal: semanticSpacing.screenEdge,
           paddingTop: spacing[3],
+          paddingBottom: insideTabs || footer ? 0 : Math.max(insets.bottom, spacing[4]),
         },
       ]}
     >

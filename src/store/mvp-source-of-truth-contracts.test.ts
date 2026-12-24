@@ -62,7 +62,7 @@ test("MVP settings split keeps device-only preferences in local UI storage", () 
   assert.match(uiStore, /leftHandedMode: state\.leftHandedMode/);
   assert.match(settingsScreen, /hapticFeedbackEnabled: state\.hapticFeedbackEnabled/);
   assert.match(settingsScreen, /leftHandedMode: state\.leftHandedMode/);
-  assert.match(settingsScreen, /value: "private" as const/);
+  assert.match(settingsScreen, /label="Profile visibility"[\s\S]*value="Public"/);
   assert.doesNotMatch(settingsScreen, /label="Reduce motion"|label="Theme"/);
   assert.doesNotMatch(uiStore, /(?:themePreference|reducedMotionEnabled): state\./);
   assert.doesNotMatch(settingsScreen, /label="Analytics sharing"/);
@@ -191,7 +191,7 @@ test("post composer remains isolated behind the Release 0.1 post flag", () => {
   const swipeTabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
 
   // The tab bar's middle button writes a review; it never opens a composer.
-  assert.match(swipeTabs, /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create"/);
+  assert.match(swipeTabs, /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*name="Reviews"/);
   assert.doesNotMatch(swipeTabs, /navigate\("Post"\)|PostComposerV2/);
   assert.match(postScreen, /import \{ publishComposerPost \}/);
   assert.match(postScreen, /useComposerStore\.getState\(\)/);
@@ -258,7 +258,8 @@ test("signed-in onboarding persists and awaits provisional preference migration"
   assert.match(mergeHelper, /function isProvisionalOnboardingProfile/);
   assert.match(mergeHelper, /recommendationSignals\?\.signalCount/);
   assert.match(mergeHelper, /await operations\.awaitProfile\(\)/);
-  assert.match(mergeHelper, /Promise\.allSettled/);
+  assert.match(mergeHelper, /for \(const write of pendingWrites\)/);
+  assert.match(mergeHelper, /writeWithRetries\(/);
   assert.match(mergeHelper, /mergeServerProfileWithProvisional/);
   assert.match(mergeHelper, /clearProvisionalOnboardingMigration/);
   assert.match(mergeHelper, /setProvisionalOnboardingMigration/);
@@ -286,8 +287,9 @@ test("favourite hydration reads the user_favourite_dishes join table", () => {
   );
   assert.match(service, /return fetchFavouriteDishIdsForUser\(client, userId\)/);
   assert.match(profileStore, /\.profile\.getFavouriteDishIds\(\)/);
-  assert.match(profileStore, /favouriteDishIds: ids/);
-  assert.match(profileStore, /favouritesCount: ids\.length/);
+  assert.match(profileStore, /overlayPendingDishMembership\(targetUserId, "save", ids\)/);
+  assert.match(profileStore, /favouriteDishIds: visibleIds/);
+  assert.match(profileStore, /favouritesCount: visibleIds\.length/);
 });
 
 test("Supabase review reads hydrate review_photos and public profile names and avatars", () => {

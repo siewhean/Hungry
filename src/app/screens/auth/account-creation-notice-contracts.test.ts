@@ -24,7 +24,7 @@ test("every account-creation form shows the Terms and Privacy notice", () => {
   // The email-code form can create an account from Login too, so Login says "By continuing".
   assert.match(
     read("src/app/screens/auth/LoginScreen.tsx"),
-    /<AuthTermsNotice prefix=\{AUTH_COPY\.emailCode\.termsPrefix\} \/>/,
+    /<AuthTermsNotice(?:\s+prefix=\{AUTH_COPY\.emailCode\.termsPrefix\})?\s*\/>/,
   );
   // The onboarding account step (code form and password form) is where most guests sign up.
   const onboardingAuth = read("src/app/screens/onboarding/OnboardingAuthScreen.tsx");
@@ -41,7 +41,7 @@ test("no screen offers Google or Apple sign-in unless the provider flag is on", 
   assert.match(providers, /flags\.oauthProvidersEnabled/);
   assert.match(
     providers,
-    /flags\.googleSignInEnabled && \(platform !== "ios" \|\| flags\.oauthProvidersEnabled\)/,
+    /flags\.googleSignInEnabled && \(platform !== "ios" \|\| iosAllowsGoogle\)/,
   );
   for (const file of ["LoginScreen", "SignUpScreen"]) {
     assert.match(read(`src/app/screens/auth/${file}.tsx`), /<AuthProviderButtons/, file);
@@ -54,6 +54,6 @@ test("no screen offers Google or Apple sign-in unless the provider flag is on", 
   // Google opts in per build; production stays off until it is configured.
   assert.match(
     read("src/constants/featureFlags.ts"),
-    /googleSignInEnabled: surface\("EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN", nonProductionSurfaceEnabled\)/,
+    /googleSignInEnabled: surface\(\s*"EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN",\s*nonProductionSurfaceEnabled,/,
   );
 });

@@ -1,10 +1,11 @@
-import { Pressable, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { PersonFollowPill } from "@/components/social/PersonFollowPill";
 import { AppText, Avatar } from "@/components/ui";
 import {
   CaptionPreview,
   OwnReviewActions,
+  ReviewModerationNotice,
   ReviewMoreButton,
   ReviewPhotoStrip,
   ReviewReaderActions,
@@ -42,16 +43,19 @@ export function StallReviewCard({
   onRemoved,
   followable = false,
 }: Props) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
+  const { componentCornerCurve, componentRadii, palette, spacing } = useHungryTheme();
   return (
     <View
-      style={{
-        padding: spacing[4],
-        borderRadius: componentRadii.card,
-        backgroundColor: palette.surface,
-        borderWidth: 1,
-        borderColor: palette.border,
-      }}
+      style={[
+        {
+          padding: spacing[4],
+          borderRadius: componentRadii.card,
+          backgroundColor: palette.surface,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: palette.border,
+        },
+        componentCornerCurve,
+      ]}
     >
       <View
         style={{
@@ -60,32 +64,33 @@ export function StallReviewCard({
           gap: spacing[3],
         }}
       >
-        <Pressable
-          accessibilityRole={review.authorId ? "link" : undefined}
-          accessibilityLabel={`Open ${review.authorName}'s profile`}
-          disabled={!review.authorId}
-          onPress={onOpenAuthor}
-        >
-          <Avatar uri={review.avatarUrl} name={review.authorName} size={40} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, gap: 2 }}>
           <Pressable
+            accessible
             accessibilityRole={review.authorId ? "link" : undefined}
             accessibilityLabel={`Open ${review.authorName}'s profile`}
             disabled={!review.authorId}
-            hitSlop={{ top: 8, bottom: 4, left: 8, right: 8 }}
             onPress={onOpenAuthor}
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              gap: spacing[3],
+              minHeight: 44,
+            }}
           >
-            <AppText style={{ fontWeight: "900" }} numberOfLines={1}>
-              {review.authorName}
-            </AppText>
+            <Avatar uri={review.avatarUrl} name={review.authorName} size={40} />
+            <View style={{ flex: 1 }}>
+              <AppText style={{ fontWeight: "900" }} numberOfLines={1}>
+                {review.authorName}
+              </AppText>
+              {review.rating > 0 ? <ReviewStars rating={review.rating} /> : null}
+            </View>
           </Pressable>
-          <ReviewStars rating={review.rating} />
           <Pressable
             accessibilityRole="link"
             accessibilityLabel={`Open ${review.dishName}`}
-            hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
             onPress={onOpenDish}
+            style={{ justifyContent: "center", minHeight: 44 }}
           >
             <AppText variant="bodySmall" tone="accent" numberOfLines={1}>
               on {review.dishName}
@@ -111,7 +116,14 @@ export function StallReviewCard({
           />
         )}
       </View>
-      <View style={{ marginTop: spacing[2] }}>
+      <View style={{ marginTop: spacing[2], gap: spacing[1] }}>
+        {isOwn && review.moderationState ? (
+          <ReviewModerationNotice
+            state={review.moderationState}
+            reviewId={review.reviewId}
+            dishName={review.dishName}
+          />
+        ) : null}
         <CaptionPreview text={review.text} />
       </View>
 
@@ -119,6 +131,7 @@ export function StallReviewCard({
         <View style={{ marginTop: spacing[2] }}>
           <ReviewPhotoStrip
             photos={review.photos}
+            thumbnails={review.photoThumbnails?.filter((item): item is string => Boolean(item))}
             subject={`${review.dishName}, review by ${review.authorName}`}
           />
         </View>
@@ -140,17 +153,36 @@ export function StallReviewCard({
 
       {review.merchantReply ? (
         <View
-          style={{
-            marginTop: spacing[2],
-            padding: spacing[3],
-            borderRadius: componentRadii.card,
-            backgroundColor: palette.bgSoft,
-            gap: spacing[1],
-          }}
+          accessible
+          accessibilityLabel={`Reply from the owner: ${review.merchantReply.text}`}
+          style={[
+            {
+              marginTop: spacing[2],
+              padding: spacing[3],
+              borderRadius: componentRadii.card,
+              backgroundColor: palette.bgSoft,
+              gap: spacing[1],
+            },
+            componentCornerCurve,
+          ]}
         >
-          <AppText variant="micro" style={{ fontWeight: "700" }}>
-            Reply from the owner
-          </AppText>
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "space-between",
+              gap: spacing[2],
+            }}
+          >
+            <AppText variant="micro" style={{ fontWeight: "700" }}>
+              Reply from the owner
+            </AppText>
+            {review.merchantReply.repliedAt ? (
+              <AppText variant="micro" tone="muted">
+                {formatTimeAgo(review.merchantReply.repliedAt)}
+              </AppText>
+            ) : null}
+          </View>
           <AppText variant="bodySmall" tone="secondary">
             {review.merchantReply.text}
           </AppText>
@@ -167,7 +199,7 @@ export function StallReviewCard({
         }}
       >
         <AppText variant="micro" tone="muted">
-          {formatTimeAgo(review.createdAt)}
+          {`${formatTimeAgo(review.createdAt)}${review.editedAt ? " · edited" : ""}`}
         </AppText>
         <ReviewReaderActions
           key={review.reviewId}

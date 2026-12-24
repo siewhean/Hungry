@@ -101,3 +101,15 @@ test("getVenueLogoCandidates skips the chain logo without a client id or a chain
     assert.deepEqual(getVenueLogoCandidates(undefined, "Some Unknown Stall"), []);
   });
 });
+
+test("getVenueLogoCandidates treats R2 CDN URLs as stored brand logos", () => {
+  const r2Logo = "https://pub-c1fce340eb504fc7a0d9a52d4b151a01.r2.dev/catalogue/logos/abc123.png";
+  assert.equal(getVenueLogoDomain(r2Logo), undefined);
+  assert.deepEqual(getVenueLogoCandidates(r2Logo, "Some Unknown Stall"), [r2Logo]);
+  withBrandfetchClientId("test-client", () => {
+    assert.deepEqual(getVenueLogoCandidates(r2Logo, "Nandos"), [
+      r2Logo,
+      "https://cdn.brandfetch.io/nandos.com?c=test-client",
+    ]);
+  });
+});

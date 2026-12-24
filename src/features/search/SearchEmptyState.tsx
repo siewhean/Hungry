@@ -1,6 +1,7 @@
 import { View } from "react-native";
 
 import { AppSymbol, AppText, Button, Chip, EmptyState } from "@/components/ui";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import type { BrowseMode } from "@/features/search/browseGrid";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -27,7 +28,9 @@ export function describeOtherModeMatches(mode: BrowseMode, count: number, query:
  */
 export function SearchEmptyState({
   body,
+  onAddDish,
   onClearFilters,
+  onNearest,
   onSearch,
   onSwitchMode,
   onWiden,
@@ -37,6 +40,8 @@ export function SearchEmptyState({
   suggestedQuery,
 }: {
   body: string;
+  onAddDish?: () => void;
+  onNearest?: () => void;
   onClearFilters?: () => void;
   /** A suggested, popular or recent search was tapped. */
   onSearch: (text: string) => void;
@@ -63,7 +68,7 @@ export function SearchEmptyState({
       <EmptyState
         title="No matches found"
         body={body}
-        icon={<AppSymbol name="search" color={palette.textSecondary} size={34} weight="regular" />}
+        icon={<MunchyEquippedAvatar size={120} mood="thinking" showAura interactive />}
       />
       <View style={{ alignItems: "center", gap: spacing[2] }}>
         {suggestedQuery ? (
@@ -82,9 +87,13 @@ export function SearchEmptyState({
         {onClearFilters ? (
           <Button label="Clear filters" variant="secondary" onPress={onClearFilters} />
         ) : null}
-        {onWiden ? (
-          <Button label="Search all Singapore" variant="secondary" onPress={onWiden} />
+        {onNearest ? (
+          <Button label="Nearest matches" variant="secondary" onPress={onNearest} />
         ) : null}
+        {onWiden ? (
+          <Button label="Search all of Singapore" variant="secondary" onPress={onWiden} />
+        ) : null}
+        {onAddDish ? <Button label="Add this dish" variant="ghost" onPress={onAddDish} /> : null}
       </View>
       {popularShown.length > 0 ? (
         <View accessibilityLabel="Popular searches" style={{ gap: spacing[2] }}>

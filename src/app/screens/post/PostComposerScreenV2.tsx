@@ -24,7 +24,7 @@ import { MusicSearchModal } from "@/features/post/components/MusicSearchModal";
 import { LocationSearchModal } from "@/features/post/components/LocationSearchModal";
 import { CollaboratorModal } from "@/features/post/components/CollaboratorModal";
 
-import { Sparkles, TrendingUp, Clock, BarChart3, Eye } from "lucide-react-native";
+import { Sparkles, TrendingUp, Clock, BarChart3, Eye } from "@/components/ui/appSymbolIcons";
 import { AppText, Card, Button, Dialog } from "@/components/ui";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 
@@ -251,10 +251,8 @@ export function PostComposerScreenV2({ navigation, route }: Props) {
             onPress: () => {
               setPublishingState("draft");
               setShowExitDialog(false);
-              setTimeout(() => {
-                reset();
-                finishAndReturnToHomeFeed();
-              }, 1500);
+              reset();
+              finishAndReturnToHomeFeed();
             },
           },
           {

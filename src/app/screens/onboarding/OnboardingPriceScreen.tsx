@@ -25,7 +25,7 @@ import type { OnboardingStackParamList } from "./OnboardingStack";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingPrice">;
 
-/** Screen 16: the most the person would happily pay for one dish. Replaces the two budget chips. */
+/** The most the person would happily pay for one dish. */
 export function OnboardingPriceScreen({ navigation }: Props) {
   useOnboardingScreenViewed("price");
   const { spacing } = useHungryTheme();
@@ -58,7 +58,8 @@ export function OnboardingPriceScreen({ navigation }: Props) {
         small
         pose="clipboard"
         lineId="price"
-        text="What's the most you'd happily pay for one dish?"
+        reactionKey={value}
+        text="What would you pay for one dish?"
       />
       <FoodSwapStage
         stops={PRICE_STOPS}

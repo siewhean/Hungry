@@ -16,6 +16,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import type { AchievementId } from "@/features/achievements/achievements";
 import { hungryPersistStorage } from "@/store/persistStorage";
 import { stallMatchesCategory } from "@/features/passport/stampMatching";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -47,6 +48,10 @@ interface PassportState {
   celebratedStampIds: Record<string, boolean>;
   /** Singapore weeks (YYYY-Www) whose weekly goal was already celebrated. */
   celebratedGoalWeeks: Record<string, boolean>;
+  /** Highest level celebrated per achievement ID. */
+  celebratedAchievementLevels: Record<string, number>;
+  /** Up to 3 achievement IDs pinned by the user to showcase on Profile. */
+  pinnedAchievementIds: AchievementId[];
   /** Stamps already reported as passport_stamp_earned, so a cold start does not re-emit them. */
   reportedEarnedStampIds: Record<string, boolean>;
   /** User the persisted celebrated/reported ids belong to. */
@@ -82,6 +87,8 @@ interface PassportState {
   loadStallFacts: (stallIds: string[]) => Promise<void>;
   markStampCelebrated: (stampId: string) => void;
   markGoalWeekCelebrated: (weekKey: string) => void;
+  markAchievementCelebrated: (achievementId: string, level: number) => void;
+  togglePinnedAchievement: (achievementId: AchievementId) => void;
 
   // Database-backed actions (new gamification features)
   loadStamps: () => Promise<void>;
@@ -206,6 +213,8 @@ export const usePassportStore = create<PassportState>()(
           ownerUserId: userId,
           celebratedStampIds: {},
           celebratedGoalWeeks: {},
+          celebratedAchievementLevels: {},
+          pinnedAchievementIds: [],
           reportedEarnedStampIds: {},
         });
       };
@@ -225,6 +234,8 @@ export const usePassportStore = create<PassportState>()(
         progressMap: {},
         celebratedStampIds: {},
         celebratedGoalWeeks: {},
+        celebratedAchievementLevels: {},
+        pinnedAchievementIds: [],
         reportedEarnedStampIds: {},
         ownerUserId: null,
         isComputed: false,
@@ -363,6 +374,37 @@ export const usePassportStore = create<PassportState>()(
           }));
         },
 
+        markAchievementCelebrated: (achievementId, level) => {
+          ensureOwner();
+          set((state) => ({
+            celebratedAchievementLevels: {
+              ...state.celebratedAchievementLevels,
+              [achievementId]: Math.max(
+                state.celebratedAchievementLevels[achievementId] ?? 0,
+                level,
+              ),
+            },
+          }));
+        },
+
+        togglePinnedAchievement: (achievementId) => {
+          ensureOwner();
+          set((state) => {
+            const exists = state.pinnedAchievementIds.includes(achievementId);
+            if (exists) {
+              return {
+                pinnedAchievementIds: state.pinnedAchievementIds.filter(
+                  (id) => id !== achievementId,
+                ),
+              };
+            }
+            const next = [...state.pinnedAchievementIds, achievementId];
+            return {
+              pinnedAchievementIds: next.slice(-3),
+            };
+          });
+        },
+
         loadStamps: async () => {
           const service = getHungryService();
           const stamps = await service.passport.getPassportStamps();
@@ -393,6 +435,8 @@ export const usePassportStore = create<PassportState>()(
             progressMap: {},
             celebratedStampIds: {},
             celebratedGoalWeeks: {},
+            celebratedAchievementLevels: {},
+            pinnedAchievementIds: [],
             reportedEarnedStampIds: {},
             ownerUserId: null,
             isComputed: false,
@@ -411,6 +455,8 @@ export const usePassportStore = create<PassportState>()(
       partialize: (state) => ({
         celebratedStampIds: state.celebratedStampIds,
         celebratedGoalWeeks: state.celebratedGoalWeeks,
+        celebratedAchievementLevels: state.celebratedAchievementLevels,
+        pinnedAchievementIds: state.pinnedAchievementIds,
         reportedEarnedStampIds: state.reportedEarnedStampIds,
         ownerUserId: state.ownerUserId,
       }),

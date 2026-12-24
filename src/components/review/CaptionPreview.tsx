@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { LayoutAnimation, Pressable, View } from "react-native";
 
 import { AppText } from "@/components/ui/AppText";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { tapHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 
@@ -25,6 +26,7 @@ type Props = {
  */
 export function CaptionPreview({ text, meta }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const [expanded, setExpanded] = useState(false);
   const trimmed = text.trim();
   const foldable = captionNeedsMore(trimmed);
@@ -32,6 +34,7 @@ export function CaptionPreview({ text, meta }: Props) {
 
   const toggle = () => {
     tapHaptic();
+    if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpanded((open) => !open);
   };
 

@@ -9,6 +9,7 @@ import type * as ClipboardModule from "expo-clipboard";
 import type * as ImagePickerModule from "expo-image-picker";
 
 import { AddStallScreen } from "@/app/screens/profile/AddStallScreen";
+import { BLOCKED_AND_HIDDEN_TITLE } from "@/app/screens/profile/BlockedAndHiddenScreen";
 import { SettingsScreen } from "@/app/screens/profile/SettingsScreen";
 import { StallSubmissionsScreen } from "@/app/screens/profile/StallSubmissionsScreen";
 import { SettingsRow } from "@/components/settings/SettingsRow";
@@ -238,7 +239,7 @@ test("Settings drops archived-posts copy, shows left-handed mode only to merchan
     assert.equal(view.findByText("Left-handed mode"), null);
     assert.equal(view.findByText("Sign in or create an account"), null);
     assert.equal(
-      view.findByText("Blocked people"),
+      view.findByText(BLOCKED_AND_HIDDEN_TITLE),
       null,
       "blocked people is archived with follows",
     );
@@ -265,8 +266,8 @@ test("Blocked people and Profile visibility come back when a build opts in to fo
   flagValues.followConnectionsEnabled = true;
   try {
     const view = await renderScreen(SettingsScreen as never, { name: "Settings" });
-    assert.ok(view.findByText("Blocked people"));
-    assert.ok(view.findByLabel("Profile visibility"));
+    assert.ok(view.findByText(BLOCKED_AND_HIDDEN_TITLE));
+    assert.ok(view.findByText("Profile visibility"));
   } finally {
     flagValues.followConnectionsEnabled = saved;
   }
@@ -318,7 +319,8 @@ test("Notifications has no Follow requests switch while followers are archived",
   try {
     const view = await render(createElement(StallAlertsSettings));
     assert.equal(view.findByLabel("Follow requests"), null);
-    assert.ok(view.findByLabel("Lunch and dinner ideas"));
+    assert.ok(view.findByLabel("Mealtime ideas"));
+    assert.ok(view.findByLabel("Push notifications"));
   } finally {
     flagValues.followConnectionsEnabled = saved;
   }
@@ -348,6 +350,8 @@ test("Notifications has a Follow requests switch that saves social_activity when
 });
 
 test("while the phone blocks notifications, a saved alert still shows on and can be turned off", async () => {
+  const device = require("expo-device") as { isDevice: boolean };
+  stub(device, "isDevice", true);
   const notifications = require("expo-notifications") as {
     getPermissionsAsync: () => Promise<{ granted: boolean; status: string }>;
   };
@@ -367,6 +371,21 @@ test("while the phone blocks notifications, a saved alert still shows on and can
   // false proves the switch showed the saved "on" despite the block.
   assert.deepEqual(updates, [{ weeklyPicks: false }]);
   assert.equal(alerts.length, 0, "turning off never asks for permission");
+});
+
+test("Notifications saves the master opt-out without changing category preferences", async () => {
+  const push = getHungryService().push;
+  const preferences = { ...DEFAULT_PUSH_PREFERENCES, pushEnabled: true, weeklyPicks: true };
+  const updates: Record<string, unknown>[] = [];
+  stub(push, "getPreferences", async () => preferences);
+  stub(push, "updatePreferences", async (next) => {
+    updates.push(next);
+    return { ...preferences, ...next };
+  });
+  const view = await render(createElement(StallAlertsSettings));
+  await view.press(view.findByLabel("Push notifications"));
+  await view.settle();
+  assert.deepEqual(updates, [{ pushEnabled: false }]);
 });
 
 // --- SET-22 ---------------------------------------------------------------------------------

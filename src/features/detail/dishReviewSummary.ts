@@ -32,7 +32,12 @@ export function sortReviews(reviews: readonly Review[], sort: ReviewSort): Revie
     newest: byNewest,
     helpful: (a, b) => (b.helpfulCount ?? 0) - (a.helpfulCount ?? 0) || byNewest(a, b),
     highest: (a, b) => b.rating - a.rating || byNewest(a, b),
-    lowest: (a, b) => a.rating - b.rating || byNewest(a, b),
+    lowest: (a, b) => {
+      const aUnrated = a.rating <= 0;
+      const bUnrated = b.rating <= 0;
+      if (aUnrated !== bUnrated) return aUnrated ? 1 : -1;
+      return a.rating - b.rating || byNewest(a, b);
+    },
   };
   return [...reviews].sort(compare[sort]);
 }
@@ -49,10 +54,14 @@ export function filterReviews(
 /** The star histogram and the most used tags of the written reviews on screen. */
 export function buildReviewSummary(reviews: readonly Review[]): ReviewSummary {
   const counts: ReviewSummary["counts"] = [0, 0, 0, 0, 0];
+  let ratedTotal = 0;
   const tagCounts = new Map<string, { tag: string; count: number }>();
   for (const review of reviews) {
     const star = Math.round(review.rating);
-    if (star >= 1 && star <= 5) counts[star - 1] += 1;
+    if (star >= 1 && star <= 5) {
+      counts[star - 1] += 1;
+      ratedTotal += 1;
+    }
     // One diner's repeated tag counts once.
     const seen = new Set<string>();
     for (const raw of review.tags ?? []) {
@@ -68,7 +77,7 @@ export function buildReviewSummary(reviews: readonly Review[]): ReviewSummary {
     .filter((entry) => entry.count >= MIN_TAG_MENTIONS)
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
     .slice(0, MAX_MENTIONED_TAGS);
-  return { counts, total: reviews.length, mentioned };
+  return { counts, total: ratedTotal, mentioned };
 }
 
 /**

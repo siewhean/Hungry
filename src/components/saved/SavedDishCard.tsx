@@ -169,12 +169,18 @@ export function SavedDishCard({
   const triedLabel = tried ? "Tried" : "Mark as tried";
 
   const details = (
-    <View style={{ flex: layout === "row" ? 1 : undefined, gap: spacing[1.5] }}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={openLabel}
+      onPress={onOpen}
+      onPressIn={onPressIn}
+      style={{ flex: layout === "row" ? 1 : undefined, gap: spacing[1] }}
+    >
       <View style={{ flexDirection: "row", gap: spacing[2], justifyContent: "space-between" }}>
         <AppText
           variant={layout === "row" ? "bodyBold" : "h2"}
           style={{ flex: 1 }}
-          numberOfLines={2}
+          numberOfLines={layout === "row" ? 1 : 2}
         >
           {dish.name}
         </AppText>
@@ -186,7 +192,7 @@ export function SavedDishCard({
       </View>
       {stallLine ? (
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-          <AppSymbol name="stall" color={palette.orange} size={15} />
+          <AppSymbol name="stall" color={palette.orangeText} size={14} />
           <AppText variant="bodySmall" tone="secondary" numberOfLines={1} style={{ flex: 1 }}>
             {stallLine}
           </AppText>
@@ -196,7 +202,7 @@ export function SavedDishCard({
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
           {hasRating ? (
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-              <AppSymbol name="rating" color={palette.starFill} size={15} />
+              <AppSymbol name="rating" color={palette.starFill} size={14} />
               <AppText variant="bodySmallBold">{dish.rating?.toFixed(1)}</AppText>
               <AppText variant="bodySmall" tone="secondary">
                 ({dish.reviewCount})
@@ -205,7 +211,7 @@ export function SavedDishCard({
           ) : null}
           {distanceLabel ? (
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-              <AppSymbol name="nearYou" color={palette.textSecondary} size={15} />
+              <AppSymbol name="nearYou" color={palette.textSecondary} size={14} />
               <AppText variant="bodySmall" tone="secondary">
                 {distanceLabel}
               </AppText>
@@ -213,7 +219,7 @@ export function SavedDishCard({
           ) : null}
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 
   if (layout === "row") {
@@ -231,15 +237,15 @@ export function SavedDishCard({
         }}
       >
         <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={openLabel}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
           onPress={onOpen}
           onPressIn={onPressIn}
           style={{ borderRadius: componentRadii.card, overflow: "hidden" }}
         >
-          <DishPhoto uri={dish.imageUrl} logoUri={dish.logoUrl} size={{ width: 96, height: 96 }} />
+          <DishPhoto uri={dish.imageUrl} logoUri={dish.logoUrl} size={{ width: 72, height: 72 }} />
         </PressableScale>
-        <View style={{ flex: 1, gap: spacing[1] }}>
+        <View style={{ flex: 1, gap: spacing[0.5] }}>
           {details}
           <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
             {onDirections ? (
@@ -250,7 +256,7 @@ export function SavedDishCard({
                 onPress={onDirections}
                 style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}
               >
-                <AppSymbol name="directions" color={palette.orange} size={20} />
+                <AppSymbol name="directions" color={palette.orangeText} size={20} />
               </Pressable>
             ) : null}
             <Pressable
@@ -316,7 +322,7 @@ export function SavedDishCard({
         {onDirections ? (
           <Button
             label="Get directions"
-            leftIcon={<AppSymbol name="directions" color={palette.textOnOrange} size={18} />}
+            leftIcon={<AppSymbol name="directions" color={palette.textOnPrimary} size={18} />}
             onPress={onDirections}
           />
         ) : (

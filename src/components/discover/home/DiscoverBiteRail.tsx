@@ -2,10 +2,11 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { PriceBasisTag } from "@/components/dish/PriceLabels";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
-import { AppSymbol, AppText, PressableScale, RailScrollView } from "@/components/ui";
+import { AppSymbol, AppText, PressableScale, RailScrollView, Skeleton } from "@/components/ui";
+import { RAIL_PAGE_SIZE } from "@/features/discover/railPaging";
 import { DiscoverFoodRailLoadingSkeleton } from "@/components/discover/home/DiscoverLoadingSkeletons";
 import { DiscoverBiteImage } from "@/components/discover/home/DiscoverImages";
 import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome";
@@ -20,6 +21,7 @@ import type { DiscoverCollection } from "@/features/discover/bites";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import type { Bite } from "@/lib/services/types";
+import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { useHungryTheme } from "@/theme";
 
 export function DiscoverRailBadge({
@@ -43,7 +45,7 @@ export function DiscoverRailBadge({
     <View
       style={{
         alignItems: "center",
-        backgroundColor: isAccent ? palette.orange : palette.success,
+        backgroundColor: isAccent ? palette.orangeControl : palette.statusFast,
         borderRadius: radii.sm,
         flexDirection: "row",
         gap: spacing[0.5],
@@ -135,7 +137,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           <View
             style={{
               alignItems: "center",
-              backgroundColor: palette.orange,
+              backgroundColor: palette.orangeControl,
               borderRadius: radii.sm,
               flexDirection: "row",
               gap: spacing[0.5],
@@ -146,8 +148,8 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
               top: spacing[2],
             }}
           >
-            <AppSymbol name="rating" size={11} color={palette.textOnOrange} />
-            <AppText variant="micro" style={{ color: palette.textOnOrange, fontWeight: "800" }}>
+            <AppSymbol name="rating" size={11} color={palette.textOnPrimary} />
+            <AppText variant="micro" style={{ color: palette.textOnPrimary, fontWeight: "800" }}>
               {bite.rating.toFixed(1)}
             </AppText>
           </View>
@@ -165,19 +167,23 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
             </AppText>
           ) : null}
           <View style={chrome.biteCardPriceRow}>
-            <AppText
-              variant="bodySmallBold"
-              style={{
-                color: bite.priceBasis === "delivery" ? palette.warningText : palette.text,
-                ...HOME_PRICE_STYLE,
-              }}
-            >
-              {bite.priceBasis === "delivery" ? "~" : ""}S${bite.price.toFixed(2)}
-            </AppText>
-            <PriceBasisTag basis={bite.priceBasis} />
+            {bite.price > 0 ? (
+              <>
+                <AppText
+                  variant="bodySmallBold"
+                  style={{
+                    color: bite.priceBasis === "delivery" ? palette.warningText : palette.text,
+                    ...HOME_PRICE_STYLE,
+                  }}
+                >
+                  {bite.priceBasis === "delivery" ? "~" : ""}S${bite.price.toFixed(2)}
+                </AppText>
+                <PriceBasisTag basis={bite.priceBasis} />
+              </>
+            ) : null}
             {variant !== "price" && hasRating ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol name="rating" size={12} color={palette.starFill} />
+                <AppSymbol name="rating" size={12} color={palette.ratingStar} />
                 <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
                   {bite.rating.toFixed(1)}
                 </AppText>
@@ -187,7 +193,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
         </View>
       </PressableScale>
       {onOptions ? (
-        <Pressable
+        <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`More options for ${bite.dishName}`}
           hitSlop={8}
@@ -205,7 +211,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           }}
         >
           <AppSymbol name="rowActions" size={16} color={palette.text} />
-        </Pressable>
+        </PressableScale>
       ) : null}
     </View>
   );
@@ -217,8 +223,11 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   canSeeAll,
   cards,
   getCardLabel,
+  hasMore = false,
+  infiniteLoop = false,
   initialCount,
   isLoading,
+  isLoadingMore = false,
   isVisible,
   layout,
   onBiteOptions,
@@ -229,6 +238,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   onSeeAll,
   rail,
   reasons,
+  resetKey,
   seeAllLabel,
   title,
   titleBadge,
@@ -240,9 +250,11 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   /** Every card the row can hold; it opens on `initialCount` and shows more as it is scrolled. */
   cards: Bite[];
   getCardLabel: (bite: Bite) => string;
-  /** Cards shown before any scrolling (the row's first page). All of them when left out. */
+  /** Cards shown before any scrolling (the row's first page). */
   initialCount?: number;
   isLoading: boolean;
+  /** True while an async endless-rail page is loading at the right edge. */
+  isLoadingMore?: boolean;
   /** Home is on screen (not a tab warm-up), so an impression is real. */
   isVisible: boolean;
   layout: DiscoverRailLayout;
@@ -253,17 +265,23 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   onPrefetchCollection: (collection: DiscoverCollection) => void;
   /** Every card is on show and the diner nears the end: fetch more for the row. */
   onReachEnd?: () => void;
+  hasMore?: boolean;
+  infiniteLoop?: boolean;
   onSeeAll: (collection: DiscoverCollection) => void;
   rail: DiscoverCollection;
   /** Reason line per dish id, for a palate-ordered rail. */
   reasons?: ReadonlyMap<string, string>;
+  /** Changes only when the rail should reset back to card 0 (e.g. area, chips, session refresh). */
+  resetKey?: string;
   seeAllLabel: string;
   title: string;
   titleBadge?: ReactNode;
   variant: DiscoverBiteCardVariant;
 }) {
-  const { palette, semanticSpacing, spacing } = useHungryTheme();
+  const { palette, radii, semanticSpacing, spacing } = useHungryTheme();
   const impressionSentRef = useRef(false);
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
   const scrollStyle = useMemo(
     () => ({ marginLeft: -semanticSpacing.screenEdge, width: layout.screenWidth }),
     [layout.screenWidth, semanticSpacing.screenEdge],
@@ -279,6 +297,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
     if (isLoading || cards.length === 0 || impressionSentRef.current) return;
     const firstPage = cards.slice(0, initialCount ?? cards.length);
     impressionSentRef.current = true;
+    useFeedFeedbackStore.getState().recordRailImpressions(firstPage.map((card) => card.dishId));
     trackAnalyticsEvent("discover_rail_impression", {
       surface: "home",
       rail,
@@ -292,15 +311,19 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
       trackAnalyticsEvent("discover_card_opened", {
         surface: "home",
         rail,
+        rail_id: rail,
         kind: "dish",
+        dish_id: bite.dishId,
+        venue_id: bite.venueId,
+        recommendation_id: bite.dishId,
         position: Math.max(
           0,
-          cards.findIndex((card) => card.id === bite.id),
+          cardsRef.current.findIndex((card) => card.id === bite.id),
         ),
       });
       onOpenBite(bite, cardButtonId);
     },
-    [cards, onOpenBite, rail],
+    [onOpenBite, rail],
   );
   const titleRow = (
     <>
@@ -363,7 +386,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
           horizontal
           showsHorizontalScrollIndicator={false}
           style={scrollStyle}
-          contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
+          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         >
           <DiscoverFoodRailLoadingSkeleton
             cardWidth={layout.cardWidth}
@@ -374,12 +397,27 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
       ) : cards.length ? (
         <PagedRailScrollView
           items={cards}
-          initialCount={initialCount ?? cards.length}
-          resetKey={rail}
+          initialCount={initialCount ?? RAIL_PAGE_SIZE}
+          resetKey={resetKey ?? rail}
           onReachEnd={onReachEnd}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          infiniteLoop={infiniteLoop}
+          getItemKey={(bite) => bite.dishId ?? bite.id}
           style={scrollStyle}
-          contentContainerStyle={{ gap: spacing[4], paddingHorizontal: semanticSpacing.screenEdge }}
-          {...railSnapProps(layout.cardWidth, spacing[4])}
+          contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
+          {...railSnapProps(layout.cardWidth, spacing[3])}
+          renderFooter={
+            isLoadingMore
+              ? () => (
+                  <Skeleton
+                    width={layout.cardWidth}
+                    height={layout.imageHeight + 76}
+                    borderRadius={radii.xl}
+                  />
+                )
+              : undefined
+          }
           renderItem={(bite, index) => (
             <DiscoverBiteCard
               key={`${rail}-${bite.id}`}

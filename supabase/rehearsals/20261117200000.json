@@ -1,0 +1,14 @@
+{
+  "version": "20261117200000",
+  "name": "20261117200000_ocr_ingestion_integrity",
+  "result": "pass",
+  "rehearsed_at": "2026-11-17T08:22:31Z",
+  "staging_ref": "uuylnktiipkmcweyqnpd",
+  "prod_schema_matched": true,
+  "git_sha": "6671e14b115c4ec4c01a40106e281fcf46b5fe39",
+  "up_sha256": "669e387da8ade41ffb876e87a6cf840f0608faa687289ab15ba8c5f79054445a",
+  "down_sha256": "654c1cfff95ed07d2fd8a9cc832f7b387889b576c85591916c479882737b54d1",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/ocr_ingestion_integrity.sql"]
+}

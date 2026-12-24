@@ -119,7 +119,12 @@ test.describe("home page walk", () => {
           expect(box).not.toBeNull();
           const gutter = box!.x;
           expect(gutter).toBeGreaterThan(8);
-          expect(Math.abs(width - (box!.x + box!.width) - gutter)).toBeLessThanOrEqual(2);
+          const refresh = page.getByTestId("home-refresh-button").first();
+          const refreshBox = (await refresh.isVisible().catch(() => false))
+            ? await refresh.boundingBox()
+            : null;
+          const rightEdge = refreshBox ? refreshBox.x + refreshBox.width : box!.x + box!.width;
+          expect(Math.abs(width - rightEdge - gutter)).toBeLessThanOrEqual(2);
         });
         await test.step("4. A dish is on the first screen", async () => {
           const firstDish = page.getByRole("button", { name: /, S\$\d+\.\d\d/ }).first();

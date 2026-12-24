@@ -23,7 +23,8 @@ type Props = NativeStackScreenProps<AuthStackParamList, "ResetPasswordSuccess">;
  */
 export function ResetPasswordSuccessScreen({ navigation, route }: Props) {
   const otherDevicesSignedOut = route.params?.otherDevicesSignedOut === true;
-  const { palette, radii, spacing } = useHungryTheme();
+  const { componentCornerCurve, componentRadii, componentSizes, palette, radii, spacing } =
+    useHungryTheme();
   const showToast = useUIStore((state) => state.showToast);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const setPasswordRecoveryInProgress = useSessionStore(
@@ -125,10 +126,17 @@ export function ResetPasswordSuccessScreen({ navigation, route }: Props) {
             void handleContinue();
           }}
           loading={isContinuing}
-          style={{ minHeight: 56 }}
+          style={{ minHeight: componentSizes.buttonMdMinHeight }}
         />
 
-        <View style={{ backgroundColor: palette.infoSoft, borderRadius: 16, padding: spacing[3] }}>
+        <View
+          style={{
+            backgroundColor: palette.infoSoft,
+            borderRadius: componentRadii.card,
+            borderCurve: componentCornerCurve.borderCurve,
+            padding: spacing[3],
+          }}
+        >
           <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
             If you didn&apos;t make this change, reset your password again and contact Hungry
             support.

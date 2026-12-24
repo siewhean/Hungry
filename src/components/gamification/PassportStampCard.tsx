@@ -9,6 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useEffect } from "react";
 
+import { AnimatedProgressBar } from "@/components/gamification/AnimatedProgressBar";
 import { AppText } from "@/components/ui/AppText";
 import { PassportStampBadge } from "@/components/gamification/PassportStampBadge";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -105,23 +106,14 @@ export function PassportStampCard({
       </View>
 
       <View style={{ gap: spacing[1] }}>
-        <View
-          style={[
-            styles.progressTrack,
-            { backgroundColor: palette.border, borderRadius: radii.pill },
-          ]}
-        >
-          <View
-            style={[
-              styles.progressFill,
-              {
-                backgroundColor: earned ? palette.orange : palette.amber,
-                borderRadius: radii.pill,
-                width: `${Math.min(progressFraction * 100, 100)}%`,
-              },
-            ]}
-          />
-        </View>
+        <AnimatedProgressBar
+          fraction={progressFraction}
+          minStarterFraction={0.08}
+          height={6}
+          fillColor={earned ? palette.orange : palette.amber}
+          trackColor={palette.border}
+          reduceMotion={shouldReduceMotion}
+        />
         <View style={styles.metaRow}>
           <AppText tone="muted" variant="micro">
             {earned ? "Stamped" : `${remainingForThisStamp} to next stamp`}

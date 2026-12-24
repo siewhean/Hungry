@@ -4,7 +4,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { PersonFollowPill, peopleLinksEnabled } from "@/components/social/PersonFollowPill";
-import { AppSymbol, AppText, Button, EmptyState } from "@/components/ui";
+import { AppSymbol, AppText, Button, EmptyState, Skeleton } from "@/components/ui";
 import { comparePalates } from "@/features/profile/tastePalette";
 import { tasteMatchLabel } from "@/features/social/relationship";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -90,7 +90,10 @@ export function TasteCompareScreen({ navigation, route }: Props) {
   return (
     <ProfileScreenShell title="Compare palates" testID="taste-compare-screen">
       {state === "loading" ? (
-        <View testID="taste-compare-loading" style={{ minHeight: 200 }} />
+        <View testID="taste-compare-loading" style={{ gap: spacing[3] }}>
+          <Skeleton width="100%" height={88} borderRadius={componentRadii.card} />
+          <Skeleton width="100%" height={140} borderRadius={componentRadii.card} />
+        </View>
       ) : state === "failed" ? (
         <EmptyState
           title="Couldn't compare palates"

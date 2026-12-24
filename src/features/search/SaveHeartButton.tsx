@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { Pressable, type StyleProp, type ViewStyle } from "react-native";
+import { type StyleProp, type ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
-import { AppSymbol } from "@/components/ui";
+import { AppSymbol, PressableScale } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
@@ -41,7 +41,7 @@ export function SaveHeartButton({
   }, [reduceMotion, saved, scale]);
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected: saved }}
@@ -60,6 +60,6 @@ export function SaveHeartButton({
           weight="medium"
         />
       </Animated.View>
-    </Pressable>
+    </PressableScale>
   );
 }

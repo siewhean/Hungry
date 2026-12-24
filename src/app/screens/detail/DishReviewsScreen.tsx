@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -13,8 +13,10 @@ import {
   sortReviews,
   type ReviewSort,
 } from "@/features/detail/dishReviewSummary";
+import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useDishReviewActions } from "@/features/detail/useDishReviewActions";
 import { isOwnReview } from "@/features/review/reviewEdit";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -35,10 +37,11 @@ const PAGE_SIZE = 50;
  * here, so it never grows into an endless scroll.
  */
 export function DishReviewsScreen({ navigation, route }: Props) {
-  const { spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const dishId = route.params?.dishId ?? "";
   const profile = useProfileStore((state) => state.profile);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
+  const requireAccount = useRequireAccount();
   const showToast = useUIStore((state) => state.showToast);
   const [dish, setDish] = useState<DishDetail>();
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -79,11 +82,12 @@ export function DishReviewsScreen({ navigation, route }: Props) {
     if (!dishId) return () => undefined;
     setStatus("loading");
     getHungryService()
-      .reviews.listRecentReviews({ dishIds: [dishId], limit: PAGE_SIZE })
-      .then((entries) => {
+      .reviews.listRecentReviewsPage({ dishIds: [dishId], limit: PAGE_SIZE })
+      .then((page) => {
         if (!active) return;
-        setReviews(entries.map((entry) => entry.review));
-        setHasMore(entries.length === PAGE_SIZE);
+        setReviews(page.entries.map((entry) => entry.review));
+        setHasMore(page.hasMore);
+        nextCursorRef.current = page.nextCursor;
         setStatus("ready");
       })
       .catch((error) => {
@@ -95,27 +99,33 @@ export function DishReviewsScreen({ navigation, route }: Props) {
     };
   }, [dishId, reloadKey]);
 
+  const nextCursorRef = useRef<{ before: string; beforeId: string } | undefined>(undefined);
+
   const loadMore = () => {
+    const cursor = nextCursorRef.current;
     const last = reviews[reviews.length - 1];
-    if (!last?.createdAt || isLoadingMore) return;
+    const before = cursor?.before ?? last?.createdAt;
+    const beforeId = cursor?.beforeId ?? last?.id;
+    if (!before || isLoadingMore) return;
     setIsLoadingMore(true);
     getHungryService()
-      .reviews.listRecentReviews({
+      .reviews.listRecentReviewsPage({
         dishIds: [dishId],
         limit: PAGE_SIZE,
         // Both cursor parts: reviews sharing the boundary timestamp are not skipped.
-        before: last.createdAt,
-        beforeId: last.id,
+        before,
+        beforeId,
       })
-      .then((entries) => {
+      .then((page) => {
         setReviews((current) => {
           const known = new Set(current.map((review) => review.id));
           return [
             ...current,
-            ...entries.map((entry) => entry.review).filter((review) => !known.has(review.id)),
+            ...page.entries.map((entry) => entry.review).filter((review) => !known.has(review.id)),
           ];
         });
-        setHasMore(entries.length === PAGE_SIZE);
+        setHasMore(page.hasMore);
+        nextCursorRef.current = page.nextCursor;
       })
       .catch((error) => {
         reportError(error, { screen: "DishReviews", action: "load_more_reviews", dishId });
@@ -137,8 +147,15 @@ export function DishReviewsScreen({ navigation, route }: Props) {
       <Screen title={dish ? `Reviews · ${dish.name}` : "Reviews"}>
         <View style={{ gap: spacing[3] }} testID="dish-reviews-screen">
           {status === "loading" ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-              <ActivityIndicator />
+            <View
+              style={{
+                alignItems: "center",
+                flexDirection: "row",
+                gap: spacing[2],
+                paddingVertical: spacing[4],
+              }}
+            >
+              <ActivityIndicator color={palette.orangeControl} />
               <AppText variant="bodySmall" tone="secondary">
                 Loading reviews...
               </AppText>
@@ -158,6 +175,25 @@ export function DishReviewsScreen({ navigation, route }: Props) {
             <EmptyState
               title="No written reviews yet"
               body="Ratings without words are counted on the dish page."
+              ctaLabel={dishId ? "Write a review" : undefined}
+              onPress={
+                dishId
+                  ? () => {
+                      if (
+                        !requireAccount("Sign in to review this dish.", {
+                          name: "ReviewStack",
+                          params: { screen: "ReviewMain", params: { dishId } },
+                        })
+                      ) {
+                        return;
+                      }
+                      navigation.navigate("ReviewStack", {
+                        screen: "ReviewMain",
+                        params: { dishId },
+                      });
+                    }
+                  : undefined
+              }
             />
           ) : (
             <>
@@ -176,6 +212,28 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                 anyPhotos={reviews.some((review) => (review.photos?.length ?? 0) > 0)}
                 showTools
               />
+              {FEATURE_FLAGS.reviewCreationEnabled && dishId ? (
+                <Button
+                  label="Write a review"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    const params = { dishId, ...(dish?.venueId ? { venueId: dish.venueId } : {}) };
+                    if (
+                      !requireAccount("Sign in to write a review.", {
+                        name: "ReviewStack",
+                        params: { screen: "ReviewMain", params },
+                      })
+                    ) {
+                      return;
+                    }
+                    navigation.navigate("ReviewStack", {
+                      screen: "ReviewMain",
+                      params,
+                    });
+                  }}
+                />
+              ) : null}
               {shown.length === 0 ? (
                 <AppText variant="bodySmall" tone="secondary">
                   No reviews with photos yet.

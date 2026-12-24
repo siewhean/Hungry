@@ -6,6 +6,7 @@ import {
   RECENT_PENALTY,
   RECENT_SHOWN_LIMIT,
   rememberShown,
+  rotateFreshOrder,
   seededUnit,
   varyOrder,
 } from "./homeVariety";
@@ -70,4 +71,30 @@ test("rememberShown puts the newest first, drops repeats and keeps the limit", (
   assert.deepEqual(rememberShown(["a", "b", "c"], ["c", "d"]), ["c", "d", "a", "b"]);
   const many = Array.from({ length: RECENT_SHOWN_LIMIT + 10 }, (_, index) => `x${index}`);
   assert.equal(rememberShown([], many).length, RECENT_SHOWN_LIMIT);
+});
+
+test("rotateFreshOrder puts unseen dishes first across consecutive refreshes with zero top-6 repeats", () => {
+  const pool = Array.from({ length: 18 }, (_, index) => `dish-${index}`);
+  let seen: string[] = [];
+
+  const round1 = rotateFreshOrder(pool, idOf, { seed: 101, seenOrder: seen }).slice(0, 6);
+  seen = rememberShown(seen, round1);
+  const round2 = rotateFreshOrder(pool, idOf, { seed: 202, seenOrder: seen }).slice(0, 6);
+  seen = rememberShown(seen, round2);
+  const round3 = rotateFreshOrder(pool, idOf, { seed: 303, seenOrder: seen }).slice(0, 6);
+
+  const allShown = [...round1, ...round2, ...round3];
+  assert.equal(new Set(allShown).size, 18, "all 3 batches of 6 should be completely distinct");
+});
+
+test("rotateFreshOrder resurfaces oldest-seen dishes first once the pool is exhausted", () => {
+  const pool = ["a", "b", "c", "d", "e", "f"];
+  const seenOrder = ["e", "f", "c", "d", "a", "b"];
+  const rotated = rotateFreshOrder(pool, idOf, { seed: 77, seenOrder });
+  assert.deepEqual(new Set(rotated.slice(0, 2)), new Set(["a", "b"]));
+  assert.deepEqual(new Set(rotated.slice(-2)), new Set(["e", "f"]));
+});
+
+test("rotateFreshOrder with seed 0 returns order untouched", () => {
+  assert.deepEqual(rotateFreshOrder(ids, idOf, { seed: 0, seenOrder: ids.slice(0, 5) }), ids);
 });

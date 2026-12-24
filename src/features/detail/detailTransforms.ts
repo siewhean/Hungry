@@ -1,5 +1,5 @@
 import type { RecentReviewFeedEntry } from "@/lib/services/types";
-import type { DishDetail } from "@/types/domain";
+import type { DishDetail, Review } from "@/types/domain";
 
 export interface StallCommunityReview {
   id: string;
@@ -17,6 +17,9 @@ export interface StallCommunityReview {
   merchantReply?: { text: string; repliedAt: string };
   /** Signed review photo URLs. */
   photos: string[];
+  photoThumbnails?: Review["photoThumbnails"];
+  editedAt?: string;
+  moderationState?: Review["moderationState"];
   helpfulCount?: number;
   viewerFoundHelpful?: boolean;
 }
@@ -54,6 +57,9 @@ export function deriveStallCommunityReviews(
           avatarUrl: review.authorAvatarUrl,
           merchantReply: review.merchantReply,
           photos: review.photos ?? [],
+          photoThumbnails: review.photoThumbnails,
+          editedAt: review.editedAt,
+          moderationState: review.moderationState,
           helpfulCount: review.helpfulCount,
           viewerFoundHelpful: review.viewerFoundHelpful,
         }) satisfies StallCommunityReview,

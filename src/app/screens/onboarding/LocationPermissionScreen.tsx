@@ -1,11 +1,17 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { AppState, Linking, Pressable, ScrollView, View } from "react-native";
+import { AppState, Linking, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Compass, Star, UtensilsCrossed } from "lucide-react-native";
 import { useEffect, useState } from "react";
 
-import { AppText, Button, Card } from "@/components/ui";
-import { AccessibleImage } from "@/components/ui/AccessibleImage";
+import { Mascot } from "@/components/onboarding/Mascot";
+import {
+  AppSymbol,
+  type AppSymbolName,
+  AppText,
+  Button,
+  Card,
+  CircularGlassButton,
+} from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -19,36 +25,33 @@ import {
   ONBOARDING_ACTIONS_GAP,
   ONBOARDING_ACTIONS_HORIZONTAL_PADDING,
 } from "./layoutConstants";
-import { AppSymbol } from "@/components/ui/AppSymbol";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "LocationPermission">;
-
-const locationPermissionsGraphic = require("../../../../assets/images/location-permissions-graphic.png");
 
 const FEATURE_ROWS = [
   {
     key: "nearby",
     title: "Nearby dish discovery",
     description: "Find trending laksa or hidden gem pastries just steps away.",
-    icon: UtensilsCrossed,
-    iconTone: "orange",
-    iconBgTone: "orangeLight",
+    icon: "dish" as AppSymbolName,
+    iconTone: "orangeText" as const,
+    iconBgTone: "orangeLight" as const,
   },
   {
     key: "navigation",
     title: "Directions",
     description: "Open directions to a stall's centre or mall in your maps app.",
-    icon: Compass,
-    iconTone: "warning",
-    iconBgTone: "amberLight",
+    icon: "directions" as AppSymbolName,
+    iconTone: "warningText" as const,
+    iconBgTone: "amberLight" as const,
   },
   {
     key: "favourites",
     title: "Local favourites",
     description: "See what diners near you rate highly right now.",
-    icon: Star,
-    iconTone: "textSecondary",
-    iconBgTone: "bgSoft",
+    icon: "rating" as AppSymbolName,
+    iconTone: "textSecondary" as const,
+    iconBgTone: "bgSoft" as const,
   },
 ] as const;
 
@@ -59,7 +62,7 @@ const COMPACT_ROW_TITLES: Record<string, string> = {
 };
 
 export function LocationPermissionScreen({ navigation }: Props) {
-  const { palette, radii, shadows, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const grantLocation = useLocationStore((state) => state.grantLocation);
   const manualLocation = useLocationStore((state) => state.manualLocation);
   const [isContinuing, setIsContinuing] = useState(false);
@@ -165,13 +168,14 @@ export function LocationPermissionScreen({ navigation }: Props) {
             alignItems: "center",
             backgroundColor: palette.bg,
             flexDirection: "row",
+            gap: spacing[2],
             minHeight: 56,
             paddingHorizontal: spacing[3],
             paddingVertical: spacing[2],
           }}
         >
-          <Pressable
-            accessibilityRole="button"
+          <CircularGlassButton
+            icon="back"
             accessibilityLabel="Back to welcome"
             accessibilityHint="Returns to the welcome screen"
             onPress={() => {
@@ -181,16 +185,10 @@ export function LocationPermissionScreen({ navigation }: Props) {
                 navigation.navigate("OnboardingWelcome");
               }
             }}
-            style={{
-              alignItems: "center",
-              borderRadius: radii.pill,
-              height: 44,
-              justifyContent: "center",
-              width: 44,
-            }}
-          >
-            <AppSymbol name="back" size={22} weight="medium" color={palette.text} />
-          </Pressable>
+          />
+          <View style={{ flex: 1 }}>
+            <OnboardingProgress step="location" />
+          </View>
         </View>
 
         {/* The content scrolls (large text sizes); the buttons stay pinned below it. */}
@@ -200,23 +198,14 @@ export function LocationPermissionScreen({ navigation }: Props) {
           contentContainerStyle={{
             gap: spacing[3],
             paddingHorizontal: spacing[3],
-            paddingTop: spacing[3],
-            paddingBottom: 16,
+            paddingTop: spacing[2],
+            paddingBottom: spacing[6],
           }}
         >
-          <OnboardingProgress step="location" />
           <View style={{ gap: spacing[2] }}>
-            <AccessibleImage
-              source={locationPermissionsGraphic}
-              contentFit="contain"
-              decorative
-              style={{
-                alignSelf: "center",
-                height: compact ? 72 : 96,
-                width: "100%",
-                maxWidth: 230,
-              }}
-            />
+            <View style={{ alignItems: "center" }}>
+              <Mascot pose="clipboard" size={compact ? 104 : 132} testID="location-bao-mascot" />
+            </View>
             <OnboardingHeader
               title="Discover the best bites around you."
               subtitle="We use your location to show stalls near you. You can change it anytime."
@@ -263,7 +252,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
               label="Open settings"
               accessibilityHint="Opens Settings to turn on location for Hungry"
               onPress={openSettings}
-              style={shadows.floating}
+              variant="secondary"
             />
           ) : (
             <Button
@@ -273,7 +262,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
               }
               onPress={onContinue}
               loading={isContinuing}
-              style={shadows.floating}
+              variant={manualLocation ? "primary" : "secondary"}
             />
           )}
           {/* An area is picked, so Continue leads; Settings stays one tap away. */}
@@ -306,14 +295,14 @@ export function LocationPermissionScreen({ navigation }: Props) {
 }
 
 function FeatureCard({
-  icon: Icon,
+  icon,
   iconTone,
   iconBgTone,
   title,
   description,
 }: {
-  icon: typeof UtensilsCrossed;
-  iconTone: "orange" | "warning" | "textSecondary";
+  icon: AppSymbolName;
+  iconTone: "orangeText" | "warningText" | "textSecondary";
   iconBgTone: "orangeLight" | "amberLight" | "bgSoft";
   title: string;
   description: string;
@@ -329,7 +318,7 @@ function FeatureCard({
         flexDirection: "row",
         alignItems: "center",
         gap: spacing[3],
-        minHeight: description ? 78 : 56,
+        minHeight: description ? spacing[20] - spacing[0.5] : 56,
         padding: spacing[3],
       }}
     >
@@ -343,7 +332,7 @@ function FeatureCard({
           width: 44,
         }}
       >
-        <Icon color={palette[iconTone]} size={20} />
+        <AppSymbol name={icon} color={palette[iconTone]} size={20} />
       </View>
       <View style={{ flex: 1, gap: spacing[1] }}>
         <AppText variant="bodyBold">{title}</AppText>

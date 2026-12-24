@@ -154,17 +154,20 @@ All P0 blockers resolved. All static predeploy gates pass.
 | `/guides/[guideSlug]` | Public SEO | Public | No | Conditional | Static guide content | Medium | Noindex thin guides |
 | `/home` | App link fallback | Public | No | No | None (redirects to `/`) | Low | Weekly picks push opens the app; web visitors go home |
 | `/hawker-centres/[centreSlug]` | Public SEO | Public | No | Conditional | Supabase/public fallback content | Medium | Noindex if thin or unsupported facts |
+| `/i/[handle]` | Public share preview | Public | No | No (noindex) | public_profiles (RLS: public accounts only) | Low | Invite link preview; redirects to app |
 | `/join-waitlist` | Public form | Public | No | Yes | Static form + `/api/waitlist` | Medium | Validate client and API payloads |
 | `/malls/[mallSlug]/food` | Public SEO | Public | No | Conditional | Supabase/public fallback content | Medium | Noindex if thin or unsupported facts |
 | `/portfolio/[id]` | Public share preview | Public | No | No (noindex) | get_public_portfolio RPC (public lists only) | Medium | Uncached so private lists disappear at once |
 | `/post/[id]` | Public share preview | Public | No | No (noindex) | None (opens the app) | Low | Fallback for shared post links without the app |
 | `/user/[id]` | Public share preview | Public | No | No (noindex) | public_profiles (RLS: public accounts only) | Low | Uncached so a profile made private disappears at once |
+| `/u/[handle]` | Public share preview | Public | No | No (noindex) | public_profiles (RLS: public accounts only) | Low | Public handle profile preview |
 | `/privacy` | Public legal | Public | No | Yes | Legal copy | Medium | Keep provider claims accurate |
 | `/singapore` | Public SEO | Public | No | Yes | Static Singapore index | Low | Keep public and cached |
 | `/singapore/[area]/[dish]` | Public SEO | Public | No | Conditional | Supabase/public fallback content | Medium | No fake ratings/hours |
 | `/singapore/[area]/food` | Public SEO | Public | No | Conditional | Supabase/public fallback content | Medium | Noindex if thin |
 | `/singapore/mrt/[station]/food` | Public SEO | Public | No | Conditional | Supabase/public fallback content | Medium | Noindex if thin |
 | `/review/[id]` | Public share preview | Public | No | No (noindex) | Supabase anon REST (RLS) | Low | Shared review links; shows only the public review text and dish |
+| `/reviews` | App link fallback | Public | No | No | None (opens the app) | Low | Reviews tab deep link fallback |
 | `/stall/[id]` | Public share preview | Public | No | No (noindex) | Supabase anon REST (RLS) | Medium | Shared app links; no private data |
 | `/stalls/[stallSlug]` | Public SEO | Public | No | Conditional | Supabase/public fallback content | Medium | No fake verification |
 | `/terms` | Public legal | Public | No | Yes | Legal copy | Medium | Keep legal copy reviewed |
@@ -177,6 +180,7 @@ All P0 blockers resolved. All static predeploy gates pass.
 | `/merchant/menu/ocr-drafts` | Merchant private | Private | Yes | No | Merchant shell/API | High | Server middleware block + noindex headers |
 | `/merchant/profile` | Merchant private | Private | Yes | No | Merchant API/session | High | Server middleware block + noindex headers |
 | `/merchant/promotions` | Merchant private | Private | Yes | No | Merchant shell/API | High | Server middleware block + noindex headers |
+| `/merchant/reset-password` | Merchant auth | Public | No | No | Auth form/API | Medium | Public auth route, noindex |
 | `/merchant/reviews` | Merchant private | Private | Yes | No | Merchant shell/API | High | Server middleware block + noindex headers |
 | `/merchant/settings` | Merchant private | Private | Yes | No | Merchant shell/API | High | Server middleware block + noindex headers |
 | `/merchant/signup` | Merchant auth | Public | No | No | Auth form/API | Medium | Public auth route, noindex |
@@ -202,6 +206,7 @@ All P0 blockers resolved. All static predeploy gates pass.
 | `/api/merchant/menu/[dishId]` | API private | Private | Yes | No | Supabase merchant data | High | Auth + CSRF + outlet scope + audit log |
 | `/api/merchant/overview` | API private | Private | Yes | No | Supabase merchant data | High | Auth + rate limit |
 | `/api/merchant/profile` | API private | Private | Yes | No | Supabase merchant data | High | Auth + CSRF + outlet scope + audit log |
+| `/api/merchant/reset-password` | API public auth | Public | No | No | Merchant auth service | Medium | Validate token + payload + rate limit |
 | `/api/merchant/session` | API private | Private | Yes | No | Merchant session | Medium | Auth + rate limit |
 | `/api/merchant/signup` | API public auth | Public | No | No | Merchant auth service | High | Validate payload + rate limit |
 | `/api/merchant/verification` | API private | Private | Yes | No | Supabase merchant data | High | Auth + CSRF + audit log |
@@ -210,7 +215,7 @@ All P0 blockers resolved. All static predeploy gates pass.
 | `/api/console/merchants` | API private | Private | Yes | No | Supabase console data | High | Admin auth + redaction |
 | `/api/console/merchants/[outletId]/verification` | API private | Private | Yes | No | Supabase console mutation | High | Admin auth + UUID validation + audit log |
 | `/api/console/claims/[claimId]` | API private | Private | Yes | No | Supabase console mutation | High | Ops auth + CSRF header + UUID validation + rate limit + audit log; approval runs approve_merchant_claim (service role) |
-| `/api/console/dish-drafts/[draftId]` | API private | Private | Yes | No | Supabase console mutation | High | Ops auth + CSRF header + UUID validation + rate limit + audit log; publish writes one dish (service role) and marks the draft promoted only if it is still open |
+| `/api/console/dish-drafts/[draftId]` | API private | Private | Yes | No | Supabase console mutation | High | Ops auth + CSRF header + JSON/UUID validation + rate limit + audit log; acceptance/publish writes/promotes dish (service role) |
 | `/api/console/summary` | API private | Private | Yes | No | Supabase console data | High | Admin auth + redaction |
 | `/api/console/team` | API private | Private | Yes | No | Console admin membership | High | Admin role + CSRF + JSON validation + rate limit |
 | `/api/console/team/[memberId]` | API private | Private | Yes | No | Console admin membership mutation | High | Admin role + CSRF + validation + rate limit |

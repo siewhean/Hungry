@@ -179,10 +179,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
     setState("loading");
     setAttempt((current) => current + 1);
   }, []);
-  const goHome = useCallback(
-    () => navigation.navigate("MainTabs", { screen: "Review" }),
-    [navigation],
-  );
+  const goHome = useCallback(() => navigation.navigate("Reviews"), [navigation]);
   const refreshSafety = useCallback(() => setSafetyVersion((current) => current + 1), []);
 
   const ownReviewEditor = useOwnReviewEditor({
@@ -205,7 +202,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
   const portfolioLabels = useReviewPortfolioLabels(review ? [review.id] : []);
   const portfolioLabel = review ? portfolioLabels.get(review.id) : undefined;
   const hidden = review && isContentHiddenForSession({ id: review.id, authorId: review.authorId });
-  const isOwn = Boolean(review?.authorId && review.authorId === viewerId);
+  const isOwn = Boolean(viewerId && review?.authorId && review.authorId === viewerId);
   const returnRoute = useMemo(() => ({ name: "ReviewDetail", params: { reviewId } }), [reviewId]);
 
   const openMenu = useCallback(() => {
@@ -279,7 +276,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
       {
         kind: "review",
         id: review.id,
-        message: `${review.authorName} reviewed ${entry.dishName} at ${entry.venueName} on Hungry`,
+        message: `${review.authorName} reviewed ${entry.dishName}${entry.venueName ? ` at ${entry.venueName}` : ""} on Hungry`,
         url: webShareUrl("review", review.id),
       },
       "system_share",
@@ -375,7 +372,19 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
 
         {portfolioLabel ? (
           <View style={{ alignItems: "flex-start" }}>
-            <PortfolioLabel label={portfolioLabel} authorName={review.authorName} />
+            <PortfolioLabel
+              label={portfolioLabel}
+              authorName={review.authorName}
+              onPress={
+                review.authorId
+                  ? () =>
+                      navigation.navigate("UserProfile", {
+                        authorId: review.authorId,
+                        authorName: review.authorName,
+                      })
+                  : undefined
+              }
+            />
           </View>
         ) : null}
 
@@ -388,7 +397,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           key={review.id}
           review={review}
           isOwn={isOwn}
-          rating={review.rating}
+          rating={review.rating > 0 ? review.rating : undefined}
           returnRoute={returnRoute}
           onRemoved={refreshSafety}
         />
@@ -427,7 +436,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           ) : null}
         </View>
 
-        <AppText variant="body">{review.text}</AppText>
+        {review.text.trim() ? <AppText variant="body">{review.text}</AppText> : null}
 
         {review.tags.length > 0 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
@@ -477,12 +486,23 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           <Button
             label="I had this too"
             variant="secondary"
-            onPress={() =>
+            onPress={() => {
+              if (
+                !requireAccount("Sign in to review this dish.", {
+                  name: "ReviewStack",
+                  params: {
+                    screen: "ReviewMain",
+                    params: { dishId: entry.dishId, venueId: entry.venueId || undefined },
+                  },
+                })
+              ) {
+                return;
+              }
               navigation.navigate("ReviewStack", {
                 screen: "ReviewMain",
                 params: { dishId: entry.dishId, venueId: entry.venueId || undefined },
-              })
-            }
+              });
+            }}
           />
         )}
       </View>

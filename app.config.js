@@ -29,6 +29,9 @@ const RELEASED_ANDROID_BLOCKED_PERMISSIONS = [
   "android.permission.SYSTEM_ALERT_WINDOW",
   "android.permission.USE_BIOMETRIC",
   "android.permission.USE_FINGERPRINT",
+  "android.permission.POST_NOTIFICATIONS",
+  "android.permission.RECEIVE_BOOT_COMPLETED",
+  "com.google.android.gms.permission.AD_ID",
 ];
 
 // @rnmapbox/maps ships in released builds (owner decision 2026-10-25): the Home map needs real tiles.
@@ -37,6 +40,7 @@ const RELEASED_NATIVE_MODULES = new Set(["expo-dev-client", "expo-video"]);
 
 const RELEASED_INFO_PLIST_KEYS = [
   "DEV_CLIENT_TRY_TO_LAUNCH_LAST_BUNDLE",
+  "NSAllowsLocalNetworking",
   "NSBonjourServices",
   "NSLocalNetworkUsageDescription",
   "NSLocationAlwaysUsageDescription",

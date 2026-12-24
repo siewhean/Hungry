@@ -241,7 +241,7 @@ export function ReviewHistoryScreen({ navigation }: Props) {
             }}
           >
             <View style={{ alignItems: "center", gap: spacing[1] }}>
-              <AppText variant="h1" testID="review-history-count">
+              <AppText variant="displaySm" testID="review-history-count">
                 {reviewedCount}
               </AppText>
               <AppText variant="micro" tone="secondary">
@@ -254,7 +254,7 @@ export function ReviewHistoryScreen({ navigation }: Props) {
                 <View style={{ alignItems: "center", gap: spacing[1] }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
                     <AppSymbol name="rating" size={18} color={palette.starStroke} />
-                    <AppText variant="h1">{averageRating}</AppText>
+                    <AppText variant="displaySm">{averageRating}</AppText>
                   </View>
                   <AppText variant="micro" tone="secondary">
                     Average rating

@@ -181,8 +181,15 @@ export interface VenueSummary {
   longitude?: number;
   /** Metres from the search point; set only on stalls read from the discovery feed. */
   distanceMeters?: number;
+  /** The stall's catalogue building type (e.g., "hawker_centre", "mall"). */
+  buildingType?: string;
   /** The catalogue's cuisine tags ("thai", "coffee_shop"); set on stalls read from the discovery feed. */
   cuisineTags?: string[];
+  /** The stall's own dietary tags ("halal" for a MUIS certified stall), from the stall header read. */
+  dietaryTags?: string[];
+  /** Catalog Google rating and review count when present. */
+  googleRating?: number;
+  googleReviewCount?: number;
 }
 
 /** What the Passport needs to know about a stall to decide which stamps it counts toward. */
@@ -270,6 +277,10 @@ export interface DishSummary {
   floor: string;
   name: string;
   foodTypeTag?: string;
+  /** Canonical food category (e.g., "Mains", "Bakery & Desserts", "Drinks"). */
+  foodCategory?: string;
+  /** The stall's building type (e.g., "hawker_centre", "mall"). */
+  buildingType?: string;
   /** Main, Side, Drink or Dessert & bakery; only the dish search returns it. */
   course?: string;
   /** Cuisine tags of the dish and its stall; only the dish search returns them. */
@@ -960,6 +971,7 @@ export interface PortfolioItem {
 /** A public list as anyone with the link sees it (get_public_portfolio). */
 export interface PublicPortfolio {
   id: string;
+  ownerId?: string;
   name: string;
   description?: string;
   ownerDisplayName?: string;
@@ -1432,10 +1444,11 @@ export interface PrivacyConsents {
 
 /** Per-user push settings. Hours are Singapore time (0-23); quiet hours wrap past midnight. */
 export interface PushPreferences {
+  pushEnabled: boolean;
   stallUpdates: boolean;
   /** Weekly "Your new picks are ready" push. Off until the user turns it on (App Review 4.5.4). */
   weeklyPicks: boolean;
-  /** Lunch (11:30) and dinner (17:30) suggestion pushes. Off unless the user turns them on. */
+  /** Dish suggestions at saved mealtimes. Off unless the user turns them on. */
   mealtimeSuggestions: boolean;
   /** Follow-request pushes (notification_preferences.social_activity). On unless the user opts out. */
   socialActivity: boolean;
@@ -1445,6 +1458,7 @@ export interface PushPreferences {
 }
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
+  pushEnabled: false,
   stallUpdates: false,
   weeklyPicks: false,
   mealtimeSuggestions: false,

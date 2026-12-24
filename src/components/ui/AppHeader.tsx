@@ -1,17 +1,12 @@
 import type { ReactNode } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type TextStyle,
-  type ViewStyle,
-} from "react-native";
+import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 
+import { tapHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "./AppSymbol";
 import { AppText } from "./AppText";
+import { PressableScale } from "./PressableScale";
 
 interface AppHeaderProps {
   title?: string;
@@ -50,14 +45,15 @@ export function AppHeader({
   const resolvedOnBackPress = onBackPress ?? (() => navigation.goBack());
 
   const renderLeft = shouldShowBack ? (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel="Go back"
+      haptic
       onPress={resolvedOnBackPress}
       style={styles.backButton}
     >
       <AppSymbol name="back" size={backIconSize} weight="medium" color={palette.text} />
-    </Pressable>
+    </PressableScale>
   ) : (
     left
   );

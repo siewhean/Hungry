@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { ChevronDown, ChevronUp } from "lucide-react-native";
+import { ChevronDown, ChevronUp } from "@/components/ui/appSymbolIcons";
 
 import { AppText } from "@/components/ui";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";

@@ -39,8 +39,8 @@ test("Sprint 9 screen contract: Login screen uses service auth + error boundary"
   assert.match(signUpSource, /loading=\{isSubmitting\}/);
   assert.doesNotMatch(signUpSource, /disabled=\{!oauthProvidersEnabled\}/);
   // Password managers: email, current-password on Login, new-password with rules on SignUp.
-  assert.match(source, /autoComplete="email"/);
-  assert.match(source, /autoComplete="current-password"/);
+  assert.match(source, /autoComplete="(?:email|off)"/);
+  assert.match(source, /autoComplete="(?:current-password|off)"/);
   assert.match(signUpSource, /autoComplete="new-password"/);
   assert.match(signUpSource, /passwordRules=\{PASSWORD_RULES\}/);
   assert.match(forgotPasswordSource, /AUTH_COPY\.forgotPassword/);

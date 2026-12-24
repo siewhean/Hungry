@@ -1,8 +1,8 @@
 import type { PropsWithChildren, ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Screen, AppText, HungryLogo, AppSymbol } from "@/components/ui";
+import { Screen, AppText, HungryLogo, CircularGlassButton } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { HUNGRY_LOGO_STANDARD_SIZE } from "@/constants/brandAssets";
 import { useKeyboardRevealFocusedInput } from "@/hooks/useKeyboardRevealFocusedInput";
@@ -81,21 +81,12 @@ export function AuthScreenShell({
             style={{ gap, paddingVertical: spacing[3], marginTop: spacing[3] }}
           >
             {onBack ? (
-              <Pressable
-                accessibilityRole="button"
+              <CircularGlassButton
+                icon="back"
                 accessibilityLabel={backLabel}
                 onPress={onBack}
-                hitSlop={8}
-                style={{
-                  alignItems: "center",
-                  alignSelf: "flex-start",
-                  justifyContent: "center",
-                  minHeight: componentSizes.touchTarget,
-                  minWidth: componentSizes.touchTarget,
-                }}
-              >
-                <AppSymbol name="back" color={palette.text} size={22} />
-              </Pressable>
+                style={{ alignSelf: "flex-start" }}
+              />
             ) : null}
             <View style={{ alignItems: "center", gap: titleGap, marginBottom: innerGap }}>
               <HungryLogo

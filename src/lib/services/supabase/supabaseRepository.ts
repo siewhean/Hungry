@@ -1,3 +1,9 @@
+import {
+  publishCatalogInvalidation,
+  registerCatalogCacheInvalidator,
+} from "@/lib/services/supabase/catalogInvalidationBus";
+import { repairCatalogueText } from "@/lib/services/catalogText";
+import { stripDeliveryPriceNote } from "@/features/detail/dishDescription";
 import { toHalalStatus, toPriceBasis } from "@/features/detail/priceBasis";
 import { runRecommendationPipeline } from "@/lib/ai/tasteEngine";
 import { getDistanceMetersFromBuildingId } from "@/lib/geo/distance";
@@ -8,6 +14,7 @@ import {
   catalogRequestScope,
   requireCurrentCatalogScope,
 } from "@/lib/services/catalogReads";
+import { isRetryableReadFailure } from "@/lib/services/networkPolicy";
 import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import { catalogNow, recordCatalogRpc } from "@/lib/monitoring/catalogPerformance";
 import { validateOpeningSchedule } from "@/utils/openingSchedule";
@@ -149,9 +156,14 @@ function catalogDisplayImageUrl(row: Row, urlKey = "image_url"): string {
   const sourceUrl = toString(row.media_source_url);
   if (!toBool(row.media_approved_for_display)) return "";
   if (
-    !["merchant_owned", "operator_owned", "user_submitted", "permitted_api", "licensed"].includes(
-      rightsStatus,
-    )
+    ![
+      "merchant_owned",
+      "operator_owned",
+      "user_submitted",
+      "permitted_api",
+      "licensed",
+      "brand_official",
+    ].includes(rightsStatus)
   ) {
     return "";
   }
@@ -180,6 +192,12 @@ function mapTasteVector(row?: Row): TasteVector | undefined {
     rich: toNumber(row.rich, 5),
     aromatic: toNumber(row.aromatic, 5),
   };
+}
+
+let catalogEpoch = 0;
+
+export function getCatalogEpoch(): number {
+  return catalogEpoch;
 }
 
 let hydrated = false;
@@ -256,7 +274,7 @@ const CACHED_POST_LIMIT = 100;
 function mapBuilding(row: Row): BuildingSummary {
   return {
     id: toString(row.id),
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     type: (toString(row.building_type) as BuildingSummary["type"]) || "hawker_centre",
     coordinate: {
       latitude: toNumber(row.latitude),
@@ -275,7 +293,7 @@ function mapVenue(row: Row): VenueSummary {
   return {
     id: toString(row.id),
     buildingId: toString(row.building_id),
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     unitNumber: toString(row.unit_number),
     floor: toString(row.floor),
     isOpen: toBool(row.is_open, false),
@@ -287,10 +305,13 @@ function mapVenue(row: Row): VenueSummary {
     planningArea: toString(row.planning_area) || undefined,
     imageUrl: catalogDisplayImageUrl(row) || undefined,
     logoUrl: toString(row.logo_url) || undefined,
-    buildingName: toString(row.building_name) || undefined,
+    buildingName: repairCatalogueText(toString(row.building_name)) || undefined,
     address: toString(row.address) || undefined,
     postalCode: toString(row.postal_code) || undefined,
     openingSchedule: toVenueOpeningSchedule(row.opening_schedule),
+    ...(toStringArray(row.dietary_tags).length
+      ? { dietaryTags: toStringArray(row.dietary_tags) }
+      : {}),
   };
 }
 
@@ -304,7 +325,7 @@ function mapDish(row: Row, venue?: VenueSummary, presentation?: DishPresentation
     venueName: venue?.name ?? "",
     unitNumber: venue?.unitNumber ?? "",
     floor: venue?.floor ?? "",
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     foodTypeTag: toString(row.food_type) || undefined,
     ...(row.course ? { course: toString(row.course) } : {}),
     ...(toStringArray(row.cuisine_tags).length
@@ -332,7 +353,8 @@ function mapDish(row: Row, venue?: VenueSummary, presentation?: DishPresentation
     tasteConfidence: presentation?.tasteConfidence,
     dietaryFlags: presentation?.dietaryFlags ?? [],
     gallery: gallery.length > 0 ? gallery : imageUrl ? [imageUrl] : [],
-    description: toString(row.description) || undefined,
+    description:
+      stripDeliveryPriceNote(repairCatalogueText(toString(row.description))) || undefined,
     mustOrder: toBool(row.must_order),
     availabilityFlags: toStringArray(row.availability_flags),
     reviews: [],
@@ -437,7 +459,7 @@ function mapRpcVenue(row: Row): VenueSummary {
   return {
     id: toString(row.venue_id),
     buildingId: toString(row.building_id),
-    name: toString(row.name),
+    name: repairCatalogueText(toString(row.name)),
     unitNumber: toString(row.unit_number),
     floor: toString(row.floor),
     isOpen: toBool(row.is_open, false),
@@ -459,9 +481,25 @@ function mapRpcVenue(row: Row): VenueSummary {
     address: toString(row.address, toString(building.address)) || undefined,
     postalCode: toString(row.postal_code, toString(building.postalCode)) || undefined,
     openingSchedule: toVenueOpeningSchedule(row.opening_schedule),
-    latitude: toOptionalCoordinate(row.latitude),
-    longitude: toOptionalCoordinate(row.longitude),
+    ...(toStringArray(row.cuisine_tags).length
+      ? { cuisineTags: toStringArray(row.cuisine_tags) }
+      : {}),
+    ...(toStringArray(row.dietary_tags).length
+      ? { dietaryTags: toStringArray(row.dietary_tags) }
+      : {}),
+    ...(toNumber(row.google_rating) !== null ? { googleRating: toNumber(row.google_rating)! } : {}),
+    ...(toNumber(row.google_review_count) !== null
+      ? { googleReviewCount: toNumber(row.google_review_count)! }
+      : {}),
+    latitude: toOptionalCoordinate(row.latitude ?? building.latitude),
+    longitude: toOptionalCoordinate(row.longitude ?? building.longitude),
   };
+}
+
+/** A stall row as a page header; marks a row that carried the schedule column (even empty). */
+function mapStallHeaderRow(row: Row): StallHeaderRead {
+  const venue = mapRpcVenue(row);
+  return "opening_schedule" in row ? { ...venue, openingScheduleRead: true } : venue;
 }
 
 function mapLocationSearchVenue(row: Row): VenueSummary {
@@ -478,7 +516,7 @@ function mapDiscoveryFeedVenue(row: Row): VenueSummary {
   return {
     id: toString(row.venue_id),
     buildingId: toString(row.building_id),
-    name: toString(row.venue_name, toString(row.name)),
+    name: repairCatalogueText(toString(row.venue_name, toString(row.name))),
     unitNumber: toString(row.unit_number),
     floor: toString(row.floor),
     isOpen: toBool(row.is_open, false),
@@ -492,7 +530,7 @@ function mapDiscoveryFeedVenue(row: Row): VenueSummary {
     planningArea: toString(row.planning_area) || undefined,
     imageUrl: toString(row.venue_image_url) || toString(row.building_image_url) || undefined,
     logoUrl: toString(row.venue_logo_url, toString(row.logo_url)) || undefined,
-    buildingName: toString(row.building_name) || undefined,
+    buildingName: repairCatalogueText(toString(row.building_name)) || undefined,
     distanceMeters: row.distance_meters == null ? undefined : toNumber(row.distance_meters),
     // Home reads a stall without a menu by its cuisine (homeSections, stallTaste).
     ...(toStringArray(row.cuisine_tags).length
@@ -507,7 +545,7 @@ function mapDiscoveryFeedDish(
   taste?: Pick<DishPresentation, "tasteVector" | "tasteConfidence">,
 ): DishDetail | undefined {
   const dishId = toString(row.top_dish_id);
-  const dishName = toString(row.top_dish_name);
+  const dishName = repairCatalogueText(toString(row.top_dish_name));
   if (!dishId || !dishName) return undefined;
   const gallery = [
     toString(row.top_dish_image),
@@ -572,7 +610,7 @@ function mapWeeklyMission(row: Row): WeeklyMission {
   return {
     id: toString(row.id),
     title: toString(row.title),
-    description: toString(row.description),
+    description: repairCatalogueText(toString(row.description)),
     missionType: toString(row.mission_type) as MissionType,
     requirementCount: toNumber(row.requirement_count),
     rewardType: toString(row.reward_type) as WeeklyMission["rewardType"],
@@ -599,7 +637,8 @@ function mapBuildingDetail(row: Row): BuildingDetail {
     address: toString(row.address),
     postalCode: toString(row.postal_code),
     operatingHours: toString(row.operating_hours),
-    description: toString(row.description) || undefined,
+    description:
+      stripDeliveryPriceNote(repairCatalogueText(toString(row.description))) || undefined,
     famousDishes: toStringArray(row.famous_dishes),
     totalStalls: toNumber(row.total_stalls, building.venueCount),
     openStalls: toNumber(row.open_stalls),
@@ -736,9 +775,7 @@ function buildDishPresentationMap(
     // Confidence only describes AI-tagged vectors. Seed/curated ('default') vectors and older
     // databases without the column are fully trusted.
     presentation.tasteConfidence =
-      row.confidence == null || toString(row.source) === "default"
-        ? undefined
-        : toNumber(row.confidence);
+      row.confidence == null || toString(row.source) === "default" ? 1 : toNumber(row.confidence);
   });
 
   dishDietaryFlagRows.forEach((row) => {
@@ -793,6 +830,7 @@ async function refreshCache(force = false): Promise<void> {
 
   const client = getSupabaseClient();
   if (!client) return;
+  const requestEpoch = catalogEpoch;
   hydrationPromise = (async () => {
     try {
       const [
@@ -868,6 +906,7 @@ async function refreshCache(force = false): Promise<void> {
               .select("id,display_name,avatar_url")
               .in("id", cachedAuthorIds)
           : { data: [] as Row[], error: null };
+      if (requestEpoch !== catalogEpoch) return;
       const postAuthorById = new Map(
         (Array.isArray(postAuthorsResult.data) && !postAuthorsResult.error
           ? (postAuthorsResult.data as unknown as Row[])
@@ -958,13 +997,14 @@ async function refreshCache(force = false): Promise<void> {
       hydrated = true;
       hydratedAt = Date.now();
     } finally {
-      hydrationPromise = null;
+      if (requestEpoch === catalogEpoch) hydrationPromise = null;
     }
   })();
   return hydrationPromise;
 }
 
 function ensureHydrated(): void {
+  if (process.env.EXPO_PUBLIC_HUNGRY_LEGACY_CACHE_WARMUP !== "1") return;
   if (!hydrated || Date.now() - hydratedAt > REFRESH_TTL_MS) {
     void refreshCache(!hydrated);
   }
@@ -974,14 +1014,22 @@ async function rpcRows(functionName: string, args: Row): Promise<Row[] | undefin
   if (!isSupabaseConfigured()) return undefined;
   const client = getSupabaseClient();
   if (!client) return undefined;
-  const { data, error } = await client.rpc(functionName, args);
-  if (error || !Array.isArray(data)) {
-    if (error && !isExpectedDiscoveryRpcError(error)) {
-      console.warn(`Supabase discovery RPC ${functionName} failed`, error.message);
-    }
-    return undefined;
-  }
-  return data as unknown as Row[];
+  const scope = catalogRequestScope();
+  return shareInFlight(
+    client,
+    `lookup:${scope}:${functionName}:${JSON.stringify(args)}`,
+    async () => {
+      const { data, error } = await client.rpc(functionName, args);
+      requireCurrentCatalogScope(scope);
+      if (error || !Array.isArray(data)) {
+        if (error && !isExpectedDiscoveryRpcError(error)) {
+          console.warn(`Supabase discovery RPC ${functionName} failed`, error.message);
+        }
+        return undefined;
+      }
+      return data as unknown as Row[];
+    },
+  );
 }
 
 function isCatalogRow(value: unknown): value is Row {
@@ -995,12 +1043,35 @@ function isStallMenuRows(value: unknown, venueId: string): value is Row[] {
       (row) =>
         isCatalogRow(row) &&
         row.venue_id === venueId &&
-        Boolean(toString(row.dish_id).trim() && toString(row.name).trim()),
+        Boolean(toString(row.dish_id).trim() && repairCatalogueText(toString(row.name)).trim()),
     )
   );
 }
 
-/** Critical catalogue reads distinguish an authoritative empty result from a failed request. */
+/**
+ * Critical catalogue reads distinguish an authoritative empty result from a failed request.
+ * Signed-in reads end on the server at 8 s (statement_timeout), so the phone waits a little
+ * longer than that for the answer and no more.
+ */
+export const STRICT_CATALOG_RPC_TIMEOUT_MS = 8_500;
+const STRICT_CATALOG_RPC_MAX_ATTEMPTS = 2;
+
+/**
+ * Whether a failed strict read is worth sending once more, by the same rule as
+ * networkPolicy.isRetryableReadFailure: a dropped connection or a gateway hiccup (502, 503, 504)
+ * is; a read that ran out of time is not, whether the phone stopped waiting or the server
+ * cancelled it (57014). The database was still busy with that very query, so sending it again
+ * only doubled the wait (about 20 s) and the load.
+ */
+export function isRetryableStrictCatalogFailure(error: unknown): boolean {
+  if (!(error instanceof CatalogReadError)) return isRetryableReadFailure(error);
+  if (error.code === "57014") return false;
+  if (typeof error.status === "number" && error.status > 0) {
+    return isRetryableReadFailure({ status: error.status, code: error.code });
+  }
+  return error.outcome === "network";
+}
+
 async function strictCatalogRows(
   surface: "home" | "dish" | "stall",
   functionName: string,
@@ -1012,57 +1083,71 @@ async function strictCatalogRows(
 
   const scope = catalogRequestScope();
   const startedAt = catalogNow();
-  const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), 8000);
-  try {
-    const request = client.rpc(functionName, args);
-    const { data, error, status } = await (typeof request.abortSignal === "function"
-      ? request.abortSignal(controller.signal)
-      : request);
-    requireCurrentCatalogScope(scope);
-    if (controller.signal.aborted) {
-      throw new CatalogReadError("The catalog request timed out.", "timeout");
-    }
-    if (error) {
-      throw new CatalogReadError(
-        error.message,
-        catalogReadOutcome({ ...error, status }),
-        status,
-        error.code,
-        error,
-      );
-    }
-    if (!Array.isArray(data) || !data.every(isCatalogRow)) {
-      throw new CatalogReadError("The catalog returned an invalid response.", "contract");
-    }
-    const outcome = validate?.(data);
-    recordCatalogRpc(
-      surface,
-      functionName,
-      startedAt,
-      outcome ?? (data.length ? "success" : "empty"),
-    );
-    return data;
-  } catch (error) {
-    if (scope !== catalogRequestScope()) {
-      recordCatalogRpc(surface, functionName, startedAt, "cancelled");
+
+  for (let attempt = 1; attempt <= STRICT_CATALOG_RPC_MAX_ATTEMPTS; attempt += 1) {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), STRICT_CATALOG_RPC_TIMEOUT_MS);
+    try {
+      // n-plus-one-ok: bounded retry loop for single catalog RPC
+      const request = client.rpc(functionName, args);
+      const { data, error, status } = await (typeof request.abortSignal === "function"
+        ? request.abortSignal(controller.signal)
+        : request);
       requireCurrentCatalogScope(scope);
-    }
-    if (controller.signal.aborted) {
-      recordCatalogRpc(surface, functionName, startedAt, "timeout");
-      throw new CatalogReadError(
-        "The catalog request timed out.",
-        "timeout",
-        undefined,
-        undefined,
-        error,
+      if (controller.signal.aborted) {
+        throw new CatalogReadError("The catalog request timed out.", "timeout");
+      }
+      if (error) {
+        throw new CatalogReadError(
+          error.message,
+          catalogReadOutcome({ ...error, status }),
+          status,
+          error.code,
+          error,
+        );
+      }
+      if (!Array.isArray(data) || !data.every(isCatalogRow)) {
+        throw new CatalogReadError("The catalog returned an invalid response.", "contract");
+      }
+      const outcome = validate?.(data);
+      recordCatalogRpc(
+        surface,
+        functionName,
+        startedAt,
+        outcome ?? (data.length ? "success" : "empty"),
       );
+      return data;
+    } catch (error) {
+      if (scope !== catalogRequestScope()) {
+        recordCatalogRpc(surface, functionName, startedAt, "cancelled");
+        requireCurrentCatalogScope(scope);
+      }
+      const normalizedError = controller.signal.aborted
+        ? new CatalogReadError(
+            "The catalog request timed out.",
+            "timeout",
+            undefined,
+            undefined,
+            error,
+          )
+        : error;
+      const outcome = catalogReadOutcome(normalizedError);
+      if (
+        attempt < STRICT_CATALOG_RPC_MAX_ATTEMPTS &&
+        isRetryableStrictCatalogFailure(normalizedError)
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        requireCurrentCatalogScope(scope);
+        continue;
+      }
+      recordCatalogRpc(surface, functionName, startedAt, outcome);
+      throw normalizedError;
+    } finally {
+      clearTimeout(deadline);
     }
-    recordCatalogRpc(surface, functionName, startedAt, catalogReadOutcome(error));
-    throw error;
-  } finally {
-    clearTimeout(deadline);
   }
+
+  throw new CatalogReadError("The catalog request timed out.", "timeout");
 }
 
 function isExpectedDiscoveryRpcError(error: { code?: unknown; message?: unknown }): boolean {
@@ -1084,7 +1169,7 @@ export async function countVenuesInAreaViaRpc(
 ): Promise<number | undefined> {
   return shareInFlight(
     getSupabaseClient(),
-    `count:${JSON.stringify([lat, lng, radiusMeters, areaName?.trim()])}`,
+    `count:${catalogRequestScope()}:${JSON.stringify([lat, lng, radiusMeters, areaName?.trim()])}`,
     () => readVenueCountInArea(lat, lng, radiusMeters, areaName),
   );
 }
@@ -1185,10 +1270,14 @@ export async function searchDishesViaRpc(
     ...(filters.stapleKeywords?.length ? { p_staple_keywords: filters.stapleKeywords } : {}),
   });
   if (!rows) return undefined;
-  return rows.map((row) => ({
-    dish: mapRpcDish(row),
-    score: toNumber(row.rank_score, similarityScoreFallback(mapRpcDish(row), tasteProfile)),
-  }));
+  return rows.map((row) => {
+    const dish = mapRpcDish(row);
+    const rank = toNumber(row.rank_score, NaN);
+    return {
+      dish,
+      score: Number.isFinite(rank) ? rank : similarityScoreFallback(dish, tasteProfile),
+    };
+  });
 }
 
 // Loaded on first use: Sentry is a native module that plain service tests never need.
@@ -1382,40 +1471,77 @@ export function getDishByIdViaRpc(dishId: string): Promise<DishDetail | undefine
 
 async function readDishByIdViaRpc(dishId: string): Promise<DishDetail | undefined> {
   if (!isSupabaseConfigured()) return undefined;
-  const [row] = await strictCatalogRows(
-    "dish",
-    "get_dish_detail",
-    { p_dish_id: dishId },
-    (rows) => {
-      const [dish] = rows;
-      if (rows.length > 1 || (dish && (dish.dish_id !== dishId || !toString(dish.name).trim()))) {
-        throw new CatalogReadError("The dish response did not match this dish.", "contract");
-      }
-    },
-  );
-  return row ? mapRpcDish(row) : undefined;
+  const scope = catalogRequestScope();
+  return shareInFlight(getSupabaseClient(), `dish-detail:${scope}:${dishId}`, async () => {
+    const [row] = await strictCatalogRows(
+      "dish",
+      "get_dish_detail",
+      { p_dish_id: dishId },
+      (rows) => {
+        const [dish] = rows;
+        if (rows.length > 1 || (dish && (dish.dish_id !== dishId || !toString(dish.name).trim()))) {
+          throw new CatalogReadError("The dish response did not match this dish.", "contract");
+        }
+      },
+    );
+    return row ? mapRpcDish(row) : undefined;
+  });
 }
 
-export function getStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
-  return (
-    takePrefetchedRead<VenueSummary | undefined>(`stall-header:${venueId}`) ??
-    readStallHeaderViaRpc(venueId)
+export async function getDishDisplayFactsViaRpc(dishId: string) {
+  const [row] = await strictCatalogRows("dish", "get_dish_display_facts", { p_dish_id: dishId });
+  if (!row) return undefined;
+  return {
+    savedCount: toNumber(row.saved_count),
+    priceCheckedAt: toString(row.price_checked_at) || undefined,
+    tasteVerified: toBool(row.taste_verified),
+  };
+}
+
+export async function getStallRefinementsViaRpc(venueId: string) {
+  const [row] = await strictCatalogRows("stall", "get_stall_refinements", { p_venue_id: venueId });
+  if (!row) return undefined;
+  const mapCards = (cards: unknown) =>
+    toRowArray(cards)
+      .map((card) => ({
+        id: toString(card.id),
+        name: toString(card.name),
+        unitNumber: toString(card.unit_number),
+      }))
+      .filter(({ id, name }) => Boolean(id && name));
+  return {
+    neighbors: mapCards(row.neighbors),
+    startHere: mapCards(row.start_here),
+    soldOutUntil: toString(row.sold_out_until) || undefined,
+    cleaningUntil: toString(row.cleaning_until) || undefined,
+  };
+}
+
+export function getStallHeaderViaRpc(venueId: string): Promise<StallHeaderRead | undefined> {
+  const prefetched = takePrefetchedRead<StallHeaderRead | undefined>(`stall-header:${venueId}`);
+  if (prefetched) return prefetched;
+  const scope = catalogRequestScope();
+  return shareInFlight(getSupabaseClient(), `stall-header:${scope}:${venueId}`, () =>
+    readStallHeaderViaRpc(venueId),
   );
 }
 
-async function readStallHeaderViaRpc(venueId: string): Promise<VenueSummary | undefined> {
+async function readStallHeaderViaRpc(venueId: string): Promise<StallHeaderRead | undefined> {
   const [row] = await strictCatalogRows(
     "stall",
     "get_stall_header",
     { p_venue_id: venueId },
     (rows) => validateStallHeaderRows(rows, venueId),
   );
-  return row ? mapRpcVenue(row) : undefined;
+  return row ? mapStallHeaderRow(row) : undefined;
 }
 
 function validateStallHeaderRows(rows: Row[], venueId: string): void {
   const [row] = rows;
-  if (rows.length > 1 || (row && (row.venue_id !== venueId || !toString(row.name).trim()))) {
+  if (
+    rows.length > 1 ||
+    (row && (row.venue_id !== venueId || !repairCatalogueText(toString(row.name)).trim()))
+  ) {
     throw new CatalogReadError("The stall response did not match this stall.", "contract");
   }
 }
@@ -1492,6 +1618,7 @@ function getVenueDetailRows(venueId: string): Promise<Row[] | undefined> {
   if (cached && now - cached.at < VENUE_DETAIL_REUSE_MS) return cached.rows;
   venueDetailRequests.delete(venueId);
   const scope = catalogRequestScope();
+  const requestEpoch = catalogEpoch;
   const entry: VenueDetailCacheEntry = {
     at: now,
     snapshot: cached?.snapshot,
@@ -1501,6 +1628,7 @@ function getVenueDetailRows(venueId: string): Promise<Row[] | undefined> {
     })
       .then((result) => {
         requireCurrentCatalogScope(scope);
+        if (requestEpoch !== catalogEpoch) return [];
         if (venueDetailRequests.get(venueId) === entry) {
           if (result[0]) entry.snapshot = { at: Date.now(), row: result[0] };
           else venueDetailRequests.delete(venueId);
@@ -1555,7 +1683,7 @@ export function getCachedLegacyStallHeader(
   error: unknown,
 ): StallHeaderRead | undefined {
   const row = getVenueDetailSnapshot(venueId, error);
-  return row ? { ...mapRpcVenue(row), isFallback: true } : undefined;
+  return row ? { ...mapStallHeaderRow(row), isFallback: true } : undefined;
 }
 
 export function getCachedLegacyStallMenu(
@@ -1621,20 +1749,46 @@ function startPrefetchedRead(key: string, read: () => Promise<unknown>): void {
   }
 }
 
-/** Starts the stall page's two reads (header and first menu page) ahead of the tap. */
-export function prefetchStallPageViaRpc(venueId: string): void {
+/**
+ * Which stall read the pages use. `legacy`: the build reads stalls the older way, one
+ * get_venue_detail call for the header and the first menu page (EXPO_PUBLIC_ENABLE_STALL_READS_V2
+ * off), so reading get_stall_header or get_stall_menu_page ahead would be thrown away.
+ */
+export type StallReadAheadOptions = { legacy?: boolean };
+
+/**
+ * The older stall read, started ahead. get_venue_detail keeps its answer for
+ * VENUE_DETAIL_REUSE_MS and joins a call on its way, so the page's own read takes this one.
+ */
+function prefetchLegacyStallRead(venueId: string): void {
+  getVenueDetailRows(venueId).catch(() => undefined);
+}
+
+/** Starts the stall page's reads (header and first menu page) ahead of the tap. */
+export function prefetchStallPageViaRpc(
+  venueId: string,
+  options: StallReadAheadOptions = {},
+): void {
   if (!venueId || !isSupabaseConfigured()) return;
+  if (options.legacy) {
+    prefetchLegacyStallRead(venueId);
+    return;
+  }
   startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
   startPrefetchedRead(`stall-menu:${venueId}`, () => readStallMenuPageViaRpc(venueId));
 }
 
-/** Starts the dish page's read, and its stall's header when the card knows the stall. */
-export function prefetchDishPageViaRpc(dishId: string, venueId?: string): void {
+/** Starts the dish page's read, and its stall's read when the card knows the stall. */
+export function prefetchDishPageViaRpc(
+  dishId: string,
+  venueId?: string,
+  options: StallReadAheadOptions = {},
+): void {
   if (!dishId || !isSupabaseConfigured()) return;
   startPrefetchedRead(`dish:${dishId}`, () => readDishByIdViaRpc(dishId));
-  if (venueId) {
-    startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
-  }
+  if (!venueId) return;
+  if (options.legacy) prefetchLegacyStallRead(venueId);
+  else startPrefetchedRead(`stall-header:${venueId}`, () => readStallHeaderViaRpc(venueId));
 }
 
 /** Tests: forget every read made ahead. */
@@ -1678,11 +1832,46 @@ export async function getInlineMerchantReads(venueId: string): Promise<
  * Undefined means "no such stall". Throws when the configured RPC failed, so a
  * network error is never shown as "Stall not found".
  */
+/**
+ * The stall's own dietary tags ("halal" for a MUIS certified stall), read straight from the stall row.
+ * The older stall read (get_venue_detail) does not carry them. Undefined when the read fails, so the
+ * stall page simply shows no tag.
+ */
+export async function getVenueDietaryTags(venueId: string): Promise<string[] | undefined> {
+  if (!isSupabaseConfigured()) return undefined;
+  const client = getSupabaseClient();
+  if (!client) return undefined;
+  try {
+    const { data, error } = await client
+      .from("venues")
+      .select("dietary_tags")
+      .eq("id", venueId)
+      .maybeSingle();
+    if (error || !data) return undefined;
+    return toStringArray((data as Row).dietary_tags);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function getVenueByIdViaRpc(venueId: string): Promise<VenueSummary | undefined> {
   const scope = catalogRequestScope();
   const rows = await getVenueDetailRows(venueId);
   requireCurrentCatalogScope(scope);
   return rows?.[0] ? mapRpcVenue(rows[0]) : undefined;
+}
+
+/**
+ * The older stall read (get_venue_detail) as a page header: the same call and reuse as
+ * getVenueByIdViaRpc, marked when the row carried the schedule column.
+ */
+export async function getLegacyStallHeaderViaRpc(
+  venueId: string,
+): Promise<StallHeaderRead | undefined> {
+  const scope = catalogRequestScope();
+  const rows = await getVenueDetailRows(venueId);
+  requireCurrentCatalogScope(scope);
+  return rows?.[0] ? mapStallHeaderRow(rows[0]) : undefined;
 }
 
 const VENUE_SUMMARIES_BATCH = 50;
@@ -1823,15 +2012,18 @@ export async function getSavedDishCardsViaRpc(
   if (ids.length === 0) return [];
   const client = getSupabaseClient();
   if (!client || !isSupabaseConfigured()) return undefined;
-  const details = await getItemDetailsViaRpc({ dishIds: ids, stallIds: [] });
-  if (!details) return undefined;
-
-  const refResults = await Promise.all(
-    chunkIds(ids, DISH_BATCH_SIZE).map((chunk) =>
-      // n-plus-one-ok: one read per 200 ids, issued together
-      client.from("dishes").select("id,venue_id,rating_avg,review_count").in("id", chunk),
+  // The details and the stall references need only the dish ids, so they go out together
+  // (they used to run one after the other: one round trip saved on Saved).
+  const [details, refResults] = await Promise.all([
+    getItemDetailsViaRpc({ dishIds: ids, stallIds: [] }),
+    Promise.all(
+      chunkIds(ids, DISH_BATCH_SIZE).map((chunk) =>
+        // n-plus-one-ok: one read per 200 ids, issued together
+        client.from("dishes").select("id,venue_id,rating_avg,review_count").in("id", chunk),
+      ),
     ),
-  );
+  ]);
+  if (!details) return undefined;
   const refs = new Map<string, Row>();
   for (const result of refResults) {
     if (result.error || !Array.isArray(result.data)) return undefined;
@@ -2398,7 +2590,9 @@ export async function refreshSupabaseRepositoryVenueDishes(venueId: string): Pro
   if (!hydrated) return;
   const client = getSupabaseClient();
   if (!client) return;
+  const requestEpoch = catalogEpoch;
   const dishesResult = await client.from("dishes").select("*").eq("venue_id", venueId);
+  if (requestEpoch !== catalogEpoch) return;
   if (dishesResult.error || !Array.isArray(dishesResult.data)) {
     // Fall back to the full reload rather than leave a stale menu.
     await refreshSupabaseRepositoryCache();
@@ -2436,12 +2630,107 @@ export async function refreshSupabaseRepositoryVenueDishes(venueId: string): Pro
   const mapped = dishRows.map((row) =>
     mapDish(row, venue, presentationByDishId.get(toString(row.id))),
   );
+  if (requestEpoch !== catalogEpoch) return;
   cachedDishes = [...cachedDishes.filter((dish) => dish.venueId !== venueId), ...mapped];
 }
 
-export async function refreshSupabaseRepositoryCache(): Promise<void> {
+export async function listDishesForVenuesViaBatch(
+  venueIds: readonly string[],
+  venuesById?: ReadonlyMap<string, VenueSummary>,
+  limit = 600,
+): Promise<Record<string, DishDetail[]>> {
+  const client = getSupabaseClient();
+  const ids = Array.from(new Set(venueIds.filter(Boolean))).slice(0, 60);
+  if (!client || !isSupabaseConfigured() || ids.length === 0) return {};
+
+  const scope = catalogRequestScope();
+  const sortedKey = [...ids].sort().join(",");
+  return shareInFlight(client, `venueDishesBatch:${scope}:${limit}:${sortedKey}`, async () => {
+    // Embed evidence on each dish. Separate ID lists can exceed the gateway URL
+    // limit or truncate dietary links for the last dishes in a large menu.
+    const dishesResult = await client
+      .from("dishes")
+      .select(
+        "*,dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url),dish_dietary_flags(dietary_flags(slug))",
+      )
+      .in("venue_id", ids)
+      .limit(limit);
+    requireCurrentCatalogScope(scope);
+    if (dishesResult.error || !Array.isArray(dishesResult.data)) return {};
+
+    const dishRows = (dishesResult.data as unknown as Row[]).filter(isCatalogMenuDisplayable);
+    const presentationByDishId = buildDishPresentationMap(
+      dishRows.flatMap((row) => toRowArray(row.dish_images)),
+      [],
+      [],
+      [],
+    );
+    const venueLookup = venuesById ?? getVenueByIdIndex();
+    const grouped: Record<string, DishDetail[]> = {};
+    for (const row of dishRows) {
+      const venueId = toString(row.venue_id);
+      if (!venueId) continue;
+      const dish = mapDish(
+        row,
+        venueLookup.get(venueId),
+        presentationByDishId.get(toString(row.id)),
+      );
+      dish.dietaryFlags = Array.from(
+        new Set(
+          toRowArray(row.dish_dietary_flags)
+            .map((link) => toString(toRecord(link.dietary_flags).slug))
+            .filter(Boolean),
+        ),
+      ) as DietaryFlag[];
+      (grouped[venueId] ??= []).push(dish);
+    }
+    return grouped;
+  });
+}
+
+function resetCatalogReads(): void {
+  catalogEpoch += 1;
   hydrated = false;
   hydratedAt = 0;
+  hydrationPromise = null;
+  // A menu or pending read can contain a revoked dish without a known parent venue.
+  venueDetailRequests.clear();
+  prefetchedReads.clear();
+}
+
+registerCatalogCacheInvalidator((input) => {
+  resetCatalogReads();
+  dishesByVenueIndex = null;
+  dishByIdIndex = null;
+  venueByIdIndex = null;
+  venuesByBuildingIndex = null;
+  const dishes = new Set(input?.dishIds?.filter(Boolean));
+  const venues = new Set(input?.venueIds?.filter(Boolean));
+  if (!dishes.size && !venues.size) {
+    cachedBuildings = [];
+    cachedVenues = [];
+    cachedDishes = [];
+    cachedStallPosts = [];
+    return;
+  }
+  cachedDishes = cachedDishes.filter((dish) => !dishes.has(dish.id) && !venues.has(dish.venueId));
+  cachedVenues = cachedVenues.filter(
+    (venue) => !venues.has(venue.id) && !dishes.has(venue.topDishId),
+  );
+  cachedStallPosts = cachedStallPosts.filter(
+    (post) => !venues.has(post.venueId) && !post.dishIds.some((id) => dishes.has(id)),
+  );
+});
+
+export function invalidateSupabaseCatalogCache(input?: {
+  dishIds?: string[];
+  venueIds?: string[];
+}): void {
+  publishCatalogInvalidation({ reason: "manual_revocation", ...input });
+}
+
+export async function refreshSupabaseRepositoryCache(): Promise<void> {
+  resetCatalogReads();
   await refreshCache(true);
 }
 

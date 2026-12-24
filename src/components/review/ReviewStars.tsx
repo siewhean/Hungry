@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import { Star } from "lucide-react-native";
+import { Star } from "@/components/ui/appSymbolIcons";
 
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { useHungryTheme } from "@/theme";

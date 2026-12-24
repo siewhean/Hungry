@@ -1,0 +1,298 @@
+{
+  "generatedAt": "2026-11-20T01:26:06.146Z",
+  "elapsedMs": 17595,
+  "resLive30": {
+    "totalQuestions": 30,
+    "v1": {
+      "name": "Baseline v1",
+      "totalQuestions": 30,
+      "blockLikes": [
+        4435,
+        3231,
+        4578,
+        3874,
+        3103
+      ],
+      "blockTotals": [
+        6000,
+        6000,
+        6000,
+        5000,
+        4000
+      ],
+      "latePersonalizedLikes": 3103,
+      "latePersonalizedTotal": 4000,
+      "blindControlLikes": 2134,
+      "blindControlTotal": 3000,
+      "dietaryViolations": 0,
+      "totalLateUniqueTypes": 4000,
+      "convergedUsers": 904,
+      "holdoutAucSum": 310.4070714835644,
+      "holdoutAucCount": 518,
+      "holdoutP10Sum": 818.1999999999978,
+      "holdoutP10Count": 1000,
+      "holdoutBrierSum": 3295.146176906466,
+      "holdoutBrierCount": 20963,
+      "byArchetype": {
+        "hawker_wok_hei": {
+          "lateLikes": 509,
+          "lateTotal": 612,
+          "holdoutAucSum": 73.89362692445388,
+          "holdoutAucCount": 153,
+          "holdoutP10Sum": 132.40000000000035,
+          "userCount": 153
+        },
+        "spice_mala_hunter": {
+          "lateLikes": 243,
+          "lateTotal": 568,
+          "holdoutAucSum": 73.2657894736842,
+          "holdoutAucCount": 139,
+          "holdoutP10Sum": 49.80000000000001,
+          "userCount": 142
+        },
+        "halal_diner": {
+          "lateLikes": 484,
+          "lateTotal": 612,
+          "holdoutAucSum": 54.17923976608188,
+          "holdoutAucCount": 64,
+          "holdoutP10Sum": 142,
+          "userCount": 153
+        },
+        "clean_comfort": {
+          "lateLikes": 412,
+          "lateTotal": 472,
+          "holdoutAucSum": 51.00876906318079,
+          "holdoutAucCount": 58,
+          "holdoutP10Sum": 114,
+          "userCount": 118
+        },
+        "cafe_jp_kr": {
+          "lateLikes": 507,
+          "lateTotal": 548,
+          "holdoutAucSum": 6.6000000000000005,
+          "holdoutAucCount": 7,
+          "holdoutP10Sum": 137,
+          "userCount": 137
+        },
+        "picky_eater": {
+          "lateLikes": 154,
+          "lateTotal": 356,
+          "holdoutAucSum": 39.5926871918358,
+          "holdoutAucCount": 85,
+          "holdoutP10Sum": 35,
+          "userCount": 89
+        },
+        "dietary_edge": {
+          "lateLikes": 368,
+          "lateTotal": 392,
+          "holdoutAucSum": 11.866959064327485,
+          "holdoutAucCount": 12,
+          "holdoutP10Sum": 98,
+          "userCount": 98
+        },
+        "omnivore": {
+          "lateLikes": 426,
+          "lateTotal": 440,
+          "holdoutAucSum": 0,
+          "holdoutAucCount": 0,
+          "holdoutP10Sum": 110,
+          "userCount": 110
+        }
+      }
+    },
+    "v21": {
+      "name": "Adaptive v2.1",
+      "totalQuestions": 30,
+      "blockLikes": [
+        4218,
+        4929,
+        4568,
+        3755,
+        3082
+      ],
+      "blockTotals": [
+        6000,
+        6000,
+        6000,
+        5000,
+        4000
+      ],
+      "latePersonalizedLikes": 3082,
+      "latePersonalizedTotal": 4000,
+      "blindControlLikes": 2119,
+      "blindControlTotal": 3000,
+      "dietaryViolations": 0,
+      "totalLateUniqueTypes": 3861,
+      "convergedUsers": 941,
+      "holdoutAucSum": 421.5025093078166,
+      "holdoutAucCount": 518,
+      "holdoutP10Sum": 833.9000000000001,
+      "holdoutP10Count": 1000,
+      "holdoutBrierSum": 2470.8253663266855,
+      "holdoutBrierCount": 20963,
+      "byArchetype": {
+        "hawker_wok_hei": {
+          "lateLikes": 471,
+          "lateTotal": 612,
+          "holdoutAucSum": 135.5999522616064,
+          "holdoutAucCount": 153,
+          "holdoutP10Sum": 141.40000000000006,
+          "userCount": 153
+        },
+        "spice_mala_hunter": {
+          "lateLikes": 237,
+          "lateTotal": 568,
+          "holdoutAucSum": 118.61578947368423,
+          "holdoutAucCount": 139,
+          "holdoutP10Sum": 59.90000000000005,
+          "userCount": 142
+        },
+        "halal_diner": {
+          "lateLikes": 496,
+          "lateTotal": 612,
+          "holdoutAucSum": 39.132456140350875,
+          "holdoutAucCount": 64,
+          "holdoutP10Sum": 139.70000000000005,
+          "userCount": 153
+        },
+        "clean_comfort": {
+          "lateLikes": 420,
+          "lateTotal": 472,
+          "holdoutAucSum": 46.53064442151128,
+          "holdoutAucCount": 58,
+          "holdoutP10Sum": 112.09999999999998,
+          "userCount": 118
+        },
+        "cafe_jp_kr": {
+          "lateLikes": 525,
+          "lateTotal": 548,
+          "holdoutAucSum": 5.05,
+          "holdoutAucCount": 7,
+          "holdoutP10Sum": 136.8,
+          "userCount": 137
+        },
+        "picky_eater": {
+          "lateLikes": 150,
+          "lateTotal": 356,
+          "holdoutAucSum": 67.90173718610254,
+          "holdoutAucCount": 85,
+          "holdoutP10Sum": 36.600000000000044,
+          "userCount": 89
+        },
+        "dietary_edge": {
+          "lateLikes": 362,
+          "lateTotal": 392,
+          "holdoutAucSum": 8.671929824561403,
+          "holdoutAucCount": 12,
+          "holdoutP10Sum": 97.39999999999999,
+          "userCount": 98
+        },
+        "omnivore": {
+          "lateLikes": 421,
+          "lateTotal": 440,
+          "holdoutAucSum": 0,
+          "holdoutAucCount": 0,
+          "holdoutP10Sum": 110,
+          "userCount": 110
+        }
+      }
+    },
+    "v22": {
+      "name": "Adaptive v2.2",
+      "totalQuestions": 30,
+      "blockLikes": [
+        4316,
+        4911,
+        4608,
+        3792,
+        3074
+      ],
+      "blockTotals": [
+        6000,
+        6000,
+        6000,
+        5000,
+        4000
+      ],
+      "latePersonalizedLikes": 3074,
+      "latePersonalizedTotal": 4000,
+      "blindControlLikes": 2125,
+      "blindControlTotal": 3000,
+      "dietaryViolations": 0,
+      "totalLateUniqueTypes": 3895,
+      "convergedUsers": 938,
+      "holdoutAucSum": 437.7412217518586,
+      "holdoutAucCount": 518,
+      "holdoutP10Sum": 838.3000000000006,
+      "holdoutP10Count": 1000,
+      "holdoutBrierSum": 2186.317985803123,
+      "holdoutBrierCount": 20963,
+      "byArchetype": {
+        "hawker_wok_hei": {
+          "lateLikes": 484,
+          "lateTotal": 612,
+          "holdoutAucSum": 141.0784938536818,
+          "holdoutAucCount": 153,
+          "holdoutP10Sum": 143.50000000000009,
+          "userCount": 153
+        },
+        "spice_mala_hunter": {
+          "lateLikes": 238,
+          "lateTotal": 568,
+          "holdoutAucSum": 120.9342105263158,
+          "holdoutAucCount": 139,
+          "holdoutP10Sum": 60.600000000000065,
+          "userCount": 142
+        },
+        "halal_diner": {
+          "lateLikes": 491,
+          "lateTotal": 612,
+          "holdoutAucSum": 41.49551656920078,
+          "holdoutAucCount": 64,
+          "holdoutP10Sum": 140.4000000000001,
+          "userCount": 153
+        },
+        "clean_comfort": {
+          "lateLikes": 409,
+          "lateTotal": 472,
+          "holdoutAucSum": 46.794622176355915,
+          "holdoutAucCount": 58,
+          "holdoutP10Sum": 111.89999999999998,
+          "userCount": 118
+        },
+        "cafe_jp_kr": {
+          "lateLikes": 529,
+          "lateTotal": 548,
+          "holdoutAucSum": 5.8,
+          "holdoutAucCount": 7,
+          "holdoutP10Sum": 137,
+          "userCount": 137
+        },
+        "picky_eater": {
+          "lateLikes": 140,
+          "lateTotal": 356,
+          "holdoutAucSum": 73.1632324274739,
+          "holdoutAucCount": 85,
+          "holdoutP10Sum": 37.50000000000004,
+          "userCount": 89
+        },
+        "dietary_edge": {
+          "lateLikes": 359,
+          "lateTotal": 392,
+          "holdoutAucSum": 8.475146198830409,
+          "holdoutAucCount": 12,
+          "holdoutP10Sum": 97.40000000000002,
+          "userCount": 98
+        },
+        "omnivore": {
+          "lateLikes": 424,
+          "lateTotal": 440,
+          "holdoutAucSum": 0,
+          "holdoutAucCount": 0,
+          "holdoutP10Sum": 110,
+          "userCount": 110
+        }
+      }
+    }
+  }
+}

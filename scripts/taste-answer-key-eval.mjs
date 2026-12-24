@@ -4,8 +4,15 @@
 // add ANTHROPIC_WORKSPACE_ID if that key is not tied to a Console workspace).
 import ExcelJS from "exceljs";
 // Dynamic import: tsx loads this .ts module as CommonJS, which static named imports can't read.
-const { OUTPUT_SCHEMA, SYSTEM_PROMPT, TASTE_AXES } =
-  await import("../supabase/functions/_shared/tasteTagging.ts");
+const {
+  BATCH_OUTPUT_SCHEMA,
+  OUTPUT_SCHEMA,
+  SYSTEM_PROMPT,
+  TASTE_AXES,
+  buildBatchTaggingPrompt,
+  normalizeDishArchetype,
+  validateAndSanitizeTasteTag,
+} = await import("../supabase/functions/_shared/tasteTagging.ts");
 const { generateJson, resolveAi } = await import("../supabase/functions/_shared/aiProvider.ts");
 
 const TOLERANCE = 1.5;
@@ -71,7 +78,9 @@ async function main() {
     process.exit(1);
   }
   console.log(`Scoring with ${settings.provider} / ${settings.model}`);
-  const filePath = process.argv[2] ?? "data/taste-answer-key.xlsx";
+  const batched = process.argv.includes("--batched");
+  const fileArg = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
+  const filePath = fileArg ?? "data/taste-answer-key.xlsx";
   const key = await readAnswerKey(filePath);
   if (key.length === 0) {
     console.error(`No fully scored rows in ${filePath}.`);
@@ -79,23 +88,63 @@ async function main() {
   }
 
   const results = [];
-  for (const row of key) {
-    try {
-      const ai = await scoreDish(settings, row);
-      const aiScores = TASTE_AXES.map((axis) => Number(ai[axis]));
-      const diffs = aiScores.map((score, index) => Math.abs(score - row.scores[index]));
-      results.push({ ...row, aiScores, diffs, confidence: Number(ai.confidence) });
-      const misses = TASTE_AXES.flatMap((axis, index) =>
-        diffs[index] > TOLERANCE
-          ? [`${axis} you ${row.scores[index]} vs AI ${aiScores[index]}`]
-          : [],
-      );
-      console.log(
-        `${misses.length === 0 ? "ok  " : "MISS"} ${row.dish} (confidence ${ai.confidence})` +
-          (misses.length > 0 ? `: ${misses.join(", ")}` : ""),
-      );
-    } catch (error) {
-      console.log(`FAIL ${row.dish}: ${error.message}`);
+  if (batched) {
+    const candidates = key.map((row, idx) => {
+      const norm = normalizeDishArchetype(row.dish, row.description, null);
+      return { row, archetypeKey: `${norm.archetypeKey}#${idx}`, canonicalName: norm.canonicalName };
+    });
+    for (let i = 0; i < candidates.length; i += 25) {
+      const slice = candidates.slice(i, i + 25);
+      const batchResp = await generateJson(settings, {
+        system: SYSTEM_PROMPT,
+        user: buildBatchTaggingPrompt(
+          slice.map((c) => ({
+            archetypeKey: c.archetypeKey,
+            canonicalName: c.canonicalName,
+            description: c.row.description,
+          })),
+        ),
+        schema: BATCH_OUTPUT_SCHEMA,
+        maxOutputTokens: 8000,
+      });
+      const byKey = new Map((batchResp?.items ?? []).map((item) => [item.archetype_key, item]));
+      for (const c of slice) {
+        const raw = byKey.get(c.archetypeKey);
+        if (!raw) continue;
+        const sanitized = validateAndSanitizeTasteTag(
+          { name: c.row.dish, description: c.row.description },
+          Object.fromEntries(TASTE_AXES.map((axis) => [axis, Number(raw[axis])])),
+          Number(raw.confidence),
+        );
+        const aiScores = TASTE_AXES.map((axis) => sanitized.scores[axis]);
+        const diffs = aiScores.map((score, index) => Math.abs(score - c.row.scores[index]));
+        results.push({ ...c.row, aiScores, diffs, confidence: sanitized.confidence });
+      }
+    }
+  } else {
+    for (const row of key) {
+      try {
+        const ai = await scoreDish(settings, row);
+        const sanitized = validateAndSanitizeTasteTag(
+          { name: row.dish, description: row.description },
+          Object.fromEntries(TASTE_AXES.map((axis) => [axis, Number(ai[axis])])),
+          Number(ai.confidence),
+        );
+        const aiScores = TASTE_AXES.map((axis) => sanitized.scores[axis]);
+        const diffs = aiScores.map((score, index) => Math.abs(score - row.scores[index]));
+        results.push({ ...row, aiScores, diffs, confidence: sanitized.confidence });
+        const misses = TASTE_AXES.flatMap((axis, index) =>
+          diffs[index] > TOLERANCE
+            ? [`${axis} you ${row.scores[index]} vs AI ${aiScores[index]}`]
+            : [],
+        );
+        console.log(
+          `${misses.length === 0 ? "ok  " : "MISS"} ${row.dish} (confidence ${sanitized.confidence})` +
+            (misses.length > 0 ? `: ${misses.join(", ")}` : ""),
+        );
+      } catch (error) {
+        console.log(`FAIL ${row.dish}: ${error.message}`);
+      }
     }
   }
 

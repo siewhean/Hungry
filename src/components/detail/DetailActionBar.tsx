@@ -1,5 +1,13 @@
 import { useEffect, useState, type ComponentType } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  type ViewProps,
+  useWindowDimensions,
+} from "react-native";
 import Animated, {
   ReduceMotion,
   interpolate,
@@ -17,11 +25,21 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { confirmHaptic, selectHaptic, tapHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 
+const NativeToolbar = (() => {
+  if (Platform.OS !== "ios") return undefined;
+  try {
+    const expo = require("expo-modules-core") as typeof import("expo-modules-core");
+    if (!expo.requireOptionalNativeModule("HungryDetailToolbar")) return undefined;
+    return expo.requireNativeViewManager<ViewProps & { dark: boolean }>("HungryDetailToolbar");
+  } catch {
+    return undefined;
+  }
+})();
+
 type IconComponent = ComponentType<{ size?: number; color?: string; fill?: string }>;
 
-/** One choice in the menu that opens when its bar button is held. */
-/** Height of the bar above the safe area (buttons, labels, padding), so pages can leave room for it. */
-export const DETAIL_ACTION_BAR_CLEARANCE = 92;
+/** Height above the safe area reserved for the toolbar and its gap. */
+export const DETAIL_ACTION_BAR_CLEARANCE = 60;
 
 export type DetailHoldOption = {
   id: string;
@@ -63,23 +81,9 @@ export type DetailAction = {
   holdLoading?: boolean;
 };
 
-export type DetailCallToAction = {
-  label: string;
-  icon?: ComponentType<{ size?: number; color?: string }>;
-  onPress: () => void;
-  accessibilityLabel?: string;
-};
-
 type Props = {
   /** Icon buttons on the right, each captioned. Each may have its own hold menu. */
   actions: DetailAction[];
-  /** The orange button at the left end, e.g. "Write a review". */
-  cta?: DetailCallToAction;
-  /**
-   * Draws the call to action in the darker control orange. The brand orange under white text
-   * measures 3.7:1 and passes only because the label is bold; this measures 5.9:1.
-   */
-  highContrastCta?: boolean;
   testID?: string;
 };
 
@@ -93,8 +97,6 @@ const MENU_SPRING = { duration: 300, dampingRatio: 0.8 } as const;
 const MENU_SPRING_MS = 300;
 /** Under Reduce Motion the menu only fades: no travel, no scale. */
 const MENU_FADE_MS = 150;
-/** At or above this text size the orange button may wrap to two lines instead of truncating. */
-const LARGE_TEXT_SCALE = 1.3;
 /** Above the page and the floating back button while a hold menu is open. */
 const OVERLAY_Z = 20;
 
@@ -108,12 +110,11 @@ function playToggleHaptic(action: DetailAction) {
 }
 
 /**
- * The sticky bottom bar on dish and stall pages: the orange call to action on the left and
- * captioned icon buttons on the right. Holding a button that has options (tried / not tried,
- * collections) dims the page and opens a small menu above it; only that button stays lit.
+ * The compact bottom toolbar on dish and stall pages. Holding a button with options
+ * opens a small menu above it.
  */
-export function DetailActionBar({ actions, cta, highContrastCta = false, testID }: Props) {
-  const { componentRadii, palette, shadows, spacing } = useHungryTheme();
+export function DetailActionBar({ actions, testID }: Props) {
+  const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   // The last menu shown, kept while it animates closed.
@@ -124,11 +125,11 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
   const [buttonFrames, setButtonFrames] = useState<Record<string, { x: number; width: number }>>(
     {},
   );
-  const barBottomPadding = Math.max(insets.bottom, spacing[3]);
-  const { fontScale } = useWindowDimensions();
-  const ctaLines = fontScale >= LARGE_TEXT_SCALE ? 2 : 1;
+  const bottom = Math.max(insets.bottom, spacing[3]) + spacing[1.5];
+  const barRight = Math.max(insets.right, spacing[4]);
+  const leftGap = Math.max(insets.left, spacing[4]);
+  const { width } = useWindowDimensions();
   const menuOpen = openMenuId !== null;
-  const ctaTextColor = highContrastCta ? palette.textOnPrimary : palette.textOnOrange;
 
   useEffect(() => {
     menuProgress.value = reduceMotion
@@ -165,10 +166,12 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
   const menuLoading = Boolean(heldAction?.holdLoading);
   // Line the menu's right edge up with the held button, inside the screen edge.
   const heldFrame = shownMenuId ? buttonFrames[shownMenuId] : undefined;
-  const menuRight =
+  const anchoredMenuRight =
     barWidth > 0 && heldFrame
-      ? Math.max(spacing[4], barWidth - (heldFrame.x + heldFrame.width) - spacing[1])
-      : spacing[4];
+      ? barRight + Math.max(0, barWidth - (heldFrame.x + heldFrame.width) - spacing[1])
+      : barRight;
+  const menuMinWidth = Math.min(200, width - leftGap - barRight);
+  const menuRight = Math.min(anchoredMenuRight, width - leftGap - menuMinWidth);
 
   const renderBar = () => (
     <View
@@ -176,50 +179,26 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
       onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
       style={{
         alignItems: "center",
-        backgroundColor: palette.surface,
-        borderTopColor: palette.border,
-        borderTopWidth: 1,
-        bottom: 0,
+        backgroundColor: NativeToolbar ? "transparent" : palette.surface,
+        borderColor: palette.border,
+        borderRadius: radii.pill,
+        borderWidth: NativeToolbar ? 0 : StyleSheet.hairlineWidth,
+        bottom,
         flexDirection: "row",
-        left: 0,
-        paddingBottom: barBottomPadding,
-        paddingHorizontal: spacing[4],
-        paddingTop: spacing[2],
+        maxWidth: width - barRight - leftGap,
+        paddingHorizontal: spacing[1.5],
+        paddingVertical: spacing[1],
         position: "absolute",
-        right: 0,
+        right: barRight,
       }}
     >
-      {cta ? (
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={cta.accessibilityLabel ?? cta.label}
-          onPress={() => {
-            tapHaptic();
-            cta.onPress();
-          }}
-          style={{
-            alignItems: "center",
-            backgroundColor: highContrastCta ? palette.orangeControl : palette.orange,
-            borderRadius: componentRadii.button,
-            flexDirection: "row",
-            flexShrink: 1,
-            gap: spacing[1.5],
-            minHeight: 44,
-            justifyContent: "center",
-            paddingHorizontal: spacing[3],
-          }}
-        >
-          {cta.icon ? <cta.icon color={ctaTextColor} size={18} /> : null}
-          <AppText
-            variant="bodyBold"
-            numberOfLines={ctaLines}
-            style={{ color: ctaTextColor, textAlign: "center" }}
-          >
-            {cta.label}
-          </AppText>
-        </PressableScale>
+      {NativeToolbar ? (
+        <NativeToolbar
+          dark={colorScheme === "dark"}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
       ) : null}
-      <View style={{ flex: 1 }} />
       {actions.map((action) => {
         const Icon = action.icon;
         const color = action.active
@@ -272,6 +251,7 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
             style={{
               alignItems: "center",
               borderRadius: componentRadii.button,
+              flexShrink: 1,
               justifyContent: "center",
               minHeight: TARGET_SIZE,
               minWidth: ICON_BUTTON_MIN_WIDTH,
@@ -307,7 +287,7 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
 
   return (
     <>
-      {renderBar()}
+      {actions.length > 0 ? renderBar() : null}
 
       {menuOpen ? (
         <Pressable
@@ -338,10 +318,10 @@ export function DetailActionBar({ actions, cta, highContrastCta = false, testID 
               borderColor: palette.border,
               borderRadius: componentRadii.card,
               borderWidth: 1,
-              bottom: barBottomPadding + TARGET_SIZE + spacing[4],
+              bottom: bottom + TARGET_SIZE + spacing[4],
               elevation: OVERLAY_Z + 1,
-              maxWidth: 280,
-              minWidth: 200,
+              maxWidth: Math.min(280, width - leftGap - menuRight),
+              minWidth: menuMinWidth,
               paddingVertical: spacing[1],
               position: "absolute",
               right: menuRight,

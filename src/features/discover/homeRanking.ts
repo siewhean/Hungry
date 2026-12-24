@@ -2,9 +2,15 @@
  * Pure rules for the dish rails on Home: palate order with a reason line, and one rail per
  * dish. The screen passes the bites and dishes it already holds; nothing here reads a service.
  */
-import { rankForYou } from "@/features/discover/mallMode";
+import type { MealSlot } from "@/features/discover/mealTime";
+import type { MealPeriod } from "@/features/discover/personalRails";
+import { recommendBites, type CoursePolicy } from "@/lib/ai/recommendationEngine";
 import { hasPersonalTasteProfile } from "@/lib/ai/tasteEngine";
 import type { Bite } from "@/lib/services/types";
+import type { TasteCluster } from "@/lib/ai/multiInterestTaste";
+import { hasActivePreferenceSignals, type PreferenceStateV3 } from "@/lib/ai/preferenceEngineV3";
+import type { SessionIntentSignal } from "@/lib/ai/searchIntentVector";
+import type { DishImpressionRecord } from "@/store/useFeedFeedbackStore";
 import type { DishDetail, FoodOpenness, TasteVector } from "@/types/domain";
 
 export type TasteOrderOptions = {
@@ -14,43 +20,74 @@ export type TasteOrderOptions = {
   likedDishes?: readonly DishDetail[];
   /** The diner's food openness: how hard liked dishes steer the order, how many new dishes get slots. */
   openness?: FoodOpenness;
-  /** Walking distance scales the order (home_distance_decay_v1, off by default). */
+  /** Walking distance scales the order (off by default: distance is a geofence only). */
   distanceDecay?: boolean;
+  /** Per-session seed for within-band dynamic variety across sessions / refreshes. */
+  sessionSeed?: number;
+  /** Controls food-first vs tea-time priority over desserts and drinks. */
+  coursePolicy?: CoursePolicy;
+  /** Dishes already shown in earlier rails so subsequent rails stay diverse. */
+  recentlyShownDishIds?: ReadonlySet<string>;
+  /** Current meal period for time-of-day context weighting. */
+  mealPeriod?: MealPeriod;
+  /** Canonical 4-slot Singapore meal period. */
+  mealSlot?: MealSlot;
+  /** Real-time open state by venue id. */
+  openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
+  /** Recent 48h rail impressions for cross-session rotation. */
+  recentImpressions?: Readonly<Record<string, DishImpressionRecord>>;
+  /** Food families the diner opened or saved in the current session. */
+  sessionLikedFamilies?: ReadonlySet<string>;
+  /** Food families the diner explicitly hid ("Not for me") in the current session. */
+  sessionHiddenFamilies?: ReadonlySet<string>;
+  /** Multi-interest taste clusters (Pinterest PinnerSage pattern). */
+  tasteClusters?: readonly TasteCluster[];
+  /** Recent search/click intent signals (24h half-life). */
+  sessionIntents?: readonly SessionIntentSignal[];
+  /** Dishes snoozed with "Not today". */
+  snoozedDishIds?: Readonly<Record<string, number>>;
+  /** Hybrid v3 learned preferences & penalty ledger. */
+  preferenceStateV3?: PreferenceStateV3;
 };
 
 /**
  * The bites in the diner's palate order, each with a one-line reason ("Spicy, the way you like
  * it"). It only reorders: nothing is dropped, because what Home shows is the diner's call (the
- * Dietary and Value chips filter), not the ranking's. A bite whose dish is not loaded cannot be
- * ranked and follows the ranked ones. A diner with no palate yet keeps the old order and gets no
- * reasons: there is nothing to rank by.
+ * Dietary and Value chips filter), not the ranking's. Even without a personal palate yet, it still
+ * applies meal-time context, 48h impression fatigue, stall/food diversity, and food-first priority.
  */
 export function tasteOrderBites(
   bites: readonly Bite[],
   dishById: ReadonlyMap<string, DishDetail>,
   options: TasteOrderOptions,
 ): { bites: Bite[]; reasons: Map<string, string> } {
-  if (!hasPersonalTasteProfile(options.tasteVector)) {
-    return { bites: [...bites], reasons: new Map() };
-  }
-  const dishes = bites.flatMap((bite) => {
-    const dish = dishById.get(bite.dishId);
-    return dish ? [dish] : [];
+  const hasTaste =
+    hasPersonalTasteProfile(options.tasteVector) ||
+    Boolean(options.preferenceStateV3 && hasActivePreferenceSignals(options.preferenceStateV3));
+  const result = recommendBites(bites, dishById, {
+    tasteVector: options.tasteVector,
+    preferBuildingId: options.preferBuildingId,
+    likedDishes: options.likedDishes,
+    openness: options.openness,
+    enableDistanceDecay: options.distanceDecay ?? false,
+    sessionSeed: options.sessionSeed,
+    coursePolicy: options.coursePolicy ?? "foodFirst",
+    recentlyShownDishIds: options.recentlyShownDishIds,
+    mealPeriod: options.mealPeriod,
+    mealSlot: options.mealSlot,
+    openStateByVenueId: options.openStateByVenueId,
+    recentImpressions: options.recentImpressions,
+    sessionLikedFamilies: options.sessionLikedFamilies,
+    sessionHiddenFamilies: options.sessionHiddenFamilies,
+    tasteClusters: options.tasteClusters,
+    sessionIntents: options.sessionIntents,
+    snoozedDishIds: options.snoozedDishIds,
+    preferenceStateV3: options.preferenceStateV3,
+    reserveFresh: hasPersonalTasteProfile(options.tasteVector),
   });
-  const picks = rankForYou(dishes, {
-    ...options,
-    dietaryFlags: [],
-    limit: dishes.length,
-    reserveFresh: true,
-  });
-  const rankByDishId = new Map(picks.map((pick, index) => [pick.dish.id, index] as const));
-  const ranked = bites
-    .filter((bite) => rankByDishId.has(bite.dishId))
-    .sort((a, b) => rankByDishId.get(a.dishId)! - rankByDishId.get(b.dishId)!);
-  const unranked = bites.filter((bite) => !rankByDishId.has(bite.dishId));
   return {
-    bites: [...ranked, ...unranked],
-    reasons: new Map(picks.map((pick) => [pick.dish.id, pick.reason] as const)),
+    bites: result.bites,
+    reasons: hasTaste ? result.reasons : new Map(),
   };
 }
 

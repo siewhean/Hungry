@@ -28,13 +28,11 @@ test("Browse Dishes and Stalls page the active catalog service with a loading st
   );
 });
 
-test("Browse grid cards open the matching catalog record", () => {
+test("Browse grid cards open the matching dish or stall page", () => {
   const source = read("src/app/screens/search/SearchResultsScreen.tsx");
 
-  assert.match(
-    source,
-    /navigation\.navigate\("CatalogRawDetail", \{\s*kind: openedMode === "dishes" \? "dish" : "venue",\s*id: item\.id,/,
-  );
+  assert.match(source, /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/);
+  assert.match(source, /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/);
   // A stall card shows its best cleared dish photo (stallCardImage); a dish card shows its own.
   assert.match(source, /stallCardImage\(stall\) : item\.imageUrl/);
 });

@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
-import { Check, Search } from "lucide-react-native";
+import { LayoutAnimation, Pressable, View } from "react-native";
+import { Check, Search } from "@/components/ui/appSymbolIcons";
 
-import { AppText, Chip, EmptyState, Input } from "@/components/ui";
+import { AppText, Chip, EmptyState, Input, PressableScale } from "@/components/ui";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import type { DietaryFlag } from "@/types/domain";
@@ -41,6 +42,7 @@ export function DietaryStep({
   onBudgetLayout,
 }: DietaryStepProps) {
   const { palette, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
   // The step's own offset in the parent scroll plus the budget's offset inside the step.
@@ -116,7 +118,11 @@ export function DietaryStep({
           <Chip
             label={`More diets (${hiddenCount})`}
             accessibilityLabel={`Show ${hiddenCount} more dietary preferences`}
-            onPress={() => setExpanded(true)}
+            onPress={() => {
+              if (!reduceMotion)
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+              setExpanded(true);
+            }}
           />
         ) : null}
       </View>
@@ -166,7 +172,7 @@ function DietChip({
 }) {
   const { componentRadii, componentSizes, palette, spacing } = useHungryTheme();
   return (
-    <Pressable
+    <PressableScale
       onPress={() => {
         selectHaptic();
         onPress();
@@ -191,17 +197,17 @@ function DietChip({
       }}
     >
       {selected ? (
-        <AppSymbol name="checkmark" fallback={Check} size={14} color={palette.orange} />
+        <AppSymbol name="checkmark" fallback={Check} size={14} color={palette.orangeText} />
       ) : null}
       <AppText
         style={{
-          color: selected ? palette.orange : palette.textSecondary,
+          color: selected ? palette.orangeText : palette.textSecondary,
           fontWeight: selected ? "700" : "500",
         }}
         numberOfLines={1}
       >
         {label}
       </AppText>
-    </Pressable>
+    </PressableScale>
   );
 }

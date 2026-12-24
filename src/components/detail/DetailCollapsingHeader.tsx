@@ -1,5 +1,5 @@
 import { useState, type ComponentType } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Animated, {
   Extrapolation,
   interpolate,
@@ -14,6 +14,15 @@ import { AppText } from "@/components/ui/AppText";
 import { useHungryTheme } from "@/theme";
 import { FloatingBackButton } from "./FloatingBackButton";
 
+const OptionalBlurView = (() => {
+  if (Platform.OS !== "ios") return undefined;
+  try {
+    return (require("expo-blur") as typeof import("expo-blur")).BlurView;
+  } catch {
+    return undefined;
+  }
+})();
+
 type Props = {
   /** The page's vertical scroll offset (the same value DetailHeroFade reads), written on the UI thread. */
   scrollY: SharedValue<number>;
@@ -26,6 +35,10 @@ type Props = {
   onShare?: () => void;
   shareLabel?: string;
   shareIcon?: ComponentType<{ color?: string; size?: number }>;
+  /** Optional overflow ("More") action button beside Share (Apple Maps Liquid Glass top bar). */
+  onMore?: () => void;
+  moreLabel?: string;
+  moreIcon?: ComponentType<{ color?: string; size?: number }>;
   /** Replaces the default back arrow (the dish page draws the system chevron). */
   backIcon?: ComponentType<{ color?: string; size?: number }>;
   /** Test id of the wrapper that holds the buttons and the bar. */
@@ -54,11 +67,14 @@ export function DetailCollapsingHeader({
   onShare,
   shareLabel = "Share",
   shareIcon,
+  onMore,
+  moreLabel = "More options",
+  moreIcon,
   backIcon,
   chromeTestID = "detail-top-chrome",
   testID = "detail-collapsing-header",
 }: Props) {
-  const { palette, spacing } = useHungryTheme();
+  const { colorScheme, palette, reducedTransparency, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const start = Math.max(1, heroHeight * 0.6);
   const end = Math.max(start + 1, heroHeight);
@@ -83,7 +99,7 @@ export function DetailCollapsingHeader({
 
   const height = insets.top + BAR_CONTENT_HEIGHT;
   // Buttons are 44pt wide at spacing[4]: keep the name clear of both.
-  const sideInset = spacing[4] + 44 + spacing[2];
+  const sideInset = spacing[4] + 44 + (onMore && onShare ? 44 + spacing[2] : 0) + spacing[2];
 
   return (
     <View
@@ -103,6 +119,16 @@ export function DetailCollapsingHeader({
             chipStyle={chipStyle}
             onPress={onShare}
             side="right"
+            rightOffset={onMore ? spacing[4] + 44 + spacing[2] : undefined}
+          />
+        ) : null}
+        {onMore ? (
+          <FloatingBackButton
+            accessibilityLabel={moreLabel}
+            icon={moreIcon}
+            chipStyle={chipStyle}
+            onPress={onMore}
+            side="right"
           />
         ) : null}
       </View>
@@ -112,14 +138,25 @@ export function DetailCollapsingHeader({
         style={[
           {
             ...StyleSheet.absoluteFill,
-            backgroundColor: palette.surface,
-            borderBottomColor: palette.border,
+            backgroundColor:
+              OptionalBlurView && !reducedTransparency
+                ? palette.detailHeaderSurface
+                : palette.glassFallbackBg,
+            borderBottomColor: palette.detailHeaderBorder,
             borderBottomWidth: StyleSheet.hairlineWidth,
             justifyContent: "flex-end",
+            overflow: "hidden",
           },
           barStyle,
         ]}
       >
+        {OptionalBlurView && !reducedTransparency ? (
+          <OptionalBlurView
+            intensity={42}
+            tint={colorScheme === "dark" ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         <View
           style={{
             alignItems: "center",

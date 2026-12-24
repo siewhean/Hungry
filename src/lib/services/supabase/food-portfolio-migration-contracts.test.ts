@@ -88,21 +88,21 @@ test("pins are one UPDATE limited to your own published posts, three at most", (
   assert.match(rollback, /^-- expect-row-loss: app_private\.request_rate_rules/m);
 });
 
-test("Add a dish is reachable from the dish page and stall page only with the Food Portfolio flag", () => {
+test("Food Portfolio shortcuts on dish and stall pages open the unified composer", () => {
   const dish = read("src/app/screens/detail/DishDetailScreenV2.tsx");
   assert.match(
     dish,
-    /FEATURE_FLAGS\.foodPortfolioEnabled[\s\S]{0,200}id: "post-dish"[\s\S]{0,400}navigation\.navigate\("Post", \{ dishId: dish\.id, venueId: dish\.venueId \}\)/,
+    /FEATURE_FLAGS\.foodPortfolioEnabled[\s\S]{0,200}id: "post-dish"[\s\S]{0,400}handleReview\(\{ openPhoto: true \}\)/,
   );
   const stall = read("src/app/screens/detail/StallDetailScreen.tsx");
   assert.match(
     stall,
-    /FEATURE_FLAGS\.foodPortfolioEnabled \? \([\s\S]{0,200}label="Add a dish here"[\s\S]{0,500}navigation\.navigate\("Post", \{ venueId: venue\.id \}\)/,
+    /FEATURE_FLAGS\.foodPortfolioEnabled && !stallIsEmpty \? \([\s\S]{0,200}label="Add a dish here"[\s\S]{0,500}openWriteReview\(\)/,
   );
-  const composer = read("src/app/screens/post/PostComposerScreen.tsx");
+  const composer = read("src/app/screens/review/ReviewScreen.tsx");
   assert.match(
     composer,
-    /FEATURE_FLAGS\.foodPortfolioEnabled && navigation\.canGoBack\(\)\) \{\s+navigation\.goBack\(\);/,
+    /parentNavigation\?\.canGoBack\(\)\) \{\s+parentNavigation\.goBack\(\);/,
     "a posted dish returns to the page it came from, not Discover",
   );
   const root = read("src/app/navigation/RootNavigator.tsx");

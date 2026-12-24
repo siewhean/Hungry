@@ -123,7 +123,7 @@ export const SettingsRow = memo(function SettingsRow({
           <AppText
             variant="body"
             style={{
-              color: destructive ? palette.error : palette.text,
+              color: destructive ? palette.errorText : palette.text,
               fontWeight: "500",
               flexShrink: 1,
               flex: 1,
@@ -205,6 +205,7 @@ export const SettingsRow = memo(function SettingsRow({
     return (
       <View
         accessible
+        accessibilityRole="text"
         accessibilityLabel={[label, value, description].filter(Boolean).join(", ")}
         style={rowStyle}
       >

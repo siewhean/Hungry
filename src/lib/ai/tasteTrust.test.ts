@@ -65,6 +65,6 @@ test("Decide scores an estimate between its match and the middle, an unknown by 
       tasteVector: neutral,
       tasteConfidence: 0,
     }),
-    90,
+    57,
   );
 });

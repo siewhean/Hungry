@@ -29,7 +29,7 @@ test("the first report for a diner remembers their tiers and celebrates nothing"
     .reportAchievements("u1", computeAchievements({ ...EMPTY, triedDishes: 12 }));
   assert.deepEqual(unlocks, []);
   assert.deepEqual(useMomentStore.getState().queue, []);
-  assert.equal(useMomentStore.getState().levelsByUser.u1?.["dish-collector"], 1);
+  assert.equal(useMomentStore.getState().levelsByUser.u1?.["dish-collector"], 2);
   assert.equal(
     getTrackedAnalyticsEvents().some((event) => event.event === "achievement_unlocked"),
     false,

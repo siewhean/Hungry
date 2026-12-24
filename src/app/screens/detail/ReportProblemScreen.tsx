@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { CheckCircle2, Circle, Flag } from "lucide-react-native";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AppText, Button, Screen } from "@/components/ui";
@@ -18,6 +17,22 @@ type Props = NativeStackScreenProps<RootStackParamList, "ReportProblem">;
 const STALL_REASONS: { kind: CatalogCorrectionKind; label: string; hint: string }[] = [
   { kind: "closed", label: "This stall is closed", hint: "Moved, shut down or gone for good" },
   { kind: "wrong_hours", label: "Opening hours are wrong", hint: "Open or closed at other times" },
+  { kind: "wrong_unit", label: "The stall unit is wrong", hint: "It's at a different unit" },
+  {
+    kind: "wrong_address",
+    label: "Address should be a named location",
+    hint: "e.g. Pioneer Polyclinic, Jurong Point, or 505 Market instead of a street number",
+  },
+  {
+    kind: "duplicate",
+    label: "This stall is listed twice",
+    hint: "The two listings are the same stall",
+  },
+  {
+    kind: "sold_out",
+    label: "The stall sold out today",
+    hint: "The stall has stopped serving for today",
+  },
   { kind: "wrong_price", label: "A price is wrong", hint: "The menu shows an old price" },
   { kind: "other", label: "Something else", hint: "Tell us below" },
 ];
@@ -101,7 +116,26 @@ export function ReportProblemScreen({ navigation, route }: Props) {
   };
 
   return (
-    <Screen title="Something wrong?" subtitle={`Tell us about ${subject}`} keyboardAvoiding>
+    <Screen
+      title="Something wrong?"
+      subtitle={`Tell us about ${subject}`}
+      keyboardAvoiding
+      footer={
+        <View style={{ gap: spacing[2] }}>
+          {!kind || needsNote ? (
+            <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
+              {!kind ? "Pick what's wrong to send" : "Tell us more to send"}
+            </AppText>
+          ) : null}
+          <Button
+            label="Send report"
+            loading={isSending}
+            disabled={!kind || needsNote}
+            onPress={() => void send()}
+          />
+        </View>
+      }
+    >
       <View style={{ gap: spacing[5] }}>
         <View
           style={{
@@ -113,7 +147,7 @@ export function ReportProblemScreen({ navigation, route }: Props) {
             padding: spacing[4],
           }}
         >
-          <AppSymbol name="flag" fallback={Flag} size={22} color={palette.orange} />
+          <AppSymbol name="problem" size={22} color={palette.orangeText} />
           <AppText variant="bodySmall" style={{ flex: 1 }}>
             Stall details come from public listings and can go out of date. Your report helps us fix
             them for everyone.
@@ -124,7 +158,6 @@ export function ReportProblemScreen({ navigation, route }: Props) {
           <AppText variant="h3">What&apos;s wrong?</AppText>
           {reasons.map((reason) => {
             const selected = kind === reason.kind;
-            const Icon = selected ? CheckCircle2 : Circle;
             return (
               <Pressable
                 key={reason.kind}
@@ -139,7 +172,7 @@ export function ReportProblemScreen({ navigation, route }: Props) {
                 style={({ pressed }) => ({
                   alignItems: "center",
                   backgroundColor: selected ? palette.orangeLight : palette.surface,
-                  borderColor: selected ? palette.orange : palette.border,
+                  borderColor: selected ? palette.orangeControl : palette.border,
                   borderRadius: componentRadii.card,
                   borderWidth: 1,
                   flexDirection: "row",
@@ -149,7 +182,11 @@ export function ReportProblemScreen({ navigation, route }: Props) {
                   padding: spacing[3],
                 })}
               >
-                <Icon color={selected ? palette.orange : palette.textMuted} size={22} />
+                <AppSymbol
+                  name={selected ? "tried" : "emptyCheckbox"}
+                  color={selected ? palette.orangeText : palette.textMuted}
+                  size={22}
+                />
                 <View style={{ flex: 1, gap: 2 }}>
                   <AppText variant="bodyBold">{reason.label}</AppText>
                   <AppText variant="micro" tone="secondary">
@@ -169,7 +206,11 @@ export function ReportProblemScreen({ navigation, route }: Props) {
             maxLength={NOTE_MAX_LENGTH}
             onChangeText={setNote}
             placeholder={
-              dishId ? "For example: it's S$6.50 now" : "For example: it closes at 3pm on Sundays"
+              dishId
+                ? "For example: it's S$6.50 now"
+                : kind === "wrong_address"
+                  ? "For example: This stall is at Pioneer Polyclinic (not just 26 Jurong West St 61)"
+                  : "For example: it closes at 3pm on Sundays"
             }
             placeholderTextColor={palette.textMuted}
             style={{
@@ -189,18 +230,6 @@ export function ReportProblemScreen({ navigation, route }: Props) {
             {`${note.length}/${NOTE_MAX_LENGTH}`}
           </AppText>
         </View>
-
-        {!kind || needsNote ? (
-          <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
-            {!kind ? "Pick what's wrong to send" : "Tell us more to send"}
-          </AppText>
-        ) : null}
-        <Button
-          label="Send report"
-          loading={isSending}
-          disabled={!kind || needsNote}
-          onPress={() => void send()}
-        />
       </View>
     </Screen>
   );

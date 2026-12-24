@@ -224,13 +224,23 @@ test("EAS pre-install strips release-only native capabilities in its isolated wo
     assert.equal(plist.includes("NSCameraUsageDescription"), true);
     assert.equal(plist.includes("NSPhotoLibraryUsageDescription"), true);
     assert.equal(manifest.includes("android.permission.CAMERA"), true);
+    assert.equal(manifest.includes("AudioControlsService"), false);
     for (const value of [
       "android.permission.RECORD_AUDIO",
       "READ_MEDIA_IMAGES",
       "READ_MEDIA_VIDEO",
-      "AudioControlsService",
     ]) {
-      assert.equal(manifest.includes(value), false);
+      const matchingTags =
+        manifest.match(
+          new RegExp(`<uses-permission[^>]*${value.replace(/\./g, "\\.")}[^>]*>`, "g"),
+        ) ?? [];
+      assert.ok(
+        matchingTags.length > 0,
+        `${value} should be explicitly blocked with tools:node="remove"`,
+      );
+      for (const tag of matchingTags) {
+        assert.match(tag, /tools:node="remove"/);
+      }
     }
     assert.equal(manifest.includes("android.permission.ACCESS_FINE_LOCATION"), true);
 
@@ -269,7 +279,7 @@ test("privacy manifest declares the data the app collects and never claims track
     "CoarseLocation",
     "PreciseLocation",
     "PhotosorVideos",
-    "UserContent",
+    "OtherUserContent",
     "SearchHistory",
     "ProductInteraction",
     "CrashData",

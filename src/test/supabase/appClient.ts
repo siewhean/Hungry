@@ -8,6 +8,10 @@ import Module from "node:module";
 
 import { FakeSupabase } from "../edge/harness";
 
+if (typeof (globalThis as { __DEV__?: boolean }).__DEV__ === "undefined") {
+  (globalThis as { __DEV__?: boolean }).__DEV__ = false;
+}
+
 export interface AppAuthFake {
   userId: string | null;
   email: string | null;

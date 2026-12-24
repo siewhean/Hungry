@@ -8,7 +8,10 @@ import {
   useWindowDimensions,
   type ViewStyle,
 } from "react-native";
+import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 
+import { tapHaptic } from "@/lib/haptics";
+import { EASE_OUT } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol, type AppSymbolName } from "./AppSymbol";
 import { AppText } from "./AppText";
@@ -59,6 +62,7 @@ function MenuRows({ items, onSelect }: { items: OverflowMenuItem[]; onSelect: ()
           accessibilityLabel={item.subtitle ? `${item.title}, ${item.subtitle}` : item.title}
           onPressIn={item.onPressIn}
           onPress={() => {
+            tapHaptic();
             onSelect();
             item.onPress();
           }}
@@ -77,7 +81,7 @@ function MenuRows({ items, onSelect }: { items: OverflowMenuItem[]; onSelect: ()
           <AppSymbol
             name={item.symbol}
             size={20}
-            color={item.destructive ? palette.error : palette.text}
+            color={item.destructive ? palette.errorText : palette.text}
           />
           <View style={{ flex: 1, minWidth: 0 }}>
             <AppText
@@ -109,7 +113,7 @@ function PopupMenu({
   triggerStyle,
   testID,
 }: OverflowMenuProps) {
-  const { colorScheme, componentRadii, palette, shadows } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, reducedMotion, shadows } = useHungryTheme();
   const { width: screenWidth } = useWindowDimensions();
   const triggerRef = useRef<View>(null);
   const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
@@ -148,7 +152,14 @@ function PopupMenu({
         />
         {anchor ? (
           // The shadow sits on this outer view: an `overflow: hidden` view clips its own shadow.
-          <View
+          <Animated.View
+            entering={
+              reducedMotion
+                ? FadeIn.duration(140)
+                : ZoomIn.duration(170)
+                    .withInitialValues({ transform: [{ scale: 0.95 }] })
+                    .easing(EASE_OUT)
+            }
             accessibilityViewIsModal
             style={{
               ...shadows.floating,
@@ -164,12 +175,13 @@ function PopupMenu({
               position: "absolute",
               right: anchor.right,
               top: anchor.top,
+              transformOrigin: "right top",
             }}
           >
             <View style={{ borderRadius: componentRadii.card, overflow: "hidden" }}>
               <MenuRows items={items} onSelect={close} />
             </View>
-          </View>
+          </Animated.View>
         ) : null}
       </Modal>
     </View>

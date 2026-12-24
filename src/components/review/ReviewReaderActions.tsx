@@ -107,7 +107,7 @@ export function ReviewReaderActions({
 
   return (
     <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-      {rating !== undefined ? (
+      {rating !== undefined && rating > 0 ? (
         <View
           accessible
           accessibilityRole="text"
