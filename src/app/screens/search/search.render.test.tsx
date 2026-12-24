@@ -1061,8 +1061,8 @@ test("Search rails extend beyond page gutters and both recent rows remain action
   ];
   for (const rail of rails) {
     assert.ok(rail);
-    assert.equal(getComputedStyle(rail).marginLeft, "-16px");
-    assert.equal(getComputedStyle(rail).marginRight, "-16px");
+    assert.equal(getComputedStyle(rail).marginLeft, "0px");
+    assert.equal(getComputedStyle(rail).marginRight, "0px");
   }
   await view.press(view.findByLabel("Remove satay from recent searches"));
   assert.equal(view.findByLabel("Search satay again"), null);

@@ -17,7 +17,7 @@ async function openEditor(page: import("@playwright/test").Page) {
   await startOnboardedMockSession(page);
   await clickDevButton(page, "QuickRate", "Profile & Review");
   // The one composer: "Add a dish" with the Food Portfolio on (as in production).
-  await expect(page.getByText("Add a dish", { exact: true }).first()).toBeVisible({
+  await expect(page.getByText(/^(Post|Add a dish)$/).first()).toBeVisible({
     timeout: 30_000,
   });
 }

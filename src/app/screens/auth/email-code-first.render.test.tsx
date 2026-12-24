@@ -2,13 +2,11 @@
 // Run with `npm run test:render`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { AUTH_COMPACT_LOGO_SIZE } from "@/app/screens/auth/AuthScreenShell";
 import { EmailVerificationScreen } from "@/app/screens/auth/EmailVerificationScreen";
 import { ForgotPasswordScreen } from "@/app/screens/auth/ForgotPasswordScreen";
-import { EmailCodeEntry } from "@/app/screens/auth/EmailCodeEntry";
 import { LoginScreen } from "@/app/screens/auth/LoginScreen";
 import { OnboardingAuthScreen } from "@/app/screens/onboarding/OnboardingAuthScreen";
 import { ResetPasswordScreen } from "@/app/screens/auth/ResetPasswordScreen";
@@ -55,7 +53,7 @@ const events = (name: string) =>
 
 /** Replaces service methods for one test and puts them back. */
 function stubAuth<K extends keyof ReturnType<typeof getHungryService>["auth"]>(
-  stubs: Partial<Record<K, unknown>> = {},
+  stubs: Partial<Record<K, unknown>>,
 ) {
   const auth = getHungryService().auth as unknown as Record<string, unknown>;
   const originals: Record<string, unknown> = {};
@@ -74,34 +72,13 @@ async function signInByCode(view: RenderResult, address = "mei@example.sg") {
   await view.settle();
 }
 
-function renderEmailCodeLogin() {
-  return renderScreen(
-    (() =>
-      createElement(EmailCodeEntry, {
-        screen: "login",
-        askName: false,
-        onSignedIn: () => useSessionStore.getState().completeAuth({ completedOnboarding: true }),
-        onUsePassword: () => undefined,
-      })) as never,
-    { name: "Login" },
-  );
-}
-
-test("Login leads with email and password, without an emailed code, and uses the default keyboard", async () => {
+test("Login leads with an emailed code, not a password", async () => {
   const view = await renderScreen(LoginScreen as never, { name: "Login" });
   assert.match(view.text(), /Sign in to Hungry/);
-  assert.equal(inputs(view).length, 2);
-  assert.ok(view.findByText("Forgot password?"));
-  assert.equal(view.findByText("Email me a code"), null);
-  assert.equal(view.findByText("Email me a code instead"), null);
-  assert.equal(view.findByText("Use a password instead"), null);
-
-  const loginSource = readFileSync("src/app/screens/auth/LoginScreen.tsx", "utf8");
-  assert.doesNotMatch(loginSource, /keyboardType="email-address"/);
-  assert.doesNotMatch(loginSource, /textContentType="emailAddress"/);
-  assert.doesNotMatch(loginSource, /textContentType="password"/);
-  assert.match(loginSource, /keyboardType="default"/);
-  assert.match(loginSource, /textContentType="none"/);
+  assert.equal(inputs(view).length, 1);
+  assert.ok(view.findByText("Use a password instead"));
+  assert.match(view.text(), /By continuing, you agree to Hungry's/);
+  assert.equal(view.findByText("Forgot password?"), null);
 });
 
 test("an emailed code signs in: send, check your email, type the code, signed in", async () => {
@@ -112,7 +89,7 @@ test("an emailed code signs in: send, check your email, type the code, signed in
     },
   });
   try {
-    const view = await renderEmailCodeLogin();
+    const view = await renderScreen(LoginScreen as never, { name: "Login" });
     await signInByCode(view, "  Mei@Example.SG ");
     assert.deepEqual(sent, [["mei@example.sg", { displayName: undefined }]]);
     assert.match(view.text(), /Check your email/);
@@ -135,7 +112,7 @@ test("an emailed code signs in: send, check your email, type the code, signed in
 test("Wrong email? goes back to the email step with the address kept", async () => {
   const restore = stubAuth({ signInWithEmailCode: async () => undefined });
   try {
-    const view = await renderEmailCodeLogin();
+    const view = await renderScreen(LoginScreen as never, { name: "Login" });
     await signInByCode(view);
     await view.press(view.findByText("Wrong email? Change it"));
     assert.equal(inputs(view)[0].value, "mei@example.sg");
@@ -155,7 +132,7 @@ test("a code that could not be sent stays on the email step with a reason", asyn
     },
   });
   try {
-    const view = await renderEmailCodeLogin();
+    const view = await renderScreen(LoginScreen as never, { name: "Login" });
     await signInByCode(view);
     assert.doesNotMatch(view.text(), /Check your email/);
     assert.ok(view.container.querySelector('[role="alert"]'));
@@ -180,7 +157,7 @@ test("an empty address is refused before any email is sent", async () => {
     },
   });
   try {
-    const view = await renderEmailCodeLogin();
+    const view = await renderScreen(LoginScreen as never, { name: "Login" });
     await view.press(view.findByText("Email me a code"));
     assert.match(view.text(), /Email is required/);
     await view.type(inputs(view)[0], "not-an-email");
@@ -209,22 +186,13 @@ test("a mistyped provider domain offers the likely address, and one tap uses it"
   assert.doesNotMatch(view.text(), /Did you mean/);
 });
 
-test("EmailCodeEntry Use a password instead switches to password", async () => {
-  let switched = 0;
-  const view = await renderScreen(
-    (() =>
-      createElement(EmailCodeEntry, {
-        screen: "login",
-        askName: false,
-        onSignedIn: () => undefined,
-        onUsePassword: () => {
-          switched += 1;
-        },
-      })) as never,
-    { name: "Login" },
-  );
+test("Use a password instead opens the password form, and Email me a code instead returns", async () => {
+  const view = await renderScreen(LoginScreen as never, { name: "Login" });
   await view.press(view.findByText("Use a password instead"));
-  assert.equal(switched, 1);
+  assert.equal(inputs(view).length, 2);
+  assert.ok(view.findByText("Forgot password?"));
+  await view.press(view.findByText("Email me a code instead"));
+  assert.equal(inputs(view).length, 1);
 });
 
 test("a flag that says control keeps the password form first", async () => {
@@ -271,7 +239,7 @@ test("a wrong password offers Reset password only in the nudge arm", async () =>
   assert.equal(EXPERIMENTS.auth_login_reset_nudge_v1.status, "draft");
 });
 
-test("a sign-in that is accepted but whose profile cannot load shows Try again, and retry finishes", async () => {
+test("a sign-in code that is accepted but whose profile cannot load shows Try again, and retry finishes", async () => {
   let reads = 0;
   const profile = getHungryService().profile;
   const accountProfile = await profile.getProfile();
@@ -289,7 +257,8 @@ test("a sign-in that is accepted but whose profile cannot load shows Try again, 
     },
   } as unknown as Session;
   const restore = stubAuth({
-    signIn: async () => session,
+    signInWithEmailCode: async () => undefined,
+    verifyEmailCode: async () => session,
   });
   // Mock mode never fails a sync; the account-backed mode does.
   const original = getServiceProvider();
@@ -304,9 +273,8 @@ test("a sign-in that is accepted but whose profile cannot load shows Try again, 
   };
   try {
     const view = await renderScreen(LoginScreen as never, { name: "Login" });
-    await view.type(inputs(view)[0], "mei@example.sg");
-    await view.type(inputs(view)[1], "password-123");
-    await view.press(view.findByText("Sign in"));
+    await signInByCode(view);
+    await view.type(inputs(view)[0], "12345678");
     await view.settle();
     assert.match(view.text(), /couldn't load your taste profile/);
     assert.equal(useSessionStore.getState().isAuthenticated, false);
@@ -579,7 +547,7 @@ test("the onboarding password forms use labelled fields, like Login and Create a
 test("a wrong code shows the reason, empties the field, and another try signs in", async () => {
   const restore = stubAuth({ signInWithEmailCode: async () => undefined });
   try {
-    const view = await renderEmailCodeLogin();
+    const view = await renderScreen(LoginScreen as never, { name: "Login" });
     await signInByCode(view);
     await view.type(inputs(view)[0], "00000000");
     await view.settle();
@@ -638,12 +606,11 @@ test("Create account for a new address shows no welcome back", async () => {
 });
 
 test("Sign in never shows a welcome back toast", async () => {
-  const restore = stubAuth();
+  const restore = stubAuth({ signInWithEmailCode: async () => undefined });
   try {
     const view = await renderScreen(LoginScreen as never, { name: "Login" });
-    await view.type(inputs(view)[0], "mei@example.sg");
-    await view.type(inputs(view)[1], "password-123");
-    await view.press(view.findByText("Sign in"));
+    await signInByCode(view);
+    await view.type(inputs(view)[0], "12345678");
     await view.settle();
     assert.equal(useSessionStore.getState().isAuthenticated, true);
     assert.equal((useUIStore.getState() as { toast?: unknown }).toast ?? null, null);
@@ -655,7 +622,7 @@ test("Sign in never shows a welcome back toast", async () => {
 test("the email step button names the method and the code step says Sign in", async () => {
   const restore = stubAuth({ signInWithEmailCode: async () => undefined });
   try {
-    const view = await renderEmailCodeLogin();
+    const view = await renderScreen(LoginScreen as never, { name: "Login" });
     assert.ok(view.findByLabel("Email me a code"));
     assert.equal(view.findByText("Continue"), null);
     await signInByCode(view);
@@ -676,7 +643,7 @@ test("a wrong code buzzes once for the error and an accepted code once for the s
   resetHapticThrottle();
   const restore = stubAuth({ signInWithEmailCode: async () => undefined });
   try {
-    const view = await renderEmailCodeLogin();
+    const view = await renderScreen(LoginScreen as never, { name: "Login" });
     await signInByCode(view);
     // 00000000 is the mock's rejected code.
     await view.type(inputs(view)[0], "00000000");
