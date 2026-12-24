@@ -31,7 +31,7 @@ run_profile_identity_checks() {
   "${query[@]}" -c "insert into privacy_settings values ('$inviter_id','private')" >/dev/null || return 1
   [ "$("${query[@]}" -c "set role anon; select count(*) from public.find_public_profile_by_handle('siewhean')")" = 0 ] || return 1
 
-  "${query[@]}" -f "$HERE/../rollbacks/$migration.down.sql" >/dev/null &&
+  "${query[@]}" -1 -f "$HERE/../rollbacks/$migration.down.sql" >/dev/null &&
     "${query[@]}" -f "$HERE/../migrations/$migration.sql" >/dev/null &&
     "${query[@]}" -f "$HERE/../smoke/unique_handles_and_invites.sql" >/dev/null
 }

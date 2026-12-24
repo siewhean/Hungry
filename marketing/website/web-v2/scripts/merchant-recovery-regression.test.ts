@@ -88,3 +88,34 @@ test("merchant recovery binds the mailed code to the original browser, then upda
   assert.equal(updated, true);
   assert.equal(response.cookies.get(verifier.name)?.maxAge, 0);
 });
+
+test("a reset request the auth server refuses gives the same answer, and a bad code changes nothing", async (context) => {
+  const savedFetch = globalThis.fetch;
+  context.after(() => {
+    globalThis.fetch = savedFetch;
+  });
+  const called: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    called.push(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`);
+    return Response.json({ message: "refused" }, { status: 400 });
+  };
+
+  const { POST: requestReset } = await import("../src/app/api/merchant/forgot-password/route");
+  const { POST: completeReset } = await import("../src/app/api/merchant/reset-password/route");
+  const requested = await requestReset(
+    merchantRequest("/api/merchant/forgot-password", { email: "unknown@example.test" }),
+  );
+  assert.equal(requested.status, 200);
+  const verifier = requested.cookies.get("hungry_merchant_recovery_verifier");
+  assert.ok(verifier?.value);
+
+  const response = await completeReset(
+    merchantRequest(
+      "/api/merchant/reset-password",
+      { password: "new password for fixture" },
+      `${verifier.name}=${verifier.value}; hungry_merchant_recovery_code=expired-code`,
+    ),
+  );
+  assert.equal(response.status, 400);
+  assert.deepEqual(called, ["POST /auth/v1/recover", "POST /auth/v1/token"]);
+});
