@@ -34,7 +34,7 @@ afterEach(async () => {
 const openStall = (venueId = STALL) =>
   renderScreen(StallDetailScreen as never, { name: "StallDetail", params: { venueId } });
 
-test("R5-STALL-7: the Call chip reads the phone as +65 9123 4567", async () => {
+test("R5-STALL-7: the Call row reads the phone as +65 9123 4567", async () => {
   const discovery = getHungryService().discovery;
   const original = discovery.getPublicMerchantProfile.bind(discovery);
   override(discovery, "getPublicMerchantProfile", async (venueId: string) => {
@@ -44,8 +44,9 @@ test("R5-STALL-7: the Call chip reads the phone as +65 9123 4567", async () => {
   const view = await openStall();
   await view.settle();
   assert.ok(view.findByLabel("Call Tian Tian Chicken Rice on +65 9123 4567"), "formatted number");
-  // The number is not repeated as text in a Contact details card (the mock also has an email).
-  assert.doesNotMatch(view.text(), /\+65 ?9123|\+6591234567/);
+  // The number is written once, in About, and never unformatted.
+  assert.equal(view.text().match(/\+65 9123 4567/g)?.length, 1);
+  assert.doesNotMatch(view.text(), /\+6591234567/);
 });
 
 test("R5-STALL-11: the menu count only shows when the list is filtered or cut off", async () => {
@@ -87,4 +88,29 @@ test("R5-STALL-4: the page's scroll is a UI-thread handler; no JS scroll listene
   const dish = readRepoFile("src/app/screens/detail/DishDetailScreenV2.tsx");
   assert.match(dish, /useAnimatedScrollHandler\(/);
   assert.doesNotMatch(dish, /Animated\.event|new Animated\.Value/);
+});
+
+test("the food comes first: menu, reviews, delivery, then About and other stalls", async () => {
+  const view = await openStall();
+  await view.settle();
+  const text = view.text();
+  const at = (pattern: RegExp) => {
+    const index = text.search(pattern);
+    assert.ok(index >= 0, `${pattern} is on the page`);
+    return index;
+  };
+  const order = [
+    at(/dish ratings/),
+    at(/Must order/),
+    at(/Write a review/),
+    at(/Order on/),
+    at(/(Website|Call|Email|Address)(?!.*Order on)/s),
+  ];
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
+  // One Directions button, in the bottom bar.
+  assert.ok(view.findByTestId("stall-detail-directions"));
+  assert.equal(view.findByText("Overview"), null);
 });

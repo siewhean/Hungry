@@ -1,14 +1,7 @@
-import {
-  Pressable,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { OpenExternalSymbol } from "./dishSymbols";
-import { BRAND_COLORS, BRAND_BUTTON_TEXT_COLORS } from "@/constants/brandColors";
+import { BRAND_COLORS } from "@/constants/brandColors";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { openTrustedDeliveryUrl } from "@/lib/security/safeLinking";
 import type { DeliveryLink } from "@/types/domain";
@@ -18,45 +11,20 @@ import { DeliveryBrandLogo, hasDeliveryBrandLogo } from "./DeliveryBrandLogo";
 
 interface DeliveryPlatformButtonProps {
   link: DeliveryLink;
-  compact?: boolean;
   dishId?: string;
   venueId?: string;
-  style?: StyleProp<ViewStyle>;
 }
 
-// textColor keeps label contrast at 4.5:1 or better on each brand colour (white fails on
-// Grab green and Deliveroo teal).
-const platformMeta: Record<string, { label: string; color: string; textColor: string }> = {
-  grabfood: {
-    label: "Order on GrabFood",
-    color: BRAND_COLORS.grab,
-    textColor: BRAND_BUTTON_TEXT_COLORS.grab,
-  },
-  foodpanda: {
-    label: "Order on Foodpanda",
-    color: BRAND_COLORS.foodpanda,
-    textColor: BRAND_BUTTON_TEXT_COLORS.foodpanda,
-  },
-  deliveroo: {
-    label: "Order on Deliveroo",
-    color: BRAND_COLORS.deliveroo,
-    textColor: BRAND_BUTTON_TEXT_COLORS.deliveroo,
-  },
+const BRANDS: Record<string, { label: string; color: string }> = {
+  grabfood: { label: "GrabFood", color: BRAND_COLORS.grab },
+  foodpanda: { label: "Foodpanda", color: BRAND_COLORS.foodpanda },
+  deliveroo: { label: "Deliveroo", color: BRAND_COLORS.deliveroo },
 };
 
-export function DeliveryPlatformButton({
-  link,
-  compact = false,
-  dishId,
-  venueId,
-  style,
-}: DeliveryPlatformButtonProps) {
-  const { palette, radii, spacing, shadows } = useHungryTheme();
-  const knownPlatform = platformMeta[link.platform];
-  const meta = knownPlatform ?? {
-    label: `Order on ${link.platform}`,
-    color: palette.surface,
-  };
+export function DeliveryPlatformButton({ link, dishId, venueId }: DeliveryPlatformButtonProps) {
+  const { palette, radii, spacing } = useHungryTheme();
+  const brand = BRANDS[link.platform];
+  const label = brand?.label ?? link.platform;
 
   const handlePress = async () => {
     trackAnalyticsEvent("delivery_link_tapped", {
@@ -68,75 +36,36 @@ export function DeliveryPlatformButton({
     await openTrustedDeliveryUrl(link.platform, link.nativeUrl, link.webUrl);
   };
 
-  if (compact && knownPlatform) {
-    // The compact chip is a quiet outlined pill so delivery apps never outshout the page's own
-    // actions: white fill, brand dot, plain label.
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={meta.label}
-        onPress={handlePress}
-        style={({ pressed }) => [
-          styles.chip,
-          {
-            backgroundColor: palette.surface,
-            borderColor: palette.border,
-            borderRadius: radii.pill,
-            opacity: pressed ? 0.8 : 1,
-            paddingHorizontal: spacing[3],
-          },
-        ]}
-      >
-        {hasDeliveryBrandLogo(link.platform) ? (
-          <DeliveryBrandLogo platform={link.platform} color={meta.color} size={16} />
-        ) : (
-          <View style={[styles.dot, { backgroundColor: meta.color }]} />
-        )}
-        <AppText variant="bodySmallBold" numberOfLines={1}>
-          {meta.label.replace("Order on ", "")}
-        </AppText>
-        <OpenExternalSymbol size={14} color={palette.textSecondary} />
-      </Pressable>
-    );
-  }
-
+  // A quiet outlined pill: delivery apps never outshout the page's own actions.
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={meta.label}
+      accessibilityLabel={`Order on ${label}`}
       onPress={handlePress}
       style={({ pressed }) => [
-        styles.button,
+        styles.chip,
         {
-          ...shadows.card,
-          backgroundColor: meta.color,
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
           borderRadius: radii.pill,
-          justifyContent: "center",
-          opacity: pressed ? 0.9 : 1,
+          opacity: pressed ? 0.8 : 1,
           paddingHorizontal: spacing[3],
-          paddingVertical: compact ? spacing[2] : spacing[3],
-          transform: [{ scale: pressed ? 0.98 : 1 }],
         },
-        style,
       ]}
     >
-      <View style={styles.row}>
-        {knownPlatform ? (
-          <DeliveryBrandLogo platform={link.platform} color={knownPlatform.textColor} size={22} />
-        ) : null}
-        <AppText
-          variant="bodyBold"
-          tone={knownPlatform ? undefined : "default"}
-          style={knownPlatform ? { color: knownPlatform.textColor } : undefined}
-          numberOfLines={1}
-        >
-          {meta.label.replace("Order on ", "")}
-        </AppText>
-        <OpenExternalSymbol
+      {hasDeliveryBrandLogo(link.platform) ? (
+        <DeliveryBrandLogo
+          platform={link.platform}
+          color={brand?.color ?? palette.text}
           size={16}
-          color={knownPlatform ? knownPlatform.textColor : palette.text}
         />
-      </View>
+      ) : (
+        <View style={[styles.dot, { backgroundColor: brand?.color ?? palette.textMuted }]} />
+      )}
+      <AppText variant="bodySmallBold" numberOfLines={1}>
+        {label}
+      </AppText>
+      <OpenExternalSymbol size={14} color={palette.textSecondary} />
     </Pressable>
   );
 }
@@ -154,25 +83,9 @@ const styles = StyleSheet.create({
     height: 10,
     width: 10,
   },
-  button: {
-    minHeight: 52,
-  },
-  row: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    justifyContent: "center",
-  },
 });
 
-/** Below this window width, or at this text scale, delivery buttons stack one per row. */
-const NARROW_WIDTH = 360;
-const LARGE_TEXT_SCALE = 1.3;
-
-/**
- * Delivery apps as big brand buttons across the page: two share the width, a single one takes
- * half of it (so it never reads as the page's main action).
- */
+/** Delivery apps as quiet chips, with the reminder that their prices are not the counter's. */
 export function DeliveryButtonRow({
   links,
   dishId,
@@ -183,28 +96,22 @@ export function DeliveryButtonRow({
   venueId?: string;
 }) {
   const { spacing } = useHungryTheme();
-  const { fontScale, width } = useWindowDimensions();
   if (links.length === 0) return null;
-  // Two across need about 140pt each: on a small phone or at large text each app gets a row,
-  // so the names ("GrabFood", "Foodpanda") are never cut to "GrabF…".
-  const oneAcross = width < NARROW_WIDTH || fontScale >= LARGE_TEXT_SCALE;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[3] }}>
-      {links.map((link) => (
-        <DeliveryPlatformButton
-          key={`${link.platform}:${link.webUrl}`}
-          link={link}
-          dishId={dishId}
-          venueId={venueId}
-          style={
-            oneAcross
-              ? { width: "100%" }
-              : links.length === 1
-                ? { width: "48%" }
-                : { flexBasis: "45%", flexGrow: 1 }
-          }
-        />
-      ))}
+    <View style={{ gap: spacing[2] }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        {links.map((link) => (
+          <DeliveryPlatformButton
+            key={`${link.platform}:${link.webUrl}`}
+            link={link}
+            dishId={dishId}
+            venueId={venueId}
+          />
+        ))}
+      </View>
+      <AppText variant="micro" tone="secondary">
+        Delivery prices may be higher than at the stall.
+      </AppText>
     </View>
   );
 }

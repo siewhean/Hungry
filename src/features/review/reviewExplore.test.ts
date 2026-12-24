@@ -57,9 +57,10 @@ const areaOf = (entry: ReviewFeedItem) => (entry as ReviewFeedItem & { area: str
 test("chips: all first, then your taste, most reviewed foods, then areas (REV-15)", () => {
   const shown = items.slice(0, 3);
   const chips = buildReviewExploreChips(shown, { userVector: spicyLover, areaOf });
+  // Chicken Rice and Amoy have one review each: a chip for one review filters nothing.
   assert.deepEqual(
     chips.map((chip) => chip.label),
-    ["All", "For your taste", "Laksa", "Chicken Rice", "Maxwell", "Amoy"],
+    ["All", "For your taste", "Laksa", "Maxwell"],
   );
   // No palette: no taste chip.
   const plain = buildReviewExploreChips(shown, { userVector: NEUTRAL_TASTE_VECTOR, areaOf });

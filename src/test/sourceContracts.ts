@@ -18,7 +18,6 @@ export function readHomeSource(): string {
     "src/app/screens/discover/DiscoverHomeScreen.tsx",
     ...readdirSync(path.join(repoRoot, sectionDir)).map((name) => `${sectionDir}/${name}`),
     "src/features/discover/popularFoodStyles.ts",
-    "src/features/discover/stallShowcase.ts",
     "src/features/discover/useDiscoverFeed.ts",
     "src/features/discover/useDiscoverFilters.ts",
   ]

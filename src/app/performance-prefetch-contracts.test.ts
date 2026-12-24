@@ -187,7 +187,7 @@ test("prefetch layer warms images, data, and route modules without blocking navi
     quickBites,
     /navigation\.navigate\("SearchResults", \{\s*browseMode: mode,\s*initialQuery: query \|\| undefined,?\s*\}\);[\s\S]*scheduleIdleWork\([\s\S]*rememberSearch\(query\)/,
   );
-  assert.match(search, /function BrowseGridLoadingState/);
+  assert.match(search, /function BrowseListLoadingState/);
   assert.doesNotMatch(search, /getCachedBrowseIndex|getBrowseIndex/);
   assert.match(merchantTabs, /prefetchMerchantTab\(route\.name/);
   assert.doesNotMatch(zoomableMedia, /from "expo-video"/);

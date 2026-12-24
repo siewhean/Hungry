@@ -512,6 +512,33 @@ test("DetailActionBar presses the right action and marks the active one", async 
   assert.deepEqual(pressed, ["save", "tried"]);
 });
 
+test("the main action and each icon are separate chips, with nothing drawn behind them", async () => {
+  const view = await render(
+    createElement(DetailActionBar, {
+      testID: "bar",
+      primary: { label: "Directions", icon: () => null, onPress: () => undefined },
+      actions: [
+        { id: "tried", label: "Tried", icon: () => null, onPress: () => undefined },
+        { id: "save", label: "Save", icon: () => null, onPress: () => undefined },
+      ],
+    }),
+  );
+  const background = (node: HTMLElement | null) => {
+    assert.ok(node);
+    return getComputedStyle(node).backgroundColor;
+  };
+  const clear = /^(|transparent|rgba\(0, 0, 0, 0\))$/;
+  assert.match(background(view.findByTestId("bar")), clear);
+  for (const label of ["Directions", "Tried", "Save"]) {
+    assert.doesNotMatch(background(view.findByLabel(label)), clear, `${label} has its own chip`);
+  }
+  assert.notEqual(
+    background(view.findByLabel("Directions")),
+    background(view.findByLabel("Save")),
+    "only the main action is filled",
+  );
+});
+
 async function holdDown(view: Awaited<ReturnType<typeof render>>, target: HTMLElement | null) {
   assert.ok(target, "hold target not found");
   const init = { bubbles: true, cancelable: true, button: 0 };

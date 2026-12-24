@@ -376,3 +376,36 @@ test("an older backend without an entry asked for still takes the review through
   assert.deepEqual(result, { portfolioPostId: null });
   assert.ok(writesOn("reviews").length > 0);
 });
+
+test("without a photo the public entry goes in the same call with no media", async () => {
+  fake.rpc.submit_review = () => ({
+    data: { review_id: REVIEW_ID, photos_added: 0, post_id: POST_ID, post_resumed: false },
+    error: null,
+  });
+  const result = await service.reviews.submitReview({
+    ...review,
+    photos: [],
+  });
+  assert.deepEqual(result, { portfolioPostId: POST_ID });
+  const args = fake.callsTo("submit_review")[0]!.args as {
+    p_photos: unknown[];
+    p_portfolio: { post: { visibility: string }; media: unknown[] };
+  };
+  assert.deepEqual(args.p_photos, []);
+  assert.equal(args.p_portfolio.post.visibility, "public");
+  assert.deepEqual(args.p_portfolio.media, []);
+});
+
+test("an Only me entry keeps every photo, and needs none", async () => {
+  fake.rpc.publish_post = () => ({ data: { post_id: REVIEW_ID }, error: null });
+  const photos = ["file:///photos/a.jpg", "file:///photos/b.jpg", "file:///photos/c.jpg"];
+  const portfolio = { ...review.portfolio, visibility: "private" as const };
+  await service.reviews.submitReview({ ...review, portfolio, photos });
+  await service.reviews.submitReview({ ...review, portfolio, photos: [] });
+  const sent = fake.callsTo("publish_post").map((call) => call.args as { p_media: unknown[] });
+  assert.deepEqual(
+    sent.map((args) => args.p_media.length),
+    [3, 0],
+  );
+  assert.equal(fake.callsTo("submit_review").length, 0, "nothing goes to public reviews");
+});

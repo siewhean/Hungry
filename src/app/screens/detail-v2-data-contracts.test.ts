@@ -19,7 +19,7 @@ test("stall detail uses real venue hours and popular visitors", () => {
   assert.match(openState, /getScheduleOpenState\(schedule, venue\.isOpen, now\)/);
   assert.match(openState, /getVenueOpenState\(venue\.operatingHours, venue\.isOpen, now\)/);
   assert.match(openState, /parseOperatingHours\(venue\.operatingHours\)/);
-  assert.match(stall, /hoursRows\.map/);
+  assert.match(stall, /week=\{hoursRows\}/);
   assert.doesNotMatch(stall, /venue\.operatingHours\.split\(" – "\)/);
   assert.doesNotMatch(stall, /Open Now/);
   assert.doesNotMatch(stall, /Check Map/);
@@ -47,7 +47,7 @@ test("dish detail V2 bottom bar is labelled, stateful and meets 44px targets", (
   assert.doesNotMatch(dish, /Sparkles/);
   assert.match(dish, /We can't find this dish/);
   // Tried and Save sit in one bar of icon buttons; Share is in the header; no Like, no three-dots menu.
-  assert.match(dish, /<DetailActionBar\s+actions=\{barActions\}\s+testID="dish-action-bar"/);
+  assert.match(dish, /<DetailActionBar\s+actions=\{barActions\}\s+primary=\{/);
   assert.match(dish, /testID="dish-action-bar"/);
   assert.doesNotMatch(dish, /secondaryActions/);
   assert.match(dish, /label: isDishTried \? "Tried" : "Mark tried"/);

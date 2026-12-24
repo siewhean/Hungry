@@ -1,27 +1,24 @@
 /**
  * ReviewFeedScreen — the Reviews page.
- * A grid of diners' reviews, like Instagram's explore page: newest first, filtered by the diner's
- * taste, a kind of food or an area. A review with a photo is a photo tile; one without (photos
- * are optional since 2026-11-04) is a text tile with the dish, the stars and its first words.
+ * Diners' reviews as cards, newest first, filtered by the diner's taste, a kind of food or an
+ * area. Photos are optional, so the dish, the stars and the words carry the card. While there are
+ * only a few reviews the filters are hidden and the list ends with dishes to review next.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Keyboard, RefreshControl, View, useWindowDimensions } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { Images } from "@/components/ui/appSymbolIcons";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import type { RecentReviewFeedEntry } from "@/lib/services/types";
 import {
-  AccessibleImage,
   AppHeader,
-  AppSymbol,
   AppText,
+  Button,
   EmptyState,
   ExpandableSearchLauncher,
   FilterChipRail,
-  PressableScale,
   Skeleton,
   SwipeSections,
   UnderlineTabs,
@@ -50,6 +47,7 @@ import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore
 import { getDistanceMetersFromCoordinates } from "@/lib/geo/distance";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
+import type { ReviewHelpfulState } from "@/features/review/reviewHelpful";
 import { useHungryTheme } from "@/theme";
 import {
   listReviewFeedItems,
@@ -73,12 +71,12 @@ import {
   withSelectedReviewChip,
 } from "@/features/review/reviewExplore";
 import { useOwnReviewEditor } from "@/features/profile/useOwnReviewEditor";
-import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import { openTrustedExternalUrl } from "@/lib/security/safeLinking";
 import { SUPPORT_EMAIL } from "@/constants/links";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { ZoneFirstReviewDishes } from "@/features/review/ZoneFirstReviewDishes";
+import { ReviewFeedCard } from "@/components/review/ReviewFeedCard";
 import { ReviewFirstList } from "@/components/review/ReviewFirstList";
 import { ReviewersRail } from "@/components/review/ReviewersRail";
 import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
@@ -121,18 +119,21 @@ function formatReviewDate(createdAt: string): string {
   });
 }
 
-const GRID_COLUMNS = 3;
-const GRID_GAP = 2;
+/** Below this many reviews in all, filters have nothing to do and the list looks unfinished. */
+const FEW_REVIEWS = 8;
 
 function ReviewFeedSkeleton() {
-  const { spacing } = useHungryTheme();
-  const { width } = useWindowDimensions();
-  const tileSize = (width - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
-
+  const { componentRadii, semanticSpacing, spacing } = useHungryTheme();
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP, paddingTop: spacing[2] }}>
-      {Array.from({ length: 9 }, (_, index) => (
-        <Skeleton key={index} width={tileSize} height={tileSize} borderRadius={0} />
+    <View
+      style={{
+        gap: spacing[3],
+        paddingHorizontal: semanticSpacing.screenEdge,
+        paddingTop: spacing[2],
+      }}
+    >
+      {Array.from({ length: 4 }, (_, index) => (
+        <Skeleton key={index} height={116} borderRadius={componentRadii.card} />
       ))}
     </View>
   );
@@ -170,159 +171,6 @@ function ReviewSearchQuerySummary({
     </AppText>
   );
 }
-
-// ─── ReviewTile ──────────────────────────────────────────────────────────────
-
-/**
- * One square photo in the grid, its date in the bottom-left corner. With `showLabels`
- * (the review_tile_labels_v1 "labels" arm) the dish name and stars sit over the photo too;
- * control stays photo and date only (sh, 9ae387b).
- */
-const ReviewTile = memo(function ReviewTile({
-  item,
-  index,
-  size,
-  holdAction,
-  showLabels,
-  onPress,
-  onLongPress,
-}: {
-  item: ReviewFeedItem;
-  index: number;
-  size: number;
-  /** What holding the tile does: manage your own review, report someone else's, or nothing. */
-  holdAction: "manage" | "report" | null;
-  showLabels: boolean;
-  onPress: (item: ReviewFeedItem, index: number) => void;
-  onLongPress: (item: ReviewFeedItem) => void;
-}) {
-  const { palette, radii, spacing } = useHungryTheme();
-  const tilePhoto = item.review.photoThumbnails?.[0] || item.review.photos[0];
-  const hasPhoto = Boolean(tilePhoto?.trim());
-  const photoCount = item.review.photos.length;
-  const dateLabel = formatReviewDate(item.review.createdAt);
-  const rating = item.review.rating;
-  const hasRating = typeof rating === "number" && rating > 0;
-  const holdLabel = holdAction === "manage" ? "Edit or delete" : "Report or block";
-
-  return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={`${item.review.authorName}'s review of ${item.dishName} at ${item.venueName}${hasRating ? `, rated ${rating} of 5` : ""}${dateLabel ? `, ${dateLabel}` : ""}`}
-      accessibilityHint={
-        holdAction === "manage"
-          ? "Opens the review. Hold to edit or delete it"
-          : holdAction === "report"
-            ? "Opens the review. Hold to report it or block its author"
-            : "Opens the review"
-      }
-      accessibilityActions={holdAction ? [{ name: "longpress", label: holdLabel }] : undefined}
-      onAccessibilityAction={(event) => {
-        if (holdAction && event.nativeEvent.actionName === "longpress") onLongPress(item);
-      }}
-      testID={`review-tile-${item.review.id}`}
-      onPress={() => onPress(item, index)}
-      onLongPress={holdAction ? () => onLongPress(item) : undefined}
-      style={{ height: size, width: size }}
-    >
-      {hasPhoto ? (
-        <AccessibleImage
-          // The small copy keeps a 3-column grid light; older reviews have only the full photo.
-          source={{ uri: tilePhoto }}
-          recyclingKey={tilePhoto}
-          transition={0}
-          style={{ backgroundColor: palette.bgSoft, height: size, width: size }}
-          contentFit="cover"
-          decorative
-        />
-      ) : (
-        // No photo: the dish, the stars and the first words, on a soft tile. The label above
-        // already says all of it, so a screen reader hears the tile once.
-        <View
-          testID="review-text-tile"
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-          style={{
-            backgroundColor: palette.orangeLight,
-            gap: spacing[1],
-            height: size,
-            overflow: "hidden",
-            padding: spacing[2],
-            width: size,
-          }}
-        >
-          <AppText variant="micro" numberOfLines={2} style={{ fontWeight: "700" }}>
-            {item.dishName}
-          </AppText>
-          {hasRating ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[0.5] }}>
-              <AppSymbol name="rating" size={10} color={palette.starStroke} />
-              <AppText variant="micro" tone="secondary">
-                {rating}
-              </AppText>
-            </View>
-          ) : null}
-          {item.review.text.trim() ? (
-            <AppText variant="micro" tone="secondary" numberOfLines={3}>
-              {item.review.text.trim()}
-            </AppText>
-          ) : null}
-        </View>
-      )}
-      {photoCount > 1 ? (
-        <View style={{ position: "absolute", right: spacing[1.5], top: spacing[1.5] }}>
-          <AppSymbol name="square.on.square" fallback={Images} color={palette.white} size={16} />
-        </View>
-      ) : null}
-      {/* A text tile already names the dish and stars: only a photo needs the labels over it. */}
-      {showLabels && hasPhoto ? (
-        <View
-          testID="review-tile-labels"
-          style={{
-            backgroundColor: palette.mediaScrimStrong,
-            bottom: 0,
-            gap: 2,
-            left: 0,
-            paddingHorizontal: spacing[1.5],
-            paddingVertical: spacing[1],
-            position: "absolute",
-            right: 0,
-          }}
-        >
-          <AppText
-            variant="micro"
-            numberOfLines={1}
-            style={{ color: palette.white, fontWeight: "700" }}
-          >
-            {item.dishName}
-          </AppText>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[0.5] }}>
-            {hasRating ? <AppSymbol name="rating" size={10} color={palette.starStroke} /> : null}
-            <AppText variant="micro" numberOfLines={1} style={{ color: palette.white }}>
-              {[hasRating ? rating : undefined, dateLabel].filter(Boolean).join(" · ")}
-            </AppText>
-          </View>
-        </View>
-      ) : (
-        <View
-          style={{
-            backgroundColor: palette.mediaScrimStrong,
-            borderRadius: radii.pill,
-            bottom: spacing[1.5],
-            left: spacing[1.5],
-            paddingHorizontal: spacing[1.5],
-            paddingVertical: 2,
-            position: "absolute",
-          }}
-        >
-          <AppText variant="micro" style={{ color: palette.white, fontWeight: "700" }}>
-            {dateLabel}
-          </AppText>
-        </View>
-      )}
-    </PressableScale>
-  );
-});
 
 // ─── ReviewFeedScreen ─────────────────────────────────────────────────────────
 
@@ -362,7 +210,6 @@ export function ReviewFeedScreen({
   const tasteVector = useProfileStore((state) => state.profile.tasteVector);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const viewerId = useProfileStore((state) => state.profile.id);
-  const isFocused = useIsFocused();
   const showToast = useUIStore((state) => state.showToast);
 
   const initialWarmCache = useMemo(
@@ -388,7 +235,7 @@ export function ReviewFeedScreen({
 
   const [chipId, setChipId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  // The last first page this account saw fills the grid at once; the load on first focus then
+  // The last first page this account saw fills the list at once; the load on first focus then
   // replaces it with the server's answer.
   const rememberedFeed = useMemo(
     () => (serviceProviderMode === "mock" ? undefined : readRememberedReviewFeed(viewerId)),
@@ -434,11 +281,10 @@ export function ReviewFeedScreen({
       : rememberedFeed?.entries[0]?.review.createdAt,
   );
   const searchBarWidth = screenWidth - spacing[8];
-  const tileSize = (screenWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
   const headerActionSize = spacing[8] + spacing[2.5];
   const isServiceFeedLoading =
     serviceProviderMode !== "mock" && serviceReviewItems === null && !serviceLoadFailed;
-  const showInitialSkeleton = useDelayedLoadingSkeleton(isServiceFeedLoading, 0);
+  const showInitialSkeleton = useDelayedLoadingSkeleton(isServiceFeedLoading, 300);
   const reviewHeaderTitle = "Reviews";
 
   const trackedChipRef = useRef(chipId);
@@ -521,8 +367,8 @@ export function ReviewFeedScreen({
         // A failed top-up keeps what is on screen.
         if (mode !== "replace") return;
         if (hasLoadedItemsRef.current) {
-          // A failed pull-to-refresh keeps the grid and says so; the error state is only for
-          // an empty grid.
+          // A failed pull-to-refresh keeps the list and says so; the error state is only for
+          // an empty list.
           showToast({ message: "Couldn't refresh reviews. Pull to try again.", tone: "warning" });
           return;
         }
@@ -608,14 +454,14 @@ export function ReviewFeedScreen({
   );
 
   // Search asks the server to look through every review, not only the pages already loaded. The
-  // grid keeps filtering the loaded pages while the person types and while the answer is on its
+  // list keeps filtering the loaded pages while the person types and while the answer is on its
   // way, so typing never feels slow.
   const trimmedQuery = searchQuery.trim();
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(trimmedQuery), REVIEW_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [trimmedQuery]);
-  // Clearing the box shows the grid at once, without waiting out the debounce.
+  // Clearing the box shows the list at once, without waiting out the debounce.
   const activeQuery = trimmedQuery ? debouncedQuery : "";
   const serverSearching =
     serviceProviderMode !== "mock" && activeQuery.length >= REVIEW_SEARCH_MIN_LENGTH;
@@ -852,24 +698,6 @@ export function ReviewFeedScreen({
   const searchHasMore = Boolean(serverSearchItems && searchState?.hasMore);
   const railReviews = useMemo(() => filteredReviews.map((item) => item.review), [filteredReviews]);
 
-  // review_tile_labels_v1: exposure only once a focused, non-empty live grid is on screen (the
-  // tab is preloaded, and mock tiles open the dish page). Latched, so a tab swipe never flips
-  // tiles back to control mid-session.
-  const [labelsEligible, setLabelsEligible] = useState(false);
-  useEffect(() => {
-    if (
-      !labelsEligible &&
-      isFocused &&
-      serviceProviderMode !== "mock" &&
-      !showInitialSkeleton &&
-      filteredReviews.length > 0
-    ) {
-      setLabelsEligible(true);
-    }
-  }, [filteredReviews.length, isFocused, labelsEligible, serviceProviderMode, showInitialSkeleton]);
-  const tileVariant = useExperimentVariant("review_tile_labels_v1", { enabled: labelsEligible });
-  const showTileLabels = tileVariant === "labels";
-
   const ownReviewEditor = useOwnReviewEditor({
     onUpdated: (updated) =>
       setServiceReviewItems((current) =>
@@ -952,45 +780,72 @@ export function ReviewFeedScreen({
     [navigation, recordStallSignal, serviceProviderMode],
   );
 
+  // The loaded pages remember a like, so a card scrolled away and back still shows it.
+  const handleLikeChange = useCallback((reviewId: string, state: ReviewHelpfulState) => {
+    const apply = (item: ReviewFeedItem) =>
+      item.review.id === reviewId
+        ? {
+            ...item,
+            review: {
+              ...item.review,
+              helpfulCount: state.count,
+              viewerFoundHelpful: state.helpful,
+            },
+          }
+        : item;
+    setServiceReviewItems((current) => current?.map(apply) ?? current);
+    setSearchState((current) => (current ? { ...current, items: current.items.map(apply) } : null));
+  }, []);
+
   const renderItem = useCallback(
     ({ item, index }: { item: ReviewFeedItem; index: number }) => (
-      <ReviewTile
+      <ReviewFeedCard
         item={item}
         index={index}
-        size={tileSize}
+        dateLabel={formatReviewDate(item.review.createdAt)}
         holdAction={reviewTileHoldAction({
           isOwn: Boolean(
             isAuthenticated && item.review.authorId && item.review.authorId === viewerId,
           ),
           canEditOwnReviews,
         })}
-        showLabels={showTileLabels}
         onPress={handleOpenReview}
         onLongPress={handleSafetyPress}
+        isOwn={Boolean(
+          isAuthenticated && item.review.authorId && item.review.authorId === viewerId,
+        )}
+        onLikeChange={handleLikeChange}
       />
     ),
     [
       canEditOwnReviews,
+      handleLikeChange,
       handleOpenReview,
       handleSafetyPress,
       isAuthenticated,
-      showTileLabels,
-      tileSize,
       viewerId,
     ],
   );
 
-  // Tiles just below the screen load their photos before the user scrolls to them.
+  // Cards just below the screen load their photos before the user scrolls to them.
   const prefetchAhead = usePrefetchAhead(filteredReviews, (item) => [
     item.review.photoThumbnails?.[0] || item.review.photos[0],
   ]);
   const keyExtractor = useCallback((item: ReviewFeedItem) => item.interactionId, []);
-  // Before any review exists the tab lists the places the diner has been, to review first.
-  const visitedForReview = useVisitedStalls(allReviews.length === 0 && !searchQuery);
+  const isShortList =
+    !hasMoreServiceReviews &&
+    !isServiceFeedLoading &&
+    !serviceLoadFailed &&
+    allReviews.length < FEW_REVIEWS;
+  const showFilters = !(isShortList && chipId === "all");
+  // While there are few reviews the page lists the places the diner has been, to review next.
+  const visitedForReview = useVisitedStalls(isShortList && !searchQuery);
   const openComposer = useCallback(
     (params?: { venueId?: string; dishId?: string }) => {
       const destination = { screen: "ReviewMain" as const, ...(params ? { params } : {}) };
-      if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params: destination }))
+      if (
+        !requireAccount("Sign in to write a review.", { name: "ReviewStack", params: destination })
+      )
         return;
       navigation.navigate("ReviewStack", destination);
     },
@@ -1003,6 +858,23 @@ export function ReviewFeedScreen({
     useReviewDraftStore.getState().resetDraft();
     openComposer();
   }, [allReviews.length, openComposer, searchQuery]);
+
+  /** For blocks that bring their own side padding inside the padded list. */
+  const bleed = { marginHorizontal: -semanticSpacing.screenEdge };
+  const firstPicks = (
+    <>
+      <ZoneFirstReviewDishes
+        onReview={(dish) => openComposer({ dishId: dish.id, venueId: dish.venueId })}
+      />
+      <ReviewFirstList
+        stalls={visitedForReview.status === "ready" ? visitedForReview.stalls : []}
+        onReview={(stall) => {
+          trackAnalyticsEvent("review_first_stall_tapped", {});
+          openComposer({ venueId: stall.id });
+        }}
+      />
+    </>
+  );
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }} edges={["top"]}>
@@ -1049,7 +921,7 @@ export function ReviewFeedScreen({
         />
 
         {/* Sections like TikTok's tabs: every review, or the ones that fit your taste. */}
-        {hasTasteTab ? (
+        {showFilters && hasTasteTab ? (
           <UnderlineTabs
             accessibilityLabel="Review sections"
             tabs={SECTION_TABS}
@@ -1059,7 +931,7 @@ export function ReviewFeedScreen({
         ) : null}
 
         {/* Filter chips: near you, foods and areas. Tap the chosen one again to clear it. */}
-        {filterChips.length > 0 ? (
+        {showFilters && filterChips.length > 0 ? (
           <FilterChipRail
             options={filterChips.map((chip) => ({ id: chip.id, label: chip.label }))}
             selectedId={
@@ -1079,14 +951,15 @@ export function ReviewFeedScreen({
         />
       </View>
 
-      {/* Photo grid */}
       {showInitialSkeleton ? (
         <ReviewFeedSkeleton />
       ) : (
         <SwipeSections
           style={{ flex: 1 }}
           onSwipeLeft={
-            hasTasteTab && activeChip?.kind !== "taste" ? () => setChipId("taste") : undefined
+            showFilters && hasTasteTab && activeChip?.kind !== "taste"
+              ? () => setChipId("taste")
+              : undefined
           }
           onSwipeRight={
             hasTasteTab && activeChip?.kind === "taste" ? () => setChipId("all") : undefined
@@ -1094,20 +967,17 @@ export function ReviewFeedScreen({
         >
           <FlatList
             data={filteredReviews}
-            key={`grid-${GRID_COLUMNS}`}
-            numColumns={GRID_COLUMNS}
-            columnWrapperStyle={{ gap: GRID_GAP }}
             keyExtractor={keyExtractor}
             renderItem={renderItem}
             onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
             viewabilityConfig={prefetchAhead.viewabilityConfig}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
-              gap: GRID_GAP,
+              gap: spacing[3],
               paddingBottom: showPost ? postBottom + postSize + spacing[2] : spacing[4],
+              paddingHorizontal: semanticSpacing.screenEdge,
               paddingTop: spacing[2],
             }}
-            extraData={showTileLabels}
             refreshControl={
               serviceProviderMode === "mock" ? undefined : (
                 <RefreshControl
@@ -1121,23 +991,44 @@ export function ReviewFeedScreen({
             onEndReachedThreshold={0.5}
             ListHeaderComponent={
               peopleLinksEnabled() && !searchQuery ? (
-                <ReviewersRail
-                  reviews={railReviews}
-                  viewerId={viewerId}
-                  onOpen={(person) => {
-                    trackAnalyticsEvent("reviewer_opened", { source: "review_feed" });
-                    navigation.navigate("UserProfile", {
-                      authorId: person.userId,
-                      authorName: person.name,
-                      authorAvatarUrl: person.avatarUrl,
-                    });
-                  }}
-                />
+                <View style={bleed}>
+                  <ReviewersRail
+                    reviews={railReviews}
+                    viewerId={viewerId}
+                    onOpen={(person) => {
+                      trackAnalyticsEvent("reviewer_opened", { source: "review_feed" });
+                      navigation.navigate("UserProfile", {
+                        authorId: person.userId,
+                        authorName: person.name,
+                        authorAvatarUrl: person.avatarUrl,
+                      });
+                    }}
+                  />
+                </View>
+              ) : null
+            }
+            ListFooterComponent={
+              isShortList && !searchQuery && filteredReviews.length > 0 ? (
+                <View
+                  testID="review-short-list-footer"
+                  style={[bleed, { gap: spacing[4], marginTop: semanticSpacing.sectionGap }]}
+                >
+                  <View style={{ gap: spacing[1], paddingHorizontal: semanticSpacing.screenEdge }}>
+                    <AppText accessibilityRole="header" variant="h2">
+                      What did you eat lately?
+                    </AppText>
+                    <AppText variant="bodySmall" tone="secondary">
+                      Rate a dish in a few seconds. A photo is optional.
+                    </AppText>
+                  </View>
+                  {firstPicks}
+                </View>
               ) : null
             }
             ListEmptyComponent={
               serviceLoadFailed ? (
                 <EmptyState
+                  kind="error"
                   title="Couldn't load reviews"
                   body="Check your connection and try again."
                   ctaLabel="Try again"
@@ -1145,6 +1036,7 @@ export function ReviewFeedScreen({
                 />
               ) : searchQuery ? (
                 <EmptyState
+                  kind="search"
                   title="No reviews found"
                   body={
                     serverSearchItems
@@ -1176,22 +1068,13 @@ export function ReviewFeedScreen({
                   onPress={() => setChipId("all")}
                 />
               ) : (
-                <View style={{ gap: spacing[4] }}>
+                <View style={[bleed, { gap: spacing[4] }]}>
                   <EmptyState
                     title="Be the first to review a dish"
                     body="Rate your next meal, with a photo if you like. Reviews show here."
                     icon={<ReviewBubblesIllustration testID="review-feed-empty-art" />}
                   />
-                  <ZoneFirstReviewDishes
-                    onReview={(dish) => openComposer({ dishId: dish.id, venueId: dish.venueId })}
-                  />
-                  <ReviewFirstList
-                    stalls={visitedForReview.status === "ready" ? visitedForReview.stalls : []}
-                    onReview={(stall) => {
-                      trackAnalyticsEvent("review_first_stall_tapped", {});
-                      openComposer({ venueId: stall.id });
-                    }}
-                  />
+                  {firstPicks}
                 </View>
               )
             }

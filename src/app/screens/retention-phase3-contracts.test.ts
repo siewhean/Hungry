@@ -4,7 +4,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createRootLinking } from "@/app/navigation/linking";
-import { formatDishUpdated } from "@/features/detail/dishFreshness";
 import {
   getShareAttribution,
   parseShareSource,
@@ -43,25 +42,17 @@ test("shared links carry a source tag that is credited on signup", () => {
   assert.match(read("src/store/useSessionStore.ts"), /share_source: shareAttribution\.source/);
 });
 
-test("dishes show when they were last updated and never a stock photo", () => {
-  assert.equal(formatDishUpdated(undefined), undefined);
-  assert.equal(formatDishUpdated("not a date"), undefined);
-  assert.match(
-    formatDishUpdated(new Date(Date.now() - 3 * 86_400_000).toISOString()) ?? "",
-    /^Updated 3d ago$/,
-  );
-
+test("dishes never show a stock photo", () => {
   assert.match(
     read("src/lib/services/supabase/supabaseRepository.ts"),
     /updatedAt: toString\(row\.updated_at\) \|\| undefined/,
   );
   const detail = read("src/app/screens/detail/DishDetailScreenV2.tsx");
-  assert.match(detail, /formatDishUpdated\(/);
   assert.match(detail, /<NoDishPhoto/);
-  // The Decide deck draws its own no-photo card: an orange plate with the stall's logo chip.
+  // The Decide deck draws its own no-photo card: the words, under a band with the stall's logo.
   const decideCard = read("src/components/decide/DecideCard.tsx");
-  assert.match(decideCard, /if \(!dish\.imageUrl\) return plate;/);
-  assert.match(decideCard, /fallback=\{plate\}/);
+  assert.match(decideCard, /if \(!hasPhoto\) return <DecideTextCard/);
+  assert.match(decideCard, /onError=\{onPhotoError\}/);
   assert.match(decideCard, /<StallLogoMark/);
 });
 

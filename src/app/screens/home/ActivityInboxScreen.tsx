@@ -2,14 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import {
-  ChevronLeft,
-  Heart,
-  MessageCircleMore,
-  Share2,
-  Store,
-  UserPlus,
-} from "@/components/ui/appSymbolIcons";
+import { Heart, MessageCircleMore, Share2, Store, UserPlus } from "@/components/ui/appSymbolIcons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
@@ -20,7 +13,6 @@ import {
   Avatar,
   Button,
   EmptyState,
-  IconButton,
   Skeleton,
 } from "@/components/ui";
 import {
@@ -141,7 +133,7 @@ export function ActivityInboxScreen({ navigation }: Props) {
           right={
             updatesHaveUnread ? (
               <Button
-                label="Mark all read"
+                label="Read all"
                 variant="ghost"
                 size="sm"
                 fullWidth={false}
@@ -152,21 +144,6 @@ export function ActivityInboxScreen({ navigation }: Props) {
             ) : undefined
           }
           horizontalPadding={semanticSpacing.screenEdge}
-          left={
-            <IconButton
-              accessibilityLabel="Go back"
-              icon={
-                <AppSymbol
-                  name="chevron.backward"
-                  fallback={ChevronLeft}
-                  size={24}
-                  color={palette.text}
-                />
-              }
-              onPress={() => navigation.goBack()}
-              variant="ghost"
-            />
-          }
         />
 
         <UpdatesTab
@@ -470,6 +447,7 @@ function UpdatesTab({
 
       {rows.length === 0 && !isFirstLoad && activityLoadFailed ? (
         <EmptyState
+          kind="error"
           title="Couldn't load updates"
           body="Check your connection and try again."
           ctaLabel="Try again"

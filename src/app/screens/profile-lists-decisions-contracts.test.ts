@@ -77,7 +77,10 @@ test("19: user/:id links open UserProfile and share URLs use usehungry.com/user"
   const other = read("src/app/screens/profile/UserProfileContent.tsx");
   assert.match(other, /shareProfileLink\(resolvedAuthorId, authorName\)/);
   assert.match(other, /getPublicProfile\(normalizedAuthorId\)/);
-  assert.match(read("src/app/screens/profile/ProfileHomeScreen.tsx"), /label="Share profile"/);
+  assert.match(
+    read("src/app/screens/profile/ProfileHomeScreen.tsx"),
+    /accessibilityLabel="Share profile"/,
+  );
 });
 
 test("20: bio is capped at 150 characters in the database, the editor and the mock", async () => {

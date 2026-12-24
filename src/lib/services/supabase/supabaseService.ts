@@ -4701,16 +4701,13 @@ export const supabaseService: HungryService = {
 
       // "Only me" entries never create a public reviews row; publish as a private diary post only.
       if (draft.portfolio?.visibility === "private") {
-        if (!draft.photos[0]) {
-          throw new Error("Add a photo to save an Only me diary entry.");
-        }
         const privatePost = await supabaseService.social.postBite({
           dishId: draft.dishId,
           venueId: draft.venueId,
-          photoUrl: draft.photos[0],
-          mediaUrls: [draft.photos[0]],
+          photoUrl: draft.photos[0] ?? "",
+          mediaUrls: draft.photos,
           mediaType: "photo",
-          mediaTypes: ["photo"],
+          mediaTypes: draft.photos.map(() => "photo" as const),
           caption: draft.portfolio.caption || draft.text,
           tags: normalizeReviewTags(draft.tags),
           tasteStamp: draft.portfolio.tasteStamp,
@@ -4765,18 +4762,18 @@ export const supabaseService: HungryService = {
         throw photoRefusal;
       }
 
-      // The portfolio entry: a copy of the first photo in the post's own folder, checked like any
-      // post photo. The server makes the entry with the review, in the same transaction.
+      // The portfolio entry: a copy of the first photo (if any) in the post's own folder, checked
+      // like any post photo. The server makes the entry with the review, in the same transaction.
       const entryUploads: string[] = [];
       const discardEntryUploads = () => removeUploadedObjects(client, "post-media", entryUploads);
       let portfolioArg: Row | undefined;
-      if (draft.portfolio && draft.photos[0]) {
+      if (draft.portfolio) {
         const entryId = createClientReviewId();
         const entryDraft: BiteDraft = {
           dishId: draft.dishId,
           venueId: draft.venueId,
-          photoUrl: draft.photos[0],
-          mediaUrls: [draft.photos[0]],
+          photoUrl: draft.photos[0] ?? "",
+          mediaUrls: draft.photos.slice(0, 1),
           mediaType: "photo",
           mediaTypes: ["photo"],
           caption: draft.portfolio.caption,
@@ -5646,7 +5643,8 @@ export const supabaseService: HungryService = {
         buildingId: venue?.buildingId ?? dish?.buildingId ?? "",
         buildingName: building?.name ?? "",
         photoUrl: primaryMediaUrl,
-        mediaUrls: media.displayUrls.length > 0 ? media.displayUrls : [primaryMediaUrl],
+        mediaUrls:
+          media.displayUrls.length > 0 ? media.displayUrls : [primaryMediaUrl].filter(Boolean),
         mediaType: media.canonicalMediaType,
         showFoodContextOverlay: draft.showFoodContextOverlay ?? true,
         caption: draft.caption,

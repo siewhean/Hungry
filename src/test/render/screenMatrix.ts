@@ -194,7 +194,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "DecideForMeResultScreen",
     file: "src/app/screens/discover/DecideForMeResultScreen.tsx",
     scenario: "user",
-    expect: /Breakfast|Lunch|Tea time|Dinner|Supper/,
+    expect: /Decide for me|Breakfast|Lunch|Tea time|Dinner|Supper/,
   },
   {
     name: "AdaptiveTasteQuizScreen",
@@ -468,7 +468,8 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "OnboardingResultsScreen",
     file: "src/app/screens/onboarding/OnboardingResultsScreen.tsx",
     scenario: "user",
-    expect: /What I.d try in|Your picks will show up on Home/,
+    expect:
+      /Finding your first picks|Here is what I would eat first|Your picks will show up on Home/,
   },
   {
     name: "OnboardingSwipeScreen",
@@ -792,7 +793,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "ReviewScreen",
     file: "src/app/screens/review/ReviewScreen.tsx",
     scenario: "user",
-    expect: /Post|Write a review/,
+    expect: /Your review/,
   },
   {
     name: "DishSearchScreen",

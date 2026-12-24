@@ -281,16 +281,15 @@ test("browse grid keeps rows on a failed continuation and offers retry", () => {
   assert.match(grid, /onPress=\{\(\) => void loadPage\(nextCursor, true\)\}/);
 });
 
-test("saved dish cards use sibling Open and Remove controls", () => {
-  const card = read("src/components/saved/SavedDishCard.tsx");
+test("saved dish rows use sibling Open and More controls", () => {
+  const row = read("src/components/saved/SavedDishRow.tsx");
   const section = read("src/app/screens/profile/SavedDishesSection.tsx");
-  // In the large card the Remove button sits next to the Open pressable, not inside it.
-  const openStart = card.indexOf("accessibilityLabel={openLabel}");
-  const openEnd = card.indexOf("</Pressable>", openStart);
-  const removeAt = card.indexOf("{removeButton ? (");
+  // The More menu sits next to the Open pressable, not inside it.
+  const openEnd = row.indexOf("</PressableScale>", row.indexOf("accessibilityLabel={openLabel}"));
+  const menuAt = row.indexOf("<OverflowMenu");
 
-  assert.ok(openStart > 0 && removeAt > 0);
-  assert.ok(removeAt > openEnd, "Remove must not be nested inside the Open pressable");
+  assert.ok(openEnd > 0 && menuAt > 0);
+  assert.ok(menuAt > openEnd, "More must not be nested inside the Open pressable");
   assert.match(section, /title="Couldn't load your saved dishes"/);
   assert.match(read("src/features/saved/useSavedDishes.ts"), /loadCatalogFavourites\(/);
 });

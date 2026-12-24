@@ -1250,7 +1250,7 @@ export function AddStallScreen({ navigation }: Props) {
         label={isSubmitting ? "Submitting stall..." : "Submit stall"}
         loading={isSubmitting}
         onPress={submit}
-        leftIcon={<Store color={palette.textOnOrange} size={18} />}
+        leftIcon={<Store color={palette.textOnPrimary} size={18} />}
       />
       <BottomSheet
         ref={timePickerSheetRef}
