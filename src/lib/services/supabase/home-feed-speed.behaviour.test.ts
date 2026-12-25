@@ -165,3 +165,35 @@ test("neither the splash read nor a forced refresh saves a stall withdrawn befor
     ["current"],
   );
 });
+
+test("the splash hears of saved Home results only when Home would open on them", async () => {
+  const { hasSavedHomeFeed } = await import("@/features/discover/warmHomeFeed");
+  const { getDiscoverReadArgs } = await import("@/features/discover/discoverReadArgs");
+  const { clearDiscoverSnapshotCache, discoverSnapshotKey, saveDiscoverSnapshot } =
+    await import("@/features/discover/discoverSnapshotCache");
+  const provider = await import("@/lib/services/serviceProvider");
+  const { useLocationStore } = await import("@/store/useLocationStore");
+  const { useUIStore } = await import("@/store/useUIStore");
+  const args = getDiscoverReadArgs(useLocationStore.getState());
+  const feed = { venues: [{ id: "v1" } as never], results: [] };
+  const mock = provider.getServiceProvider();
+  try {
+    clearDiscoverSnapshotCache();
+    provider.setServiceProvider({ ...mock, mode: "supabase" });
+    assert.equal(await hasSavedHomeFeed(), false, "nothing saved");
+    saveDiscoverSnapshot(discoverSnapshotKey({ ...args, areaName: "Elsewhere" }), feed);
+    assert.equal(await hasSavedHomeFeed(), false, "another area's results");
+    saveDiscoverSnapshot(discoverSnapshotKey(args), feed);
+    assert.equal(await hasSavedHomeFeed(), true);
+    useUIStore.setState({ isOffline: true });
+    assert.equal(await hasSavedHomeFeed(), false, "offline, Home does not open on them");
+    useUIStore.setState({ isOffline: false });
+    provider.setServiceProvider({ ...mock, mode: "mock" });
+    assert.equal(await hasSavedHomeFeed(), false, "sample data has no saved results");
+    assert.equal(fake.rpcCalls.length, 0, "the check sends no request");
+  } finally {
+    useUIStore.setState({ isOffline: false });
+    provider.resetServiceProvider();
+    clearDiscoverSnapshotCache();
+  }
+});
