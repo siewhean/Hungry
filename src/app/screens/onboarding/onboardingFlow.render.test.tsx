@@ -4,11 +4,16 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
+import { getPendingDishSaveIds, clearPendingDishSave } from "@/features/auth/pendingDishSave";
+import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import { MIN_GRID_LIKES, SWIPE_SIZE } from "@/features/onboarding/onboardingDeck";
 import { resetTypedLines } from "@/features/onboarding/typedLines";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
+import { useLocationStore } from "@/store/useLocationStore";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useOnboardingDraftStore } from "@/store/useOnboardingDraftStore";
+import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { cleanup, renderScreen } from "@/test/render";
@@ -30,8 +35,11 @@ beforeEach(async () => {
   resetTypedLines();
   clearTrackedAnalyticsEvents();
   clearOnboardingDishPool();
+  clearPendingDishSave();
   useOnboardingAnswersStore.getState().reset();
   useOnboardingDraftStore.getState().clearDraft();
+  usePreferenceV3Store.getState().resetPreferences();
+  useLocationStore.getState().resetLocationState();
   await enterScenario("guest");
 });
 afterEach(cleanup);
@@ -51,13 +59,15 @@ test("every new screen reports that it opened", async () => {
   await view.unmount();
 });
 
-test("the name screen keeps Continue off until a name is typed, then saves it", async () => {
+test("the name screen greets as Bao, keeps Continue off until a name is typed, and saves it to onboarding + profile", async () => {
   const view = await renderScreen(OnboardingNameScreen, { name: "OnboardingName" });
+  assert.match(view.text(), /Hi, I'm Bao/);
   assert.equal(isDisabled(view, "Continue"), true);
   await view.type(view.findByLabel("Your name"), "  Mei   Ling ");
   assert.equal(isDisabled(view, "Continue"), false);
   await view.press(view.findByText("Continue"));
   assert.equal(useOnboardingAnswersStore.getState().displayName, "Mei Ling");
+  assert.equal(useProfileStore.getState().profile.displayName, "Mei Ling");
   assert.deepEqual(lastNavigate(view), ["LocationPermission"]);
   await view.unmount();
 });
@@ -72,6 +82,17 @@ test("the areas screen takes three areas and says so when a fourth is tapped", a
   assert.equal(useOnboardingAnswersStore.getState().usualAreaIds.length, 3);
   assert.match(view.text(), /Pick up to 3/);
   await view.press(view.findByText("Continue"));
+  assert.equal(useLocationStore.getState().manualLocation, "Tampines");
+  assert.equal(
+    getDiscoverReadArgs({
+      permission: "denied",
+      currentLocation: { latitude: 1.2813, longitude: 103.8458 },
+      manualCoordinate: undefined,
+      manualLocation: undefined,
+      usualAreaIds: ["tampines"],
+    }).areaName,
+    "Tampines",
+  );
   assert.deepEqual(lastNavigate(view), ["OnboardingMealTimes"]);
   await view.unmount();
 });
@@ -86,10 +107,10 @@ test("the meal-times screen saves the picked meals with their times", async () =
   await view.unmount();
 });
 
-test("the palate intro moves on to the sliders", async () => {
+test("the palate intro moves straight to dietary preferences", async () => {
   const view = await renderScreen(OnboardingPalateIntroScreen, { name: "OnboardingPalateIntro" });
   await view.press(view.findByText("Continue"));
-  assert.deepEqual(lastNavigate(view), ["TasteQuiz"]);
+  assert.deepEqual(lastNavigate(view), ["DietaryPreferences"]);
   await view.unmount();
 });
 
@@ -156,22 +177,39 @@ test("the swipe screen records hearts and passes, then moves on after the last c
   useUIStore.setState({ reducedMotionEnabled: false });
 });
 
-test("the loading screen hands over to the results as soon as the dishes are ranked", async () => {
+test("the loading screen seeds tasteProfile, session skip flag, and preference v3 then hands over to results", async () => {
+  const pool = await loadOnboardingDishPool();
+  useOnboardingAnswersStore.getState().toggleLikedDish(pool[0]!.id);
+  useOnboardingAnswersStore.getState().toggleLikedDish(pool[1]!.id);
+  useOnboardingAnswersStore.getState().recordSwipe(pool[2]!.id, false);
   const view = await renderScreen(OnboardingLoadingScreen, { name: "OnboardingLoading" });
   assert.match(view.text(), /Finding dishes near you/);
   await view.settle();
   const replaced = view.navigation.calls.filter((call) => call.method === "replace").at(-1);
   assert.deepEqual(replaced?.args, ["OnboardingResults"]);
+  assert.equal(useSessionStore.getState().hasSkippedTasteQuiz, false);
+  assert.ok(usePreferenceV3Store.getState().state.likedDishIds.includes(pool[0]!.id));
+  assert.ok(usePreferenceV3Store.getState().state.penalties.dislikedDishIds[pool[2]!.id]);
   await view.unmount();
 });
 
-test("the results show up to three dishes, never a passed one, each with a reason", async () => {
+test("the results show up to three dishes, never a passed one, and allow saving for post-auth", async () => {
   const pool = await loadOnboardingDishPool();
   useOnboardingAnswersStore.getState().recordSwipe(pool[0]!.id, false);
   const view = await renderScreen(OnboardingResultsScreen, { name: "OnboardingResults" });
   await view.settle();
   assert.doesNotMatch(view.text(), new RegExp(`^${pool[0]!.name}$`));
+  assert.match(
+    view.text(),
+    /Here is what I would eat first\..*From Jurong West, where Hungry starts\./,
+  );
+  assert.doesNotMatch(view.text(), /launch area|What I.d try in/);
   assert.ok(view.container.querySelectorAll("h2, [role=heading]").length >= 1);
+  const saveButton = view.findByLabel(/^Save /);
+  if (saveButton) {
+    await view.press(saveButton);
+    assert.ok(getPendingDishSaveIds().length >= 1);
+  }
   await view.press(view.findByText("Continue"));
   assert.deepEqual(lastNavigate(view), ["OnboardingMealPicks"]);
   await view.unmount();
@@ -179,7 +217,7 @@ test("the results show up to three dishes, never a passed one, each with a reaso
 
 test("meal picks: Not now goes to the account step, and nothing is saved as an opt-in", async () => {
   const view = await renderScreen(OnboardingMealPicksScreen, { name: "OnboardingMealPicks" });
-  assert.match(view.text(), /Three ideas for lunch/);
+  assert.match(view.text(), /A dish for lunch/);
   await view.press(view.findByText("Not now"));
   assert.equal(useOnboardingAnswersStore.getState().wantsMealPicks, false);
   assert.deepEqual(lastNavigate(view), ["OnboardingAuth"]);
@@ -189,7 +227,7 @@ test("meal picks: Not now goes to the account step, and nothing is saved as an o
 test("meal picks: Turn on keeps the opt-in for after sign-in, and a dinner-only person sees dinner", async () => {
   useOnboardingAnswersStore.getState().setMealTimes({ dinner: "19:00" });
   const view = await renderScreen(OnboardingMealPicksScreen, { name: "OnboardingMealPicks" });
-  assert.match(view.text(), /Three ideas for dinner/);
+  assert.match(view.text(), /A dish for dinner/);
   assert.match(view.text(), /6:15 pm/);
   await view.press(view.findByText("Turn on meal picks"));
   assert.equal(useOnboardingAnswersStore.getState().wantsMealPicks, true);

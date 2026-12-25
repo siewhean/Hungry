@@ -9,6 +9,7 @@ import {
   type ReviewSort,
   type ReviewSummary,
 } from "@/features/detail/dishReviewSummary";
+import { dishRatingSummary } from "@/features/review/dishRatingSummary";
 import { useHungryTheme } from "@/theme";
 
 type Props = {
@@ -49,17 +50,28 @@ export function DishReviewSummary({
   showBreakdown = true,
 }: Props) {
   const { palette, radii, spacing } = useHungryTheme();
-  const headline = ratingsHeadline(ratingCount, summary.total, hasMore);
+  const ratingSummary = dishRatingSummary(rating, ratingCount);
+  const headline =
+    ratingSummary.average === undefined && ratingSummary.label
+      ? [
+          ratingSummary.label,
+          summary.total > 0
+            ? `${summary.total} written ${summary.total === 1 ? "review" : "reviews"}`
+            : undefined,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : ratingsHeadline(ratingCount, summary.total, hasMore);
   const showHistogram = showBreakdown && summary.total >= MIN_REVIEWS_FOR_SUMMARY;
   const maxCount = Math.max(1, ...summary.counts);
 
   return (
     <View style={{ gap: spacing[3] }}>
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-        {ratingCount > 0 ? (
+        {ratingSummary.average !== undefined ? (
           <>
             <RatingStarSymbol color={palette.starStroke} size={18} />
-            <AppText variant="h3">{rating.toFixed(1)}</AppText>
+            <AppText variant="h3">{ratingSummary.average.toFixed(1)}</AppText>
           </>
         ) : null}
         <AppText variant="bodySmall" tone="secondary" accessibilityRole="text">

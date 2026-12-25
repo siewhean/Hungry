@@ -1,8 +1,9 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { PriceWithBasis } from "@/components/dish/PriceLabels";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { AccessibleImage, AppText } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText } from "@/components/ui";
+import { PressableScale } from "@/components/ui/PressableScale";
 import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { formatPriceWithBasis } from "@/features/detail/priceBasis";
@@ -35,6 +36,14 @@ export function shouldUseMenuList(dishes: readonly DishDetail[]) {
   if (dishes.length === 0) return false;
   const withPhoto = dishes.filter((dish) => getStallDishPhotos(dish).length > 0).length;
   return withPhoto * 2 < dishes.length;
+}
+
+/**
+ * With no photos in the whole menu, tiles drop the photo area: a wall of grey squares says
+ * nothing. Decided on the loaded menu, so filtering does not flip the layout.
+ */
+export function menuHasPhotos(dishes: readonly DishDetail[]) {
+  return dishes.some((dish) => getStallDishPhotos(dish).length > 0);
 }
 
 /** Screen-reader label for a menu tile: name, price or sold out. */
@@ -138,40 +147,52 @@ export function StallMenuDishCard({
   dish,
   onPress,
   likelyMatch = false,
+  showPhotoArea = true,
   width,
-  isLeftColumn,
+  isLeftColumn: _isLeftColumn,
 }: MenuDishProps & {
   width: number;
-  /** The left tile draws the hairline between the two columns. */
+  /** False when nothing on the menu has a photo (menuHasPhotos). */
+  showPhotoArea?: boolean;
+  /** Kept for compatibility; modern cards use clean spacing gutters instead of shared hairlines. */
   isLeftColumn: boolean;
 }) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { componentCornerCurve, palette, radii, shadows, spacing } = useHungryTheme();
   // One still photo per tile: no per-tile timers or measuring, and a swipe never fights the tap.
   const photo = useMemo(() => getStallDishPhotos(dish)[0], [dish]);
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => {
+    setImageFailed(false);
+  }, [photo]);
   const featured = isStallsPick(dish.availabilityFlags);
+  // Square: at two columns a shorter crop cuts most dishes off.
+  const photoHeight = Math.round(width);
   const imageStyle = {
     width: "100%" as const,
-    height: width * 0.7,
+    height: photoHeight,
   };
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={menuDishAccessibilityLabel(dish, likelyMatch)}
       accessibilityHint="Opens this dish detail page"
       onPress={() => onPress(dish)}
-      // Square-cornered tiles that meet in the middle and run edge to edge.
-      style={{
-        width,
-        backgroundColor: palette.surface,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderColor: palette.border,
-        borderRightWidth: isLeftColumn ? StyleSheet.hairlineWidth : 0,
-        overflow: "hidden",
-      }}
+      style={[
+        {
+          width,
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: radii.lg,
+          borderWidth: StyleSheet.hairlineWidth,
+          overflow: "hidden",
+        },
+        componentCornerCurve,
+        shadows.card,
+      ]}
     >
       <View>
-        {photo ? (
+        {!showPhotoArea ? null : photo && !imageFailed ? (
           <AccessibleImage
             source={{ uri: photo }}
             accessibilityLabel={`${dish.name} photo`}
@@ -179,34 +200,48 @@ export function StallMenuDishCard({
             contentFit="cover"
             placeholder={dish.blurhash}
             transition={180}
+            onError={() => setImageFailed(true)}
           />
         ) : (
           <NoDishPhoto dishName={dish.name} style={imageStyle} />
         )}
-        {dish.mustOrder || featured ? (
+        {showPhotoArea && (dish.mustOrder || featured) ? (
           <View
             style={{
+              // The amber chip is see-through in dark mode, so it needs its own ground on a photo.
+              backgroundColor: featured ? undefined : palette.surface,
+              borderRadius: radii.pill,
               left: spacing[2],
               position: "absolute",
-              top: width * 0.7 - spacing[2] - 22,
+              top: spacing[2],
             }}
           >
             {featured ? <StallPickLabel onPhoto /> : <MustOrderChip />}
           </View>
         ) : null}
         <View style={{ gap: spacing[1], padding: spacing[3] }}>
+          {showPhotoArea ? null : featured ? (
+            <StallPickLabel />
+          ) : dish.mustOrder ? (
+            <MustOrderChip />
+          ) : null}
           {likelyMatch ? <LikelyMatchLabel /> : null}
-          <AppText variant="bodyBold" numberOfLines={2}>
+          <AppText variant="bodySmallBold" numberOfLines={2}>
             {dish.name}
           </AppText>
           {dish.description?.trim() ? (
-            <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+            <AppText variant="micro" tone="secondary" numberOfLines={1}>
               {dish.description}
             </AppText>
           ) : null}
           {/* Price on the left, rating on the right of the same row. */}
           <View
-            style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "space-between",
+              marginTop: spacing[0.5],
+            }}
           >
             {isSoldOut(dish.availabilityFlags) ? (
               <AppText variant="bodySmallBold" style={{ color: palette.error }}>
@@ -219,7 +254,7 @@ export function StallMenuDishCard({
           </View>
         </View>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -227,24 +262,29 @@ export function StallMenuDishCard({
 const ROW_THUMBNAIL = 56;
 
 /**
- * A full-width menu row: name and description on the left, price on the right, a small
- * photo only when the dish has one. Used when most of a menu has no photos.
+ * A full-width menu row: thumbnail (or dish-icon placeholder) on the left, name and description
+ * in the middle, and price on the right. Used when most of a menu has no photos.
  */
 export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDishProps) {
   const { palette, radii, spacing } = useHungryTheme();
   const photo = useMemo(() => getStallDishPhotos(dish)[0], [dish]);
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => {
+    setImageFailed(false);
+  }, [photo]);
   const soldOut = isSoldOut(dish.availabilityFlags);
   const featured = isStallsPick(dish.availabilityFlags);
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={menuDishAccessibilityLabel(dish, likelyMatch)}
       accessibilityHint="Opens this dish detail page"
       onPress={() => onPress(dish)}
-      style={({ pressed }) => ({
+      scaleTo={0.985}
+      style={{
         alignItems: "center",
-        backgroundColor: pressed ? palette.bgSoft : palette.surface,
+        backgroundColor: palette.surface,
         borderBottomWidth: StyleSheet.hairlineWidth,
         borderColor: palette.border,
         flexDirection: "row",
@@ -253,8 +293,32 @@ export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDis
         paddingHorizontal: spacing[4],
         paddingVertical: spacing[3],
         width: "100%",
-      })}
+      }}
     >
+      {photo && !imageFailed ? (
+        <AccessibleImage
+          source={{ uri: photo }}
+          accessibilityLabel={`${dish.name} photo`}
+          style={{ borderRadius: radii.md, height: ROW_THUMBNAIL, width: ROW_THUMBNAIL }}
+          contentFit="cover"
+          placeholder={dish.blurhash}
+          transition={180}
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        <View
+          style={{
+            alignItems: "center",
+            backgroundColor: palette.bgSoft,
+            borderRadius: radii.md,
+            height: ROW_THUMBNAIL,
+            justifyContent: "center",
+            width: ROW_THUMBNAIL,
+          }}
+        >
+          <AppSymbol name="dish" size={20} color={palette.textMuted} />
+        </View>
+      )}
       <View style={{ flex: 1, gap: spacing[0.5] }}>
         <AppText variant="bodyBold" numberOfLines={2}>
           {dish.name}
@@ -280,16 +344,6 @@ export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDis
       ) : (
         <PriceWithBasis dish={dish} color={palette.text} />
       )}
-      {photo ? (
-        <AccessibleImage
-          source={{ uri: photo }}
-          accessibilityLabel={`${dish.name} photo`}
-          style={{ borderRadius: radii.md, height: ROW_THUMBNAIL, width: ROW_THUMBNAIL }}
-          contentFit="cover"
-          placeholder={dish.blurhash}
-          transition={180}
-        />
-      ) : null}
-    </Pressable>
+    </PressableScale>
   );
 }

@@ -301,6 +301,10 @@ test("the summary names the place instead of a radius (SEARCH-X2, SEARCH-12)", (
   assert.equal(describeResultsSummary(base), "24 stalls within 3 km");
   assert.equal(describeResultsSummary({ ...base, widened: true }), "24 stalls in Singapore");
   assert.equal(
+    describeResultsSummary({ ...base, fromCentre: true }),
+    "24 stalls near central Singapore",
+  );
+  assert.equal(
     describeResultsSummary({ ...base, placeName: "Maxwell Food Centre" }),
     "24 stalls at Maxwell Food Centre",
   );
@@ -375,7 +379,7 @@ test("cards leave out what they do not know and read singular counts (search-M5)
       ...noBuilding,
       representativeDish: { name: "Kaya toast" },
     } as CatalogRawVenueCard),
-    "Kaya toast",
+    "",
   );
   assert.equal(cardSubtitle("stalls", noBuilding), "");
   assert.equal(cardSubtitle("stalls", stall("1", "Ya Kun", "b1")), "Building b1");
@@ -395,7 +399,7 @@ test("a stall seen in a second building counts one more outlet only once", () =>
   );
 });
 
-test("stallCardDetail names the matched dish with its price, else the typical price of the mains", () => {
+test("stallCardDetail shows the typical price of the mains and omits any matched menu item", () => {
   const matched = {
     ...stall("v1", "Laksa House", "b1"),
     mainPrice: 5,
@@ -406,16 +410,13 @@ test("stallCardDetail names the matched dish with its price, else the typical pr
       verificationStatus: "raw" as const,
     },
   };
-  assert.equal(stallCardDetail(matched), "Signature Laksa · S$6.00");
-  assert.equal(
-    stallCardDetail({ ...matched, matchedDish: { ...matched.matchedDish, price: undefined } }),
-    "Signature Laksa",
-  );
+  assert.equal(stallCardDetail(matched), "Mains around S$5.00");
+  assert.equal(stallCardDetail({ ...matched, mainPrice: undefined }), undefined);
   assert.equal(stallCardDetail({ ...matched, matchedDish: undefined }), "Mains around S$5.00");
   assert.equal(stallCardDetail(stall("v2", "Plain", "b1")), undefined);
 });
 
-test("stallCardImage prefers the stall photo, then the matched dish, then the top dish", () => {
+test("stallCardImage prefers the stall logo, then the stall photo, then the matched dish, then the top dish", () => {
   const dish = (imageUrl?: string) => ({
     id: "d1",
     name: "Laksa",
@@ -423,6 +424,16 @@ test("stallCardImage prefers the stall photo, then the matched dish, then the to
     verificationStatus: "raw" as const,
   });
   const base = stall("v1", "Laksa House", "b1");
+  assert.equal(
+    stallCardImage({
+      ...base,
+      logoUrl: "https://x/logo.png",
+      imageUrl: "https://x/stall.jpg",
+      matchedDish: dish("https://x/matched.jpg"),
+      representativeDish: dish("https://x/top.jpg"),
+    }),
+    "https://x/logo.png",
+  );
   assert.equal(
     stallCardImage({
       ...base,
@@ -447,12 +458,14 @@ test("stallCardImage prefers the stall photo, then the matched dish, then the to
   assert.equal(stallCardImage(base), undefined);
 });
 
-test("a stall card's screen reader label includes its matched dish", () => {
+test("a stall card's screen reader label omits its matched dish and includes its main price", () => {
   const label = cardAccessibilityLabel("stalls", {
     ...stall("v1", "Laksa House", "b1"),
+    mainPrice: 5,
     matchedDish: { id: "d1", name: "Signature Laksa", price: 6, verificationStatus: "raw" },
   });
-  assert.match(label, /Signature Laksa · S\$6\.00/);
+  assert.doesNotMatch(label, /Signature Laksa/);
+  assert.match(label, /Mains around S\$5\.00/);
 });
 
 test("stalls that share a logo file merge into one card with an outlet count", () => {
@@ -520,4 +533,15 @@ test("describeMoodResults says what was understood, falling back to the dish wor
     describeMoodResults({ summary: " ", keywords: ["soup", "noodle"] }),
     /"soup, noodle"/,
   );
+});
+
+test("Vegetarian and Vegan chips ask for their dish flags alongside Halal", () => {
+  assert.deepEqual(parseFilterIds("Vegan,vegetarian"), ["Vegan", "Vegetarian"]);
+  const request = buildBrowseRequest({
+    query: "",
+    filters: ["Halal", "Vegetarian", "Vegan"],
+    sort: "relevance",
+    coordinate,
+  });
+  assert.deepEqual([...(request.dietaryFlags ?? [])].sort(), ["halal", "vegan", "vegetarian"]);
 });

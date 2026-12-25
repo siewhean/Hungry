@@ -12,7 +12,7 @@ import {
   Clock,
   ChevronRight,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 import { AppText, Input, Card, Badge, IconButton, Button, Dialog } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { useComposerStore } from "../useComposerStore";

@@ -1,7 +1,16 @@
 import React, { useState } from "react";
 import { View, ScrollView, Pressable } from "react-native";
-import { Camera, CheckCircle2, ArrowLeft, Square, CheckSquare, Home, X } from "lucide-react-native";
+import {
+  Camera,
+  CheckCircle2,
+  ArrowLeft,
+  Square,
+  CheckSquare,
+  Home,
+  X,
+} from "@/components/ui/appSymbolIcons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHungryTheme } from "@/theme";
 import {
@@ -46,6 +55,7 @@ function loadImagePickerModule(): ImagePickerModule | null {
 
 export function HomeBasedVerificationScreen({ navigation }: Props) {
   const { componentRadii, palette, spacing, radii } = useHungryTheme();
+  const insets = useSafeAreaInsets();
   const setAccount = useMerchantStore((state) => state.setAccount);
   const activeOutlet = useMerchantStore(getActiveOutlet);
 
@@ -274,7 +284,7 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
             )}
             <AppText
               style={{
-                color: photosAttached ? palette.success : palette.orange,
+                color: photosAttached ? palette.successText : palette.orangeText,
                 marginTop: spacing[2],
                 fontWeight: "bold",
               }}
@@ -317,7 +327,7 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove photo ${index + 1}`}
-                  hitSlop={8}
+                  hitSlop={10}
                   onPress={() => setPhotoUris((current) => current.filter((item) => item !== uri))}
                   style={{
                     position: "absolute",
@@ -386,7 +396,11 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
 
       <View
         style={[
-          { padding: spacing[4], borderTopWidth: 1, paddingBottom: 32 },
+          {
+            padding: spacing[4],
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, spacing[4]),
+          },
           { borderTopColor: palette.border, backgroundColor: palette.bg },
         ]}
       >

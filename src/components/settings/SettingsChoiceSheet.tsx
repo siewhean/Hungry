@@ -1,5 +1,6 @@
 import { Modal, Pressable, StyleSheet, View } from "react-native";
-import { Check } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Check } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Button } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
@@ -38,6 +39,7 @@ export function SettingsChoiceSheet<T extends string>({
   onClose,
 }: SettingsChoiceSheetProps<T>) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal
@@ -63,7 +65,7 @@ export function SettingsChoiceSheet<T extends string>({
             borderTopRightRadius: componentRadii.card,
             gap: spacing[3],
             padding: spacing[5],
-            paddingBottom: spacing[6],
+            paddingBottom: Math.max(spacing[6], insets.bottom + spacing[4]),
           }}
         >
           <AppText variant="h3" accessibilityRole="header">

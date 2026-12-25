@@ -1,5 +1,5 @@
 import React from "react";
-import { ScrollView, View, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -64,10 +64,7 @@ export function DesignGalleryScreen() {
 
   return (
     <Screen title="Design Gallery V2" subtitle="Preview Phase B brand and icon assets">
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: spacing[20] }}
-      >
+      <View style={{ paddingBottom: spacing[6] }}>
         <Section title="B3 — Brand Logos">
           <Item label="WordmarkLogoV2">
             <WordmarkLogoV2 size={HUNGRY_LOGO_STANDARD_WORDMARK_SIZE} />
@@ -143,7 +140,7 @@ export function DesignGalleryScreen() {
         <View style={{ marginTop: spacing[8] }}>
           <Button label="Back to Launcher" onPress={() => navigation.goBack()} />
         </View>
-      </ScrollView>
+      </View>
     </Screen>
   );
 }

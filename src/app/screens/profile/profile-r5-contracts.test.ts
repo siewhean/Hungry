@@ -62,7 +62,7 @@ test("P5-2: the profile files draw icons with AppSymbol, not lucide directly", (
 test("P5-3: the app's own overflow card is not the system menu", () => {
   const menu = read("src/components/ui/OverflowMenu.tsx");
   assert.doesNotMatch(menu, /@react-native-menu\/menu/);
-  assert.match(menu, /Platform\.OS === "web" \? <WebMenu/);
+  assert.match(menu, /Platform\.OS === "web" && !props\.inList \? <WebMenu/);
   assert.match(menu, /measureInWindow/);
   assert.match(menu, /<Modal/);
   // The profile header is now one settings icon, not a menu.
@@ -132,7 +132,7 @@ test("P5-11, P5-12: trailing checkmark picker, Cancel and Save in the header, Ed
 
 test("P5-12: the shared back button draws chevron.backward on iOS (lucide arrow elsewhere)", () => {
   const header = read("src/components/ui/AppHeader.tsx");
-  assert.match(header, /<AppSymbol name="back"/);
+  assert.match(header, /<CircularGlassButton\s+icon="back"/);
   assert.doesNotMatch(header, /lucide-react-native/);
   assert.match(read("src/components/ui/AppSymbol.tsx"), /back: \{ ios: "chevron\.backward"/);
 });
@@ -141,7 +141,7 @@ test("P5-13, P5-14: the radar is the hero and the copy reads plainly", () => {
   const home = read("src/app/screens/profile/ProfileHomeScreen.tsx");
   assert.match(
     home,
-    /\{hasTasteFingerprint \? \(\s*<>\s*\{passportCard\}\s*\{tasteCard\}\s*<\/>\s*\) : null\}/,
+    /<ProfileStatRow[\s\S]*\{hasTasteFingerprint \? tasteCard : baoCard\}\s*\{passportCard\}/,
   );
   assert.match(home, /You like it less/);
   assert.doesNotMatch(home, /You prefer mild/);

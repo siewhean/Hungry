@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { create, type StateCreator } from "zustand";
 
 import { MockRealtimeChannel } from "@/lib/services/realtime/MockRealtimeChannel";
 import type { IRealtimeChannel, PresenceState } from "@/lib/services/realtime/IRealtimeChannel";
@@ -19,7 +19,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 // In a real app, this is Supabase or Firebase.
 const mockPartyStore = new Map<
   string,
-  { party: WheelParty; members: WheelMember[]; entries: WheelEntry[] }
+  { party: WheelParty; members: WheelMember[]; entries: WheelEntry[]; latestSpinStartedAt?: number }
 >();
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -111,6 +111,8 @@ interface WheelState {
   resetSpin(): void;
   leaveParty(): void;
   reset(): void;
+  /** Explicit host action; local reset never deletes another participant's party. */
+  closeParty(): void;
 
   // Internal — not called directly by UI
   _onEvent(event: WheelChannelEvent): void;
@@ -126,12 +128,13 @@ const initialState = {
   _channel: null,
 };
 
-export const useWheelStore = create<WheelState>((set, get) => ({
+const wheelState: StateCreator<WheelState> = (set, get) => ({
   ...initialState,
 
   // ── createParty ────────────────────────────────────────────────────────────
 
   async createParty(spinMode, triggerMode, triggerValue, dietaryPreferences) {
+    get().reset();
     const partyId = generateId();
     const code = generateCode();
     const memberId = generateId();
@@ -200,6 +203,7 @@ export const useWheelStore = create<WheelState>((set, get) => ({
       return;
     }
 
+    get().reset();
     const { party } = found;
     const memberId = generateId();
     const member: WheelMember = {
@@ -297,7 +301,8 @@ export const useWheelStore = create<WheelState>((set, get) => ({
     if (!party || !_channel) return;
 
     const seed = generateSpinSeed();
-    const startedAt = Date.now();
+    const record = mockPartyStore.get(party.code);
+    const startedAt = Math.max(Date.now(), (record?.latestSpinStartedAt ?? 0) + 1);
     const activeEntryIds = selectActiveWheelEntries(entries).map((e) => e.id);
 
     _channel.broadcast({
@@ -392,17 +397,20 @@ export const useWheelStore = create<WheelState>((set, get) => ({
   // ── resetSpin ───────────────────────────────────────────────────────────────
 
   resetSpin() {
-    set((state) => ({
-      party: state.party
-        ? {
-            ...state.party,
-            status: "lobby",
-            winnerEntryId: undefined,
-            spinSeed: undefined,
-            spinStartedAt: undefined,
-          }
-        : null,
-    }));
+    const party = get().party;
+    if (!party) return;
+    const nextParty: WheelParty = {
+      ...party,
+      status: "lobby",
+      winnerEntryId: undefined,
+      spinSeed: undefined,
+      spinStartedAt: undefined,
+    };
+    // An intentional reset is allowed to leave the terminal phase, unlike a
+    // delayed event. Keep immediate resetSpin(); triggerSpin() behavior intact.
+    const record = mockPartyStore.get(party.code);
+    if (record && party.currentRound >= record.party.currentRound) record.party = nextParty;
+    set({ party: nextParty });
   },
 
   // ── leaveParty ──────────────────────────────────────────────────────────────
@@ -438,7 +446,15 @@ export const useWheelStore = create<WheelState>((set, get) => ({
           entries: state.entries.filter((e) => e.id !== event.entryId),
         }));
         break;
-      case "spin_triggered":
+      case "spin_triggered": {
+        const party = get().party;
+        const record = party ? mockPartyStore.get(party.code) : undefined;
+        if (
+          record &&
+          (event.startedAt < (record.latestSpinStartedAt ?? 0) ||
+            (event.startedAt === record.latestSpinStartedAt && record.party.status !== "spinning"))
+        )
+          break;
         set((state) => ({
           party: state.party
             ? {
@@ -450,7 +466,17 @@ export const useWheelStore = create<WheelState>((set, get) => ({
             : null,
         }));
         break;
-      case "round_resolved":
+      }
+      case "round_resolved": {
+        const party = get().party;
+        if (event.nextRound < (party?.currentRound ?? 0)) break;
+        const record = party ? mockPartyStore.get(party.code) : undefined;
+        const newerSpin =
+          record?.party.status === "spinning" && event.nextRound <= record.party.currentRound
+            ? record.party
+            : null;
+        const keepLocalSpin =
+          party?.status === "spinning" && event.nextRound === party.currentRound;
         set((state) => ({
           entries: state.entries.map((e) =>
             e.id === event.eliminatedEntryId ? { ...e, isEliminated: true } : e,
@@ -458,15 +484,30 @@ export const useWheelStore = create<WheelState>((set, get) => ({
           party: state.party
             ? {
                 ...state.party,
-                status: state.party.status === "resolved" ? "resolved" : "lobby",
-                currentRound: event.nextRound,
-                spinSeed: undefined,
-                spinStartedAt: undefined,
+                status:
+                  newerSpin || keepLocalSpin
+                    ? "spinning"
+                    : state.party.status === "resolved"
+                      ? "resolved"
+                      : "lobby",
+                currentRound: newerSpin?.currentRound ?? event.nextRound,
+                spinSeed: newerSpin?.spinSeed ?? (keepLocalSpin ? state.party.spinSeed : undefined),
+                spinStartedAt:
+                  newerSpin?.spinStartedAt ??
+                  (keepLocalSpin ? state.party.spinStartedAt : undefined),
               }
             : null,
         }));
         break;
-      case "party_resolved":
+      }
+      case "party_resolved": {
+        const party = get().party;
+        const record = party ? mockPartyStore.get(party.code) : undefined;
+        if (
+          record &&
+          (record.party.status !== "resolved" || record.party.winnerEntryId !== event.winnerEntryId)
+        )
+          break;
         set((state) => ({
           party: state.party
             ? {
@@ -477,6 +518,7 @@ export const useWheelStore = create<WheelState>((set, get) => ({
             : null,
         }));
         break;
+      }
       case "trigger_update":
         set((state) => ({
           party: state.party
@@ -499,12 +541,74 @@ export const useWheelStore = create<WheelState>((set, get) => ({
   },
 
   reset() {
-    const { _channel, party } = get();
-    if (_channel) _channel.unsubscribe();
-    if (party) {
-      MockRealtimeChannel.clearChannel(`party:${party.id}`);
-      mockPartyStore.delete(party.code);
-    }
+    const { _channel, party, myMemberId } = get();
+    _channel?.unsubscribe();
+    const record = party ? mockPartyStore.get(party.code) : undefined;
+    if (record) record.members = record.members.filter((member) => member.id !== myMemberId);
     set({ ...initialState });
   },
-}));
+
+  closeParty() {
+    const { party, myMemberId } = get();
+    if (!party || party.hostUserId !== myMemberId) return;
+    get().leaveParty();
+  },
+});
+
+function mergeChangedRows<T extends { id: string }>(current: T[], previous: T[], next: T[]): T[] {
+  const before = new Map(previous.map((row) => [row.id, row]));
+  const after = new Map(next.map((row) => [row.id, row]));
+  const removed = new Set(previous.filter((row) => !after.has(row.id)).map((row) => row.id));
+  const changed = new Map(
+    next.filter((row) => before.get(row.id) !== row).map((row) => [row.id, row]),
+  );
+  const retained = current
+    .filter((row) => !removed.has(row.id))
+    .map((row) => changed.get(row.id) ?? row);
+  const ids = new Set(retained.map((row) => row.id));
+  return [...retained, ...next.filter((row) => !ids.has(row.id) && changed.has(row.id))];
+}
+
+/** Isolated mock participants share a lookup snapshot without sharing local state. */
+export function createWheelStore() {
+  const store = create<WheelState>(wheelState);
+  store.subscribe((state, previous) => {
+    if (!state.party) return;
+    const record = mockPartyStore.get(state.party.code);
+    if (!record) return;
+    if (state.party !== previous.party && state.party.currentRound >= record.party.currentRound) {
+      const changed = Object.fromEntries(
+        Object.entries(state.party).filter(
+          ([key, value]) => value !== previous.party?.[key as keyof WheelParty],
+        ),
+      ) as Partial<WheelParty>;
+      const incomingSpin = state.party.spinStartedAt;
+      const newerSpin =
+        incomingSpin !== undefined && incomingSpin > (record.latestSpinStartedAt ?? 0);
+      const phaseOrder = { lobby: 0, spinning: 1, resolved: 2 };
+      const staleSpin =
+        incomingSpin !== undefined && incomingSpin < (record.latestSpinStartedAt ?? 0);
+      const regressesPhase =
+        state.party.currentRound === record.party.currentRound &&
+        phaseOrder[state.party.status] < phaseOrder[record.party.status] &&
+        !newerSpin;
+      if (staleSpin || regressesPhase) {
+        delete changed.status;
+        delete changed.spinSeed;
+        delete changed.spinStartedAt;
+        delete changed.winnerEntryId;
+      }
+      record.party = { ...record.party, ...changed };
+      if (newerSpin) record.latestSpinStartedAt = incomingSpin;
+    }
+    if (state.entries !== previous.entries) {
+      record.entries = mergeChangedRows(record.entries, previous.entries, state.entries);
+    }
+    if (state.members !== previous.members) {
+      record.members = mergeChangedRows(record.members, previous.members, state.members);
+    }
+  });
+  return store;
+}
+
+export const useWheelStore = createWheelStore();

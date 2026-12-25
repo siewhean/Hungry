@@ -1,0 +1,6 @@
+[10:13:49.189] rive  verified (0 bytes, 39ms, 0 errors, 0 warnings)
+[10:17:01.254] rive  verified (0 bytes, 38ms, 0 errors, 0 warnings)
+[10:17:02.946] rive  no scripts to sign, writing unsigned riv
+[10:17:02.991] rive  watermarked: Hungry is on a plan with the Rive splash screen. Upgrade to publish without it: https://rive.app/pricing?utm_source=cli&utm_medium=watermark&utm_campaign=cli-upgrade
+[10:17:02.994] rive  published rive/costumes/char-kway-teow/build/munchy-char-kway-teow.riv (467822 bytes, 852ms, 0 errors, 0 warnings)
+[10:17:03.016] rive  exported rive/costumes/char-kway-teow/build/munchy-char-kway-teow.rev (480247 bytes)

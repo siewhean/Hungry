@@ -19,22 +19,19 @@ test("Browse Dishes and Stalls page the active catalog service with a loading st
   assert.match(source, /<ActivityIndicator color=\{palette\.orange\}/);
   assert.match(
     source,
-    /const loadingLabel = mode === "dishes" \? "Finding dishes" : "Finding stalls"/,
+    /accessibilityLabel=\{mode === "dishes" \? "Finding dishes" : "Finding stalls"\}/,
   );
-  assert.match(source, /accessibilityLabel=\{loadingLabel\}/);
   assert.match(
     source,
     /onEndReached=\{\(\) => \{\s*if \(nextCursor && !isLoadingMore && !isLoading && !(loadMoreFailed|loadMoreError)\)/,
   );
 });
 
-test("Browse grid cards open the matching catalog record", () => {
+test("Browse grid cards open the matching dish or stall page", () => {
   const source = read("src/app/screens/search/SearchResultsScreen.tsx");
 
-  assert.match(
-    source,
-    /navigation\.navigate\("CatalogRawDetail", \{\s*kind: openedMode === "dishes" \? "dish" : "venue",\s*id: item\.id,/,
-  );
+  assert.match(source, /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/);
+  assert.match(source, /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/);
   // A stall card shows its best cleared dish photo (stallCardImage); a dish card shows its own.
   assert.match(source, /stallCardImage\(stall\) : item\.imageUrl/);
 });

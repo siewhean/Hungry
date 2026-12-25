@@ -13,7 +13,6 @@ const HOME_FILES = [
   "src/components/discover/TrendingList.tsx",
   "src/components/discover/home/DiscoverBiteRail.tsx",
   "src/components/discover/home/PopularFoodStyleItem.tsx",
-  "src/components/discover/home/VerticalStallShowcaseSection.tsx",
 ] as const;
 
 const EMOJI = /\p{Extended_Pictographic}/u;
@@ -38,7 +37,8 @@ test("every Home card and row presses through PressableScale (0.97, off under Re
     "src/components/discover/TrendingList.tsx",
     "src/components/discover/home/DiscoverBiteRail.tsx",
     "src/components/discover/home/PopularFoodStyleItem.tsx",
-    "src/components/discover/home/VerticalStallShowcaseSection.tsx",
+    // The stalls list on Home draws the same row as search.
+    "src/components/search/SearchResultRow.tsx",
   ];
   for (const file of cardFiles) {
     assert.match(readRepoFile(file), /<PressableScale\b/, `${file} cards need press feedback`);
@@ -50,7 +50,8 @@ test("every Home card and row presses through PressableScale (0.97, off under Re
   const pressable = readRepoFile("src/components/ui/PressableScale.tsx");
   assert.match(pressable, /PRESS_SCALE = 0\.97/);
   assert.match(pressable, /PRESS_DURATION_MS = 120/);
-  assert.match(pressable, /if \(reduceMotion\) return;/);
+  assert.match(pressable, /if \(reduceMotion\)/);
+  assert.match(pressable, /0\.85/);
 });
 
 test("every review taste tag names an AppSymbol row, so the UI never prints its emoji", () => {
@@ -65,10 +66,4 @@ test("every review taste tag names an AppSymbol row, so the UI never prints its 
     assert.doesNotMatch(JSON.stringify(meta), EMOJI, `${tag} still carries an emoji`);
   }
   assert.equal(new Set(tags.map(([, meta]) => meta.symbol)).size, 12, "one symbol per tag");
-});
-
-test("the stall showcase never rotates a stock photo of another dish in (H5-1)", () => {
-  const source = readRepoFile("src/features/discover/stallShowcase.ts");
-  assert.doesNotMatch(source, /FALLBACK_IMAGES|popularFoodStyles|% /);
-  assert.match(source, /imageSource: image\.imageUrl \? \{ uri: image\.imageUrl \} : null/);
 });

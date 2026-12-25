@@ -19,6 +19,8 @@ import {
 import { getAuthErrorCode, isUnexpectedAuthError } from "@/features/auth/authErrors";
 import { useEmailCodeFirst } from "@/features/auth/useEmailCodeFirst";
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
+import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { warmReviewFeed } from "@/features/review/warmReviewFeed";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import { validateEmail, validateRequired } from "@/features/auth/validation";
@@ -109,6 +111,10 @@ export function LoginScreen({ navigation, route }: Props) {
   // and its accounts always exist.
   const finishSignIn = (authProvider?: AuthProvider | "email") => {
     const isMock = getConfiguredDataSource() !== "supabase";
+    if (!isMock) {
+      void warmHomeFeed();
+      void warmReviewFeed();
+    }
     completeAuth({
       ...(authProvider ? { authProvider, trackSignInEvent: isMock } : {}),
       completedOnboarding: isMock,
@@ -255,7 +261,7 @@ export function LoginScreen({ navigation, route }: Props) {
                       autoCapitalize="none"
                       autoCorrect={false}
                       keyboardType="default"
-                      textContentType="emailAddress"
+                      textContentType="username"
                       autoComplete="email"
                       returnKeyType="next"
                       submitBehavior="submit"

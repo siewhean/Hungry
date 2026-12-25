@@ -7,7 +7,7 @@ import {
   type LayoutChangeEvent,
   type ScrollView,
 } from "react-native";
-import { BadgeCheck, Camera, Image as ImageIcon } from "lucide-react-native";
+import { BadgeCheck, Camera, Image as ImageIcon } from "@/components/ui/appSymbolIcons";
 import { useForm, Controller, type FieldErrors } from "react-hook-form";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";

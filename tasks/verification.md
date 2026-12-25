@@ -1,5 +1,39 @@
 # Hungry Verification
 
+### HOME-BAO-01 · Live Featured restored · 2026-12-24
+
+Physical iPhone, 02:03 SGT. Signed QA bundle SHA-256 `443db98edd912848615bdcbcdd300b005961139569ffecaff00c0faadd02e551` on `feat/ui-ux-redesign-liquid-glass` at `9d9780b7b` with working changes. The screenshot in the chat visualization directory at `iphone-20261224/featured-stalls.png` shows Polar Puffs & Cakes below Top 3 with the hero, prices, three visible tiles and a fourth partially visible, logo and Pioneer MRT Station distance. No rating was invented.
+
+- The dietary-only chip now permits Featured. Batch reads embed dish flags and galleries together. Saved requirements still apply to every dish. A qualifying card suppresses the contradictory filtered empty state. The GPS preview starts at 300 m, then Home requests the original 3 km. An empty GPS preview expands immediately. Named areas retain the original radius.
+- The older menu mapper rejected explicitly approved brand_official images, including both qualifying Pioneer sample stalls. The approval regression failed before the fix. With the fix, replaying 600 public menu rows through the mapper yielded two stalls with 285 and 34 distinct dish photos before personalized filtering. Five URLs per stall returned HTTP 200 on HEAD checks. These are sample counts, not claims about the phone's saved filters.
+- 25 unit checks, 28 renders and typecheck passed. Render logs contain React act warnings. An intermediate build encountered temporary checkout changes. Final bundling succeeded, Xcode signing reported an internal error, and signing with the same certificate and generated entitlements passed deep strict verification. The resulting app installed and launched. No changes to live data or saved preferences.
+- Still open: intermittent HTTP 500 SQLSTATE 57014 at multiple radii, uneven coverage under the 600-row menu cap, gesture and large-text device validation. Device visibility is confirmed for this run only.
+
+### HOME-BAO-01 · iPhone QA · 2026-12-24
+
+On `feat/ui-ux-redesign-liquid-glass` at `26252f2f8` plus uncommitted work. Signed arm64 Release `com.tohsh17.hungry.perfqa` installed and launched twice. Final Hermes SHA-256 `167b4f06e5cf8015602b0d461b112ad300f8d730de7173f869f78154276effb8`. Deep strict codesign passed. Verified production hostname, Featured and onboarding markers and all five Rive hashes in the bundle.
+
+- **On phone** — Fixed a dead Developer tools row by sharing its route eligibility check, including the native QA bundle identifier. Owner authorized Version unlock. Replayed Welcome with no sign-out or submitted answers. Sixteen frames over four seconds show the wave and return to rest. Developer tools remains unlocked. Captures held locally outside git under the chat visualization folder in `iphone-20261224`. The green outline is accessibility inspector focus.
+- **Home blocked** — Cold launch and retries showed skeletons and the retry view. Production PostgREST briefly returned 503 PGRST002. After schema recovery, the location RPC returned HTTP 500 SQLSTATE 57014 twice in about 4.1 s on public sample reads. Concurrent catalog jobs and heavy disk reads observed. No server changes. Recheck after jobs drain, inspect the query plan if still slow and coordinate job scheduling with the data owner. This is the production PostgREST path hosted on OCI. No direct HUNGRYDB verification.
+- **Refinements** — Hero reserves 20% of card width above the gradient. The budget selector has a check and radio semantics. Reduced motion seeds synchronously from Reanimated and ignores stale initial reads after a change. Browser fixture at 288 and 351 pt with simulated double text showed no text overflow. Native layout and animation cadence remain unmeasured.
+- **Checks** — TypeScript passed after repairing web mascot, mission, wheel, catalog invalidation and prompt test contracts and excluding extracted external dependencies. Passed 150 focused units, 150 renders, 7 launcher/store/navigation checks, 6 developer renders and 25 offline Rive plays. Final Xcode log has 79 warning lines, zero errors. Render suite has 416 React act warnings. Five additional Saved, social and legacy stall contract tests failed identically against original services. Keep those separate from this device check.
+- **Independent QA** — Bao 4/5, Featured readiness 3/5. Still require real eligible imagery and gesture tests, larger text, Reduce Motion, choice/idle/cheer playback and frame pacing on iPhone. Do not relax dietary or image eligibility to populate the rail.
+
+### HOME-BAO-01 · Featured stalls and Bao · 2026-12-23
+
+[Approved design and audit](https://chatgpt.com/space/page_becb476ecdbc8191b5f84ddf98cd766b). Local changes on `feat/ui-ux-redesign-liquid-glass` at `26252f2f8`. This branch contains other work. The feature changes are uncommitted.
+
+- **Featured** requires one distinct cover or hero and at least four eligible dish photos. Photo identity uses URLs with common transforms removed. Identical files served under unrelated URLs can still count twice. Failed images drop out. A card with fewer than five remaining photos disappears. A failed catalogue refresh does not revive an earlier remote menu. The catalogue request is bounded, so the selection reflects the loaded candidates only.
+- **Layout** measured in Chromium using the React Native Web render fixture with image placeholders. At a 390-point viewport, a 351 × 432 card showed three 99-point tiles with 16 points of the fourth visible. Narrow layouts can grow taller. Hero and footer open the stall. Each tile opens the dish.
+- **Bao** waves on welcome and name, winks on deliberate choices, idles during loading and cheers on actual results. Static poses accompany permissions and text entry after greeting. Reduced motion shows still images. Empty or suppressed results receive no cheer.
+- **Local evidence** includes 150 unit checks, 149 render checks and 25 compact Rive machine checks on all five looks. All passed at the current checkout. The render harness still emits React warnings. The full typecheck reported 57 errors elsewhere, including unpacked navigation packages, older web mascot code and service tests. TypeScript now treats generated Xcode package checkouts as external dependencies to avoid a compiler crash in a third-party Rive JavaScript test.
+- **Current iOS package check** at `26252f2f8` plus working changes. Metro exported 5,353 modules and 159 assets. All five compact Bao binaries matched their source hashes. The bundle contained all four onboarding machine names and the Featured section. Hermes SHA-256 `14e8196a69920615568654606e0678aa65e98e044ce33fec8b267bf48c31855d`. This is a JS package check only. The earlier signed QA build preceded the Metro commit and is no longer in DerivedData. Standard signing profile missing. The simulator booted, but the dual-architecture build was interrupted when free storage dropped to 1.5 GiB. Removed only the generated Build folder from that attempt. iPhone 14 was unavailable.
+- **Review** improved from 3.5/5 to 4/5 after correcting heading sizes, broken-photo behavior, ranking copy and stale menus. Physical checks remain open. Test with the most photo-rich real stalls first. Verify vertical scrolling, horizontal drags and taps during deceleration, larger text, device memory and Reduce Motion. Do not claim a physical install from the earlier QA build.
+
+### AGENT-LOG-01 · 2026-12-15 17:28 SGT
+
+Checked four branch/HEAD pairs and resolved all six app instruction pointers to the same `tasks/agent-handoff.md`. Documentation only. No app tests needed.
+
 > Current verification bundle evidence.
 > Update this file for the latest known-good state.
 
@@ -12,6 +46,75 @@ Use the smallest check that matches the change risk.
 3. Broad/risky/release changes: run `npm run typecheck`, relevant tests, `NPM_CONFIG_CACHE=/tmp/hungry-npm-cache npx expo-doctor` when dependency/native health is relevant, and simulator smoke when runtime risk warrants it.
 
 ## Latest Known Good
+
+### AUDIT-RECS-MUNCHY-20261213
+
+- Reconciled `codex/unified-staging` with `origin/main` (`e43a48f97`), `claude/pkg-1.6-dish-photos-and-placeholders` (`fc0257b7d`), `claude/pkg-1.2-field-kit-draft-promotion` (`bc2232c33`), and `claude/pkg-1.7-zone-promote-free-budget` (`870216977`); bypassed Cloudflare SG edge cache (`ops/cloudflare/catalog-edge-cache/worker.ts`) on personalised requests (`p_user_vector` / `p_exclude_dish_ids`).
+- Applied P0 client & DB fixes (`linking.ts`, `supabaseRepository.ts`, `TasteQuizScreen.tsx`, `applySignedInProfile.ts`, `useItemLabels.ts`, `tasteEngine.ts`, `useProfileStore.ts`, `DishReviewCard.tsx`, `StallReviewCard.tsx`, `BlockedAndHiddenScreen.tsx`, `Button.tsx`, `SwipeableTabNavigator.tsx`, `mockAnalytics.ts`, `useAppBootstrap.ts`, `DiscoverBiteRail.tsx`, and `20261214090000_audit_p0_integrity_fixes.sql`).
+- Implemented direct recommendations & short Taste Palette explanations (`tasteTrust.ts`, `tasteSeed.ts`, `tasteExplanation.ts`, `TopPicksHeroCard.tsx`, `DiscoverHomeScreen.tsx`, `useVisitCheckInStore.ts`, `VisitCheckInBanner.tsx`, `decideForMeCandidates.ts`, `DecideForMeResultScreen.tsx`, `TastePaletteScreen.tsx`, and `20261214091000_recommendation_engine_fixes.sql`).
+- Implemented Rive Munchy app-wide (`MunchyMascot.tsx` `costumeSlug` + `isCostumed` fix + `MunchyEquippedAvatar`), 20-distinct-dish costume unlocks with no Hungry+ bypass (`munchyCostumeMeta.ts`, `munchyCostumes.ts`, `costumeUnlocks.ts`, `useMascotStore.ts`, `CostumeUnlockModal.tsx`, `20261214092000_mascot_costumes_and_unlocks.sql`), 12-costume interactive showcase in `HungryPlusPaywall.tsx`, and Profile `MascotCustomisationScreen.tsx`.
+- Observed gates: `tsc --noEmit` reported **0 errors** in all modified/created files; `node scripts/check-rate-limits.mjs` passed (0 errors); unit & contract suites passed **48/48** (`sgAliases`, `tasteExplanation`, `tasteTrust`, `tasteSeed`, `costumeUnlocks`, `hungryPlusCatalog`, `catalogEdgeCache`, `RootNavigator.linking`, `mobile-route-inventory-contracts`); render & store tests passed **112/112** (`decide.render.test.tsx` 32/32, `search.render.test.tsx` 66/66, `MascotCustomisationScreen.render.test.tsx` 1/1, `HomeOfflineScreen.render.test.tsx` 5/5, `RatingSummary.render.test.tsx` 6/6, `useMascotStore.test.ts` 2/2); Python catalogue hygiene suite (`scripts/__tests__/test_catalog_hygiene.py`) passed **3/3**.
+
+### FULL-APP-AUDIT-20261209
+
+- The [audit and plan](</Users/Shared/hungry-full-audit-20261209/00-audit-and-plan.md>) covers mobile screens, ranking, catalogue and database, reviews, public web, merchant and ops. Controlled fixtures reproduced missing dietary evidence in Quick Bites and false empty results in Decide For Me. Managed staging and configured iPhone staging point to distinct backends.
+- The current working-tree render suite passed 1,440/1,452 and typecheck reported 76 diagnostics. The interrupted full unit run reported 3,373 passes, 68 failures, one cancellation and two skips. Public web and read-only SQL checks supplied scoped evidence. An isolated mock browser copy reached Home, Decide, Search, details, Reviews and Post after a dependency workaround. The simulator reached the development launcher. See the [verification record](</Users/Shared/hungry-full-audit-20261209/13-verification.md>).
+
+### TAB-MOTION-AND-FIRST-PAINT
+
+- The native iOS tab bar remains stationary during the edge drag. The active page tracks the drag, cancelled gestures spring back, and the destination enters from the swipe direction. UIKit mounts the destination at release. Reduce Motion disables the animated handoff.
+- Reviews uses a 56pt Post button with separate clearance for the native bar. The first Reviews and review Search request is capped at 18 rows. Compatibility lookups run independent reads together; matching reviews, dish, stall, search, and count requests coalesce within an account. The Home area count starts while the initial feed is visible. Ordinary rails stop momentum before delivering presses, and rail cards reject dragged or cancelled touches.
+- TypeScript, 74 focused source and service tests, and 177 render tests passed. The staging RPC returned HTTP 200 at both 18 and 50 requested rows. Identical payload sizes and varying response times did not establish an end-to-end speedup. Native gestures and representative signed-in phone timings remain open. The independent QA agent reached its usage limit.
+
+### DETAIL-GLASS-PILL
+
+- Removed the floating Post control from Dish and Stall. Existing actions sit in a compact trailing pill with safe-area spacing and narrow-width hold menus. Review writing stays available inline on the two pages, and the Reviews feed retains its floating Post icon.
+- The native material uses UIKit Liquid Glass on iOS 26 and newer, system blur on earlier iOS releases, and a solid surface with Reduce Transparency. TypeScript, 26 source contracts, 168 integrated render tests, and UIKit API checks passed. Independent QA passed 99 focused render tests. Installation and visual checks on an iPhone remain open.
+
+### RECAP-NATIVE-RAILS
+
+- The visual recap uses catalogue images for the left-hand dishes and visits and Passport artwork for the right-hand achievements. Large text reflows to one column. Catalogue readers repair valid UTF-8 sequences that were imported as Windows-1252 text. The Home feed regression checks the reported Jalapeño example.
+- Wheel Home, Lobby, and Spin use fixed layouts. The lobby pages long option lists and the add-option picker retains its own scroll. The iOS tabs use one native tab bar, with horizontal edge swipes switching its active tab. Search chip rails reach the edges and both recent-search rows move.
+- TypeScript, 129 combined render tests, 52 focused tab contracts, and 14 catalogue tests passed. Independent QA confirmed the signed staging build and Hermes hash match `549e7290e`. Build 7 installed and launched on the physical iPhone. Visible layout, gestures, and VoiceOver on the physical device were outside the launch check.
+
+### HOME-POST-RECAP-FOLLOWUP
+
+- Added the nearby food directory rail from the location-scoped catalogue. Removed Home's location chips and More places to eat card.
+- Moved weekly missions to Passport and kept Profile's submission history link for diners with submissions. Post is a full page within the shared swipeable tab navigator. The weekly recap opens a standalone scroll page and moves to Activity when opened or dismissed.
+- TypeScript passed. The focused reruns passed 72 source tests, 310 render tests, and two Activity render tests. CocoaPods registered the UIKit toolbar module and Swift syntax parsed. The native build was stopped when available storage fell below 350 MiB. Verify the bar and tab gestures in an installed iPhone build.
+
+### HOME-PROFILE-LAYOUT-RESTORE
+
+- Used the pre-Wave layout at `3abb700b4` as requested. Home returns the List/Map switch and location recovery to the header area and keeps decision tools above the food rails. Activity sits by the area controls, launch-zone chips follow Search, and Fresh reviews and the taste quiz follow the main food rails.
+- Profile returns to identity and stats first, with Passport and Taste Card together. Diner entry counts, zero-stat hiding, Saved navigation, and share eligibility retain the Wave behavior.
+- Independent QA passed the scoped review. TypeScript and all 228 combined render tests passed, including the 320pt and 390pt light and dark render matrix. All 20 focused Profile source checks passed. Native visual acceptance remains open.
+
+### NOV26-WAVES-2-3
+
+- Verified the local GitHub main baseline at `3abb700b4`. Implementation is in the separate `codex/hungry-waves-2-3` worktree.
+- A disposable PostgreSQL 17.6 Supabase-image database applied all 15 wave migrations and passed each smoke before and after rollback and reapply. The fixture used local Storage SQL bootstrap and an `auth.jwt()` helper. Concurrent list reorder, case-variant handle claims, visit awards, celebration claims, and outbox ordering were checked on disposable databases. The latest notification-only rollback revisions passed focused smoke and rollback checks with native PostgreSQL 18.
+- Node 22.22.1 ran the full unit suite with 3,360 passes and two skips. The full render run had 1,440 passes and one failure. The repaired Settings contract passed in the 88-test Settings and Home rerun. The search, narrow-screen matrix and profile rerun passed 141 tests. The notification worker suite passed 30 tests and distinguishes Expo tickets from delivered receipts. The coverage ratchet remains open after V8 ran out of temporary storage.
+- The package verifier passed its 15 focused tests, TypeScript, rate limits, N+1, race patterns, and the staging-function manifest. Its migration-safety gate still requires hosted rehearsal evidence. Changed TypeScript files passed ESLint with zero errors and 32 warnings. CodeRabbit reviewed the source and Supabase directories separately after the whole-branch review exceeded its file limit. Independent QA reviewed database, terminal and simulator evidence and identified guest ownership and coverage issues addressed in follow-up. The final independent rerun ended at the agent usage limit.
+- Xcode built and installed the Debug app on an iPhone 17 simulator. It showed Welcome, guest area and price selection, guest Home with the four tabs, and Dish Detail. The first Metro run logged an absent runtime-config RPC and an unsigned notifications keychain error. The refreshed bundle passed startup without those errors. Later catalogue errors interrupted the Save sheet check. This was a 402pt simulator smoke. The native width and theme matrix and the [VoiceOver checklist](wave-2-accessibility.md) remain open.
+- Hosted staging was left intact. The rehearsal lacks the approved staging and production database connection inputs. Search latency and 25 expected queries, compatibility stall latency, auth-to-offline replay on a seeded device, the signed-device push test, Apple sign-in, and TestFlight remain open. See the [December runbook](app-store-december-runbook.md).
+
+| Package | Local evidence or outstanding acceptance |
+| --- | --- |
+| 2.5 and 2.6 | Linking, tab routing, review filters, rating rules and list reorder checks. Native accessibility remains open. |
+| 2.1 | Home ordering and launch-area render checks. The subsequent layout restoration takes precedence for food rail placement. Native capture remains open. |
+| 2.2a | Singapore area, station, unit, Halal and recovery tests. Hosted baseline and 25-query comparison remain open. |
+| 2.2b | Viewport, open-stall decision and token gates. Native Map interaction and widths remain open. |
+| 2.3 and 2.4 | Dish, Stall and report render checks and SQL smoke. Verify approved media, hours and cleaning data and compatibility RPC latency. |
+| 2.7 and 2.8 | Composer levels, profile entry counts, the fresh-account Taste Card, public share gating, and review/profile render checks. Public-profile link acceptance remains open. |
+| 2.9 | Onboarding and swipe batch checks. Account sync on a signed build remains open. |
+| 2.10 | Visit award and celebration races. Visit proof uses reported GPS and device accuracy. |
+| 2.11 | Preferences and receipt tests, focused SQL smoke and rollback. Signed APNs and delivery remain open. |
+| 2.12 | Symbol rule, web render matrix and accessibility checklist. Native captures and VoiceOver remain open. |
+| 3.1 | Public-link and typed action checks, and guest simulator smoke. Verify resumed mutations on seeded staging. |
+| 3.3 | Handle format, invite and case-variant claim tests. Verify installed platform links. |
+| 3.5 | Outbox ordering, offline account isolation and version policy tests. Confirm staging replay on the device. |
+| 3.4 | Metadata draft, six editable screenshot templates and native review-prompt tests. Apple account checks remain open. |
+
 
 ### CATALOG-FIRST-PAINT-20261124
 
@@ -1792,6 +1895,13 @@ Use the smallest check that matches the change risk.
 - `node --test scripts/__tests__/verify_package.test.mjs scripts/seed/staging-test-activity.test.mjs`: `14/14` pass.
 - `npm --prefix marketing/website/web-v2 run waitlist:e2e`: PASS (foodie + merchant signups stored, welcome email dispatched once, repeat signups idempotent without re-sending email, non-JSON/invalid/missing-business rejected). Website copy left untouched per owner decision.
 
+
+### PHONE-STAGING-BUILD-20261208
+
+- `bash scripts/build-iphone-staging.sh`: **Build succeeded** for `com.tohsh17.hungry.perfqa`; codesign verification passed and `devicectl` installed the app on the paired iPhone. Launch was denied because the phone was locked; unlock it and open Hungry manually.
+- Fixed the staging script's device-presence pipeline to avoid `grep -q` terminating early under `pipefail`. The local installed Sentry script also needed a quoting fix for the home-directory space; this edit is in ignored `node_modules` and is not a tracked repository change. Sentry source-map upload remained disabled.
+- OCI compose/timing steps were not run: neither `ops/oci/hungry-prod/docker-compose.yml` nor `ops/oci/hungry-prod/perf/time-catalog.sh` exists in the available checkouts. VM compose was left unchanged.
+
 ## 2026-12-08 Instant search suggestions + read-ahead (thread "Make search and pages load instantly")
 
 - `npm run typecheck`: clean.
@@ -1804,3 +1914,132 @@ Use the smallest check that matches the change risk.
 
 - Unit & contract checks: `media.test.ts`, `dishPage.test.ts`, `dish-r5-contracts.test.ts`, `release01-detail-controls.test.ts`, and `./scripts/verify-package.sh` PASS.
 - Render checks: `DishDetailScreenV2.render.test.tsx`, `DishDetailR5.render.test.tsx`, `dishR5.render.test.tsx`, and `PhotoPager.render.test.tsx` PASS (verified dish-scoped review-photo hero promotion + inline-aligned `"Photo by <diner>"` badge, zero-photo `"No photo yet"` + `"Add photo"` navigation, field-kit-scoped `480w` thumbnail URIs, and full-res viewer error recovery).
+
+
+## 2026-12-16 Full-App UI/UX Redesign (Phases 1–4)
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing untracked `v7.15.*` and unrelated baseline files): **0 errors**.
+- `node --import tsx --test src/app/screens/story-viewer-contracts.test.ts`: **11/11 PASS**.
+- `node scripts/test-render.mjs src/app/screens/search/search.render.test.tsx src/app/screens/profile/profile.render.test.tsx`: **89/89 PASS** (68/68 + 21/21).
+- `node scripts/test-render.mjs src/app/screens/detail/stallDetail.render.test.tsx`: **PASS**; earlier phase suites (`accessibility-contrast.test.ts` 7/7, `insideMainTabs.test.ts` 5/5, `price-typography.test.ts` 13/13, `HungryPlusPaywall.render.test.tsx` 3/3, `MascotCustomisationScreen.render.test.tsx`, `onboardingFlow.render.test.tsx` 15/15) **PASS**.
+- Static audits: 0 hardcoded hex colors in `src/features/paywall/`, 0 invalid `scale:` properties in `CraveScreen.tsx`, 0 `"Hungry+"` copy in `MascotCustomisationScreen.tsx`.
+
+
+## 2026-12-16 Cross-User Visibility, Portfolio, Leaderboard, Reviews & Merchant Fixes
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing unrelated `v7.15.*`, `WeeklyPicksRail.render.test.tsx`, `startupPerfEntry.ts`, `catalogInvalidationBus.ts`, `catalogPublicationBypass`, `mission-account-regressions`, `social-wheel-current-main-regressions`, `useLiveDiscoverFeed.ts`): **0 errors**.
+- `npm run check:rate-limits`: **PASS** (10/10 rate-limit tests + contract pass).
+- Unit & contract suites (`node --import tsx --test` on `cross-user-visibility-migration-contracts.test.ts`, `leaderboard-migration-contracts.test.ts`, `food-portfolio-migration-contracts.test.ts`, `crossUserReviewsVisibility.test.ts`, `crossUserMerchantVisibility.test.ts`, `dishReviewSummary.test.ts`): **32/32 PASS** (plus 10/10 `check:rate-limits` tests).
+- Render suites (`node scripts/test-render.mjs`): `FoodPortfolioSection.render.test.tsx` **PASS**, `LeaderboardScreen.render.test.tsx` **9/9 PASS**, `merchant-r4-phase2.render.test.tsx` **28/28 PASS**, `profile.render.test.tsx` **PASS**.
+- Static hygiene: `git diff -- src/` verified **0** new `lucide-react-native` imports or hardcoded hex colors.
+
+
+## 2026-12-17 Endless Home Rows, Top 3 Hero Fix & Nudge-Style Munchy Overhaul
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing baseline): **0 errors** in touched files (1 pre-existing merge conflict marker in `ReviewScreen.tsx` untouched).
+- `npx tsx --test src/features/discover/railPaging.test.ts`: **5/5 PASS**.
+- `npm run test:render -- src/components/discover/home/PagedRailScrollView.render.test.tsx`: **5/5 PASS** (including new `infiniteLoop` wrapping test).
+- `npm run test:render -- src/app/screens/profile/MascotCustomisationScreen.render.test.tsx src/components/recommendations/MoreLikeThisRail.render.test.tsx src/features/paywall/HungryPlusPaywall.render.test.tsx`: **7/7 PASS**.
+- `npm run test:render -- src/app/screens/profile/profile.render.test.tsx src/components/discover/home/homeSections.render.test.tsx`: **37/37 PASS**.
+- Static hygiene check (`git diff`): **0** new hardcoded hex colors or raw `lucide-react-native` imports.
+
+
+## 2026-12-18 Full 7-Phase Audit Remediation & Munchy Overhaul
+
+- Filtered `npx tsc --noEmit` (excluding pre-existing untracked `v7.15.*` & 13 pre-existing errors in 3 untouched test files): **0 errors** in all production & new files.
+- `npm run check:rate-limits`: **PASS (10/10)**.
+- `npm run check:edge-functions`, `npm run audit:races`, `npm run check:n-plus-one`, `npm run audit:supabase:static`: **PASS**.
+- `node --test src/app/release-native-profile-contracts.test.ts`: **PASS (9/9)**.
+- `node --import tsx --test src/lib/services/supabase/export-completeness-contracts.test.ts`: **PASS (3/3)**.
+- Phase 7 new tests (`visibility-public-accounts-contracts.test.ts`, `budgetPreferences.test.ts`, `warmReviewFeed.isolation.test.ts`, `munchyMascot.contracts.test.ts`): **PASS (7/7)**.
+- `node scripts/test-render.mjs src/components/foodPortfolio/FoodPortfolioSection.render.test.tsx`: **PASS (13/13)**.
+- `PATH="/Users/Siew Hean/.rive/bin:$PATH" rive <dir> --verify` across all 13 Rive projects: **PASS (13/13)**.
+
+
+## 2026-12-18 Munchy Rive Redesign, Unique Rails, 4-Slot Meal-Time & Audit Remediation
+
+- `npx tsx --test src/features/discover/mealTime.test.ts src/features/discover/dishCourse.test.ts src/features/discover/mallMode.test.ts src/lib/ai/tasteTrust.test.ts src/app/screens/discover-search-highs-contracts.test.ts src/app/navigation/mobile-route-inventory-contracts.test.ts src/app/navigation/nav-route-contracts.test.ts`: **PASS (34/34)**.
+- Filtered `npx tsc --noEmit` (excluding untracked `v7.15.*`, `@types/color`, and 3 pre-existing legacy test files): **0 errors** in all production `src/` and modified/new files.
+- `node scripts/test-render.mjs src/components/discover/home/PagedRailScrollView.render.test.tsx src/app/screens/discover/DiscoverEntryScreen.render.test.tsx`: **69/71 PASS** (`PagedRailScrollView` 2/2 PASS; `DiscoverEntryScreen` 67/69 PASS, with 2 pre-existing offline tests affected by `strictCatalogRows` 300ms retry timer).
+- `"/Users/Siew Hean/.rive/bin/rive" rive/munchy --verify`: **PASS (0 errors, 0 warnings)**; 8 PNG previews rendered (`classic_happy`, `laksa_happy`, `mood_excited`, `mood_yummy`, `mood_surprised`, `mood_thinking`, `mood_winking`, `gaze_look`).
+- `node scripts/check-migration-safety.mjs`: `20261218140000_fix_visibility_security_and_guest_lists.sql` verified for rollback & smoke header (pending staging rehearsal).
+
+### MUNCHY-DESIGN-02 · 2026-12-18
+
+- Chrome rendered `design/munchy-2/index.html` with 19/19 image elements loaded. Reviewed seven page previews after spacing adjustments. PDFKit counted seven pages in `Munchy-2.pdf`.
+- Compared front, three-quarter and side studies, four expressions per concept, dark/light, 48/96/240 CSS pixel slots, black silhouettes, original artwork and Laksa. Concept art only. No runtime changes or simulator tests. Awaiting user choice.
+
+### MUNCHY-BAO-V2 · 2026-12-18
+
+Chrome loaded 30/30 image placements and PDFKit confirmed three pages. Inspected comparison, six food costumes and 48/96 CSS pixel layouts. Corrected satay framing, Laksa margins and pale snack backgrounds. Static concept review only. No runtime or simulator changes.
+
+### MUNCHY-BAO-V1-ART · 2026-12-18
+
+Five 2048 px stills recomposed exactly in RGBA from 102 PNG parts and five pose manifests. Checked source comparisons, exploded view and dark/light scale layouts. PDFKit verified 5 pages. Archive integrity passed. Hidden surfaces estimated, no Rive or app rendering claimed.
+
+### BAO-3D · 2026-12-18
+Revised design/munchy-2/bao-3d/atelier. All five body buffers matched. fit.json records 0 misses in 2304 radial and 288 underside samples plus pose ground checks. Reviewed 100 views and Cycles portraits. Offline Chrome 390x844 passed with no console errors. Blender 4.3.2 reopened with 5 matching source hashes. Five six-second orbits decoded and archive tested. Rive, app and simulator out of scope. Reference review pending.
+
+### BAO-FIT-02 · 2026-12-18
+Refined/Bao.html tested offline in Chrome with desktop and phone viewports. Reference camera reset restored identical canvas. Compared 100 views and five Cycles portraits. Same body vertices, 2304 radial and 288 underside samples, pose ground checks passed. GLTFExporter normalized normals on export. Blender verified all 5 SHA256s. All 5 videos decoded 144 frames. Bao-Refined.zip integrity passed. No simulator, app or Rive changes. Rear geometry inferred and visual approval pending. See design/munchy-2/bao-3d/refined/README.md.
+
+### 2026-12-19 · BAO-TAILOR
+- In design/munchy-2/bao-3d/tailored/, verify.cjs matched the character meshes, face, materials, nine bones and animated world vertices at 13 times per GLB across five looks. Ground contact passed with a raised sole of 0.09582 model units. floor.cjs passed both endpoints. GLTFExporter normalized normals during export.
+- fit.cjs classified 29,952 radial and 3,744 underside rays across four costumes. Zero unexplained samples. fit.json accounts separately for intentional openings. collar.cjs found zero triangle intersections between both arms and the patty, cheese and tomato at 25 keys. Sampling cannot guarantee every possible pose.
+- Blender 4.3.2 check_master.py confirmed matching source hashes and 11 visible character meshes after wardrobe removal for each look. Cycles portraits and WebGL close-ups reviewed. Rebuilt the viewer offline from extracted Bao-Tailored.zip. All checksums passed, embedded GLBs matched and five 144-frame videos decoded. Chrome smoke.cjs passed desktop and phone viewports. No simulator or app changes. Sushi shoulder seam remains visible up close and Burger can obscure the lifted toe at higher angles. Rive and app work await approval.
+- Final sleeve pass · Dumpling lining brought forward, Chrome smoke and 65 pose checks repeated. The close-up still shows a small fold shadow in Cycles and some faceting. Archive validated with all 82 file checksums and a clean offline viewer rebuild.
+
+### 2026-12-20 · BAO-POLISH
+- Compared artwork and tailored baseline to polish. Bao-audit.pdf has four rendered pages. A fixed front view in visibility.cjs shows 2.13–2.18× the previously visible raised-foot area across the costumes. Counts measure visibility only.
+- verify.cjs passed across 65 poses, floor.cjs passed, fit.cjs classified 33,696 probes, collar.cjs passed 25 keys. GLTFExporter normalized normals. Blender 4.3.2 check_master.py checked all hashes, wardrobe visibility, rigs and contact. Inspected Cycles portraits, WebGL comparisons and motion frames. Small angular cuff edges and Dumpling fold shadow remain.
+- Offline Chrome smoke and motion checks passed including independent QA. All five 144-frame rotations and 450-frame motion video decoded. Bao-Polish.zip extracted with all 97 checksums verified. No simulator required for standalone assets. Rive, Hungry+ and mobile app changes excluded.
+
+### BAO-PROPORTIONS · 2026-12-21
+
+Standalone review in `design/munchy-2/bao-3d/proportions`. Checked the reference artwork against `review.jpg`, `seams.jpg`, and motion beats. Lower front panels measure 28.7–35.8% of food width vs 19.9–23.6% previously in the standing projection. See `visibility.json` and `AUDIT.md` for the method and remaining differences.
+
+- Passed verify, floor, collar and fit. 65 shared body poses, 25 Burger keys and 33,696 radial and underside samples across four garments with no unclassified misses. Burger has 161 shoulder allowance samples.
+- Blender 4.3.2 reloaded all five rigs, checked GLB hashes, wardrobe removal and floor contact. Offline Chrome and independent QC passed smoke and motion checks. Six videos decoded. Four audit pages passed content bounds. All 98 payload hashes verified in Bao-Refit.zip.
+- No app, native, or production Rive changes. No simulator required. Longer Classic legs, occasional hand occlusion by the Sushi bow, close-up faceting and cuff shadows remain for design review.
+
+### BAO-COUTURE · 2026-12-22
+
+Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwork. Classic ground-to-bun distance now 4.6% of bun width vs 16.4%. The Sushi bow occluded zero arm samples in both standing and stepping front and angled projections. All five new models have no letter badge. Taco uses a folded shell and inner ankle lining. The reference artwork retains its original lettering.
+
+- Passed verify, fit, floor, collar, sushi-clear, ingredients, visibility and Blender 4.3.2 save and reload checks. Common step tested across 65 poses, compact stance and clearance tests at 25 keys. No unexplained coverage misses in 33,696 probes. Burger includes 164 shoulder allowances.
+- Chrome smoke and motion checks passed. Independent QC repeated after the ankle lining fix. A small crease remains under the right ankle. Five turntables and the 450-frame reaction preview decoded. Viewer contained the exact five GLBs. Four PDF pages fit. All 96 payload hashes verified in Bao-Food-Fit.zip.
+- Standalone design work only. No app, simulator, production Rive or Hungry+ work.
+
+- 2026-12-22 · BAO-STRIDE · design/munchy-2/bao-3d/stride. verify.cjs matched 65 world poses. rigid.cjs passed 97 poses per GLB plus 450 movie timestamps at 0.17 fixed hip to ankle distance. fit, collar, sushi-clear, ingredients, floor, visibility, offline smoke, motion --check, Blender 4.3.2 master reload and four-page PDF layout passed. Two idle Node exporters were stopped after output completed. Added explicit successful CLI exit after cleanup. All seven MP4s decoded with FFmpeg -xerror. strideqc independently checked controls, motion, geometry and evidence. The viewer contained all five matching GLBs and Bao-Step.zip passed 100 payload hashes. No native or production Rive changes.
+
+- 2026-12-22 · BAO-RIVE · rive/bao. Verified five projects using Rive CLI 1.12.0 and inspected with no reported problems. Local script-free writer produced ten standalone files. Canvas 2.61.0 offline playback passed six-second loops, onTap, onEquip, clicks and recovery on all ten. Planted toe range 463–464 px. See review/playback.json. Chrome desktop and mobile viewport checks passed including pause, resume, asset changes, dark mode and a separate reduced-motion test. Bundled FFmpeg decoded 90 frames. Independent riveqc confirmed CLI and runtime tests. ZIP readback matched 41 kit files and 11 runtime bundle files. No logged-in export, .rev, app integration or native validation.
+- 2026-12-23 07:30 SGT · Codex BAO-IDLE · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Updated assets/rive/bao and rive/bao. 359 changes vs 34 across 360 fixed ticks, max hold 2 vs 39 for all five. Playback, smoke, contract, archives, video decodes and independent QA passed. No native device test or deployment.
+- 2026-12-23 07:43 SGT · Codex BAO-GESTURES · feat/ui-ux-redesign-liquid-glass /Users/Siew Hean/Documents/GitHub/Hungry-main @ d6f5cd8b1 · Done locally. Tap step/wave/wink/cheer and timed gestures. Playback 10/10, toe rows 463–464, compact cadence 359 changes/360 ticks, offline smoke, video decode, both ZIP readbacks and independent asset parity passed. Full Taco size warning. Next measure compact memory and timing on device.
+
+## 2026-12-23 08:40 · DISH-FALLBACK-FIX
+
+- HEAD f2c119da5. Six spec items present; no app-source route to CatalogRawDetail.
+- Staging JS export (expo export --platform ios): 2026-07-10T17:56 absent; present in the development control export.
+- Touched render files, befbae311 plus this task: search 76/76, SplashScreen.homeFeed 2/2, savedLists 10/10, screens 130/131, DishDetailScreenV2 15/20 (6 failures also on 3f3a0b142). 17 touched unit files 137 pass/13 fail; one not on 3f3a0b142 (Discover refresh contract, from 73aba4fae).
+- Full render, befbae311 plus this task 1463/46; unit 3259/401. Working tree with other sessions' edits: render 1460/52, unit 3261/405.
+- Not done: typecheck not clean (other work; tsc crashes in the working tree), coverage not run, no device check.
+
+## 2026-12-24 07:50 SGT · PR-SYNC-MAIN (`feat/ui-ux-redesign-liquid-glass`)
+
+- Branch: `feat/ui-ux-redesign-liquid-glass` (base `9d9780b7b` + uncommitted pre-PR fixes)
+- Unit tests (`npm run test:coverage` on Node `22.22.1`): **3,668+ unit tests, 0 failures**; all new-to-coverage files >= 70% lines (`useMutationOutboxStore.ts` 70.25%, `useTypeaheadMatches.ts` >70%, `useImplicitSignalCollector.ts` >70%, `verifiedVisit.ts`, `catalogInvalidationBus.ts`, `catalogReads.ts`, `discoverSnapshotCache.ts`, `hungryPlusAnalytics.ts`, `pendingProfileIdentity.ts`). (Local `tsx@4.21.0` vs lockfile `4.23.16` causes source-map line-offset variance on unchanged `origin/main` files; CI runs `npm ci` on Node `22.24.0`.)
+- Render tests (`npm run test:render`): **1,529/1,529 pass**; `typeahead.render.test.tsx`: **13/13 pass**.
+- Static & contract gates: `npm run format:check` **pass**, `npm run typecheck` **pass (0 errors)**, `npm run lint` **pass (0 errors)**, `test:n-plus-one` & `check:n-plus-one` **pass**, `audit:assets` **pass**, `audit-release-01-catalog.mjs` **pass**, `scaling-readiness-contracts.test.ts` (9/9) & `scaling:validate` **pass**, `test-coverage-guard-contracts.test.ts` (5/5) **pass**.
+- Web & predeploy: `HUNGRY_PREDEPLOY_WAITLIST_E2E=1 npm --prefix marketing/website/web-v2 run predeploy:local` **pass** (79 routes); `npx expo export --platform web` **pass** (11 MB bundle).
+- Supabase / security / deps: `audit:supabase:static`, `check_race_patterns.test.mjs`, `audit:races`, `test:migration-safety`, `test:nightly-backup`, `test:oci-backup`, `audit:supabase:migration-safety`, `check:edge-functions`, `check:staging-functions`, `check:staging-test-activity`, `check:zone-hours`, `check:field-kit`, `verify_package.test.mjs`, `check:zone-promote`, `check:rate-limits`, `npx --yes expo-doctor@1.21.6` (20/20), root & `web-v2` `npm-audit-gate.mjs` **all pass**.
+
+### PAGE-POLISH-202612 · 2026-12-24
+
+- After merging the redesign branch at 3632b33: unit suite 3,698 tests, 0 failures, 2 skipped; render suite 1,576 tests, 0 failures. Typecheck clean, eslint 0 errors.
+- Guards pass: n-plus-one, rate-limits, races, assets, migration-safety. `test:coverage` fails its ratchet on both branches (branches 86.7% against an 87.1% baseline); baseline left as it is.
+- All 56 routes opened in the browser build at 390 light and 320 dark with no page errors. Not checked on a phone.
+- Big photos (sh, 2026-12-24): a dish with a photo now leads with it, full width, on Search, Reviews, Saved and Home's stall rows; Home's dish cards are wider and the stall menu photos are square. Unit 3,698 tests and render 1,581 tests, 0 failures; typecheck clean, eslint 0 errors. Home, Reviews, Saved, Search and Stall opened with photos (390 light, 320 dark) and without (390 light), 0 page errors. Not checked on a phone.
+- Reviews card and Home (sh, 2026-12-24): dish, stall, date and words now come before the profile picture, name and stars, with share then like at the bottom right; Home's "More in" list is removed. Unit 3,697 tests: 3 source contracts named the old code, updated and re-run with their files (27 tests, 0 failures). Render 1,582 tests, 0 failures. Typecheck clean, eslint 0 errors. Home and Reviews opened with photos (390 light, 320 dark) and without (390 light), 0 page errors. Not checked on a phone.
+- Dish and stall pages (sh, 2026-12-24) after merging the redesign branch at 8c04fa1: price and rating left aligned in the card and centred top to bottom (corrected by sh on 2026-12-24 19:43 SGT), photo count in one place on both pages, price range in the chip row (one row at 375 and 390, wraps at 320), Directions in its own chip and the other icons together in a second one (corrected by sh on 2026-12-24 19:50 SGT). Unit 3,698 and render 1,584 tests, 0 failures; typecheck clean, eslint 0 errors, n-plus-one and race guards pass. Dish and stall opened at 390 and 375 light and 320 dark, 0 page errors.
+- Playwright (chromium, local images served in place of the blocked photo hosts): every test that failed for sandbox reasons re-run, 46 passed; `profile.spec.ts` "Edit profile with a draft" named the old "Edit" label, updated and passed. Not checked on a phone.
+- `test:coverage`: added tests for the three files this branch had left short (`savedDishes.ts`, `browseFilters.ts`, `discoverSnapshotCache.ts`). Unit suite now 3,705 tests, 0 failures. `menuCategory.ts` and `pendingQuizResponse.ts` still read low in this container, as they do on the redesign branch without these changes; baseline left as it is.

@@ -1,6 +1,6 @@
 import { Pressable, View } from "react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { MapPin } from "lucide-react-native";
+import { MapPin } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Card, EmptyState } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
@@ -68,6 +68,7 @@ export function VisitedStallsScreen({ navigation }: Props) {
           <ProfileReviewsSkeleton />
         ) : visited.status === "error" || visited.missingCount > 0 ? (
           <EmptyState
+            kind="error"
             title="Couldn't load visited stalls"
             body="Check your connection and try again."
             ctaLabel="Retry"

@@ -1,7 +1,19 @@
+import { repairCatalogueText } from "@/lib/services/catalogText";
+import { canReadPublicCatalogAsGuest } from "@/lib/services/catalogReads";
 import { toPriceBasis } from "@/features/detail/priceBasis";
-import type { PriceBasis } from "@/types/domain";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/services/supabase/client";
-import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
+import type { PriceBasis, TasteVector } from "@/types/domain";
+import {
+  getGuestSupabaseClient,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from "@/lib/services/supabase/client";
+import { isRetryableReadFailure, READ_TIMEOUT_MS } from "@/lib/services/networkPolicy";
+import {
+  isRequestAbortedError,
+  RequestAbortedError,
+  throwIfRequestAborted,
+} from "@/lib/services/requestAborted";
+import { shareAbortableInFlight, shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import {
   sanitizeCatalogCardImageUrl,
   sanitizeCatalogMediaUrl,
@@ -62,6 +74,7 @@ export interface CatalogPage<T> {
   releaseId: string;
   /** Matches for the request, capped at CATALOG_MATCH_COUNT_CAP; absent from local data. */
   matchCount?: number;
+  halalUnconfirmedCount?: number;
   totals: {
     venues: number;
     dishes: number;
@@ -96,6 +109,9 @@ export interface CatalogRawDishCard {
   cuisineTags: string[];
   dietaryFlags: string[];
   sectionTags: string[];
+  /** The dish's food type and group as labelled (e.g. "Cakes & Tarts", "Bakery & Desserts"). */
+  foodType?: string;
+  foodCategory?: string;
   isOpen?: boolean;
   verificationStatus: CatalogVerificationStatus;
   menuRightsStatus: string;
@@ -103,6 +119,9 @@ export interface CatalogRawDishCard {
   menuSourceUrl?: string;
   mediaSourceUrl?: string;
   updatedAt?: string;
+  tasteVector?: TasteVector;
+  tasteConfidence?: number;
+  tasteSource?: string;
 }
 
 export interface CatalogRawVenueCard {
@@ -141,6 +160,9 @@ export interface CatalogRawVenueCard {
   menuSourceUrl?: string;
   mediaSourceUrl?: string;
   updatedAt?: string;
+  tasteVector?: TasteVector;
+  tasteConfidence?: number;
+  tasteSource?: string;
 }
 
 export interface CatalogRawDishDetail extends CatalogRawDishCard {
@@ -237,6 +259,37 @@ export const CATALOG_PLACE_ENTER_RADIUS_METERS = 150;
 export const CATALOG_SUGGEST_MIN_CHARS = 2;
 export const CATALOG_SUGGEST_LIMIT = 8;
 
+/** catalog_first_letter_search answers one or two typed letters; from three the full searches do. */
+export const CATALOG_FIRST_LETTER_MAX_CHARS = 2;
+/** The server's caps (20261218100000_first_letter_search.sql). */
+export const CATALOG_FIRST_LETTER_DISH_LIMIT = 24;
+export const CATALOG_FIRST_LETTER_STALL_LIMIT = 10;
+
+export interface CatalogFirstLetterRequest {
+  /** One or two typed letters. */
+  prefix: string;
+  /**
+   * The diner's trusted palate (sweet, spicy, sour, salty, rich, aromatic; 0-10). The server uses
+   * it only for a signed-in diner; without it the answer is what is popular.
+   */
+  tasteVector?: readonly number[];
+  /** The diner's dietary needs; dishes that do not meet them are left out. */
+  dietaryFlags?: readonly string[];
+  coordinate?: CatalogCoordinate;
+  dishLimit?: number;
+  stallLimit?: number;
+}
+
+export interface CatalogFirstLetterAnswer {
+  releaseId: string;
+  prefix: string;
+  /** "taste": ranked by the palate sent; "popular": the catalogue's popular order. */
+  basis: "taste" | "popular";
+  /** Meals first, one dish per stall; a few treats at the end (see orderMealsFirst). */
+  dishes: CatalogRawDishCard[];
+  stalls: CatalogRawVenueCard[];
+}
+
 type CacheEntry<T> = { expiresAt: number; value: T };
 const PAGE_TTL_MS = 60_000;
 const DETAIL_TTL_MS = 5 * 60_000;
@@ -252,6 +305,13 @@ const lastGoodPages = new Map<string, { savedAt: number; value: unknown }>();
 const detailCache = new Map<string, CacheEntry<unknown>>();
 /** Typeahead answers have their own cache, so typing never pushes a results page out of pageCache. */
 const suggestCache = new Map<string, CacheEntry<unknown>>();
+/** First-letter answers too: a handful of letters, read again and again while people type. */
+const firstLetterCache = new Map<string, CacheEntry<unknown>>();
+/**
+ * Set once the server says it has no catalog_first_letter_search (a database from before
+ * 20261218100000): the app then stops asking and shows no first-letter rows this session.
+ */
+let firstLetterUnsupported = false;
 
 export class CatalogAccessError extends Error {
   readonly kind: CatalogErrorKind;
@@ -497,6 +557,8 @@ function looksLikeContractFailure(value: unknown): boolean {
  */
 export function classifyCatalogAccessError(value: unknown, context: "session" | "rpc"): unknown {
   if (value instanceof CatalogAccessError) return value;
+  // Called off by the caller: not a failure, so never a "network" error that a fallback covers.
+  if (isRequestAbortedError(value)) return value;
   const message = errorMessage(value) || "The online catalog request failed.";
   if (looksLikeConfigurationFailure(value)) return new CatalogConfigurationError(message, value);
   if (looksLikeInvalidSession(value)) return new CatalogSessionInvalidError(message, value);
@@ -548,6 +610,81 @@ function verificationStatus(value: unknown): CatalogVerificationStatus {
   return value === "approved" || value === "verified" ? value : "raw";
 }
 
+function parseTasteVectorField(value: unknown): TasteVector | undefined {
+  if (Array.isArray(value) && value.length === 6) {
+    const nums = value.map((v) => Number(v));
+    if (nums.every((n) => Number.isFinite(n))) {
+      return {
+        sweet: nums[0],
+        spicy: nums[1],
+        sour: nums[2],
+        salty: nums[3],
+        rich: nums[4],
+        aromatic: nums[5],
+      };
+    }
+  }
+  if (value && typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    const keys = ["sweet", "spicy", "sour", "salty", "rich", "aromatic"] as const;
+    if (keys.every((k) => Number.isFinite(Number(rec[k])))) {
+      return {
+        sweet: Number(rec.sweet),
+        spicy: Number(rec.spicy),
+        sour: Number(rec.sour),
+        salty: Number(rec.salty),
+        rich: Number(rec.rich),
+        aromatic: Number(rec.aromatic),
+      };
+    }
+  }
+  return undefined;
+}
+
+async function hydrateDishTasteVectors(
+  cards: CatalogRawDishCard[],
+  signal?: AbortSignal,
+): Promise<CatalogRawDishCard[]> {
+  if (!isSupabaseConfigured() || cards.length === 0) return cards;
+  const missingIds = cards
+    .filter((card) => !card.tasteVector && card.id)
+    .map((card) => card.id)
+    .slice(0, 100);
+  if (missingIds.length === 0) return cards;
+
+  try {
+    const rows = await callRawRpc(
+      "get_dish_taste_vectors_batch",
+      { p_dish_ids: missingIds },
+      signal,
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return cards;
+    const byId = new Map<
+      string,
+      { tasteVector: TasteVector; tasteConfidence: number; tasteSource?: string }
+    >();
+    for (const raw of rows) {
+      const row = asRecord(raw);
+      const id = asString(row.dish_id);
+      const vec = parseTasteVectorField(row);
+      if (!id || !vec) continue;
+      byId.set(id, {
+        tasteVector: vec,
+        tasteConfidence: asNumber(row.confidence) ?? 0,
+        tasteSource: asString(row.source),
+      });
+    }
+    if (byId.size === 0) return cards;
+    return cards.map((card) => {
+      const hydrated = byId.get(card.id);
+      return hydrated ? { ...card, ...hydrated } : card;
+    });
+  } catch {
+    // Non-fatal: older backends without get_dish_taste_vectors_batch continue working cleanly.
+    return cards;
+  }
+}
+
 function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): CatalogRawDishCard {
   const row = asRecord(value);
   const mediaRightsStatus = asString(row.media_rights_status) ?? "unverified";
@@ -555,11 +692,11 @@ function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Cat
     id: asString(row.id) ?? "",
     venueId: asString(row.venue_id) ?? "",
     buildingId: asString(row.building_id) ?? "",
-    name: asString(row.name) ?? "Unnamed dish",
-    venueName: asString(row.venue_name) ?? "Unknown venue",
-    buildingName: asString(row.building_name),
+    name: repairCatalogueText(asString(row.name)) ?? "Unnamed dish",
+    venueName: repairCatalogueText(asString(row.venue_name)) ?? "Unknown venue",
+    buildingName: repairCatalogueText(asString(row.building_name)),
     buildingType: asString(row.building_type),
-    description: asString(row.description),
+    description: repairCatalogueText(asString(row.description)),
     price: asNumber(row.price),
     priceRange: asString(row.price_range),
     ...(toPriceBasis(row.price_basis) ? { priceBasis: toPriceBasis(row.price_basis) } : {}),
@@ -573,6 +710,8 @@ function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Cat
     cuisineTags: asStringArray(row.cuisine_tags),
     dietaryFlags: asStringArray(row.dietary_flags),
     sectionTags: asStringArray(row.section_tags),
+    foodType: asString(row.food_type),
+    foodCategory: asString(row.food_category),
     isOpen: asBoolean(row.is_open),
     verificationStatus: verificationStatus(row.verification_status),
     menuRightsStatus: asString(row.menu_rights_status) ?? "unverified",
@@ -580,6 +719,13 @@ function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Cat
     menuSourceUrl: asString(row.menu_source_url),
     mediaSourceUrl: asString(row.media_source_url),
     updatedAt: asString(row.updated_at),
+    ...(parseTasteVectorField(row.taste_vector)
+      ? { tasteVector: parseTasteVectorField(row.taste_vector) }
+      : {}),
+    ...(asNumber(row.taste_confidence) === undefined
+      ? {}
+      : { tasteConfidence: asNumber(row.taste_confidence) }),
+    ...(asString(row.taste_source) ? { tasteSource: asString(row.taste_source) } : {}),
   };
 }
 
@@ -592,8 +738,8 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
   return {
     id: asString(row.id) ?? "",
     buildingId: asString(row.building_id) ?? "",
-    name: asString(row.name) ?? "Unnamed venue",
-    buildingName: asString(row.building_name),
+    name: repairCatalogueText(asString(row.name)) ?? "Unnamed venue",
+    buildingName: repairCatalogueText(asString(row.building_name)),
     buildingType: asString(row.building_type),
     unitNumber: asString(row.unit_number),
     floor: asString(row.floor),
@@ -613,7 +759,7 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
     matchedDish: asString(matched.id)
       ? {
           id: asString(matched.id) ?? "",
-          name: asString(matched.name) ?? "Unnamed dish",
+          name: repairCatalogueText(asString(matched.name)) ?? "Unnamed dish",
           imageUrl: sanitizeCatalogCardImageUrl(asString(matched.image_url), sourceRpc, {
             rightsStatus: "unverified",
           }),
@@ -624,7 +770,7 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
     representativeDish: asString(representative.id)
       ? {
           id: asString(representative.id) ?? "",
-          name: asString(representative.name) ?? "Unnamed dish",
+          name: repairCatalogueText(asString(representative.name)) ?? "Unnamed dish",
           imageUrl: sanitizeCatalogCardImageUrl(asString(representative.image_url), sourceRpc, {
             rightsStatus: representativeRightsStatus,
             approvedForDisplay: asBoolean(representative.media_approved_for_display),
@@ -639,6 +785,13 @@ function mapVenueCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): Ca
     menuSourceUrl: asString(row.menu_source_url),
     mediaSourceUrl: asString(row.media_source_url),
     updatedAt: asString(row.updated_at),
+    ...(parseTasteVectorField(row.taste_vector)
+      ? { tasteVector: parseTasteVectorField(row.taste_vector) }
+      : {}),
+    ...(asNumber(row.taste_confidence) === undefined
+      ? {}
+      : { tasteConfidence: asNumber(row.taste_confidence) }),
+    ...(asString(row.taste_source) ? { tasteSource: asString(row.taste_source) } : {}),
   };
 }
 
@@ -673,7 +826,7 @@ function mapSuggestions(value: unknown): CatalogSuggestion[] {
 function mapPlace(value: unknown): CatalogPlace[] {
   const row = asRecord(value);
   const id = asString(row.id);
-  const name = asString(row.name);
+  const name = repairCatalogueText(asString(row.name));
   if (!id || !name) return [];
   return [
     {
@@ -771,8 +924,47 @@ async function requireAuthenticatedClient() {
   return client;
 }
 
-async function callRawRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const client = await requireAuthenticatedClient();
+const PUBLIC_CATALOG_RPCS = new Set([
+  "catalog_raw_dishes_page",
+  "catalog_raw_venues_page",
+  "catalog_raw_venue_menu_page",
+  "catalog_raw_dish_detail",
+  "catalog_raw_venue_detail",
+  "catalog_raw_map_view",
+  "catalog_suggest",
+  "catalog_first_letter_search",
+  "catalog_raw_places",
+  "get_launch_zone_places",
+]);
+
+async function requireCatalogClient(name: string) {
+  if (PUBLIC_CATALOG_RPCS.has(name) && canReadPublicCatalogAsGuest()) {
+    const client = getGuestSupabaseClient();
+    if (!client) throw new CatalogConfigurationError();
+    return client;
+  }
+  return requireAuthenticatedClient();
+}
+
+/** Options a caller can pass to a list read. */
+export interface CatalogReadOptions {
+  /**
+   * Calls the read off (typeahead text typed past). The read rejects with RequestAbortedError,
+   * which is never reported, cached or covered by a fallback. A read another caller without a
+   * signal shares (the results page) keeps going for that caller.
+   */
+  signal?: AbortSignal;
+}
+
+async function callRawRpc<T>(
+  name: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  throwIfRequestAborted(signal);
+  const client = await requireCatalogClient(name);
+  throwIfRequestAborted(signal);
+  if (signal) return callCancellableRawRpc<T>(client, name, args, signal);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -791,6 +983,64 @@ async function callRawRpc<T>(name: string, args: Record<string, unknown>): Promi
   }
 }
 
+type CatalogClient = Awaited<ReturnType<typeof requireCatalogClient>>;
+
+/**
+ * A catalogue read the caller can call off. supabase-js sends a request that carries a signal
+ * straight to fetch, past the app's read policy (createPolicyFetch), so this keeps that policy
+ * itself: READ_TIMEOUT_MS per try, and one more try only after a dropped connection or a gateway
+ * hiccup (isRetryableReadFailure), never after a timeout. The caller's signal ends the request on
+ * the wire as well as the wait.
+ */
+async function callCancellableRawRpc<T>(
+  client: CatalogClient,
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    const controller = new AbortController();
+    let onAbort: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const cancelled = new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          controller.abort();
+          reject(new RequestAbortedError());
+        };
+        signal.addEventListener("abort", onAbort);
+      });
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new CatalogNetworkError("The online catalog took too long to answer."));
+          controller.abort();
+        }, READ_TIMEOUT_MS);
+      });
+      // n-plus-one-ok: retry loop for single catalog RPC
+      const request = client.rpc(name, args);
+      const sent =
+        typeof request.abortSignal === "function"
+          ? request.abortSignal(controller.signal)
+          : request;
+      const { data, error, status } = await Promise.race([sent, cancelled, timeout]);
+      throwIfRequestAborted(signal);
+      if (!error) return data as T;
+      if (attempt < 2 && isRetryableReadFailure({ ...error, status: status || undefined })) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        throwIfRequestAborted(signal);
+        continue;
+      }
+      throw classifyCatalogAccessError(error, "rpc");
+    } catch (error) {
+      if (signal.aborted) throw new RequestAbortedError();
+      throw classifyCatalogAccessError(error, "rpc");
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 /**
  * Reads a first-page list through the 60 s cache. Identical reads that overlap share one request,
  * and when the live read fails (the server cancels slow reads, or the phone is offline) the last
@@ -801,12 +1051,14 @@ async function readPage<T>(
   key: string,
   ttl: number,
   cursor: string | null | undefined,
-  load: () => Promise<T>,
+  load: (signal: AbortSignal | undefined) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const cached = readCache<T>(pageCache, key);
   if (cached) return cached;
   try {
-    const value = await shareInFlight(getSupabaseClient(), key, load);
+    // A read called off leaves the share, the cache and the saved copy as they were.
+    const value = await shareAbortableInFlight(getSupabaseClient(), key, load, signal);
     if (!cursor) {
       lastGoodPages.delete(key);
       lastGoodPages.set(key, { savedAt: Date.now(), value });
@@ -816,6 +1068,7 @@ async function readPage<T>(
     }
     return writeCache(pageCache, key, value, ttl);
   } catch (error) {
+    if (isRequestAbortedError(error)) throw error;
     const stale = cursor ? undefined : lastGoodPages.get(key);
     const covers =
       error instanceof CatalogAccessError && (error.kind === "network" || error.kind === "rpc");
@@ -834,10 +1087,63 @@ function mapPage<T>(value: unknown, mapItem: (item: unknown) => T): CatalogPage<
     nextCursor: asString(row.next_cursor),
     releaseId: asString(row.release_id) ?? "",
     matchCount: asNumber(row.match_count),
+    halalUnconfirmedCount: asNumber(row.halal_unconfirmed_count),
     totals: {
       venues: asNumber(totals.venues) ?? 0,
       dishes: asNumber(totals.dishes) ?? 0,
     },
+  };
+}
+
+/**
+ * The server has no such function: PostgREST's "not in the schema cache" (PGRST202, HTTP 404) or
+ * Postgres's "function does not exist" (42883). Anything else is a real failure.
+ */
+export function isMissingCatalogRpcError(error: unknown): boolean {
+  for (let value: unknown = error, depth = 0; value && depth < 4; depth += 1) {
+    const record = errorRecord(value);
+    const code = String(record.code ?? "").toUpperCase();
+    const message = errorMessage(value).toLowerCase();
+    if (code === "PGRST202" || code === "42883") return true;
+    if (message.includes("could not find the function")) return true;
+    if (message.includes("function") && message.includes("does not exist")) return true;
+    value = (value as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+function firstLetterArgs(request: CatalogFirstLetterRequest): Record<string, unknown> {
+  const vector = request.tasteVector;
+  const usableVector =
+    vector && vector.length === 6 && vector.every((value) => Number.isFinite(value))
+      ? vector.map((value) => Math.round(Math.max(0, Math.min(10, value)) * 10) / 10)
+      : null;
+  return {
+    p_prefix: request.prefix.trim().toLowerCase().slice(0, CATALOG_FIRST_LETTER_MAX_CHARS),
+    p_user_vector: usableVector,
+    p_dietary_flags: [...new Set(request.dietaryFlags ?? [])].sort(),
+    p_lat: request.coordinate?.latitude ?? null,
+    p_lng: request.coordinate?.longitude ?? null,
+    p_dish_limit: Math.max(1, Math.min(request.dishLimit ?? CATALOG_FIRST_LETTER_DISH_LIMIT, 40)),
+    p_stall_limit: Math.max(
+      0,
+      Math.min(request.stallLimit ?? CATALOG_FIRST_LETTER_STALL_LIMIT, 10),
+    ),
+  };
+}
+
+function mapFirstLetterAnswer(value: unknown): CatalogFirstLetterAnswer {
+  const row = asRecord(value);
+  return {
+    releaseId: asString(row.release_id) ?? "",
+    prefix: asString(row.prefix) ?? "",
+    basis: row.basis === "taste" ? "taste" : "popular",
+    dishes: Array.isArray(row.dishes)
+      ? row.dishes.map((item) => mapDishCard(item, "catalog_first_letter_search"))
+      : [],
+    stalls: Array.isArray(row.stalls)
+      ? row.stalls.map((item) => mapVenueCard(item, "catalog_first_letter_search"))
+      : [],
   };
 }
 
@@ -846,26 +1152,92 @@ export const catalogRawService = {
     pageCache.clear();
     detailCache.clear();
     suggestCache.clear();
+    firstLetterCache.clear();
+    firstLetterUnsupported = false;
     lastGoodPages.clear();
   },
 
-  async listDishes(request: CatalogPageRequest): Promise<CatalogPage<CatalogRawDishCard>> {
-    const args = withFoodKeywords(normaliseRequest(request), request);
-    const key = catalogRequestKey("dishes", args);
-    return readPage(key, PAGE_TTL_MS, request.cursor, async () =>
-      mapPage(await callRawRpc("catalog_raw_dishes_page", args), (item) =>
-        mapDishCard(item, "catalog_raw_dishes_page"),
-      ),
+  /**
+   * Search answers for one or two typed letters (catalog_first_letter_search): dishes and stalls
+   * whose name starts with them, ranked by the palate sent or by popularity, meals first. Kept a
+   * minute per request, and identical reads share one request. Null when the server is older than
+   * the function, so the caller shows no first-letter rows; other failures are thrown.
+   */
+  async listFirstLetter(
+    request: CatalogFirstLetterRequest,
+    options: CatalogReadOptions = {},
+  ): Promise<CatalogFirstLetterAnswer | null> {
+    const args = firstLetterArgs(request);
+    const prefix = String(args.p_prefix);
+    if (!prefix || firstLetterUnsupported) return null;
+    const key = catalogRequestKey("first-letter", args);
+    const cached = readCache<CatalogFirstLetterAnswer>(firstLetterCache, key);
+    if (cached) return cached;
+    try {
+      const answer = await shareAbortableInFlight(
+        getSupabaseClient(),
+        key,
+        async (signal) =>
+          mapFirstLetterAnswer(await callRawRpc("catalog_first_letter_search", args, signal)),
+        options.signal,
+      );
+      return writeCache(firstLetterCache, key, answer, PAGE_TTL_MS);
+    } catch (error) {
+      if (isRequestAbortedError(error)) throw error;
+      if (isMissingCatalogRpcError(error)) {
+        firstLetterUnsupported = true;
+        return null;
+      }
+      throw error;
+    }
+  },
+
+  /** A first-letter answer already on the phone (no request), for showing it without a wait. */
+  peekFirstLetter(request: CatalogFirstLetterRequest): CatalogFirstLetterAnswer | null {
+    const args = firstLetterArgs(request);
+    if (!args.p_prefix) return null;
+    return readCache<CatalogFirstLetterAnswer>(
+      firstLetterCache,
+      catalogRequestKey("first-letter", args),
     );
   },
 
-  async listVenues(request: CatalogPageRequest): Promise<CatalogPage<CatalogRawVenueCard>> {
+  async listDishes(
+    request: CatalogPageRequest,
+    options: CatalogReadOptions = {},
+  ): Promise<CatalogPage<CatalogRawDishCard>> {
+    const args = withFoodKeywords(normaliseRequest(request), request);
+    const key = catalogRequestKey("dishes", args);
+    return readPage(
+      key,
+      PAGE_TTL_MS,
+      request.cursor,
+      async (signal) => {
+        const page = mapPage(await callRawRpc("catalog_raw_dishes_page", args, signal), (item) =>
+          mapDishCard(item, "catalog_raw_dishes_page"),
+        );
+        const hydratedItems = await hydrateDishTasteVectors(page.items, signal);
+        return hydratedItems === page.items ? page : { ...page, items: hydratedItems };
+      },
+      options.signal,
+    );
+  },
+
+  async listVenues(
+    request: CatalogPageRequest,
+    options: CatalogReadOptions = {},
+  ): Promise<CatalogPage<CatalogRawVenueCard>> {
     const args = withFoodKeywords(normaliseRequest(request), request);
     const key = catalogRequestKey("venues", args);
-    return readPage(key, PAGE_TTL_MS, request.cursor, async () =>
-      mapPage(await callRawRpc("catalog_raw_venues_page", args), (item) =>
-        mapVenueCard(item, "catalog_raw_venues_page"),
-      ),
+    return readPage(
+      key,
+      PAGE_TTL_MS,
+      request.cursor,
+      async (signal) =>
+        mapPage(await callRawRpc("catalog_raw_venues_page", args, signal), (item) =>
+          mapVenueCard(item, "catalog_raw_venues_page"),
+        ),
+      options.signal,
     );
   },
 
@@ -909,8 +1281,8 @@ export const catalogRawService = {
    * works as `buildingId` on the page reads.
    */
   async listLaunchZonePlaces(): Promise<CatalogPlace[]> {
-    // The session is checked first so a copy cached before sign-out is not served to a signed-out caller.
-    await requireAuthenticatedClient();
+    // Only an account or an explicit guest session may read a cached response.
+    await requireCatalogClient("get_launch_zone_places");
     const key = catalogRequestKey("launch-zone-places", {});
     return readPage(key, PLACES_TTL_MS, null, async () => {
       const rows = await callRawRpc<unknown>("get_launch_zone_places", {});

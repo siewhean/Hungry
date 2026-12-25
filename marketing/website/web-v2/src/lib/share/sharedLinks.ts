@@ -158,7 +158,9 @@ export async function getSharedDish(id: string): Promise<SharedDish | null> {
   return {
     id: dish.id,
     name: dish.name,
-    description: dish.description,
+    description: dish.description
+      ? dish.description.replace(/\s*\(was delivery[^)]*\)/gi, "").replace(/\s{2,}/g, " ").trim() || null
+      : null,
     price: Number(dish.price) || 0,
     imageUrl: dish.media_approved_for_display ? dish.image_url : null,
     updatedAt: dish.updated_at ?? null,

@@ -8,6 +8,7 @@ import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
 import { AppSymbol, AppText, Button, PressableScale, type AppSymbolName } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -145,46 +146,29 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
       }}
       testID="home-offline-root"
     >
-      <View
-        style={{ flex: 1, gap: spacing[6], justifyContent: "center" }}
-        testID="home-offline-screen"
-      >
+      <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
         <View accessibilityRole="alert" style={{ alignItems: "center", gap: spacing[3] }}>
-          <View
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.bgSoft,
-              borderRadius: 36,
-              height: 72,
-              justifyContent: "center",
-              width: 72,
-            }}
-          >
-            <AppSymbol
-              color={palette.orange}
-              name={isOffline ? "offline" : "problem"}
-              size={32}
-              weight="medium"
-            />
-          </View>
-          <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h2">
+          <MunchyEquippedAvatar size={120} mood="thinking" showAura interactive />
+          <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h1">
             {copy.title}
           </AppText>
           <AppText style={{ maxWidth: 320, textAlign: "center" }} tone="secondary" variant="body">
             {copy.body}
           </AppText>
+          <Button
+            label={retrying ? "Trying again" : "Try again"}
+            loading={retrying}
+            leftIcon={
+              <AppSymbol color={palette.textOnPrimary} name="retry" size={16} weight="semibold" />
+            }
+            onPress={onRetry}
+            style={{ marginTop: spacing[2], minWidth: 200 }}
+            testID="home-offline-retry"
+          />
         </View>
-        <Button
-          label={retrying ? "Trying again" : "Try again"}
-          loading={retrying}
-          leftIcon={
-            <AppSymbol color={palette.textOnOrange} name="retry" size={16} weight="semibold" />
-          }
-          onPress={onRetry}
-          style={{ alignSelf: "stretch" }}
-          testID="home-offline-retry"
-        />
-        {savedDishCount > 0 ? (
+      </View>
+      {savedDishCount > 0 ? (
+        <View style={{ gap: spacing[4] }}>
           <Section title="Saved on this phone">
             <ListRow
               accessibilityLabel={`Your saved dishes, ${savedDishCount} saved`}
@@ -194,8 +178,8 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
               title="Your saved dishes"
             />
           </Section>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
     </View>
   );
 }

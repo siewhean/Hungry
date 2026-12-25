@@ -20,7 +20,15 @@ function card(
   tasteVector?: TasteVector,
   rating = 4,
 ): HomeSectionCard {
-  return { venue: { id, name: `Stall ${id}` }, topDish: { name: dishName, rating, tasteVector } };
+  return {
+    venue: { id, name: `Stall ${id}` },
+    topDish: {
+      name: dishName,
+      rating,
+      tasteVector,
+      tasteConfidence: tasteVector ? 0.9 : undefined,
+    },
+  };
 }
 
 // Nine stalls of nine different foods, tagged with a taste.
@@ -150,17 +158,17 @@ test("no section is named after a kind of food", () => {
   assert.equal(new Set(ids).size, ids.length);
 });
 
-test("the hour's section names the moment and Late night only shows at night", () => {
+test("the hour's section names the moment and Supper only shows at night", () => {
   assert.equal(hourSectionTitle(8), "Breakfast nearby");
   assert.equal(hourSectionTitle(12), "Lunch nearby");
-  assert.equal(hourSectionTitle(15), "Afternoon treats");
+  assert.equal(hourSectionTitle(15), "Lunch nearby");
   assert.equal(hourSectionTitle(19), "Dinner tonight");
-  assert.equal(hourSectionTitle(23), "Late night");
-  assert.equal(hourSectionTitle(2), "Late night");
+  assert.equal(hourSectionTitle(23), "Supper nearby");
+  assert.equal(hourSectionTitle(2), "Supper nearby");
   const titles = (hour: number) =>
     buildHomeSections(BIG, { hour, maxSections: 10 }).map((section) => section.title);
-  assert.ok(titles(23).includes("Late night"));
-  assert.equal(titles(13).includes("Late night"), false);
+  assert.ok(titles(23).includes("Supper nearby"));
+  assert.equal(titles(13).includes("Supper nearby"), false);
 });
 
 test("the hour's section holds only stalls that are open now", () => {
@@ -171,7 +179,7 @@ test("the hour's section holds only stalls that are open now", () => {
     isOpenNow: (c) => open.has(c.venue.id),
   });
   const night = sections.find((section) => section.id === "hour");
-  assert.equal(night?.title, "Late night");
+  assert.equal(night?.title, "Supper nearby");
   assert.ok(night && night.cards.length >= 3);
   assert.ok(night.cards.every((c) => open.has(c.venue.id)));
   // Nothing open: no Late night section at all.
@@ -266,7 +274,11 @@ test("a dish's own tagged taste wins over the stall's name", () => {
   // "Baan Thai" leans spicy, but its tagged top dish is sweet: it is not in the spicy section.
   const sweetAtThai: HomeSectionCard = {
     venue: { id: "thai-sweet", name: "Baan Thai", cuisineTags: ["thai"] },
-    topDish: { name: "Mango Sticky Rice", tasteVector: vec({ sweet: 9, spicy: 1 }) },
+    topDish: {
+      name: "Mango Sticky Rice",
+      tasteVector: vec({ sweet: 9, spicy: 1 }),
+      tasteConfidence: 0.9,
+    },
   };
   const sections = buildHomeSections([sweetAtThai, ...NO_MENUS], {
     hour: 12,
@@ -296,7 +308,7 @@ test("inside a mall its own stalls lead and the hour's section says here", () =>
   assert.equal(lead?.cards[0]?.venue.buildingId, "b-mall");
   assert.equal(hourSectionTitle(12, true), "Lunch here");
   assert.equal(hourSectionTitle(19, true), "Dinner here");
-  assert.equal(hourSectionTitle(23, true), "Late night");
+  assert.equal(hourSectionTitle(23, true), "Supper here");
 });
 
 test("Try something different holds kinds the diner has not had, unless they keep to favourites", () => {
@@ -344,7 +356,7 @@ test("the hour's section follows the diner's own meal times", async () => {
   assert.equal(dinerMealAt(9, undefined), undefined);
   assert.equal(hourSectionTitle(15, false, "lunch"), "Lunch nearby");
   assert.equal(hourSectionTitle(23, true, "supper"), "Supper here");
-  assert.equal(hourSectionTitle(23, false), "Late night");
+  assert.equal(hourSectionTitle(23, false), "Supper nearby");
 });
 
 test("stalls without dishes rank below stalls with dishes in every section, but still show", () => {

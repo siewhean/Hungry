@@ -22,8 +22,10 @@ additional_redirect_urls = [
   "hungry://auth/reset",
   "hungry://auth/oauth",
   "hungry://auth/callback",
+  # Merchant portal password reset: the mailed link lands on the website, which trades the code.
+  "https://usehungry.com/api/merchant/reset-password",
   # No hungry-*.vercel.app addresses: production sign-in must not redirect to a Vercel
-  # deployment (medium-low decision 2). Add usehungry.com URLs here if the website needs them.
+  # deployment (medium-low decision 2).
 ]
 # Matches MIN_PASSWORD_LENGTH in src/features/auth/validation.ts. Leaked-password
 # (HIBP) protection has no config.toml key; it is a dashboard setting.

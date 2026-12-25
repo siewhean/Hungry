@@ -1,8 +1,9 @@
 import React, { useState, useCallback } from "react";
 import { View, StyleSheet, Pressable } from "react-native";
-import { ArrowRight, Plus, Calendar, Target, BarChart2, X } from "lucide-react-native";
+import { ArrowRight, Plus, Calendar, Target, BarChart2, X } from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   AppSymbol,
@@ -12,6 +13,7 @@ import {
   FilterChipRail,
   InlineBanner,
   Screen,
+  Skeleton,
   EmptyState,
   StatusChip,
   type StatusChipTone,
@@ -55,6 +57,7 @@ function getPromotionStatusTone(status: PromotionStatus): StatusChipTone {
 
 export function PromotionListScreen() {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<NavigationProp>();
   const activeOutlet = useMerchantStore(getActiveOutlet);
   const { showAlert, dialog } = useMerchantDialog();
@@ -166,8 +169,13 @@ export function PromotionListScreen() {
           gap={spacing[2]}
         />
 
-        <View style={{ gap: spacing[4], paddingBottom: 100 }}>
-          {filteredPromotions.length === 0 && !isLoading ? (
+        <View style={{ gap: spacing[4], paddingBottom: insets.bottom + spacing[16] }}>
+          {isLoading && promotions.length === 0 ? (
+            <View style={{ gap: spacing[3] }}>
+              <Skeleton width="100%" height={120} borderRadius={componentRadii.card} />
+              <Skeleton width="100%" height={120} borderRadius={componentRadii.card} />
+            </View>
+          ) : filteredPromotions.length === 0 && !isLoading ? (
             <View
               style={[
                 styles.emptyContainer,

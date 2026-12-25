@@ -102,7 +102,20 @@ export function resolveFeatureFlags(
     // Google sign-in. Production opts in with EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN=1 once the Google
     // provider is configured in Supabase; iPhone shows it only alongside Sign in with Apple
     // (App Store rule 4.8), whatever this says (authProviders.ts).
-    googleSignInEnabled: surface("EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN", nonProductionSurfaceEnabled),
+    googleSignInEnabled: surface(
+      "EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN",
+      nonProductionSurfaceEnabled,
+      process.env.EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN,
+    ),
+    // Testing builds only (owner decision 2026-12-16): lets an iPhone show Google without Apple.
+    // Set it on the build command, never in an env file, and add Apple before an App Store release.
+    googleOnIosWithoutApple:
+      appEnv !== "production" &&
+      surface(
+        "EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE",
+        false,
+        process.env.EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE,
+      ),
     floorplansEnabled: false,
     gamificationEnabled: nonProductionSurfaceEnabled,
     // The Hungry Passport (stamps for the stalls you have tried) shows on Profile in every
@@ -118,15 +131,13 @@ export function resolveFeatureFlags(
     // can bring it back with `EXPO_PUBLIC_ENABLE_STALL_FOLLOW=1`.
     stallFollowEnabled: surface("EXPO_PUBLIC_ENABLE_STALL_FOLLOW", false),
     storiesEnabled: nonProductionSurfaceEnabled,
+    hungryPlusPaywallEnabled: nonProductionSurfaceEnabled,
     merchantClaimCtaEnabled: nonProductionSurfaceEnabled,
     merchantCentreEnabled: nonProductionSurfaceEnabled,
-    // The iPhone's own tab bar for Home, Post, Reviews and Profile (owner decision 2026-11-26).
-    // On in development and staging builds first; production opts in with
-    // EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR=1 once it has been checked on a phone. `=0` goes back to
-    // the custom bar with edge swipes everywhere. Android and web always use the custom bar.
+    // iOS uses the system tab bar with edge swipes. Android and web keep the custom tab bar.
     nativeTabBarEnabled: surface(
       "EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR",
-      nonProductionSurfaceEnabled,
+      true,
       process.env.EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR,
     ),
     prototypeRoutesEnabled,

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Plus, Search } from "lucide-react-native";
+import { Plus, Search } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ProfileStackParamList } from "@/app/navigation/navigationTypes";
 import { PortfolioCard } from "@/components/portfolio";
-import { AppText, Button, Card, Input, UnderlineTabs } from "@/components/ui";
+import { AppText, Button, Card, Input, Skeleton, UnderlineTabs } from "@/components/ui";
 import { useShallow } from "zustand/react/shallow";
 
 import { resolveListItemCount } from "@/features/checklistPortfolio/listLabels";
@@ -97,8 +97,16 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: palette.bg, paddingTop: insets.top }}
-      contentContainerStyle={[styles.content, { gap: spacing[4], padding: spacing[4] }]}
+      style={{ flex: 1, backgroundColor: palette.bg }}
+      contentContainerStyle={[
+        styles.content,
+        {
+          gap: spacing[4],
+          padding: spacing[4],
+          paddingTop: Math.max(insets.top, spacing[4]),
+          paddingBottom: Math.max(insets.bottom + spacing[6], spacing[12]),
+        },
+      ]}
       refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={() => void refresh()} />}
     >
       <View style={styles.header}>
@@ -168,11 +176,11 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
           <Button label="Retry" variant="secondary" onPress={() => void load()} />
         </Card>
       ) : !isLoaded ? (
-        <Card>
-          <AppText variant="body" tone="secondary">
-            Loading lists...
-          </AppText>
-        </Card>
+        <View style={{ gap: spacing[3] }}>
+          <Skeleton width="100%" height={84} />
+          <Skeleton width="100%" height={84} />
+          <Skeleton width="100%" height={84} />
+        </View>
       ) : visiblePortfolios.length === 0 ? (
         <Card>
           <AppText variant="h3">No lists here yet</AppText>
@@ -207,7 +215,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   content: {
-    paddingBottom: 120,
+    paddingBottom: 48,
   },
   header: {
     alignItems: "center",

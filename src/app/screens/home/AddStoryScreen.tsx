@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
-import { Camera, Check, ChevronLeft, Film, Image as ImageIcon } from "lucide-react-native";
+import {
+  Camera,
+  Check,
+  ChevronLeft,
+  Film,
+  Image as ImageIcon,
+} from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AccessibleImage, AppText, Button, IconButton, Screen } from "@/components/ui";
@@ -71,7 +77,7 @@ export function AddStoryScreen() {
   };
 
   return (
-    <Screen fullWidth style={{ backgroundColor: palette.bg }}>
+    <Screen fullWidth scroll={false} style={{ backgroundColor: palette.bg }}>
       <View
         style={[
           styles.header,

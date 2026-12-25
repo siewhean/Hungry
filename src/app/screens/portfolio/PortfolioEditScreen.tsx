@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useShallow } from "zustand/react/shallow";
@@ -17,6 +17,7 @@ import {
   type ListLoadState,
 } from "@/features/checklistPortfolio/listLoadState";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
+import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { PortfolioType, PortfolioVisibility } from "@/types/domain";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -89,7 +90,10 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
       navigation.goBack();
     } catch (error) {
       reportError(error, { screen: "PortfolioEditScreen", action: "update_list" });
-      Alert.alert("List update failed", listErrorMessage(error, "Please refresh and try again."));
+      useUIStore.getState().showToast({
+        message: listErrorMessage(error, "Please refresh and try again."),
+        tone: "error",
+      });
     } finally {
       setIsSaving(false);
     }
@@ -97,8 +101,16 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: palette.bg, paddingTop: Math.max(insets.top, spacing[4]) }}
-      contentContainerStyle={[styles.content, { gap: spacing[4], padding: spacing[4] }]}
+      style={{ flex: 1, backgroundColor: palette.bg }}
+      contentContainerStyle={[
+        styles.content,
+        {
+          gap: spacing[4],
+          padding: spacing[4],
+          paddingTop: Math.max(insets.top, spacing[4]),
+          paddingBottom: Math.max(insets.bottom + spacing[6], spacing[12]),
+        },
+      ]}
     >
       <View style={styles.header}>
         <Pressable
@@ -190,7 +202,7 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   content: {
-    paddingBottom: 120,
+    paddingBottom: 48,
   },
   header: {
     alignItems: "center",

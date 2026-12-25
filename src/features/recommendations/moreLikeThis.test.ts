@@ -7,7 +7,9 @@ import type { DishDetail, TasteVector } from "@/types/domain";
 import {
   MORE_LIKE_THIS_RADIUS_METERS,
   loadMoreLikeThis,
+  loadMoreLikeThisCandidates,
   loadSimilarStalls,
+  moreLikeThisKey,
   moreLikeThisRequest,
   pickMoreLikeThis,
   pickSimilarStalls,
@@ -96,4 +98,51 @@ test("loaders read one slate and pick from it", async () => {
   assert.equal(requests.length, 2);
   assert.deepEqual(await loadMoreLikeThis(service, LAKSA, undefined), []);
   assert.equal(requests.length, 2);
+});
+
+test("the More like this key is only what goes to the server, never the dishes dropped on the phone", () => {
+  const key = moreLikeThisKey(LAKSA, POINT, ["halal"]);
+  assert.ok(key);
+  assert.equal(moreLikeThisKey(LAKSA, POINT, ["halal"]), key, "same lookup, same key");
+  assert.notEqual(moreLikeThisKey(LAKSA, POINT, []), key, "the diet is part of the lookup");
+  assert.notEqual(moreLikeThisKey(LAKSA, { latitude: 1.31, longitude: 103.8 }, ["halal"]), key);
+  assert.equal(moreLikeThisKey(undefined, POINT), undefined);
+  assert.equal(moreLikeThisKey(LAKSA, undefined), undefined);
+});
+
+test("the candidates are read once and the exclusions applied after, with the same picks", async () => {
+  const rows = [dish("a", "v3", "Mee Siam"), dish("b", "v3", "Mee Rebus"), dish("d", "v5", "Nasi")];
+  const requests: RecommendationSlateRequest[] = [];
+  const service = {
+    getSlate: async (request: RecommendationSlateRequest) => {
+      requests.push(request);
+      return {
+        surface: request.surface,
+        generatedAt: "",
+        items: rows.map((row) => ({
+          dish: row,
+          matchScore: 0.8,
+          matchPercent: 80,
+          matchReason: "",
+          isSerendipitous: false,
+        })),
+      };
+    },
+  };
+  const candidates = await loadMoreLikeThisCandidates(service, LAKSA, POINT, []);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(
+    requests[0]?.excludeDishIds,
+    ["laksa"],
+    "only the dish itself goes to the server",
+  );
+  const exclude = new Set(["a"]);
+  assert.deepEqual(
+    pickMoreLikeThis(candidates, LAKSA, { excludeDishIds: exclude }).map((p) => p.id),
+    (await loadMoreLikeThis(service, LAKSA, POINT, { excludeDishIds: exclude })).map((p) => p.id),
+  );
+  assert.deepEqual(
+    pickMoreLikeThis(candidates, LAKSA, { excludeDishIds: exclude }).map((p) => p.id),
+    ["b", "d"],
+  );
 });

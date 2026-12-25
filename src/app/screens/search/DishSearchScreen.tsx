@@ -4,7 +4,6 @@ import {
   Easing,
   Keyboard,
   Pressable,
-  ScrollView,
   TextInput,
   View,
   type ViewStyle,
@@ -22,6 +21,7 @@ import {
   Input,
   LoopingRow,
   PressableScale,
+  RailScrollView,
   Screen,
   Skeleton,
   type AppSymbolName,
@@ -35,9 +35,17 @@ import {
   useExperimentVariant,
 } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
-import { formatBrowseDistance } from "@/features/search/browseGrid";
+import { formatBrowseDistance, ratingPillText } from "@/features/search/browseGrid";
+import { PriceWithBasis } from "@/components/dish/PriceLabels";
+import { SearchResultRow } from "@/components/search/SearchResultRow";
 import { ResultsNotes } from "@/features/search/ResultsNotes";
-import { useTypeaheadMatches } from "@/features/search/useTypeaheadMatches";
+import {
+  TYPEAHEAD_DISH_LIMIT,
+  TYPEAHEAD_STALL_LIMIT,
+  useTypeaheadMatches,
+} from "@/features/search/useTypeaheadMatches";
+import { useFirstLetterMatches } from "@/features/search/useFirstLetterMatches";
+import { readsFirstLetter } from "@/features/search/firstLetter";
 import { recallSuggestions } from "@/features/search/suggestionMemory";
 import { prefetchOpeningResults } from "@/features/search/resultsPrefetch";
 import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
@@ -55,6 +63,10 @@ import {
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useSearchStore } from "@/store/useSearchStore";
+import { useProfileStore } from "@/store/useProfileStore";
+import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
+import { resolveSearchQueryToIntent } from "@/lib/ai/searchIntentVector";
+import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -102,7 +114,9 @@ const DISH_SEARCH_PLACEHOLDER_PHRASES = [
 
 export function DishSearchScreen() {
   const navigation = useNavigation<RootNavigation>();
-  const { componentRadii, motion, palette, radii, shadows, spacing } = useHungryTheme();
+  const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
+    useHungryTheme();
+  const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
   const reduceMotion = useReduceMotion();
   const recentSearches = useSearchStore((state) => state.recentSearches);
   const clearSearchHistory = useSearchStore((state) => state.clearSearchHistory);
@@ -146,6 +160,8 @@ export function DishSearchScreen() {
     reportedLoadsRef.current.add(load);
     reportError(error, { surface: "search_home", load });
   }, []);
+  const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
+  const quickBudget = resolveUserQuickBudget(maxDishBudget);
   const showSuggestions = trimmedSearchText.length >= CATALOG_SUGGEST_MIN_CHARS;
   // Answers are aged from when Search opened (render stays pure).
   const [openedAt] = useState(() => Date.now());
@@ -157,7 +173,26 @@ export function DishSearchScreen() {
     suggestionResult.query === trimmedSearchText ? suggestionResult.items : (recalled?.items ?? []);
   const suggestionsLoading =
     showSuggestions && suggestionResult.query !== trimmedSearchText && !recalled?.complete;
-  const matches = useTypeaheadMatches(trimmedSearchText, showSuggestions, selectedCategory);
+  const fullMatches = useTypeaheadMatches(trimmedSearchText, showSuggestions, selectedCategory);
+  // One or two letters are answered by the first-letter read (dishes and stalls whose name starts
+  // with them, ranked by the diner's taste or by what is popular, meals first); three or more by
+  // the full searches above. The first-letter read has no chip filter, so a picked chip hides it.
+  const firstLetterText = readsFirstLetter(trimmedSearchText);
+  const firstLetter = useFirstLetterMatches(trimmedSearchText, !selectedCategory);
+  const showTypeahead = trimmedSearchText.length > 0;
+  const matches = firstLetterText
+    ? {
+        ...firstLetter,
+        dishes: firstLetter.dishes.slice(0, TYPEAHEAD_DISH_LIMIT),
+        stalls: firstLetter.stalls.slice(0, TYPEAHEAD_STALL_LIMIT),
+      }
+    : fullMatches;
+  const dishesHeader = !firstLetterText
+    ? "Dishes"
+    : firstLetter.basis === "taste"
+      ? "Dishes for you"
+      : "Popular dishes";
+  const stallsHeader = firstLetterText ? "Popular stalls" : "Stalls";
 
   // Popular food types fill the empty state; suggestions follow the text as it is typed.
   useEffect(() => {
@@ -309,6 +344,17 @@ export function DishSearchScreen() {
     Keyboard.dismiss();
     // The results grid saves a submitted query as a recent search, once it commits it.
     const trimmedQuery = query.trim();
+    if (trimmedQuery) {
+      const resolved = resolveSearchQueryToIntent(trimmedQuery);
+      useFeedFeedbackStore.getState().recordSearchIntent({
+        query: trimmedQuery,
+        foodFamily: resolved?.foodFamily ?? selectedCategory,
+        cuisineTag: resolved?.cuisineTag,
+        tasteVector: resolved?.tasteVector,
+        weight: source === "search_suggestion" ? 0.9 : 0.75,
+        source: source === "search_suggestion" ? "search_suggestion" : "search_query",
+      });
+    }
     navigation.navigate("SearchResults", {
       browseMode,
       initialQuery: trimmedQuery || undefined,
@@ -362,34 +408,26 @@ export function DishSearchScreen() {
 
   const openMatchedDish = (dish: CatalogRawDishCard, position: number) => {
     Keyboard.dismiss();
-    trackAnalyticsEvent("search_typeahead_opened", { kind: "dish", position });
-    // The offline copy has only the read-only catalog page.
-    if (matches.releaseId?.startsWith("excel-fallback")) {
-      navigation.navigate("CatalogRawDetail", {
-        kind: "dish",
-        id: dish.id,
-        releaseId: matches.releaseId,
-      });
-      return;
-    }
+    trackAnalyticsEvent("search_typeahead_opened", {
+      kind: "dish",
+      position,
+      first_letter: firstLetterText,
+    });
     navigation.navigate("DishDetail", {
       dishId: dish.id,
       source: "search_typeahead",
-      catalogFallback: { releaseId: matches.releaseId },
+      // The row names the stall, so the dish page starts the stall reads with the dish read.
+      prefill: dishPrefillFrom(dish),
     });
   };
 
   const openMatchedStall = (stall: CatalogRawVenueCard, position: number) => {
     Keyboard.dismiss();
-    trackAnalyticsEvent("search_typeahead_opened", { kind: "stall", position });
-    if (matches.releaseId?.startsWith("excel-fallback")) {
-      navigation.navigate("CatalogRawDetail", {
-        kind: "venue",
-        id: stall.id,
-        releaseId: matches.releaseId,
-      });
-      return;
-    }
+    trackAnalyticsEvent("search_typeahead_opened", {
+      kind: "stall",
+      position,
+      first_letter: firstLetterText,
+    });
     navigation.navigate("StallDetail", { venueId: stall.id });
   };
 
@@ -406,14 +444,21 @@ export function DishSearchScreen() {
 
   return (
     // "handled" lets the clear (x) work on the first tap while the keyboard is up.
-    <Screen contentContainerStyle={{ paddingTop: spacing[2] }}>
+    <Screen fullWidth contentContainerStyle={{ paddingTop: spacing[2] }}>
       <Animated.View
         style={{
           gap: spacing[5],
           opacity: entryOpacity,
         }}
       >
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+        <View
+          style={{
+            alignItems: "center",
+            flexDirection: "row",
+            gap: spacing[3],
+            paddingHorizontal: semanticSpacing.screenEdge,
+          }}
+        >
           <IconButton
             variant="ghost"
             accessibilityLabel="Go back"
@@ -471,21 +516,24 @@ export function DishSearchScreen() {
           </View>
         </View>
         {offlineCopy ? (
-          <ResultsNotes
-            notes={[
-              {
-                id: "offline",
-                testID: "search-home-offline-copy",
-                text: "You're seeing a saved copy of the catalog. It may be out of date.",
-              },
-            ]}
-          />
+          <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
+            <ResultsNotes
+              notes={[
+                {
+                  id: "offline",
+                  testID: "search-home-offline-copy",
+                  text: "You're seeing a saved copy of the catalog. It may be out of date.",
+                },
+              ]}
+            />
+          </View>
         ) : null}
         {!trimmedSearchText ? (
-          <ScrollView
+          <RailScrollView
             horizontal
+            testID="search-quick-filters-rail"
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: spacing[2] }}
+            contentContainerStyle={railContentStyle}
           >
             {[
               {
@@ -495,14 +543,14 @@ export function DishSearchScreen() {
                 primary: true,
               },
               {
-                label: "Under S$6",
-                filter: "Under S$6",
-                icon: <AppSymbol name="price" color={palette.orange} size={16} />,
+                label: quickBudget.label,
+                filter: quickBudget.filterId,
+                icon: <AppSymbol name="price" color={palette.orangeText} size={16} />,
               },
               {
                 label: "Halal",
                 filter: "Halal",
-                icon: <AppSymbol name="halal" color={palette.orange} size={16} />,
+                icon: <AppSymbol name="halal" color={palette.orangeText} size={16} />,
               },
             ].map((item) => (
               <PressableScale
@@ -514,7 +562,7 @@ export function DishSearchScreen() {
                   shadows.card,
                   {
                     alignItems: "center",
-                    backgroundColor: item.primary ? palette.orange : palette.surface,
+                    backgroundColor: item.primary ? palette.orangeControl : palette.surface,
                     borderRadius: radii.pill,
                     flexDirection: "row",
                     gap: spacing[2],
@@ -529,10 +577,13 @@ export function DishSearchScreen() {
                 </AppText>
               </PressableScale>
             ))}
-          </ScrollView>
+          </RailScrollView>
         ) : null}
-        {showSuggestions ? (
-          <View accessibilityLabel="Search suggestions" style={{ gap: spacing[3] }}>
+        {showTypeahead ? (
+          <View
+            accessibilityLabel="Search suggestions"
+            style={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Search for ${trimmedSearchText}`}
@@ -591,12 +642,17 @@ export function DishSearchScreen() {
             {matches.status === "loading" ? (
               <TypeaheadSkeleton label="Finding matches" rows={3} />
             ) : matches.status === "error" ? (
-              <AppText accessibilityLiveRegion="polite" tone="secondary" variant="bodySmall">
-                {"Couldn't load matches. Search above to try again."}
-              </AppText>
+              // The first-letter rows are a head start: when they fail they are just left out.
+              firstLetterText ? null : (
+                <AppText accessibilityLiveRegion="polite" tone="secondary" variant="bodySmall">
+                  {"Couldn't load matches. Search above to try again."}
+                </AppText>
+              )
             ) : matches.status === "ready" &&
               matches.dishes.length + matches.stalls.length === 0 ? (
-              suggestions.length === 0 && !suggestionsLoading ? (
+              // One or two letters only list names that start with them; "no matches" would be
+              // wrong for a full search, so nothing is said.
+              suggestions.length === 0 && !suggestionsLoading && !firstLetterText ? (
                 <AppText accessibilityLiveRegion="polite" tone="secondary" variant="bodySmall">
                   {`No matches for “${trimmedSearchText}”. Check the spelling or try a shorter word.`}
                 </AppText>
@@ -609,7 +665,7 @@ export function DishSearchScreen() {
               >
                 {matches.dishes.length > 0 ? (
                   <AppText accessibilityRole="header" variant="h3">
-                    Dishes
+                    {dishesHeader}
                   </AppText>
                 ) : null}
                 {matches.dishes.map((dish, position) => (
@@ -626,7 +682,7 @@ export function DishSearchScreen() {
                 ))}
                 {matches.stalls.length > 0 ? (
                   <AppText accessibilityRole="header" variant="h3">
-                    Stalls
+                    {stallsHeader}
                   </AppText>
                 ) : null}
                 {matches.stalls.map((stall, position) => (
@@ -651,63 +707,67 @@ export function DishSearchScreen() {
           </View>
         ) : null}
         {trimmedSearchText ? (
-          <ChipGroup
-            options={CATEGORY_OPTIONS}
-            selectedIds={selectedCategory ? [selectedCategory] : []}
-            onSelect={(category) => {
-              const next = selectedCategory === category ? undefined : category;
-              setSelectedCategory(next);
-              trackAnalyticsEvent("category_chip_tapped", { category, selected: Boolean(next) });
-            }}
-          />
-        ) : (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Tune your taste profile"
-            onPress={() => {
-              if (isAuthenticated) {
-                navigation.navigate("OnboardingStack", {
-                  screen: "TasteQuiz",
-                  params: { mode: "profile" },
-                });
-                return;
-              }
-              navigation.navigate("MainTabs", {
-                screen: "Profile",
-                params: { screen: "ProfileHome" },
-              });
-            }}
-            style={[
-              shadows.card,
-              {
-                alignItems: "center",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: componentRadii.card,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: spacing[3],
-                padding: spacing[4],
-              },
-            ]}
-          >
-            <View
-              style={{
-                backgroundColor: palette.orangeLight,
-                borderRadius: radii.md,
-                padding: spacing[3],
+          <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
+            <ChipGroup
+              options={CATEGORY_OPTIONS}
+              selectedIds={selectedCategory ? [selectedCategory] : []}
+              onSelect={(category) => {
+                const next = selectedCategory === category ? undefined : category;
+                setSelectedCategory(next);
+                trackAnalyticsEvent("category_chip_tapped", { category, selected: Boolean(next) });
               }}
+            />
+          </View>
+        ) : (
+          <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Tune your taste profile"
+              onPress={() => {
+                if (isAuthenticated) {
+                  navigation.navigate("OnboardingStack", {
+                    screen: "TasteQuiz",
+                    params: { mode: "profile" },
+                  });
+                  return;
+                }
+                navigation.navigate("MainTabs", {
+                  screen: "Profile",
+                  params: { screen: "ProfileHome" },
+                });
+              }}
+              style={[
+                shadows.card,
+                {
+                  alignItems: "center",
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  borderRadius: componentRadii.card,
+                  borderWidth: 1,
+                  flexDirection: "row",
+                  gap: spacing[3],
+                  padding: spacing[4],
+                },
+              ]}
             >
-              <AppSymbol name="yourTaste" color={palette.orange} size={24} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="h3">Tune your palate</AppText>
-              <AppText variant="bodySmall" tone="secondary">
-                Set how much spice, sweetness and richness you enjoy
-              </AppText>
-            </View>
-            <AppSymbol name="chevronRight" color={palette.textMuted} size={20} />
-          </PressableScale>
+              <View
+                style={{
+                  backgroundColor: palette.orangeLight,
+                  borderRadius: radii.md,
+                  padding: spacing[3],
+                }}
+              >
+                <AppSymbol name="yourTaste" color={palette.orange} size={24} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="h3">Tune your palate</AppText>
+                <AppText variant="bodySmall" tone="secondary">
+                  Set how much spice, sweetness and richness you enjoy
+                </AppText>
+              </View>
+              <AppSymbol name="chevronRight" color={palette.textMuted} size={20} />
+            </PressableScale>
+          </View>
         )}
         {showRecents ? (
           <View style={{ gap: spacing[2] }}>
@@ -716,6 +776,7 @@ export function DishSearchScreen() {
                 alignItems: "center",
                 flexDirection: "row",
                 justifyContent: "space-between",
+                paddingHorizontal: semanticSpacing.screenEdge,
               }}
             >
               <AppText variant="h2" accessibilityRole="header">
@@ -725,21 +786,26 @@ export function DishSearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Clear recent searches"
                 hitSlop={12}
-                onPress={clearSearchHistory}
+                onPress={() => {
+                  clearSearchHistory();
+                  useFeedFeedbackStore.getState().clearSessionIntents();
+                }}
               >
                 <AppText tone="secondary" variant="bodySmall">
                   Clear all
                 </AppText>
               </Pressable>
             </View>
-            {/* Two rows that drift sideways on their own, so a long history stays in reach. */}
+            {/* Opposite directions stagger the chips without overlapping their touch targets. */}
             {[0, 1]
               .map((row) => recentSearches.filter((_, index) => index % 2 === row))
               .filter((queries) => queries.length > 0)
-              .map((queries) => (
+              .map((queries, row) => (
                 <LoopingRow
-                  key={queries[0]}
+                  key={row}
+                  direction={row === 0 ? "left" : "right"}
                   gap={spacing[2]}
+                  horizontalPadding={semanticSpacing.screenEdge}
                   reduceMotion={reduceMotion}
                   testID="recent-searches-row"
                 >
@@ -797,7 +863,13 @@ export function DishSearchScreen() {
         ) : null}
         {!trimmedSearchText && popularFoodTypes.length > 0 ? (
           <View accessibilityLabel="Popular dishes" style={{ gap: spacing[2] }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                paddingHorizontal: semanticSpacing.screenEdge,
+              }}
+            >
               <AppText variant="h2" accessibilityRole="header">
                 Hawker classics
               </AppText>
@@ -805,10 +877,11 @@ export function DishSearchScreen() {
                 Quick find
               </AppText>
             </View>
-            <ScrollView
+            <RailScrollView
               horizontal
+              testID="search-hawker-classics-rail"
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: spacing[2] }}
+              contentContainerStyle={railContentStyle}
             >
               {popularFoodTypes.slice(0, 6).map((item) => (
                 <PressableScale
@@ -842,11 +915,11 @@ export function DishSearchScreen() {
                   <AppText variant="bodyBold">{item.label}</AppText>
                 </PressableScale>
               ))}
-            </ScrollView>
+            </RailScrollView>
           </View>
         ) : null}
         {!trimmedSearchText && featuredDishes.length > 0 ? (
-          <View style={{ gap: spacing[3] }}>
+          <View style={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}>
             <View
               style={{
                 alignItems: "center",
@@ -873,115 +946,43 @@ export function DishSearchScreen() {
               </Pressable>
             </View>
             {featuredDishes.map((dish, position) => (
-              <PressableScale
+              <SearchResultRow
                 key={dish.id}
-                accessibilityRole="button"
                 accessibilityLabel={`View ${dish.name} from ${dish.venueName}`}
+                title={dish.name}
+                stallName={dish.venueName}
+                place={dish.buildingName || "Singapore"}
+                distance={
+                  featuredLocationApproximate || dish.distanceMeters == null
+                    ? undefined
+                    : formatBrowseDistance(dish.distanceMeters)
+                }
+                price={
+                  dish.price != null ? (
+                    <PriceWithBasis
+                      dish={{ price: dish.price, priceRange: "", priceBasis: dish.priceBasis }}
+                    />
+                  ) : undefined
+                }
+                rating={ratingPillText(dish.rating, dish.reviewCount)}
+                imageUrl={dish.imageUrl}
                 onPress={() => {
                   trackAnalyticsEvent("search_home_featured_opened", {
                     position,
                     variant: featuredVariant,
                   });
-                  // The dish page, with the catalog record as the fallback if it can't load.
-                  // The offline copy has only the read-only catalog page.
-                  if (featured.releaseId?.startsWith("excel-fallback")) {
-                    navigation.navigate("CatalogRawDetail", {
-                      kind: "dish",
-                      id: dish.id,
-                      releaseId: featured.releaseId,
-                    });
-                    return;
-                  }
                   navigation.navigate("DishDetail", {
                     dishId: dish.id,
                     source: "search_featured",
                     prefill: dishPrefillFrom(dish),
-                    catalogFallback: { releaseId: featured.releaseId },
                   });
                 }}
-                style={[
-                  shadows.card,
-                  {
-                    alignItems: "center",
-                    backgroundColor: palette.surface,
-                    borderRadius: componentRadii.card,
-                    flexDirection: "row",
-                    gap: spacing[3],
-                    padding: spacing[3],
-                  },
-                ]}
-              >
-                {dish.imageUrl ? (
-                  <AccessibleImage
-                    source={{ uri: dish.imageUrl }}
-                    accessibilityLabel={dish.name}
-                    contentFit="cover"
-                    fallback={<FeaturedDishPlaceholder />}
-                    style={{ borderRadius: radii.md, height: 88, width: 88 }}
-                  />
-                ) : (
-                  <FeaturedDishPlaceholder />
-                )}
-                <View style={{ flex: 1, gap: spacing[1] }}>
-                  <AppText variant="bodyBold" numberOfLines={2}>
-                    {dish.name}
-                  </AppText>
-                  <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                    {dish.venueName}
-                  </AppText>
-                  <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                    {dish.buildingName || "Singapore"}
-                    {dish.distanceMeters != null
-                      ? ` · ${formatBrowseDistance(dish.distanceMeters)}`
-                      : ""}
-                  </AppText>
-                  {/* A rating with no reviews behind it is not a rating (no "0.0" star). */}
-                  <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                    {dish.rating != null && (dish.reviewCount ?? 0) > 0 ? (
-                      <>
-                        <AppSymbol name="rating" color={palette.ratingStar} size={12} />
-                        <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                          {`${dish.rating.toFixed(1)} (${dish.reviewCount})`}
-                        </AppText>
-                      </>
-                    ) : null}
-                    {dish.rating != null && (dish.reviewCount ?? 0) > 0 && dish.price != null ? (
-                      <AppText variant="micro" tone="secondary">
-                        ·
-                      </AppText>
-                    ) : null}
-                    {dish.price != null ? (
-                      <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                        {`S$${dish.price.toFixed(2)}`}
-                      </AppText>
-                    ) : null}
-                  </View>
-                </View>
-              </PressableScale>
+              />
             ))}
           </View>
         ) : null}
       </Animated.View>
     </Screen>
-  );
-}
-
-/** The tile a featured dish shows when it has no photo or its photo fails to load. */
-function FeaturedDishPlaceholder() {
-  const { palette, radii } = useHungryTheme();
-  return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: palette.orangeLight,
-        borderRadius: radii.md,
-        height: 88,
-        justifyContent: "center",
-        width: 88,
-      }}
-    >
-      <AppSymbol name="dish" color={palette.orange} size={28} />
-    </View>
   );
 }
 

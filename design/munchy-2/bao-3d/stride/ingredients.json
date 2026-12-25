@@ -1,0 +1,222 @@
+{
+  "taco": {
+    "Diced_salsa": [
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl",
+      "Crema"
+    ],
+    "Diced_salsa_1": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl"
+    ],
+    "Diced_salsa_2": [
+      "Spiced_filling",
+      "Carnitas",
+      "Cheddar_curl"
+    ],
+    "Diced_salsa_3": [
+      "Folded_corn_tortilla",
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl"
+    ],
+    "Diced_salsa_4": [
+      "Folded_corn_tortilla",
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl"
+    ],
+    "Diced_salsa_5": [
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl",
+      "Sombrero",
+      "Scarlet_braid",
+      "Woven_trim"
+    ],
+    "Diced_salsa_6": [
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl",
+      "Sombrero",
+      "Scarlet_braid",
+      "Woven_trim"
+    ],
+    "Diced_salsa_7": [
+      "Folded_corn_tortilla",
+      "Toasted_corn_fleck",
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl"
+    ],
+    "Diced_salsa_8": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl"
+    ],
+    "Diced_salsa_9": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Cheddar_curl"
+    ],
+    "Diced_salsa_10": [
+      "Spiced_filling",
+      "Toasted_tortilla_rim",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Crema"
+    ],
+    "Cheddar_curl": [
+      "Carnitas",
+      "Diced_salsa",
+      "Crema"
+    ],
+    "Cheddar_curl_1": [
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_2": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_3": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa",
+      "Pip"
+    ],
+    "Cheddar_curl_4": [
+      "Folded_corn_tortilla",
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_5": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_6": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_7": [
+      "Folded_corn_tortilla",
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_8": [
+      "Folded_corn_tortilla",
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_9": [
+      "Spiced_filling",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa"
+    ],
+    "Cheddar_curl_10": [
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa",
+      "Pip"
+    ],
+    "Crema": [
+      "Spiced_filling",
+      "Toasted_tortilla_rim",
+      "Carnitas",
+      "Frilly_lettuce",
+      "Diced_salsa",
+      "Pip",
+      "Cheddar_curl",
+      "Chive"
+    ],
+    "Sombrero": [
+      "Spiced_filling",
+      "Frilly_lettuce",
+      "Diced_salsa",
+      "Scarlet_braid",
+      "Woven_trim",
+      "Hat_edging",
+      "Woven_straw_crown",
+      "Hat_ribbon"
+    ]
+  },
+  "sushi": {
+    "Salmon": [
+      "Rice_hood",
+      "Rice_lining",
+      "Koshihikari",
+      "Tamago",
+      "Tuna",
+      "Ikura"
+    ],
+    "Tamago": [
+      "Rice_hood",
+      "Koshihikari",
+      "Salmon",
+      "Marbling",
+      "Fold",
+      "Tuna",
+      "Avocado_skin",
+      "Avocado",
+      "Avocado_flesh",
+      "Ikura"
+    ],
+    "Tuna": [
+      "Rice_hood",
+      "Koshihikari",
+      "Salmon",
+      "Marbling",
+      "Tamago"
+    ],
+    "Avocado_skin": [
+      "Rice_hood",
+      "Koshihikari",
+      "Tamago",
+      "Fold",
+      "Avocado",
+      "Avocado_flesh",
+      "Ikura"
+    ],
+    "Ikura": [
+      "Salmon",
+      "Tamago",
+      "Ikura"
+    ],
+    "Ikura_1": [
+      "Tamago",
+      "Fold",
+      "Avocado_skin",
+      "Avocado",
+      "Avocado_flesh",
+      "Ikura"
+    ],
+    "Ikura_2": [
+      "Salmon",
+      "Avocado_skin",
+      "Ikura"
+    ]
+  }
+}

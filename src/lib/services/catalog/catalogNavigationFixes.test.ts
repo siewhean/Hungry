@@ -251,28 +251,11 @@ test("favourites report a failed saved-id read as a retryable error, not an empt
   }
 });
 
-test("catalog detail pushes nested records and never dead-ends", () => {
-  const detail = read("src/app/screens/catalog/CatalogRawDetailScreen.tsx");
+test("the dish page pushes nested dishes, so Back returns to the previous one", () => {
   const dishDetail = read("src/app/screens/detail/DishDetailScreenV2.tsx");
 
-  assert.doesNotMatch(detail, /navigation\.navigate\("CatalogRawDetail"/);
-  assert.match(detail, /navigation\.push\("CatalogRawDetail", \{ kind, id, releaseId \}\)/);
-  assert.match(detail, /openRecord\("dish", item\.id, menu\.releaseId\)/);
-  assert.match(detail, /openRecord\(\s*"venue",\s*\(detail as CatalogRawDishDetail\)\.venueId/);
   assert.doesNotMatch(dishDetail, /navigation\.navigate\("DishDetail", \{ dishId: item\.id \}\)/);
   assert.match(dishDetail, /navigation\.push\("DishDetail", \{\s*dishId: item\.id,/);
-
-  // Loading and error states keep a back control; Back works without history.
-  // Loading, sign-in and error states.
-  assert.equal((detail.match(/<DetailHeader onBack=\{goBackOrHome\} \/>/g) ?? []).length, 3);
-  assert.match(detail, /navigation\.canGoBack\(\)[\s\S]*?navigation\.navigate\("MainTabs"/);
-  assert.match(detail, /ctaLabel="Retry"/);
-
-  // The venue menu pages through the catalog RPC instead of a dead-end notice.
-  assert.doesNotMatch(detail, /More menu items are available/);
-  assert.match(detail, /cursor: menu\.nextCursor/);
-  assert.match(detail, /label=\{menuError \? "Retry" : "Show more dishes"\}/);
-  assert.match(detail, /appendUniqueById\(current\.items, nextPage\.items\)/);
 });
 
 test("release tab redirects stay inert and never mount Discover", () => {
@@ -298,16 +281,15 @@ test("browse grid keeps rows on a failed continuation and offers retry", () => {
   assert.match(grid, /onPress=\{\(\) => void loadPage\(nextCursor, true\)\}/);
 });
 
-test("saved dish cards use sibling Open and Remove controls", () => {
-  const card = read("src/components/saved/SavedDishCard.tsx");
+test("saved dish rows use sibling Open and More controls", () => {
+  const row = read("src/components/saved/SavedDishRow.tsx");
   const section = read("src/app/screens/profile/SavedDishesSection.tsx");
-  // In the large card the Remove button sits next to the Open pressable, not inside it.
-  const openStart = card.indexOf("accessibilityLabel={openLabel}");
-  const openEnd = card.indexOf("</Pressable>", openStart);
-  const removeAt = card.indexOf("{removeButton ? (");
+  // The More menu sits next to the Open pressable, not inside it.
+  const openEnd = row.indexOf("</PressableScale>", row.indexOf("accessibilityLabel={openLabel}"));
+  const menuAt = row.indexOf("<OverflowMenu");
 
-  assert.ok(openStart > 0 && removeAt > 0);
-  assert.ok(removeAt > openEnd, "Remove must not be nested inside the Open pressable");
+  assert.ok(openEnd > 0 && menuAt > 0);
+  assert.ok(menuAt > openEnd, "More must not be nested inside the Open pressable");
   assert.match(section, /title="Couldn't load your saved dishes"/);
   assert.match(read("src/features/saved/useSavedDishes.ts"), /loadCatalogFavourites\(/);
 });

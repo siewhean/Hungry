@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { LocateFixed } from "lucide-react-native";
+import { LocateFixed } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AppText, Button } from "@/components/ui";
+import { AppText, Button, GlassSurface } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -21,14 +21,17 @@ export function LocationGate({
   title,
   body,
   source,
-  compact = false,
+  row = false,
+  hideIcon = false,
 }: {
   title: string;
   body: string;
   /** Which screen asked, for analytics. */
   source: "decide" | "map";
-  /** A card that sits over a screen's content (the map), instead of the whole screen. */
-  compact?: boolean;
+  /** One slim line over a map: the title, `body` as the place-search link, and the button. */
+  row?: boolean;
+  /** Set when the screen already shows a picture above the question. */
+  hideIcon?: boolean;
 }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { palette, radii, spacing } = useHungryTheme();
@@ -56,58 +59,65 @@ export function LocationGate({
     navigation.navigate("OnboardingStack", { screen: "ManualLocationPicker" });
   };
 
-  if (compact) {
+  if (row) {
     return (
-      <View
+      <GlassSurface
+        variant="elevated"
+        borderRadius={radii.lg}
         style={{
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
-          borderRadius: radii.lg,
-          borderWidth: 1,
+          alignItems: "center",
+          flexDirection: "row",
+          flexWrap: "wrap",
           gap: spacing[2],
-          padding: spacing[3],
+          minHeight: 56,
+          paddingHorizontal: spacing[3],
+          paddingVertical: spacing[2],
         }}
         testID="location-gate"
       >
-        <AppText variant="bodySmallBold">{title}</AppText>
-        <AppText variant="bodySmall" tone="secondary">
-          {failed ? "We couldn't get your location. Try a place instead." : body}
-        </AppText>
-        <View style={{ flexDirection: "row", gap: spacing[2] }}>
-          <Button
-            label="Use my location"
-            size="sm"
-            fullWidth={false}
-            loading={isAsking}
-            onPress={() => void askForLocation()}
-          />
-          <Button
-            label="Search for a place"
-            size="sm"
-            variant="secondary"
-            fullWidth={false}
+        <View style={{ flexBasis: 100, flexGrow: 1, flexShrink: 1 }}>
+          <AppText variant="bodySmallBold" accessibilityLiveRegion="polite">
+            {failed ? "Couldn't get your location" : title}
+          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={{ top: 4, bottom: 14, left: 12, right: 12 }}
             onPress={searchPlace}
-          />
+            style={{ alignSelf: "flex-start" }}
+          >
+            <AppText variant="bodySmall" style={{ color: palette.orangeText }}>
+              {body}
+            </AppText>
+          </Pressable>
         </View>
-      </View>
+        <Button
+          label="Use my location"
+          size="sm"
+          fullWidth={false}
+          loading={isAsking}
+          onPress={() => void askForLocation()}
+        />
+      </GlassSurface>
     );
   }
 
   return (
     <View style={{ gap: spacing[4] }} testID="location-gate">
-      <View
-        style={{
-          alignItems: "center",
-          alignSelf: "flex-start",
-          backgroundColor: palette.orangeLight,
-          borderRadius: radii.pill,
-          height: 56,
-          justifyContent: "center",
-          width: 56,
-        }}
-      >
-        <AppSymbol name="location" fallback={LocateFixed} size={28} color={palette.orange} />
-      </View>
+      {hideIcon ? null : (
+        <View
+          style={{
+            alignItems: "center",
+            alignSelf: "flex-start",
+            backgroundColor: palette.orangeLight,
+            borderRadius: radii.pill,
+            height: 56,
+            justifyContent: "center",
+            width: 56,
+          }}
+        >
+          <AppSymbol name="location" fallback={LocateFixed} size={28} color={palette.orange} />
+        </View>
+      )}
       <View style={{ gap: spacing[2] }} accessible accessibilityRole="header">
         <AppText variant="h1">{title}</AppText>
         <AppText tone="secondary">{body}</AppText>

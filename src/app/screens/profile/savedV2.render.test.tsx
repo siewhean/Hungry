@@ -9,7 +9,7 @@ import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Text } from "react-native";
 
-import { FavouritesScreen } from "@/app/screens/profile/FavouritesScreen";
+import { FavouritesScreen, SavedTabScreen } from "@/app/screens/profile/FavouritesScreen";
 import {
   SavedMapView,
   SavedSearchBox,
@@ -205,6 +205,17 @@ test("SwipeToRemove offers Remove behind the row, and not at all when disabled",
   assert.equal(view.findByLabel("Remove Laksa from Saved"), null);
 });
 
+test("nothing red shows behind a row at rest", async () => {
+  const view = await render(
+    createElement(
+      SwipeToRemove,
+      { label: "Laksa", onRemove: () => undefined } as never,
+      createElement(Text, null, "Laksa row"),
+    ),
+  );
+  assert.equal(view.findByTestId("swipe-remove-panel")?.style.opacity, "0");
+});
+
 // ─── SavedStallRow ───────────────────────────────────────────────────────────────────────────
 
 test("a saved stall row shows its place and open state, with Remove only when it can be removed", async () => {
@@ -303,6 +314,64 @@ test("search results with an error offer Retry", async () => {
 
 // ─── The Saved page ──────────────────────────────────────────────────────────────────────────
 
+test("the Saved tab places Saved, Tried and Lists above the personal content", async () => {
+  saveDishes([LAKSA.id]);
+  stubCards([LAKSA]);
+  const view = await renderScreen(SavedTabScreen as never, { name: "Saved" });
+  assert.equal(view.findByLabel("Saved")?.getAttribute("aria-checked"), "true");
+  assert.equal(view.findByLabel("Tried")?.getAttribute("aria-checked"), "false");
+  await view.press(view.findByLabel("Tried"));
+  assert.equal(view.findByLabel("Tried")?.getAttribute("aria-checked"), "true");
+  assert.equal(view.findByLabel("Show dishes you want to try or have tried"), null);
+  await view.press(view.findByLabel("Lists"));
+  assert.equal(view.findByLabel("Lists")?.getAttribute("aria-checked"), "true");
+  assert.ok(view.findByText("New list"));
+});
+
+test("the Saved tab has Dishes / Stalls chips and the sort in words on one row", async () => {
+  saveDishes([LAKSA.id, LAKSA_2.id]);
+  stubCards([LAKSA, LAKSA_2]);
+  const view = await renderScreen(SavedTabScreen as never, { name: "Saved" });
+  assert.equal(view.findByLabel("Dishes")?.getAttribute("aria-selected"), "true");
+  assert.ok(view.findByText("Recent"), "the current sort is readable without opening it");
+  await view.press(view.findByLabel("Stalls"));
+  assert.equal(view.findByLabel("Stalls")?.getAttribute("aria-selected"), "true");
+  assert.equal(eventsNamed("saved_section_changed").at(-1)?.properties.section, "stalls");
+  await view.press(view.findByLabel("Dishes"));
+  assert.ok(view.findByLabel("Open Laksa at Nam Sing"));
+});
+
+test("the Dishes / Stalls chips stay when the dishes can't be loaded", async () => {
+  saveDishes([LAKSA.id]);
+  stub(getHungryService().discovery, "getSavedDishCards", async () => {
+    throw new Error("offline");
+  });
+  const view = await renderScreen(SavedTabScreen as never, { name: "Saved" });
+  await view.settle();
+  assert.ok(view.findByText("Couldn't load your saved dishes"));
+  assert.ok(view.findByLabel("Dishes"));
+  assert.ok(view.findByLabel("Stalls"));
+});
+
+test("in the Saved tab the search icon opens the box, and Cancel puts the controls back", async () => {
+  saveDishes([LAKSA.id]);
+  stubCards([LAKSA]);
+  stub(getHungryService().reviews, "getUserReviews", async () => []);
+  const view = await renderScreen(SavedTabScreen as never, { name: "Saved" });
+  assert.equal(view.findByLabel("Search everything you saved"), null);
+  await view.press(view.findByLabel("Search saved"));
+  assert.ok(view.findByLabel("Search everything you saved"));
+  assert.equal(view.findByLabel("Tried"), null, "the box takes the place of the controls");
+  await view.type(view.findByLabel("Search everything you saved"), "pizza");
+  await sleep(SEARCH_WAIT_MS);
+  await view.settle();
+  assert.ok(view.findByText("No matches"));
+  await view.press(view.findByLabel("Cancel search"));
+  assert.equal(view.findByLabel("Search everything you saved"), null);
+  assert.ok(view.findByLabel("Tried"));
+  assert.ok(view.findByLabel("Open Laksa at Nam Sing"), "the list is back, not the results");
+});
+
 test("one title, 'Saved', and the sections are Dishes, Stalls and Lists", async () => {
   saveDishes([LAKSA.id]);
   stubCards([LAKSA]);
@@ -325,12 +394,12 @@ test("while most saved dishes have no photo the page uses rows with the stall's 
   assert.ok(view.findByTestId("saved-dish-photo-placeholder"));
 });
 
-test("a photo-rich list keeps the photo cards", async () => {
+test("a photo-rich list uses the same rows", async () => {
   saveDishes([LAKSA.id, LAKSA_2.id]);
   stubCards([LAKSA, LAKSA_2]);
   const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
-  assert.ok(view.findByText("Get directions"), "the big card has a labelled button");
-  assert.equal(view.findByLabel("Get directions to Nam Sing"), null, "not the compact row");
+  assert.ok(view.findByLabel("Get directions to Nam Sing"));
+  assert.equal(view.findByText("Get directions"), null, "no big card with a labelled button");
 });
 
 test("Want to try and Tried are a segmented control with counts", async () => {
@@ -492,7 +561,7 @@ test("a build with no map token hides the Map switch and shows the list, for dis
   assert.equal(view.findByLabel("Map view"), null);
   assert.equal(view.findByLabel("List view"), null);
   assert.equal(view.findByTestId("saved-map"), null);
-  assert.ok(view.findByText("Get directions"), "the dishes are listed");
+  assert.ok(view.findByLabel("Get directions to Nam Sing"), "the dishes are listed");
   await view.press(view.findByLabel("Saved stalls"));
   await view.settle();
   assert.equal(view.findByLabel("Map view"), null);

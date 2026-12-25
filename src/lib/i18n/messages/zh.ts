@@ -3,6 +3,8 @@ import type { MessageKey } from "./en";
 export const zh: Record<MessageKey, string> = {
   "tab.home": "首页",
   "tab.post": "发布",
+  "tab.addDish": "加一道菜",
+  "tab.saved": "收藏",
   "tab.reviews": "评价",
   "tab.profile": "我的",
   "tab.menu": "菜单",

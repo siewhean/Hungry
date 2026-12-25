@@ -27,6 +27,7 @@ type Props = {
   dinerCount?: number;
   /** False when the dish has no usable estimate and only diner levels are drawn. */
   showEstimate?: boolean;
+  typicalTasteLabel?: string;
 };
 
 const clamp = (value: number) => Math.max(0, Math.min(10, value));
@@ -36,7 +37,13 @@ const clamp = (value: number) => Math.max(0, Math.min(10, value));
  * what diners who rated it say as a solid shape over that, and, when the diner has a palette,
  * how it is likely to taste to them in orange on top.
  */
-export function TasteRadarChart({ axes, size = 260, dinerCount, showEstimate = true }: Props) {
+export function TasteRadarChart({
+  axes,
+  size = 260,
+  dinerCount,
+  showEstimate = true,
+  typicalTasteLabel = "Typical taste (estimate)",
+}: Props) {
   const { palette, spacing, typography } = useHungryTheme();
   const center = size / 2;
   // Room around the shape for the axis labels.
@@ -181,7 +188,7 @@ export function TasteRadarChart({ axes, size = 260, dinerCount, showEstimate = t
         }}
       >
         {showEstimate ? (
-          <LegendItem dashed color={palette.textSecondary} label="Typical taste (estimate)" />
+          <LegendItem dashed color={palette.textSecondary} label={typicalTasteLabel} />
         ) : null}
         {showDiners ? (
           <LegendItem color={palette.text} label={dinerTasteLabel(dinerCount ?? 0)} />

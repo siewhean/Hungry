@@ -64,7 +64,7 @@ export function setAnalyticsSink(
   options?: { replayBufferedEvents?: boolean },
 ): void {
   sink = nextSink;
-  if (!nextSink || !options?.replayBufferedEvents) {
+  if (!nextSink || !options?.replayBufferedEvents || !analyticsEnabled) {
     return;
   }
 

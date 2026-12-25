@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react-native";
+import { Search, X } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
 import { IconButton } from "./IconButton";

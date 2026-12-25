@@ -26,6 +26,8 @@ export function PhotoGridCard({
   chipSymbol = "dish",
   children,
   distanceLabel,
+  hasPhoto = true,
+  height,
   metaLeft,
   onPress,
   onPressIn,
@@ -45,6 +47,10 @@ export function PhotoGridCard({
   /** The photo layer. It fills the cell and sits behind the fade and the text. */
   children?: ReactNode;
   distanceLabel?: string;
+  /** False for a dish with no picture: dark text on a plain tile, without the fade a photo needs. */
+  hasPhoto?: boolean;
+  /** Overrides the grid's height, e.g. a short rail where no dish has a photo. */
+  height?: number;
   /** Replaces the distance on the bottom left, e.g. a price beside it. */
   metaLeft?: ReactNode;
   onPress: () => void;
@@ -59,7 +65,7 @@ export function PhotoGridCard({
   width: number;
 }) {
   const { palette } = useHungryTheme();
-  const height = width * PHOTO_GRID_CARD_RATIO;
+  const ink = hasPhoto ? palette.white : palette.text;
 
   return (
     <PressableScale
@@ -73,16 +79,18 @@ export function PhotoGridCard({
         borderBottomWidth: 0.5,
         borderColor: palette.border,
         borderRightWidth: 0.5,
-        height,
+        height: height ?? width * PHOTO_GRID_CARD_RATIO,
         width,
       }}
     >
       <View style={StyleSheet.absoluteFill}>{children}</View>
-      <LinearGradient
-        pointerEvents="none"
-        colors={["transparent", palette.mediaGradientMid, palette.detailImageOverlay]}
-        style={StyleSheet.absoluteFill}
-      />
+      {hasPhoto ? (
+        <LinearGradient
+          pointerEvents="none"
+          colors={["transparent", palette.mediaGradientMid, palette.detailImageOverlay]}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
       <View pointerEvents="none" style={styles.content}>
         {chipLabel ? (
           <View
@@ -111,8 +119,8 @@ export function PhotoGridCard({
         <View style={{ flex: 1 }} />
         <AppText
           variant="bodySmallBold"
-          style={{ color: palette.white, marginBottom: 2 }}
-          numberOfLines={1}
+          style={{ color: ink, marginBottom: 2 }}
+          numberOfLines={hasPhoto ? 1 : 2}
         >
           {title}
         </AppText>
@@ -120,7 +128,7 @@ export function PhotoGridCard({
           <AppText
             variant="micro"
             numberOfLines={1}
-            style={{ color: palette.white, marginBottom: 2, opacity: 0.85 }}
+            style={{ color: ink, marginBottom: 2, opacity: 0.85 }}
           >
             {subtitle}
           </AppText>
@@ -129,8 +137,8 @@ export function PhotoGridCard({
           {metaLeft ??
             (distanceLabel ? (
               <View style={styles.inline}>
-                <AppSymbol name="nearYou" size={10} color={palette.white} />
-                <AppText variant="micro" style={{ color: palette.white, fontWeight: "600" }}>
+                <AppSymbol name="nearYou" size={10} color={ink} />
+                <AppText variant="micro" style={{ color: ink, fontWeight: "600" }}>
                   {distanceLabel}
                 </AppText>
               </View>
@@ -139,8 +147,8 @@ export function PhotoGridCard({
             ))}
           {ratingLabel ? (
             <View style={styles.inline}>
-              <AppSymbol name="rating" size={10} color={palette.white} />
-              <AppText variant="micro" style={{ color: palette.white, fontWeight: "700" }}>
+              <AppSymbol name="rating" size={10} color={ink} />
+              <AppText variant="micro" style={{ color: ink, fontWeight: "700" }}>
                 {ratingLabel}
               </AppText>
             </View>

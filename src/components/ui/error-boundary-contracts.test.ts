@@ -26,7 +26,7 @@ test("root error boundary reports through reportError and offers a restart", () 
 
   assert.match(boundary, /componentDidCatch[\s\S]*reportError\(error/);
   assert.match(boundary, /Updates\.reloadAsync\(\)/);
-  assert.match(boundary, />Restart</);
+  assert.match(boundary, />\s*Restart\s*</);
   assert.match(reporter, /EXPO_PUBLIC_SENTRY_DSN/);
   assert.match(reporter, /Sentry\.captureException\(asError\(error\)/);
 });

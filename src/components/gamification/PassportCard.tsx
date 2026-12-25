@@ -8,7 +8,7 @@
 
 import { View, Pressable, StyleSheet } from "react-native";
 import Svg, { Circle } from "react-native-svg";
-import { ChevronRight, Compass, Stamp } from "lucide-react-native";
+import { ChevronRight, Compass, Stamp } from "@/components/ui/appSymbolIcons";
 
 import { useMemo } from "react";
 import { useHungryTheme } from "@/theme";
@@ -82,12 +82,15 @@ export function PassportCard({ onPress, onPressIn }: PassportCardProps) {
         <View style={{ flex: 1, gap: 2 }}>
           <AppText
             variant="bodyBold"
-            style={{ color: palette.passportGold, letterSpacing: 3, textTransform: "uppercase" }}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            style={{ color: palette.passportGold, letterSpacing: 1, textTransform: "uppercase" }}
           >
             Hungry Passport
           </AppText>
-          <AppText variant="micro" style={{ color: palette.passportGold, letterSpacing: 1.5 }}>
-            FOOD EXPLORER · SINGAPORE
+          <AppText variant="micro" numberOfLines={1} style={{ color: palette.passportGold }}>
+            Food explorer
           </AppText>
         </View>
         <View style={[styles.row, { gap: spacing[1] }]}>

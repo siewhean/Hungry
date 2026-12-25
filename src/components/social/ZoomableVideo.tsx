@@ -7,7 +7,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { Play, Volume2, VolumeX } from "lucide-react-native";
+import { Play, Volume2, VolumeX } from "@/components/ui/appSymbolIcons";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { runOnJS } from "react-native-reanimated";

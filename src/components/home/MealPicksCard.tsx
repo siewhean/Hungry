@@ -91,7 +91,11 @@ export function MealPicksCard({
     try {
       allowed = await register({ askPermission: true });
       trackAnalyticsEvent("meal_picks_card_answered", { allowed });
-      if (allowed) await getHungryService().push.updatePreferences({ mealtimeSuggestions: true });
+      if (allowed)
+        await getHungryService().push.updatePreferences({
+          mealtimeSuggestions: true,
+          pushEnabled: true,
+        });
       setPermission(allowed ? "granted" : "denied");
     } catch (error) {
       reportError(error, { area: "meal_picks_card", action: "turn_on" });

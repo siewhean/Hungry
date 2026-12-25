@@ -1,11 +1,12 @@
 import { type ComponentType } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import type { SFSymbol } from "expo-symbols";
-import type { LucideProps } from "lucide-react-native";
+import type { LucideProps } from "@/components/ui/appSymbolIcons";
 
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "./AppSymbol";
+import { PressableScale } from "./PressableScale";
 import { ProgressRing } from "./ProgressRing";
 import { AppText } from "./AppText";
 
@@ -47,13 +48,14 @@ export function AppBottomTabItem({
   const iconColor = color ?? (focused ? palette.orange : palette.textMuted);
 
   return (
-    <Pressable
+    <PressableScale
       onPress={() => {
         // Going to a tab you are already on stays quiet.
         if (!focused || createAction) selectHaptic();
         onPress();
       }}
       onPressIn={onPressIn}
+      scaleTo={0.95}
       style={{
         alignItems: "center",
         flex: 1,
@@ -109,6 +111,6 @@ export function AppBottomTabItem({
           {label}
         </AppText>
       ) : null}
-    </Pressable>
+    </PressableScale>
   );
 }

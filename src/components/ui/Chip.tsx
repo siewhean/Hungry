@@ -1,9 +1,10 @@
 import { type ReactNode } from "react";
-import { Pressable, StyleSheet, type StyleProp, View, type ViewStyle } from "react-native";
+import { StyleSheet, type StyleProp, View, type ViewStyle } from "react-native";
 import { selectHaptic } from "@/lib/haptics";
 
 import { useHungryTheme } from "@/theme";
 import { AppText } from "./AppText";
+import { PressableScale } from "./PressableScale";
 
 interface ChipProps {
   label: string;
@@ -13,11 +14,14 @@ interface ChipProps {
   selected?: boolean;
   /** A solid fill for the chosen chip, for chips that sit over a map or photo. */
   solid?: boolean;
+  /** "ink" fills with the text colour, so a chosen chip does not compete with an orange button. */
+  solidTone?: "accent" | "ink";
   onPress?: () => void;
   leftIcon?: ReactNode;
   /** After the label, e.g. a chevron on a chip that opens a menu. */
   rightIcon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  testID?: string;
 }
 
 export function Chip({
@@ -26,31 +30,28 @@ export function Chip({
   accessibilityRole = "button",
   selected = false,
   solid = false,
+  solidTone = "accent",
   onPress,
   leftIcon,
   rightIcon,
   style,
+  testID,
 }: ChipProps) {
-  const {
-    colorScheme,
-    componentCornerCurve,
-    componentRadii,
-    componentSizes,
-    opacity,
-    palette,
-    spacing,
-  } = useHungryTheme();
+  const { colorScheme, componentCornerCurve, componentRadii, componentSizes, palette, spacing } =
+    useHungryTheme();
 
+  const solidFill = solidTone === "ink" ? palette.text : palette.orangeControl;
+  const solidLabel = solidTone === "ink" ? palette.bg : palette.textOnPrimary;
   const chipStyle = {
     backgroundColor:
       selected && solid
-        ? palette.orange
+        ? solidFill
         : selected
           ? palette.orangeLight
           : colorScheme === "dark"
             ? palette.surfaceRaised
             : palette.surface,
-    borderColor: selected ? palette.orange : palette.border,
+    borderColor: selected ? (solid ? solidFill : palette.orange) : palette.border,
     borderRadius: componentRadii.button,
     borderCurve: componentCornerCurve.borderCurve,
     minHeight: componentSizes.touchTarget,
@@ -63,13 +64,10 @@ export function Chip({
     <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
       {leftIcon}
       <AppText
+        variant="bodySmallBold"
         style={{
           color:
-            selected && solid
-              ? palette.textOnOrange
-              : selected
-                ? palette.orange
-                : palette.textSecondary,
+            selected && solid ? solidLabel : selected ? palette.orangeText : palette.textSecondary,
           flexShrink: 1,
           fontWeight: selected ? "700" : "500",
         }}
@@ -96,23 +94,20 @@ export function Chip({
   }
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
+      aria-selected={accessibilityRole === "tab" ? selected : undefined}
       onPress={() => {
         selectHaptic();
         onPress();
       }}
-      style={({ pressed }) => [
-        styles.chip,
-        chipStyle,
-        { opacity: pressed ? opacity.pressed : 1 },
-        style,
-      ]}
+      testID={testID}
+      style={[styles.chip, chipStyle, style]}
     >
       {content}
-    </Pressable>
+    </PressableScale>
   );
 }
 

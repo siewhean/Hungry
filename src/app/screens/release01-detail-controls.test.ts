@@ -41,23 +41,24 @@ test("core-only builds keep detail controls read-only despite targeted feature o
     /showDeferredDetailControls\s*\? "Be the first to add one\."\s*: "Reviews from diners will appear here when available\."/,
   );
 
+  assert.match(
+    dish,
+    /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(!hasReviewed \|\| currentQuickRating\) \? \([\s\S]*?>\s*Rate this dish\s*</,
+  );
   assert.match(stall, /const showDeferredDetailControls = !FEATURE_FLAGS\.release01CoreOnly/);
-  assert.match(stall, /showVisited=\{showDeferredDetailControls && isAuthenticated\}/);
+  assert.match(stall, /showVisited=\{showDeferredDetailControls\}/);
   assert.match(stall, /showDeferredDetailControls && FEATURE_FLAGS\.portfoliosEnabled/);
+  assert.match(stall, /onPress=\{openWriteReview\}/);
   assert.match(
     stall,
-    /showDeferredDetailControls && FEATURE_FLAGS\.reviewCreationEnabled\s*\? openWriteReview/,
+    /onAddDish=\{\s*FEATURE_FLAGS\.reviewCreationEnabled \? \(\) => openWriteReview\(\) : undefined\s*\}/,
   );
+  assert.match(stall, /\{showDeferredDetailControls &&\s*FEATURE_FLAGS\.merchantClaimCtaEnabled/);
+  // Existing reviews stay available even if a stall has no published dishes.
   assert.match(
     stall,
-    /\{showDeferredDetailControls && FEATURE_FLAGS\.merchantClaimCtaEnabled \? \(/,
+    /\{showDeferredDetailControls && \(!stallIsEmpty \|\| communityReviews.length > 0\) \? \(\s*<View onLayout=\{handleReviewsSectionLayout\} style=\{\{ gap: spacing\[4\] \}\}>\s*<AppText variant="h2">Reviews<\/AppText>/,
   );
-  // Reviews show whenever detail controls do; only writing one needs reviewCreationEnabled.
-  assert.match(
-    stall,
-    /\{showDeferredDetailControls && !stallIsEmpty \? \(\s*<View onLayout=\{handleReviewsSectionLayout\} style=\{\{ gap: spacing\[4\] \}\}>\s*<AppText variant="h2">Reviews<\/AppText>/,
-  );
-  // The bar's "Write a review" is the only filled button: the empty reviews state has no CTA.
   assert.doesNotMatch(stall, /ctaLabel: "Write a review"/);
   assert.match(
     stall,

@@ -52,8 +52,11 @@ test("passport screen announces and marks one-time stamp celebrations", () => {
   const screen = read("src/app/screens/profile/PassportScreen.tsx");
 
   assert.match(screen, /AccessibilityInfo\.announceForAccessibility/);
-  assert.match(screen, /Achievement stamped:/);
-  assert.match(screen, /markStampCelebrated\(celebrateMarker\.stampId\)/);
+  assert.match(screen, /Passport stamp earned:/);
+  assert.match(
+    screen,
+    /claimPassportMoments\(owner, \[claimId\]\)[\s\S]*markStampCelebrated\(stampId\)/,
+  );
   assert.match(screen, /reduceMotion/);
   assert.match(screen, /PassportPageFlip/);
   // An unlock shows the stamp earned as a card until dismissed, not only a flip of the hero card.

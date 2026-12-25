@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 
+import {
+  DEVELOPER_UNLOCK_TAPS,
+  DEVELOPER_UNLOCK_WINDOW_MS,
+  useDeveloperToolsStore,
+} from "./useDeveloperToolsStore";
+
 // PostHog on, with the stub client: the store tells it which phones are the team's.
 process.env.EXPO_PUBLIC_POSTHOG_API_KEY = "phc_test";
 delete process.env.EXPO_PUBLIC_DISABLE_POSTHOG;
@@ -10,12 +16,6 @@ PostHogStub.prototype.register = function (properties) {
   registered.push(properties);
   return Promise.resolve();
 };
-
-import {
-  DEVELOPER_UNLOCK_TAPS,
-  DEVELOPER_UNLOCK_WINDOW_MS,
-  useDeveloperToolsStore,
-} from "./useDeveloperToolsStore";
 
 beforeEach(() => {
   useDeveloperToolsStore.getState().lock();
@@ -57,6 +57,11 @@ test("marking a device as the team's is saved on the device, and Lock does not c
 });
 
 test("switching a phone on or off tells PostHog, and a saved mark is sent again after a restart", async () => {
+  // Marking a team device must not initialise analytics before consent.
+  const { setPostHogOptOut } =
+    require("@/lib/analytics/posthogSink") as typeof import("@/lib/analytics/posthogSink");
+  assert.equal(registered.length, 0);
+  setPostHogOptOut(false);
   useDeveloperToolsStore.getState().setInternalDevice(true);
   assert.deepEqual(registered.at(-1), { is_internal: true });
 

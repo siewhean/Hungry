@@ -9,17 +9,34 @@ config.resolver.extraNodeModules = {
   "@": path.resolve(__dirname, "src"),
 };
 
+config.resolver.assetExts = [
+  ...(config.resolver.assetExts || []),
+  "riv",
+];
+
+// Never allow Metro to resolve or bundle local .env* files as JavaScript modules.
+const existingBlockList = config.resolver.blockList;
+config.resolver.blockList = [
+  ...(Array.isArray(existingBlockList)
+    ? existingBlockList
+    : existingBlockList
+      ? [existingBlockList]
+      : []),
+  /[\\/]\.env(\..+)?$/,
+];
+
 config.transformer.babelTransformerPath = path.join(
   __dirname,
   "scripts/metro-babel-transformer.cjs",
 );
 
-// Production always reads from Supabase, so keep the mock service, mock fixtures and the
-// 9.4 MB Excel catalog out of production bundles by resolving their entry modules to a stub.
+// Released builds (staging and production) always read from Supabase, so keep the mock service,
+// mock fixtures and the 9.4 MB Excel catalog out of their bundles by resolving their entry
+// modules to a stub. Without this a staging build could show the old bundled catalog in an outage.
 // Their only non-test importers are serviceProvider.ts and the __DEV__-only DeveloperLauncher.
-if (process.env.EXPO_PUBLIC_APP_ENV === "production") {
+if (["staging", "production"].includes(process.env.EXPO_PUBLIC_APP_ENV)) {
   const servicesDir = path.join(__dirname, "src/lib/services");
-  const productionStubbedModules = new Set(
+  const releaseStubbedModules = new Set(
     [
       "mock/mockService.ts",
       "mock/repositories.ts",
@@ -37,7 +54,7 @@ if (process.env.EXPO_PUBLIC_APP_ENV === "production") {
     const resolution = upstreamResolveRequest
       ? upstreamResolveRequest(context, moduleName, platform)
       : context.resolveRequest(context, moduleName, platform);
-    if (resolution.type === "sourceFile" && productionStubbedModules.has(resolution.filePath)) {
+    if (resolution.type === "sourceFile" && releaseStubbedModules.has(resolution.filePath)) {
       return { type: "sourceFile", filePath: releaseBundleStub };
     }
     return resolution;

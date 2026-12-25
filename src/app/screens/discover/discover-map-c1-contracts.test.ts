@@ -6,7 +6,6 @@ import { readRepoFile } from "@/test/sourceContracts";
 const map = readRepoFile("src/app/screens/discover/HomeMapScreen.tsx");
 
 test("H14: map pins, cards and list rows open the full stall page", () => {
-  assert.doesNotMatch(map, /navigate\("CatalogRawDetail"/);
   // One opener, used by both card layouts and by a pin whose card is already selected.
   assert.equal(map.match(/navigation\.navigate\("StallDetail", \{ venueId \}\)/g)?.length, 1);
   // Cards and rows go through openCard (which counts the open), a pin through openStall itself.
@@ -48,9 +47,6 @@ test("H15: raw catalog publish and refresh apply the Discover display-rights rul
     smoke,
     /select 'catalog_raw_display_rights_smoke_passed' as result;\s*rollback;\s*$/,
   );
-
-  const detail = readRepoFile("src/app/screens/catalog/CatalogRawDetailScreen.tsx");
-  assert.match(detail, /\.filter\(\(media\) => media\.approvedForDisplay\)/);
 });
 
 test("H16: the Discover feed returns and maps the top dish's dietary flags", () => {

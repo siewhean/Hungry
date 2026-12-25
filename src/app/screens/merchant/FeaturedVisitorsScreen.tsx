@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { ArrowDown, ArrowUp, Pin, PinOff, RefreshCw, Users } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Pin, PinOff, RefreshCw, Users } from "@/components/ui/appSymbolIcons";
 
 import {
   AppText,
@@ -196,8 +196,8 @@ export function FeaturedVisitorsScreen() {
           accessibilityLabel="Reload featured visitors"
           onPress={loadVisitors}
           style={{
-            minHeight: 40,
-            minWidth: 40,
+            minHeight: 44,
+            minWidth: 44,
             borderRadius: componentRadii.iconButton,
             alignItems: "center",
             justifyContent: "center",
@@ -219,6 +219,7 @@ export function FeaturedVisitorsScreen() {
           </View>
         ) : error ? (
           <EmptyState
+            kind="error"
             title="Unable to load visitors"
             body="Try reloading the visitor list."
             errorMessage={error}
@@ -321,7 +322,7 @@ export function FeaturedVisitorsScreen() {
                         leftIcon={
                           <Pin
                             size={15}
-                            color={isPinned ? palette.textSecondary : palette.textOnDark}
+                            color={isPinned ? palette.textSecondary : palette.textOnPrimary}
                           />
                         }
                         onPress={() => handlePin(candidate)}

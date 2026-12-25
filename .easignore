@@ -8,7 +8,7 @@ data/
 design/
 docs/
 marketing/
-output/
+outputs/
 supabase/
 tasks/
 tests/

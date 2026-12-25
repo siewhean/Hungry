@@ -1,23 +1,46 @@
-import { MascotGraphicV2 } from "@/components/icons/food/MascotGraphicV2";
-import { AccessibleImage } from "@/components/ui";
-import {
-  MASCOT_POSE_IMAGES,
-  PLACEHOLDER_EXPRESSION,
-  type MascotPose,
-} from "@/features/onboarding/mascot";
+import { BaoAvatarStill, BaoMascot } from "@/components/mascot/BaoMascot";
+import { onboardingMotion, type MascotPose } from "@/features/onboarding/mascot";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { useMascotStore } from "@/store/useMascotStore";
 
-/** The mascot in one pose. Draws the pose picture when it exists, the placeholder bowl otherwise. */
-export function Mascot({ pose, size = 64 }: { pose: MascotPose; size?: number }) {
-  const image = MASCOT_POSE_IMAGES[pose];
-  if (image) {
+export function Mascot({
+  pose,
+  size = 64,
+  reactionKey,
+  showAura = false,
+  testID,
+  accessibilityLabel,
+}: {
+  pose: MascotPose;
+  size?: number;
+  reactionKey?: string | number;
+  showAura?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
+  const look = useMascotStore((state) => state.equippedBaoLook);
+  const reduceMotion = useReduceMotion();
+  const motion = onboardingMotion(pose, reactionKey);
+  if (!motion || reduceMotion) {
     return (
-      <AccessibleImage
-        decorative
-        contentFit="contain"
-        source={image}
-        style={{ height: size, width: size }}
+      <BaoAvatarStill
+        look={look}
+        size={size}
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
       />
     );
   }
-  return <MascotGraphicV2 size={size} expression={PLACEHOLDER_EXPRESSION[pose]} />;
+  return (
+    <BaoMascot
+      look={look}
+      interactive={false}
+      showAura={showAura}
+      size={size}
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+      motion={motion}
+      reactionKey={reactionKey}
+    />
+  );
 }

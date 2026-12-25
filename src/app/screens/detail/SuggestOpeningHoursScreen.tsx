@@ -100,6 +100,26 @@ export function SuggestOpeningHoursScreen({ navigation, route }: Props) {
       title="Opening hours"
       subtitle={subjectName ? `When is ${subjectName} open?` : "When is this stall open?"}
       keyboardAvoiding
+      footer={
+        <View style={{ gap: spacing[2] }}>
+          {problem ? (
+            <AppText
+              variant="bodySmall"
+              tone="secondary"
+              style={{ textAlign: "center" }}
+              accessibilityLiveRegion="polite"
+            >
+              {problem}
+            </AppText>
+          ) : null}
+          <Button
+            label="Send opening hours"
+            loading={isSending}
+            disabled={Boolean(problem)}
+            onPress={() => void send()}
+          />
+        </View>
+      }
     >
       <View style={{ gap: spacing[4] }}>
         <SegmentedControl<SuggestedHoursMode>
@@ -163,23 +183,6 @@ export function SuggestOpeningHoursScreen({ navigation, route }: Props) {
         {draft.mode === "custom" ? (
           <OpeningHoursEditor value={draft.custom} onChange={(custom) => patch({ custom })} />
         ) : null}
-
-        {problem ? (
-          <AppText
-            variant="bodySmall"
-            tone="secondary"
-            style={{ textAlign: "center" }}
-            accessibilityLiveRegion="polite"
-          >
-            {problem}
-          </AppText>
-        ) : null}
-        <Button
-          label="Send opening hours"
-          loading={isSending}
-          disabled={Boolean(problem)}
-          onPress={() => void send()}
-        />
       </View>
     </Screen>
   );

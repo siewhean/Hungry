@@ -386,6 +386,8 @@ export interface Bite {
   caption: string;
   tags?: string[];
   tasteStamp: TasteStamp;
+  tasteConfidence?: number;
+  tasteSource?: string;
   cravingCount: number;
   savedCount: number;
   /** Server comment and share totals, when the read returns them. */
@@ -400,6 +402,14 @@ export interface Bite {
   price: number;
   /** Where the price came from; shown as a tag next to it. Undefined when unknown. */
   priceBasis?: PriceBasis;
+  /** Lightweight metadata carried onto feed & catalogue bites for course/diversity ranking. */
+  cuisineTags?: string[];
+  sectionTags?: string[];
+  foodTypeTag?: string;
+  /** The dish's food group as labelled (e.g. "Bakery & Desserts", "Drinks"). */
+  foodCategory?: string;
+  course?: DishDetail["course"];
+  buildingType?: string;
   expiresAt: string; // ISO 8601 — Bites expire after 7 days
   createdAt: string;
 }
@@ -420,6 +430,8 @@ export interface BiteDraft {
   author?: Pick<UserProfile, "id" | "displayName" | "avatarUrl">;
   /** Client-made post id reused across retries, so a retry resumes the post instead of duplicating it. */
   clientPostId?: string;
+  /** Diary visibility: defaults to "public"; "private" creates an Only me diary entry without a public review. */
+  visibility?: "public" | "private";
 }
 
 // ─── AI / Recommendation Types ────────────────────────────────────────────────
@@ -524,6 +536,25 @@ export interface RecordRecommendationFeedbackResult {
   reason?: "missing_dish" | "missing_signal" | "capped";
 }
 
+export type RecommendationSurfaceName = "home" | "see_more" | "search" | "decide" | "dish_detail";
+export type TasteConfidenceTier = "verified" | "baseline" | "untagged";
+export type RecommendationTelemetryEventType =
+  | "impression"
+  | "card_open"
+  | "dwell_light"
+  | "dwell_deep"
+  | "quick_bounce"
+  | "photo_zoom"
+  | "directions_tap"
+  | "map_open"
+  | "save"
+  | "mark_tried"
+  | "share"
+  | "review_submitted"
+  | "not_today"
+  | "not_for_me"
+  | "repeated_skip_3x";
+
 export interface ImplicitSignalInput {
   type:
     | "category_click"
@@ -533,6 +564,14 @@ export interface ImplicitSignalInput {
     | "rapid_scroll_past";
   dishId: string;
   timestamp: number;
+  slateId?: string;
+  surface?: RecommendationSurfaceName;
+  rankingVersion?: string;
+  position?: number;
+  dwellMs?: number;
+  tasteScore?: number;
+  tasteConfidenceTier?: TasteConfidenceTier;
+  eventType?: RecommendationTelemetryEventType;
 }
 
 // ─── Search Types ─────────────────────────────────────────────────────────────
@@ -584,7 +623,8 @@ export type AuthProvider = "email" | "google" | "apple";
 export interface SubmitReviewInput {
   dishId: string;
   venueId: string;
-  rating: number;
+  /** A quick log has no star rating. */
+  rating: number | null;
   text: string;
   tags: string[];
   photos: string[];
@@ -596,8 +636,8 @@ export interface SubmitReviewInput {
    */
   clientReviewId?: string;
   /**
-   * Also make the review an entry in the reviewer's Food Portfolio (the first photo, linked to
-   * the review). The server writes the review, the entry and its place in one transaction.
+   * Also make the review an entry in the reviewer's Food Portfolio (with the first photo, if
+   * any, linked to the review). The server writes the review, the entry and its place in one transaction.
    */
   portfolio?: SubmitReviewPortfolioInput;
   // TODO(api): include upload references (asset ids / signed urls) once media service is wired.
@@ -642,6 +682,13 @@ export interface VenueMenuCursor {
 
 export interface StallHeaderRead extends VenueSummary {
   isFallback?: true;
+  /**
+   * The read that gave this stall carried its opening_schedule column, so `openingSchedule` is
+   * the stall's schedule as stored, and undefined means it has none. A page need not ask for the
+   * schedule again. Unset when the read did not carry the column (an older server, or a read from
+   * memory): then the schedule is not known yet.
+   */
+  openingScheduleRead?: true;
 }
 
 export interface VenueMenuPage {
@@ -716,10 +763,27 @@ export interface SubmitMenuPhotoInput {
   allowAiReading?: boolean;
 }
 
+export interface DishDisplayFacts {
+  savedCount: number;
+  priceCheckedAt?: string;
+  tasteVerified: boolean;
+}
+
+export interface StallRefinements {
+  neighbors: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
+  startHere: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
+  soldOutUntil?: string;
+  cleaningUntil?: string;
+}
+
 export type CatalogCorrectionKind =
   | "closed"
   | "wrong_price"
   | "wrong_hours"
+  | "wrong_unit"
+  | "wrong_address"
+  | "duplicate"
+  | "sold_out"
   | "wrong_dish_info"
   | "other";
 
@@ -960,7 +1024,8 @@ export type PortfolioPointsKind =
   | "new_stall"
   | "first_dish_photo"
   | "rich_post"
-  | "achievement";
+  | "achievement"
+  | "verified_visit";
 
 /** One row of your Portfolio points history. */
 export interface PortfolioPointsEntry {
@@ -1111,6 +1176,7 @@ export interface HungryService {
     updatePassword(password: string): Promise<void>;
     /** True when the signed-in account has an email+password identity (not Google/Apple only). */
     canChangePassword(): Promise<boolean>;
+    getAccountIdentity(): Promise<{ email: string; providers: AuthProvider[] } | null>;
     /** Re-authenticates with the current password, then sets a new one. No recovery code involved. */
     changePassword(currentPassword: string, newPassword: string): Promise<void>;
     /**
@@ -1150,6 +1216,8 @@ export interface HungryService {
     listVenuesByBuilding(buildingId: string): Promise<VenueSummary[]>;
     getDish(id: string): Promise<DishDetail | undefined>;
     getDishDetail?(id: string): Promise<DishDetail | undefined>;
+    getDishDisplayFacts?(dishId: string): Promise<DishDisplayFacts | undefined>;
+    getStallRefinements?(venueId: string): Promise<StallRefinements | undefined>;
     /**
      * Diner taste ratings for a dish, averaged per axis (get_dish_taste_rating_summary). Only
      * axes with 3+ raters are returned; {} while no axis has enough. Throws on a failed read.
@@ -1208,6 +1276,10 @@ export interface HungryService {
       metadata?: Record<string, string | number | boolean | null>;
     }): Promise<void>;
     listDishesByVenue(venueId: string): Promise<DishDetail[]>;
+    listDishesForVenues?(
+      venueIds: readonly string[],
+      options?: { limit?: number },
+    ): Promise<Record<string, DishDetail[]>>;
     /**
      * A stall's menu one page at a time, so the first dishes show at once. With no cursor it
      * returns the page that comes with the venue detail. Throws when a page cannot be read,
@@ -1257,6 +1329,9 @@ export interface HungryService {
     ): Promise<DishDetail["reviews"]>;
     /** Totals and the 1-5 histogram over all of your reviews; undefined on a backend without it. */
     getMyReviewStats(): Promise<ReviewStats | undefined>;
+    getProfileEntrySummary?(
+      userId: string,
+    ): Promise<{ count: number; hasPublic: boolean } | undefined>;
     submitReview(draft: SubmitReviewInput): Promise<SubmitReviewResult>;
     /** Newest-first review feed across all dishes, fetched as one paginated query. */
     listRecentReviews(options?: ListRecentReviewsOptions): Promise<RecentReviewFeedEntry[]>;
@@ -1271,7 +1346,7 @@ export interface HungryService {
     /** Edits the signed-in author's own review. Throws when it is not theirs or the text is refused. */
     updateReview(reviewId: string, patch: UpdateReviewInput): Promise<void>;
     /** Deletes the signed-in author's own review and its photos; it stops counting in the dish rating. */
-    deleteReview(reviewId: string): Promise<void>;
+    deleteReview(reviewId: string, options?: { deleteLinkedPost?: boolean }): Promise<void>;
   };
 
   // Profile
@@ -1320,6 +1395,14 @@ export interface HungryService {
     updateTasteProfile(profile: TasteProfile): Promise<void>;
     /** Best-effort log of taste quiz answers; skipped for guests. */
     recordQuizResponse(responses: Record<string, unknown>, tasteVector: TasteVector): Promise<void>;
+  };
+
+  feedback: {
+    submit(input: {
+      requestId: string;
+      category: "bug" | "idea" | "like" | "other";
+      message: string;
+    }): Promise<"sent" | "too_many">;
   };
 
   // Push notifications (opt-in)
@@ -1392,7 +1475,7 @@ export interface HungryService {
 
     // Follows
     /** "pending" when the target's account is private and must approve the request. */
-    followUser(userId: string): Promise<"approved" | "pending">;
+    followUser(userId: string, ownerId?: string): Promise<"approved" | "pending">;
     unfollowUser(userId: string): Promise<void>;
     /** One page of approved followers; `limit` defaults to 100 (max 500). */
     listFollowers(
@@ -1525,6 +1608,8 @@ export interface HungryService {
   };
 
   leaderboard: {
+    getVisibility?(): Promise<boolean>;
+    setVisibility?(visible: boolean): Promise<boolean>;
     /** A board's top rows (signed in only; empty for guests). */
     getLeaderboard(query: LeaderboardQuery): Promise<LeaderboardRow[]>;
     /** Your points, ranks and how many of today's credited posts are used. Null for guests. */
@@ -1890,6 +1975,16 @@ export interface HungryService {
 
   // Passport
   passport: {
+    recordVerifiedVisit?(input: {
+      userId: string;
+      venueId: string;
+      latitude: number;
+      longitude: number;
+      accuracy: number;
+      fixedAt: string;
+    }): Promise<number>;
+    getLaunchZoneVisits?(): Promise<Record<string, number>>;
+    claimMoments?(userId: string, ids: string[]): Promise<string[]>;
     getPassportStamps(): Promise<PassportStamp[]>;
     getPassportProgressEvents(categoryId?: string): Promise<PassportProgressEvent[]>;
     recordProgress(
@@ -1913,8 +2008,9 @@ export interface HungryService {
           | "new_reply"
           | "new_follower"
           | "follow_request"
-          | "board_top_ten";
-        targetType: "post" | "comment" | "profile";
+          | "board_top_ten"
+          | "catalog_correction_resolved";
+        targetType: "post" | "comment" | "profile" | "catalog_correction";
         targetId: string;
         /** The post a comment target belongs to, so a reply update can open it. */
         postId?: string;
@@ -1925,5 +2021,10 @@ export interface HungryService {
     markActivityRead(eventId: string): Promise<void>;
     /** Marks every unread update read in one call; resolves with how many changed. */
     markAllActivityRead(): Promise<number>;
+  };
+
+  mascot?: {
+    recordDishTry(costumeSlug: string, dishId: string): Promise<void>;
+    equipCostume(costumeSlug: string | null): Promise<void>;
   };
 }

@@ -21,18 +21,17 @@ test("detail screens hydrate specific Supabase records before showing not-found 
   assert.doesNotMatch(dishDetailV2, /hasLoadedVenueDetail/);
 
   assert.match(stallDetail, /discovery\.getStallHeader\(venueId,/);
-  assert.match(stallDetail, /const targetVenueId = venue\?\.id;/);
+  assert.match(stallDetail, /const targetVenueId = venue\?\.id \?\? \(venueId \|\| undefined\);/);
   assert.match(
     stallDetail,
     /const firstPage =\s*listStallMenuPage\?\.\(targetVenueId\)\s*\?\?\s*discovery\.getStallLegacyMenuPage\?\.\(targetVenueId\)/,
   );
   assert.match(stallDetail, /venue\?\.buildingName \?\? building\?\.name/);
-  // Header: "Centre · unit · distance"; the full address is only in the Address card.
-  assert.match(
-    stallDetail,
-    /\[buildingLocation\.name, venue\.unitNumber\?\.trim\(\), distanceLabel\]/,
-  );
-  // The subtitle names centre and unit; the Address row only adds street and postcode (R5-STALL-6).
+  // Unit is prominent in the header. Centre and distance still open Directions.
+  assert.match(stallDetail, /const unit = venue\.unitNumber\?\.trim\(\)/);
+  assert.match(stallDetail, /testID="stall-prominent-unit"[^>]*>\s*\{unitLabel\}/);
+  assert.match(stallDetail, /const subtitle = \[buildingLocation\.name, distanceLabel\]/);
+  // The Address row adds the street and postcode.
   assert.match(stallDetail, /const streetAddress = \[/);
   assert.match(stallDetail, /const EMPTY_DISHES: DishDetail\[\] = \[\]/);
   assert.match(stallDetail, /serviceProviderMode === "supabase" \? EMPTY_DISHES : cachedDishes/);

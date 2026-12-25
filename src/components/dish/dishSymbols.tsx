@@ -1,5 +1,5 @@
 import {
-  ArrowLeft,
+  ChevronLeft,
   Bookmark,
   Camera,
   Check,
@@ -18,7 +18,7 @@ import {
   ThumbsUp,
   Utensils,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
@@ -32,7 +32,7 @@ export type DishSymbolProps = { size?: number; color?: string; fill?: string };
 const isFilled = (fill: string | undefined) => Boolean(fill) && fill !== "none";
 
 export function BackSymbol({ size = 22, color = "#000" }: DishSymbolProps) {
-  return <AppSymbol name="chevron.backward" fallback={ArrowLeft} size={size} color={color} />;
+  return <AppSymbol name="chevron.backward" fallback={ChevronLeft} size={size} color={color} />;
 }
 
 /** `square.and.arrow.up`, the system Share glyph (a paper plane reads as "send a message"). */

@@ -11,20 +11,20 @@
 import { View } from "react-native";
 import Svg, { Circle, G, Line, Path, Polygon, Rect } from "react-native-svg";
 
-import type { AchievementIcon } from "@/features/achievements/achievements";
+import {
+  achievementMedalMetal,
+  type AchievementIcon,
+  type AchievementMedalMetal,
+} from "@/features/achievements/achievements";
 import { useHungryTheme } from "@/theme";
 
 type Palette = ReturnType<typeof useHungryTheme>["palette"];
 
-export type MedalMetal = "none" | "bronze" | "silver" | "gold";
+export type MedalMetal = AchievementMedalMetal;
 
 /** The metal for a level: the top level is always gold, whatever the number of levels. */
 export function medalMetal(level: number, totalLevels: number): MedalMetal {
-  if (level <= 0) return "none";
-  if (level >= totalLevels) return "gold";
-  if (level === 1) return "bronze";
-  if (level === 2) return "silver";
-  return "gold";
+  return achievementMedalMetal(level, totalLevels);
 }
 
 function metalColors(metal: MedalMetal, palette: Palette) {
@@ -79,7 +79,7 @@ export function AchievementBadgeArt({ icon, level, totalLevels, size }: Achievem
   const top = started && level >= totalLevels;
   const { face, rim, engrave } = metalColors(metal, palette);
   const emblem = engrave;
-  const pipGap = 9;
+  const pipGap = totalLevels > 4 ? 7.5 : 9;
   const pipStart = 60 - ((totalLevels - 1) * pipGap) / 2;
 
   return (

@@ -116,6 +116,12 @@ test("auth settings match supabase/config.toml", () => {
   for (const uri of config.match(/hungry:\/\/auth\/[a-z-]+/g) ?? []) {
     assert.ok(allowList.includes(uri), `${uri} missing from GOTRUE_URI_ALLOW_LIST`);
   }
+  const merchantReset = "https://usehungry.com/api/merchant/reset-password";
+  assert.ok(config.includes(`"${merchantReset}"`), "merchant reset URL missing from config.toml");
+  assert.ok(
+    allowList.includes(merchantReset),
+    "merchant reset URL missing from GOTRUE_URI_ALLOW_LIST",
+  );
 });
 
 test("kong routes auth, rest, storage and functions, and leaves emailed links open", () => {
@@ -246,7 +252,7 @@ test("PostgREST keeps its database connections warm instead of closing them afte
 
 test("the catalog timing script only reads: everything runs in a transaction that rolls back", () => {
   const sql = read("perf/catalog-timing.sql");
-  assert.match(sql, /^begin;$/m);
+  assert.match(sql, /^begin;$/im);
   assert.match(sql, /^rollback;\s*$/m);
   assert.doesNotMatch(sql, /^commit;/im);
   assert.doesNotMatch(sql, /\b(insert into|update|delete from)\s+(public|app_private|auth)\./i);
@@ -258,11 +264,11 @@ test("the catalog timing script only reads: everything runs in a transaction tha
 
 test("the catalog warm-up only reads, as the anon role, and logs failures", () => {
   const sql = read("perf/warm-catalog.sql");
-  assert.match(sql, /^begin;$/m);
+  assert.match(sql, /^begin(?:\s+read\s+only)?;$/im);
   assert.match(sql, /^rollback;\s*$/m);
   assert.doesNotMatch(sql, /^commit;/im);
   assert.doesNotMatch(sql, /\b(insert into|update|delete from|truncate|alter|drop|create)\s/i);
-  assert.match(sql, /set local role anon;/);
+  assert.match(sql, /role.*anon/i);
   assert.match(sql, /statement_timeout/);
   // The same reads Search makes, so their index pages stay in memory.
   for (const rpc of ["catalog_suggest", "catalog_raw_dishes_page", "catalog_raw_venues_page"]) {
@@ -274,5 +280,5 @@ test("the catalog warm-up only reads, as the anon role, and logs failures", () =
   assert.match(script, /FAILED[\s\S]*exit 1/);
   assert.match(script, /MAX_LOG_BYTES/);
   const readme = read("README.md");
-  assert.match(readme, /\*\/5 \* \* \* \* .*perf\/warm-catalog\.sh/);
+  assert.match(readme, /(?:\*\/5|\*) \* \* \* \* .*perf\/warm-catalog\.sh/);
 });

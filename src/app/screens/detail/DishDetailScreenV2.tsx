@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  LayoutAnimation,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,7 +9,12 @@ import {
   useWindowDimensions,
 } from "react-native";
 import type { ColorValue, TextStyle } from "react-native";
-import Animated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  useAnimatedScrollHandler,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,7 +24,16 @@ import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { useDetailSaveActions } from "@/features/checklistPortfolio/DetailSaveActions";
 import { resolveStallOpenInfo } from "@/features/detail/stallOpenState";
 import { useDetailPaint } from "@/features/detail/useDetailPaint";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import {
+  recordHighIntentAction,
+  useImplicitSignalCollector,
+} from "@/hooks/useImplicitSignalCollector";
 import { catalogReadOutcome } from "@/lib/services/catalogReads";
+import { TASTE_DIMENSIONS } from "@/constants/taste";
+import { createClientReviewId } from "@/features/review/reviewDraft";
+import { dishRatingSummary } from "@/features/review/dishRatingSummary";
+import type { DishDisplayFacts } from "@/lib/services/types";
 import { dinerTasteFromSummary, type DinerTaste } from "@/features/detail/dishTasteSummary";
 import {
   formatAwayLabel,
@@ -28,7 +43,8 @@ import {
 } from "@/features/detail/similarDishes";
 import { useMoreLikeThis } from "@/features/recommendations/moreLikeThis";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
-import { isSoldOut } from "@/features/merchant/menuSections";
+import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
+import { CustomerPromotionCard } from "@/components/promotion/CustomerPromotionCard";
 import { DeliveryButtonRow } from "@/components/dish/DeliveryPlatformButton";
 import {
   DETAIL_ACTION_BAR_CLEARANCE,
@@ -37,6 +53,21 @@ import {
 } from "@/components/detail/DetailActionBar";
 import { DetailCollapsingHeader } from "@/components/detail/DetailCollapsingHeader";
 import { DishTasteCard } from "@/components/dish/DishTasteCard";
+import { DishReasonCard } from "@/components/dish/DishReasonCard";
+import { DishDislikeSheet } from "@/components/dish/DishDislikeSheet";
+import {
+  getDishFeedbackStatus,
+  hasActivePreferenceSignals,
+  scoreDishV3,
+  type PreferenceDishInput,
+} from "@/lib/ai/preferenceEngineV3";
+import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
+import { tasteTrust } from "@/lib/ai/tasteTrust";
+import { dishReason } from "@/features/detail/dishReason";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import * as Haptics from "@/lib/haptics";
+import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
+import { useVisitCheckInStore } from "@/store/useVisitCheckInStore";
 import { PhotoPager } from "@/components/dish/PhotoPager";
 import { DetailHeroFade } from "@/components/detail/DetailHeroFade";
 import { ReportProblemLink } from "@/components/stall/ReportProblemLink";
@@ -52,7 +83,9 @@ import { getExperimentVariant, useExperimentVariant } from "@/lib/experiments/ex
 import { useDishReviewActions } from "@/features/detail/useDishReviewActions";
 import { TriedFollowUp, type FeltTaste } from "@/features/detail/TriedFollowUp";
 import { readNeedsTriedConfirmation } from "@/features/review/reviewEntryGate";
-import { formatDishUpdated } from "@/features/detail/dishFreshness";
+import { formatDishPriceChecked } from "@/features/detail/dishFreshness";
+import { formatDietaryFlag } from "@/features/detail/dietaryLabels";
+import { stripDeliveryPriceNote } from "@/features/detail/dishDescription";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { DishLoadingPreview } from "@/components/dish/DishLoadingPreview";
 import { DishReviewCard } from "@/components/dish/DishReviewCard";
@@ -72,9 +105,10 @@ import {
   TriedOffSymbol,
   TriedOnSymbol,
 } from "@/components/dish/dishSymbols";
+import { DirectionsSymbol } from "@/components/stall/stallSymbols";
 import { DietaryFlagChips } from "@/components/dish/DietaryFlagChips";
 import { HalalStatusTag, PriceBasisTag } from "@/components/dish/PriceLabels";
-import { formatPriceWithBasis } from "@/features/detail/priceBasis";
+import { formatPriceWithBasis, halalStatusCopy } from "@/features/detail/priceBasis";
 import { RatingSummary, ReviewPhotoStrip } from "@/components/review";
 import { isOwnReview } from "@/features/review/reviewEdit";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
@@ -92,30 +126,29 @@ import { useProfileStore } from "@/store/useProfileStore";
 import { useAchievementTallyStore, triedDishFacts } from "@/store/useAchievementTallyStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useSessionStore } from "@/store/useSessionStore";
-import {
-  markDishTried,
-  markDishTriedAfterSignIn,
-  saveDishAfterSignIn,
-  type DishTriedResult,
-} from "@/features/auth/finishGuestAction";
-import { rememberPendingDishSave } from "@/features/auth/pendingDishSave";
+import { markDishTried, type DishTriedResult } from "@/features/auth/finishGuestAction";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import {
   AccessibleImage,
+  AppSymbol,
   AppText,
+  Badge,
   Button,
   Dialog,
   EmptyState,
   FeedErrorBoundary,
+  InfoPopup,
 } from "@/components/ui";
+import { PressableScale } from "@/components/ui/PressableScale";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { useHungryTheme } from "@/theme";
 import { ReviewShareSheet, type ReviewShareTarget } from "@/app/screens/review/ReviewShareSheet";
 import type {
   DishDetail,
+  MerchantPromotion,
   OpeningSchedule,
   PublicMerchantProfile,
   Review,
@@ -139,8 +172,7 @@ import { firstDishTimingProps } from "@/lib/analytics/firstDishTiming";
 import { getBuildingById } from "@/lib/geo/singaporeBuildings";
 import { formatFullStallAddress, getStallPin } from "@/features/detail/stallLocation";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
-import { PeopleHereRow } from "@/components/social/PeopleHereRow";
-import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
+import { getReviewWriteCount, noteReviewWritten } from "@/features/review/reviewWrites";
 
 /** Reviews shown on the page; "See all" opens the full list. */
 const DISH_REVIEW_PREVIEW_COUNT = 3;
@@ -148,6 +180,8 @@ const DISH_REVIEW_PREVIEW_COUNT = 3;
 const DESCRIPTION_EXPANDABLE_CHARS = 160;
 /** The page reads one page of a dish's reviews, newest first: the preview and the summary. */
 const DISH_REVIEW_PAGE_SIZE = 50;
+/** A return to the page sooner than this keeps the dish and reviews already on screen. */
+const DISH_REFOCUS_REFRESH_MS = 60_000;
 /** Below this confidence a dish's taste vector is too weak to show as fact. */
 const MIN_DISPLAY_TASTE_CONFIDENCE = 0.3;
 /** Other dishes from the same stall shown under "More from this stall". */
@@ -180,7 +214,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const readsLocalData = getServiceProvider().mode !== "supabase";
   const dishId = route.params?.dishId ?? route.params?.id ?? "";
   const { headerLayout, imageDisplayed, report: reportPaint } = useDetailPaint("dish", dishId);
-  const catalogFallback = route.params?.catalogFallback;
   const discovery = getHungryService().discovery;
   const [listStallMenuPage] = useState(() => discovery.listStallMenuPage?.bind(discovery));
   const cachedDish = readsLocalData ? repository.getDishById(dishId) : undefined;
@@ -192,8 +225,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const dish = hydratedDish?.id === dishId ? hydratedDish : cachedDish;
   // What the card knew can paint a preview while the authoritative dish arrives.
   const prefill = route.params?.prefill;
+  // The card that opened the page already names the stall, so the stall reads start with the
+  // dish read instead of waiting for it (speed audit 2026-12-16).
   const readVenueId = dish?.venueId;
-  const { componentRadii, palette, radii, spacing, shadows } = useHungryTheme();
+  const { colorScheme, componentCornerCurve, componentRadii, palette, radii, spacing, shadows } =
+    useHungryTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const profile = useProfileStore((state) => state.profile);
@@ -201,7 +237,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const forgetTriedDish = useAchievementTallyStore((state) => state.forgetTriedDish);
   const setDishTried = useProfileStore((state) => state.setDishTried);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
-  const setReturnRoute = useSessionStore((state) => state.setReturnRoute);
   const requireAccount = useRequireAccount();
   const showToast = useUIStore((state) => state.showToast);
   const loadStallInteractions = useStallInteractionStore((state) => state.loadInteractions);
@@ -225,6 +260,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const triedMessageRef = useRef("Marked as tried.");
   const triedToastShownRef = useRef(true);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [dietaryExpanded, setDietaryExpanded] = useState(false);
+  const [dislikeSheetOpen, setDislikeSheetOpen] = useState(false);
+  const prefStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profile.id));
+  const recordPrefFeedbackV3 = usePreferenceV3Store((state) => state.recordFeedback);
+  const clearDishDislikeV3 = usePreferenceV3Store((state) => state.clearDishDislike);
+  const reduceMotion = useReduceMotion();
   // Measured line count says whether the description is cut at three lines.
   const [descriptionTruncates, setDescriptionTruncates] = useState<boolean | undefined>();
   // Bumped when the page comes back into view or the diner's own review changes.
@@ -235,6 +276,19 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const resetReviewDraft = useReviewDraftStore((state) => state.resetDraft);
   // What diners who rated the taste say, per axis; undefined until 3+ diners rated one.
   const [dinerTaste, setDinerTaste] = useState<DinerTaste>();
+  const [displayFacts, setDisplayFacts] = useState<{ dishId: string; facts: DishDisplayFacts }>();
+  const [factsRefreshKey, setFactsRefreshKey] = useState(0);
+  const [quickRating, setQuickRating] = useState<{
+    dishId: string;
+    userId: string;
+    reviewId: string;
+    rating: number;
+  }>();
+  const quickRatingWrite = useRef<{ dishId: string; userId: string; reviewId: string } | undefined>(
+    undefined,
+  );
+  const ratingInFlight = useRef(false);
+  const [isRating, setIsRating] = useState(false);
   const [openingSchedule, setOpeningSchedule] = useState<OpeningSchedule>();
   const [merchantProfile, setMerchantProfile] = useState<PublicMerchantProfile>();
   const [closureCheckedVenueId, setClosureCheckedVenueId] = useState<string>();
@@ -330,6 +384,26 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     [dish, readsLocalData, repository],
   );
   const [fetchedVenueDishes, setFetchedVenueDishes] = useState<DishDetail[] | undefined>();
+  const [activePromotions, setActivePromotions] = useState<MerchantPromotion[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (!dish?.venueId || !dish?.id) {
+      setActivePromotions([]);
+      return undefined;
+    }
+    const listPromos = getHungryService().discovery?.listActivePromotionsForTarget;
+    if (!listPromos) return undefined;
+    void listPromos({ venueId: dish.venueId, dishId: dish.id })
+      .then((promos: MerchantPromotion[]) => {
+        if (active) setActivePromotions(promos);
+      })
+      .catch(() => {
+        if (active) setActivePromotions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dish?.id, dish?.venueId]);
   const venueDishes = fetchedVenueDishes ?? cachedVenueDishes;
   const moreFromStall = useMemo(
     () => (dish ? getMoreFromStall(dish, venueDishes) : []),
@@ -427,16 +501,32 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   }, [discovery, dishId, dishRefreshKey, readsLocalData, reportPaint]);
 
   // The first focus is the mount, which already loads everything.
+  // Coming back within a minute (a quick look at the stall, then back) reuses what is on screen;
+  // a longer absence, such as writing a review, reads the dish and its reviews again.
   const hasFocusedRef = useRef(false);
+  const lastFocusReadAt = useRef(Date.now());
+  const reviewWritesSeen = useRef(getReviewWriteCount());
   useFocusEffect(
     useCallback(() => {
       if (!hasFocusedRef.current) {
         hasFocusedRef.current = true;
         return;
       }
+      const wroteReview = getReviewWriteCount() !== reviewWritesSeen.current;
+      if (
+        !wroteReview &&
+        hasLoadedDishDetail &&
+        !dishLoadFailed &&
+        dish &&
+        Date.now() - lastFocusReadAt.current < DISH_REFOCUS_REFRESH_MS
+      ) {
+        return;
+      }
+      reviewWritesSeen.current = getReviewWriteCount();
+      lastFocusReadAt.current = Date.now();
       setDishRefreshKey((key) => key + 1);
       setReviewsReloadKey((key) => key + 1);
-    }, []),
+    }, [dish, dishLoadFailed, hasLoadedDishDetail]),
   );
 
   // The rail needs only a single menu page after the stall header is available.
@@ -509,6 +599,23 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     }
   }, [isAuthenticated, loadStallInteractions, profile.id]);
 
+  useEffect(() => {
+    if (!dish?.id || !discovery.getDishDisplayFacts) return;
+    const currentDishId = dish.id;
+    let active = true;
+    void discovery
+      .getDishDisplayFacts(currentDishId)
+      .then((facts) => {
+        if (active && facts) setDisplayFacts({ dishId: currentDishId, facts });
+      })
+      .catch((error: unknown) => {
+        if (active) reportError(error, { screen: "DishDetail", action: "load_display_facts" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [discovery, dish?.id, factsRefreshKey]);
+
   // Diner taste ratings sit on top of the catalog estimate. The read is for signed-in diners;
   // a failure keeps the estimate and is reported once.
   const tasteDishId = dish?.id;
@@ -538,17 +645,16 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const summaryVariant = useExperimentVariant("dish_review_summary_v1", {
     enabled: scopedReviewsStatus === "ready" && scopedDishReviews.length >= MIN_REVIEWS_FOR_SUMMARY,
   });
-  const dinersVariant = useExperimentVariant("dish_taste_diners_v1", {
-    enabled: Boolean(dinerTaste),
-  });
 
   // The owner's schedule (special hours) and temporary closure decide "Open now", as on the stall page.
   const hoursVenueId = venue?.id;
-  const venueHasSchedule = Boolean(venue?.openingSchedule);
+  // Known when the stall read carried the schedule column (get_stall_header, get_venue_detail),
+  // even as "no schedule": asking venues?select=opening_schedule again would only repeat it.
+  const venueScheduleKnown = Boolean(venue?.openingSchedule) || venue?.openingScheduleRead === true;
   useEffect(() => {
     let active = true;
     setOpeningSchedule(undefined);
-    if (!hoursVenueId || venueHasSchedule) {
+    if (!hoursVenueId || venueScheduleKnown) {
       return () => {
         active = false;
       };
@@ -565,7 +671,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     return () => {
       active = false;
     };
-  }, [hoursVenueId, venueHasSchedule]);
+  }, [hoursVenueId, venueScheduleKnown]);
 
   useEffect(() => {
     let active = true;
@@ -592,7 +698,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   }, [hoursVenueId]);
 
   // The cached dish carries no reviews, so always read them from the reviews service.
-  const reviewDishId = dish?.id;
+  // Reviews start with the dish read, from the id the page opened with.
+  const reviewDishId = dish?.id ?? (dishId || undefined);
   useEffect(() => {
     let active = true;
     if (!reviewDishId) {
@@ -648,8 +755,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // Opening a dish counts as interest once the page has stayed open a moment, whichever list or
   // link it came from. A click the list already recorded is not counted twice.
   const dishIdForOpen = dish?.id;
+  const dishForOpenRef = useRef(dish);
+  dishForOpenRef.current = dish;
+  const { trackDishView } = useImplicitSignalCollector();
   useEffect(() => {
     if (!dishIdForOpen) return;
+    const stopDwell = trackDishView(dishIdForOpen, dishForOpenRef.current?.tasteConfidence);
     const timer = setTimeout(() => {
       const { tasteInteractionEvents, recordTasteInteraction } = useProfileStore.getState();
       if (!shouldRecordDishOpen(tasteInteractionEvents, dishIdForOpen)) return;
@@ -657,11 +768,15 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
         type: "dish_result_click",
         surface: "dish_detail",
         dishId: dishIdForOpen,
+        dish: dishForOpenRef.current ?? undefined,
         buttonId: "dish_detail_open",
       });
     }, DISH_OPEN_DWELL_MS);
-    return () => clearTimeout(timer);
-  }, [dishIdForOpen]);
+    return () => {
+      clearTimeout(timer);
+      stopDwell();
+    };
+  }, [dishIdForOpen, trackDishView]);
 
   // Deep links can open a missing dish with no history; never leave a dead end.
   const leaveDetail = () => {
@@ -674,29 +789,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
 
   // The dish renders as soon as it arrives; stall-only sections fill in when the venue read lands.
   const isDetailLoading = Boolean(dishId) && !dish && !hasLoadedDishDetail;
-  // Only legacy reads can open a catalog record. A strict missing can mean the current
-  // dish was archived or its display rights were revoked after a catalog release.
-  const opensCatalogRecord =
-    !discovery.getDishDetail &&
-    Boolean(catalogFallback) &&
-    Boolean(dishId) &&
-    hasLoadedDishDetail &&
-    !dish &&
-    !dishLoadFailed;
-  useEffect(() => {
-    if (!opensCatalogRecord) return;
-    navigation.replace("CatalogRawDetail", {
-      kind: "dish",
-      id: dishId,
-      releaseId: catalogFallback?.releaseId,
-    });
-  }, [catalogFallback?.releaseId, dishId, navigation, opensCatalogRecord]);
-
   if (isDetailLoading && prefill) {
     return <DishLoadingPreview prefill={prefill} onBack={leaveDetail} />;
   }
 
-  if (isDetailLoading || opensCatalogRecord) {
+  if (isDetailLoading) {
     return (
       <SafeAreaView
         style={{
@@ -736,6 +833,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           </View>
           {dishLoadFailed ? (
             <EmptyState
+              kind="error"
               title="Couldn't load this dish"
               body="Check your connection and try again."
               ctaLabel="Try again"
@@ -743,6 +841,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             />
           ) : (
             <EmptyState
+              kind="search"
               title="We can't find this dish"
               body="It may have been removed or renamed by the stall. Try searching for it instead."
               ctaLabel="Search dishes"
@@ -781,6 +880,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     : (openInfo?.statusLabel ?? "Hours not confirmed");
   const deliveryLinks = venue?.deliveryLinks ?? [];
   const isDishSoldOut = isSoldOut(dish.availabilityFlags);
+  const isDishStallsPick = isStallsPick(dish.availabilityFlags);
+  const closureNoticeText = venue?.closureNotice || merchantProfile?.temporaryClosure || undefined;
   const building = venue ? getBuildingById(venue.buildingId) : undefined;
   const stallAddress = venue
     ? formatFullStallAddress(venue, {
@@ -795,7 +896,36 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     hasDishTasteSignal(dish) && (dish.tasteConfidence ?? 1) >= MIN_DISPLAY_TASTE_CONFIDENCE;
   // A diner who has not set a taste palette still sees the standard level, never a made-up one.
   const hasPersonalPalate = !isNeutralTasteVector(profile.tasteVector);
-  const savedCount = dish.savedCount ?? 0;
+  const currentFacts = displayFacts?.dishId === dish.id ? displayFacts.facts : undefined;
+  const verifiedTaste =
+    currentFacts?.tasteVerified === true && !isNeutralTasteVector(dish.tasteVector);
+  // A partial diner summary cannot draw the remaining axes unless the catalog vector is verified.
+  const eligibleDinerTaste =
+    dinerTaste &&
+    dinerTaste.raters >= 3 &&
+    (verifiedTaste || TASTE_DIMENSIONS.every(({ key }) => dinerTaste.levels[key] !== undefined))
+      ? dinerTaste
+      : undefined;
+  const estimateTraits = dish.tasteTags
+    .map((tag) => tag.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 2);
+  const primaryEstimate = hasDishTasteSignal(dish)
+    ? [...TASTE_DIMENSIONS]
+        .sort((left, right) => dish.tasteVector[right.key] - dish.tasteVector[left.key])[0]
+        .label.toLowerCase()
+    : undefined;
+  const tasteEstimate =
+    estimateTraits.length > 0
+      ? `Taste estimate: ${estimateTraits.join(" and ")}.`
+      : primaryEstimate
+        ? `Taste estimate: mainly ${primaryEstimate}.`
+        : "Taste hasn’t been confirmed yet.";
+  const savedCount = currentFacts?.savedCount ?? dish.savedCount ?? 0;
+  const ratingSummary = dishRatingSummary(dish.rating, dish.reviewCount);
+  const priceCheckedLabel = formatDishPriceChecked(
+    discovery.getDishDisplayFacts ? currentFacts?.priceCheckedAt : dish.priceCheckedAt,
+  );
   const savedCountLabel =
     savedCount > 0 ? `${savedCount} ${savedCount === 1 ? "person" : "people"} saved this` : null;
   // 4:3, so a typical food photo shows whole instead of a cropped strip. The no-photo
@@ -805,6 +935,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // No photo listed (none do in production yet): a compact header under the status bar, not a
   // 300pt empty tile. A photo that fails after the page opened keeps its height, so nothing jumps.
   const heroHeight = heroPhotos.length > 0 ? heroPhotoHeight : insets.top + COMPACT_HERO_HEIGHT;
+  const railHasPhotos = moreFromStall.some((item) => resolveThumbnailImageUrl(item.imageUrl));
   const signatureGridItemWidth = Math.min(width * 0.56, 220);
   const canonicalDishUrl = webShareUrl("dish", dish.id);
   const heroGradientColors: readonly [ColorValue, ColorValue, ColorValue] = [
@@ -815,9 +946,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const dishPriceShown = formatPriceWithBasis(dish, "long");
   const dishPrice = dishPriceShown.text;
   // The halal status line replaces the halal chip, so halal is not shown twice.
-  const dietaryChipFlags = dish.halalStatus
-    ? dish.dietaryFlags.filter((flag) => flag !== "halal")
-    : dish.dietaryFlags;
+  const halalStatus = dish.halalStatus ?? "unknown";
+  const dietaryChipFlags = dish.dietaryFlags.filter((flag) => flag !== "halal");
+  const cleanDescription = stripDeliveryPriceNote(dish.description);
   const shareReviewTarget: ReviewShareTarget = {
     kind: "dish",
     reviewId: `dish-${dish.id}`,
@@ -849,13 +980,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   };
 
   const handleSave = async () => {
-    // Backstop (the app is sign-in only): kept on the device if a sign-in has to finish it.
-    if (!isAuthenticated) rememberPendingDishSave(dish);
     if (
       !requireAccount(
         `Sign in to save ${dish.name}`,
         { name: "DishDetail", params: { dishId: dish.id } },
-        () => saveDishAfterSignIn(dish),
+        { kind: "save-dish", targetId: dish.id },
       )
     ) {
       return;
@@ -877,6 +1006,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       return;
     }
     if (result.status === "saved") {
+      recordHighIntentAction({ dishId: dish.id, action: "save", surface: "dish_detail" });
       void getHungryService().discovery.recordMerchantActionEvent({
         eventType: "save",
         venueId: dish.venueId,
@@ -894,26 +1024,41 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           : {}),
       });
     }
+    setFactsRefreshKey((key) => key + 1);
     // Removing it needs no toast: the button already changed.
   };
 
-  const handleReview = () => {
+  const currentQuickRating =
+    quickRating?.dishId === dish.id &&
+    quickRating.userId === profile.id &&
+    !dishReviews.some(
+      (review) =>
+        review.id === quickRating.reviewId && (review.text.trim() || review.photos.length > 0),
+    )
+      ? quickRating
+      : undefined;
+  const handleReview = (options?: {
+    existingReviewId?: string;
+    initialRating?: number;
+    openPhoto?: boolean;
+  }) => {
+    if (FEATURE_FLAGS.release01CoreOnly || !FEATURE_FLAGS.reviewCreationEnabled) return;
     trackAnalyticsEvent("review_cta_tapped", {
       dish_id: dish.id,
       stall_id: dish.venueId,
       source_screen: "DishDetail",
     });
-    if (!isAuthenticated) {
-      setReturnRoute({
-        name: "ReviewStack",
-        params: {
-          screen: "ReviewMain",
-          params: { venueId: dish.venueId, dishId: dish.id },
-        },
-      });
-      navigation.navigate("AuthStack", { screen: "Login" });
-      return;
-    }
+    const params = {
+      screen: "ReviewMain" as const,
+      params: {
+        venueId: dish.venueId,
+        dishId: dish.id,
+        ...(currentQuickRating?.reviewId ? { existingReviewId: currentQuickRating.reviewId } : {}),
+        ...(currentQuickRating?.rating != null ? { initialRating: currentQuickRating.rating } : {}),
+        ...options,
+      },
+    };
+    if (!requireAccount("Sign in to add a dish.", { name: "ReviewStack", params })) return;
 
     // Away from the stall, a dish not marked tried asks first; the composer opens after a yes.
     if (
@@ -926,13 +1071,18 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       setTriedCardOpen(true);
       return;
     }
-    openReviewComposer();
+    navigation.navigate("ReviewStack", params);
   };
 
   const openReviewComposer = () => {
     navigation.navigate("ReviewStack", {
       screen: "ReviewMain",
-      params: { venueId: dish.venueId, dishId: dish.id },
+      params: {
+        venueId: dish.venueId,
+        dishId: dish.id,
+        ...(currentQuickRating?.reviewId ? { existingReviewId: currentQuickRating.reviewId } : {}),
+        ...(currentQuickRating?.rating != null ? { initialRating: currentQuickRating.rating } : {}),
+      },
     });
   };
 
@@ -964,6 +1114,76 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const hasReviewed = dishReviews.some((review) =>
     isOwnReview(review, isAuthenticated ? profile.id : undefined),
   );
+
+  const submitQuickRating = async (rating: number) => {
+    if (FEATURE_FLAGS.release01CoreOnly || ratingInFlight.current || currentQuickRating) return;
+    if (
+      !requireAccount("Sign in to rate this dish.", {
+        name: "ReviewStack",
+        params: {
+          screen: "ReviewMain",
+          params: { venueId: dish.venueId, dishId: dish.id, initialRating: rating },
+        },
+      })
+    )
+      return;
+
+    const pending = quickRatingWrite.current;
+    const reviewId =
+      pending?.dishId === dish.id && pending.userId === profile.id
+        ? pending.reviewId
+        : createClientReviewId();
+    quickRatingWrite.current = { dishId: dish.id, userId: profile.id, reviewId };
+    ratingInFlight.current = true;
+    setIsRating(true);
+    try {
+      await getHungryService().reviews.submitReview({
+        dishId: dish.id,
+        venueId: dish.venueId,
+        rating,
+        text: "",
+        tags: [],
+        photos: [],
+        wouldRecommend: rating >= 4,
+        clientReviewId: reviewId,
+      });
+      noteReviewWritten();
+      if (useProfileStore.getState().profile.id !== profile.id) return;
+      setQuickRating({ dishId: dish.id, userId: profile.id, reviewId, rating });
+      if (rating >= 4 || rating <= 2) {
+        const v3Input: PreferenceDishInput = {
+          id: dish.id,
+          name: dish.name,
+          description: dish.description,
+          venueId: dish.venueId,
+          venueName: dish.venueName,
+          buildingName: venue?.buildingName ?? building?.name,
+          price: dish.price,
+          priceRange: dish.priceRange,
+          distanceMeters: dish.distanceMeters,
+          rating: dish.rating,
+          reviewCount: dish.reviewCount,
+          tasteTags: dish.tasteTags,
+          cuisineTags: dish.cuisineTags,
+          foodTypeTag: dish.foodTypeTag,
+          tasteVector: dish.tasteVector,
+          tasteConfidence: dish.tasteConfidence,
+        };
+        recordPrefFeedbackV3(v3Input, {
+          action: rating >= 4 ? "like" : "dislike",
+          ...(rating <= 2 ? { reason: "general" } : {}),
+        });
+      }
+      refreshDish();
+      setReviewsReloadKey((key) => key + 1);
+    } catch (error) {
+      reportError(error, { screen: "DishDetail", action: "submit_quick_rating" });
+      showToast({ message: "Couldn't save your rating. Try again.", tone: "error" });
+    } finally {
+      ratingInFlight.current = false;
+      setIsRating(false);
+    }
+  };
 
   // The "you tried it" popup's stars and taste words go into the review draft for this dish.
   // A draft for another dish is left alone so the review screen can ask what to do with it.
@@ -1009,15 +1229,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       !requireAccount(
         `Sign in to mark ${dish.name} as tried`,
         { name: "DishDetail", params: { dishId: dish.id } },
-        () => {
-          holdCredPillForPopup();
-          void markDishTriedAfterSignIn(dish, triedDishFacts(dish, hasTasteSignal))
-            .then(afterTriedMarked)
-            .catch((error: unknown) => {
-              useUIStore.getState().releaseCredToast(true);
-              reportError(error, { screen: "DishDetail", action: "mark_tried_after_sign_in" });
-            });
-        },
+        { kind: "try-dish", targetId: dish.id },
       )
     ) {
       return;
@@ -1108,15 +1320,28 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     if (tried !== isDishTried) void handleTryFood();
   };
 
-  // Bottom bar: Review on the left; Tried and Save on the right. Holding either opens its own
-  // menu (tried / not tried, collections). Share is in the header, so the bar's button stays
-  // wide enough to read at 320pt.
+  const openDirections = () => {
+    if (!venue) return;
+    const query = encodeURIComponent(
+      `${venueName} ${venue.address ?? venue.postalCode ?? "Singapore"}`,
+    );
+    useVisitCheckInStore.getState().recordDirectionsTap({
+      dishId: dish.id,
+      venueId: venue.id,
+      dishName: dish.name,
+      venueName,
+      tags: dish.tasteTags,
+    });
+    void openTrustedMapsUrl(`https://www.google.com/maps/search/?api=1&query=${query}`);
+  };
+
+  // Tried and Save keep their hold menus in the toolbar. Reviews live in the page.
   const barActions: DetailAction[] = showDeferredDetailControls
     ? [
         {
           id: "tried",
           label: isDishTried ? "Tried" : "Mark tried",
-          // The same short caption in both states keeps the call to action from truncating.
+          // Keep the caption stable as the Tried state changes.
           caption: "Tried",
           // Not tried: a plain grey circle. Tried: an orange tick.
           icon: isDishTried ? TriedOnSymbol : TriedOffSymbol,
@@ -1196,14 +1421,13 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           ? [
               {
                 id: "post-dish",
-                label: "Add a dish",
-                caption: "Add",
+                label: "Add a photo of this dish",
+                caption: "Photo",
                 icon: PostDishSymbol,
                 onPress: () => {
                   trackAnalyticsEvent("food_portfolio_post_tapped", { source: "dish" });
-                  navigation.navigate("Post", { dishId: dish.id, venueId: dish.venueId });
+                  handleReview({ openPhoto: true });
                 },
-                accessibilityLabel: "Add a dish",
                 accessibilityHint: "Adds your photo of this dish to your Food Portfolio",
               },
             ]
@@ -1244,7 +1468,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   height={heroHeight}
                   subject={dish.name}
                   onLeadImageDisplay={imageDisplayed}
-                  countBottomOffset={spacing[12] + spacing[2]}
                   onViewerOpen={(position) =>
                     trackAnalyticsEvent("dish_photo_viewer_opened", {
                       dish_id: dish.id,
@@ -1274,13 +1497,22 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   onAddPhoto={
                     showDeferredDetailControls && FEATURE_FLAGS.foodPortfolioEnabled
                       ? () => {
+                          const postParams = {
+                            dishId: dish.id,
+                            venueId: dish.venueId,
+                          };
+                          if (
+                            !requireAccount("Sign in to post a dish photo.", {
+                              name: "Post",
+                              params: postParams,
+                            })
+                          ) {
+                            return;
+                          }
                           trackAnalyticsEvent("food_portfolio_post_tapped", {
                             source: "dish_hero_placeholder",
                           });
-                          navigation.navigate("Post", {
-                            dishId: dish.id,
-                            venueId: dish.venueId,
-                          });
+                          navigation.navigate("Post", postParams);
                         }
                       : undefined
                   }
@@ -1297,126 +1529,202 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               }}
             >
               <View style={{ gap: spacing[3] }}>
-                {dish.mustOrder ? (
-                  <View
-                    style={{
-                      alignSelf: "flex-start",
-                      backgroundColor: palette.amberLight,
-                      borderRadius: radii.pill,
-                      paddingHorizontal: spacing[3],
-                      paddingVertical: spacing[1],
-                    }}
-                  >
-                    <AppText variant="bodySmallBold" style={{ color: palette.warningText }}>
-                      Must order
-                    </AppText>
-                  </View>
-                ) : null}
+                <AppText variant="h1" style={{ fontSize: 28, lineHeight: 34 }}>
+                  {dish.name}
+                </AppText>
+
+                {/* Compact status & dietary badges */}
                 <View
-                  style={{
-                    alignItems: "flex-start",
-                    flexDirection: "row",
-                    gap: spacing[3],
-                    justifyContent: "space-between",
-                  }}
+                  testID="dish-price-halal-labels"
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
                 >
-                  <AppText variant="h1" style={{ flex: 1, fontSize: 28, lineHeight: 34 }}>
-                    {dish.name}
-                  </AppText>
-                  <AppText
-                    variant="price"
-                    style={[
-                      DISH_PRICE_FONT,
-                      dish.price > 0
-                        ? {
-                            color: dishPriceShown.estimated ? palette.warningText : palette.orange,
-                            fontSize: 24,
-                            lineHeight: 34,
-                          }
-                        : { color: palette.textSecondary, fontSize: 16, lineHeight: 34 },
-                    ]}
-                  >
-                    {dishPrice}
-                  </AppText>
-                </View>
-                {(dish.priceBasis && dishPriceShown.listed) || dish.halalStatus ? (
-                  <View
-                    testID="dish-price-halal-labels"
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
-                  >
-                    {dishPriceShown.listed ? (
-                      <PriceBasisTag basis={dish.priceBasis} form="long" />
-                    ) : null}
-                    {dish.halalStatus ? <HalalStatusTag status={dish.halalStatus} /> : null}
-                  </View>
-                ) : null}
-                {isDishSoldOut ? (
-                  <View
-                    accessible
-                    accessibilityRole="text"
-                    accessibilityLabel="Sold out today"
-                    style={{
-                      alignSelf: "flex-start",
-                      backgroundColor: palette.bgSoft,
-                      borderColor: palette.border,
-                      borderRadius: radii.pill,
-                      borderWidth: 1,
-                      paddingHorizontal: spacing[3],
-                      paddingVertical: spacing[1],
-                    }}
-                  >
-                    <AppText variant="bodySmallBold" tone="secondary">
-                      Sold out today
-                    </AppText>
-                  </View>
-                ) : null}
-                <View
-                  style={{
-                    alignItems: "center",
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    gap: spacing[3],
-                  }}
-                >
-                  <RatingSummary rating={dish.rating} count={dish.reviewCount} />
-                  {savedCountLabel ? (
+                  {dish.mustOrder ? (
                     <View
-                      accessible
-                      accessibilityRole="text"
-                      accessibilityLabel={savedCountLabel}
-                      style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
+                      style={{
+                        alignSelf: "flex-start",
+                        backgroundColor: palette.amberLight,
+                        borderRadius: radii.pill,
+                        paddingHorizontal: spacing[2],
+                        paddingVertical: spacing[0.5],
+                      }}
                     >
-                      <BookmarkSymbol color={palette.textSecondary} size={15} />
-                      <AppText variant="bodySmall" tone="secondary">
-                        {savedCountLabel}
+                      <AppText
+                        variant="bodySmall"
+                        style={{ color: palette.warningText, fontWeight: "800" }}
+                      >
+                        Must order
                       </AppText>
                     </View>
                   ) : null}
+                  {isDishStallsPick ? (
+                    <View testID="dish-detail-stalls-pick">
+                      <Badge label="Stall's pick" tone="orange" />
+                    </View>
+                  ) : null}
+                  {isDishSoldOut ? (
+                    <View
+                      accessible
+                      accessibilityRole="text"
+                      accessibilityLabel="Sold out today"
+                      style={{
+                        alignSelf: "flex-start",
+                        backgroundColor: palette.bgSoft,
+                        borderColor: palette.border,
+                        borderRadius: radii.pill,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        paddingHorizontal: spacing[3],
+                        paddingVertical: spacing[1],
+                      }}
+                    >
+                      <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
+                        Sold out today
+                      </AppText>
+                    </View>
+                  ) : null}
+                  <HalalStatusTag status={halalStatus} />
                 </View>
-                {dietaryChipFlags.length > 0 ? <DietaryFlagChips flags={dietaryChipFlags} /> : null}
-                {dish.description?.trim() ? (
+                {halalStatus === "unknown" ? (
+                  <AppText variant="bodySmall" tone="secondary">
+                    {halalStatusCopy("unknown").body}
+                  </AppText>
+                ) : null}
+
+                <View
+                  testID="dish-fact-card"
+                  style={[
+                    {
+                      backgroundColor: palette.bgSoft,
+                      borderColor: palette.border,
+                      borderRadius: radii.xl,
+                      borderWidth: StyleSheet.hairlineWidth,
+                      flexDirection: "row",
+                      gap: spacing[3],
+                      padding: spacing[3],
+                    },
+                    componentCornerCurve,
+                  ]}
+                >
+                  {/* Each side starts at the left of its half and is centred top to bottom. */}
+                  <View
+                    testID="dish-fact-price"
+                    style={{
+                      alignItems: "flex-start",
+                      flex: 1,
+                      gap: spacing[0.5],
+                      justifyContent: "center",
+                    }}
+                  >
+                    <AppText
+                      variant="price"
+                      style={[
+                        DISH_PRICE_FONT,
+                        dish.price > 0
+                          ? {
+                              color: dishPriceShown.estimated
+                                ? palette.warningText
+                                : palette.orange,
+                              fontSize: 22,
+                              lineHeight: 28,
+                            }
+                          : { color: palette.textSecondary, fontSize: 16, lineHeight: 24 },
+                      ]}
+                    >
+                      {dishPrice}
+                    </AppText>
+                    {dishPriceShown.listed && dish.priceBasis === "counter" ? (
+                      <AppText variant="bodySmall" tone="secondary">
+                        Counter price
+                      </AppText>
+                    ) : dishPriceShown.listed ? (
+                      <PriceBasisTag basis={dish.priceBasis} form="long" />
+                    ) : null}
+                    {priceCheckedLabel ? (
+                      <AppText variant="micro" tone="secondary">
+                        {priceCheckedLabel}
+                      </AppText>
+                    ) : null}
+                  </View>
+
+                  <View
+                    testID="dish-fact-rating"
+                    style={{
+                      alignItems: "flex-start",
+                      flex: 1,
+                      gap: spacing[0.5],
+                      justifyContent: "center",
+                    }}
+                  >
+                    {ratingSummary.average !== undefined ? (
+                      <View
+                        accessible
+                        accessibilityRole="text"
+                        accessibilityLabel={`Rated ${ratingSummary.average.toFixed(1)} out of 5 from ${dish.reviewCount} ratings`}
+                        style={{ gap: spacing[0.5] }}
+                      >
+                        <View
+                          style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
+                        >
+                          <AppText
+                            variant="h2"
+                            style={{ fontVariant: ["tabular-nums"], lineHeight: 28 }}
+                          >
+                            {ratingSummary.average.toFixed(1)}
+                          </AppText>
+                          <RatingStarSymbol color={palette.starStroke} size={17} />
+                        </View>
+                        <AppText variant="bodySmall" tone="secondary">
+                          {`${dish.reviewCount} ratings`}
+                        </AppText>
+                      </View>
+                    ) : (
+                      <AppText variant="bodySmall" tone="secondary" style={{ lineHeight: 28 }}>
+                        {ratingSummary.label ?? "No ratings yet"}
+                      </AppText>
+                    )}
+                    {savedCountLabel ? (
+                      <View
+                        accessible
+                        accessibilityRole="text"
+                        accessibilityLabel={savedCountLabel}
+                        style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
+                      >
+                        <BookmarkSymbol color={palette.textSecondary} size={13} />
+                        <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                          {savedCountLabel}
+                        </AppText>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+
+                {cleanDescription ? (
                   (descriptionTruncates ??
-                  dish.description.trim().length > DESCRIPTION_EXPANDABLE_CHARS) ? (
+                  cleanDescription.length > DESCRIPTION_EXPANDABLE_CHARS) ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityHint={descriptionExpanded ? "Shows less" : "Shows the full text"}
-                      onPress={() => setDescriptionExpanded((open) => !open)}
+                      onPress={() => {
+                        if (!reduceMotion) {
+                          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        }
+                        setDescriptionExpanded((open) => !open);
+                      }}
                     >
                       <AppText
                         variant="body"
                         tone="secondary"
                         numberOfLines={descriptionExpanded ? undefined : 3}
                       >
-                        {dish.description}
+                        {cleanDescription}
                       </AppText>
                     </Pressable>
                   ) : (
                     <AppText variant="body" tone="secondary">
-                      {dish.description}
+                      {cleanDescription}
                     </AppText>
                   )
                 ) : null}
-                {dish.description?.trim() ? (
+                {cleanDescription ? (
                   // Measures the full text off screen: only a description cut at three lines
                   // is a button.
                   <AppText
@@ -1430,94 +1738,209 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     }
                     style={{ left: 0, opacity: 0, position: "absolute", right: 0 }}
                   >
-                    {dish.description}
-                  </AppText>
-                ) : null}
-                {formatDishUpdated(dish.updatedAt) ? (
-                  <AppText variant="bodySmall" tone="muted">
-                    {formatDishUpdated(dish.updatedAt)}
+                    {cleanDescription}
                   </AppText>
                 ) : null}
               </View>
 
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${venueName} stall details`}
-                onPress={() => {
-                  tapHaptic();
-                  openStallFromDish(navigation, dish.venueId);
-                }}
-                style={({ pressed }) => [
-                  {
-                    alignItems: "center",
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
-                    borderRadius: componentRadii.card,
-                    borderWidth: 1,
-                    flexDirection: "row",
-                    gap: spacing[3],
-                    opacity: pressed ? 0.85 : 1,
-                    padding: spacing[3],
-                  },
-                  shadows.card,
-                ]}
-              >
-                <View
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: palette.orangeLight,
-                    borderRadius: radii.pill,
-                    height: 44,
-                    justifyContent: "center",
-                    width: 44,
-                  }}
-                >
-                  <StallPinSymbol color={palette.orange} size={20} />
-                </View>
-                <View style={{ flex: 1, gap: spacing[0.5] }}>
-                  <AppText variant="bodyBold" numberOfLines={2}>
-                    {venueName}
-                  </AppText>
-                  <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                    {[venueUnit, venue?.buildingName ?? building?.name]
-                      .filter(Boolean)
-                      .join(" · ") || "View stall"}
-                  </AppText>
-                  {venue ? (
-                    <AppText
-                      variant="bodySmallBold"
-                      tone={openState.status === "open" ? "success" : "secondary"}
+              {(() => {
+                const distanceLabel =
+                  typeof dish.distanceMeters === "number" && dish.distanceMeters > 0
+                    ? dish.distanceMeters < 1000
+                      ? `${Math.round(dish.distanceMeters)} m away`
+                      : `${(dish.distanceMeters / 1000).toFixed(1)} km away`
+                    : undefined;
+                const stallSubline =
+                  [venueUnit, venue?.buildingName ?? building?.name, distanceLabel]
+                    .filter(Boolean)
+                    .join(" · ") || "View stall";
+                return (
+                  <View
+                    style={[
+                      {
+                        alignItems: "center",
+                        backgroundColor: palette.bgSoft,
+                        borderColor: palette.border,
+                        borderRadius: radii.xl,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        flexDirection: "row",
+                        gap: spacing[2],
+                        padding: spacing[3],
+                      },
+                      componentCornerCurve,
+                    ]}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${venueName} stall details`}
+                      onPress={() => {
+                        tapHaptic();
+                        openStallFromDish(navigation, dish.venueId);
+                      }}
+                      style={({ pressed }) => ({
+                        alignItems: "center",
+                        flex: 1,
+                        flexDirection: "row",
+                        gap: spacing[2.5],
+                        opacity: pressed ? 0.78 : 1,
+                      })}
                     >
-                      {openStatusLabel}
-                    </AppText>
-                  ) : null}
-                </View>
-                <ChevronForwardSymbol color={palette.textMuted} size={20} />
-              </Pressable>
+                      <View
+                        style={{
+                          alignItems: "center",
+                          backgroundColor: palette.orangeLight,
+                          borderRadius: radii.pill,
+                          height: 38,
+                          justifyContent: "center",
+                          width: 38,
+                        }}
+                      >
+                        <StallPinSymbol color={palette.orange} size={18} />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <AppText variant="bodyBold" numberOfLines={2}>
+                          {venueName}
+                        </AppText>
+                        <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+                          {stallSubline}
+                        </AppText>
+                        {venue ? (
+                          <AppText
+                            variant="micro"
+                            tone={openState.status === "open" ? "success" : "secondary"}
+                            style={{ fontWeight: "700" }}
+                          >
+                            {openStatusLabel}
+                          </AppText>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                    <ChevronForwardSymbol color={palette.textMuted} size={18} />
+                  </View>
+                );
+              })()}
 
-              {venue && deliveryLinks.length > 0 ? (
-                <View style={{ gap: spacing[2] }}>
-                  <AppText variant="bodySmallBold" tone="secondary">
-                    Order on
+              {closureNoticeText ? (
+                <View
+                  testID="dish-detail-closure-warning"
+                  style={[
+                    {
+                      backgroundColor: palette.bgSoft,
+                      borderColor: palette.border,
+                      borderRadius: radii.lg,
+                      borderWidth: 1,
+                      padding: spacing[3],
+                    },
+                    componentCornerCurve,
+                  ]}
+                >
+                  <AppText variant="bodySmallBold">Closure notice</AppText>
+                  <AppText tone="secondary" variant="bodySmall">
+                    {closureNoticeText}
                   </AppText>
-                  <DeliveryButtonRow links={deliveryLinks} dishId={dish.id} venueId={venue.id} />
                 </View>
               ) : null}
 
-              {hasTasteSignal || dinerTaste ? (
-                <DishTasteCard
-                  dishVector={dish.tasteVector}
-                  hasEstimate={hasTasteSignal}
-                  palate={hasPersonalPalate ? profile.tasteVector : undefined}
-                  // With no catalog estimate the diners are all there is to draw.
-                  diners={dinersVariant === "diners" || !hasTasteSignal ? dinerTaste : undefined}
-                  onTakeQuiz={() =>
-                    navigation.navigate("OnboardingStack", {
-                      screen: "TasteQuiz",
-                      params: { mode: "profile" },
-                    })
-                  }
-                />
+              {activePromotions.length > 0 ? (
+                <View style={{ gap: spacing[2] }} testID="dish-detail-promotions">
+                  {activePromotions.map((promo) => (
+                    <CustomerPromotionCard key={promo.id} promotion={promo} />
+                  ))}
+                </View>
+              ) : null}
+
+              {profile.dietaryPreferences.length > 0 &&
+              !profile.dietaryPreferences.every((flag) => dish.dietaryFlags.includes(flag)) ? (
+                <View
+                  testID="dish-detail-dietary-warning"
+                  style={[
+                    {
+                      backgroundColor: palette.bgSoft,
+                      borderColor: palette.border,
+                      borderRadius: radii.lg,
+                      borderWidth: 1,
+                      padding: spacing[3],
+                    },
+                    componentCornerCurve,
+                  ]}
+                >
+                  <AppText variant="bodySmallBold">Dietary notice</AppText>
+                  <AppText tone="secondary" variant="bodySmall">
+                    Not confirmed to match all your dietary preferences (
+                    {profile.dietaryPreferences.map(formatDietaryFlag).join(", ")}).
+                  </AppText>
+                </View>
+              ) : null}
+
+              {dietaryChipFlags.length > 0 ? (
+                <View style={{ gap: spacing[2] }}>
+                  <Pressable
+                    testID="dish-dietary-toggle"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Dietary and allergen tags, ${dietaryChipFlags.length}`}
+                    accessibilityHint={
+                      dietaryExpanded ? "Hides dietary tags" : "Shows dietary tags"
+                    }
+                    accessibilityState={{ expanded: dietaryExpanded }}
+                    onPress={() => {
+                      if (!reduceMotion) {
+                        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                      }
+                      setDietaryExpanded((open) => !open);
+                    }}
+                    style={({ pressed }) => [
+                      {
+                        alignItems: "center",
+                        backgroundColor: pressed ? palette.border : palette.bgSoft,
+                        borderColor: palette.border,
+                        borderRadius: radii.lg,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        minHeight: 42,
+                        paddingHorizontal: spacing[3],
+                        paddingVertical: spacing[2],
+                      },
+                      componentCornerCurve,
+                    ]}
+                  >
+                    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+                      <AppText variant="bodySmallBold">Dietary & allergen info</AppText>
+                      <View
+                        style={{
+                          backgroundColor: palette.surface,
+                          borderColor: palette.border,
+                          borderRadius: radii.pill,
+                          borderWidth: StyleSheet.hairlineWidth,
+                          paddingHorizontal: spacing[2],
+                          paddingVertical: 1,
+                        }}
+                      >
+                        <AppText variant="micro" tone="secondary">
+                          {dietaryChipFlags.length}
+                        </AppText>
+                      </View>
+                    </View>
+                    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+                      <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
+                        {dietaryExpanded ? "Hide" : "Show"}
+                      </AppText>
+                      <AppSymbol
+                        name={dietaryExpanded ? "chevronUp" : "chevronDown"}
+                        size={15}
+                        color={palette.textSecondary}
+                      />
+                    </View>
+                  </Pressable>
+                  {dietaryExpanded ? (
+                    <Animated.View
+                      entering={reduceMotion ? undefined : FadeIn.duration(180)}
+                      exiting={reduceMotion ? undefined : FadeOut.duration(120)}
+                    >
+                      <DietaryFlagChips flags={dietaryChipFlags} />
+                    </Animated.View>
+                  ) : null}
+                </View>
               ) : null}
 
               {!venue && venueLoadFailed ? (
@@ -1533,217 +1956,91 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 </Pressable>
               ) : null}
 
-              {moreFromStall.length > 0 ? (
-                <View style={{ gap: spacing[3] }}>
-                  <View style={{ gap: spacing[0.5] }}>
-                    <AppText variant="h2" numberOfLines={1}>
-                      More from this stall
-                    </AppText>
-                    <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                      {venueName}
-                    </AppText>
-                  </View>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={{
-                      marginHorizontal: -spacing[4],
-                    }}
-                    contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
-                  >
-                    {moreFromStall.map((item) => {
-                      const photoUrl = resolveThumbnailImageUrl(item.imageUrl);
-                      return (
-                        <PhotoGridCard
-                          key={item.id}
-                          accessibilityLabel={`Open ${item.name}, ${
-                            isSoldOut(item.availabilityFlags)
-                              ? "sold out today"
-                              : formatDishPrice(item)
-                          }`}
-                          metaLeft={
-                            <AppText
-                              variant="micro"
-                              style={{ color: palette.white, fontWeight: "700" }}
-                            >
-                              {formatDishPrice(item)}
-                            </AppText>
-                          }
-                          // push, not navigate: each dish gets its own screen, so Back returns here.
-                          onPress={() => {
-                            trackAnalyticsEvent("dish_more_from_opened", {
-                              dish_id: dish.id,
-                              target_dish_id: item.id,
-                            });
-                            navigation.push("DishDetail", {
-                              dishId: item.id,
-                              source: "more_from_stall",
-                              prefill: dishPrefillFrom({ ...item, venueName }),
-                            });
-                          }}
-                          title={item.name}
-                          width={signatureGridItemWidth}
-                        >
-                          {photoUrl ? (
-                            <AccessibleImage
-                              source={{ uri: photoUrl }}
-                              contentFit="cover"
-                              style={StyleSheet.absoluteFill}
-                              decorative
-                            />
-                          ) : (
-                            <NoDishPhoto dishName={item.name} style={StyleSheet.absoluteFill} />
-                          )}
-                        </PhotoGridCard>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
-
-              {similarNearby.length > 0 ? (
-                <View style={{ gap: spacing[3] }}>
-                  {/* Under "More from": the same food at other stalls near this one. */}
-                  <AppText variant="h2" numberOfLines={2}>
-                    {`Other ${similarDishHeading} stalls nearby`}
-                  </AppText>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={{ marginHorizontal: -spacing[4] }}
-                    contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
-                  >
-                    {similarNearby.map((item) => {
-                      const imageUrl = resolveThumbnailImageUrl(item.imageUrl);
-                      const away = formatAwayLabel(item.distanceMeters);
-                      return (
-                        <Pressable
-                          key={item.id}
-                          accessibilityRole="button"
-                          accessibilityLabel={similarDishTileLabel(item)}
-                          onPress={() => {
-                            tapHaptic();
-                            trackAnalyticsEvent("dish_similar_opened", {
-                              dish_id: dish.id,
-                              target_dish_id: item.id,
-                              distance_meters: item.distanceMeters,
-                            });
-                            navigation.push("DishDetail", {
-                              dishId: item.id,
-                              source: "similar_nearby",
-                              prefill: dishPrefillFrom(item),
-                            });
-                          }}
-                          style={({ pressed }) => ({
-                            backgroundColor: palette.surface,
-                            borderColor: palette.border,
-                            borderRadius: componentRadii.card,
-                            borderWidth: 1,
-                            overflow: "hidden",
-                            transform: [{ scale: pressed ? 0.98 : 1 }],
-                            width: signatureGridItemWidth,
-                          })}
-                        >
-                          <View>
-                            {imageUrl ? (
-                              <AccessibleImage
-                                source={{ uri: imageUrl }}
-                                contentFit="cover"
-                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
-                                decorative
-                              />
-                            ) : similarHasPhotos ? (
-                              <NoDishPhoto
-                                dishName={item.name}
-                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
-                              />
-                            ) : null}
-
-                            <MoreLikeThisRail
-                              title="More like this"
-                              subtitle="Other dishes nearby with a similar taste"
-                              items={moreLikeThis}
-                              mode="dish"
-                              venueNameOf={(item) => item.venueName}
-                              testID="dish-more-like-this"
-                              onOpen={(item, position) => {
-                                trackAnalyticsEvent("more_like_this_opened", {
-                                  surface: "dish_detail",
-                                  dish_id: dish.id,
-                                  target_dish_id: item.id,
-                                  position,
-                                });
-                                navigation.push("DishDetail", {
-                                  dishId: item.id,
-                                  source: "more_like_this",
-                                  prefill: dishPrefillFrom(item),
-                                });
-                              }}
-                            />
-                            {away && similarHasPhotos ? (
-                              <View
-                                style={{
-                                  backgroundColor: palette.surface,
-                                  borderRadius: radii.pill,
-                                  bottom: spacing[2],
-                                  left: spacing[2],
-                                  paddingHorizontal: spacing[2],
-                                  paddingVertical: 2,
-                                  position: "absolute",
-                                }}
-                              >
-                                <AppText variant="micro" style={{ fontWeight: "700" }}>
-                                  {away}
-                                </AppText>
-                              </View>
-                            ) : null}
-                          </View>
-                          <View style={{ gap: spacing[0.5], padding: spacing[3] }}>
-                            {away && !similarHasPhotos ? (
-                              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                                {away}
-                              </AppText>
-                            ) : null}
-                            <AppText variant="bodyBold" numberOfLines={1}>
-                              {item.venueName}
-                            </AppText>
-                            <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                              {[item.name, item.buildingName].filter(Boolean).join(" · ")}
-                            </AppText>
-                            <AppText
-                              variant="price"
-                              style={[DISH_PRICE_FONT, { color: palette.text }]}
-                            >
-                              {formatDishPrice({
-                                price: item.price ?? 0,
-                                priceRange: item.priceRange ?? "",
-                              })}
-                            </AppText>
-                            {item.reviewCount && item.rating ? (
-                              <View
-                                accessible
-                                accessibilityRole="text"
-                                accessibilityLabel={`Rated ${item.rating.toFixed(1)} from ${
-                                  item.reviewCount
-                                } ${item.reviewCount === 1 ? "review" : "reviews"}`}
-                                style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
-                              >
-                                <RatingStarSymbol color={palette.starStroke} size={11} />
-                                <AppText variant="micro" tone="secondary">
-                                  {`${item.rating.toFixed(1)} (${item.reviewCount})`}
-                                </AppText>
-                              </View>
-                            ) : null}
-                          </View>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
-
               <View style={{ gap: spacing[3] }}>
                 <AppText variant="h2">Reviews</AppText>
+                {showDeferredDetailControls &&
+                showDeferredDetailControls &&
+                FEATURE_FLAGS.reviewCreationEnabled &&
+                (!hasReviewed || currentQuickRating) ? (
+                  <View
+                    style={[
+                      {
+                        alignItems: "center",
+                        backgroundColor: palette.bgSoft,
+                        borderColor: palette.border,
+                        borderRadius: radii.xl,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        gap: spacing[1.5],
+                        padding: spacing[3],
+                      },
+                      componentCornerCurve,
+                    ]}
+                  >
+                    <AppText variant="bodySmallBold" style={{ textAlign: "center" }}>
+                      Rate this dish
+                    </AppText>
+                    <View
+                      style={{
+                        alignItems: "center",
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        gap: spacing[1],
+                        justifyContent: "center",
+                      }}
+                    >
+                      {[1, 2, 3, 4, 5].map((rating) => {
+                        const isFilled = rating <= (currentQuickRating?.rating ?? 0);
+                        return (
+                          <PressableScale
+                            key={rating}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Rate ${rating} ${rating === 1 ? "star" : "stars"}`}
+                            accessibilityState={{
+                              disabled: isRating || Boolean(currentQuickRating),
+                              selected: currentQuickRating?.rating === rating,
+                            }}
+                            disabled={isRating || Boolean(currentQuickRating)}
+                            onPress={() => void submitQuickRating(rating)}
+                            style={{
+                              minWidth: 44,
+                              minHeight: 44,
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            {isFilled ? (
+                              <RatingStarSymbol color={palette.orange} size={26} />
+                            ) : (
+                              <AppSymbol name="ratingEmpty" color={palette.textMuted} size={26} />
+                            )}
+                          </PressableScale>
+                        );
+                      })}
+                    </View>
+                    {currentQuickRating ? (
+                      <Button
+                        label="Add words or a photo"
+                        variant="secondary"
+                        fullWidth={false}
+                        style={{ alignSelf: "center" }}
+                        onPress={() =>
+                          handleReview({
+                            existingReviewId: currentQuickRating.reviewId,
+                            initialRating: currentQuickRating.rating,
+                          })
+                        }
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+                {showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled ? (
+                  <Button
+                    label={rateItCta && !hasReviewed ? "Add a rating or photo" : "Write a review"}
+                    onPress={() => handleReview()}
+                    variant="secondary"
+                    testID="dish-inline-review"
+                  />
+                ) : null}
                 {scopedReviewsStatus === "loading" ? (
                   <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                     <ActivityIndicator color={palette.orange} />
@@ -1829,16 +2126,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         : "Reviews from diners will appear here when available."
                     }
                     icon={<ReviewBubblesIllustration testID="dish-reviews-empty-art" />}
-                    ctaLabel={
-                      showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
-                        ? "Write a review"
-                        : undefined
-                    }
-                    onPress={
-                      showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
-                        ? handleReview
-                        : undefined
-                    }
                   />
                 ) : (
                   <AppText variant="bodySmall" tone="secondary">
@@ -1847,23 +2134,326 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 )}
               </View>
 
-              {showDeferredDetailControls && isAuthenticated ? (
-                <PeopleHereRow
-                  place={{ dishId: dish.id }}
-                  enabled={peopleLinksEnabled()}
-                  screen="DishDetail"
-                  onOpenPerson={(person) => {
-                    trackAnalyticsEvent("people_here_opened", { source: "dish" });
-                    navigation.navigate("UserProfile", {
-                      authorId: person.userId,
-                      authorName: person.displayName,
+              {(() => {
+                const v3Input: PreferenceDishInput = {
+                  id: dish.id,
+                  name: dish.name,
+                  description: dish.description,
+                  venueId: dish.venueId,
+                  venueName: dish.venueName,
+                  buildingName: venue?.buildingName ?? building?.name,
+                  price: dish.price,
+                  priceRange: dish.priceRange,
+                  distanceMeters: dish.distanceMeters,
+                  rating: dish.rating,
+                  reviewCount: dish.reviewCount,
+                  tasteTags: dish.tasteTags,
+                  cuisineTags: dish.cuisineTags,
+                  foodTypeTag: dish.foodTypeTag,
+                  tasteVector: dish.tasteVector,
+                  tasteConfidence: dish.tasteConfidence,
+                };
+                const v3Score = scoreDishV3(prefStateV3, v3Input);
+                const feedbackStatus = getDishFeedbackStatus(prefStateV3, dish.id);
+                const isPenalizedOrAvoided =
+                  v3Score.verdict === "Avoided" || v3Score.penaltyReasons.length > 0;
+
+                const reason = dishReason({
+                  tasteVector: dish.tasteVector,
+                  trust: tasteTrust(dish),
+                  showTaste: hasTasteSignal,
+                  hasPalate: hasPersonalPalate,
+                  palate: explainDishForPalate(dish, profile),
+                  preference: hasActivePreferenceSignals(prefStateV3)
+                    ? { ...v3Score, avoided: isPenalizedOrAvoided }
+                    : undefined,
+                  source: verifiedTaste
+                    ? "Checked taste profile."
+                    : eligibleDinerTaste
+                      ? "Based on diner ratings."
+                      : tasteEstimate,
+                });
+                return (
+                  <>
+                    <DishReasonCard
+                      reason={reason}
+                      liked={feedbackStatus === "like" || feedbackStatus === "love"}
+                      disliked={feedbackStatus === "dislike"}
+                      onLike={() => {
+                        void Haptics.selectionAsync();
+                        recordPrefFeedbackV3(v3Input, { action: "like" });
+                        showToast({
+                          message: "Got it, we'll show more dishes like this.",
+                          tone: "success",
+                        });
+                      }}
+                      onDislike={() => {
+                        void Haptics.selectionAsync();
+                        if (feedbackStatus === "dislike") {
+                          clearDishDislikeV3(dish.id);
+                          showToast({ message: "Removed dish dislike.", tone: "info" });
+                          return;
+                        }
+                        setDislikeSheetOpen(true);
+                      }}
+                    />
+
+                    <InfoPopup
+                      visible={dislikeSheetOpen}
+                      label="Tell Hungry why this dish isn't for you"
+                      onClose={() => setDislikeSheetOpen(false)}
+                    >
+                      <DishDislikeSheet
+                        dish={v3Input}
+                        onClose={() => setDislikeSheetOpen(false)}
+                        onSelectFeedback={(fb) => {
+                          recordPrefFeedbackV3(v3Input, fb);
+                          setDislikeSheetOpen(false);
+                          showToast({
+                            message:
+                              fb.action === "snooze"
+                                ? "Snoozed for 24 hours."
+                                : "Updated your preferences — we'll avoid similar dishes.",
+                            tone: "info",
+                          });
+                        }}
+                      />
+                    </InfoPopup>
+                  </>
+                );
+              })()}
+
+              {verifiedTaste || eligibleDinerTaste ? (
+                <DishTasteCard
+                  dishVector={dish.tasteVector}
+                  hasEstimate={verifiedTaste}
+                  palate={hasPersonalPalate ? profile.tasteVector : undefined}
+                  diners={eligibleDinerTaste}
+                  onTakeQuiz={() => navigation.navigate("AdaptiveTasteQuiz")}
+                />
+              ) : null}
+
+              {moreFromStall.length > 0 ? (
+                <View style={{ gap: spacing[3] }}>
+                  <View style={{ gap: spacing[0.5] }}>
+                    <AppText variant="h2" numberOfLines={1}>
+                      More from this stall
+                    </AppText>
+                    <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+                      {venueName}
+                    </AppText>
+                  </View>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{
+                      marginHorizontal: -spacing[4],
+                    }}
+                    contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                  >
+                    {moreFromStall.map((item) => {
+                      const photoUrl = resolveThumbnailImageUrl(item.imageUrl);
+                      return (
+                        <PhotoGridCard
+                          key={item.id}
+                          accessibilityLabel={`Open ${item.name}, ${
+                            isSoldOut(item.availabilityFlags)
+                              ? "sold out today"
+                              : formatDishPrice(item)
+                          }`}
+                          metaLeft={
+                            <AppText
+                              variant="micro"
+                              style={{
+                                color: photoUrl ? palette.white : palette.text,
+                                fontWeight: "700",
+                              }}
+                            >
+                              {formatDishPrice(item)}
+                            </AppText>
+                          }
+                          // push, not navigate: each dish gets its own screen, so Back returns here.
+                          onPress={() => {
+                            trackAnalyticsEvent("dish_more_from_opened", {
+                              dish_id: dish.id,
+                              target_dish_id: item.id,
+                            });
+                            navigation.push("DishDetail", {
+                              dishId: item.id,
+                              source: "more_from_stall",
+                              prefill: dishPrefillFrom({ ...item, venueName }),
+                            });
+                          }}
+                          title={item.name}
+                          hasPhoto={Boolean(photoUrl)}
+                          height={railHasPhotos ? undefined : 96}
+                          width={signatureGridItemWidth}
+                        >
+                          {photoUrl ? (
+                            <AccessibleImage
+                              source={{ uri: photoUrl }}
+                              contentFit="cover"
+                              style={StyleSheet.absoluteFill}
+                              decorative
+                            />
+                          ) : railHasPhotos ? (
+                            <NoDishPhoto dishName={item.name} style={StyleSheet.absoluteFill} />
+                          ) : null}
+                        </PhotoGridCard>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              {similarNearby.length > 0 ? (
+                <View style={{ gap: spacing[3] }}>
+                  {/* Under "More from": the same food at other stalls near this one. */}
+                  <AppText variant="h2" numberOfLines={2}>
+                    {`Other ${similarDishHeading} stalls nearby`}
+                  </AppText>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ marginHorizontal: -spacing[4] }}
+                    contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                  >
+                    {similarNearby.map((item) => {
+                      const imageUrl = resolveThumbnailImageUrl(item.imageUrl);
+                      const away = formatAwayLabel(item.distanceMeters);
+                      return (
+                        <Pressable
+                          key={item.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={similarDishTileLabel(item)}
+                          onPress={() => {
+                            tapHaptic();
+                            trackAnalyticsEvent("dish_similar_opened", {
+                              dish_id: dish.id,
+                              target_dish_id: item.id,
+                              distance_meters: item.distanceMeters,
+                            });
+                            navigation.push("DishDetail", {
+                              dishId: item.id,
+                              source: "similar_nearby",
+                              prefill: dishPrefillFrom(item),
+                            });
+                          }}
+                          style={({ pressed }) => ({
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                            borderRadius: componentRadii.card,
+                            borderWidth: 1,
+                            overflow: "hidden",
+                            transform: [{ scale: pressed ? 0.98 : 1 }],
+                            width: signatureGridItemWidth,
+                          })}
+                        >
+                          <View>
+                            {imageUrl ? (
+                              <AccessibleImage
+                                source={{ uri: imageUrl }}
+                                contentFit="cover"
+                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
+                                decorative
+                              />
+                            ) : similarHasPhotos ? (
+                              <NoDishPhoto
+                                dishName={item.name}
+                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
+                              />
+                            ) : null}
+                            {away && similarHasPhotos ? (
+                              <View
+                                style={{
+                                  backgroundColor: palette.surface,
+                                  borderRadius: radii.pill,
+                                  bottom: spacing[2],
+                                  left: spacing[2],
+                                  paddingHorizontal: spacing[2],
+                                  paddingVertical: 2,
+                                  position: "absolute",
+                                }}
+                              >
+                                <AppText variant="micro" style={{ fontWeight: "700" }}>
+                                  {away}
+                                </AppText>
+                              </View>
+                            ) : null}
+                          </View>
+                          <View style={{ gap: spacing[0.5], padding: spacing[3] }}>
+                            {away && !similarHasPhotos ? (
+                              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
+                                {away}
+                              </AppText>
+                            ) : null}
+                            <AppText variant="bodyBold" numberOfLines={1}>
+                              {item.venueName}
+                            </AppText>
+                            <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                              {[item.name, item.buildingName].filter(Boolean).join(" · ")}
+                            </AppText>
+                            <AppText
+                              variant="price"
+                              style={[DISH_PRICE_FONT, { color: palette.text }]}
+                            >
+                              {formatDishPrice({
+                                price: item.price ?? 0,
+                                priceRange: item.priceRange ?? "",
+                              })}
+                            </AppText>
+                            {item.reviewCount && item.rating ? (
+                              <View
+                                accessible
+                                accessibilityRole="text"
+                                accessibilityLabel={`Rated ${item.rating.toFixed(1)} from ${
+                                  item.reviewCount
+                                } ${item.reviewCount === 1 ? "review" : "reviews"}`}
+                                style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
+                              >
+                                <RatingStarSymbol color={palette.starStroke} size={11} />
+                                <AppText variant="micro" tone="secondary">
+                                  {`${item.rating.toFixed(1)} (${item.reviewCount})`}
+                                </AppText>
+                              </View>
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              ) : moreLikeThis.length > 0 ? (
+                <MoreLikeThisRail
+                  title="More like this"
+                  subtitle="Other dishes nearby with a similar taste"
+                  items={moreLikeThis}
+                  mode="dish"
+                  venueNameOf={(item) => item.venueName}
+                  testID="dish-more-like-this"
+                  onOpen={(item, position) => {
+                    trackAnalyticsEvent("more_like_this_opened", {
+                      surface: "dish_detail",
+                      dish_id: dish.id,
+                      target_dish_id: item.id,
+                      position,
+                    });
+                    navigation.push("DishDetail", {
+                      dishId: item.id,
+                      source: "more_like_this",
+                      prefill: dishPrefillFrom(item),
                     });
                   }}
-                  onSeeAll={() =>
-                    navigation.navigate("PlacePeople", { dishId: dish.id, placeName: dish.name })
-                  }
-                  testID="dish-people-here"
                 />
+              ) : null}
+
+              {venue && deliveryLinks.length > 0 ? (
+                <View style={{ gap: spacing[2] }}>
+                  <AppText variant="bodySmallBold" tone="secondary">
+                    Order on
+                  </AppText>
+                  <DeliveryButtonRow links={deliveryLinks} dishId={dish.id} venueId={venue.id} />
+                </View>
               ) : null}
 
               <ReportProblemLink
@@ -1877,16 +2467,17 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
 
           <DetailActionBar
             actions={barActions}
-            cta={
-              showDeferredDetailControls && FEATURE_FLAGS.reviewCreationEnabled
+            primary={
+              venue
                 ? {
-                    // dish_tried_prompt_v1 toast_cta: after a Tried mark the CTA asks to rate it.
-                    label: rateItCta && !hasReviewed ? "Rate it" : "Write a review",
-                    onPress: handleReview,
+                    label: "Directions",
+                    icon: DirectionsSymbol,
+                    onPress: openDirections,
+                    accessibilityLabel: `Directions to ${venueName}`,
+                    testID: "dish-detail-directions",
                   }
                 : undefined
             }
-            highContrastCta
             testID="dish-action-bar"
           />
 
@@ -1927,7 +2518,10 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 setRateItCta(true);
                 // This variant has no popup: the toast is the confirmation.
                 if (!triedToastShownRef.current)
-                  showToast({ message: triedMessageRef.current, ...triedToastStyle });
+                  showToast({
+                    message: `${triedMessageRef.current} Add a rating or photo in Reviews.`,
+                    ...triedToastStyle,
+                  });
               }}
               onClose={() => setTriedFollowUpPending(false)}
             />

@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveAi } from "../../../supabase/functions/_shared/aiProvider";
-import { SYSTEM_PROMPT, TASTE_AXES } from "../../../supabase/functions/_shared/tasteTagging";
+import {
+  buildBatchTaggingPrompt,
+  SYSTEM_PROMPT,
+  TASTE_AXES,
+} from "../../../supabase/functions/_shared/tasteTagging";
 import {
   FakeSupabase,
   fakeGemini,
@@ -27,9 +31,9 @@ const DISH = { dish_id: "dish-1", dish_name: "Laksa", venue_name: "Katong Laksa"
 type Gemini = ReturnType<typeof fakeGemini>;
 const gemini = (reply: (call: GeminiCall) => unknown) => fakeGemini(reply);
 const answer =
-  (scores: Record<string, unknown>, finishReason = "STOP") =>
+  (scores: Record<string, unknown>, finishReason = "STOP", archetypeKey = "laksa") =>
   () =>
-    geminiReply(scores, finishReason);
+    geminiReply({ items: [{ archetype_key: archetypeKey, ...scores }] }, finishReason);
 
 const SCORES = {
   sweet: 2.34,
@@ -50,15 +54,15 @@ async function load(
     gemini?: Gemini;
     env?: Record<string, string>;
     upsertError?: boolean;
-    applyError?: boolean;
+    vectorUpsertError?: boolean;
   } = {},
 ) {
   const supabase = new FakeSupabase();
   supabase.rpc.dishes_needing_taste_tags = () => ({ data: options.dishes ?? [DISH] });
   supabase.tables.dish_flavor_tags = () =>
     options.upsertError ? { error: { message: "unique violation" } } : { data: { id: "tag-1" } };
-  if (options.applyError)
-    supabase.rpc.apply_dish_flavor_tag = () => ({ error: { message: "bad vector" } });
+  supabase.tables.dish_taste_vectors = () =>
+    options.vectorUpsertError ? { error: { message: "bad vector" } } : { data: { id: "vec-1" } };
   const model = options.gemini ?? gemini(answer(SCORES));
   const handler = await loadEdgeFunction("tag-dishes", {
     env: { ...ENV, ...options.env },
@@ -91,10 +95,10 @@ test("tag-dishes asks for the clamped batch of untagged dishes", async () => {
     limits.push(supabase.callsTo("dishes_needing_taste_tags")[0].args.p_limit);
     assert.equal(
       supabase.callsTo("dishes_needing_taste_tags")[0].args.p_source,
-      "claude_tagging_v1",
+      "gemini_tagging_v2",
     );
   }
-  assert.deepEqual(limits, [10, 1, 50, 7]);
+  assert.deepEqual(limits, [50, 1, 250, 7]);
 });
 
 test("tag-dishes reports a failed dish lookup", async () => {
@@ -122,13 +126,16 @@ test("tag-dishes describes the dish to Gemini with the shared prompt and model",
   assert.equal(call.system, SYSTEM_PROMPT);
   assert.equal(
     call.user,
-    [
-      "Dish: Laksa",
-      "Stall: Katong Laksa",
-      "Description: Spicy coconut noodle soup",
-      "Existing tags: spicy, rich",
-      "Price: SGD 6.50",
-    ].join("\n"),
+    buildBatchTaggingPrompt([
+      {
+        archetypeKey: "laksa",
+        canonicalName: "laksa",
+        sampleVenue: "Katong Laksa",
+        description: "Spicy coconut noodle soup",
+        tasteTags: ["spicy", "rich"],
+        price: 6.5,
+      },
+    ]),
   );
   assert.equal(call.schema.type, "OBJECT");
   assert.equal(call.apiKey, "gemini-test");
@@ -140,16 +147,20 @@ test("tag-dishes saves a confident answer, drops unknown tags, rounds scores, an
   assert.deepEqual(body, {
     ok: true,
     model: MODEL,
+    source: "gemini_tagging_v2",
+    dishes_fetched: 1,
+    unique_archetypes: 1,
     tagged: 1,
     auto_applied: 1,
     needs_review: 0,
     skipped: 0,
     failed: 0,
+    sanity_adjusted: 0,
   });
 
   const upsert = supabase.queriesOn("dish_flavor_tags")[0].ops;
-  const row = upsert.find(([op]) => op === "upsert")![1][0] as Record<string, unknown>;
-  assert.equal(row.suggested_vector, "[2.3,6,1,6.5,8.5,9]");
+  const row = (upsert.find(([op]) => op === "upsert")![1][0] as Record<string, unknown>[])[0];
+  assert.equal(row.suggested_vector, "[2.5,6,1,6.5,8.5,9]");
   assert.deepEqual(row.suggested_flavor_tags, ["lemak", "wok_hei"]);
   assert.deepEqual(
     row.suggested_dietary_flags,
@@ -158,12 +169,16 @@ test("tag-dishes saves a confident answer, drops unknown tags, rounds scores, an
   );
   assert.deepEqual(
     [row.status, row.source, row.tag_slug, row.dish_id],
-    ["pending", "claude_tagging_v1", "taste_profile", "dish-1"],
+    ["applied", "gemini_tagging_v2", "taste_profile", "dish-1"],
   );
   assert.deepEqual(upsert.find(([op]) => op === "upsert")![1][1], {
     onConflict: "dish_id,tag_slug,source",
   });
-  assert.deepEqual(supabase.callsTo("apply_dish_flavor_tag")[0].args, { p_tag_id: "tag-1" });
+
+  const vecUpsert = supabase.queriesOn("dish_taste_vectors")[0].ops;
+  const vecRow = (vecUpsert.find(([op]) => op === "upsert")![1][0] as Record<string, unknown>[])[0];
+  assert.equal(vecRow.dish_id, "dish-1");
+  assert.equal(vecRow.source, "gemini_tagging_v2");
 });
 
 test("tag-dishes leaves a low-confidence answer for review instead of applying it", async () => {
@@ -172,7 +187,7 @@ test("tag-dishes leaves a low-confidence answer for review instead of applying i
   });
   const body = await json(await handler(post({}, TOKEN)));
   assert.deepEqual([body.tagged, body.auto_applied, body.needs_review], [1, 0, 1]);
-  assert.equal(supabase.callsTo("apply_dish_flavor_tag").length, 0);
+  assert.equal(supabase.queriesOn("dish_taste_vectors").length, 0);
 
   const boundary = await load({ gemini: gemini(answer({ ...SCORES, confidence: 0.7 })) });
   assert.equal(
@@ -186,35 +201,42 @@ test("tag-dishes clamps wild scores into range", async () => {
   const wild = { ...SCORES, sweet: -4, spicy: 99, sour: "abc", confidence: 7 };
   const { handler, supabase } = await load({ gemini: gemini(answer(wild)) });
   await handler(post({}, TOKEN));
-  const row = supabase
-    .queriesOn("dish_flavor_tags")[0]
-    .ops.find(([op]) => op === "upsert")![1][0] as Record<string, unknown>;
+  const row = (
+    supabase.queriesOn("dish_flavor_tags")[0].ops.find(([op]) => op === "upsert")![1][0] as Record<
+      string,
+      unknown
+    >[]
+  )[0];
   assert.equal(row.suggested_vector, "[0,10,0,6.5,8.5,9]");
   assert.equal(row.confidence, 1);
   assert.equal(TASTE_AXES.length, 6);
 });
 
-test("tag-dishes skips a truncated answer and counts failures without stopping the batch", async () => {
-  const replies = [
-    answer(SCORES, "MAX_TOKENS")(),
-    new Error("overloaded"),
-    geminiReply("not json"),
-    answer(SCORES)(),
-  ];
-  let index = 0;
+test("tag-dishes skips a missing/truncated answer and counts batch failures", async () => {
   const { handler, supabase } = await load({
-    dishes: [DISH, DISH, DISH, { ...DISH, dish_id: "dish-4" }],
-    gemini: gemini(() => replies[index++]),
+    dishes: [DISH, { ...DISH, dish_id: "dish-2", dish_name: "Chicken Rice" }],
+    gemini: gemini(answer(SCORES, "STOP", "laksa")),
   });
   const body = await json(await handler(post({}, TOKEN)));
-  assert.deepEqual([body.skipped, body.failed, body.tagged, body.auto_applied], [1, 2, 1, 1]);
-  assert.equal(supabase.queriesOn("dish_flavor_tags").length, 1, "only the good answer is written");
+  assert.deepEqual([body.skipped, body.failed, body.tagged, body.auto_applied], [1, 0, 1, 1]);
+  assert.equal(supabase.queriesOn("dish_flavor_tags").length, 1);
+
+  const failedBatch = await load({
+    dishes: [DISH],
+    gemini: gemini(() => new Error("overloaded")),
+  });
+  const failedBody = await json(await failedBatch.handler(post({}, TOKEN)));
+  assert.equal(failedBody.failed, 1);
 });
 
-test("tag-dishes counts a failed save or apply as a failure", async () => {
+test("tag-dishes returns 500 when flavor tag or vector upsert fails", async () => {
   const save = await load({ upsertError: true });
-  assert.equal((await json(await save.handler(post({}, TOKEN)))).failed, 1);
-  const apply = await load({ applyError: true });
-  const body = await json(await apply.handler(post({}, TOKEN)));
-  assert.deepEqual([body.tagged, body.auto_applied, body.failed], [1, 0, 1]);
+  const saveRes = await save.handler(post({}, TOKEN));
+  assert.equal(saveRes.status, 500);
+  assert.equal((await json(saveRes)).error, "tag_upsert_failed");
+
+  const vec = await load({ vectorUpsertError: true });
+  const vecRes = await vec.handler(post({}, TOKEN));
+  assert.equal(vecRes.status, 500);
+  assert.equal((await json(vecRes)).error, "vector_upsert_failed");
 });

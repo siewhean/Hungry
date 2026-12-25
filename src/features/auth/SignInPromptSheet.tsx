@@ -7,6 +7,9 @@ import { AppText, BottomSheet, Button } from "@/components/ui";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
+import { useProfileStore } from "@/store/useProfileStore";
+import { reportError } from "@/lib/monitoring/reportError";
+import { isGuestIntentReturn, runGuestIntent } from "./guestIntent";
 import { clearPendingDishSave } from "./pendingDishSave";
 
 /**
@@ -21,6 +24,40 @@ export function SignInPromptSheet() {
   const goingToSignIn = useRef(false);
   const prompt = useUIStore((state) => state.signInPrompt);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
+  const onboarded = useSessionStore((state) => state.hasCompletedOnboarding);
+  const activeProfileId = useProfileStore((state) => state.profile.id);
+  useEffect(() => {
+    if (!isAuthenticated || !onboarded) return;
+    const resume = () => {
+      const session = useSessionStore.getState();
+      const intent = session.pendingGuestIntent;
+      const userId = session.authenticatedUserId;
+      if (!intent || !userId || userId !== activeProfileId) return;
+      if (intent.expiresAt <= Date.now()) {
+        useSessionStore.setState({ pendingGuestIntent: undefined });
+        return;
+      }
+      if (!navigationRef.isReady() || !isGuestIntentReturn(intent, navigationRef.getCurrentRoute()))
+        return;
+      useSessionStore.setState({ pendingGuestIntent: undefined });
+      const failed = () =>
+        useUIStore.getState().showToast({
+          message: "Couldn't finish that action. Try again on this page.",
+          tone: "warning",
+        });
+      void runGuestIntent(intent, userId)
+        .then((done) => {
+          if (!done && useSessionStore.getState().authenticatedUserId === userId) failed();
+        })
+        .catch((error: unknown) => {
+          reportError(error, { area: "resume_guest_intent" });
+          if (useSessionStore.getState().authenticatedUserId === userId) failed();
+        });
+    };
+    const unsubscribe = navigationRef.addListener("state", resume);
+    resume();
+    return unsubscribe;
+  }, [isAuthenticated, onboarded, activeProfileId]);
 
   useEffect(() => {
     if (prompt) {
@@ -45,7 +82,7 @@ export function SignInPromptSheet() {
     if (!goingToSignIn.current) {
       ui.takePendingAuthAction();
       clearPendingDishSave();
-      useSessionStore.getState().setReturnRoute(undefined);
+      useSessionStore.setState({ returnRoute: undefined, pendingGuestIntent: undefined });
     }
     ui.closeSignInPrompt();
   };

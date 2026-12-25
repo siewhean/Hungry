@@ -20,6 +20,7 @@ import {
 } from "@/components/settings/AccountDeletionDialog";
 import { SettingsProfileCard } from "@/components/settings/SettingsProfileCard";
 import { SettingsChoiceSheet } from "@/components/settings/SettingsChoiceSheet";
+import { developerToolsAvailable } from "./developerToolsAvailability";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { foodOpennessLabel } from "@/constants/taste";
 import { resolveFoodOpenness } from "@/lib/ai/exploration";
@@ -41,7 +42,10 @@ import { isNoAccountEmailError } from "@/features/auth/accountDeletionErrors";
 import { formatDeletionDate } from "@/features/auth/useAccountDeletionGracePrompt";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useMerchantStore } from "@/store/useMerchantStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useProfileStore } from "@/store/useProfileStore";
+import { usualAreasFor } from "@/features/discover/usualAreas";
+import { MEAL_KEYS, MEAL_LABELS } from "@/features/onboarding/mealTimes";
 import { useStallHistoryStore } from "@/store/useStallHistoryStore";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { useSearchStore } from "@/store/useSearchStore";
@@ -63,6 +67,7 @@ import { useHungryTheme } from "@/theme";
 import { BLOCKED_AND_HIDDEN_TITLE } from "./BlockedAndHiddenScreen";
 import { ProfileScreenShell } from "./ProfileScreenShell";
 import { SUPPORT_EMAIL, WEB_LINKS } from "@/constants/links";
+import { HungryPlusQuickSheet } from "@/features/paywall/HungryPlusQuickSheet";
 
 /** Supabase AuthErrors (wrong or expired code) keep the code dialog open. */
 function isAuthCodeError(error: unknown): boolean {
@@ -106,6 +111,7 @@ export function SettingsScreen() {
     })),
   );
   const resetDraft = useReviewDraftStore((state) => state.resetDraft);
+  const [quickPlusVisible, setQuickPlusVisible] = useState(false);
   const { clearSearchState, clearSearchHistory } = useSearchStore(
     useShallow((state) => ({
       clearSearchState: state.clearSearchState,
@@ -222,6 +228,11 @@ export function SettingsScreen() {
   const [isSavingAiSearch, setIsSavingAiSearch] = useState(false);
   const [visibilitySheetVisible, setVisibilitySheetVisible] = useState(false);
   const [canChangePassword, setCanChangePassword] = useState(false);
+  const [accountIdentity, setAccountIdentity] = useState<{
+    profileId: string;
+    email: string;
+    providers: string[];
+  } | null>(null);
   const [deletionPending, setDeletionPending] = useState(false);
   // The optional one-tap reason from the delete dialog, kept for the event sent with the request.
   const deletionReason = useRef<DeletionReason | null>(null);
@@ -240,6 +251,27 @@ export function SettingsScreen() {
   ]
     .filter(Boolean)
     .join(" ");
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let isActive = true;
+    getHungryService()
+      .auth.getAccountIdentity()
+      .then((identity) => {
+        if (identity && isActive) setAccountIdentity({ ...identity, profileId: profile.id });
+      })
+      .catch((error: unknown) => reportError(error, { area: "settings_account_identity" }));
+    return () => {
+      isActive = false;
+    };
+  }, [isAuthenticated, profile.id]);
+
+  const signedInIdentity = accountIdentity?.profileId === profile.id ? accountIdentity : null;
+  const providerLabel = signedInIdentity?.providers
+    .map((provider) =>
+      provider === "apple" ? "Apple" : provider === "google" ? "Google" : "Email",
+    )
+    .join(", ");
 
   // Google/Apple-only accounts have no password to change, so that row stays hidden.
   useEffect(() => {
@@ -273,6 +305,7 @@ export function SettingsScreen() {
       hungryPersistStorage.removeItem("hungry-search-v1"),
       hungryPersistStorage.removeItem("hungry-review-draft-v1"),
       hungryPersistStorage.removeItem("hungry-location-v1"),
+      hungryPersistStorage.removeItem("hungry-preference-v3-v1"),
     ]);
   };
 
@@ -650,9 +683,11 @@ export function SettingsScreen() {
   };
 
   // Seven quick taps on Version open the hidden Developer tools; each tap still copies the version.
-  const developerToolsUnlocked = useDeveloperToolsStore((state) => state.unlocked);
+  const developerToolsUnlocked = useDeveloperToolsStore(
+    (state) => developerToolsAvailable && state.unlocked,
+  );
   const handleVersionTap = () => {
-    if (useDeveloperToolsStore.getState().registerVersionTap()) {
+    if (developerToolsAvailable && useDeveloperToolsStore.getState().registerVersionTap()) {
       showToast({ message: "Developer tools unlocked.", tone: "success" });
       return;
     }
@@ -660,6 +695,17 @@ export function SettingsScreen() {
   };
 
   const foodOpenness = foodOpennessLabel(resolveFoodOpenness(profile.tasteProfile));
+  const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
+  const mealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
+  const usualAreasLabel = usualAreaIds.length
+    ? usualAreasFor(usualAreaIds)
+        .map((area) => area.name)
+        .join(", ")
+    : "Not set";
+  const mealTimesLabel =
+    MEAL_KEYS.filter((meal) => Boolean(mealTimes[meal]))
+      .map((meal) => MEAL_LABELS[meal])
+      .join(" · ") || "Not set";
 
   return (
     <ProfileScreenShell title={t("settings.title")}>
@@ -671,7 +717,7 @@ export function SettingsScreen() {
       {isAuthenticated ? (
         <SettingsProfileCard
           name={profile.displayName}
-          email={profile.email}
+          email={signedInIdentity?.email || profile.email}
           avatarUrl={profile.avatarUrl}
           onPress={() => navigation.navigate("EditProfile")}
         />
@@ -690,6 +736,20 @@ export function SettingsScreen() {
               isLast={index === profileShortcuts.length - 1}
             />
           ))}
+        </SettingsSection>
+      ) : null}
+
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled && isAuthenticated ? (
+        <SettingsSection editorial title="Hungry+">
+          <SettingsRow
+            {...neutralRow}
+            label="Hungry+ Membership"
+            description="Widgets, adaptive taste decks, and daily Tingkat crates."
+            icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
+            type="navigation"
+            onPress={() => setQuickPlusVisible(true)}
+            isLast
+          />
         </SettingsSection>
       ) : null}
 
@@ -754,6 +814,34 @@ export function SettingsScreen() {
               params: { mode: "settings" },
             })
           }
+          isLast={false}
+        />
+        <SettingsRow
+          {...neutralRow}
+          label="Usual areas"
+          icon={<AppSymbol name="nearYou" size={20} color={iconColor} />}
+          type="navigation"
+          value={usualAreasLabel}
+          onPress={() =>
+            rootNavigation.navigate("OnboardingStack", {
+              screen: "OnboardingAreas",
+              params: { mode: "settings" },
+            })
+          }
+          isLast={false}
+        />
+        <SettingsRow
+          {...neutralRow}
+          label="Meal times"
+          icon={<AppSymbol name="checkedDate" size={20} color={iconColor} />}
+          type="navigation"
+          value={mealTimesLabel}
+          onPress={() =>
+            rootNavigation.navigate("OnboardingStack", {
+              screen: "OnboardingMealTimes",
+              params: { mode: "settings" },
+            })
+          }
           isLast={!isAuthenticated}
         />
         {isAuthenticated ? (
@@ -783,22 +871,14 @@ export function SettingsScreen() {
       {FEATURE_FLAGS.stallAlertsEnabled && isAuthenticated ? <StallAlertsSettings /> : null}
 
       <SettingsSection editorial title={t("settings.section.privacy")}>
-        {/* Archived with followers and following: back when a build opts in to follow connections. */}
-        {isAuthenticated && FEATURE_FLAGS.followConnectionsEnabled ? (
+        {/* All Hungry accounts are public; individual diary posts remain controllable via "Only me". */}
+        {isAuthenticated ? (
           <SettingsRow
             {...neutralRow}
             label="Profile visibility"
-            icon={
-              <AppSymbol
-                name={isProfilePrivate ? "profilePrivate" : "profilePublic"}
-                size={20}
-                color={iconColor}
-              />
-            }
-            type="navigation"
-            value={isSavingVisibility ? "Saving…" : isProfilePrivate ? "Private" : "Public"}
-            onPress={() => setVisibilitySheetVisible(true)}
-            busy={isSavingVisibility}
+            icon={<AppSymbol name="profilePublic" size={20} color={iconColor} />}
+            type="value"
+            value="Public"
             isLast={false}
           />
         ) : null}
@@ -884,6 +964,9 @@ export function SettingsScreen() {
             isLast={false}
           />
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection editorial title="Your data">
         {isAuthenticated ? (
           <SettingsRow
             {...neutralRow}
@@ -915,6 +998,16 @@ export function SettingsScreen() {
 
       {isAuthenticated ? (
         <SettingsSection editorial title={t("settings.section.account")}>
+          {providerLabel ? (
+            <SettingsRow
+              {...neutralRow}
+              label="Sign-in provider"
+              type="value"
+              value={providerLabel}
+              icon={<AppSymbol name="profilePrivate" size={20} color={iconColor} />}
+              isLast={false}
+            />
+          ) : null}
           {canChangePassword ? (
             <SettingsRow
               {...neutralRow}
@@ -1001,18 +1094,20 @@ export function SettingsScreen() {
       </SettingsSection>
 
       <SettingsSection editorial title={t("settings.section.help")}>
-        <SettingsRow
-          {...neutralRow}
-          label={t("settings.row.feedback")}
-          description="Tell us what you like or what to fix."
-          icon={<AppSymbol name="feedback" size={20} color={iconColor} />}
-          type="action"
-          onPress={() => {
-            trackAnalyticsEvent("feedback_opened", { source: "settings" });
-            setFeedbackOpen(true);
-          }}
-          isLast={false}
-        />
+        {isAuthenticated ? (
+          <SettingsRow
+            {...neutralRow}
+            label={t("settings.row.feedback")}
+            description="Tell us what you like or what to fix."
+            icon={<AppSymbol name="feedback" size={20} color={iconColor} />}
+            type="action"
+            onPress={() => {
+              trackAnalyticsEvent("feedback_opened", { source: "settings" });
+              setFeedbackOpen(true);
+            }}
+            isLast={false}
+          />
+        ) : null}
         <SettingsRow
           {...neutralRow}
           label={t("settings.row.contact")}
@@ -1189,33 +1284,15 @@ export function SettingsScreen() {
         }}
         onClose={() => setLanguageSheetVisible(false)}
       />
-      <SettingsChoiceSheet
-        visible={isAuthenticated && visibilitySheetVisible}
-        title="Profile visibility"
-        message={
-          FEATURE_FLAGS.foodPortfolioEnabled
-            ? "Private: only approved followers see your Food Portfolio, posts, Lists and the reviews on your profile. Everyone still sees your name, photo and bio, and your reviews still show on dish and stall pages."
-            : "Private: only approved followers see your Lists and the reviews on your profile. Your reviews still show on dish pages."
-        }
-        options={[
-          {
-            value: "public" as const,
-            label: "Public",
-            description: "Anyone can see your profile and Lists.",
-          },
-          {
-            value: "private" as const,
-            label: "Private",
-            description: "Only approved followers see your Lists and profile reviews.",
-          },
-        ]}
-        selected={isProfilePrivate ? "private" : "public"}
-        onSelect={(visibility) => {
-          setVisibilitySheetVisible(false);
-          void changeProfileVisibility(visibility);
-        }}
-        onClose={() => setVisibilitySheetVisible(false)}
-      />
+      {FEATURE_FLAGS.hungryPlusPaywallEnabled && isAuthenticated ? (
+        <HungryPlusQuickSheet
+          visible={quickPlusVisible}
+          onClose={() => setQuickPlusVisible(false)}
+          onSeeHungryPlus={() =>
+            rootNavigation.navigate("HungryPlusPaywall", { source: "settings" })
+          }
+        />
+      ) : null}
     </ProfileScreenShell>
   );
 }

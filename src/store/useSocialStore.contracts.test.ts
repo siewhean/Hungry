@@ -184,11 +184,12 @@ test("public profile does not expose the current user's saved card", () => {
 
   assert.match(
     profileHome,
-    /FEATURE_FLAGS\.favouritesEnabled\s*\?\s*\{[\s\S]*?label: "Saved"[\s\S]*?onPress: \(\) => navigation\.navigate\("Favourites"\)/,
+    /FEATURE_FLAGS\.favouritesEnabled\s*\?\s*\{[\s\S]*?label: "Saved"[\s\S]*?onPress: \(\) => rootNavigation\.navigate\("MainTabs", \{ screen: "Saved" \}\)/,
   );
   assert.doesNotMatch(profileHome, /isOtherUserProfile|import \{ UserProfileContent/);
   assert.doesNotMatch(profileContent, /label="Saved dishes"/);
   assert.doesNotMatch(profileContent, /navigation\.navigate\("Favourites"\)/);
+  assert.doesNotMatch(profileContent, /screen: "Saved"/);
 });
 
 test("social store contract: comments and replies update visible post counters", () => {

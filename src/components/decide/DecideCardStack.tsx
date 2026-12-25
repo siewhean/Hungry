@@ -30,7 +30,7 @@ export const DECIDE_EXIT_MS = 220;
 const MAX_DRAG_TILT = 12;
 
 /** Resting poses: the top card tilts left; the two behind fan out to the right and peek out. */
-const POSES = [
+export const DECK_POSES = [
   { rotate: -2, x: 0, y: 0, scale: 1, opacity: 1 },
   { rotate: 4, x: 14, y: 8, scale: 0.96, opacity: 1 },
   { rotate: 8, x: 26, y: 16, scale: 0.92, opacity: 0.6 },
@@ -63,7 +63,7 @@ function DeckLayer({
 }) {
   const { palette, radii, spacing } = useHungryTheme();
   const threshold = width * DECIDE_COMMIT_SHARE;
-  const poses = reduceMotion ? FLAT_POSES : POSES;
+  const poses = reduceMotion ? FLAT_POSES : DECK_POSES;
 
   // Only the card being dragged moves; the cards behind follow its progress toward the front.
   const layerStyle = useAnimatedStyle(() => {
@@ -104,7 +104,7 @@ function DeckLayer({
     <View
       style={{
         alignItems: "center",
-        backgroundColor: symbol === "saved" ? palette.orange : palette.navy,
+        backgroundColor: symbol === "saved" ? palette.orangeControl : palette.navy,
         borderColor: palette.textOnDark,
         borderRadius: radii.pill,
         borderWidth: 2,
@@ -126,7 +126,7 @@ function DeckLayer({
 
   return (
     <Animated.View
-      entering={FadeIn.duration(180)}
+      entering={reduceMotion ? undefined : FadeIn.duration(180)}
       style={[{ height, position: "absolute", width }, layerStyle]}
       pointerEvents={index === 0 ? "auto" : "none"}
     >
@@ -176,8 +176,8 @@ function RoundButton({
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "center",
-        backgroundColor: filled ? palette.orange : palette.inverseSurfaceSoft,
-        borderColor: filled ? palette.orange : palette.inverseSurfaceStrong,
+        backgroundColor: filled ? palette.orangeControl : palette.inverseSurfaceSoft,
+        borderColor: filled ? palette.orangeControl : palette.inverseSurfaceStrong,
         borderRadius: radii.pill,
         borderWidth: 1,
         height: size,
@@ -370,7 +370,7 @@ export function DecideCardStack({
           disabled={!top}
           onPress={() => commit("right")}
         >
-          <AppSymbol name="saved" color={palette.textOnOrange} size={26} />
+          <AppSymbol name="saved" color={palette.textOnPrimary} size={26} />
         </RoundButton>
       </View>
       <AppText variant="bodySmall" style={{ color: palette.inverseTextMuted, textAlign: "center" }}>

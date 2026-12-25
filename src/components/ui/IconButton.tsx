@@ -1,14 +1,8 @@
 import type { ReactNode } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  type PressableProps,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
-import { tapHaptic } from "@/lib/haptics";
+import { StyleSheet, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
 import { useHungryTheme } from "@/theme";
+import { PressableScale } from "./PressableScale";
 
 type IconButtonVariant = "floating" | "surface" | "ghost";
 
@@ -76,33 +70,22 @@ export function IconButton({
   };
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
       hitSlop={spacing[2.5]}
       disabled={disabled}
+      haptic
       onPressIn={(event) => {
         if (!isDisabled) onPressIn?.(event);
       }}
-      // One light tap when the press commits, not when the finger lands.
-      onPress={(event) => {
-        tapHaptic();
-        onPress?.(event);
-      }}
-      style={({ pressed }) => [
-        styles.base,
-        baseStyle,
-        variantStyle[variant],
-        pressed && !isDisabled
-          ? { transform: [{ scale: opacity.pressedScale }], backgroundColor: palette.surfaceRaised }
-          : null,
-        style,
-      ]}
+      onPress={onPress}
+      style={[styles.base, baseStyle, variantStyle[variant], style]}
       {...props}
     >
       {icon}
-    </Pressable>
+    </PressableScale>
   );
 }
 

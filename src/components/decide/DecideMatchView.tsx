@@ -1,13 +1,16 @@
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AppSymbol, AppText, Button } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText, Button, PressableScale } from "@/components/ui";
 import type { DishDetail } from "@/types/domain";
 import { useHungryTheme } from "@/theme";
 
-import { DecideDishArt } from "./DecideCard";
+import { DecideNoPhotoBand, useDishPhoto } from "./DecideCard";
+
+/** The band only names the stall, so it is shorter than a photo. */
+const NO_PHOTO_HEADER_HEIGHT = 180;
 
 /** One stall that sells the matched dish, from the pool already loaded (no extra reads). */
 export interface DecideMatchRow {
@@ -39,20 +42,19 @@ function CircleButton({
 }) {
   const { palette, radii } = useHungryTheme();
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={{
         alignItems: "center",
         backgroundColor: palette.mediaScrim,
         borderRadius: radii.pill,
         height: 44,
         justifyContent: "center",
-        opacity: pressed ? 0.8 : 1,
         width: 44,
-      })}
+      }}
     >
       <AppSymbol
         name={symbol}
@@ -60,7 +62,7 @@ function CircleButton({
         size={20}
         weight="semibold"
       />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -97,29 +99,47 @@ export function DecideMatchView({
   const { palette, radii, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const selected = rows.find((row) => row.dish.id === selectedId) ?? rows[0];
+  const { hasPhoto, onPhotoError } = useDishPhoto(dish);
   const swiped = rows.find((row) => row.dish.id === dish.id) ?? rows[0];
 
   return (
     <View style={{ backgroundColor: palette.navy, flex: 1 }} testID="decide-match">
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + spacing[6] }}>
-        <View style={{ height: 300 + insets.top, overflow: "hidden" }}>
+        <View
+          style={{
+            height: (hasPhoto ? 300 : NO_PHOTO_HEADER_HEIGHT) + insets.top,
+            overflow: "hidden",
+          }}
+        >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`See ${dish.name} and its reviews`}
             onPress={onOpenDish}
             style={{ flex: 1 }}
           >
-            <DecideDishArt
-              dish={dish}
-              stallName={swiped?.stallName ?? dish.venueName}
-              logoUrl={swiped?.logoUrl}
-              iconSize={120}
-            />
-            <LinearGradient
-              colors={[palette.mediaScrimSoft, "transparent", palette.navy]}
-              locations={[0, 0.4, 1]}
-              style={{ bottom: 0, left: 0, position: "absolute", right: 0, top: 0 }}
-            />
+            {hasPhoto ? (
+              <>
+                <AccessibleImage
+                  source={{ uri: dish.imageUrl }}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                  decorative
+                  onError={onPhotoError}
+                />
+                <LinearGradient
+                  colors={[palette.mediaScrimSoft, "transparent", palette.navy]}
+                  locations={[0, 0.4, 1]}
+                  style={{ bottom: 0, left: 0, position: "absolute", right: 0, top: 0 }}
+                />
+              </>
+            ) : (
+              <DecideNoPhotoBand
+                stallName={swiped?.stallName ?? dish.venueName}
+                logoUrl={swiped?.logoUrl}
+                height={NO_PHOTO_HEADER_HEIGHT + insets.top}
+                logoSize={96}
+              />
+            )}
           </Pressable>
           <View
             style={{
@@ -146,7 +166,13 @@ export function DecideMatchView({
           </View>
         </View>
 
-        <View style={{ gap: spacing[4], paddingHorizontal: spacing[4] }}>
+        <View
+          style={{
+            gap: spacing[4],
+            paddingHorizontal: spacing[4],
+            paddingTop: hasPhoto ? 0 : spacing[4],
+          }}
+        >
           <View style={{ gap: spacing[1] }}>
             <AppText
               variant="bodySmallBold"

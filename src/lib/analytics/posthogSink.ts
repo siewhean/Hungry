@@ -12,6 +12,7 @@ const POSTHOG_API_KEY = process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim();
 const POSTHOG_HOST = process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() || DEFAULT_POSTHOG_HOST;
 
 let posthogClient: PostHog | null = null;
+let pendingOptOut = false;
 /** Set from the Developer tools: this phone belongs to the team, so its traffic is not diners'. */
 let deviceMarkedInternal: boolean | undefined;
 /** Who is signed in now, and whether the account itself is the team's (a staging test diner). */
@@ -29,6 +30,7 @@ function getPostHogClient(): PostHog | null {
   if (!posthogClient) {
     posthogClient = new PostHog(POSTHOG_API_KEY, {
       host: POSTHOG_HOST,
+      defaultOptIn: false,
       // Application Installed / Updated / Opened / Backgrounded, for retention.
       captureAppLifecycleEvents: true,
       // Applied inside the SDK, so Application Installed (sent while it starts) carries the tags
@@ -41,6 +43,11 @@ function getPostHogClient(): PostHog | null {
       }),
     });
     registerTrafficProperties(posthogClient);
+    if (pendingOptOut) {
+      void posthogClient
+        .optOut()
+        .catch((error: unknown) => reportError(error, { area: "posthog_opt_out" }));
+    }
   }
 
   return posthogClient;
@@ -68,10 +75,10 @@ function registerTrafficProperties(client: PostHog): void {
 /** Marks (or unmarks) this phone as the team's; every later event carries the answer. */
 export function setPostHogInternalDevice(internal: boolean): void {
   deviceMarkedInternal = internal;
-  const client = getPostHogClient();
-  if (!client) {
+  if (!posthogClient) {
     return;
   }
+  const client = posthogClient;
 
   // An unmarked phone still on an internal build, or signed in to a team account, stays internal.
   const effective = internal || isInternalBuild() || accountMarkedInternal;
@@ -176,10 +183,10 @@ function registerAccountMark(client: PostHog): void {
  * the mark may need to be added to the person who is already identified.
  */
 export function markPostHogAccountInternal(userId: string): void {
-  const client = getPostHogClient();
-  if (!client || !userId || identifiedUserId !== userId || accountMarkedInternal) {
+  if (!posthogClient || !userId || identifiedUserId !== userId || accountMarkedInternal) {
     return;
   }
+  const client = posthogClient;
 
   accountMarkedInternal = true;
   registerAccountMark(client);
@@ -188,7 +195,11 @@ export function markPostHogAccountInternal(userId: string): void {
 
 /** Stops PostHog capturing (or resumes it); PostHog remembers the choice across launches. */
 export function setPostHogOptOut(optedOut: boolean): void {
-  const client = getPostHogClient();
+  pendingOptOut = optedOut;
+  if (optedOut && !posthogClient) {
+    return;
+  }
+  const client = posthogClient ?? getPostHogClient();
   if (!client) {
     return;
   }
@@ -200,10 +211,12 @@ export function setPostHogOptOut(optedOut: boolean): void {
 
 /** Returns whether the account being signed out was the team's, for the event that follows. */
 export function resetPostHogUser(): boolean {
-  const client = getPostHogClient();
-  if (!client) {
+  if (!posthogClient) {
+    identifiedUserId = null;
+    accountMarkedInternal = false;
     return false;
   }
+  const client = posthogClient;
 
   const wasInternalAccount = accountMarkedInternal;
   client.reset();
@@ -216,10 +229,10 @@ export function resetPostHogUser(): boolean {
 
 /** Adds properties to every later event (for example lifecycle_state). */
 export function registerPostHogProperties(properties: Record<string, unknown>): void {
-  const client = getPostHogClient();
-  if (!client) {
+  if (!posthogClient) {
     return;
   }
+  const client = posthogClient;
 
   void client.register(toPostHogProperties(sanitizeAnalyticsProperties(properties)));
 }

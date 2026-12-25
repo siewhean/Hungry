@@ -23,6 +23,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import type { DishDetail } from "@/types/domain";
 import { getSingaporeHour } from "@/utils/operatingHours";
+import { foodGroupOf } from "@/features/search/foodTypeGroups";
 
 /** The chips under the search bar. */
 export type DiscoverChipId =
@@ -131,9 +132,16 @@ export function useDiscoverFilters({
   );
   const sortedChips = useMemo(() => {
     // The first chip names the diner's saved needs; a saved halal need already is the Halal chip.
-    const intentChips = profile.dietaryPreferences.includes("halal")
-      ? INTENT_CHIPS.filter((chip) => chip.id !== "halal")
-      : INTENT_CHIPS;
+    const maxBudget = profile.maxDishBudget;
+    const cheapLabel =
+      typeof maxBudget === "number" && Number.isFinite(maxBudget) && maxBudget > 0
+        ? `Under S$${Math.round(maxBudget)}`
+        : undefined;
+    const intentChips = (
+      profile.dietaryPreferences.includes("halal")
+        ? INTENT_CHIPS.filter((chip) => chip.id !== "halal")
+        : INTENT_CHIPS
+    ).map((chip) => (chip.id === "cheap" && cheapLabel ? { ...chip, label: cheapLabel } : chip));
     const baseChips = [
       {
         id: "dietary" as const,
@@ -247,11 +255,21 @@ export function useDiscoverFilters({
           return isLateNightDish(dish, getVenueHours(dish?.venueId));
         }
         if (chipId === "cheap") {
-          return Boolean(dish && dish.price > 0 && dish.price < HOME_CHEAP_PRICE_LIMIT);
+          const cap =
+            typeof profile.maxDishBudget === "number" &&
+            Number.isFinite(profile.maxDishBudget) &&
+            profile.maxDishBudget > 0
+              ? profile.maxDishBudget + 0.01
+              : HOME_CHEAP_PRICE_LIMIT;
+          return Boolean(dish && dish.price > 0 && dish.price < cap);
         }
         if (chipId === "vegetarian") {
-          // Structured flag only, like Halal: "vegetarian" in a name is not a promise.
-          return Boolean(dish?.dietaryFlags.includes("vegetarian"));
+          // Structured flag only, like Halal: "vegetarian" in a name is not a promise. Drinks are
+          // left out so the chip shows food, as the dish list does (owner, 2026-12-16).
+          return Boolean(
+            dish?.dietaryFlags.includes("vegetarian") &&
+            !(dish.foodTypeTag && foodGroupOf(dish.foodTypeTag) === "Drinks"),
+          );
         }
         if (isCategoryChip(chipId)) {
           return matchesHomeCategory(chipId, getLateNightHaystack());

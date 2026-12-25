@@ -46,10 +46,6 @@ function section(overrides: Partial<Parameters<typeof ReviewPortfolioSection>[0]
   return createElement(ReviewPortfolioSection, {
     enabled: false,
     onToggle: noop,
-    hasPhoto: true,
-    felt: {},
-    onFeltChange: noop,
-    onUseGuess: noop,
     visibility: "public",
     onVisibilityChange: noop,
     foodType: "Chicken Rice",
@@ -62,25 +58,21 @@ function section(overrides: Partial<Parameters<typeof ReviewPortfolioSection>[0]
 test("off, the section is only the switch", async () => {
   const view = await render(section());
   assert.ok(view.findByText("Add to my Food Portfolio"));
-  assert.equal(view.findByText("Who can see it"), null);
-  assert.equal(view.findByText("Rate the tastes (optional)"), null);
+  assert.equal(view.findByTestId("review-portfolio-visibility"), null);
+  assert.match(view.text(), /Shows in Reviews only\./);
 });
 
-test("on, it asks for a photo, offers Public or Only me and the best switch naming what it replaces", async () => {
+test("on, it shows destination summary, Public or Only me and the best switch naming what it replaces", async () => {
   const choices: unknown[] = [];
   const view = await render(
     section({
       enabled: true,
-      hasPhoto: false,
-      suggestions: { sweet: 5 },
       currentBest: { dishName: "Hainanese chicken rice", venueName: "Tian Tian" },
       onVisibilityChange: (value) => choices.push(value),
       onMakeBestChange: (value) => choices.push(value),
     }),
   );
-  assert.match(view.text(), /Without one, only the review is posted/);
-  assert.match(view.text(), /0 of 6 rated/);
-  assert.ok(view.findByText("Use our guess for the rest"));
+  assert.match(view.text(), /Shows in Reviews and your Food Portfolio\./);
   assert.equal(view.findByText("Where does it rank?"), null, "no place picker any more");
   assert.ok(view.findByText("Make this my best chicken rice"));
   assert.match(
@@ -94,7 +86,7 @@ test("on, it asks for a photo, offers Public or Only me and the best switch nami
 
 test("Only me hides the best switch and says it earns no points; no dish type, no switch", async () => {
   const onlyMe = await render(section({ enabled: true, visibility: "private" }));
-  assert.match(onlyMe.text(), /It earns no points and can't be one of your bests/);
+  assert.match(onlyMe.text(), /It earns no points and cannot be one of your bests/);
   assert.equal(onlyMe.findByText("Make this my best chicken rice"), null);
   await cleanup();
   const untyped = await render(section({ enabled: true, foodType: undefined }));
@@ -133,18 +125,23 @@ function stubPicks(best: { dishName: string; venueName: string } | null) {
   return dish;
 }
 
-test("the editor is Add a dish: the entry is on by default and a photo is still optional", async () => {
+test("the editor shows words, photos, and Food Portfolio immediately with photo still optional", async () => {
   const dish = stubPicks(null);
   const draft = useReviewDraftStore.getState();
   draft.selectDish(dish.venueId, dish.id);
   draft.setRating(4);
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   await view.settle();
-  assert.ok(view.findByText("Add a dish"));
-  assert.ok(view.findByText("Who can see it"), "on by default");
-  // A photo stays optional (sh, 2026-11-04): without one only the review goes out.
-  assert.match(view.text(), /Without one, only the review is posted/);
-  assert.equal(view.findByLabel("Publish")?.getAttribute("aria-disabled") === "true", false);
+  assert.ok(view.findByText("Photo (optional)"), "photo strip is immediately visible");
+  assert.ok(view.findByText("Your review"), "review box is immediately visible");
+  assert.ok(
+    view.findByTestId("review-portfolio-visibility"),
+    "portfolio card is immediately visible",
+  );
+  // A photo stays optional (sh, 2026-11-04), and the dish still reaches the portfolio.
+  assert.match(view.text(), /Shows in Reviews and your Food Portfolio\./);
+  assert.doesNotMatch(view.text(), /add a photo/i);
+  assert.equal(view.findByLabel("Save rating")?.getAttribute("aria-disabled") === "true", false);
   assert.doesNotMatch(view.text(), /Rate all six tastes/, "tastes are optional");
 });
 
@@ -204,6 +201,30 @@ test("an Only me entry is sent private and never made a best", async () => {
   assert.equal(picks, 0);
 });
 
+test("a dish without a photo still goes to the portfolio, public or Only me", async () => {
+  for (const visibility of ["public", "private"] as const) {
+    const dish = stubPicks(null);
+    const draft = useReviewDraftStore.getState();
+    draft.resetDraft();
+    draft.selectDish(dish.venueId, dish.id);
+    draft.setRating(4);
+    const submitted: SubmitReviewInput[] = [];
+    stub(getHungryService().reviews, "submitReview", async (input) => {
+      submitted.push(input);
+      return { portfolioPostId: "new-post" };
+    });
+    const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+    await view.settle();
+    if (visibility === "private") await view.press(view.findByLabel("Only me"));
+    await view.press(view.findByText(visibility === "private" ? "Publish" : "Save rating"));
+    await view.settle();
+    assert.equal(submitted.length, 1);
+    assert.equal(submitted[0].portfolio?.visibility, visibility);
+    assert.deepEqual(submitted[0].photos, []);
+    await cleanup();
+  }
+});
+
 test("a failed review with its entry keeps the draft and says nothing was posted", async () => {
   const dish = stubPicks(null);
   const draft = useReviewDraftStore.getState();
@@ -240,5 +261,18 @@ test("the Post route hands its dish and stall to the one Add a dish composer", a
   assert.deepEqual(replaced?.args, [
     "ReviewStack",
     { screen: "ReviewMain", params: { dishId: "dish-1", venueId: "venue-1" } },
+  ]);
+});
+
+test("useReviewDraftStore.setCoverPhoto promotes any selected photo to portfolio cover (index 0)", () => {
+  const store = useReviewDraftStore.getState();
+  store.addPhoto("file:///first.jpg");
+  store.addPhoto("file:///second.jpg");
+  store.addPhoto("file:///third.jpg");
+  store.setCoverPhoto("file:///third.jpg");
+  assert.deepEqual(useReviewDraftStore.getState().draft.photos, [
+    "file:///third.jpg",
+    "file:///first.jpg",
+    "file:///second.jpg",
   ]);
 });

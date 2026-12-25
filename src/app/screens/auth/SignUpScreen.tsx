@@ -22,6 +22,8 @@ import {
 } from "@/features/auth/authErrors";
 import { useEmailCodeFirst } from "@/features/auth/useEmailCodeFirst";
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
+import { isValidProfileHandle, suggestProfileHandle } from "@/lib/services/profileHandle";
+import { rememberSignupHandle } from "@/features/profile/pendingProfileIdentity";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import {
@@ -43,6 +45,7 @@ import { AuthScreenShell } from "./AuthScreenShell";
 import { AuthTextLink } from "./AuthTextLink";
 import { DisplayNameField } from "./DisplayNameField";
 import { EmailCodeEntry } from "./EmailCodeEntry";
+import { SignupHandleField } from "./SignupHandleField";
 import { EmailSuggestionHint, useEmailSuggestion } from "./EmailSuggestion";
 import { PasswordRequirements } from "./PasswordRequirements";
 import { ProfileSyncFailureBanner } from "./ProfileSyncFailureBanner";
@@ -96,14 +99,18 @@ export function SignUpScreen({ navigation }: Props) {
   // Inline copy of the last server error, so it is not only a passing toast.
   const [formError, setFormError] = useState<string | null>(null);
   const emailSuggestion = useEmailSuggestion();
+  const usesHostedHandles = getConfiguredDataSource() === "supabase";
+  const [handleDraft, setHandleDraft] = useState<string | null>(null);
   const {
     control,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: { displayName: "", email: "", password: "" },
   });
+  const profileHandle = handleDraft ?? suggestProfileHandle(watch("displayName"));
   const isBusy = isSubmitting || providerInFlight !== null;
 
   useEffect(() => {
@@ -124,7 +131,9 @@ export function SignUpScreen({ navigation }: Props) {
   const handleSignUp = handleSubmit(async (values) => {
     setFormError(null);
     const email = values.email.trim().toLowerCase();
+    if (usesHostedHandles && profileHandle && !isValidProfileHandle(profileHandle)) return;
     try {
+      if (usesHostedHandles) await rememberSignupHandle(profileHandle, email);
       const session = await getHungryService().auth.signUp(
         email,
         values.password,
@@ -317,6 +326,9 @@ export function SignUpScreen({ navigation }: Props) {
                     />
                   )}
                 />
+                {usesHostedHandles ? (
+                  <SignupHandleField value={profileHandle} onChangeText={setHandleDraft} />
+                ) : null}
                 <Controller
                   control={control}
                   name="email"
@@ -445,6 +457,10 @@ export function SignUpScreen({ navigation }: Props) {
                 </View>
               ) : null}
 
+              <AppText variant="bodySmall" tone="secondary">
+                Your profile is public. People can see your reviews and lists. You can change this
+                in Settings.
+              </AppText>
               <Button
                 label={AUTH_COPY.signUp.primaryButton}
                 onPress={handleSignUp}

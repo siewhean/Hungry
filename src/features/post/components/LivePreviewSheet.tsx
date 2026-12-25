@@ -1,7 +1,7 @@
 import React from "react";
 import { View, StyleSheet, ScrollView, Pressable, Dimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { X, Heart, MapPin } from "lucide-react-native";
+import { X, Heart, MapPin } from "@/components/ui/appSymbolIcons";
 import {
   AccessibleImage,
   AppSymbol,

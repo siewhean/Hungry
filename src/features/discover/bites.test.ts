@@ -165,6 +165,42 @@ test("Discover source does not hardcode demo image URL fallbacks", () => {
   }
 });
 
+test("budget collection prioritises food dishes over desserts and drinks", () => {
+  const drink = createBite({
+    id: "b-drink",
+    dishId: "d-drink",
+    dishName: "Iced Kopi",
+    price: 2.2,
+    photoUrl: "https://example.com/kopi.jpg",
+    imageSourceType: "dish",
+  });
+  const dessert = createBite({
+    id: "b-dessert",
+    dishId: "d-dessert",
+    dishName: "Pandan Cake",
+    price: 3.5,
+    photoUrl: "https://example.com/cake.jpg",
+    imageSourceType: "dish",
+  });
+  const main = createBite({
+    id: "b-main",
+    dishId: "d-main",
+    dishName: "Chicken Rice",
+    price: 5.5,
+    photoUrl: "https://example.com/rice.jpg",
+    imageSourceType: "dish",
+  });
+
+  const collections = getDiscoverBiteCollections([drink, dessert, main], {
+    getDishById: () => undefined,
+  });
+
+  assert.deepEqual(
+    collections.budget.map((bite) => bite.dishId),
+    ["d-main", "d-dessert", "d-drink"],
+  );
+});
+
 function createBite(overrides: Partial<Bite>): Bite {
   return {
     id: "bite",

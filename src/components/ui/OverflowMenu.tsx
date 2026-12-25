@@ -8,7 +8,10 @@ import {
   useWindowDimensions,
   type ViewStyle,
 } from "react-native";
+import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 
+import { tapHaptic } from "@/lib/haptics";
+import { EASE_OUT } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol, type AppSymbolName } from "./AppSymbol";
 import { AppText } from "./AppText";
@@ -26,6 +29,9 @@ export type OverflowMenuItem = {
   onPressIn?: () => void;
 };
 
+/** About how tall one row is, to choose whether the menu opens down or up. */
+const MENU_ROW_HEIGHT = 52;
+
 type OverflowMenuProps = {
   items: OverflowMenuItem[];
   /** What a screen reader says for the closed trigger, such as "Open quick access". */
@@ -35,6 +41,11 @@ type OverflowMenuProps = {
   /** The trigger's picture: an icon, plus a badge if there is one. */
   children: ReactNode;
   triggerStyle?: ViewStyle;
+  /**
+   * The trigger sits in a list row: the menu opens in its own layer on the web too, because a
+   * dropdown there is cut off by the row and covered by the next one.
+   */
+  inList?: boolean;
   testID?: string;
 };
 
@@ -44,7 +55,7 @@ type OverflowMenuProps = {
  * trigger and fades in; on the web it is a dropdown with the same items.
  */
 export function OverflowMenu(props: OverflowMenuProps) {
-  return Platform.OS === "web" ? <WebMenu {...props} /> : <PopupMenu {...props} />;
+  return Platform.OS === "web" && !props.inList ? <WebMenu {...props} /> : <PopupMenu {...props} />;
 }
 
 /** The rows of an open menu, shared by the phone popup and the web dropdown. */
@@ -59,6 +70,7 @@ function MenuRows({ items, onSelect }: { items: OverflowMenuItem[]; onSelect: ()
           accessibilityLabel={item.subtitle ? `${item.title}, ${item.subtitle}` : item.title}
           onPressIn={item.onPressIn}
           onPress={() => {
+            tapHaptic();
             onSelect();
             item.onPress();
           }}
@@ -77,7 +89,7 @@ function MenuRows({ items, onSelect }: { items: OverflowMenuItem[]; onSelect: ()
           <AppSymbol
             name={item.symbol}
             size={20}
-            color={item.destructive ? palette.error : palette.text}
+            color={item.destructive ? palette.errorText : palette.text}
           />
           <View style={{ flex: 1, minWidth: 0 }}>
             <AppText
@@ -107,17 +119,24 @@ function PopupMenu({
   openAccessibilityLabel = "Close menu",
   children,
   triggerStyle,
+  inList = false,
   testID,
 }: OverflowMenuProps) {
-  const { colorScheme, componentRadii, palette, shadows } = useHungryTheme();
-  const { width: screenWidth } = useWindowDimensions();
+  const { colorScheme, componentRadii, palette, reducedMotion, shadows } = useHungryTheme();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const triggerRef = useRef<View>(null);
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ top?: number; bottom?: number; right: number } | null>(
+    null,
+  );
   const close = () => setAnchor(null);
   const open = () =>
-    triggerRef.current?.measureInWindow((x, y, width, height) =>
-      setAnchor({ top: y + height + 6, right: Math.max(12, screenWidth - (x + width)) }),
-    );
+    triggerRef.current?.measureInWindow((x, y, width, height) => {
+      const right = Math.max(12, screenWidth - (x + width));
+      const top = y + height + 6;
+      // Near the bottom of the screen the menu opens upwards, so its last item is not cut off.
+      const fitsBelow = top + items.length * MENU_ROW_HEIGHT <= screenHeight - MENU_ROW_HEIGHT;
+      setAnchor(fitsBelow ? { top, right } : { bottom: screenHeight - y + 6, right });
+    });
 
   return (
     <View testID={testID}>
@@ -126,7 +145,7 @@ function PopupMenu({
         accessibilityRole="button"
         accessibilityLabel={anchor ? openAccessibilityLabel : accessibilityLabel}
         accessibilityState={{ expanded: anchor !== null }}
-        hitSlop={10}
+        hitSlop={inList ? 0 : 10}
         onPress={open}
         style={triggerStyle}
       >
@@ -148,7 +167,14 @@ function PopupMenu({
         />
         {anchor ? (
           // The shadow sits on this outer view: an `overflow: hidden` view clips its own shadow.
-          <View
+          <Animated.View
+            entering={
+              reducedMotion
+                ? FadeIn.duration(140)
+                : ZoomIn.duration(170)
+                    .withInitialValues({ transform: [{ scale: 0.95 }] })
+                    .easing(EASE_OUT)
+            }
             accessibilityViewIsModal
             style={{
               ...shadows.floating,
@@ -164,12 +190,14 @@ function PopupMenu({
               position: "absolute",
               right: anchor.right,
               top: anchor.top,
+              bottom: anchor.bottom,
+              transformOrigin: anchor.top === undefined ? "right bottom" : "right top",
             }}
           >
             <View style={{ borderRadius: componentRadii.card, overflow: "hidden" }}>
               <MenuRows items={items} onSelect={close} />
             </View>
-          </View>
+          </Animated.View>
         ) : null}
       </Modal>
     </View>

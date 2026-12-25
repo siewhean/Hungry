@@ -231,6 +231,43 @@ test("people suggestions: rows with a reason, people already shown left out, hid
   assert.ok(reported.some((r) => r.action === "load_people_suggestions"));
 });
 
+test("Home only shows taste suggestions once three eligible diners match", async () => {
+  const suggestion = {
+    userId: "taste-one",
+    displayName: "Mei",
+    tasteMatch: 91,
+    mutualCount: 0,
+    recentActivity: 1,
+    reason: "taste" as const,
+  };
+  const matches = [
+    suggestion,
+    { ...suggestion, userId: "taste-two", displayName: "Arun", tasteMatch: 82 },
+  ];
+  stub(getHungryService().social, "listPeopleSuggestions", async () => [
+    ...matches,
+    { ...suggestion, userId: "not-a-match", tasteMatch: 65 },
+  ]);
+  const section = () =>
+    createElement(PeopleSuggestionsSection, {
+      minimum: 3,
+      tasteMatchesOnly: true,
+      max: 3,
+      onOpen: () => undefined,
+    });
+  const hidden = await render(section());
+  assert.equal(hidden.findByTestId("people-suggestions"), null);
+  await hidden.unmount();
+
+  stub(getHungryService().social, "listPeopleSuggestions", async () => [
+    ...matches,
+    { ...suggestion, userId: "taste-three", displayName: "Aisha", tasteMatch: 79 },
+  ]);
+  const visible = await render(section());
+  assert.ok(visible.findByTestId("people-suggestions"));
+  assert.ok(visible.findByTestId("people-suggestion-taste-three"));
+});
+
 test("people suggestions are not asked for when signed out", async () => {
   useSessionStore.setState({ isAuthenticated: false });
   let calls = 0;

@@ -2,14 +2,17 @@ import { WEB_BASE_URL } from "@/constants/links";
 import {
   BROWSE_ALL_FILTER,
   CUISINE_FILTERS,
+  DIETARY_FILTER_FLAGS,
   BUDGET_FILTER,
   BUDGET_MAX_PRICE,
   BROWSE_FILTER_IDS,
   isBrowseFilterId,
+  parseBudgetCapFromFilter,
   parseFilterIds,
   toggleFilterId,
   type BrowseFilterId,
 } from "@/features/search/browseFilters";
+import { formatDistanceLabel } from "@/features/discovery/distanceLabel";
 import {
   CATALOG_MATCH_COUNT_CAP,
   CATALOG_QUERY_MAX_CHARS,
@@ -136,13 +139,17 @@ export function buildBrowseRequest(input: BrowseRequestInput): CatalogPageReques
     ...(input.parsed?.dietary ?? []),
     ...(mood?.dietaryFlags ?? []),
   ]);
-  if (input.filters.includes("Halal")) dietaryFlags.add("halal");
-  // The Under S$6 chip and a typed cap both apply: the lower one wins.
-  const caps = [
-    input.filters.includes(BUDGET_FILTER) ? BUDGET_MAX_PRICE : undefined,
-    input.parsed?.maxPrice,
-    mood?.maxPrice,
-  ].filter((cap): cap is number => cap !== undefined);
+  for (const id of input.filters) {
+    const flag = DIETARY_FILTER_FLAGS[id];
+    if (flag) dietaryFlags.add(flag);
+  }
+  // Dynamic budget chip (e.g. Under S$6 or onboarding maxDishBudget) and typed cap both apply: the lower one wins.
+  const chipBudgetCaps = input.filters
+    .map((id) => (id === BUDGET_FILTER ? BUDGET_MAX_PRICE : parseBudgetCapFromFilter(id)))
+    .filter((cap): cap is number => cap !== undefined);
+  const caps = [...chipBudgetCaps, input.parsed?.maxPrice, mood?.maxPrice].filter(
+    (cap): cap is number => cap !== undefined,
+  );
   return {
     query: query || undefined,
     coordinate: input.coordinate,
@@ -163,7 +170,7 @@ export function buildBrowseRequest(input: BrowseRequestInput): CatalogPageReques
 
 /** "120 m" under a kilometre, "2.4 km" above. */
 export function formatBrowseDistance(meters: number) {
-  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
+  return formatDistanceLabel(meters) ?? `${Math.round(meters)} m`;
 }
 
 export type BrowseItem = CatalogRawDishCard | CatalogRawVenueCard;
@@ -245,21 +252,22 @@ export function cardAccessibilityLabel(mode: BrowseMode, item: BrowseItem): stri
 }
 
 /**
- * The stall card's price line: the best dish for the typed query ("Signature Laksa · S$6.00"), else
- * the typical price of its mains ("Mains around S$5.00"). Drinks and sides do not count towards it.
+ * The stall card's price line: the typical price of its mains ("Mains around S$5.00").
+ * Drinks, sides, and individual matched menu items are not shown here.
  */
 export function stallCardDetail(stall: CatalogRawVenueCard): string | undefined {
-  if (stall.matchedDish) {
-    const price = priceLabel(stall.matchedDish.price);
-    return price ? `${stall.matchedDish.name} · ${price}` : stall.matchedDish.name;
-  }
   const mains = priceLabel(stall.mainPrice);
   return mains ? `Mains around ${mains}` : undefined;
 }
 
-/** The stall card's photo: its own, else the dish that matched the query, else its top dish. */
+/** The stall card's photo: its logo, else its own photo, else the dish that matched the query, else its top dish. */
 export function stallCardImage(stall: CatalogRawVenueCard): string | undefined {
-  return stall.imageUrl ?? stall.matchedDish?.imageUrl ?? stall.representativeDish?.imageUrl;
+  return (
+    stall.logoUrl ??
+    stall.imageUrl ??
+    stall.matchedDish?.imageUrl ??
+    stall.representativeDish?.imageUrl
+  );
 }
 
 /** The card's second line: "Stall · Hawker centre" for dishes, the hawker centre for stalls. */
@@ -269,7 +277,7 @@ export function cardSubtitle(mode: BrowseMode, item: BrowseItem): string {
     return dish.buildingName ? `${dish.venueName} · ${dish.buildingName}` : dish.venueName;
   }
   const stall = item as CatalogRawVenueCard;
-  return stall.buildingName ?? stall.representativeDish?.name ?? "";
+  return stall.buildingName ?? "";
 }
 
 /** The rating pill: "4.5 (120)", only when there is a rating and at least one review. */
@@ -290,12 +298,15 @@ export function describeResultsSummary(input: {
   query?: string;
   placeName?: string;
   widened: boolean;
+  /** Location is off, so "near" means near the centre of Singapore, not near the diner. */
+  fromCentre?: boolean;
 }): string {
   const found = describeMatchCount(input.count, input.mode);
   const count = input.hasQuery && input.query ? `${found} for “${input.query}”` : found;
   if (input.placeName !== undefined) return `${count} at ${input.placeName}`;
   if (input.hasQuery) return count;
-  return `${count}${input.widened ? " in Singapore" : " within 3 km"}`;
+  if (input.widened) return `${count} in Singapore`;
+  return `${count} ${input.fromCentre ? "near central Singapore" : "within 3 km"}`;
 }
 
 /** "12 dishes", "1 stall", "100+ dishes"; the server caps the count at 100. */

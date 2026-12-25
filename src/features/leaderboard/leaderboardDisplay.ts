@@ -28,6 +28,7 @@ export const PORTFOLIO_POINT_RULES: readonly { label: string; points: string }[]
   { label: "A note of 80 characters or more, or a rating", points: "+3" },
   { label: "Post without a photo or a stall (off the board)", points: "2" },
   { label: "Achievement tier reached", points: "15 to 120" },
+  { label: "Verified visit, up to once per stall each day", points: "5, then 2.5 and 1.25" },
 ];
 
 export const PORTFOLIO_POINT_LIMITS =
@@ -74,6 +75,8 @@ export function portfolioPointsLabel(entry: PortfolioPointsEntry): string {
       return "First photo of this dish";
     case "rich_post":
       return "Detailed post";
+    case "verified_visit":
+      return "Verified stall visit";
     case "achievement": {
       const title = BOARD_ACHIEVEMENT_TITLES[entry.achievementId ?? ""] ?? "Achievement";
       return entry.tier ? `${title}, tier ${entry.tier}` : title;
@@ -84,8 +87,8 @@ export function portfolioPointsLabel(entry: PortfolioPointsEntry): string {
 }
 
 export function portfolioPointsValue(entry: PortfolioPointsEntry): string {
-  const whole = Math.round(entry.points);
-  return entry.voided ? "Removed" : `+${whole}`;
+  const points = entry.kind === "verified_visit" ? entry.points : Math.round(entry.points);
+  return entry.voided ? "Removed" : `+${points}`;
 }
 
 /** "3 of 6 credited posts today", or the cap reached. */

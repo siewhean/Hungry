@@ -1,0 +1,352 @@
+[
+  {
+    "slug": "classic",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.017,
+      0.017,
+      0.019,
+      0.017
+    ]
+  },
+  {
+    "slug": "classic",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      1.18,
+      1.168,
+      1.297,
+      1.18
+    ]
+  },
+  {
+    "slug": "burger",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.017,
+      0.016,
+      0.019,
+      0.016
+    ]
+  },
+  {
+    "slug": "burger",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      2.388,
+      2.394,
+      2.521,
+      2.386
+    ]
+  },
+  {
+    "slug": "sushi",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.016,
+      0.016,
+      0.017,
+      0.016
+    ]
+  },
+  {
+    "slug": "sushi",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      3.142,
+      3.134,
+      3.253,
+      3.133
+    ]
+  },
+  {
+    "slug": "dumpling",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 3,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.016,
+      0.016,
+      0.017,
+      0.016
+    ]
+  },
+  {
+    "slug": "dumpling",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 3,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      1.85,
+      1.852,
+      1.951,
+      1.846
+    ]
+  },
+  {
+    "slug": "taco",
+    "tier": "full",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      0.016,
+      0.016,
+      0.017,
+      0.016
+    ]
+  },
+  {
+    "slug": "taco",
+    "tier": "compact",
+    "history": [
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle",
+      "React",
+      "Idle",
+      "Wave",
+      "Idle",
+      "Wink",
+      "Idle",
+      "Cheer",
+      "Idle"
+    ],
+    "autoTestSeconds": 24,
+    "maxSilhouetteDelta": 1,
+    "plantedToeRange": [
+      463,
+      464
+    ],
+    "meanErrors": [
+      3.456,
+      3.45,
+      3.554,
+      3.456
+    ]
+  }
+]

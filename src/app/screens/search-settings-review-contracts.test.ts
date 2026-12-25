@@ -16,11 +16,9 @@ test("search grid: load-more retry, stable location, analytics and labelled cont
   assert.match(grid, /setLoadMoreFailed\(true\)/);
   assert.match(grid, /Couldn't load more\./);
   assert.match(grid, /roundCoordinate\(effectiveCoordinate\.latitude\)/);
-  // Sign-in only: the grid loads for a signed-in user, so loading depends on isAuthenticated.
-  assert.match(
-    grid,
-    /\[\s*coordinate,\s*filters,\s*isAuthenticated,\s*mode,\s*mood,\s*parsedFilters,\s*foodTypes,\s*place,\s*query,\s*requestKey,\s*service,\s*sort,\s*widenRadius,\s*\]/,
-  );
+  assert.match(grid, /if \(!isAuthenticated \|\| supplementalSearch\) return;/);
+  assert.match(grid, /const request = applySingaporeSearchScope\(/);
+  assert.match(grid, /if \(requestVersion\.current !== version\) return;/);
   assert.doesNotMatch(grid, /\[currentLocation, (isAuthenticated, )?mode/);
   for (const event of [
     "search_query",
@@ -40,9 +38,9 @@ test("search grid: load-more retry, stable location, analytics and labelled cont
   assert.doesNotMatch(grid, /OPEN_NOW_FILTER|openOnly:/);
   assert.match(
     read("src/features/search/browseGrid.ts"),
-    /input\.filters\.includes\(BUDGET_FILTER\) \? BUDGET_MAX_PRICE : undefined/,
+    /id === BUDGET_FILTER \? BUDGET_MAX_PRICE : parseBudgetCapFromFilter\(id\)/,
   );
-  assert.match(grid, /Location is off, so distances are from central Singapore\./);
+  assert.match(grid, /Use my location\. Distances are hidden because location is off/);
   assert.doesNotMatch(grid, /fontSize: 10/);
 });
 

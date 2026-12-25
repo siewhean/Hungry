@@ -1,11 +1,11 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, PanResponder, Pressable, View } from "react-native";
-import { Heart, X } from "lucide-react-native";
+import { Heart, X } from "@/components/ui/appSymbolIcons";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button, Card } from "@/components/ui";
+import { AppText, Button, Card, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { dishFitChips } from "@/features/onboarding/dishFit";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
@@ -43,6 +43,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [index, setIndex] = useState(0);
+  const [heartCount, setHeartCount] = useState(0);
   const x = useRef(new Animated.Value(0)).current;
   const busyRef = useRef(false);
 
@@ -76,6 +77,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
     if (liked) confirmHaptic();
     else selectHaptic();
     useOnboardingAnswersStore.getState().recordSwipe(dish.id, liked);
+    if (liked) setHeartCount((count) => count + 1);
     const finish = () => {
       x.setValue(0);
       busyRef.current = false;
@@ -89,7 +91,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
     Animated.timing(x, {
       toValue: liked ? FLY_OFF_DISTANCE : -FLY_OFF_DISTANCE,
       duration: FLY_OFF_MS,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start(finish);
   };
 
@@ -101,14 +103,25 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
-        onPanResponderMove: Animated.event([null, { dx: x }], { useNativeDriver: false }),
+        onPanResponderMove: Animated.event([null, { dx: x }], { useNativeDriver: true }),
         onPanResponderRelease: (_event, gesture) => {
-          if (gesture.dx > SWIPE_DISTANCE) decideRef.current(true);
-          else if (gesture.dx < -SWIPE_DISTANCE) decideRef.current(false);
-          else Animated.spring(x, { toValue: 0, useNativeDriver: false }).start();
+          if (gesture.dx > SWIPE_DISTANCE || gesture.vx > 0.6) decideRef.current(true);
+          else if (gesture.dx < -SWIPE_DISTANCE || gesture.vx < -0.6) decideRef.current(false);
+          else
+            Animated.spring(x, {
+              toValue: 0,
+              damping: 26,
+              stiffness: 260,
+              useNativeDriver: true,
+            }).start();
         },
         onPanResponderTerminate: () => {
-          Animated.spring(x, { toValue: 0, useNativeDriver: false }).start();
+          Animated.spring(x, {
+            toValue: 0,
+            damping: 26,
+            stiffness: 260,
+            useNativeDriver: true,
+          }).start();
         },
       }),
     [x],
@@ -131,6 +144,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
         small
         pose="thinking"
         lineId="swipe"
+        reactionKey={heartCount}
         text="Would you eat this? Swipe right for yes, left for no."
       />
 
@@ -206,7 +220,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
             </Card>
           </Animated.View>
           <View style={{ flexDirection: "row", justifyContent: "center", gap: spacing[6] }}>
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`Not for me, ${dish.name}`}
               onPress={() => decide(false)}
@@ -222,14 +236,14 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
               }}
             >
               <AppSymbol name="xmark" fallback={X} size={28} color={palette.textMuted} />
-            </Pressable>
-            <Pressable
+            </PressableScale>
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`Love it, ${dish.name}`}
               onPress={() => decide(true)}
               style={{
                 alignItems: "center",
-                backgroundColor: palette.orange,
+                backgroundColor: palette.orangeControl,
                 borderRadius: radii.pill,
                 height: 64,
                 justifyContent: "center",
@@ -241,9 +255,9 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
                 fallback={Heart}
                 filled
                 size={28}
-                color={palette.surface}
+                color={palette.textOnPrimary}
               />
-            </Pressable>
+            </PressableScale>
           </View>
         </>
       ) : null}

@@ -758,6 +758,21 @@ test("R4-ONB-3: a draft older than a day is dropped", async () => {
 
 // ─── Welcome > Sign in > Create account (R4-ONB-4) ──────────────────────────────────────────────
 
+test("guest budget selection has a visible check and matching radio state", async () => {
+  const view = await renderScreen(WelcomeScreen as never, {
+    name: "OnboardingWelcome",
+    navigation: createFakeNavigation(),
+  });
+  await view.press(view.findByText("Look around first"));
+  assert.equal(view.findByLabel("Price per dish")?.getAttribute("role"), "radiogroup");
+  assert.ok(view.findByText("✓ Any price"));
+  await view.press(view.findByLabel("Up to S$5"));
+  assert.ok(view.findByText("✓ Up to S$5"));
+  assert.equal(view.findByText("✓ Any price"), null);
+  assert.equal(view.findByLabel("Up to S$5")?.getAttribute("aria-checked"), "true");
+  assert.equal(view.findByLabel("Any price")?.getAttribute("aria-checked"), "false");
+});
+
 test("R4-ONB-4: Welcome's Sign in stores the intent and leaves onboarding open", async () => {
   const navigation = createFakeNavigation();
   const view = await renderScreen(WelcomeScreen as never, {

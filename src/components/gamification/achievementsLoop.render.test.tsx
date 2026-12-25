@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
-import { User } from "lucide-react-native";
+import { User } from "@/components/ui/appSymbolIcons";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { AchievementBadgeArt, medalMetal } from "@/components/gamification/AchievementBadgeArt";
@@ -513,7 +513,7 @@ test("the Profile tab draws a ring only when there is progress to show", async (
   assert.notEqual(await html({ ringFraction: 0.5 }), plain, "progress draws the ring");
 });
 
-test("an achievement card opens a pop-up with every level and what earns it, and it closes again", async () => {
+test("an achievement card opens a pop-up with every level and what earns it, triggers CTAs and pin toggles, and closes again", async () => {
   const rows = computeAchievements({
     triedDishes: 12,
     distinctCentres: 1,
@@ -526,19 +526,41 @@ test("an achievement card opens a pop-up with every level and what earns it, and
     tasteLeads: 0,
     foodTypes: 0,
   });
-  const view = await render(createElement(AchievementsSection, { rows }));
+  let actionClicked = "";
+  let pinToggled = "";
+  const view = await render(
+    createElement(AchievementsSection, {
+      rows,
+      pinnedIds: [],
+      onActionPress: (r) => {
+        actionClicked = r.id;
+      },
+      onTogglePin: (id) => {
+        pinToggled = id;
+      },
+    }),
+  );
   assert.equal(view.findByTestId("achievement-detail-dish-collector"), null, "closed at first");
 
-  await view.press(view.findByLabel(/^Dish collector, level 1 of 4/));
+  await view.press(view.findByLabel(/^Dish collector, level 2 of 5/));
   assert.ok(view.findByTestId("achievement-detail-dish-collector"), "the details pop up");
   assert.ok(view.text().includes("Try 10 different dishes"));
   assert.ok(view.text().includes("Try 100 different dishes"));
-  assert.ok(view.findByLabel("Level 1, Try 10 different dishes, reached"));
-  assert.ok(view.findByLabel("Level 2, Try 25 different dishes, not yet"));
-  assert.ok(view.text().includes("13 more dishes to reach level 2."));
+  assert.ok(view.findByLabel("Level 2, Try 10 different dishes, reached"));
+  assert.ok(view.findByLabel("Level 3, Try 25 different dishes, not yet"));
+  assert.ok(view.text().includes("13 more dishes to reach level 3."));
 
-  await view.press(view.findByLabel("Close Dish collector"));
-  assert.equal(view.findByTestId("achievement-detail-dish-collector"), null, "closes again");
+  await view.press(view.findByTestId("achievement-pin-dish-collector")!);
+  assert.equal(pinToggled, "dish-collector");
+
+  await view.press(view.findByTestId("achievement-cta-dish-collector")!);
+  assert.equal(actionClicked, "dish-collector");
+  assert.equal(view.findByTestId("achievement-detail-dish-collector"), null, "closes on CTA");
+
+  // Filter chips filter the list cleanly
+  await view.press(view.findByTestId("achievements-filter-completed")!);
+  assert.ok(view.text().includes("No fully mastered milestones yet"));
+  await view.press(view.findByTestId("achievements-filter-all")!);
 });
 
 test("tapping outside the pop-up closes it", async () => {

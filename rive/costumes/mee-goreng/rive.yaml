@@ -1,0 +1,4 @@
+name: munchy-mee-goreng
+logs:
+  file: build/rive.log
+  problems: build/problems.log

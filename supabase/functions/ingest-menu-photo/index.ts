@@ -9,6 +9,7 @@ type JsonObject = Record<string, unknown>;
 interface ExtractionDish {
   name: string;
   price: number | null;
+  section?: string | null;
   modifiers: string[];
   extraction_confidence: number;
 }
@@ -102,23 +103,45 @@ function parsePrice(raw: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function normalizeSection(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim().slice(0, 32);
+  if (cleaned.length < 2 || /^\d+(?:[.,]\d+)?$/.test(cleaned)) return null;
+  return cleaned;
+}
+
 function fallbackExtract(text: string): ExtractionDish[] {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length >= 3);
+    .filter((line) => line.length >= 2);
 
   const extracted: ExtractionDish[] = [];
-  for (const line of lines.slice(0, 25)) {
+  let currentSection: string | null = null;
+  for (let i = 0; i < lines.length && extracted.length < 25; i += 1) {
+    const line = lines[i];
     const price = parsePrice(line);
     const name = line
       .replace(/S?\$?\s*\d+(?:\.\d{1,2})?/gi, "")
       .replace(/[.]{2,}/g, " ")
       .trim();
     if (name.length < 2) continue;
+
+    // A short unpriced line followed by a priced item is treated as the menu section heading.
+    if (price === null && name.length <= 32) {
+      const hasUpcomingPricedLine = lines
+        .slice(i + 1, i + 4)
+        .some((nextLine) => parsePrice(nextLine) !== null);
+      if (hasUpcomingPricedLine) {
+        currentSection = normalizeSection(name);
+        continue;
+      }
+    }
+
     extracted.push({
       name,
       price,
+      ...(currentSection ? { section: currentSection } : {}),
       modifiers: [],
       extraction_confidence: price !== null ? 0.72 : 0.56,
     });
@@ -190,7 +213,7 @@ async function runLlmExtraction(apiKey: string, text: string): Promise<Extractio
             parts: [
               {
                 text:
-                  "Extract menu items from OCR text. Return ONLY strict JSON array with fields: name (string), price (number|null), modifiers (string[]), extraction_confidence (0..1). OCR text:\n" +
+                  "Extract menu items from OCR text. Return ONLY strict JSON array with fields: name (string), price (number|null), section (string|null — exact menu section heading above the dish as printed, or null), modifiers (string[]), extraction_confidence (0..1). OCR text:\n" +
                   text,
               },
             ],
@@ -220,6 +243,7 @@ async function runLlmExtraction(apiKey: string, text: string): Promise<Extractio
       .map((item) => ({
         name: String(item?.name ?? "").trim(),
         price: typeof item?.price === "number" ? item.price : null,
+        section: normalizeSection(item?.section),
         modifiers: Array.isArray(item?.modifiers)
           ? item.modifiers.map((m) => String(m).trim()).filter(Boolean)
           : [],
@@ -433,6 +457,14 @@ serveWithSentry("ingest-menu-photo", async (request) => {
         continue;
       }
 
+      const modifiers = [...dish.modifiers];
+      if (
+        dish.section &&
+        !modifiers.some((item) => item.toLowerCase().startsWith("section:"))
+      ) {
+        modifiers.push(`section:${dish.section}`);
+      }
+
       newDrafts.push({
         venue_id: processingSubmission.venue_id,
         building_id: processingSubmission.building_id,
@@ -440,7 +472,7 @@ serveWithSentry("ingest-menu-photo", async (request) => {
         name: dish.name,
         name_normalized: normalizedName,
         price_cents: toPriceCents(dish.price),
-        modifiers: dish.modifiers,
+        modifiers,
         ocr_raw_text: ocrText,
         extraction_confidence: clampConfidence(dish.extraction_confidence),
         review_status: "pending",

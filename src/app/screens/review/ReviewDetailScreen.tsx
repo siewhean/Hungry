@@ -39,7 +39,7 @@ import { ReviewShareStudioModal } from "@/components/share/ReviewShareStudio";
 import { webShareUrl } from "@/constants/links";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useOwnReviewEditor } from "@/features/profile/useOwnReviewEditor";
-import { shareLink } from "@/features/share/messagingShare";
+import { shareReviewLink } from "@/features/review/shareReviewLink";
 import { canShareCardImage } from "@/features/share/shareCardImage";
 import { reportError } from "@/lib/monitoring/reportError";
 import {
@@ -179,10 +179,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
     setState("loading");
     setAttempt((current) => current + 1);
   }, []);
-  const goHome = useCallback(
-    () => navigation.navigate("MainTabs", { screen: "Review" }),
-    [navigation],
-  );
+  const goHome = useCallback(() => navigation.navigate("Reviews"), [navigation]);
   const refreshSafety = useCallback(() => setSafetyVersion((current) => current + 1), []);
 
   const ownReviewEditor = useOwnReviewEditor({
@@ -205,7 +202,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
   const portfolioLabels = useReviewPortfolioLabels(review ? [review.id] : []);
   const portfolioLabel = review ? portfolioLabels.get(review.id) : undefined;
   const hidden = review && isContentHiddenForSession({ id: review.id, authorId: review.authorId });
-  const isOwn = Boolean(review?.authorId && review.authorId === viewerId);
+  const isOwn = Boolean(viewerId && review?.authorId && review.authorId === viewerId);
   const returnRoute = useMemo(() => ({ name: "ReviewDetail", params: { reviewId } }), [reviewId]);
 
   const openMenu = useCallback(() => {
@@ -240,6 +237,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
     return (
       <Screen title="Review">
         <EmptyState
+          kind="error"
           title="Couldn't load this review"
           body="Check your connection and try again."
           ctaLabel="Try again"
@@ -275,18 +273,15 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
   })}${review.editedAt ? " · edited" : ""}`;
 
   const shareLinkOnly = () =>
-    shareLink(
+    shareReviewLink(
       {
-        kind: "review",
-        id: review.id,
-        message: `${review.authorName} reviewed ${entry.dishName} at ${entry.venueName} on Hungry`,
-        url: webShareUrl("review", review.id),
+        reviewId: review.id,
+        authorName: review.authorName,
+        dishName: entry.dishName,
+        venueName: entry.venueName,
       },
-      "system_share",
-    ).catch((error: unknown) => {
-      reportError(error, { screen: "ReviewDetailScreen", action: "share_review" });
-      showToast({ message: "Couldn't open sharing. Try again.", tone: "warning" });
-    });
+      "ReviewDetailScreen",
+    );
   // Your own review shares as a picture card (Strava style); someone else's review as a link,
   // so nobody's photo lands on a stranger's Story. Builds without the picture modules share links.
   const shareReview = () => {
@@ -375,7 +370,19 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
 
         {portfolioLabel ? (
           <View style={{ alignItems: "flex-start" }}>
-            <PortfolioLabel label={portfolioLabel} authorName={review.authorName} />
+            <PortfolioLabel
+              label={portfolioLabel}
+              authorName={review.authorName}
+              onPress={
+                review.authorId
+                  ? () =>
+                      navigation.navigate("UserProfile", {
+                        authorId: review.authorId,
+                        authorName: review.authorName,
+                      })
+                  : undefined
+              }
+            />
           </View>
         ) : null}
 
@@ -388,7 +395,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           key={review.id}
           review={review}
           isOwn={isOwn}
-          rating={review.rating}
+          rating={review.rating > 0 ? review.rating : undefined}
           returnRoute={returnRoute}
           onRemoved={refreshSafety}
         />
@@ -427,7 +434,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           ) : null}
         </View>
 
-        <AppText variant="body">{review.text}</AppText>
+        {review.text.trim() ? <AppText variant="body">{review.text}</AppText> : null}
 
         {review.tags.length > 0 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
@@ -477,12 +484,23 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           <Button
             label="I had this too"
             variant="secondary"
-            onPress={() =>
+            onPress={() => {
+              if (
+                !requireAccount("Sign in to review this dish.", {
+                  name: "ReviewStack",
+                  params: {
+                    screen: "ReviewMain",
+                    params: { dishId: entry.dishId, venueId: entry.venueId || undefined },
+                  },
+                })
+              ) {
+                return;
+              }
               navigation.navigate("ReviewStack", {
                 screen: "ReviewMain",
                 params: { dishId: entry.dishId, venueId: entry.venueId || undefined },
-              })
-            }
+              });
+            }}
           />
         )}
       </View>

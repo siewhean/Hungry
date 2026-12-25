@@ -23,7 +23,6 @@ export const KNOWN_RENDER_ERRORS: Record<KnownRenderError, { pattern: RegExp; wh
 
 export type ParamKey =
   | "postRoute"
-  | "catalogDish"
   | "checklist"
   | "checklistPicker"
   | "dish"
@@ -38,8 +37,10 @@ export type ParamKey =
   | "stallVisited"
   | "story"
   | "otherUser"
+  | "publicHandle"
   | "tasteCompare"
-  | "placePeople";
+  | "placePeople"
+  | "weeklyRecap";
 
 export interface ScreenRow {
   name: string;
@@ -98,13 +99,6 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     file: "src/app/screens/auth/SignUpScreen.tsx",
     scenario: "user",
     expect: /Create account/,
-  },
-  {
-    name: "CatalogRawDetailScreen",
-    file: "src/app/screens/catalog/CatalogRawDetailScreen.tsx",
-    scenario: "user",
-    expect: /Chicken Rice/,
-    params: "catalogDish",
   },
   {
     name: "ChecklistDetailScreen",
@@ -200,13 +194,26 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "DecideForMeResultScreen",
     file: "src/app/screens/discover/DecideForMeResultScreen.tsx",
     scenario: "user",
-    expect: /Breakfast|Lunch|Tea time|Dinner|Supper/,
+    expect: /Decide for me|Breakfast|Lunch|Tea time|Dinner|Supper/,
+  },
+  {
+    name: "AdaptiveTasteQuizScreen",
+    file: "src/app/screens/discover/AdaptiveTasteQuizScreen.tsx",
+    scenario: "user",
+    expect: /Taste quiz|Quiz unavailable/,
+  },
+  {
+    name: "ProfileHandleLinkScreen",
+    file: "src/app/screens/profile/ProfileHandleLinkScreen.tsx",
+    scenario: "guest",
+    expect: /This invite is unavailable|Opening invite/,
+    params: "publicHandle",
   },
   {
     name: "DiscoverHomeScreen",
     file: "src/app/screens/discover/DiscoverHomeScreen.tsx",
     scenario: "user",
-    expect: /Choose where you are|You are at|Picks across/,
+    expect: /Showing food in|You are at|Dishes near you/,
   },
   {
     name: "DiscoverEntryScreen",
@@ -214,7 +221,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     scenario: "user",
     // Mock mode renders DiscoverHomeScreen; the Supabase branch (live feed, offline hand-off)
     // is covered in src/app/screens/discover/DiscoverEntryScreen.render.test.tsx.
-    expect: /Choose where you are|You are at|Picks across/,
+    expect: /Showing food in|You are at|Dishes near you/,
   },
   {
     name: "HomeOfflineScreen",
@@ -425,7 +432,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "OnboardingMealPicksScreen",
     file: "src/app/screens/onboarding/OnboardingMealPicksScreen.tsx",
     scenario: "user",
-    expect: /Want a nudge before/,
+    expect: /Want a dish pick before/,
   },
   {
     name: "OnboardingMealTimesScreen",
@@ -455,13 +462,14 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "OnboardingPriceScreen",
     file: "src/app/screens/onboarding/OnboardingPriceScreen.tsx",
     scenario: "user",
-    expect: /most you.d happily pay/,
+    expect: /What would you pay for one dish/,
   },
   {
     name: "OnboardingResultsScreen",
     file: "src/app/screens/onboarding/OnboardingResultsScreen.tsx",
     scenario: "user",
-    expect: /Here is what I would eat first|Your picks will show up on Home/,
+    expect:
+      /Finding your first picks|Here is what I would eat first|Your picks will show up on Home/,
   },
   {
     name: "OnboardingSwipeScreen",
@@ -579,6 +587,12 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     expect: /Edit profile/,
   },
   {
+    name: "SavedTabScreen",
+    file: "src/app/screens/profile/FavouritesScreen.tsx",
+    scenario: "user",
+    expect: /Saved.*Tried.*Lists/,
+  },
+  {
     name: "FavouritesScreen",
     file: "src/app/screens/profile/FavouritesScreen.tsx",
     scenario: "user",
@@ -667,6 +681,13 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     file: "src/app/screens/profile/MissionsScreen.tsx",
     scenario: "user",
     expect: /Weekly missions/,
+  },
+  {
+    name: "WeeklyRecapScreen",
+    file: "src/app/screens/profile/WeeklyRecapScreen.tsx",
+    scenario: "user",
+    params: "weeklyRecap",
+    expect: /Your week in food/,
   },
   {
     name: "PassportScreen",
@@ -772,7 +793,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "ReviewScreen",
     file: "src/app/screens/review/ReviewScreen.tsx",
     scenario: "user",
-    expect: /Add a dish|Write a review/,
+    expect: /Your review/,
   },
   {
     name: "DishSearchScreen",
@@ -821,5 +842,23 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     file: "src/app/screens/wheel/WheelSpinScreen.tsx",
     scenario: "user",
     expect: /This wheel has ended/,
+  },
+  {
+    name: "TasteEvalLabScreen",
+    file: "src/app/screens/dev/TasteEvalLabScreen.tsx",
+    scenario: "user",
+    expect: /Taste Eval Lab|Taste/i,
+  },
+  {
+    name: "HungryPlusPaywallRouteScreen",
+    file: "src/app/screens/paywall/HungryPlusPaywallRouteScreen.tsx",
+    scenario: "user",
+    expect: /Hungry\+|Munchy|Bao/i,
+  },
+  {
+    name: "MascotCustomisationScreen",
+    file: "src/app/screens/profile/MascotCustomisationScreen.tsx",
+    scenario: "user",
+    expect: /Wardrobe|Bao|Classic Bao/i,
   },
 ];

@@ -8,6 +8,7 @@ import {
   helpfulStateFor,
   reviewHelpfulState,
   toggleReviewHelpful,
+  type ReviewHelpfulState,
 } from "@/features/review/reviewHelpful";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { confirmHaptic, selectHaptic, tapHaptic } from "@/lib/haptics";
@@ -27,6 +28,56 @@ import { AppSymbol, AppText } from "../ui";
 const submitHelpfulVote = createHelpfulVoteQueue((reviewId, helpful) =>
   getHungryService().reviews.setReviewHelpful(reviewId, helpful),
 );
+
+type LikeableReview = Pick<Review, "id" | "helpfulCount" | "viewerFoundHelpful">;
+
+/** One review's like (stored as its helpful vote): the state on screen and the tap that flips it. */
+export function useReviewLike(
+  review: LikeableReview,
+  returnRoute: PendingRoute,
+  /** Told of every change, rollbacks included, by a list that has to remember it. */
+  onChange?: (state: ReviewHelpfulState) => void,
+) {
+  const requireAccount = useRequireAccount();
+  const showToast = useUIStore((state) => state.showToast);
+  const [liked, setLiked] = useState(() => reviewHelpfulState(review));
+  // The vote the server last confirmed, so a failure rolls back to it, not to the last tap.
+  const [confirmed, setConfirmed] = useState(() => reviewHelpfulState(review));
+  // A page refetch (ReviewDetail on focus) brings a newer count or vote: take it, unless a vote
+  // of ours is still on its way, whose result would be overwritten.
+  const [pendingVotes, setPendingVotes] = useState(0);
+  const loadedKey = `${review.helpfulCount ?? 0}:${review.viewerFoundHelpful ?? false}`;
+  const [seededKey, setSeededKey] = useState(loadedKey);
+  if (loadedKey !== seededKey) {
+    setSeededKey(loadedKey);
+    if (pendingVotes === 0) {
+      const fresh = reviewHelpfulState(review);
+      setLiked(fresh);
+      setConfirmed(fresh);
+    }
+  }
+
+  const onLikePress = () => {
+    if (!requireAccount("Sign in to mark reviews helpful.", returnRoute)) return;
+    const previous = liked;
+    const next = toggleReviewHelpful(previous);
+    if (next.helpful) confirmHaptic();
+    else tapHaptic();
+    setLiked(next);
+    onChange?.(next);
+    trackAnalyticsEvent("review_helpful_toggled", { review_id: review.id, helpful: next.helpful });
+    setPendingVotes((count) => count + 1);
+    void submitHelpfulVote(review.id, next.helpful, previous.helpful, (serverHelpful) => {
+      const restored = helpfulStateFor(confirmed, serverHelpful);
+      setLiked(restored);
+      onChange?.(restored);
+      showToast({ message: "Could not save your vote. Try again.", tone: "warning" });
+    }).finally(() => {
+      setPendingVotes((count) => count - 1);
+    });
+  };
+  return { liked, onLikePress };
+}
 
 interface ReviewReaderActionsProps {
   review: Pick<Review, "id" | "authorId" | "authorName" | "helpfulCount" | "viewerFoundHelpful">;
@@ -54,42 +105,9 @@ export function ReviewReaderActions({
 }: ReviewReaderActionsProps) {
   const { palette, spacing } = useHungryTheme();
   const requireAccount = useRequireAccount();
-  const showToast = useUIStore((state) => state.showToast);
-  const [liked, setLiked] = useState(() => reviewHelpfulState(review));
-  // The vote the server last confirmed, so a failure rolls back to it, not to the last tap.
-  const [confirmed, setConfirmed] = useState(() => reviewHelpfulState(review));
-  // A page refetch (ReviewDetail on focus) brings a newer count or vote: take it, unless a vote
-  // of ours is still on its way, whose result would be overwritten.
-  const [pendingVotes, setPendingVotes] = useState(0);
-  const loadedKey = `${review.helpfulCount ?? 0}:${review.viewerFoundHelpful ?? false}`;
-  const [seededKey, setSeededKey] = useState(loadedKey);
-  if (loadedKey !== seededKey) {
-    setSeededKey(loadedKey);
-    if (pendingVotes === 0) {
-      const fresh = reviewHelpfulState(review);
-      setLiked(fresh);
-      setConfirmed(fresh);
-    }
-  }
+  const { liked, onLikePress } = useReviewLike(review, returnRoute);
 
   if (isOwn && rating === undefined) return null;
-
-  const onLikePress = () => {
-    if (!requireAccount("Sign in to mark reviews helpful.", returnRoute)) return;
-    const previous = liked;
-    const next = toggleReviewHelpful(previous);
-    if (next.helpful) confirmHaptic();
-    else tapHaptic();
-    setLiked(next);
-    trackAnalyticsEvent("review_helpful_toggled", { review_id: review.id, helpful: next.helpful });
-    setPendingVotes((count) => count + 1);
-    void submitHelpfulVote(review.id, next.helpful, previous.helpful, (serverHelpful) => {
-      setLiked(helpfulStateFor(confirmed, serverHelpful));
-      showToast({ message: "Could not save your vote. Try again.", tone: "warning" });
-    }).finally(() => {
-      setPendingVotes((count) => count - 1);
-    });
-  };
 
   const openSafetyActions = () => {
     if (!requireAccount("Sign in to report or block.", returnRoute)) return;
@@ -107,7 +125,7 @@ export function ReviewReaderActions({
 
   return (
     <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-      {rating !== undefined ? (
+      {rating !== undefined && rating > 0 ? (
         <View
           accessible
           accessibilityRole="text"

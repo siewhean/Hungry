@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { BarChart3, Bookmark, ChevronRight, ListChecks } from "lucide-react-native";
+import { BarChart3, Bookmark, ChevronRight, ListChecks } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Card } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";

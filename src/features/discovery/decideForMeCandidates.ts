@@ -1,7 +1,14 @@
 import { getExperimentVariant } from "@/lib/experiments/experiments";
 import { filterSafeDishes } from "@/lib/ai/dietaryGate";
 import { hasPersonalTasteProfile, tasteMatchPercent } from "@/lib/ai/tasteEngine";
+import { multiInterestTasteMatch, type TasteCluster } from "@/lib/ai/multiInterestTaste";
 import { tasteWeight } from "@/lib/ai/tasteTrust";
+import { classifyMealCourse, mealCourseScoreAdjustment } from "@/features/discover/dishCourse";
+import {
+  getCurrentMealSlot,
+  mealSlotScoreBonus,
+  type MealSlot,
+} from "@/features/discover/mealTime";
 import { getClosureLabel, isClosureActive } from "@/features/merchant/closure";
 import { getScheduleOpenState, hasWeeklyHours } from "@/utils/openingSchedule";
 import { getSingaporeMinutes, getVenueOpenState, type OpenState } from "@/utils/operatingHours";
@@ -33,11 +40,24 @@ const NO_TASTE_SCORE = 50;
 export function decideTasteScore(
   tasteVector: TasteVector,
   dish: Pick<DishDetail, "tasteVector" | "tasteConfidence" | "rating" | "reviewCount">,
+  options?: { clusters?: readonly TasteCluster[]; mealSlot?: MealSlot; nowMs?: number },
 ): number {
   const weight = tasteWeight(dish);
-  const fallback = dish.reviewCount > 0 ? (dish.rating / 5) * 100 : NO_TASTE_SCORE;
+  const fallback =
+    dish.reviewCount > 0 ? 48 + Math.min(10, (dish.rating / 5) * 10) : NO_TASTE_SCORE;
   if (weight === 0) return fallback;
-  return weight * tasteMatchPercent(tasteVector, dish.tasteVector) + (1 - weight) * fallback;
+  const effWeight = weight >= 0.7 ? Math.pow(weight, 0.7) : Math.min(0.45, weight * 1.15);
+  const fit =
+    options?.clusters && options.clusters.length > 0
+      ? multiInterestTasteMatch({
+          baseVector: tasteVector,
+          clusters: options.clusters,
+          mealSlot: options.mealSlot,
+          dishVector: dish.tasteVector,
+          nowMs: options.nowMs,
+        })
+      : tasteMatchPercent(tasteVector, dish.tasteVector);
+  return effWeight * fit + (1 - effWeight) * fallback;
 }
 
 /**
@@ -56,8 +76,11 @@ export function rankDecideCandidates(
     hasTasteProfile?: boolean;
     /** Home only: changes the score used for the order (history and rating), never the filters. */
     adjustScore?: (dish: DishDetail, score: number) => number;
+    /** Active 4-slot Singapore meal period for meal-time & main-meal priority. */
+    mealSlot?: MealSlot;
   },
 ): DishDetail[] {
+  const activeSlot = options.mealSlot ?? getCurrentMealSlot();
   const hasTasteProfile = options.hasTasteProfile ?? hasPersonalTasteProfile(options.tasteVector);
   const baseScoreOf = (dish: DishDetail) =>
     hasTasteProfile
@@ -65,10 +88,25 @@ export function rankDecideCandidates(
       : dish.reviewCount > 0
         ? dish.rating
         : 0;
-  const scoreOf = (dish: DishDetail) =>
-    options.adjustScore && hasTasteProfile
-      ? options.adjustScore(dish, baseScoreOf(dish))
-      : baseScoreOf(dish);
+  const scoreOf = (dish: DishDetail) => {
+    const base =
+      options.adjustScore && hasTasteProfile
+        ? options.adjustScore(dish, baseScoreOf(dish))
+        : baseScoreOf(dish);
+    const biteLike = {
+      dishName: dish.name,
+      venueName: dish.venueName,
+      course: dish.course,
+      foodTypeTag: dish.foodTypeTag,
+      foodCategory: dish.foodCategory,
+      cuisineTags: dish.cuisineTags,
+    };
+    return (
+      base +
+      mealCourseScoreAdjustment(classifyMealCourse(biteLike, dish), activeSlot) +
+      mealSlotScoreBonus(biteLike, dish, activeSlot)
+    );
+  };
   const ranked = filterSafeDishes(dishes, options.dietaryFlags)
     .filter((dish) => dish.distanceMeters <= options.radiusMeters)
     .map((dish) => ({ dish, score: scoreOf(dish) }))
@@ -151,47 +189,43 @@ export function isVenueOpenNow(venue: VenueSummary, now: Date = new Date()): boo
 
 export interface OpenAwareCandidates {
   candidates: DishDetail[];
-  /** True when nothing is open (or unknown) and the picks are closed stalls. */
   onlyClosed: boolean;
+  hasUnverifiedHours: boolean;
   openStateByVenueId: Map<string, OpenState>;
 }
 
-/**
- * Stalls that are open now (Singapore time) first, then stalls with no hours, then the closed
- * ones soonest-opening first. Closed stalls stay in the list so a diner at 1 am can still see
- * what is around; the screen labels them Closed and "Open now" hides them.
- */
+/** Open stalls lead (Tier 1); stalls with unknown hours follow as Tier-2 fallback ("Hours unconfirmed"). */
 export function preferOpenStalls(
   dishes: DishDetail[],
   venueById: ReadonlyMap<string, VenueSummary | undefined>,
   now: Date = new Date(),
 ): OpenAwareCandidates {
   const openStateByVenueId = new Map<string, OpenState>();
-  const stateFor = (venueId: string): OpenState => {
-    const cached = openStateByVenueId.get(venueId);
-    if (cached) return cached;
-    const venue = venueById.get(venueId);
-    const state: OpenState = venue ? getVenueOpenStateNow(venue, now) : { status: "unknown" };
-    openStateByVenueId.set(venueId, state);
-    return state;
-  };
-  const open = dishes.filter((dish) => stateFor(dish.venueId).status === "open");
-  const unknown = dishes.filter((dish) => stateFor(dish.venueId).status === "unknown");
-  // Closed stalls come back soonest-opening first, so "everything is closed" still leads with
-  // the pick that is nearest to opening.
-  const closed = dishes
-    .filter((dish) => stateFor(dish.venueId).status === "closed")
-    .map((dish, index) => ({
-      dish,
-      index,
-      wait: minutesUntilOpening(stateFor(dish.venueId), now),
-    }))
-    .sort((a, b) => a.wait - b.wait || a.index - b.index)
-    .map(({ dish }) => dish);
-  const eligible = [...open, ...unknown];
+  let hasUnverifiedHours = false;
+  const open: DishDetail[] = [];
+  const unknown: DishDetail[] = [];
+  const closed: DishDetail[] = [];
+  for (const dish of dishes) {
+    const venue = venueById.get(dish.venueId);
+    let state = openStateByVenueId.get(dish.venueId);
+    if (!state) {
+      state = venue ? getVenueOpenStateNow(venue, now) : { status: "unknown" };
+      openStateByVenueId.set(dish.venueId, state);
+    }
+    if (state.status === "open") {
+      open.push(dish);
+    } else if (state.status === "unknown") {
+      hasUnverifiedHours = true;
+      unknown.push(dish);
+    } else {
+      closed.push(dish);
+    }
+  }
+  const candidates = [...open, ...unknown, ...closed];
   return {
-    candidates: [...eligible, ...closed],
-    onlyClosed: eligible.length === 0 && closed.length > 0,
+    candidates,
+    onlyClosed: open.length === 0 && unknown.length === 0 && closed.length > 0,
+    hasUnverifiedHours,
     openStateByVenueId,
   };
 }
@@ -208,7 +242,8 @@ export function minutesUntilOpening(state: OpenState, now: Date = new Date()): n
 
 /** "Open now · Closes 9pm", "Closed today", "Closed · Opens 7am": never "Closed · Closed today". */
 export function formatOpenLabel(state: OpenState | undefined): string | undefined {
-  if (!state || state.status === "unknown") return undefined;
+  if (!state) return undefined;
+  if (state.status === "unknown") return "Hours unconfirmed";
   if (state.status === "open") return ["Open now", state.detail].filter(Boolean).join(" · ");
   if (!state.detail) return "Closed";
   return /^closed/i.test(state.detail) ? state.detail : `Closed · ${state.detail}`;

@@ -11,6 +11,7 @@ import { getDataRepository, getHungryService } from "@/lib/services/serviceProvi
 import { renderScreen } from "@/test/render";
 import { KNOWN_RENDER_ERRORS, SCREEN_MATRIX, type ParamKey } from "@/test/render/screenMatrix";
 import { enterScenario } from "@/test/render/sessions";
+import { useUIStore } from "@/store/useUIStore";
 
 function walk(dir: string, found: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -46,7 +47,6 @@ before(async () => {
   });
   params = {
     postRoute: { postId: post.id, updateId: "u1" },
-    catalogDish: { kind: "dish", id: dish.id, releaseId: "r1" },
     checklist: { checklistId: checklist.id },
     checklistPicker: { checklistId: checklist.id, mode: "dish" },
     dish: { id: dish.id },
@@ -61,7 +61,9 @@ before(async () => {
     stallVisited: { venueId: dish.venueId },
     story: { initialStoryId: stories[0]?.id ?? "story-1" },
     otherUser: { authorId: "user-emma", authorName: "Emma" },
+    publicHandle: { handle: "emma", invite: true },
     tasteCompare: { userId: "user-emma", userDisplayName: "Emma" },
+    weeklyRecap: { week: 2967 },
     placePeople: { venueId: dish.venueId, placeName: "Render test stall" },
   };
 });
@@ -130,4 +132,57 @@ for (const row of SCREEN_MATRIX) {
     const unexpected = errors.filter((message) => !(known && known.test(message)));
     assert.deepEqual(unexpected, [], `${row.name} logged console errors while rendering`);
   });
+}
+
+const WAVE_NARROW_SCREENS = [
+  "DiscoverHomeScreen",
+  "SearchResultsScreen",
+  "HomeMapScreen",
+  "DishDetailScreenV2",
+  "StallDetailScreen",
+  "ReviewFeedScreen",
+  "ReviewScreen",
+  "FavouritesScreen",
+  "ProfileHomeScreen",
+  "SettingsScreen",
+] as const;
+
+for (const width of [320, 390]) {
+  for (const themePreference of ["light", "dark"] as const) {
+    test(`Wave 2 primary screens render at ${width}px in ${themePreference}`, async () => {
+      const previousWidth = window.innerWidth;
+      const previousTheme = useUIStore.getState().themePreference;
+      window.innerWidth = width;
+      window.dispatchEvent(new window.Event("resize"));
+      try {
+        for (const name of WAVE_NARROW_SCREENS) {
+          const row = SCREEN_MATRIX.find((entry) => entry.name === name);
+          assert.ok(row, `Missing render fixture for ${name}`);
+          await enterScenario(row.scenario);
+          useUIStore.getState().setThemePreference(themePreference);
+          const Component = (require(path.resolve(row.file)) as Record<string, unknown>)[
+            row.name
+          ] as ComponentType<never>;
+          const view = await renderScreen(Component, {
+            name,
+            params: row.params ? params[row.params] : undefined,
+          });
+          try {
+            assert.match(
+              view.text(),
+              row.expect,
+              `${name} lost its primary content at ${width}px in ${themePreference}`,
+            );
+            assert.doesNotMatch(view.text(), /Something went wrong/);
+          } finally {
+            await view.unmount();
+          }
+        }
+      } finally {
+        window.innerWidth = previousWidth;
+        window.dispatchEvent(new window.Event("resize"));
+        useUIStore.getState().setThemePreference(previousTheme);
+      }
+    });
+  }
 }

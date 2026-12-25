@@ -1,0 +1,6 @@
+[10:13:49.959] rive  verified (0 bytes, 40ms, 0 errors, 0 warnings)
+[10:17:18.379] rive  verified (0 bytes, 37ms, 0 errors, 0 warnings)
+[10:17:20.090] rive  no scripts to sign, writing unsigned riv
+[10:17:20.130] rive  watermarked: Hungry is on a plan with the Rive splash screen. Upgrade to publish without it: https://rive.app/pricing?utm_source=cli&utm_medium=watermark&utm_campaign=cli-upgrade
+[10:17:20.136] rive  published rive/costumes/fishball-noodles/build/munchy-fishball-noodles.riv (421096 bytes, 865ms, 0 errors, 0 warnings)
+[10:17:20.152] rive  exported rive/costumes/fishball-noodles/build/munchy-fishball-noodles.rev (433521 bytes)

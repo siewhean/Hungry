@@ -2,6 +2,7 @@ import { useCallback } from "react";
 
 import { useSessionStore, type PendingRoute } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
+import { makeGuestIntent, type GuestIntent } from "./guestIntent";
 
 // Guests can browse; anything that saves needs an account. Returns true when signed
 // in. Otherwise it opens the sign-in sheet (SignInPromptSheet), returns the guest to
@@ -12,10 +13,21 @@ export function useRequireAccount() {
   const openSignInPrompt = useUIStore((state) => state.openSignInPrompt);
 
   return useCallback(
-    (message: string, returnRoute: string | PendingRoute, onSignedIn?: () => void) => {
+    (
+      message: string,
+      returnRoute: string | PendingRoute,
+      onSignedIn?: (() => void) | GuestIntent,
+    ) => {
       if (isAuthenticated) return true;
       setReturnRoute(returnRoute);
-      openSignInPrompt({ title: message.replace(/\.$/, "") }, onSignedIn);
+      useSessionStore.setState({
+        pendingGuestIntent:
+          typeof onSignedIn === "object" ? makeGuestIntent(onSignedIn) : undefined,
+      });
+      openSignInPrompt(
+        { title: message.replace(/\.$/, "") },
+        typeof onSignedIn === "function" ? onSignedIn : undefined,
+      );
       return false;
     },
     [isAuthenticated, openSignInPrompt, setReturnRoute],

@@ -3,7 +3,7 @@ import type { RecentReviewFeedPage } from "@/lib/services/types";
 import { peekCachedRead, readCacheKey, rememberCachedRead } from "@/store/useReadCacheStore";
 
 /** Reviews tab: the newest page, as the screen asks for it on first open. */
-export const REVIEW_FEED_PAGE_SIZE = 50;
+export const REVIEW_FEED_PAGE_SIZE = 18;
 /** Only the top of the page is kept on the phone: enough to fill the first screens. */
 export const REVIEW_FEED_REMEMBERED_ENTRIES = 24;
 

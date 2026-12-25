@@ -6,6 +6,7 @@ import { act } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { DishDetailScreenV2 } from "@/app/screens/detail/DishDetailScreenV2";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import {
   resetExperimentSession,
@@ -161,6 +162,7 @@ test("returning to the dish page reloads its reviews and the dish (DISH-1, X6)",
 
   // The diner writes a review in the editor, then comes back to the still-mounted page.
   reviews.current = [review("r-new", useProfileStore.getState().profile.id, "Wei Ming")];
+  noteReviewWritten();
   await emit("blur");
   await emit("focus");
   await view.settle();
@@ -196,16 +198,16 @@ test("TriedFollowUp: a Tried mark shows the control popup (dish_tried_prompt_v1)
   assert.ok(getTrackedAnalyticsEvents().some((event) => event.event === "tried_prompt_dismissed"));
 });
 
-test("the toast_cta variant shows no popup and the bar asks to rate it", async () => {
+test("the toast_cta variant shows no popup and the Reviews section asks for a rating", async () => {
   stubReviews([]);
   stubTried();
   setExperimentOverride("dish_tried_prompt_v1", "toast_cta");
   const { view } = await openDish();
-  assert.ok(view.findByLabel("Write a review"));
+  assert.ok(view.findByTestId("dish-inline-review"));
 
   await view.press(triedButton(view));
   assert.doesNotMatch(view.text(), /You tried /);
-  assert.ok(view.findByLabel("Rate it"));
+  assert.ok(view.findByLabel("Add a rating or photo"));
 });
 
 test("two Tried taps in one frame write once (DISH-20)", async () => {
@@ -289,7 +291,7 @@ test("Not now keeps the popup's stars and taste words as a review draft (DISH-V7
  * Switches to a "supabase" provider whose discovery reads come from `discovery`, and whose
  * repository records every dish/stall read (each one would start a full-table download).
  */
-function useLiveDishReads(discovery: Partial<HungryService["discovery"]>) {
+function stubLiveDishReads(discovery: Partial<HungryService["discovery"]>) {
   const base = getServiceProvider();
   const repositoryReads: string[] = [];
   const watched = new Set(["getDishById", "getVenueById", "listDishesByVenue"]);
@@ -321,7 +323,7 @@ test("live dish details paint before the stall header and use one related menu p
   const venueRead = new Promise<typeof venue>((resolve) => {
     resolveVenue = resolve;
   });
-  const repositoryReads = useLiveDishReads({
+  const repositoryReads = stubLiveDishReads({
     getDishDetail: () => {
       calls.push("dish");
       return dishRead;
@@ -364,7 +366,7 @@ for (const outcome of ["missing", "failed"] as const) {
       resolve: (result: DishDetail | undefined) => void;
       reject: (error: Error) => void;
     }[] = [];
-    useLiveDishReads({
+    stubLiveDishReads({
       getDishDetail: () =>
         new Promise<DishDetail | undefined>((resolve, reject) => reads.push({ resolve, reject })),
     });
@@ -390,34 +392,15 @@ for (const outcome of ["missing", "failed"] as const) {
   });
 }
 
-test("a legacy catalog card whose dish page can't be found opens the catalog record instead", async () => {
+test("a strict missing result cannot reopen the dish from the card's prefill", async () => {
   stubReviews([]);
-  useLiveDishReads({ getDish: async () => undefined });
-  const view = await renderScreen(DishDetailScreenV2 as never, {
-    name: "DishDetail",
-    params: {
-      dishId: "catalog-only-dish",
-      source: "search",
-      catalogFallback: { releaseId: "r-7" },
-    },
-  });
-  assert.deepEqual(view.navigation.calls.find((call) => call.method === "replace")?.args, [
-    "CatalogRawDetail",
-    { kind: "dish", id: "catalog-only-dish", releaseId: "r-7" },
-  ]);
-  assert.doesNotMatch(view.text(), /We can't find this dish/);
-});
-
-test("a strict missing result cannot reopen the dish from a catalog release or prefill", async () => {
-  stubReviews([]);
-  useLiveDishReads({ getDishDetail: async () => undefined });
+  stubLiveDishReads({ getDishDetail: async () => undefined });
   const view = await renderScreen(DishDetailScreenV2 as never, {
     name: "DishDetail",
     params: {
       dishId: "archived-dish",
       source: "search",
       prefill: { name: "Previously visible dish", venueId: "previous-stall" },
-      catalogFallback: { releaseId: "r-7" },
     },
   });
   assert.match(view.text(), /We can't find this dish/);
@@ -428,9 +411,9 @@ test("a strict missing result cannot reopen the dish from a catalog release or p
   );
 });
 
-test("without a catalog fallback, or when the read failed, the dish page keeps its own states", async () => {
+test("a missing dish and a failed read keep the dish page's own states", async () => {
   stubReviews([]);
-  useLiveDishReads({ getDish: async () => undefined });
+  stubLiveDishReads({ getDish: async () => undefined });
   let view = await renderScreen(DishDetailScreenV2 as never, {
     name: "DishDetail",
     params: { dishId: "gone-dish" },
@@ -439,26 +422,26 @@ test("without a catalog fallback, or when the read failed, the dish page keeps i
   assert.equal(view.navigation.calls.filter((call) => call.method === "replace").length, 0);
   await cleanup();
 
-  useLiveDishReads({
+  stubLiveDishReads({
     getDish: async () => {
       throw new Error("Couldn't load this dish.");
     },
   });
   view = await renderScreen(DishDetailScreenV2 as never, {
     name: "DishDetail",
-    params: { dishId: "offline-dish", catalogFallback: {} },
+    params: { dishId: "offline-dish" },
   });
   assert.match(view.text(), /Couldn't load this dish/);
   assert.equal(
     view.navigation.calls.filter((call) => call.method === "replace").length,
     0,
-    "a network failure offers Try again, not the catalog record",
+    "a network failure offers Try again",
   );
 });
 
 // ─── Rails with no photos (R4-STALL-5 shared item) ────────────────────────────────────────
 
-test("a 'More from' rail shows every sibling as a photo card, with a quiet tile when it has no photo", async () => {
+test("a 'More from' rail with no photos at all shows every sibling as a short text card", async () => {
   stubReviews([]);
   const dish = pickDish();
   const siblings = getDataRepository()
@@ -478,10 +461,44 @@ test("a 'More from' rail shows every sibling as a photo card, with a quiet tile 
     view.findByLabel(new RegExp(`^Open ${siblings[0].name}`)),
     "the sibling is still listed as a card",
   );
-  assert.ok(
-    view.findByLabel(`${siblings[0].name}, no photo yet`) !== null,
-    "a sibling with no photo keeps the same card with a quiet tile",
+  assert.equal(
+    view.findByLabel(`${siblings[0].name}, no photo yet`),
+    null,
+    "no grey picture tile when no dish in the rail has a photo",
   );
+});
+
+test("inline stars write one review and pass its identity to the follow-up composer", async () => {
+  stubReviews([]);
+  const submissions: Parameters<HungryService["reviews"]["submitReview"]>[0][] = [];
+  stub(getHungryService().reviews, "submitReview", async (draft) => {
+    submissions.push(draft);
+    return { portfolioPostId: null };
+  });
+  const { dish, view } = await openDish();
+  const stars = view.findByLabel("Rate 4 stars");
+  await view.press(stars);
+  assert.equal(submissions.length, 1);
+  const [{ clientReviewId }] = submissions;
+  assert.ok(clientReviewId);
+  assert.equal(submissions[0].rating, 4);
+  assert.equal(submissions[0].text, "");
+  assert.deepEqual(submissions[0].photos, []);
+
+  await view.press(view.findByText("Add words or a photo"));
+  const call = view.navigation.calls.find(({ args }) => args[0] === "ReviewStack");
+  assert.deepEqual(call?.args, [
+    "ReviewStack",
+    {
+      screen: "ReviewMain",
+      params: {
+        venueId: dish.venueId,
+        dishId: dish.id,
+        existingReviewId: clientReviewId,
+        initialRating: 4,
+      },
+    },
+  ]);
 });
 
 // ─── Package 1.6: real dish photos, review-photo hero fallback, labelled placeholders & 480w thumbs ───
@@ -616,4 +633,72 @@ test("PKG-1.6: switching from dish A to photo-less dish B never leaks dish A's r
   );
   assert.equal(view.findByTestId("dish-hero-photo-attribution"), null);
   assert.ok(view.findByTestId("dish-hero-placeholder"));
+});
+
+test("a stall read that carried the schedule column is not followed by a schedule read", async () => {
+  stubReviews([]);
+  const dish = pickDish();
+  const venue = getDataRepository().getVenueById(dish.venueId);
+  assert.ok(venue);
+  const scheduleReads: string[] = [];
+  for (const scheduleRead of [true, false]) {
+    scheduleReads.length = 0;
+    stubLiveDishReads({
+      getDishDetail: async () => dish,
+      getStallHeader: async () => ({
+        ...venue,
+        openingSchedule: undefined,
+        ...(scheduleRead ? { openingScheduleRead: true as const } : {}),
+      }),
+      listStallMenuPage: async () => ({ dishes: [dish] }),
+      getVenueOpeningSchedule: async (id: string) => {
+        scheduleReads.push(id);
+        return undefined;
+      },
+      getPublicMerchantProfile: async () => undefined,
+    });
+    const view = await renderScreen(DishDetailScreenV2 as never, {
+      name: "DishDetail",
+      params: { dishId: dish.id, source: "home" },
+    });
+    await view.settle();
+    assert.ok(view.findByText(dish.name));
+    assert.deepEqual(
+      scheduleReads,
+      scheduleRead ? [] : [dish.venueId],
+      scheduleRead
+        ? "the stall has no schedule, and the stall read already said so"
+        : "a read without the column still asks for the schedule",
+    );
+    await view.unmount();
+  }
+});
+
+test("the dish bar leads with Directions, the diet notice is in words and nothing claims a fit", async () => {
+  stubReviews([]);
+  const dish = pickDish();
+  const repository = getDataRepository();
+  const original = repository.getDishById.bind(repository);
+  stub(repository, "getDishById", ((id: string) => {
+    const found = original(id);
+    return found && id === dish.id
+      ? { ...found, dietaryFlags: [], halalStatus: "unknown", tasteConfidence: 0 }
+      : found;
+  }) as never);
+  useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["pork_free"] },
+  }));
+  const view = await renderScreen(DishDetailScreenV2 as never, {
+    name: "DishDetail",
+    params: { dishId: dish.id },
+  });
+  await view.settle();
+  assert.match(view.findByTestId("dish-detail-directions")?.textContent ?? "", /Directions/);
+  assert.match(
+    view.findByTestId("dish-detail-dietary-warning")?.textContent ?? "",
+    /\(Pork-free\)/,
+  );
+  assert.match(view.text(), /Halal not confirmedAsk the stall before you order\./);
+  assert.equal(view.findByTestId("dish-palate-recommendation"), null);
+  assert.ok(view.findByTestId("dish-preference-question"));
 });

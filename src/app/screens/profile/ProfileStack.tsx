@@ -16,6 +16,7 @@ import { DeveloperToolsScreen } from "./DeveloperToolsScreen";
 import { VisitedStallsScreen } from "./VisitedStallsScreen";
 import { ReviewStack } from "@/app/screens/review/ReviewStack";
 import { FeedErrorBoundary } from "@/components/ui";
+import { developerToolsAvailable } from "./developerToolsAvailability";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 export type { ProfileStackParamList };
 
@@ -88,7 +89,9 @@ export function ProfileStack() {
         <Stack.Screen name="Collections" component={CollectionsScreen} />
         <Stack.Screen name="ReviewHistory" component={ReviewHistoryScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
-        <Stack.Screen name="DeveloperTools" component={DeveloperToolsScreen} />
+        {developerToolsAvailable ? (
+          <Stack.Screen name="DeveloperTools" component={DeveloperToolsScreen} />
+        ) : null}
         <Stack.Screen name="ReviewFlow" component={ReviewStack} />
         {FEATURE_FLAGS.collectionsEnabled ? (
           <>

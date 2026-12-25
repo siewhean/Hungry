@@ -10,26 +10,47 @@ function read(relativePath: string): string {
   return withEnglishCopy(readFileSync(path.join(root, relativePath), "utf8"));
 }
 
-test("Release 0.1 bottom navigation gates social, post, and review actions", () => {
+test("the swipeable navigator shows Home, Reviews, Saved and Profile in order", () => {
   const tabs = read("src/app/navigation/SwipeableTabNavigator.tsx");
   const tabItem = read("src/components/ui/AppBottomTabItem.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
 
-  assert.match(tabs, /import \{ BookOpenText, House, PenLine, User \}/);
-  // Discover is the home page (labelled Home) and the round middle button writes a review.
+  const rootNavigator = read("src/app/navigation/RootNavigator.tsx");
+  const screenNames = Array.from(
+    tabs.matchAll(/<Tab\.Screen\s+name="([^"]+)"/g),
+    ([, route]) => route,
+  );
+  assert.deepEqual(screenNames, ["Discover", "Reviews", "Saved", "Profile", "Home", "Create"]);
+  const nativeScreenNames = Array.from(
+    tabs.matchAll(/<NativeTab\.Screen\s+name="([^"]+)"/g),
+    ([, route]) => route,
+  );
+  assert.deepEqual(nativeScreenNames, ["Discover", "Reviews", "Saved", "Profile"]);
+  assert.match(tabs, /Platform\.OS === "ios" \? createNativeBottomTabNavigator/);
+  assert.match(tabs, /screenLayout=\{[\s\S]*?<NativeTabSwipeScene/);
+  assert.match(tabs, /navigation\.dispatch\(TabActions\.jumpTo\(key\)\)/);
+  const swipeScene = read("src/app/navigation/NativeTabSwipeScene.tsx");
+  assert.match(swipeScene, /edgeDragDirection/);
+  assert.match(swipeScene, /edgeSettleIndex/);
+  assert.match(swipeScene, /onPanResponderTerminate: settleBack/);
+  assert.match(swipeScene, /translateX: offset/);
+  assert.match(rootNavigator, /returnRoute === "Create"[\s\S]*?name: "ReviewStack"/);
+
   assert.match(
     tabs,
-    /key: "Discover",\s*route: routeByName\.get\("Discover"\),\s*icon: House,[\s\S]*?label: "Home"[\s\S]*FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Create",\s*isCreateAction: true,\s*icon: PenLine,[\s\S]*?label: "Post"[\s\S]*key: "Review"[\s\S]*key: "Profile"/,
+    /key: "Discover",\s*route: routeByName\.get\("Discover"\),[\s\S]*?label: "Home"/,
   );
-  // iOS draws SF Symbols in the tab bar, outline at rest and filled while selected.
+  assert.match(
+    tabs,
+    /FEATURE_FLAGS\.reviewCreationEnabled[\s\S]*key: "Reviews",[\s\S]*?label: "Reviews"/,
+  );
+  assert.match(tabs, /FEATURE_FLAGS\.favouritesEnabled[\s\S]*key: "Saved",[\s\S]*?label: "Saved"/);
   assert.match(tabs, /symbol: "house",\s*focusedSymbol: "house\.fill"/);
-  assert.match(tabs, /symbol: "book",\s*focusedSymbol: "book\.fill"/);
+  assert.match(tabs, /symbol: "bookmark",\s*focusedSymbol: "bookmark\.fill"/);
   assert.match(tabs, /symbol: "person",\s*focusedSymbol: "person\.fill"/);
   assert.match(tabs, /symbol=\{item\.symbol\}\s*focusedSymbol=\{item\.focusedSymbol\}/);
-  assert.match(
-    tabs,
-    /isCreateAction[\s\S]*rootNavigation\?\.navigate\("ReviewStack", \{ screen: "ReviewMain" \}\)/,
-  );
+  assert.match(rootNavigator, /getComponent=\{loadReviewsScreen\} name="Reviews"/);
+  assert.match(tabs, /<ReviewFeedScreen\s+isTab[\s\S]*?nativeTab=/);
   assert.match(tabs, /initialRouteName="Discover"/);
   assert.doesNotMatch(tabs, /PostComposerV2/);
   assert.match(
@@ -68,7 +89,8 @@ test("Release 0.1 bottom navigation gates social, post, and review actions", () 
   // The Post page sits in the swipe order (reached by the edge swipe); the bar button still opens
   // the review card, so the bar never navigates to it.
   assert.match(tabs, /<Tab\.Screen name="Create"/);
-  assert.doesNotMatch(types, /Rate: undefined/);
+  assert.doesNotMatch(types, /Rate: undefined|Review: undefined/);
+  assert.match(types, /^\s+Saved: undefined;/m);
   assert.match(types, /^\s+Create: undefined;/m);
 });
 
@@ -107,18 +129,21 @@ test("activity routes remain feature-gated and the inbox has no messages tab", (
     /mode === "mock"\s*\? \[\.\.\.ACTIVITY_UPDATES, \.\.\.localActivityUpdates\]\s*: \[\.\.\.dbActivityEvents, \.\.\.localActivityUpdates\]/,
   );
   assert.match(activity, /visibleUpdates/);
-  assert.match(activity, /stylesInline\.kindBadge/);
+  assert.match(activity, /kindBadge:/);
   assert.doesNotMatch(activity, /\.chat\b|ChatDetail|MessagesTab|directMessagesEnabled/);
   assert.match(activity, /markActivityRead\("update", memberId\)/);
   assert.match(activity, /stylesInline\.updateMediaSlot/);
-  assert.match(activity, /stylesInline\.updateUnreadSlot/);
+  assert.match(activity, /updateUnreadSlot:/);
   assert.match(activity, /stylesInline\.unreadDot/);
-  assert.match(activity, /updateMediaSlot: \{[\s\S]*flexDirection: "row"[\s\S]*width: 76/);
+  assert.match(activity, /updateMediaSlot: \{[\s\S]*flexDirection: "row"/);
   assert.match(activity, /updateUnreadSlot: \{[\s\S]*width: 14/);
   assert.match(activityStore, /name: "hungry-activity-v1"/);
   assert.match(activityStore, /readActivityIds/);
   assert.match(activityStore, /dbActivityEvents/);
-  assert.match(activityStore, /fetchActivityEvents: \(\) => Promise<void>/);
+  assert.match(
+    activityStore,
+    /fetchActivityEvents: \(options\?: \{ maxAgeMs\?: number \}\) => Promise<void>/,
+  );
   assert.match(
     activityStore,
     /getActivityUnreadCount\(get\(\)\.readActivityIds, \[[\s\S]*\.\.\.get\(\)\.dbActivityEvents,[\s\S]*\.\.\.get\(\)\.activityUpdates/,

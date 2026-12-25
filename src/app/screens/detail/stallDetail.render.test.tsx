@@ -268,7 +268,7 @@ test("live stall shows the header before its independently retryable menu", asyn
 
   const view = await openStall();
   assert.match(view.text(), /Loading stall/);
-  assert.deepEqual(menuCursors, []);
+  assert.deepEqual(menuCursors, [undefined]);
   getHungryService().discovery.listStallMenuPage = undefined;
   await act(async () => resolveHeader(venue));
   assert.ok(view.findByLabel(`${venue.name}, copy stall name`));
@@ -390,18 +390,16 @@ test("STALL-12: See more reviews follows the server's hasMore, even when rows we
   assert.ok(view.findByText("See more reviews"));
 });
 
-test("STALL-X6 / R5-STALL-1: an empty Reviews section points at the one Write a review button, in the bar", async () => {
+test("STALL-X6 / R5-STALL-1: an empty Reviews section keeps one inline review action", async () => {
   override(getHungryService().reviews, "listRecentReviewsPage", async () => ({
     entries: [],
     hasMore: false,
   }));
   const view = await openStall();
   assert.match(view.text(), /No community reviews yet/);
-  const ctas = Array.from(view.container.querySelectorAll('[role="button"]')).filter(
-    (node) => node.textContent?.trim() === "Write a review",
-  );
-  // The bottom bar's button is the page's only filled one: the empty state does not add a second.
+  const ctas = view.container.querySelectorAll('[role="button"][aria-label="Write a review"]');
   assert.equal(ctas.length, 1);
+  assert.ok(view.findByTestId("stall-inline-review"));
   assert.match(view.text(), /Be the first to review this stall/);
 });
 
@@ -480,37 +478,34 @@ const barProps = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-test("stall_bar_cta_v1: control keeps Write a review as the orange button", async () => {
+test("the stall toolbar keeps Directions and excludes review writing", async () => {
   const flags = fakeFlags({ stall_bar_cta_v1: "control" });
   const view = await render(
-    createElement(StallInteractionBar, barProps({ onDirections: () => {}, onReview: () => {} })),
+    createElement(StallInteractionBar, barProps({ onDirections: () => {} })),
   );
-  assert.ok(view.findByLabel("Write a review"));
+  assert.equal(view.findByLabel("Write a review"), null);
   assert.ok(view.findByLabel("Directions to this stall"));
   assert.equal(view.findByText("Review"), null);
-  assert.equal(flags.exposures, 1);
+  assert.equal(flags.exposures, 0);
 });
 
-test("stall_bar_cta_v1: directions_cta makes Directions the orange button and Review an icon", async () => {
+test("retired Directions variant leaves the toolbar directions action usable", async () => {
   fakeFlags({ stall_bar_cta_v1: "directions_cta" });
   const directions: string[] = [];
   const view = await render(
-    createElement(
-      StallInteractionBar,
-      barProps({ onDirections: () => directions.push("go"), onReview: () => {} }),
-    ),
+    createElement(StallInteractionBar, barProps({ onDirections: () => directions.push("go") })),
   );
   const cta = view.findByText("Directions");
   assert.ok(cta);
-  assert.ok(view.findByText("Review"));
+  assert.equal(view.findByLabel("Write a review"), null);
   await view.press(cta);
   assert.deepEqual(directions, ["go"]);
 });
 
 test("stall_bar_cta_v1: a bar without Directions never exposes the user", async () => {
   const flags = fakeFlags({ stall_bar_cta_v1: "directions_cta" });
-  const view = await render(createElement(StallInteractionBar, barProps({ onReview: () => {} })));
-  assert.ok(view.findByLabel("Write a review"));
+  const view = await render(createElement(StallInteractionBar, barProps({})));
+  assert.equal(view.findByLabel("Write a review"), null);
   assert.equal(flags.exposures, 0);
 });
 
@@ -663,4 +658,112 @@ test("STALL-LOC2 / R5-STALL-6: the subtitle opens the stall in Google Maps by na
   const query = new URL(opened[0]).searchParams.get("query") ?? "";
   assert.match(query, /^Tian Tian Chicken Rice/, "searches by the stall name first");
   assert.doesNotMatch(query, /^-?\d+\.\d+,-?\d+\.\d+$/, "never a bare coordinate pair");
+});
+
+test("stall detail presents a published unit, related stalls and a verified cleaning closure", async () => {
+  override(getHungryService().discovery, "getStallRefinements", async (id) => {
+    assert.equal(id, STALL);
+    return {
+      neighbors: [{ id: "venue-neighbor", name: "Neighbouring stall", unitNumber: "#01-02" }],
+      startHere: [{ id: "venue-start", name: "Stall with a menu", unitNumber: "#01-03" }],
+      cleaningUntil: new Date(Date.now() + 60_000).toISOString(),
+    };
+  });
+  const view = await openStall();
+  assert.ok(view.container.querySelector('[data-testid="stall-prominent-unit"]'));
+  assert.ok(view.findByText(/^Also at /));
+  assert.ok(view.findByText(/^Stalls with menus at /));
+  assert.ok(view.findByText("Neighbouring stall"));
+  assert.ok(view.findByText("Stall with a menu"));
+  assert.ok(view.findByText("Closed for cleaning"));
+});
+
+test("chain stalls show Other outlets near the top and navigate to sibling outlets", async () => {
+  const venue = getDataRepository().getVenueById(STALL);
+  assert.ok(venue);
+  const originalName = venue.name;
+  venue.name = "Tian Tian Chicken Rice (Maxwell)";
+  restores.push(() => {
+    venue.name = originalName;
+  });
+
+  let searchCalled = 0;
+  const base = getServiceProvider();
+  setServiceProvider({
+    ...base,
+    service: {
+      ...base.service,
+      discovery: {
+        ...base.service.discovery,
+        searchVenuesByLocation: async () => {
+          searchCalled += 1;
+          return [
+            { ...venue },
+            {
+              ...venue,
+              id: "venue-tian-tian-bedok",
+              name: "Tian Tian Chicken Rice (Bedok)",
+              buildingId: venue.buildingId,
+              unitNumber: "#01-88",
+              isOpen: true,
+            },
+          ];
+        },
+      },
+    },
+  });
+  restores.push(() => setServiceProvider(base));
+
+  const view = await openStall();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await view.settle();
+
+  assert.ok(searchCalled > 0, `expected searchVenuesByLocation call, got ${searchCalled}`);
+  assert.ok(view.findByText("Other outlets"), "shows Other outlets section");
+  const siblingButton = view.findByLabel(/Open Tian Tian Chicken Rice \(Bedok\)/);
+  assert.ok(siblingButton, "renders sibling outlet card");
+  await view.press(siblingButton);
+  assert.deepEqual(view.navigation.calls.at(-1), {
+    method: "push",
+    args: ["StallDetail", { venueId: "venue-tian-tian-bedok" }],
+  });
+});
+
+test("stall menu filters and groups by actual menu sections instead of preset Chicken/Seafood/Rice guesses", async () => {
+  const existing = getDataRepository().listDishesByVenue(STALL);
+  assert.ok(existing.length >= 2);
+  const savedFlags = existing.map((dish) => dish.availabilityFlags);
+  existing[0].availabilityFlags = ["section:Chef Specials"];
+  existing[1].availabilityFlags = ["section:Seafood Grill"];
+  for (let i = 2; i < existing.length; i += 1) {
+    existing[i].availabilityFlags = [];
+  }
+  restores.push(() => {
+    existing.forEach((dish, i) => {
+      dish.availabilityFlags = savedFlags[i];
+    });
+  });
+
+  const view = await openStall();
+  await view.settle();
+
+  assert.ok(
+    view.findByLabel("Menu section Chef Specials"),
+    "renders actual Chef Specials section pill",
+  );
+  assert.ok(
+    view.findByLabel("Menu section Seafood Grill"),
+    "renders actual Seafood Grill section pill",
+  );
+  assert.equal(view.findByLabel("Menu section Rice"), null, "never invents preset Rice filter");
+  assert.equal(
+    view.findByLabel("Menu section Chicken"),
+    null,
+    "never invents preset Chicken filter",
+  );
+  await view.press(view.findByLabel("Menu section Chef Specials"));
+  assert.ok(view.findByText(existing[0].name));
+  assert.equal(view.findByText(existing[1].name), null);
 });

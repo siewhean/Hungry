@@ -60,7 +60,7 @@ test("H28: a failed stall read is an error with Retry, not 'Stall not found' or 
   );
   assert.match(
     service,
-    /async getStallHeader\(id, options\)\s*\{\s*if \(!options\?\.legacy\) return getStallHeaderViaRpc\(id\);[\s\S]{0,300}getCachedLegacyStallHeader\(id, error\)/,
+    /async getStallHeader\(id, options\)\s*\{\s*if \(!options\?\.legacy\) return getStallHeaderViaRpc\(id\);[\s\S]{0,500}getCachedLegacyStallHeader\(id, error\)/,
   );
   assert.match(
     service,
@@ -222,7 +222,10 @@ test("H33: authors can edit and delete their own review; deletes stop counting",
 
   const types = read("src/lib/services/types.ts");
   assert.match(types, /updateReview\(reviewId: string, patch: UpdateReviewInput\): Promise<void>;/);
-  assert.match(types, /deleteReview\(reviewId: string\): Promise<void>;/);
+  assert.match(
+    types,
+    /deleteReview\(reviewId: string, options\?: \{ deleteLinkedPost\?: boolean \}\): Promise<void>;/,
+  );
   assert.match(
     service,
     /\.from\("reviews"\)\s*\.update\(payload\)\s*\.eq\("id", reviewId\)\s*\.eq\("user_id", userId\)/,

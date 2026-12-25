@@ -5,7 +5,6 @@ import test, { afterEach } from "node:test";
 import { DISCOVER_FIRST_PAGE_LIMIT } from "@/features/discover/bites";
 import {
   DISCOVER_AREA_RADIUS_METERS,
-  DISCOVER_ISLAND_RADIUS_METERS,
   getDiscoverReadArgs,
 } from "@/features/discover/discoverReadArgs";
 import { loadDiscoverFirstPage, warmHomeFeed } from "@/features/discover/warmHomeFeed";
@@ -82,16 +81,17 @@ test("warmHomeFeed reads nothing outside the live data source", async () => {
   assert.equal(reads.feedRequests.length, 0);
 });
 
-test("getDiscoverReadArgs: no fix reads the island, a manual pick reads its area, a fix rounds to a grid cell", () => {
+test("getDiscoverReadArgs: no fix reads Jurong West, a manual pick reads its area, a fix rounds to a grid cell", () => {
   const base = useLocationStore.getState();
-  const island = getDiscoverReadArgs({
+  const launchZone = getDiscoverReadArgs({
     ...base,
     permission: "denied",
     manualLocation: undefined,
     manualCoordinate: undefined,
   });
-  assert.equal(island.needsAreaChoice, true);
-  assert.equal(island.radiusMeters, DISCOVER_ISLAND_RADIUS_METERS);
+  assert.equal(launchZone.needsAreaChoice, true);
+  assert.equal(launchZone.areaName, "Jurong West");
+  assert.equal(launchZone.radiusMeters, DISCOVER_AREA_RADIUS_METERS);
 
   const picked = getDiscoverReadArgs({
     ...base,
@@ -128,4 +128,15 @@ test("a picked mall reads around the mall itself, not its planning area's centre
   assert.equal(place.radiusMeters, DISCOVER_AREA_RADIUS_METERS);
   assert.ok(Math.abs(place.geoCellLatitude - coordinate.latitude) < 0.002);
   assert.ok(Math.abs(place.geoCellLongitude - coordinate.longitude) < 0.002);
+});
+
+test("a GPS preview expands to the original radius before reporting an empty area", async () => {
+  const reads = install("supabase");
+  const args = { ...getDiscoverReadArgs(useLocationStore.getState()), areaName: undefined };
+  await loadDiscoverFirstPage(catalogRequestScope(), args);
+  assert.deepEqual(
+    reads.feedRequests.map((request) => request.radiusMeters),
+    [300, DISCOVER_AREA_RADIUS_METERS],
+  );
+  assert.ok(reads.feedRequests.every((request) => request.limit === DISCOVER_FIRST_PAGE_LIMIT));
 });

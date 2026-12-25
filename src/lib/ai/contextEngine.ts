@@ -16,27 +16,27 @@
  */
 
 import type { TasteVector } from "@/types/domain";
+import { getSingaporeHour } from "@/utils/operatingHours";
 
 // ─── Time-of-Day Segments ─────────────────────────────────────────────────────
 
 export type TimeSegment = "morning" | "lunch" | "afternoon" | "dinner" | "late_night";
 
 /**
- * Determine the current time segment from an hour value (0–23).
+ * Determine the current time segment from a Singapore hour value (0–23).
  */
 export function getTimeSegment(hour: number): TimeSegment {
-  if (hour >= 6 && hour < 10) return "morning";
-  if (hour >= 10 && hour < 14) return "lunch";
-  if (hour >= 14 && hour < 17) return "afternoon";
-  if (hour >= 17 && hour < 21) return "dinner";
-  return "late_night"; // 21–5
+  if (hour >= 5 && hour < 11) return "morning";
+  if (hour >= 11 && hour < 17) return "lunch";
+  if (hour >= 17 && hour < 22) return "dinner";
+  return "late_night"; // 22–4
 }
 
 /**
- * Get the current time segment based on the device clock.
+ * Get the current time segment in Singapore (Asia/Singapore).
  */
 export function getCurrentTimeSegment(): TimeSegment {
-  return getTimeSegment(new Date().getHours());
+  return getTimeSegment(getSingaporeHour());
 }
 
 // ─── Contextual Taste Modifiers ───────────────────────────────────────────────

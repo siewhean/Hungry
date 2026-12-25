@@ -240,27 +240,55 @@ test("ReviewDetail: the dish is named once, Share is in the header and View dish
   assert.equal(view.findByText("See Katong Laksa"), null);
 });
 
-// ─── Reviews grid: review_tile_labels_v1 ─────────────────────────────────────
+// ─── The Reviews list ────────────────────────────────────────────────────────
 
-test("Reviews grid, control: photo and date only, and opening a tile sends review_opened", async () => {
-  const flags = fakeFlags({ review_tile_labels_v1: "control" });
+test("a review card names the dish, stall and words, and opening it sends review_opened", async () => {
   useLiveReviews({
     listRecentReviewsPage: async () => ({ entries: [entry("r1", "user-emma")], hasMore: false }),
   });
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
-  assert.ok(view.findByTestId("review-tile-r1"));
-  assert.equal(view.findByTestId("review-tile-labels"), null);
-  assert.doesNotMatch(view.findByTestId("review-tile-r1")?.textContent ?? "", /Katong Laksa/);
-  assert.deepEqual(flags.exposures, ["review_tile_labels_v1"]);
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
+  const card = view.findByTestId("review-tile-r1");
+  assert.match(card?.textContent ?? "", /Katong Laksa.*Laksa Stall.*Silky noodles.*Emma/);
 
-  await view.press(view.findByTestId("review-tile-r1"));
+  await view.press(card);
   const opened = getTrackedAnalyticsEvents().find((event) => event.event === "review_opened");
   assert.equal(opened?.properties?.review_id, "r1");
   assert.equal(opened?.properties?.source, "grid");
 });
 
-test("Reviews grid: the page this account saw last shows before the server answers, then is replaced", async () => {
-  fakeFlags({ review_tile_labels_v1: "control" });
+/** `count` live reviews, all on one page. */
+function useReviewCount(count: number) {
+  useLiveReviews({
+    listRecentReviewsPage: async () => ({
+      entries: Array.from({ length: count }, (_, index) => entry(`r${index}`, "user-emma")),
+      hasMore: false,
+    }),
+  });
+}
+
+test("with few reviews the filters are hidden and the list ends with what to review next", async () => {
+  useReviewCount(4);
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
+  assert.ok(view.findByTestId("review-tile-r0"));
+  assert.equal(view.findByLabel("Review sections"), null);
+  assert.ok(view.findByText("What did you eat lately?"));
+});
+
+test("with eight reviews the filters show and the list just ends", async () => {
+  useReviewCount(8);
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
+  assert.ok(view.findByLabel("Review sections"));
+  assert.equal(view.findByText("What did you eat lately?"), null);
+});
+
+test("with no reviews the page invites the first one, without the short-list ending", async () => {
+  useReviewCount(0);
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
+  assert.ok(view.findByText("Be the first to review a dish"));
+  assert.equal(view.findByTestId("review-short-list-footer"), null);
+});
+
+test("Reviews list: the page this account saw last shows before the server answers, then is replaced", async () => {
   const me = useProfileStore.getState().profile.id;
   rememberReviewFeed(me, { entries: [entry("old", "user-emma")], hasMore: false });
   let answer: (page: RecentReviewFeedPage) => void = () => undefined;
@@ -279,8 +307,7 @@ test("Reviews grid: the page this account saw last shows before the server answe
   assert.equal(view.findByTestId("review-tile-old"), null);
 });
 
-test("Reviews grid: a failed refresh keeps the remembered page instead of an error", async () => {
-  fakeFlags({ review_tile_labels_v1: "control" });
+test("Reviews list: a failed refresh keeps the remembered page instead of an error", async () => {
   const me = useProfileStore.getState().profile.id;
   rememberReviewFeed(me, { entries: [entry("old", "user-emma")], hasMore: false });
   useLiveReviews({
@@ -293,57 +320,19 @@ test("Reviews grid: a failed refresh keeps the remembered page instead of an err
   assert.ok(view.findByTestId("review-tile-old"));
 });
 
-test("Reviews grid, labels: the dish name and stars sit on the tile", async () => {
-  fakeFlags({ review_tile_labels_v1: "labels" });
-  useLiveReviews({
-    listRecentReviewsPage: async () => ({ entries: [entry("r1", "user-emma")], hasMore: false }),
-  });
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
-  assert.ok(view.findByTestId("review-tile-labels"));
-  assert.match(view.findByTestId("review-tile-r1")?.textContent ?? "", /Katong Laksa/);
-});
-
-test("Reviews grid: an empty live grid and mock mode never expose the experiment", async () => {
-  const flags = fakeFlags({ review_tile_labels_v1: "labels" });
-  useLiveReviews({ listRecentReviewsPage: async () => ({ entries: [], hasMore: false }) });
-  await renderScreen(ReviewFeedScreen as never, { name: "Review" });
-  await cleanup();
-  await enterScenario("user");
-  await renderScreen(ReviewFeedScreen as never, { name: "Review" });
-  assert.deepEqual(flags.exposures, []);
-});
-
-test("Reviews grid asks for every review, photo or not (photos optional, sh 2026-11-04)", async () => {
+test("Reviews first paint requests 18 reviews including text-only entries", async () => {
   const seen: unknown[] = [];
   useLiveReviews({
     listRecentReviewsPage: async (options) => {
-      seen.push(options?.withPhotos);
+      seen.push({ limit: options?.limit, withPhotos: options?.withPhotos });
       return { entries: [entry("r1", "user-emma")], hasMore: false };
     },
   });
-  await renderScreen(ReviewFeedScreen as never, { name: "Review" });
-  assert.deepEqual(seen, [undefined]);
+  await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
+  assert.deepEqual(seen, [{ limit: 18, withPhotos: undefined }]);
 });
 
-test("Reviews grid: a review without a photo is a text tile with the dish, stars and words", async () => {
-  useLiveReviews({
-    listRecentReviewsPage: async () => ({
-      entries: [entry("r-text", "user-emma", { photos: [] }), entry("r-photo", "user-emma")],
-      hasMore: false,
-    }),
-  });
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
-  const textTile = view.findByTestId("review-tile-r-text");
-  assert.ok(textTile, "the text-only review is on the grid");
-  assert.ok(textTile.querySelector("[data-testid='review-text-tile']"), "drawn as a text tile");
-  assert.match(textTile.textContent ?? "", /Katong Laksa/);
-  assert.match(textTile.textContent ?? "", /Silky noodles/);
-  const photoTile = view.findByTestId("review-tile-r-photo");
-  assert.ok(photoTile);
-  assert.equal(photoTile.querySelector("[data-testid='review-text-tile']"), null);
-});
-
-test("Reviews grid: your own moderated review is left out of the public grid (REV-X5)", async () => {
+test("Reviews list: your own moderated review is left out of the public grid (REV-X5)", async () => {
   const me = useProfileStore.getState().profile.id;
   useLiveReviews({
     listRecentReviewsPage: async () => ({
@@ -351,7 +340,7 @@ test("Reviews grid: your own moderated review is left out of the public grid (RE
       hasMore: false,
     }),
   });
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
   assert.equal(view.findByTestId("review-tile-mine"), null);
   assert.ok(view.findByTestId("review-tile-r1"));
 });
@@ -462,7 +451,7 @@ test("a review deleted on ReviewDetail leaves the Reviews grid on its next focus
   });
   const grid = focusableNavigation();
   const gridView = await renderScreen(ReviewFeedScreen as never, {
-    name: "Review",
+    name: "Reviews",
     navigation: grid.navigation,
   });
   assert.ok(gridView.findByTestId("review-tile-mine"));
@@ -491,7 +480,7 @@ test("holding your own tile opens Edit / Delete, not Report (REV-4a)", async () 
     listRecentReviewsPage: async () => ({ entries: [entry("mine", me)], hasMore: false }),
   });
   const titles = answerAlerts([]);
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
   await holdDown(view, view.findByTestId("review-tile-mine"));
   // An action sheet, not an alert (HIG, Action sheets).
   assert.deepEqual(titles, []);
@@ -514,7 +503,7 @@ test("holding your own tile does nothing when editing is unavailable (REV-V2)", 
     deleteReview: undefined,
   });
   const titles = answerAlerts([]);
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
   await holdDown(view, view.findByTestId("review-tile-mine"));
   assert.deepEqual(titles, []);
   assert.equal(useChoiceSheetStore.getState().request, null);
@@ -525,11 +514,14 @@ test("For your taste with no match shows its own empty state and Show all review
   // The review's dish is not in the catalog, so it can never match the diner's palette.
   useLiveReviews({
     listRecentReviewsPage: async () => ({
-      entries: [{ ...entry("r1", "user-emma"), dishId: "dish-not-in-catalog" }],
+      entries: Array.from({ length: 8 }, (_, index) => ({
+        ...entry(`r${index}`, "user-emma"),
+        dishId: "dish-not-in-catalog",
+      })),
       hasMore: false,
     }),
   });
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review" });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
   const tasteChip = view.findByLabel("Show reviews for your taste");
   assert.ok(tasteChip, "the diner has a palette, so the For you tab shows");
   await view.press(tasteChip);
@@ -539,18 +531,34 @@ test("For your taste with no match shows its own empty state and Show all review
   assert.ok(view.findByTestId("review-tile-r1"));
 });
 
-test("the empty Reviews tab invites the first review with a Write a review button (RA-2)", async () => {
+test("the empty Reviews page invites the first review with the floating Post icon (RA-2)", async () => {
   useLiveReviews({ listRecentReviewsPage: async () => ({ entries: [], hasMore: false }) });
   const navigation = createFakeNavigation();
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review", navigation });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews", navigation });
   assert.match(view.text(), /Be the first to review a dish/);
-  assert.doesNotMatch(view.text(), /pen button/);
-  await view.press(view.findByText("Write a review"));
+  assert.equal(view.findByText("Add a dish"), null);
+  await view.press(view.findByLabel("Post a review"));
   assert.equal(reviewEvents("review_empty_state_cta_pressed").length, 1);
   assert.deepEqual(navigation.calls.at(-1), {
     method: "navigate",
     args: ["ReviewStack", { screen: "ReviewMain" }],
   });
+});
+
+test("the Reviews Post button is larger and clears the native tab bar", async () => {
+  useLiveReviews({ listRecentReviewsPage: async () => ({ entries: [], hasMore: false }) });
+  const view = await render(
+    createElement<{ isTab?: boolean; nativeTab?: boolean }>(ReviewFeedScreen, {
+      isTab: true,
+      nativeTab: true,
+    }),
+  );
+  const post = view.findByLabel("Post a review");
+  assert.ok(post);
+  const style = window.getComputedStyle(post);
+  assert.equal(style.width, "56px");
+  assert.equal(style.height, "56px");
+  assert.ok(parseFloat(style.bottom) > 62, "clears the native tab height");
 });
 
 test("each taste is one labelled radio group with five radios (REV-16)", async () => {
@@ -610,14 +618,12 @@ test("tapping a review photo opens it full screen (REV-19)", async () => {
 
 test("the review page has no subtitle line under its title", async () => {
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
-  // The one composer: "Add a dish" with the Food Portfolio on (as in production).
-  assert.ok(view.findByText("Add a dish"));
+  assert.ok(view.findByText("Review"));
   assert.doesNotMatch(view.text(), /Share what you ate/);
 });
 
-test("the Select stall & dish search fills the row beside the close chevron instead of collapsing", async () => {
+test("the dish picker search fills the row beside the close chevron instead of collapsing", async () => {
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
-  await view.press(view.findByText("Select stall & dish"));
   await view.settle();
   const search = view.findByLabel("Search dishes or stalls");
   assert.ok(search, "the picker's search field is on screen");
@@ -634,9 +640,9 @@ test("the Select stall & dish search fills the row beside the close chevron inst
 test("Suggest a dish in the picker opens the suggestion form for that stall, not the stall page", async () => {
   const { first } = twoDishes();
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
-  await view.press(view.findByText("Select stall & dish"));
   await view.settle();
   const venue = getDataRepository().getVenueById(first.venueId);
+  await view.type(view.findByLabel("Search dishes or stalls"), venue?.name ?? "");
   await view.press(view.findByLabel(`Choose a dish at ${venue?.name}`));
   await view.settle();
   assert.ok(view.findByLabel("Back"), "inside a stall the chevron goes back to the stall list");
@@ -677,22 +683,24 @@ test("switching dish with only tags set asks first, and review_started is sent o
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   await view.press(view.findByLabel("Change dish"));
   await view.settle();
-  const secondVenue = getDataRepository().getVenueById(second.venueId);
-  await view.press(view.findByLabel(`Choose a dish at ${secondVenue?.name}`));
-  await view.press(view.findByLabel(`Review ${second.name}`));
+  await view.type(view.findByLabel("Search dishes or stalls"), second.name);
+  await view.press(view.findByLabel(`Review ${second.name} at ${second.venueName}`));
   assert.deepEqual(titles, ["Change dish?"], "tags alone count as something to lose");
   assert.equal(useReviewDraftStore.getState().draft.selectedDishId, first.id);
 
-  await view.press(view.findByLabel(`Review ${second.name}`));
+  await view.press(view.findByLabel(`Review ${second.name} at ${second.venueName}`));
   assert.equal(useReviewDraftStore.getState().draft.selectedDishId, second.id);
   assert.equal(reviewEvents("review_started").length, 1, "one attempt, however many dishes");
 });
 
 test("the dish picker says which building a stall is in (REV-10)", async () => {
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
-  await view.press(view.findByText("Select stall & dish"));
   await view.settle();
-  const building = getDataRepository().listBuildings()[0];
+  const { first } = twoDishes();
+  await view.type(view.findByLabel("Search dishes or stalls"), first.name);
+  const building = getDataRepository()
+    .listBuildings()
+    .find((row) => row.id === first.buildingId)!;
   assert.match(view.text(), new RegExp(building.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
 
@@ -726,7 +734,6 @@ test("the dish picker searches the server once typing pauses and shows its build
   setServiceProvider({ ...base, service: { ...base.service, discovery } });
 
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
-  await view.press(view.findByText("Select stall & dish"));
   await view.settle();
   const field = view.findByLabel("Search dishes or stalls");
   await view.type(field, "ser");
@@ -751,7 +758,6 @@ test("a failed picker search falls back to the cached catalog and is reported (R
   setServiceProvider({ ...base, service: { ...base.service, discovery } });
   const errors = await captureReportedErrors(async () => {
     const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
-    await view.press(view.findByText("Select stall & dish"));
     await view.settle();
     await view.type(view.findByLabel("Search dishes or stalls"), first.name);
     await new Promise((resolve) => setTimeout(resolve, 400));
@@ -764,19 +770,25 @@ test("a failed picker search falls back to the cached catalog and is reported (R
   );
 });
 
-test("the editor is the compact one for everyone: Cancel and one Publish in the header, optional parts folded (RA-1)", async () => {
+test("the editor opens with photo and words immediately visible while keeping quick-log and optional cards (RA-1)", async () => {
   const { first } = twoDishes();
   useReviewDraftStore.getState().selectDish(first.venueId, first.id);
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   assert.ok(view.findByLabel("Cancel"), "Cancel sits in the header");
-  const headerPublish = view.findByText("Publish")?.closest("[role=button], button");
-  assert.ok(headerPublish, "Publish is in the header");
-  assert.equal(headerPublish.getAttribute("aria-disabled"), "true", "no rating yet");
-  assert.equal(view.findByText("Publish review"), null, "no second Publish at the bottom");
-  assert.ok(view.findByText("Add a star rating to publish."), "the reason is still said");
-  assert.equal(view.findByText("Add a photo of the dish to publish."), null, "a photo is optional");
-  assert.ok(view.findByText("Photo (optional)"));
+  const quickLog = view.findByText("I ate this")?.closest("[role=button], button");
+  assert.ok(quickLog, "quick log is available in the header");
+  assert.notEqual(quickLog.getAttribute("aria-disabled"), "true");
+  assert.ok(view.findByText("Photo (optional)"), "photo strip is visible immediately");
+  assert.ok(view.findByText("Your review"), "review box is visible immediately");
+  assert.equal(view.findByText("Add words or a photo"), null, "no hidden fold");
   assert.equal(view.findByText("Taste tags"), null, "tags are folded away");
+  assert.equal(
+    view.findByText("Use our guess for the rest"),
+    null,
+    "taste profile card starts collapsed",
+  );
+  await view.press(view.findByLabel("How did it taste?"));
+  assert.match(view.text(), /Dashed rings are our guess for your palate/);
   await view.press(view.findByLabel("Add more detail (optional)"));
   assert.ok(view.findByText("Taste tags"));
   assert.ok(view.findByText("Would you recommend it?"));
@@ -834,7 +846,7 @@ test("review_feed_viewed fires once per focus, not for a preloaded tab (REV-21)"
     listRecentReviewsPage: async () => ({ entries: [entry("r1", "user-emma")], hasMore: false }),
   });
   const { navigation, emit } = focusableNavigation();
-  const view = await renderScreen(ReviewFeedScreen as never, { name: "Review", navigation });
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews", navigation });
   assert.equal(reviewEvents("review_feed_viewed").length, 1);
   emit("blur");
   await view.settle();
@@ -842,4 +854,22 @@ test("review_feed_viewed fires once per focus, not for a preloaded tab (REV-21)"
   emit("focus");
   await view.settle();
   assert.equal(reviewEvents("review_feed_viewed").length, 2);
+});
+
+test("liking from a Reviews card saves the vote without opening the review", async () => {
+  const votes: [string, boolean][] = [];
+  useLiveReviews({
+    listRecentReviewsPage: async () => ({
+      entries: [entry("r-like", "user-emma")],
+      hasMore: false,
+    }),
+    setReviewHelpful: async (id: string, helpful: boolean) => void votes.push([id, helpful]),
+  });
+  const navigation = createFakeNavigation();
+  const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews", navigation });
+  await view.press(view.findByLabel("Like Emma's review"));
+  await view.settle();
+  assert.deepEqual(votes, [["r-like", true]]);
+  assert.ok(view.findByLabel("Like Emma's review, 1 like"));
+  assert.deepEqual(navigation.calls, []);
 });

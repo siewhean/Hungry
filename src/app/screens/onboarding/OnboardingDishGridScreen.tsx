@@ -4,7 +4,14 @@ import { ActivityIndicator, Pressable, View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppSymbol, AppText, Button, Card } from "@/components/ui";
+import {
+  AppSymbol,
+  AppText,
+  Button,
+  Card,
+  PressableScale,
+  StaggeredEntrance,
+} from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { MIN_GRID_LIKES, gridDishes } from "@/features/onboarding/onboardingDeck";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
@@ -31,6 +38,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
   const toggleLikedDish = useOnboardingAnswersStore((state) => state.toggleLikedDish);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [heartCount, setHeartCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +67,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
     if (adding && likedHere + 1 === needed) confirmHaptic();
     else selectHaptic();
     toggleLikedDish(dish.id);
+    if (adding) setHeartCount((count) => count + 1);
   };
   const next = () => navigation.navigate(nextOnboardingRoute("OnboardingDishGrid", true));
 
@@ -84,6 +93,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
         small
         pose="clipboard"
         lineId="dish-grid"
+        reactionKey={heartCount}
         text="Tap the dishes that make you hungry."
       />
       {state.status === "ready" && needed > 0 ? (
@@ -128,54 +138,61 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
           justifyContent: "space-between",
         }}
       >
-        {dishes.map((dish) => {
+        {dishes.map((dish, index) => {
           const liked = likedIds.includes(dish.id);
           return (
-            <Card
-              key={dish.id}
-              style={{
-                borderColor: liked ? palette.orange : "transparent",
-                borderRadius: radii.md,
-                borderWidth: 2,
-                overflow: "hidden",
-                padding: 0,
-                width: "48%",
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${dish.name}${liked ? ", liked" : ""}`}
-                accessibilityHint={liked ? "Double tap to remove your like" : "Double tap to like"}
-                accessibilityState={{ selected: liked }}
-                onPress={() => toggle(dish)}
+            <StaggeredEntrance key={dish.id} index={index} style={{ width: "48%" }}>
+              <Card
+                style={{
+                  borderColor: liked ? palette.orange : "transparent",
+                  borderRadius: radii.md,
+                  borderWidth: 2,
+                  overflow: "hidden",
+                  padding: 0,
+                  width: "100%",
+                }}
               >
-                <ResultDishPhoto dish={dish} height={110} />
-                <View style={{ gap: spacing[1], padding: spacing[2] }}>
-                  <AppText variant="bodyBold" numberOfLines={1}>
-                    {dish.name}
-                  </AppText>
-                  <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                    {dish.venueName}
-                  </AppText>
-                </View>
-                <View
-                  pointerEvents="none"
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: palette.surface,
-                    borderRadius: radii.pill,
-                    height: 36,
-                    justifyContent: "center",
-                    position: "absolute",
-                    right: spacing[1],
-                    top: spacing[1],
-                    width: 36,
-                  }}
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={`${dish.name}${liked ? ", liked" : ""}`}
+                  accessibilityHint={
+                    liked ? "Double tap to remove your like" : "Double tap to like"
+                  }
+                  accessibilityState={{ selected: liked }}
+                  onPress={() => toggle(dish)}
                 >
-                  <AppSymbol name={liked ? "saved" : "save"} size={18} color={palette.orange} />
-                </View>
-              </Pressable>
-            </Card>
+                  <ResultDishPhoto dish={dish} height={110} />
+                  <View style={{ gap: spacing[1], padding: spacing[2] }}>
+                    <AppText variant="bodyBold" numberOfLines={1}>
+                      {dish.name}
+                    </AppText>
+                    <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                      {dish.venueName}
+                    </AppText>
+                  </View>
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      alignItems: "center",
+                      backgroundColor: palette.surface,
+                      borderRadius: radii.pill,
+                      height: 36,
+                      justifyContent: "center",
+                      position: "absolute",
+                      right: spacing[1],
+                      top: spacing[1],
+                      width: 36,
+                    }}
+                  >
+                    <AppSymbol
+                      name={liked ? "saved" : "save"}
+                      size={18}
+                      color={liked ? palette.orangeText : palette.textSecondary}
+                    />
+                  </View>
+                </PressableScale>
+              </Card>
+            </StaggeredEntrance>
           );
         })}
       </View>

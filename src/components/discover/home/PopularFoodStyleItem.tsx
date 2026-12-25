@@ -125,7 +125,7 @@ function FoodStyleButton({
               borderColor: palette.border,
             }}
           >
-            <AppSymbol name="rating" size={14} color={palette.starFill} />
+            <AppSymbol name="rating" size={14} color={palette.starStroke} />
           </View>
         ) : showPinHint ? (
           // Edit mode: a greyed-out star on every dish that is not a favourite yet.

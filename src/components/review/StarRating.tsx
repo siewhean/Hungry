@@ -1,4 +1,7 @@
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { runOnJS, useSharedValue } from "react-native-reanimated";
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol, AppText } from "../ui";
@@ -16,6 +19,8 @@ interface StarRatingProps {
   showDescriptor?: boolean;
   /** Centres the stars and the line under them (the review editor). */
   centered?: boolean;
+  /** Allows tapping the active star again (or decrementing) to clear back to 0. */
+  allowClear?: boolean;
 }
 
 export function StarRating({
@@ -26,8 +31,46 @@ export function StarRating({
   fullWidth = false,
   showDescriptor = false,
   centered = false,
+  allowClear = true,
 }: StarRatingProps) {
   const { palette } = useHungryTheme();
+  const rowWidthRef = useRef(0);
+  const lastScrubRef = useRef(value);
+  const scrubStartValue = useSharedValue(value);
+
+  useEffect(() => {
+    lastScrubRef.current = value;
+    scrubStartValue.value = value;
+  }, [scrubStartValue, value]);
+
+  const commitScrub = useCallback(
+    (x: number) => {
+      const width = rowWidthRef.current;
+      if (width <= 0) return;
+      const star = Math.max(1, Math.min(max, Math.ceil((x / width) * max)));
+      if (star !== lastScrubRef.current) {
+        lastScrubRef.current = star;
+        selectHaptic();
+        onChange?.(star);
+      }
+    },
+    [max, onChange],
+  );
+
+  const scrubPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(editable)
+        .activeOffsetX([-8, 8])
+        .failOffsetY([-12, 12])
+        .onBegin(() => {
+          scrubStartValue.value = value;
+        })
+        .onUpdate((event) => {
+          runOnJS(commitScrub)(event.x);
+        }),
+    [commitScrub, editable, scrubStartValue, value],
+  );
 
   // One accessible element: screen readers swipe up/down to adjust instead of
   // visiting five separate stars.
@@ -35,7 +78,7 @@ export function StarRating({
     if (event.nativeEvent.actionName === "increment") {
       onChange?.(Math.min(max, value + 1));
     } else if (event.nativeEvent.actionName === "decrement") {
-      onChange?.(Math.max(1, value - 1));
+      onChange?.(Math.max(allowClear ? 0 : 1, value - 1));
     }
   };
 
@@ -44,8 +87,11 @@ export function StarRating({
       ? STAR_DESCRIPTORS[Math.min(value, max) - 1]
       : undefined;
 
-  const stars = (
+  const rowContent = (
     <View
+      onLayout={(event) => {
+        rowWidthRef.current = event.nativeEvent.layout.width;
+      }}
       style={[
         styles.row,
         fullWidth && { justifyContent: "space-between" },
@@ -90,8 +136,9 @@ export function StarRating({
             importantForAccessibility="no-hide-descendants"
             accessibilityElementsHidden
             onPress={() => {
-              if (starValue !== value) selectHaptic();
-              onChange?.(starValue);
+              const nextValue = allowClear && starValue === value ? 0 : starValue;
+              if (nextValue !== value) selectHaptic();
+              onChange?.(nextValue);
             }}
             hitSlop={8}
             style={styles.hitArea}
@@ -105,6 +152,12 @@ export function StarRating({
         );
       })}
     </View>
+  );
+
+  const stars = editable ? (
+    <GestureDetector gesture={scrubPan}>{rowContent}</GestureDetector>
+  ) : (
+    rowContent
   );
 
   if (!showDescriptor) return stars;

@@ -200,12 +200,11 @@ function useMenuWithPhotos(withPhoto: number, total: number) {
   return dishes;
 }
 
-test("R4-STALL-5: a menu where no dish has a photo is list rows, not a grid of grey squares", async () => {
+test("R4-STALL-5: a menu where no dish has a photo still uses the 2-column card grid", async () => {
   const dishes = useMenuWithPhotos(0, 3);
   const view = await openStall();
-  assert.ok(view.container.querySelector('[data-testid="stall-menu-list"]'), "list rows");
-  assert.ok(!view.container.querySelector('[data-testid="stall-menu-grid"]'), "not rendered");
-  assert.ok(!view.findByLabel(/no photo yet/), "no grey placeholder tiles");
+  assert.ok(view.container.querySelector('[data-testid="stall-menu-grid"]'), "card grid");
+  assert.ok(!view.container.querySelector('[data-testid="stall-menu-list"]'), "not rendered");
   for (const dish of dishes) assert.ok(view.findByText(dish.name), `${dish.name} is listed`);
 });
 
@@ -216,15 +215,17 @@ test("R4-STALL-5: a menu where most dishes have photos keeps the photo grid", as
   assert.ok(!view.container.querySelector('[data-testid="stall-menu-list"]'), "not rendered");
 });
 
-test("R4-STALL-5: the layout follows the whole menu: 2 of 3 with photos is a grid, 1 of 3 a list", async () => {
+test("R4-STALL-5: the 2-column card grid stays consistent regardless of photo count", async () => {
   useMenuWithPhotos(2, 3);
   let view = await openStall();
   assert.ok(view.container.querySelector('[data-testid="stall-menu-grid"]'));
+  assert.ok(!view.container.querySelector('[data-testid="stall-menu-list"]'));
   await cleanup();
   while (restores.length) restores.pop()?.();
   useMenuWithPhotos(1, 3);
   view = await openStall();
-  assert.ok(view.container.querySelector('[data-testid="stall-menu-list"]'));
+  assert.ok(view.container.querySelector('[data-testid="stall-menu-grid"]'));
+  assert.ok(!view.container.querySelector('[data-testid="stall-menu-list"]'));
 });
 
 test("R4-STALL-5: pressing a menu row opens that dish", async () => {
@@ -278,17 +279,17 @@ function useEmptyStall() {
   return empty;
 }
 
-test("R4-STALL-1: an empty stall shows one 'Help us fill this in' card, not three empty cards", async () => {
+test("R4-STALL-1: an empty stall shows one 'Been here?' card, not three empty cards", async () => {
   useEmptyStall();
   const view = await openStall(EMPTY_STALL);
   assert.ok(view.container.querySelector('[data-testid="stall-help-fill-card"]'), "the card");
-  assert.match(view.text(), /Help us fill this in/);
+  assert.match(view.text(), /Been here\?/);
   assert.match(view.text(), /No menu, hours or reviews yet/);
   assert.doesNotMatch(view.text(), /No menu available for this stall yet/);
   assert.doesNotMatch(view.text(), /No community reviews yet/);
   assert.ok(!view.findByText("Menu"), "no empty Menu heading");
   assert.ok(!view.findByText("Reviews"), "no empty Reviews heading");
-  assert.ok(view.findByText("Write the first review"));
+  assert.ok(view.findByText("Add a dish you ate"));
   assert.ok(view.findByText("Add opening hours"));
 });
 
@@ -314,10 +315,10 @@ test("R4-STALL-1: Add opening hours opens the opening hours page", async () => {
   ]);
 });
 
-test("R4-STALL-1: Write the first review opens the composer for this stall", async () => {
+test("R4-STALL-1: Add a dish opens the composer for this stall", async () => {
   useEmptyStall();
   const view = await openStall(EMPTY_STALL);
-  await view.press(view.findByText("Write the first review"));
+  await view.press(view.findByText("Add a dish you ate"));
   const call = view.navigation.calls.find((entry) => entry.method === "navigate");
   assert.deepEqual(call?.args, [
     "ReviewStack",
@@ -542,7 +543,7 @@ test("R4-STALL-8: the rating pill names what it counts and is a button", async (
   await view.press(pill);
 });
 
-test("R4-STALL-10: with a phone number, Call sits above the menu", async () => {
+test("R4-STALL-10: with a phone number, Call is a row in About, after the menu", async () => {
   withDiscovery({
     getPublicMerchantProfile: async () => ({
       outletId: "o1",
@@ -554,14 +555,14 @@ test("R4-STALL-10: with a phone number, Call sits above the menu", async () => {
   });
   const view = await openStall();
   const calls = Array.from(view.container.querySelectorAll('[aria-label^="Call "]'));
-  assert.ok(calls.length >= 1, "a Call button renders");
+  assert.equal(calls.length, 1, "one Call button renders");
   const menuHeading = Array.from(view.container.querySelectorAll("div, h1, h2, h3")).find(
     (node) => node.children.length === 0 && node.textContent?.trim() === "Menu",
   );
   assert.ok(menuHeading, "the Menu heading renders");
   assert.ok(
-    calls[0].compareDocumentPosition(menuHeading) & window.Node.DOCUMENT_POSITION_FOLLOWING,
-    "the first Call comes before the Menu heading",
+    calls[0].compareDocumentPosition(menuHeading) & window.Node.DOCUMENT_POSITION_PRECEDING,
+    "the food comes first",
   );
 });
 
@@ -577,6 +578,10 @@ test("R4-STALL-19: a claim refused for an expired session opens sign-in and retu
     ...base,
     service: {
       ...base.service,
+      discovery: {
+        ...base.service.discovery,
+        getPublicMerchantProfile: async () => undefined,
+      },
       supply: {
         ...base.service.supply,
         submitMerchantClaimInterest: async () => {

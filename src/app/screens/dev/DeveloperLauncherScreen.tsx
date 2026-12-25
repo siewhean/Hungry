@@ -12,7 +12,7 @@
 import { useState, useMemo } from "react";
 import { Pressable, Switch, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { ChevronDown, ChevronRight, Wifi, WifiOff, Zap } from "lucide-react-native";
+import { ChevronDown, ChevronRight, Wifi, WifiOff, Zap } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AppText, Badge, Button, Card, Screen } from "@/components/ui";
@@ -214,7 +214,7 @@ function DevButton({
       onPress={onPress}
       onPressIn={onPressIn}
       testID={`dev-button-${toDevTestId(label)}`}
-      style={[{ minHeight: 32, paddingVertical: 4 }, style]}
+      style={[{ minHeight: 44, paddingVertical: 6 }, style]}
       size="sm"
       fullWidth={false}
     />
@@ -834,8 +834,8 @@ export function DeveloperLauncherScreen({ navigation }: Props) {
             />
             <DevButton
               label="Review"
-              onPressIn={() => preloadRoute(navigation, "MainTabs", { screen: "Review" })}
-              onPress={() => navigation.navigate("MainTabs", { screen: "Review" })}
+              onPressIn={() => preloadRoute(navigation, "Reviews")}
+              onPress={() => navigation.navigate("Reviews")}
             />
             <DevButton
               label="Composer"
@@ -987,8 +987,10 @@ export function DeveloperLauncherScreen({ navigation }: Props) {
                     alignItems: "center",
                     justifyContent: "center",
                     gap: 6,
-                    backgroundColor: network === preset.id ? palette.orange : palette.surfaceRaised,
-                    borderColor: network === preset.id ? palette.orange : palette.border,
+                    minHeight: 44,
+                    backgroundColor:
+                      network === preset.id ? palette.orangeControl : palette.surfaceRaised,
+                    borderColor: network === preset.id ? palette.orangeControl : palette.border,
                     borderWidth: 1,
                     borderRadius: radii.md,
                     paddingVertical: spacing[2],

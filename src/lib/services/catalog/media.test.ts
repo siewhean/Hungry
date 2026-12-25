@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   SERVER_FILTERED_CARD_IMAGE_RPCS,
+  isHungryAiDishAssetUrl,
+  isHungryR2ImageUrl,
   preferThumbnailVariantUrl,
   resolveThumbnailImageUrl,
   sanitizeCatalogCardImageUrl,
@@ -137,5 +139,25 @@ test("PKG-1.6: 480w thumbnail resolution prefers explicit thumb, rewrites unsign
       "https://images.unsplash.com/photo-1.480w.jpg",
     ),
     undefined,
+  );
+});
+
+test("ai_illustrative is allowed only on Hungry R2 hosts and brand_official stays allowed", () => {
+  const r2Detail = "https://media.usehungry.com/catalog/dish-assets/abc/v1/detail.webp";
+  assert.equal(isHungryR2ImageUrl(r2Detail), true);
+  assert.equal(isHungryAiDishAssetUrl(r2Detail), true);
+  assert.equal(sanitizeCatalogMediaUrl(r2Detail, "ai_illustrative", true), r2Detail);
+  assert.equal(sanitizeCatalogMediaUrl(r2Detail, "ai_illustrative", false), undefined);
+  assert.equal(
+    sanitizeCatalogMediaUrl("https://food.grab.com/items/abc.jpg", "ai_illustrative", true),
+    undefined,
+  );
+  assert.equal(
+    sanitizeCatalogMediaUrl("https://www.mcdonalds.com.sg/menu/burger.jpg", "brand_official", true),
+    "https://www.mcdonalds.com.sg/menu/burger.jpg",
+  );
+  assert.equal(
+    preferThumbnailVariantUrl(r2Detail),
+    "https://media.usehungry.com/catalog/dish-assets/abc/v1/thumb.webp",
   );
 });

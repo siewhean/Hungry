@@ -2,7 +2,7 @@
 // the food swap picture. Run with `npm run test:render`.
 
 import assert from "node:assert/strict";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Text } from "react-native";
 
@@ -29,15 +29,19 @@ afterEach(async () => {
   useUIStore.setState({ reducedMotionEnabled: false });
 });
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const wait = async (ms: number) => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+};
 
-test("FlowProgressBar says which of the 22 screens this is", async () => {
+test("FlowProgressBar preserves standalone archived quiz progress", async () => {
   const view = await render(createElement(FlowProgressBar, { screen: "taste-spicy" }));
   assert.ok(view.findByLabel("Screen 7 of 22"));
   await view.unmount();
 });
 
-test("TypingText gives a screen reader the whole line at once and types the visible text in", async () => {
+test("TypingText gives a screen reader the whole line throughout the entrance", async () => {
   const view = await render(createElement(TypingText, { lineId: "line-a", text: "Hi you" }));
   assert.ok(view.findByLabel("Hi you"), "the full line is the label from the start");
   await wait(600);
@@ -48,11 +52,8 @@ test("TypingText gives a screen reader the whole line at once and types the visi
 test("TypingText shows a line at once when Reduce Motion is on, and on a return visit", async () => {
   useUIStore.setState({ reducedMotionEnabled: true });
   const reduced = await render(createElement(TypingText, { lineId: "line-b", text: "Right away" }));
-  assert.equal(
-    reduced.container.textContent?.split("Right away").length,
-    3,
-    "label text and visible text both complete",
-  );
+  assert.equal(reduced.container.textContent, "Right away");
+  assert.ok(reduced.findByLabel("Right away"));
   await reduced.unmount();
 
   useUIStore.setState({ reducedMotionEnabled: false });
@@ -60,15 +61,17 @@ test("TypingText shows a line at once when Reduce Motion is on, and on a return 
   await wait(700);
   await first.unmount();
   const again = await render(createElement(TypingText, { lineId: "line-c", text: "Hello there" }));
-  assert.equal(again.container.textContent?.split("Hello there").length, 3);
+  assert.equal(again.container.textContent, "Hello there");
+  assert.ok(again.findByLabel("Hello there"));
   await again.unmount();
 });
 
-test("TypingText finishes the line when it is tapped", async () => {
+test("TypingText keeps the complete line visible and labelled when tapped", async () => {
   const text = "A long enough line to still be typing when it is tapped";
   const view = await render(createElement(TypingText, { lineId: "line-d", text }));
   await view.press(view.findByLabel(text));
-  assert.equal(view.container.textContent?.split(text).length, 3);
+  assert.equal(view.container.textContent, text);
+  assert.ok(view.findByLabel(text));
   await view.unmount();
 });
 
@@ -137,20 +140,33 @@ test("Mascot draws the placeholder bowl while there is no pose art, and MascotLi
   await line.unmount();
 });
 
-test("OnboardingFrame shows the progress bar and content, and Back and the footer work", async () => {
-  let backs = 0;
-  const view = await render(
-    <OnboardingFrame screen="areas" onBack={() => (backs += 1)} footer={<Text>Footer</Text>}>
-      <Text>Body</Text>
-    </OnboardingFrame>,
-  );
-  assert.ok(view.findByLabel("Screen 4 of 22"));
-  assert.match(view.text(), /Body/);
-  assert.match(view.text(), /Footer/);
-  await view.press(view.findByLabel("Back"));
-  assert.equal(backs, 1);
-  await view.unmount();
-});
+for (const width of [320, 390]) {
+  test(`OnboardingFrame keeps progress, Back and the footer reachable at ${width}px`, async () => {
+    const previousWidth = window.innerWidth;
+    window.innerWidth = width;
+    window.dispatchEvent(new window.Event("resize"));
+    let backs = 0;
+    try {
+      const view = await render(
+        <OnboardingFrame screen="areas" onBack={() => (backs += 1)} footer={<Text>Footer</Text>}>
+          <Text>Body</Text>
+        </OnboardingFrame>,
+      );
+      try {
+        assert.ok(view.findByLabel("Screen 4 of 15"));
+        assert.match(view.text(), /Body/);
+        assert.match(view.text(), /Footer/);
+        await view.press(view.findByLabel("Back"));
+        assert.equal(backs, 1);
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      window.innerWidth = previousWidth;
+      window.dispatchEvent(new window.Event("resize"));
+    }
+  });
+}
 
 test("useOnboardingScreenViewed reports the numbered screen once when it mounts", async () => {
   clearTrackedAnalyticsEvents();

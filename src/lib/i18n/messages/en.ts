@@ -2,6 +2,8 @@
 export const en = {
   "tab.home": "Home",
   "tab.post": "Post",
+  "tab.addDish": "Add a dish",
+  "tab.saved": "Saved",
   "tab.reviews": "Reviews",
   "tab.profile": "Profile",
   "tab.menu": "Menu",

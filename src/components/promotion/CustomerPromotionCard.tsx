@@ -63,7 +63,15 @@ export function CustomerPromotionCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open promotion ${promotion.title}`}
+      accessibilityLabel={[
+        "Promotion",
+        discountLabel,
+        promotion.title,
+        promotion.description,
+        pricing.label,
+      ]
+        .filter(Boolean)
+        .join(", ")}
       onPress={onPress}
       style={({ pressed }) => ({ opacity: pressed ? 0.86 : 1 })}
     >

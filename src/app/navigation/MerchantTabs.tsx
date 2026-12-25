@@ -5,15 +5,16 @@ import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import type { NavigationProp } from "@react-navigation/native";
 import type { SFSymbol } from "expo-symbols";
-import { LayoutDashboard, UtensilsCrossed, BarChart3, Store } from "lucide-react-native";
+import { LayoutDashboard, UtensilsCrossed, BarChart3, Store } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FindYourStall } from "@/components/merchant/FindYourStall";
 import { MerchantClaimsPanel } from "@/components/merchant/MerchantClaimsPanel";
-import { AppBottomTabItem, AppText, Button, Screen } from "@/components/ui";
+import { AppBottomTabItem, AppText, Button, GlassSurface, Screen } from "@/components/ui";
 import { resolveMerchantAccess, VERIFIED_ONLY_SCREENS } from "@/features/merchant/merchantGuards";
 import { useMerchantDialog } from "@/features/merchant/useMerchantDialog";
 import { prefetchMerchantTab, preloadRoute } from "@/features/navigation/prefetch";
+import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { scheduleIdleWork } from "@/lib/performance/scheduleIdleWork";
@@ -139,7 +140,9 @@ function MerchantAccessGate({
 }) {
   const { spacing } = useHungryTheme();
   const navigation = useNavigation<NavigationProp<MerchantTabParamList>>();
-  const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>();
+  const rootNavigation = getRootNavigation(
+    navigation,
+  ) as unknown as NavigationProp<RootStackParamList>;
   const access = useMerchantAccessLevel();
   const signOut = useSessionStore((state) => state.signOut);
   const { showAlert, dialog } = useMerchantDialog();
@@ -380,11 +383,12 @@ function MerchantTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   }
 
   return (
-    <View
+    <GlassSurface
+      variant="elevated"
+      borderRadius={0}
       style={[
         styles.tabBarContainer,
         {
-          backgroundColor: palette.bg,
           height: componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[2]),
           paddingBottom: tabBarBottomPadding(insets.bottom, spacing[2]),
           paddingTop: spacing[2],
@@ -463,7 +467,7 @@ function MerchantTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
           />
         );
       })}
-    </View>
+    </GlassSurface>
   );
 }
 
@@ -501,7 +505,9 @@ const renderFreshEditorLayout = (props: React.ComponentProps<typeof FreshEditorL
 export function MerchantTabs() {
   const { palette, spacing } = useHungryTheme();
   const navigation = useNavigation<NavigationProp<MerchantTabParamList>>();
-  const rootNavigation = navigation.getParent<NavigationProp<RootStackParamList>>();
+  const rootNavigation = getRootNavigation(
+    navigation,
+  ) as unknown as NavigationProp<RootStackParamList>;
   // This screen's own route in the root stack (useNavigation here is the root stack's navigation).
   const routeKey = useRoute().key;
   const account = useMerchantStore((state) => state.account);

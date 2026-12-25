@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect, useMemo, useRef } from "react";
 import { View, StyleSheet, Pressable } from "react-native";
-import { X } from "lucide-react-native";
+import { X } from "@/components/ui/appSymbolIcons";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 
@@ -670,14 +670,6 @@ export function PromotionBuilderScreen() {
                 label="End now"
                 variant="secondary"
                 onPress={handleEndNow}
-                disabled={isSaving}
-              />
-            ) : null}
-            {runtimeStatus === "scheduled" ? (
-              <Button
-                label="Move to drafts"
-                variant="secondary"
-                onPress={handleMoveToDrafts}
                 disabled={isSaving}
               />
             ) : null}

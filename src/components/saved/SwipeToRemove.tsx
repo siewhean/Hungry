@@ -6,6 +6,7 @@ import Animated, {
   LinearTransition,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -41,7 +42,7 @@ export function SwipeToRemove({
   removing = false,
   onRemove,
 }: Props) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const reduceMotion = useReduceMotion();
   const offset = useSharedValue(0);
   const startX = useSharedValue(0);
@@ -66,10 +67,14 @@ export function SwipeToRemove({
     .onEnd((event) => {
       const open = startX.get() + event.translationX < -SWIPE_OPEN_THRESHOLD;
       const target = open ? -SWIPE_ACTION_WIDTH : 0;
-      offset.set(reduceMotion ? target : withTiming(target, { duration: 200, easing: EASE_OUT }));
+      offset.set(
+        reduceMotion ? target : withSpring(target, { damping: 20, stiffness: 260, mass: 0.8 }),
+      );
     });
 
   const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
+  // Nothing red shows (not even a hairline at the row's edge) until the row starts to move.
+  const actionStyle = useAnimatedStyle(() => ({ opacity: offset.get() < 0 ? 1 : 0 }));
   const motion = reduceMotion
     ? {}
     : { exiting: FadeOut.duration(200), layout: LinearTransition.duration(200) };
@@ -84,24 +89,28 @@ export function SwipeToRemove({
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "remove") onRemove();
       }}
-      style={{ overflow: "hidden", borderRadius: componentRadii.card }}
+      style={{ overflow: "hidden" }}
     >
       {/* Hidden from screen readers: the row has its own Remove button and a Remove action. */}
-      <View
+      <Animated.View
+        testID="swipe-remove-panel"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         aria-hidden
-        style={{
-          alignItems: "flex-end",
-          backgroundColor: palette.error,
-          borderRadius: componentRadii.card,
-          bottom: 0,
-          justifyContent: "center",
-          position: "absolute",
-          right: 0,
-          top: 0,
-          width: SWIPE_ACTION_WIDTH + 24,
-        }}
+        style={[
+          {
+            alignItems: "flex-end",
+            backgroundColor: palette.error,
+            bottom: 0,
+            justifyContent: "center",
+            opacity: 0,
+            position: "absolute",
+            right: 0,
+            top: 0,
+            width: SWIPE_ACTION_WIDTH + 24,
+          },
+          actionStyle,
+        ]}
       >
         <Pressable
           accessibilityRole="button"
@@ -119,14 +128,16 @@ export function SwipeToRemove({
             width: SWIPE_ACTION_WIDTH,
           }}
         >
-          <AppSymbol name="trash" color={palette.textOnOrange} size={20} />
-          <AppText variant="bodySmallBold" style={{ color: palette.textOnOrange }}>
+          <AppSymbol name="trash" color={palette.textOnPrimary} size={20} />
+          <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
             Remove
           </AppText>
         </Pressable>
-      </View>
+      </Animated.View>
       <GestureDetector gesture={pan}>
-        <Animated.View style={slideStyle}>{children}</Animated.View>
+        <Animated.View style={[{ backgroundColor: palette.bg }, slideStyle]}>
+          {children}
+        </Animated.View>
       </GestureDetector>
     </Animated.View>
   );

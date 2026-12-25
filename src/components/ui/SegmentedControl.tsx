@@ -90,7 +90,7 @@ export function SegmentedControl<T extends string>({
                   ? { flexBasis: "auto", flexGrow: 1, flexShrink: 1 }
                   : { flex: 1 }),
               justifyContent: "center",
-              minHeight: 44 - 4,
+              minHeight: 44,
               minWidth: option.icon ? 44 : undefined,
               paddingHorizontal: compact ? spacing[1] : spacing[2],
             }}

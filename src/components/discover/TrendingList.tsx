@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
-import { ChevronRight, Utensils } from "lucide-react-native";
+import { ChevronRight, Utensils } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { HOME_PRICE_STYLE, railSnapProps } from "@/components/discover/home/homeLayout";
@@ -16,6 +16,10 @@ interface TrendingListProps {
   onOpen: (bite: Bite) => void;
   onPrefetch?: (bite: Bite) => void;
   onSeeAll?: () => void;
+  onReachEnd?: () => void;
+  hasMore?: boolean;
+  infiniteLoop?: boolean;
+  resetKey?: string;
   /** Cards shown before scrolling; the rest of `bites` appear as the row is scrolled. */
   initialCount?: number;
 }
@@ -83,6 +87,10 @@ export function TrendingList({
   onOpen,
   onPrefetch,
   onSeeAll,
+  onReachEnd,
+  hasMore = false,
+  infiniteLoop = false,
+  resetKey,
   initialCount,
 }: TrendingListProps) {
   const { componentRadii, palette, semanticSpacing, spacing } = useHungryTheme();
@@ -120,7 +128,11 @@ export function TrendingList({
       <PagedRailScrollView
         items={bites}
         initialCount={initialCount ?? MAX_ROWS}
-        resetKey={title}
+        resetKey={resetKey ?? title}
+        onReachEnd={onReachEnd}
+        hasMore={hasMore}
+        infiniteLoop={infiniteLoop}
+        getItemKey={(bite) => bite.dishId ?? bite.id}
         style={{ marginLeft: -semanticSpacing.screenEdge, width: screenWidth }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: semanticSpacing.screenEdge }}
         {...railSnapProps(CARD_WIDTH, spacing[3])}
@@ -161,7 +173,7 @@ export function TrendingList({
                 <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                   {bite.rating > 0 ? (
                     <View style={{ alignItems: "center", flexDirection: "row", gap: 2 }}>
-                      <AppSymbol name="rating" size={12} color={palette.starFill} />
+                      <AppSymbol name="rating" size={12} color={palette.ratingStar} />
                       <AppText variant="micro">{bite.rating.toFixed(1)}</AppText>
                     </View>
                   ) : null}

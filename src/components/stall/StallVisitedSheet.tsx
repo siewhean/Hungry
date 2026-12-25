@@ -1,8 +1,8 @@
-import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, ScrollView, View } from "react-native";
 
 import { TriedOnSymbol } from "@/components/dish/dishSymbols";
 import { ChevronRightSymbol } from "@/components/stall/stallSymbols";
-import { AppText, Button, DismissibleSheet } from "@/components/ui";
+import { AppText, Button, DismissibleSheet, PressableScale } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 
 /** A dish the sheet offers. */
@@ -19,6 +19,8 @@ type Props = {
   onSkip: () => void;
   /** The menu is still being read: the dishes (or the review button) follow. */
   loading?: boolean;
+  loadFailed?: boolean;
+  onRetry?: () => void;
 };
 
 /**
@@ -35,6 +37,8 @@ export function StallVisitedSheet({
   onWriteReview,
   onSkip,
   loading = false,
+  loadFailed = false,
+  onRetry,
 }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   const hasDishes = !loading && dishes.length > 0;
@@ -47,7 +51,7 @@ export function StallVisitedSheet({
       maxHeightRatio={0.85}
       header={
         <View style={{ alignItems: "center", gap: spacing[1], padding: spacing[5] }}>
-          <TriedOnSymbol color={palette.orange} size={32} />
+          <TriedOnSymbol color={palette.orangeText} size={32} />
           <AppText variant="h2" accessibilityRole="header" style={{ textAlign: "center" }}>
             {hasDishes ? "Visited. What did you have?" : "Visited"}
           </AppText>
@@ -70,18 +74,25 @@ export function StallVisitedSheet({
         }}
       >
         {loading ? (
-          <ActivityIndicator accessibilityLabel="Loading dishes" color={palette.orange} />
+          <ActivityIndicator accessibilityLabel="Loading dishes" color={palette.orangeControl} />
+        ) : loadFailed && onRetry ? (
+          <View style={{ alignItems: "center", gap: spacing[2], paddingVertical: spacing[2] }}>
+            <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
+              Couldn&apos;t load this stall&apos;s menu.
+            </AppText>
+            <Button label="Retry" variant="secondary" fullWidth={false} onPress={onRetry} />
+          </View>
         ) : hasDishes ? (
           <View style={{ gap: spacing[2] }}>
             {dishes.map((dish) => (
-              <Pressable
+              <PressableScale
                 key={dish.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Review ${dish.name}`}
                 onPress={() => onPickDish(dish)}
-                style={({ pressed }) => ({
+                style={{
                   alignItems: "center",
-                  backgroundColor: pressed ? palette.bgSoft : palette.surface,
+                  backgroundColor: palette.surface,
                   borderColor: palette.border,
                   borderRadius: componentRadii.card,
                   borderWidth: 1,
@@ -89,7 +100,7 @@ export function StallVisitedSheet({
                   gap: spacing[3],
                   minHeight: 56,
                   paddingHorizontal: spacing[4],
-                })}
+                }}
               >
                 <View style={{ flex: 1 }}>
                   <AppText variant="bodyBold" numberOfLines={2}>
@@ -100,7 +111,7 @@ export function StallVisitedSheet({
                   </AppText>
                 </View>
                 <ChevronRightSymbol color={palette.textMuted} size={18} />
-              </Pressable>
+              </PressableScale>
             ))}
           </View>
         ) : (

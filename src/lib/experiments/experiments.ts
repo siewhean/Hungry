@@ -22,6 +22,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { isAnalyticsEnabled } from "@/lib/analytics";
 
 import type { AnalyticsEventName } from "@/lib/analytics/types";
 
@@ -154,22 +155,6 @@ export const EXPERIMENTS = {
     minSamplePerArm: 12500,
   },
   /**
-   * The taste chart with what diners rated drawn over the catalog estimate (diners) or the
-   * estimate alone (control). Exposure fires only on a dish where 3+ diners rated an axis.
-   * Draft until the PostHog flag exists; the fallback shows diner ratings.
-   */
-  dish_taste_diners_v1: {
-    variants: ["control", "diners"],
-    fallback: "diners",
-    status: "draft",
-    surface: "dish",
-    hypothesis:
-      "Seeing what real diners rated, not a catalog guess, makes the taste chart trusted, so more diners mark the dish Tried and write a review.",
-    primaryMetric: "dish_marked_tried",
-    guardrailMetrics: ["review_submitted", "dish_favourited"],
-    minSamplePerArm: 12500,
-  },
-  /**
    * The last onboarding step for a signed-out user. Exposure fires on the result screen
    * (the CTA is visible from first render); the account screen reads the frozen variant
    * without exposing again. On a fresh install flags may load while the user is on the
@@ -290,7 +275,7 @@ export const EXPERIMENTS = {
   stall_bar_cta_v1: {
     variants: ["control", "directions_cta"],
     fallback: "control",
-    status: "running",
+    status: "concluded",
     surface: "stall",
     hypothesis:
       "Most stall visitors are choosing where to go. An orange Directions button, with Review as an icon, raises Directions opens without cutting reviews by more than 10%.",
@@ -303,27 +288,15 @@ export const EXPERIMENTS = {
       "stall_menu_dish_opened",
     ],
   },
-  /** "Save to list" next to Save on the catalog dish page (CatalogRawDetail). */
-  catalog_save_to_list_v1: {
-    variants: ["control", "save_with_lists"],
-    fallback: "control",
-    status: "running",
-    surface: "saved-lists",
-    hypothesis:
-      "Offering Save to list next to Save on the dish page diners actually reach gets more of them organising saves into lists, without reducing plain saves.",
-    primaryMetric: "portfolio_item_added",
-    guardrailMetrics: ["dish_favourited", "dish_unfavourited", "list_item_removed", "dish_viewed"],
-  },
   /**
-   * Saved > Dishes list: large photo cards (control) or compact rows, about five to a screen.
-   * Read in SavedDishes once the dish list has loaded, and only for a list where most dishes have
-   * a photo (a list without photos is always rows). The PostHog flag exists and is off until
-   * launch, so everyone gets the fallback until it is switched on.
+   * Saved > Dishes list: large photo cards or compact rows. Concluded without a test: pre-launch
+   * traffic cannot reach the 1,500 per arm it needs, and most dishes have no photo, so everyone
+   * gets the rows and the photo card is gone.
    */
   saved_card_density_v1: {
     variants: ["control", "compact_rows"],
-    fallback: "control",
-    status: "running",
+    fallback: "compact_rows",
+    status: "concluded",
     surface: "saved-lists",
     hypothesis:
       "Compact rows, about five to a screen, get more saved dishes opened per Saved visit than large photo cards.",
@@ -453,13 +426,13 @@ export const EXPERIMENTS = {
     minSamplePerArm: 390,
   },
   /**
-   * Dish name and stars on Reviews grid tiles. Control keeps photo and date only (sh, 9ae387b).
-   * Exposed once a focused, non-empty live grid is on screen (ReviewFeedScreen).
+   * Dish name and stars on the Reviews page. Concluded without a test: pre-launch traffic is too
+   * small, and the photo grid is now a list of cards that always name the dish and its stars.
    */
   review_tile_labels_v1: {
     variants: ["control", "labels"],
-    fallback: "control",
-    status: "running",
+    fallback: "labels",
+    status: "concluded",
     surface: "reviews",
     hypothesis:
       "Showing the dish name and stars on Reviews grid tiles lets people pick what to open, so more exposed users open a review and go on to the dish.",
@@ -621,7 +594,7 @@ export const EXPERIMENTS = {
   home_distance_decay_v1: {
     variants: ["control", "decay"],
     fallback: "control",
-    status: "draft",
+    status: "concluded",
     surface: "home",
     hypothesis:
       "Ranking Dishes near you by palate times walking distance gets more dish opens that end in a tried mark than palate order alone.",
@@ -655,23 +628,6 @@ export const EXPERIMENTS = {
       "Folding menu-less stalls under the stalls that have menus raises the share of stall opens that reach a menu.",
     primaryMetric: "stall_viewed",
     guardrailMetrics: ["discover_card_opened", "home_cold_start_group_opened"],
-    minSamplePerArm: 1600,
-  },
-  /**
-   * Where the Hawker classics tiles sit on Home: below the first dish section ("compact", so a
-   * dish is on the first screen) or above it ("control"). Read in DiscoverHomeScreen only while
-   * Home is focused with content and a dish section to put them under, so a cold-start Home
-   * (no dishes) never counts. Draft until launch: the fallback is the compact layout.
-   */
-  home_above_fold_v1: {
-    variants: ["control", "compact"],
-    fallback: "compact",
-    status: "draft",
-    surface: "home",
-    hypothesis:
-      "Putting dishes above the classics tiles raises the share of Home visits that open a dish or stall within 60 seconds.",
-    primaryMetric: "discover_card_opened",
-    guardrailMetrics: ["discover_search_opened", "decide_for_me_triggered"],
     minSamplePerArm: 1600,
   },
   /**
@@ -778,6 +734,7 @@ export interface ExperimentFlagSource {
 
 function isPostHogEnabled() {
   return (
+    isAnalyticsEnabled() &&
     process.env.EXPO_PUBLIC_DISABLE_POSTHOG !== "1" &&
     Boolean(process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim())
   );

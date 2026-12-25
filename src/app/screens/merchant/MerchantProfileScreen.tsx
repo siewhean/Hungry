@@ -12,7 +12,7 @@ import {
   ChevronRight,
   ShieldCheck,
   Store,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";

@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bao · Hungry</title>
+<style>
+:root{--bg:#fff6ef;--ink:#37251f;--panel:#fffcf8;--line:#eadad1;--muted:#815e4c;--accent:#c43e10}
+body.dark{--bg:#212022;--ink:#fff6ef;--panel:#302c2a;--line:#504541;--muted:#d2bcb3;--accent:#ff9561}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:600 15px Nunito,ui-rounded,system-ui,sans-serif;height:100dvh;display:grid;grid-template-rows:auto minmax(200px,1fr) auto}
+header,nav,footer,.row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center}
+header{justify-content:space-between;padding:20px 4vw}strong{font-size:22px;font-weight:900;letter-spacing:-1px;color:var(--accent)}strong span{color:var(--ink);font-weight:600}
+main{position:relative;min-width:0;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}canvas:active{cursor:grabbing}
+footer{flex-direction:column;gap:14px;padding:12px 8px 4vh}button{cursor:pointer;font:inherit;color:inherit;border:1px solid transparent;background:none;border-radius:28px;padding:10px 15px}
+button:hover{border-color:var(--accent)}button:focus-visible{outline:2px solid var(--accent)}button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+nav{background:var(--panel);padding:5px;border-radius:30px;border:1px solid var(--line)}
+nav button[aria-pressed=true]{background:#c43e10;color:white}
+button:disabled{opacity:.35;cursor:default}small{color:var(--muted);font-weight:500}
+@media(max-width:620px),(max-height:590px){header{padding:8px 10px}button{font-size:12px;padding:9px 7px}strong{font-size:18px}footer{padding:5px 4px 10px;gap:5px}nav,.row{gap:1px}small{font-size:11px}}
+
+#ref{display:none;align-items:center;justify-content:center;position:absolute;inset:0 50% 0 0}
+#ref img{width:100%;height:100%;object-fit:contain}
+.compare #ref{display:flex}
+.compare canvas{left:50%;width:50%}
+.compare main:after,.compare #ref:after{position:absolute;top:4%;font-size:12px;font-weight:700;background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:5px 11px;border-radius:20px;pointer-events:none}
+.compare #ref:after{content:"Reference"}
+.compare main:after{content:"Live 3D";left:75%;transform:translateX(-50%)}
+@media(max-aspect-ratio:4/5){.compare canvas{left:0;top:50%;width:100%;height:50%}#ref{inset:0 0 50% 0}.compare main:after{top:52%;left:8px;transform:none}.compare #ref:after{left:8px}}
+#idle,#react{border-color:var(--line)}
+#react[aria-pressed=false]{background:#c43e10;color:white}
+@media(max-height:590px){footer{flex-direction:row;gap:3px}footer small{display:none}}
+</style>
+<header><strong>Hungry <span> / Bao</span></strong><div class="row"><button id="compare" aria-pressed="false">Compare</button><button id="night">Dark studio</button><button id="reset">Reset view</button></div></header>
+<main><div id="ref"><img alt="Supplied character reference"></div><canvas aria-label="3D model of Bao. Rotate with arrow keys, zoom with plus or minus." tabindex="0"></canvas></main>
+<footer><small id="help">Drag to turn and tilt · Scroll or pinch to zoom</small>
+<nav aria-label="Costume"></nav>
+<div class="row"><button id="stand">Standing</button><button id="step">Stepping</button><button id="idle" aria-pressed="false" title="Loop breathing and blinks">Idle</button><button id="react" aria-pressed="false" title="Replay Bao’s delighted step">React</button></div>
+<div class="row"><button id="spin">Rotate</button><button id="wire">Wireframe</button><button id="remove" disabled>Remove outfit</button><button id="fade" disabled>Sheer outfit</button></div>
+</footer>
+<script>/*BUNDLE*/</script></html>

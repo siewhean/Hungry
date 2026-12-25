@@ -1,6 +1,7 @@
-import { Check } from "lucide-react-native";
+import { Check } from "@/components/ui/appSymbolIcons";
 import { Pressable, ScrollView, View } from "react-native";
 
+import { getBuildingPinColor } from "@/components/map/pinColors";
 import { AppSymbol, AppText } from "@/components/ui";
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
@@ -104,6 +105,16 @@ export function EstablishmentDropdown({
                 ) : null}
               </View>
               <AppText style={{ flex: 1 }}>{option.label}</AppText>
+              {/* The colour of this type's pins: the only key the map needs. */}
+              <View
+                style={{
+                  backgroundColor: getBuildingPinColor(option.value, palette),
+                  borderRadius: radii.pill,
+                  height: 10,
+                  width: 10,
+                }}
+                testID={`pin-colour-${option.value}`}
+              />
             </Pressable>
           );
         })}

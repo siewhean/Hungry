@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import {
-  SavedDishCard,
+  SavedDishRow,
   SavedMapView,
   SavedSortMenu,
   SwipeToRemove,
@@ -17,7 +17,6 @@ import {
   formatSavedDishDistance,
   getSavedOrigin,
   groupSavedMapPins,
-  savedListHasPhotos,
   sortSavedDishes,
   type SavedSort,
 } from "@/features/saved/savedDishes";
@@ -45,15 +44,19 @@ type Props = {
   navigation: NativeStackNavigationProp<ProfileStackParamList, "Favourites">;
   saved: SavedDishesState;
   tab: Tab;
-  onTabChange: (tab: Tab) => void;
+  onTabChange?: (tab: Tab) => void;
   mode: SavedViewMode;
   onModeChange: (mode: SavedViewMode) => void;
+  /** The Dishes / Stalls chips, drawn on the same row as Sort and kept while loading. */
+  kindControl?: ReactNode;
+  /** False while the search box has taken the place of the controls. */
+  showSort?: boolean;
 };
 
 /**
  * Saved > Dishes: Want to try / Tried as a segmented control, a List / Map switch, a sort menu
- * (Recent, Nearest, Top rated), a distance on each card, Directions to the stall's Google Maps
- * listing, swipe to remove and Undo. The same cards serve the live and the mock build. Search
+ * (Recent, Nearest, Top rated), a distance on each row, Directions to the stall's Google Maps
+ * listing, swipe to remove and Undo. The same rows serve the live and the mock build. Search
  * lives at the top of the whole Saved page, not here.
  */
 export function SavedDishesSection({
@@ -63,6 +66,8 @@ export function SavedDishesSection({
   onTabChange,
   mode: requestedMode,
   onModeChange,
+  kindControl,
+  showSort = true,
 }: Props) {
   const { palette, spacing } = useHungryTheme();
   const rootNavigation = getRootNavigation(navigation as never);
@@ -106,19 +111,13 @@ export function SavedDishesSection({
     [origin, sort, tabDishes],
   );
 
-  // Experiments are exposed only once the variant is on screen.
-  const density = useExperimentVariant("saved_card_density_v1", {
-    enabled: isReady && mode === "list" && savedListHasPhotos(tabDishes),
-  });
+  // Exposed only once the variant is on screen.
   const defaultSort = useExperimentVariant("saved_default_sort_v1", {
     enabled: isReady && tabDishes.length > 0 && origin !== undefined,
   });
   useEffect(() => {
     if (defaultSort === "nearest" && origin && !pickedSort.current) setSort("nearest");
   }, [defaultSort, origin]);
-  // The list decides first: while most saved dishes have no photo, a photo card is a grey box
-  // and only two fit on a screen, so rows. The density experiment moves photo-rich lists only.
-  const layout = !savedListHasPhotos(tabDishes) || density === "compact_rows" ? "row" : "card";
 
   const viewedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -148,7 +147,7 @@ export function SavedDishesSection({
       dish_id: dish.id,
       position,
       tab,
-      layout,
+      layout: "row",
       source,
     });
     rootNavigation.navigate("DishDetail", {
@@ -227,6 +226,11 @@ export function SavedDishesSection({
       showToast({ message: "Couldn't update your tried dishes. Try again.", tone: "error" });
       return;
     }
+    if (!wasTried) {
+      const { useMascotStore } =
+        require("@/store/useMascotStore") as typeof import("@/store/useMascotStore");
+      useMascotStore.getState().recordDishTry({ id: dish.id, name: dish.name });
+    }
     confirmHaptic();
     const withUndo =
       getExperimentVariant("saved_remove_undo_v1", { expose: true }) === "undo_toast";
@@ -280,23 +284,15 @@ export function SavedDishesSection({
     }
     previousMode.current = mode;
     // Counts are read at the moment the map opens, not re-sent when they change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
-  const renderDishCard = (
-    dish: SavedDish,
-    index: number,
-    cardLayout: "card" | "row",
-    source: "list" | "map",
-  ) => (
-    <SavedDishCard
+  const renderDish = (dish: SavedDish, index: number, source: "list" | "map") => (
+    <SavedDishRow
       key={dish.id}
       dish={dish}
-      layout={cardLayout}
       distanceLabel={formatSavedDishDistance(dish, origin)}
       tried={reviewedDishIds.includes(dish.id)}
       canRemove={tab === "want"}
-      removing={pendingDishId === dish.id}
       onDirections={buildSavedDirectionsUrl(dish) ? () => openDirections(dish) : undefined}
       onOpen={() => openDish(dish, index, source)}
       onPressIn={() => {
@@ -311,21 +307,28 @@ export function SavedDishesSection({
 
   if (saved.status === "loading") {
     return (
-      <View accessibilityLabel="Loading saved dishes" style={{ gap: spacing[3] }}>
-        <Skeleton height={96} />
-        <Skeleton height={96} />
-        <Skeleton height={96} />
+      <View style={{ gap: spacing[3] }}>
+        {kindControl}
+        <View accessibilityLabel="Loading saved dishes" style={{ gap: spacing[3] }}>
+          <Skeleton height={88} />
+          <Skeleton height={88} />
+          <Skeleton height={88} />
+        </View>
       </View>
     );
   }
   if (saved.status === "error") {
     return (
-      <EmptyState
-        title="Couldn't load your saved dishes"
-        body={`${saved.errorMessage ?? ""} Check your connection and try again.`.trim()}
-        ctaLabel="Retry"
-        onPress={() => void saved.reload()}
-      />
+      <View style={{ gap: spacing[3] }}>
+        {kindControl}
+        <EmptyState
+          kind="error"
+          title="Couldn't load your saved dishes"
+          body={`${saved.errorMessage ?? ""} Check your connection and try again.`.trim()}
+          ctaLabel="Retry"
+          onPress={() => void saved.reload()}
+        />
+      </View>
     );
   }
 
@@ -333,21 +336,29 @@ export function SavedDishesSection({
   const hasDishes = tabDishes.length > 0;
   return (
     <View style={{ gap: spacing[3] }}>
-      {/* One row of controls: Want to try / Tried, then Sort as an icon. List / Map sits in the page header. */}
+      {/* One row of controls: the tab's choice, then Sort. List / Map sits in the page header. */}
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], zIndex: 20 }}>
-        <SegmentedControl
-          compact
-          accessibilityLabel="Show dishes you want to try or have tried"
-          style={{ flex: 1 }}
-          value={tab}
-          onChange={onTabChange}
-          options={[
-            { value: "want", label: `Want to try (${wantCount})` },
-            { value: "tried", label: `Tried (${triedCount})` },
-          ]}
-        />
-        {hasDishes && mode === "list" && tabDishes.length > 1 ? (
-          <SavedSortMenu value={sort} hasLocation={origin !== undefined} onChange={chooseSort} />
+        {onTabChange ? (
+          <SegmentedControl
+            compact
+            accessibilityLabel="Show dishes you want to try or have tried"
+            style={{ flex: 1 }}
+            value={tab}
+            onChange={onTabChange}
+            options={[
+              { value: "want", label: `Want to try (${wantCount})` },
+              { value: "tried", label: `Tried (${triedCount})` },
+            ]}
+          />
+        ) : null}
+        {kindControl ? <View style={{ flex: 1 }}>{kindControl}</View> : null}
+        {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
+          <SavedSortMenu
+            value={sort}
+            hasLocation={origin !== undefined}
+            onChange={chooseSort}
+            labelled={kindControl !== undefined}
+          />
         ) : null}
       </View>
       {hasDishes && mode === "map" ? (
@@ -359,12 +370,12 @@ export function SavedDishesSection({
           onShowNotOnMap={() => onModeChange("list")}
           renderPinCard={(pinId) =>
             (mapPins.find((pin) => pin.id === pinId)?.dishes ?? []).map((dish, index) =>
-              renderDishCard(dish, index, "row", "map"),
+              renderDish(dish, index, "map"),
             )
           }
         />
       ) : hasDishes ? (
-        <View style={{ gap: layout === "row" ? spacing[2] : spacing[4] }}>
+        <View>
           {visible.map((dish, index) => (
             <SwipeToRemove
               key={dish.id}
@@ -373,7 +384,7 @@ export function SavedDishesSection({
               removing={pendingDishId === dish.id}
               onRemove={() => void removeDish(dish)}
             >
-              {renderDishCard(dish, index, layout, "list")}
+              {renderDish(dish, index, "list")}
             </SwipeToRemove>
           ))}
           {unavailableCount > 0 ? (
@@ -386,6 +397,7 @@ export function SavedDishesSection({
         </View>
       ) : unavailableCount > 0 ? (
         <EmptyState
+          kind="error"
           title="Saved dishes unavailable"
           body="Your saved dishes are not in the current catalog."
           ctaLabel="Discover dishes"

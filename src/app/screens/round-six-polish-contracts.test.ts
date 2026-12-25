@@ -15,16 +15,14 @@ test("stall page: Call, rating, Directions and Opening hours reach a 44pt target
     stall,
     /onPress=\{openStallMaps\}[\s\S]{0,160}hitSlop=\{\{ bottom: 10, top: 10 \}\}/,
   );
-  // The Call and rating chips are 32pt: 6pt above and below.
+  // Rating and hours are 48pt rows in one card; Call is a row in About.
   assert.match(
     stall,
-    /openMerchantContact\("phone"[\s\S]{0,200}hitSlop=\{\{ bottom: 6, top: 6 \}\}/,
+    /onPressRating=\{showDeferredDetailControls \? scrollToReviews : undefined\}/,
   );
-  assert.match(stall, /onPress=\{scrollToReviews\}\s*hitSlop=\{\{ bottom: 6, top: 6 \}\}/);
-  assert.match(
-    stall,
-    /onPress=\{\(\) => setHoursExpanded\(\(open\) => !open\)\}\s*hitSlop=\{\{ bottom: 10, top: 10 \}\}/,
-  );
+  assert.match(read("src/components/detail/StallFactCard.tsx"), /minHeight: 48/);
+  assert.match(stall, /openMerchantContact\("phone", contactPhone\)/);
+  assert.match(read("src/components/detail/StallAboutCard.tsx"), /minHeight: (4[4-9]|5\d)/);
 });
 
 test("small buttons, the Profile settings button and the search launcher reach 44pt", () => {

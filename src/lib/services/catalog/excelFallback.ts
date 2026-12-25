@@ -454,6 +454,15 @@ export const excelCatalogFallbackService = {
     return [];
   },
 
+  // Nor a first-letter read: Search shows no first-letter rows offline.
+  async listFirstLetter(): Promise<null> {
+    return null;
+  },
+
+  peekFirstLetter(): null {
+    return null;
+  },
+
   // Place search (malls, hawker centres) needs the live catalog; offline it finds none.
   async listPlaces(_request: CatalogPlacesRequest): Promise<CatalogPlace[]> {
     return [];

@@ -71,6 +71,26 @@ export function SuggestDishScreen({ navigation, route }: Props) {
           : "What's missing from the menu?"
       }
       keyboardAvoiding
+      footer={
+        <View style={{ gap: spacing[2] }}>
+          {problem && name.length > 0 ? (
+            <AppText
+              variant="bodySmall"
+              tone="secondary"
+              style={{ textAlign: "center" }}
+              accessibilityLiveRegion="polite"
+            >
+              {problem}
+            </AppText>
+          ) : null}
+          <Button
+            label="Send dish"
+            loading={isSending}
+            disabled={Boolean(problem)}
+            onPress={() => void send()}
+          />
+        </View>
+      }
     >
       <View style={{ gap: spacing[4] }}>
         <Input
@@ -101,22 +121,6 @@ export function SuggestDishScreen({ navigation, route }: Props) {
         <AppText variant="bodySmall" tone="muted">
           The team checks each dish before it joins the menu.
         </AppText>
-        {problem && name.length > 0 ? (
-          <AppText
-            variant="bodySmall"
-            tone="secondary"
-            style={{ textAlign: "center" }}
-            accessibilityLiveRegion="polite"
-          >
-            {problem}
-          </AppText>
-        ) : null}
-        <Button
-          label="Send dish"
-          loading={isSending}
-          disabled={Boolean(problem)}
-          onPress={() => void send()}
-        />
       </View>
     </Screen>
   );

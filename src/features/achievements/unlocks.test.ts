@@ -28,10 +28,10 @@ test("reaching a tier unlocks it once, with what was done to reach it", () => {
   const first = detectAchievementUnlocks(rows, {});
   assert.equal(first.unlocks.length, 1);
   assert.equal(first.unlocks[0].achievementId, "dish-collector");
-  assert.equal(first.unlocks[0].level, 1);
-  assert.equal(first.unlocks[0].totalLevels, 4);
+  assert.equal(first.unlocks[0].level, 2);
+  assert.equal(first.unlocks[0].totalLevels, 5);
   assert.equal(first.unlocks[0].reached, "Try 10 different dishes");
-  assert.equal(first.levels["dish-collector"], 1);
+  assert.equal(first.levels["dish-collector"], 2);
 
   const again = detectAchievementUnlocks(rows, first.levels);
   assert.deepEqual(again.unlocks, []);
@@ -41,7 +41,7 @@ test("jumping several tiers reports the highest reached tier", () => {
   const rows = computeAchievements({ ...EMPTY, triedDishes: 60 });
   const result = detectAchievementUnlocks(rows, { "dish-collector": 1 });
   assert.equal(result.unlocks.length, 1);
-  assert.equal(result.unlocks[0].level, 3);
+  assert.equal(result.unlocks[0].level, 4);
   assert.equal(result.unlocks[0].reached, "Try 50 different dishes");
 });
 

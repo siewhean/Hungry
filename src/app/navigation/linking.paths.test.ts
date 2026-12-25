@@ -13,10 +13,16 @@ const target = (path: string) => {
 };
 
 test("shared content links open their screen over Home", () => {
+  // Old catalog links open the dish or stall page over Home.
   assert.deepEqual(target("catalog/dish/d1"), {
-    name: "CatalogRawDetail",
-    params: { kind: "dish", id: "d1" },
+    name: "DishDetail",
+    params: { dishId: "d1", source: "deep_link" },
   });
+  assert.deepEqual(target("catalog/venue/v1"), {
+    name: "StallDetail",
+    params: { venueId: "v1" },
+  });
+  assert.equal(signedIn.getStateFromPath("catalog/dish/d1")?.routes[0]?.name, "MainTabs");
   assert.deepEqual(target("decide"), {
     name: "DecideForMeResult",
     params: { surface: "push" },
@@ -24,6 +30,9 @@ test("shared content links open their screen over Home", () => {
   assert.deepEqual(target("venue/v1"), { name: "StallDetail", params: { venueId: "v1" } });
   assert.deepEqual(target("stall/v1"), { name: "StallDetail", params: { venueId: "v1" } });
   assert.deepEqual(target("review/r1"), { name: "ReviewDetail", params: { reviewId: "r1" } });
+  assert.deepEqual(target("reviews"), { name: "Reviews", params: undefined });
+  assert.equal(signedIn.getStateFromPath("reviews")?.routes[0]?.name, "MainTabs");
+  assert.deepEqual(target("saved"), { name: "MainTabs", params: { screen: "Saved" } });
   assert.deepEqual(target("user/u1"), { name: "UserProfile", params: { authorId: "u1" } });
   assert.deepEqual(target("portfolio/p1"), {
     name: "PortfolioPublicView",
@@ -45,6 +54,8 @@ test("shared content links open their screen over Home", () => {
 test("links with a missing, undecodable or unsafe id, or an unknown path, open nothing", () => {
   for (const path of [
     "catalog/venue",
+    "catalog/menu/v1",
+    "catalog/dish/bad%20id",
     "dish/",
     "dish/%E0%A4%A",
     "review",

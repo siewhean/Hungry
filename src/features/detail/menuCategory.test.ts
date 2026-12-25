@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  ADD_ONS_CATEGORY,
+  OTHER_MENU_SECTION,
   compareMenuCategories,
+  extractMenuSections,
+  getMenuSection,
   inferDishCategory,
 } from "@/features/detail/menuCategory";
 import type { DishDetail } from "@/types/domain";
@@ -20,31 +22,48 @@ const dishOf = (overrides: Partial<DishDetail>) =>
     ...overrides,
   }) as unknown as DishDetail;
 
-test("R4-STALL-11: a free-text availability flag does not create a category", () => {
-  assert.equal(inferDishCategory(dishOf({ availabilityFlags: ["Fresh Catch Daily"] })), "Menu");
-  assert.equal(inferDishCategory(dishOf({ availabilityFlags: ["seasonal", "sold_out"] })), "Menu");
+test("R4-STALL-11: free-text availability flags and dish names never fabricate preset categories", () => {
+  assert.equal(getMenuSection(dishOf({ availabilityFlags: ["Fresh Catch Daily"] })), undefined);
+  assert.equal(getMenuSection(dishOf({ availabilityFlags: ["seasonal", "sold_out"] })), undefined);
+  assert.equal(inferDishCategory(dishOf({ name: "Chicken Rice" })), "");
+  assert.equal(inferDishCategory(dishOf({ name: "Seafood Hor Fun" })), "");
+  assert.equal(inferDishCategory(dishOf({ name: "Kopi", mustOrder: true })), "");
 });
 
-test("an owner's section still wins, then name-based categories", () => {
-  assert.equal(
-    inferDishCategory(dishOf({ name: "Chicken Rice", availabilityFlags: ["section:Mains"] })),
-    "Mains",
-  );
-  assert.equal(inferDishCategory(dishOf({ name: "Chicken Rice" })), "Rice");
-  assert.equal(inferDishCategory(dishOf({ name: "Kopi", mustOrder: true })), "Popular");
+test("extractMenuSections preserves actual menu section headers in order and places unsectioned dishes under Other", () => {
+  const dishes = [
+    dishOf({ id: "1", name: "Laksa", availabilityFlags: ["section:Signature Noodles"] }),
+    dishOf({ id: "2", name: "Iced Teh", availabilityFlags: ["section:Beverages"] }),
+    dishOf({ id: "3", name: "Mee Siam", availabilityFlags: ["section:signature noodles"] }),
+    dishOf({ id: "4", name: "Kaya Toast", availabilityFlags: [] }),
+  ];
+
+  const extracted = extractMenuSections(dishes);
+  assert.equal(extracted.hasSections, true);
+  assert.deepEqual(extracted.sections, ["Signature Noodles", "Beverages", OTHER_MENU_SECTION]);
+  assert.deepEqual(extracted.sectionByDishId, {
+    "1": "Signature Noodles",
+    "2": "Beverages",
+    "3": "Signature Noodles",
+    "4": "Other",
+  });
 });
 
-test("R4-STALL-18: toppings and '+' priced extras are Add-ons, listed last", () => {
-  assert.equal(
-    inferDishCategory(dishOf({ name: "Fudge or Fruit Topping", price: 1 })),
-    ADD_ONS_CATEGORY,
+test("extractMenuSections returns empty sections when no dish has an extracted section", () => {
+  const dishes = [
+    dishOf({ id: "1", name: "Chicken Rice" }),
+    dishOf({ id: "2", name: "Seafood Soup" }),
+  ];
+  const extracted = extractMenuSections(dishes);
+  assert.equal(extracted.hasSections, false);
+  assert.deepEqual(extracted.sections, []);
+  assert.deepEqual(extracted.sectionByDishId, {});
+});
+
+test("compareMenuCategories keeps menu order with Other last", () => {
+  const order = ["Mains", "Beverages", "Desserts"];
+  const sorted = [OTHER_MENU_SECTION, "Desserts", "Mains", "Beverages"].sort((a, b) =>
+    compareMenuCategories(a, b, order),
   );
-  assert.equal(
-    inferDishCategory(dishOf({ name: "Earle's Butter", priceRange: "+1" })),
-    ADD_ONS_CATEGORY,
-  );
-  // A real dish with "extra" in its name and a real price is not an add-on.
-  assert.equal(inferDishCategory(dishOf({ name: "Extra Large Laksa", price: 8 })), "Menu");
-  const sorted = [ADD_ONS_CATEGORY, "Mains", "Drinks", "Rice"].sort(compareMenuCategories);
-  assert.deepEqual(sorted, ["Rice", "Drinks", "Mains", ADD_ONS_CATEGORY]);
+  assert.deepEqual(sorted, ["Mains", "Beverages", "Desserts", OTHER_MENU_SECTION]);
 });

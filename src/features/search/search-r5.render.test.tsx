@@ -117,7 +117,7 @@ test("SearchEmptyState: says what happened, then offers the way forward", async 
   await view.press(view.findByText('Did you mean "Laksa"?'));
   await view.press(view.findByText("2 stalls match “zzz”"));
   await view.press(view.findByText("Clear filters"));
-  await view.press(view.findByText("Search all Singapore"));
+  await view.press(view.findByText("Search all of Singapore"));
   await view.press(view.findByLabel("Search Chicken Rice"));
   await view.press(view.findByLabel("Search bak kut teh again"));
   assert.deepEqual(calls, ["switch", "clear", "widen"]);

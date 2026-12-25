@@ -50,6 +50,28 @@ test("an earned, uncelebrated stamp shows a New stamp card that Got it dismisses
   );
 });
 
+test("a celebration claimed on another device does not show again", async () => {
+  const { getHungryService } = await import("@/lib/services/serviceProvider");
+  const { useProfileStore } = await import("@/store/useProfileStore");
+  const passport = getHungryService().passport;
+  const original = passport.claimMoments;
+  const calls: Array<{ owner: string; ids: string[] }> = [];
+  passport.claimMoments = async (owner, ids) => {
+    calls.push({ owner, ids });
+    return [];
+  };
+  try {
+    const view = await renderScreen(PassportScreen as never, { name: "PassportScreen" });
+    assert.deepEqual(calls, [
+      { owner: useProfileStore.getState().profile.id, ids: ["stamp:cuisine-hawker-1"] },
+    ]);
+    assert.equal(view.findByTestId("passport-unlock-card"), null);
+    assert.equal(usePassportStore.getState().celebratedStampIds["cuisine-hawker-1"], true);
+  } finally {
+    passport.claimMoments = original;
+  }
+});
+
 test("a stamp already celebrated shows no unlock card", async () => {
   usePassportStore.setState({ celebratedStampIds: { "cuisine-hawker-1": true } });
   const view = await renderScreen(PassportScreen as never, { name: "PassportScreen" });

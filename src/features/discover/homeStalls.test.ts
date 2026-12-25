@@ -42,7 +42,7 @@ test("a closed stall reads just 'Closed', never 'Closed · Closed for today'", (
 });
 
 test("a false stored flag with no closure notice is stale: the hours decide, as on the stall page", () => {
-  assert.equal(getStallRowOpenLabel(venue({ isOpen: false })), "Open · Open 24 hours");
+  assert.equal(getStallRowOpenLabel(venue({ isOpen: false })), "Open 24 hours");
   assert.equal(isStallClosed(venue({ isOpen: false })), false);
   assert.equal(
     isStallClosed(venue({ isOpen: false, closureNotice: "Closed for renovation" })),
@@ -51,7 +51,7 @@ test("a false stored flag with no closure notice is stale: the hours decide, as 
 });
 
 test("an open stall keeps its detail and unknown hours say nothing", () => {
-  assert.equal(getStallRowOpenLabel(venue()), "Open · Open 24 hours");
+  assert.equal(getStallRowOpenLabel(venue()), "Open 24 hours");
   assert.equal(getStallRowOpenLabel(venue({ operatingHours: "" })), undefined);
 });
 
@@ -127,7 +127,7 @@ test("a paused stall reads Closed on Home even when its hours say open", () => {
 test("a closure that has passed no longer closes the stall", () => {
   const past = new Date(Date.now() - 60_000).toISOString();
   assert.equal(isStallClosed(venue({ closedUntil: past })), false);
-  assert.equal(getStallRowOpenLabel(venue({ closedUntil: past })), "Open · Open 24 hours");
+  assert.equal(getStallRowOpenLabel(venue({ closedUntil: past })), "Open 24 hours");
 });
 
 test("a paused stall sorts below open stalls", () => {
@@ -172,7 +172,7 @@ test("Home reads the structured schedule before the listed hours, as the stall p
     },
   };
   const stall = venue({ operatingHours: "Mon-Sun 00:00-00:01", openingSchedule: openEveryDay });
-  assert.equal(getStallRowOpenLabel(stall), "Open · Open 24 hours");
+  assert.equal(getStallRowOpenLabel(stall), "Open 24 hours");
   assert.equal(isStallClosed(stall), false);
 });
 

@@ -11,7 +11,7 @@ import {
   X,
   BarChart2,
   Sparkles,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { AppText, IconButton, Screen, EmptyState, Skeleton } from "@/components/ui";
 import type { MerchantTabParamList } from "@/app/navigation/navigationTypes";

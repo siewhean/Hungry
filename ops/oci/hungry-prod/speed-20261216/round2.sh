@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Speed round 2 on the live database. Run on your Mac:
+#   STEP=trial bash round2.sh   (applies everything in a transaction, then undoes it: a dry run)
+#   STEP=apply bash round2.sh   (applies it for real, about 10 to 15 minutes)
+#   STEP=finish bash round2.sh  (only step 4, if apply stopped there)
+#   STEP=round3 bash round2.sh  (round 3: stall search uses its indexes, a few seconds)
+#   STEP=round4 bash round2.sh  (round 4: dish search scores each dish once, under a minute)
+#   STEP=round5 bash round2.sh  (round 5: Home feed checks fewer dishes, under a minute)
+#   STEP=round6 bash round2.sh  (round 6: slim search list for stall search, a few minutes)
+#   STEP=undo6 bash round2.sh   (undo round 6)
+#   STEP=round7 bash round2.sh  (round 7: stall search scores each distinct dish name once)
+#   STEP=round8 bash round2.sh  (round 8: stall search checks each distinct dish name once, about a minute)
+#   STEP=undo8 bash round2.sh   (undo round 8)
+#   STEP=round9 bash round2.sh  (round 9: old releases removed every 10 minutes, dish search checks each distinct dish name once, about a minute)
+#   STEP=undo9 bash round2.sh   (undo round 9)
+#   STEP=round10 bash round2.sh (round 10: faster search suggestions and stall menu pages, round 6 slim search table retired, a few minutes)
+#   STEP=undo10 bash round2.sh  (undo round 10; refills the slim search table, a few minutes)
+# Optional: VM=opc@<ip> VM_KEY=<path> BRANCH=<branch>
+set -euo pipefail
+STEP="${STEP:-trial}"
+VM="${VM:-opc@129.146.6.204}"
+VM_KEY="${VM_KEY:-$HOME/.ssh/matchday-c5-staging-oracle.key}"
+BRANCH="${BRANCH:-claude/speed-audit}"
+RAW="https://raw.githubusercontent.com/siewhean/hungry/$BRANCH"
+TMP="$(mktemp -d)"
+FILES=(
+  "supabase/migrations/20261216232000_speed_round2_catalog.sql"
+  "supabase/migrations/20261216231000_catalog_release_retention.sql"
+  "supabase/smoke/speed_round2_catalog.sql"
+  "supabase/smoke/catalog_release_retention.sql"
+  "ops/oci/hungry-prod/speed-20261216/trial.sql"
+  "ops/oci/hungry-prod/speed-20261216/apply.sql"
+  "ops/oci/hungry-prod/speed-20261216/finish.sql"
+  "ops/oci/hungry-prod/speed-20261216/round3.sql"
+  "supabase/migrations/20261217090000_speed_round3_stall_search.sql"
+  "supabase/smoke/speed_round3_stall_search.sql"
+  "ops/oci/hungry-prod/speed-20261216/round4.sql"
+  "supabase/migrations/20261217091000_speed_round4_dish_search.sql"
+  "supabase/smoke/speed_round4_dish_search.sql"
+  "ops/oci/hungry-prod/speed-20261216/round5.sql"
+  "supabase/migrations/20261217092000_speed_round5_home_feed.sql"
+  "supabase/smoke/speed_round5_home_feed.sql"
+  "ops/oci/hungry-prod/speed-20261216/round6.sql"
+  "supabase/migrations/20261217093000_speed_round6_stall_search_terms.sql"
+  "supabase/smoke/speed_round6_stall_search_terms.sql"
+  "ops/oci/hungry-prod/speed-20261216/undo6.sql"
+  "supabase/rollbacks/20261217093000_speed_round6_stall_search_terms.down.sql"
+  "ops/oci/hungry-prod/speed-20261216/round7.sql"
+  "supabase/migrations/20261217094000_speed_round7_stall_search_score_pairs.sql"
+  "supabase/smoke/speed_round7_stall_search_score_pairs.sql"
+  "ops/oci/hungry-prod/speed-20261216/round8.sql"
+  "supabase/migrations/20261217095000_speed_round8_stall_search_names.sql"
+  "supabase/smoke/speed_round8_stall_search_names.sql"
+  "ops/oci/hungry-prod/speed-20261216/undo8.sql"
+  "supabase/rollbacks/20261217095000_speed_round8_stall_search_names.down.sql"
+  "ops/oci/hungry-prod/speed-20261216/round9.sql"
+  "supabase/migrations/20261217096000_speed_round9_dish_search_names.sql"
+  "supabase/smoke/speed_round9_dish_search_names.sql"
+  "ops/oci/hungry-prod/speed-20261216/undo9.sql"
+  "supabase/rollbacks/20261217096000_speed_round9_dish_search_names.down.sql"
+  "ops/oci/hungry-prod/speed-20261216/round10.sql"
+  "supabase/migrations/20261217097000_speed_round10_suggest_menu.sql"
+  "supabase/smoke/speed_round10_suggest_menu.sql"
+  "ops/oci/hungry-prod/speed-20261216/undo10.sql"
+  "supabase/rollbacks/20261217097000_speed_round10_suggest_menu.down.sql"
+)
+for f in "${FILES[@]}"; do curl -fsSL "$RAW/$f" -o "$TMP/$(basename "$f")"; done
+case "$STEP" in trial|apply|finish|round3|round4|round5|round6|undo6|round7|round8|undo8|round9|undo9|round10|undo10) ;; *) echo "STEP must be trial, apply, finish, round3 to round10, undo6, undo8, undo9 or undo10" >&2; exit 1 ;; esac
+ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "rm -rf /tmp/speed-round2 && mkdir -p /tmp/speed-round2"
+scp -q -i "$VM_KEY" "$TMP"/*.sql "$VM:/tmp/speed-round2/"
+ssh -i "$VM_KEY" -o BatchMode=yes "$VM" "
+  set -e
+  busy=\$(docker exec hungry-prod-db psql -U postgres -d postgres -XAtc \"select count(*) from public.catalog_releases where status = 'building'\")
+  if [ \"\$busy\" != 0 ]; then echo 'A publish is running right now. Wait for it to finish, then run this again.'; exit 1; fi
+  docker exec hungry-prod-db rm -rf /tmp/speed-round2
+  docker cp /tmp/speed-round2 hungry-prod-db:/tmp/speed-round2
+  docker exec -w /tmp/speed-round2 hungry-prod-db psql -U postgres -d postgres -X -f $STEP.sql
+"
+rm -rf "$TMP"

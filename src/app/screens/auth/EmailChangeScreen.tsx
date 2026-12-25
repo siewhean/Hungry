@@ -67,7 +67,11 @@ export function EmailChangeScreen({ navigation, route }: Props) {
   const handleContinue = () => {
     setPasswordRecoveryInProgress(false);
     // A signed-in user is routed onward by RootNavigator once the hold lifts.
-    if (!isAuthenticated) navigation.navigate("Login");
+    if (!isAuthenticated) {
+      navigation.navigate("Login");
+    } else if (navigation.canGoBack()) {
+      navigation.goBack();
+    }
   };
 
   const copy =

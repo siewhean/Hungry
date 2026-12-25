@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef } from "react";
 import { View, StyleSheet } from "react-native";
-import { Check, Edit2, RefreshCw, X } from "lucide-react-native";
+import { Check, Edit2, RefreshCw, X } from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -11,6 +11,7 @@ import {
   ChipGroup,
   EmptyState,
   Screen,
+  Skeleton,
   StatusChip,
 } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
@@ -167,10 +168,10 @@ export function OCRDraftScreen() {
             borderRadius: componentRadii.card,
           }}
         >
-          <AppText variant="bodyBold" style={{ color: palette.info }}>
+          <AppText variant="bodyBold" style={{ color: palette.infoText }}>
             Review extracted dishes
           </AppText>
-          <AppText variant="bodySmall" style={{ color: palette.info, marginTop: 4 }}>
+          <AppText variant="bodySmall" style={{ color: palette.infoText, marginTop: 4 }}>
             Dishes found in your menu photos are listed here. Review them before adding them to your
             menu.
           </AppText>
@@ -182,7 +183,7 @@ export function OCRDraftScreen() {
             variant="primary"
             style={{ flex: 1 }}
             onPress={() => navigation.navigate("DishEditor")}
-            leftIcon={<Edit2 size={16} color={palette.white} />}
+            leftIcon={<Edit2 size={16} color={palette.textOnPrimary} />}
           />
           <Button
             label="Refresh scans"
@@ -201,7 +202,12 @@ export function OCRDraftScreen() {
           />
         )}
 
-        {drafts.length === 0 && !isLoading ? (
+        {isLoading && drafts.length === 0 ? (
+          <View style={{ gap: spacing[3] }}>
+            <Skeleton width="100%" height={120} borderRadius={componentRadii.card} />
+            <Skeleton width="100%" height={120} borderRadius={componentRadii.card} />
+          </View>
+        ) : drafts.length === 0 && !isLoading ? (
           <View style={[styles.emptyContainer, { padding: spacing[8], marginTop: spacing[8] }]}>
             <Check size={48} color={palette.success} />
             <AppText variant="bodyBold" style={{ marginTop: spacing[3] }}>
@@ -235,7 +241,7 @@ export function OCRDraftScreen() {
                 <View>
                   <AppText variant="bodyBold">{draft.name}</AppText>
                   {typeof draft.price === "number" && draft.price > 0 ? (
-                    <AppText variant="body" style={{ color: palette.orange }}>
+                    <AppText variant="body" style={{ color: palette.orangeText }}>
                       S${draft.price.toFixed(2)}
                     </AppText>
                   ) : null}
@@ -304,7 +310,7 @@ export function OCRDraftScreen() {
                   variant="primary"
                   style={{ flex: 1 }}
                   onPress={() => handleAccept(draft.id)}
-                  leftIcon={<Check size={16} color={palette.white} />}
+                  leftIcon={<Check size={16} color={palette.textOnPrimary} />}
                 />
               </View>
             </View>

@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Pressable,
+  ScrollView,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -11,6 +12,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
+import { DecideDeckBack } from "@/components/decide/DecideDeckBack";
 import { DecideCardStack } from "@/components/decide/DecideCardStack";
 import type { DecideCardModel } from "@/components/decide/DecideCard";
 import { DecideMatchView, type DecideMatchRow } from "@/components/decide/DecideMatchView";
@@ -64,6 +66,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { saveDishAfterSignIn } from "@/features/auth/finishGuestAction";
 import { useUIStore } from "@/store/useUIStore";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
 import { useHungryTheme } from "@/theme";
 import type { OpenState } from "@/utils/operatingHours";
 import type {
@@ -193,7 +196,7 @@ async function loadCandidates(
 export function DecideForMeResultScreen() {
   const navigation = useNavigation<RootNavigation>();
   const repository = getDataRepository();
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const profile = useProfileStore((state) => state.profile);
@@ -390,15 +393,16 @@ export function DecideForMeResultScreen() {
   const liveTasteVector = profile.tasteVector;
   const toCard = (dish: DishDetail): DecideCardModel => {
     const venue = venueFor(dish.venueId);
+    const reason = decideReasonChip(dish, {
+      saved: savedDishes,
+      liked: likedDishes,
+      tasteVector: liveTasteVector,
+      hasTasteProfile,
+      isExploration: deck.exploration.includes(dish.id),
+    });
     return {
       dish,
-      reason: decideReasonChip(dish, {
-        saved: savedDishes,
-        liked: likedDishes,
-        tasteVector: liveTasteVector,
-        hasTasteProfile,
-        isExploration: deck.exploration.includes(dish.id),
-      }),
+      reason,
       tags: decideCardTags(dish, openStateRef.current.get(dish.venueId)),
       stallName: venue?.name || dish.venueName,
       logoUrl: venue?.logoUrl,
@@ -518,7 +522,6 @@ export function DecideForMeResultScreen() {
     });
   };
 
-  const backToDiscover = () => navigation.navigate("MainTabs", { screen: "Discover" });
   const areaName =
     manualPlaceName ??
     manualLocation ??
@@ -554,72 +557,86 @@ export function DecideForMeResultScreen() {
       </Pressable>
       <View style={{ flex: 1 }}>
         <AppText variant="display" accessibilityRole="header" style={{ color: palette.textOnDark }}>
-          {mealTitle}
+          {isLocationApproximate ? "Decide for me" : mealTitle}
         </AppText>
-        <AppText
-          variant="bodySmall"
-          numberOfLines={1}
-          style={{ color: palette.inverseTextSecondary }}
-        >
-          {subtitle}
-        </AppText>
+        {/* Nothing has been picked until there is a place to pick near. */}
+        {isLocationApproximate ? null : (
+          <AppText
+            variant="bodySmall"
+            numberOfLines={1}
+            style={{ color: palette.inverseTextSecondary }}
+          >
+            {subtitle}
+          </AppText>
+        )}
       </View>
     </View>
   );
 
-  const shell = (body: ReactNode) => (
+  /** A picture on navy, then what to do about it on a panel at the thumb. */
+  const shell = (art: ReactNode, panel?: ReactNode) => (
     <View style={{ backgroundColor: palette.navy, flex: 1 }}>
       {header}
-      <View
-        style={{
-          flex: 1,
-          gap: spacing[3],
-          justifyContent: "center",
-          paddingBottom: insets.bottom + spacing[4],
-          paddingHorizontal: spacing[4],
-        }}
-      >
-        {body}
-      </View>
+      <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+        <View
+          style={{
+            alignItems: "center",
+            flex: 1,
+            justifyContent: "center",
+            paddingVertical: spacing[8],
+          }}
+        >
+          {art}
+        </View>
+        {panel ? (
+          <View
+            style={{
+              backgroundColor: palette.surface,
+              borderTopLeftRadius: radii.xl,
+              borderTopRightRadius: radii.xl,
+              gap: spacing[4],
+              padding: spacing[5],
+              paddingBottom: insets.bottom + spacing[4],
+            }}
+          >
+            {panel}
+          </View>
+        ) : null}
+      </ScrollView>
     </View>
   );
   const message = (title: string, body?: string) => (
-    <View style={{ gap: spacing[2], marginBottom: spacing[2] }}>
-      <AppText variant="h2" accessibilityRole="header" style={{ color: palette.textOnDark }}>
+    <View style={{ gap: spacing[2] }}>
+      <AppText variant="h1" accessibilityRole="header">
         {title}
       </AppText>
-      {body ? (
-        <AppText variant="body" style={{ color: palette.inverseTextSecondary }}>
-          {body}
-        </AppText>
-      ) : null}
+      {body ? <AppText tone="secondary">{body}</AppText> : null}
     </View>
   );
+  const searchPlace = () =>
+    navigation.navigate("OnboardingStack", {
+      screen: "ManualLocationPicker",
+      params: { mode: "settings" },
+    });
 
   if (isLocationApproximate) {
     return shell(
-      <>
-        <LocationGate
-          compact
-          source="decide"
-          title="Where are you eating?"
-          body="Decide for me picks dishes near you, so it needs to know where you are."
-        />
-        <Button label="Back to Discover" variant="secondary" onPress={backToDiscover} />
-      </>,
+      <DecideDeckBack height={Math.max(140, Math.min(280, Math.round(screenHeight * 0.32)))} />,
+      <LocationGate
+        hideIcon
+        source="decide"
+        title="Where are you eating?"
+        body="We'll deal you dishes within walking distance."
+      />,
     );
   }
 
   if (loadFailed) {
     return shell(
+      <MunchyEquippedAvatar size={124} mood="surprised" showAura interactive />,
       <>
         {message("Couldn't load picks", "Check your connection and try again.")}
-        <Button
-          label="Try again"
-          labelColor={palette.white}
-          onPress={() => setReloadCount((count) => count + 1)}
-        />
-        <Button label="Back to Discover" variant="secondary" onPress={backToDiscover} />
+        <Button label="Try again" onPress={() => setReloadCount((count) => count + 1)} />
       </>,
     );
   }
@@ -732,8 +749,9 @@ export function DecideForMeResultScreen() {
         accessible
         accessibilityLabel="Finding a dish near you"
         accessibilityLiveRegion="polite"
-        style={{ alignItems: "center", paddingVertical: spacing[8] }}
+        style={{ alignItems: "center", gap: spacing[3] }}
       >
+        <MunchyEquippedAvatar size={124} mood="thinking" showAura interactive />
         <ActivityIndicator color={palette.orange} size="large" />
       </View>,
     );
@@ -742,22 +760,26 @@ export function DecideForMeResultScreen() {
   if (!topDish) {
     const seenEverything = deck.swipes.length > 0;
     return shell(
+      <MunchyEquippedAvatar size={124} mood="surprised" showAura interactive />,
       <>
         {message(
-          seenEverything ? `You've seen every pick within ${radiusKm} km` : "No match found",
-          seenEverything ? undefined : `Nothing to pick within ${radiusKm} km yet.`,
+          seenEverything
+            ? `You've seen every pick within ${radiusKm} km`
+            : `Nothing within ${radiusKm} km yet`,
+          upcomingRadius
+            ? undefined
+            : "Try another place, or come back when more stalls are added.",
         )}
         {!seenEverything && upcomingRadius ? (
           <Button
             label={`Look within ${(upcomingRadius / 1000).toFixed(1)} km`}
-            labelColor={palette.white}
             onPress={() => widenRadius(upcomingRadius)}
           />
         ) : null}
+        {upcomingRadius ? null : <Button label="Search for a place" onPress={searchPlace} />}
         {seenEverything ? (
           <Button label="Undo last swipe" variant="secondary" onPress={handleUndo} />
         ) : null}
-        <Button label="Back to Discover" variant="secondary" onPress={backToDiscover} />
       </>,
     );
   }
@@ -767,7 +789,8 @@ export function DecideForMeResultScreen() {
   const roomForCard = screenHeight - insets.top - insets.bottom - CHROME_HEIGHT;
   if (cardHeight > roomForCard) {
     cardHeight = Math.max(280, roomForCard);
-    cardWidth = Math.round(cardHeight / CARD_ASPECT);
+    // A short phone gets a squarer card: a narrow one has no room for the words.
+    cardWidth = Math.round(Math.max(cardHeight / CARD_ASPECT, screenWidth * 0.75));
   }
 
   return (

@@ -169,6 +169,36 @@ test("own profile in production: no dead Badges tile or post loads, follower lis
   );
 });
 
+test("Followers and Following remain visible when their counts are 0", async () => {
+  flags.followConnectionsEnabled = true;
+  const social = getHungryService().social;
+  stub(social, "getFollowCounts", async () => ({ followersCount: 0, followingCount: 0 }));
+  const view = await renderScreen(ProfileHomeScreen as never, {
+    name: "ProfileHome",
+    navigation: createFakeNavigation(),
+  });
+  assert.ok(view.findByLabel("Followers 0"));
+  assert.ok(view.findByLabel("Following 0"));
+});
+
+test("an empty getFollowCounts row falls back to 0 instead of dashes", async () => {
+  flags.followConnectionsEnabled = true;
+  useProfileStore.setState({
+    profile: {
+      ...useProfileStore.getState().profile,
+      stats: { ...useProfileStore.getState().profile.stats, followersCount: 0, followingCount: 0 },
+    },
+  });
+  const social = getHungryService().social;
+  stub(social, "getFollowCounts", async () => null);
+  const view = await renderScreen(ProfileHomeScreen as never, {
+    name: "ProfileHome",
+    navigation: createFakeNavigation(),
+  });
+  assert.ok(view.findByLabel("Followers 0"));
+  assert.ok(view.findByLabel("Following 0"));
+});
+
 test("Saved counts saved stalls as well as saved dishes", async () => {
   flags.favouritesEnabled = true;
   useProfileStore.setState({
@@ -257,9 +287,9 @@ test("own profile shows the Passport card only with the Passport", async () => {
   assert.ok(view.findByText("Taste Fingerprint"));
   assert.ok(
     (view
-      .findByText("Hungry Passport")
-      ?.compareDocumentPosition(view.findByText("Taste Fingerprint") as Node) ?? 0) & 4,
-    "the Passport sits above the taste card",
+      .findByText("Taste Fingerprint")
+      ?.compareDocumentPosition(view.findByText("Hungry Passport") as Node) ?? 0) & 4,
+    "the Taste Fingerprint sits above the Passport",
   );
   assert.equal(view.findByText("Badges"), null, "the old Badges tile is gone");
 });
@@ -560,4 +590,61 @@ test("Edit profile keeps a typed bio after a trip to the taste quiz", async () =
   navigation.setFocused(true);
   await view.settle();
   assert.equal(target.value, "Laksa hunter");
+});
+
+test("own profile header: initials without a photo, the photo when set, and one way into the wardrobe", async () => {
+  const setPhoto = (avatarUrl?: string) =>
+    useProfileStore.setState((state) => ({ profile: { ...state.profile, avatarUrl } }));
+  const previous = useProfileStore.getState().profile.avatarUrl;
+  restores.push(() => setPhoto(previous));
+  setPhoto(undefined);
+  const navigation = createFakeNavigation();
+  const view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome", navigation });
+  assert.equal(view.findByTestId("profile-avatar")?.textContent, "WM");
+  assert.equal(
+    document.body.querySelectorAll('[aria-label="Open Bao Wardrobe"]').length,
+    1,
+    "the wardrobe is offered once",
+  );
+  await view.press(view.findByTestId("profile-avatar"));
+  assert.equal(navigation.calls.at(-1)?.args[0], "EditProfile");
+  await cleanup();
+
+  setPhoto("https://example.com/me.jpg");
+  const withPhoto = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
+  assert.equal(withPhoto.findByTestId("profile-avatar")?.textContent, "");
+});
+
+test("own profile before the quiz: the quiz card comes first and no empty fingerprint shows", async () => {
+  const previous = useProfileStore.getState().profile.tasteVector;
+  const setTaste = (tasteVector: typeof previous) =>
+    useProfileStore.setState((state) => ({ profile: { ...state.profile, tasteVector } }));
+  restores.push(() => setTaste(previous));
+  setTaste(
+    Object.fromEntries(Object.keys(previous).map((key) => [key, 5])) as unknown as typeof previous,
+  );
+  const view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
+  const quiz = view.findByTestId("profile-taste-quiz-card");
+  assert.ok(quiz);
+  assert.equal(view.findByText("Taste Fingerprint"), null);
+  assert.ok(
+    quiz.compareDocumentPosition(view.findByTestId("profile-munchy-wardrobe-card") as Node) & 4,
+    "the quiz sits above Bao",
+  );
+});
+
+test("own profile beside the Food Portfolio: no reviews hides the section, a failed read keeps Retry", async () => {
+  flags.foodPortfolioEnabled = true;
+  stub(getHungryService().reviews, "getUserReviews", async () => []);
+  const empty = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
+  await empty.settle();
+  assert.equal(empty.findByText("Your reviews"), null);
+  await cleanup();
+
+  stub(getHungryService().reviews, "getUserReviews", async () => {
+    throw new Error("offline");
+  });
+  const failed = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
+  await failed.settle();
+  assert.ok(failed.findByText("Couldn't load reviews"));
 });

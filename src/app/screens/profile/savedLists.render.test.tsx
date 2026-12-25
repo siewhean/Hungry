@@ -5,17 +5,11 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
-import { CatalogRawDetailScreen } from "@/app/screens/catalog/CatalogRawDetailScreen";
 import { PortfolioPublicViewScreen } from "@/app/screens/portfolio/PortfolioPublicViewScreen";
 import { CollectionsScreen } from "@/app/screens/profile/CollectionsScreen";
 import { FavouritesScreen } from "@/app/screens/profile/FavouritesScreen";
 import { PortfolioItemEditSheet, PortfolioItemRow } from "@/components/portfolio";
-import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
-import {
-  resetExperimentSession,
-  setExperimentFlagSource,
-  type ExperimentFlagSource,
-} from "@/lib/experiments/experiments";
+import { clearTrackedAnalyticsEvents } from "@/lib/analytics";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import { useSavedViewStore } from "@/store/useSavedViewStore";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -47,82 +41,6 @@ afterEach(async () => {
   else process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN = originalMapboxToken;
   await cleanup();
   while (restores.length) restores.pop()?.();
-  setExperimentFlagSource(undefined);
-  resetExperimentSession();
-});
-
-function fakeFlags(flags: Record<string, string>) {
-  const state = { exposures: [] as string[] };
-  const source: ExperimentFlagSource = {
-    peek: (key) => flags[key],
-    expose: (key) => {
-      state.exposures.push(key);
-      return flags[key];
-    },
-    hasLoaded: () => true,
-    onChange: () => () => undefined,
-  };
-  setExperimentFlagSource(source);
-  return state;
-}
-
-const catalogDishParams = () => {
-  const dish = getDataRepository().listPopularNearby()[0];
-  return { dish, params: { kind: "dish", id: dish.id, releaseId: "r1" } };
-};
-
-// ─── SAVED-X1 + catalog_save_to_list_v1 ─────────────────────────────────────────────────────
-
-test("catalog dish page, control arm: one Save button, no Save to list; the viewer is exposed", async () => {
-  const flags = fakeFlags({ catalog_save_to_list_v1: "control" });
-  const { dish, params } = catalogDishParams();
-  const view = await renderScreen(CatalogRawDetailScreen as never, {
-    name: "CatalogRawDetail",
-    params,
-  });
-  assert.match(view.text(), new RegExp(dish.name));
-  assert.ok(view.findByText(/Save to Want to try|Saved to Want to try/));
-  assert.equal(view.findByText("Save to list"), null);
-  assert.deepEqual(flags.exposures, ["catalog_save_to_list_v1"]);
-});
-
-test("catalog dish page, save_with_lists arm: Save to list sits next to Save", async () => {
-  fakeFlags({ catalog_save_to_list_v1: "save_with_lists" });
-  const { params } = catalogDishParams();
-  const view = await renderScreen(CatalogRawDetailScreen as never, {
-    name: "CatalogRawDetail",
-    params,
-  });
-  assert.ok(view.findByText(/Save to Want to try|Saved to Want to try/));
-  assert.ok(view.findByText("Save to list"));
-});
-
-test("guests and stall pages are never exposed to catalog_save_to_list_v1", async () => {
-  const flags = fakeFlags({ catalog_save_to_list_v1: "save_with_lists" });
-  const { dish } = catalogDishParams();
-  const venueView = await renderScreen(CatalogRawDetailScreen as never, {
-    name: "CatalogRawDetail",
-    params: { kind: "venue", id: dish.venueId, releaseId: "r1" },
-  });
-  assert.equal(venueView.findByText("Save to list"), null);
-  await venueView.unmount();
-
-  await enterScenario("guest");
-  const guestView = await renderScreen(CatalogRawDetailScreen as never, {
-    name: "CatalogRawDetail",
-    params: { kind: "dish", id: dish.id, releaseId: "r1" },
-  });
-  assert.equal(guestView.findByText("Save to list"), null);
-  assert.deepEqual(flags.exposures, []);
-});
-
-test("SAVED-X6: the catalog dish page records dish_viewed once, with its source", async () => {
-  const { dish, params } = catalogDishParams();
-  await renderScreen(CatalogRawDetailScreen as never, { name: "CatalogRawDetail", params });
-  const views = getTrackedAnalyticsEvents().filter((event) => event.event === "dish_viewed");
-  assert.equal(views.length, 1);
-  assert.equal(views[0].properties.dish_id, dish.id);
-  assert.equal(views[0].properties.source, "catalog_detail");
 });
 
 // ─── SAVED-4, SAVED-16, SAVED-18 ─────────────────────────────────────────────────────────────

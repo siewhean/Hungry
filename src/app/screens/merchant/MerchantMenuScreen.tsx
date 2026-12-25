@@ -8,7 +8,7 @@ import {
   Switch,
   Modal,
 } from "react-native";
-import { Camera, Info, MoreVertical, Plus, Search, X } from "lucide-react-native";
+import { Camera, Info, MoreVertical, Plus, Search, X } from "@/components/ui/appSymbolIcons";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -427,14 +427,18 @@ export function MerchantMenuScreen() {
                   onPress: () => void handleToggleFeatured(dishDialog.dish),
                 },
               ]),
-          {
-            text: "Remove from menu",
-            style: "destructive" as const,
-            onPress: () => {
-              keepDishDialogOpen.current = true;
-              setDishDialog({ dish: dishDialog.dish, confirmDelete: true });
-            },
-          },
+          ...(activeOutlet?.verification?.status !== "verified" && !dishDialog.dish.isMerchantDraft
+            ? []
+            : [
+                {
+                  text: "Remove from menu",
+                  style: "destructive" as const,
+                  onPress: () => {
+                    keepDishDialogOpen.current = true;
+                    setDishDialog({ dish: dishDialog.dish, confirmDelete: true });
+                  },
+                },
+              ]),
           { text: "Cancel", style: "cancel" as const },
         ];
 
@@ -698,6 +702,7 @@ export function MerchantMenuScreen() {
                     disabled={isLocked}
                     hitSlop={8}
                     onPress={() => openPriceEdit(dish)}
+                    style={{ justifyContent: "center", minHeight: 44 }}
                   >
                     <AppText variant="bodyBold">{dish.priceRange}</AppText>
                   </Pressable>

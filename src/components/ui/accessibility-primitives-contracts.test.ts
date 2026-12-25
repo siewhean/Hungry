@@ -19,7 +19,7 @@ test("Button exposes disabled and busy accessibility state without dropping call
   assert.match(source, /busy: Boolean\(accessibilityState\?\.busy \|\| loading\)/);
   assert.match(source, /accessibilityLabel=\{accessibilityLabel \?\? label\}/);
   assert.match(source, /backgroundColor: palette\.orange/);
-  assert.match(source, /variant === "primary"[\s\S]*\? palette\.textOnOrange/);
+  assert.match(source, /variant === "primary"[\s\S]*\? palette\.textOnPrimary/);
 });
 
 test("AppText bounds OS font scaling so fixed-format mobile UI does not clip", () => {
@@ -137,9 +137,9 @@ test("profile controls discovered in runtime hierarchy expose labels and selecte
   );
   assert.match(source, /accessibilityLabel="Share Taste Fingerprint"/);
   assert.match(source, /accessibilityHint="Opens sharing options for your Taste Fingerprint"/);
-  assert.match(source, /accessibilityLabel="Show profile posts"/);
-  assert.match(source, /accessibilityState=\{\{ selected: activeShareTab === "posts" \}\}/);
-  assert.match(source, /accessibilityState=\{\{ selected: activeShareTab === "reviews" \}\}/);
+  assert.match(source, /accessibilityLabel:\s*"Show profile posts"/);
+  assert.match(source, /accessibilityLabel:\s*"Show profile reviews"/);
+  assert.match(source, /<SegmentedPillControl/);
 });
 
 test("shared BottomSheet callers provide contextual labels instead of generic fallback", () => {

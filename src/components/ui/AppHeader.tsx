@@ -1,17 +1,10 @@
 import type { ReactNode } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type TextStyle,
-  type ViewStyle,
-} from "react-native";
+import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 
 import { useHungryTheme } from "@/theme";
-import { AppSymbol } from "./AppSymbol";
 import { AppText } from "./AppText";
+import { CircularGlassButton } from "./CircularGlassButton";
 
 interface AppHeaderProps {
   title?: string;
@@ -25,7 +18,9 @@ interface AppHeaderProps {
   subtitleStyle?: TextStyle;
   showBack?: boolean;
   onBackPress?: () => void;
-  backIconSize?: number;
+  /** What a screen reader calls the back button, when leaving does more than go back. */
+  backLabel?: string;
+  backHint?: string;
 }
 
 export function AppHeader({
@@ -40,24 +35,23 @@ export function AppHeader({
   subtitleStyle,
   showBack = true,
   onBackPress,
-  backIconSize = 20,
+  backLabel = "Go back",
+  backHint,
 }: AppHeaderProps) {
-  const { componentRadii, componentSizes, palette, spacing, typography } = useHungryTheme();
+  const { componentSizes, spacing, typography } = useHungryTheme();
   const navigation = useNavigation();
-  const styles = createStyles(componentRadii, componentSizes, spacing, typography);
+  const styles = createStyles(componentSizes, spacing, typography);
   const canGoBack = navigation.canGoBack();
   const shouldShowBack = showBack && !left && canGoBack;
   const resolvedOnBackPress = onBackPress ?? (() => navigation.goBack());
 
   const renderLeft = shouldShowBack ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Go back"
+    <CircularGlassButton
+      icon="back"
+      accessibilityLabel={backLabel}
+      accessibilityHint={backHint}
       onPress={resolvedOnBackPress}
-      style={styles.backButton}
-    >
-      <AppSymbol name="back" size={backIconSize} weight="medium" color={palette.text} />
-    </Pressable>
+    />
   ) : (
     left
   );
@@ -71,6 +65,7 @@ export function AppHeader({
         ) : title ? (
           <AppText
             variant="h1"
+            accessibilityRole="header"
             style={titleStyle ? [styles.title, titleStyle] : styles.title}
             numberOfLines={2}
           >
@@ -94,7 +89,6 @@ export function AppHeader({
 }
 
 const createStyles = (
-  componentRadii: ReturnType<typeof useHungryTheme>["componentRadii"],
   componentSizes: ReturnType<typeof useHungryTheme>["componentSizes"],
   spacing: ReturnType<typeof useHungryTheme>["spacing"],
   typography: ReturnType<typeof useHungryTheme>["typography"],
@@ -132,12 +126,5 @@ const createStyles = (
       minHeight: componentSizes.headerMinHeight,
       overflow: "visible",
       zIndex: 21,
-    },
-    backButton: {
-      alignItems: "center",
-      borderRadius: componentRadii.iconButton,
-      height: componentSizes.headerBackButton,
-      justifyContent: "center",
-      width: componentSizes.headerBackButton,
     },
   });

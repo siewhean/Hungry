@@ -15,7 +15,7 @@ import {
   withoutEmailParam,
 } from "@/app/navigation/linking";
 
-test("linking exposes authenticated dish, venue, post and order entry points", () => {
+test("linking exposes dish, venue, Saved, and Reviews while preserving legacy paths", () => {
   const linking = createRootLinking("exp://127.0.0.1:8081/--/");
   const screens = linking.config.screens as Record<string, unknown>;
   const authStack = screens.AuthStack as { screens: Record<string, string> };
@@ -33,10 +33,13 @@ test("linking exposes authenticated dish, venue, post and order entry points", (
   // The composer is named for what it does; /order still works as an alias.
   assert.equal(screens.Post, "post");
   assert.equal(screens.ReviewDetail, "review/:reviewId");
+  assert.equal(screens.Reviews, "reviews");
   assert.equal(screens.ActivityInbox, FEATURE_FLAGS.activityEnabled ? "activity" : undefined);
   assert.equal(screens.FollowRequests, "follow-requests");
   assert.equal(screens.MerchantTabs, undefined);
-  assert.deepEqual(screens.MainTabs, { screens: { Home: "home" } });
+  assert.deepEqual(screens.MainTabs, {
+    screens: { Home: "home", ...(FEATURE_FLAGS.favouritesEnabled ? { Saved: "saved" } : {}) },
+  });
 });
 
 test("with the Food Portfolio on, /following and /leaderboard open their screens", () => {
@@ -287,19 +290,26 @@ test("sign-up confirmation uses a distinct path that opens email verification", 
   assert.deepEqual(parseAuthCallbackParams("auth/confirm"), {});
 });
 
-test("catalog detail deep links validate kind and id", () => {
+test("old catalog deep links open the dish or stall page and reject other kinds", () => {
   const linking = createRootLinking("exp://127.0.0.1:8081/--/");
-  assert.deepEqual(linking.getStateFromPath("catalog/venue/venue-1")?.routes?.[0], {
-    name: "CatalogRawDetail",
-    params: { kind: "venue", id: "venue-1" },
+  assert.deepEqual(linking.getStateFromPath("catalog/venue/venue-1")?.routes?.[1], {
+    name: "StallDetail",
+    params: { venueId: "venue-1" },
+  });
+  assert.deepEqual(linking.getStateFromPath("catalog/dish/dish-1")?.routes?.[1], {
+    name: "DishDetail",
+    params: { dishId: "dish-1", source: "deep_link" },
   });
   assert.equal(linking.getStateFromPath("catalog/menu/venue-1"), undefined);
   assert.equal(linking.getStateFromPath("catalog/dish/<script>"), undefined);
-  // Mock provider: legacy dish/venue routes stay on the classic detail screens.
+  // Legacy dish/venue routes always open the full DishDetail / StallDetail screens
+  // (including in supabase mode), and old /catalog/:kind/:id links open the same screens.
   assert.equal(linking.getStateFromPath("dish/dish-1")?.routes?.[1]?.name, "DishDetail");
+  assert.equal(linking.getStateFromPath("venue/venue-1")?.routes?.[1]?.name, "StallDetail");
+  assert.equal(linking.getStateFromPath("stall/venue-1")?.routes?.[1]?.name, "StallDetail");
   const source = readFileSync(path.join(process.cwd(), "src/app/navigation/linking.ts"), "utf8");
   assert.doesNotMatch(source, /catalogReadV2/);
-  assert.match(source, /getServiceProvider\(\)\.mode === "supabase"/);
+  assert.doesNotMatch(source, /isCatalogDeepLinkMode/);
 });
 
 test("wheel /join/:code link puts the code on the WheelHome route", () => {

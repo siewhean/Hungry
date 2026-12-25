@@ -74,7 +74,7 @@ test("M7: the inbox shows an error banner, skeleton, mark-all and paging; the st
   const store = read("src/store/useActivityStore.ts");
   assert.match(inbox, /groupActivityUpdates\(/);
   // Mark all read is the header's trailing action (Apple design pass), not a button in the list.
-  assert.match(inbox, /right=\{\s*updatesHaveUnread \? \(\s*<Button\s*label="Mark all read"/);
+  assert.match(inbox, /right=\{\s*updatesHaveUnread \? \(\s*<Button\s*label="Read all"/);
   assert.match(inbox, /Show older updates/);
   assert.match(inbox, /<Skeleton/);
   assert.match(inbox, /`Unread\. /);
@@ -226,8 +226,8 @@ test("M5: Settings lists blocked people and hidden posts with Unblock and Unhide
   const navigator = read("src/app/navigation/RootNavigator.tsx");
   const types = read("src/app/navigation/navigationTypes.ts");
   assert.match(settings, /label=\{BLOCKED_AND_HIDDEN_TITLE\}/);
-  // Hidden posts belong to the archived social feed and only list while it is on.
-  assert.match(screen, /const showHiddenPosts = FEATURE_FLAGS\.socialFeedEnabled;/);
+  // Hidden posts can come from Reviews/Activity even when the legacy social feed is off.
+  assert.match(screen, /const showHiddenPosts =/);
   assert.match(settings, /rootNavigation\.navigate\("BlockedAndHidden"\)/);
   assert.match(types, /BlockedAndHidden: undefined/);
   assert.match(navigator, /name="BlockedAndHidden"/);

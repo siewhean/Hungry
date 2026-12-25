@@ -84,27 +84,34 @@ test("MD-M5 the map has a back button that returns to Discover", async () => {
   assert.equal(navigation.calls.at(-1)?.method, "popTo");
 });
 
-test("MD-M4 one Cards / List switch drives the sheet; the legend has its own icon and label", async () => {
+test("MD-M4 the sheet counts its places and one Cards / List switch drives it", async () => {
   const view = await renderMap();
-  await view.settle();
-  assert.match(view.text(), /Cards/);
+  await settleCatalogRead(view);
+  assert.match(view.text(), /1 place here/);
   await view.press(view.findByLabel("Show list in the sheet"));
-  assert.match(view.text(), /Nearby stalls/);
+  assert.match(view.text(), /1 place here/);
+  assert.ok(view.findByLabel(/^Open Tian Tian Chicken Rice/));
   await view.press(view.findByLabel("Show cards in the sheet"));
-  assert.doesNotMatch(view.text(), /Nearby stalls/);
+  assert.ok(view.findByLabel(/^Open Tian Tian Chicken Rice/));
 });
 
-test("MD-M2 opening the legend leaves the List/Map and recentre buttons on screen", async () => {
+test("a full read says there are more places than it counted", async () => {
+  catalog.listVenues = (async () => ({
+    releaseId: "r",
+    items: Array.from({ length: 24 }, (_, index) => ({ ...card, id: `v${index}` })),
+  })) as never;
   const view = await renderMap();
-  await view.press(view.findByLabel("Show map legend"));
-  assert.ok(view.findByTestId("map-legend"), view.html().slice(0, 200));
-  assert.match(view.text(), /Hawker centre/);
-  assert.ok(view.findByLabel("List view"));
+  await settleCatalogRead(view);
+  assert.match(view.text(), /24\+ places here/);
+});
+
+test("MD-M2 the map floats one button; the pin colours are in the Place type menu", async () => {
+  const view = await renderMap();
+  assert.equal(view.findByLabel("Show map legend"), null);
+  assert.equal(view.findByLabel("List view"), null, "the back button is the way to the list");
   assert.ok(view.findByLabel("Recenter map on your location"));
-  // The legend is its own row, not a sibling of the buttons in one space-between row.
-  const legend = view.findByTestId("map-legend")!;
-  const buttonsRow = view.findByLabel("List view")!.closest("[role='radiogroup']")!.parentElement!;
-  assert.ok(!buttonsRow.contains(legend), "the legend does not share the buttons' row");
+  await view.press(view.findByLabel("Place type"));
+  assert.ok(view.findByTestId("pin-colour-hawker_centre"));
 });
 
 test("MD-M1 the carousel sheet is tall enough for a whole card", () => {
@@ -136,7 +143,7 @@ test("MD-M3 with no location the map asks for it, and the recentre button asks f
   const navigation = createFakeNavigation();
   const view = await renderMap(navigation);
   assert.ok(view.findByTestId("location-gate"));
-  assert.match(view.text(), /See places near you/);
+  assert.match(view.text(), /Location is off/);
 
   // The gate's own button and the floating recentre button share the label; the recentre one is last.
   const buttons = view.container.querySelectorAll<HTMLElement>('[aria-label="Use my location"]');
@@ -155,7 +162,7 @@ test("the search field is on the map from the start, with no icon to tap", async
   const field = view.findByLabel("Search dishes or stalls");
   assert.ok(field, "the search field is there before anything is tapped");
   assert.equal(field.tagName, "INPUT");
-  assert.equal(field.getAttribute("placeholder"), "Search dishes or stalls...");
+  assert.equal(field.getAttribute("placeholder"), "Search dishes or stalls");
   assert.equal(view.findByLabel("Clear search"), null, "no clear button while it is empty");
   await view.type(field, "laksa");
   assert.ok(view.findByLabel("Clear search"), "typing shows the clear button");
@@ -240,7 +247,7 @@ test("map_default_sheet_v1: the list arm opens the map on the list", async () =>
   setExperimentOverride("map_default_sheet_v1", "list");
   const view = await renderMap();
   await view.settle();
-  assert.match(view.text(), /Nearby stalls/);
+  assert.equal(view.findByLabel("Show list in the sheet")?.getAttribute("aria-checked"), "true");
 });
 
 test("MD-M8 a stall with no menu shows no '0 dishes' line", async () => {
@@ -268,22 +275,54 @@ test("MD-M12 a full set of pins says to zoom in", async () => {
   assert.match(view.text(), /Zoom in to see all places/);
 });
 
-test("MD-M10 'Loading places…' stays hidden for a quick read and appears for a slow one", async () => {
+test("MD-M10 the first load is quiet, then shows cards on their way, and is never called empty", async () => {
   let release: (() => void) | undefined;
   catalog.getMapViewport = (() =>
     new Promise((resolve) => {
       release = () => resolve({ releaseId: "r", items: [] });
     })) as never;
+  catalog.listVenues = (async () => ({ releaseId: "r", items: [] })) as never;
   const view = await renderMap();
   await new Promise((resolve) => setTimeout(resolve, 380));
   await view.settle();
-  assert.doesNotMatch(view.text(), /Loading places/, "the read has been going for under 400 ms");
+  assert.equal(
+    view.findByLabel("Loading places"),
+    null,
+    "the read has been going for under 400 ms",
+  );
+  assert.doesNotMatch(view.text(), /No places here/);
   await new Promise((resolve) => setTimeout(resolve, 450));
   await view.settle();
-  assert.match(view.text(), /Loading places/);
+  assert.ok(view.findByLabel("Loading places"));
+  assert.doesNotMatch(view.text(), /No places here/);
   release?.();
   await view.settle();
-  assert.doesNotMatch(view.text(), /Loading places/);
+  assert.equal(view.findByLabel("Loading places"), null);
+  assert.match(view.text(), /No places here/);
+  assert.ok(view.findByText("Zoom out"));
+  assert.equal(view.findByLabel("Show list in the sheet"), null, "nothing to switch between");
+});
+
+test("a failed first read says so in the sheet, and Try again reads again", async () => {
+  let reads = 0;
+  catalog.getMapViewport = (async () => {
+    reads += 1;
+    if (reads === 1) throw new Error("offline");
+    return { releaseId: "r", items: [] };
+  }) as never;
+  const originalConsoleError = console.error;
+  console.error = () => undefined;
+  try {
+    const view = await renderMap();
+    await settleCatalogRead(view);
+    assert.match(view.text(), /Couldn't load places/);
+    assert.doesNotMatch(view.text(), /Tap to retry/, "said once, not twice");
+    await view.press(view.findByLabel("Try again"));
+    await settleCatalogRead(view);
+    assert.match(view.text(), /1 place here/);
+  } finally {
+    console.error = originalConsoleError;
+  }
 });
 
 test("MD-M7 Top rated with nothing rated says why the map is empty", async () => {
@@ -291,7 +330,9 @@ test("MD-M7 Top rated with nothing rated says why the map is empty", async () =>
   catalog.listVenues = (async () => ({ releaseId: "r", items: [] })) as never;
   const view = await renderMap();
   await settleCatalogRead(view);
-  assert.match(view.text(), /No places here have enough ratings yet/);
+  assert.match(view.text(), /No top rated places here yet/);
+  await view.press(view.findByText("Show all places"));
+  assert.equal(useDiscoveryStore.getState().mapFilters.topRated, false);
 });
 
 test("MD-A2 opening a card is counted, with its position and the sheet mode", async () => {
@@ -337,7 +378,7 @@ test("R5-12 Open now says why the map is empty when nothing is open", async () =
   useDiscoveryStore.setState({ mapFilters: { ...noFilters, openNow: true } });
   const view = await renderMap();
   await settleCatalogRead(view);
-  assert.match(view.text(), /No places here are open right now/);
+  assert.match(view.text(), /Nothing open here right now/);
 });
 
 test("R5-12 a failed hours read leaves Open now showing every stall", async () => {
@@ -351,7 +392,7 @@ test("R5-12 a failed hours read leaves Open now showing every stall", async () =
     const view = await renderMap();
     await settleCatalogRead(view);
     assert.match(view.text(), /Tian Tian Chicken Rice/);
-    assert.doesNotMatch(view.text(), /No places here are open/);
+    assert.doesNotMatch(view.text(), /Nothing open here/);
   } finally {
     console.error = originalConsoleError;
   }

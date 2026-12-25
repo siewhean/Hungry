@@ -7,7 +7,7 @@ import {
   ChevronUp,
   GripVertical,
   Trash2,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 
 import { AppText, Button, Card } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

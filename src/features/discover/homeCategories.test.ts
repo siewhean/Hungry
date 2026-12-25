@@ -63,7 +63,7 @@ test("a kind with fewer than three stalls is skipped, and the time of day leads"
   const afternoon = buildCategorySections([...pool, card("d3", "Cendol Pulut Hitam")], {
     hour: 15,
   });
-  assert.equal(afternoon[0]?.id, "dessert");
+  assert.equal(afternoon[0]?.id, "rice");
   assert.ok(!afternoon.some((section) => section.id === "drinks"));
 });
 

@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
 import { AppText, Avatar } from "@/components/ui";
 import { useHungryTheme } from "@/theme";

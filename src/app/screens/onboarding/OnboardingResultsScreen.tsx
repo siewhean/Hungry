@@ -4,18 +4,33 @@ import { ActivityIndicator, View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button, Card } from "@/components/ui";
+import {
+  AppSymbol,
+  AppText,
+  Button,
+  Card,
+  PressableScale,
+  StaggeredEntrance,
+} from "@/components/ui";
+import {
+  forgetPendingDishSave,
+  getPendingDishSaveIds,
+  rememberPendingDishSave,
+} from "@/features/auth/pendingDishSave";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { dishReasonChips } from "@/features/onboarding/dishFit";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { resultDishes } from "@/features/onboarding/onboardingDeck";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
-import { tapHaptic } from "@/lib/haptics";
+import { isDishSuppressedByPreferenceV3, scoreDishV3 } from "@/lib/ai/preferenceEngineV3";
+import { selectHaptic, tapHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getDataRepository } from "@/lib/services/serviceProvider";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import { useProfileStore } from "@/store/useProfileStore";
+import { useSessionStore } from "@/store/useSessionStore";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
 import type { OnboardingStackParamList } from "./OnboardingStack";
@@ -29,24 +44,49 @@ type LoadState =
   | { status: "error" }
   | { status: "ready"; dishes: DishDetail[] };
 
-/** Screen 20: the three best fits, each with the reason it was picked. */
+/** The three best fits from the launch area. */
 export function OnboardingResultsScreen({ navigation }: Props) {
   useOnboardingScreenViewed("results");
   const { palette, radii, spacing } = useHungryTheme();
   const tasteVector = useProfileStore((state) => state.profile.tasteVector);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const isAuthenticated = useSessionStore((s) => s.isAuthenticated);
+  const favouriteDishIds = useProfileStore((s) => s.profile.favouriteDishIds);
+  const toggleFavourite = useProfileStore((s) => s.toggleFavourite);
+  const [pendingSavedIds, setPendingSavedIds] = useState<string[]>(() => getPendingDishSaveIds());
+
+  const toggleSaveResultDish = (dish: DishDetail) => {
+    selectHaptic();
+    if (isAuthenticated) {
+      void toggleFavourite(dish);
+      return;
+    }
+    const alreadySaved = pendingSavedIds.includes(dish.id);
+    if (alreadySaved) {
+      forgetPendingDishSave(dish.id);
+      setPendingSavedIds((prev) => prev.filter((id) => id !== dish.id));
+    } else {
+      rememberPendingDishSave(dish);
+      setPendingSavedIds((prev) => [...prev, dish.id]);
+    }
+  };
 
   useEffect(() => {
     let active = true;
-    setState({ status: "loading" });
     loadOnboardingDishPool()
       .then((pool) => {
         if (!active) return;
         const { likedDishIds, passedDishIds } = useOnboardingAnswersStore.getState();
+        const v3State = usePreferenceV3Store.getState().state;
+        const unsuppressed = pool.filter((dish) => !isDishSuppressedByPreferenceV3(v3State, dish));
+        const rankedPool = unsuppressed.sort(
+          (left, right) =>
+            scoreDishV3(v3State, right).finalScore - scoreDishV3(v3State, left).finalScore,
+        );
         setState({
           status: "ready",
-          dishes: resultDishes(pool, { liked: likedDishIds, passed: passedDishIds }),
+          dishes: resultDishes(rankedPool, { liked: likedDishIds, passed: passedDishIds }),
         });
       })
       .catch((error: unknown) => {
@@ -82,10 +122,14 @@ export function OnboardingResultsScreen({ navigation }: Props) {
       }
     >
       <MascotLine
-        pose="celebrate"
+        pose={dishes.length ? "celebrate" : "clipboard"}
         lineId="results"
         text={
-          dishes.length > 0 ? "Here is what I would eat first." : "Your picks will show up on Home."
+          state.status === "loading"
+            ? "Finding your first picks."
+            : dishes.length > 0
+              ? "Here is what I would eat first."
+              : "Your picks will show up on Home."
         }
       />
       {state.status === "loading" ? (
@@ -106,17 +150,27 @@ export function OnboardingResultsScreen({ navigation }: Props) {
             label="Try again"
             variant="secondary"
             fullWidth={false}
-            onPress={() => setAttempt((count) => count + 1)}
+            onPress={() => {
+              setState({ status: "loading" });
+              setAttempt((count) => count + 1);
+            }}
           />
         </View>
       ) : null}
       {state.status === "ready" && dishes.length === 0 ? (
         <AppText variant="bodySmall" tone="secondary">
-          Nothing fits your diet and budget near you yet. More appear on Home as stalls add them.
+          No picks match your preferences yet. You can continue to Home.
         </AppText>
       ) : null}
 
-      {dishes.map((dish) => {
+      {dishes.length > 0 ? (
+        <AppText variant="bodySmall" tone="secondary">
+          From Jurong West, where Hungry starts.
+        </AppText>
+      ) : null}
+
+      {dishes.map((dish, index) => {
+        const lead = index === 0;
         const reasons = dishReasonChips(dish.tasteVector, tasteVector);
         const price = formatDishPrice(dish);
         const detail = [
@@ -126,33 +180,86 @@ export function OnboardingResultsScreen({ navigation }: Props) {
         ]
           .filter(Boolean)
           .join(" · ");
+        const isSaved = isAuthenticated
+          ? favouriteDishIds.includes(dish.id)
+          : pendingSavedIds.includes(dish.id);
         return (
-          <Card key={dish.id} style={{ borderRadius: radii.lg, overflow: "hidden", padding: 0 }}>
-            <ResultDishPhoto dish={dish} height={150} />
-            <View style={{ gap: spacing[1], padding: spacing[3] }}>
-              <AppText variant="h2" numberOfLines={2}>
-                {dish.name}
-              </AppText>
-              <AppText variant="bodySmall" tone="secondary" numberOfLines={2}>
-                {detail}
-              </AppText>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
-                {(reasons.length > 0 ? reasons : ["Popular near you"]).map((reason) => (
-                  <View
-                    key={reason}
-                    style={{
-                      backgroundColor: palette.orangeLight,
-                      borderRadius: radii.pill,
-                      paddingHorizontal: spacing[2],
-                      paddingVertical: spacing[1],
-                    }}
-                  >
-                    <AppText variant="micro">{reason}</AppText>
-                  </View>
-                ))}
+          <StaggeredEntrance key={dish.id} index={index}>
+            <Card
+              style={{
+                borderRadius: radii.lg,
+                flexDirection: lead ? "column" : "row",
+                overflow: "hidden",
+                padding: 0,
+              }}
+            >
+              <View style={lead ? undefined : { width: 104 }}>
+                <ResultDishPhoto dish={dish} height={lead ? 180 : 104} />
               </View>
-            </View>
-          </Card>
+              <View
+                style={{
+                  flex: lead ? undefined : 1,
+                  gap: spacing[1],
+                  justifyContent: "center",
+                  padding: spacing[3],
+                }}
+              >
+                <AppText
+                  variant={lead ? "h2" : "bodyBold"}
+                  numberOfLines={2}
+                  // Clear of the save button.
+                  style={lead ? undefined : { paddingRight: 40 }}
+                >
+                  {dish.name}
+                </AppText>
+                <AppText variant="bodySmall" tone="secondary" numberOfLines={2}>
+                  {detail}
+                </AppText>
+                {lead && reasons.length > 0 ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
+                    {reasons.map((reason) => (
+                      <View
+                        key={reason}
+                        style={{
+                          backgroundColor: palette.orangeLight,
+                          borderRadius: radii.pill,
+                          paddingHorizontal: spacing[2],
+                          paddingVertical: spacing[1],
+                        }}
+                      >
+                        <AppText variant="micro">{reason}</AppText>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isSaved ? `Remove ${dish.name} from saved` : `Save ${dish.name}`
+                }
+                testID={`onboarding-result-save-${dish.id}`}
+                onPress={() => toggleSaveResultDish(dish)}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: palette.surface,
+                  borderRadius: radii.pill,
+                  height: 38,
+                  justifyContent: "center",
+                  position: "absolute",
+                  right: spacing[2],
+                  top: spacing[2],
+                  width: 38,
+                }}
+              >
+                <AppSymbol
+                  name={isSaved ? "saved" : "save"}
+                  size={18}
+                  color={isSaved ? palette.orangeText : palette.textSecondary}
+                />
+              </PressableScale>
+            </Card>
+          </StaggeredEntrance>
         );
       })}
     </OnboardingFrame>

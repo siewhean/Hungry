@@ -3,7 +3,7 @@ import { View, Pressable } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
-import { AccessibleImage, AppSymbol, AppText, Input } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText, CircularGlassButton, Input } from "@/components/ui";
 import { validateEmail } from "@/features/auth/validation";
 import { PROFILE_BIO_MAX_LENGTH } from "@/features/profile/profileBio";
 import {
@@ -14,10 +14,12 @@ import {
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { confirmAction } from "@/lib/runtime/confirmAction";
+import { getConfiguredDataSource } from "@/lib/services/serviceProvider";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
+import { ProfileHandleEditor } from "./ProfileHandleEditor";
 import { ProfileScreenShell } from "./ProfileScreenShell";
 import type { ProfileStackParamList } from "./ProfileStack";
 
@@ -240,16 +242,13 @@ export function EditProfileScreen({ navigation }: Props) {
   return (
     <ProfileScreenShell
       title="Edit profile"
+      keyboardAvoiding
       headerLeft={
-        <Pressable
-          accessibilityRole="button"
+        <CircularGlassButton
+          icon="back"
           accessibilityLabel="Cancel"
-          hitSlop={8}
           onPress={() => navigation.goBack()}
-          style={{ justifyContent: "center", minHeight: 44, paddingRight: spacing[2] }}
-        >
-          <AppSymbol name="back" size={22} color={palette.text} />
-        </Pressable>
+        />
       }
       headerRight={
         <Pressable
@@ -306,12 +305,12 @@ export function EditProfileScreen({ navigation }: Props) {
               />
             ) : (
               <AppText
-                variant="h1"
+                variant="displaySm"
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.78}
                 style={{
-                  color: palette.orange,
+                  color: palette.orangeText,
                   textAlign: "center",
                 }}
               >
@@ -373,6 +372,9 @@ export function EditProfileScreen({ navigation }: Props) {
             errorText={nameError}
             error={Boolean(nameError)}
           />
+          {getConfiguredDataSource() === "supabase" ? (
+            <ProfileHandleEditor key={profile.id} userId={profile.id} />
+          ) : null}
           <Input
             label="Bio"
             placeholder="A line about what you love to eat"

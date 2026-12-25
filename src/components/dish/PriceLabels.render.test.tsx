@@ -9,14 +9,13 @@ import { cleanup, render } from "@/test/render";
 
 afterEach(cleanup);
 
-test("a card price shows where it came from", async () => {
+test("counter prices render cleanly without a Counter badge", async () => {
   const view = await render(
     createElement(PriceWithBasis, { dish: { price: 5.5, priceRange: "", priceBasis: "counter" } }),
   );
   const text = view.container.textContent ?? "";
   assert.match(text, /S\$5\.50/);
-  assert.match(text, /Counter/);
-  assert.ok(view.container.querySelector('[aria-label="Counter price, seen at the stall"]'));
+  assert.doesNotMatch(text, /Counter/);
 });
 
 test("a delivery-app price reads as an estimate with an amber tag", async () => {

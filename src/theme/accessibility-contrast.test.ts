@@ -229,7 +229,6 @@ test("small link and label text uses accentText, not the brand orange (3.69:1 on
   for (const file of [
     "src/app/screens/onboarding/WelcomeScreen.tsx",
     "src/app/screens/auth/EmailVerificationScreen.tsx",
-    "src/app/screens/catalog/CatalogRawDetailScreen.tsx",
     "src/components/discover/WhatsHerePanel.tsx",
     "src/components/review/MediaPicker.tsx",
   ]) {

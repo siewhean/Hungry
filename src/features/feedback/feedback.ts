@@ -1,12 +1,5 @@
-/**
- * In-app feedback. Two kinds, both sent to PostHog as events so they sit beside the usage data:
- *  - a thumbs question placed on a few screens ("Was this a good pick?"), answered in one tap;
- *  - written feedback from Settings > Send feedback.
- * Nothing is sent while "Share usage analytics" is off. Written feedback then goes by email
- * instead, written by the person in their own mail app.
- */
 import { isAnalyticsEnabled, trackAnalyticsEvent } from "@/lib/analytics";
-import { SUPPORT_EMAIL } from "@/constants/links";
+import { getHungryService } from "@/lib/services/serviceProvider";
 import { useFeedbackStore } from "@/store/useFeedbackStore";
 
 export const FEEDBACK_MAX_LENGTH = 1000;
@@ -72,27 +65,15 @@ export function dismissFeedbackPrompt(promptId: FeedbackPromptId): void {
   trackAnalyticsEvent("feedback_prompt_dismissed", { prompt_id: promptId });
 }
 
-export type SendFeedbackResult =
-  | { status: "sent" }
-  | { status: "too_many" }
-  | { status: "empty" }
-  /** Analytics is off: nothing was sent. `mailto` carries what the person wrote to their mail app. */
-  | { status: "use_email"; mailto: string };
+export type SendFeedbackResult = { status: "sent" | "too_many" | "empty" };
 
-export function buildFeedbackMailto(category: FeedbackCategory, message: string): string {
-  const label = FEEDBACK_CATEGORIES.find((entry) => entry.id === category)?.label ?? "Feedback";
-  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Hungry feedback: ${label}`)}&body=${encodeURIComponent(message)}`;
-}
-
-export function sendFeedback(category: FeedbackCategory, rawMessage: string): SendFeedbackResult {
+export async function sendFeedback(
+  requestId: string,
+  category: FeedbackCategory,
+  rawMessage: string,
+): Promise<SendFeedbackResult> {
   const message = rawMessage.trim().slice(0, FEEDBACK_MAX_LENGTH);
   if (!message) return { status: "empty" };
-  if (!isAnalyticsEnabled()) {
-    return { status: "use_email", mailto: buildFeedbackMailto(category, message) };
-  }
-  const store = useFeedbackStore.getState();
-  if (!store.canSendFeedback()) return { status: "too_many" };
-  store.markFeedbackSent();
-  trackAnalyticsEvent("feedback_submitted", { category, message });
-  return { status: "sent" };
+  const status = await getHungryService().feedback.submit({ requestId, category, message });
+  return { status };
 }

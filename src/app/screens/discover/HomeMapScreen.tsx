@@ -21,49 +21,47 @@ import Animated, {
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import {
-  ChevronLeft,
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Layers,
   LocateFixed,
   Star,
   Store,
   X,
-} from "lucide-react-native";
+} from "@/components/ui/appSymbolIcons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import * as Haptics from "@/lib/haptics";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import {
-  BuildingLegend,
   ClusterStallsSheet,
   EstablishmentDropdown,
   MapSurface,
+  hasLiveMapSurface,
   establishmentChipLabel,
   getBuildingPinColor,
   getClusterPinColor,
   type ClusterStallRow,
   type MapSurfaceMarker,
+  type MapViewportBounds,
 } from "@/components/map";
-import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
+import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Button,
+  CircularGlassButton,
   FilterChipRail,
   FeedErrorBoundary,
+  GlassSurface,
   PressableScale,
+  SegmentedControl,
+  Skeleton,
 } from "@/components/ui";
-import {
-  getBuildingById,
-  getNearestBuildings,
-  singaporeBuildings,
-} from "@/lib/geo/singaporeBuildings";
+import { getNearestBuildings, singaporeBuildings } from "@/lib/geo/singaporeBuildings";
 import { calculateDistanceMeters } from "@/lib/geo/distance";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import type { CatalogMapItem, CatalogRawVenueCard } from "@/lib/services/catalog";
-import { SavedViewSwitch } from "@/components/saved/SavedViewSwitch";
 import { LocationGate } from "@/components/discover/LocationGate";
 import { useDiscoveryStore } from "@/store/useDiscoveryStore";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
@@ -90,9 +88,10 @@ import { getExperimentVariant } from "@/lib/experiments/experiments";
 import { sanitizeSearchQuery } from "@/lib/security/inputSanitization";
 import { useHungryTheme } from "@/theme";
 import { reportError } from "@/lib/monitoring/reportError";
-import type { VenueSummary } from "@/types/domain";
+import type { Coordinate, VenueSummary } from "@/types/domain";
 
-const DEFAULT_BUILDING_ID = "hc-maxwell";
+const JURONG_WEST_HAWKER_CENTRE = "Jurong West Hawker Centre";
+const JURONG_WEST_FALLBACK = { latitude: 1.3404, longitude: 103.7066 };
 // "Open now" reads each stall's hours (the same rule as the stall page), never the catalog's stored
 // open flag, which disagrees with the hours Discover shows (M11). It narrows the cards and pins to
 // the stalls whose hours were read and are open.
@@ -104,15 +103,12 @@ const MAP_REFETCH_DEBOUNCE_MS = 350;
 const NEAR_ME_RADIUS_METERS = 3_000;
 /** Moving the map centre further than this from the diner turns "Near me" off. */
 const NEAR_ME_PAN_TOLERANCE_METERS = 1_000;
-/** Roughly the metres in one degree of latitude; turns the viewport span into a card radius. */
-const METERS_PER_DEGREE = 111_000;
 /** A pan can return up to 500 pins; drawing each as a JS view is slow on mid-range phones. */
 const MAX_RENDERED_MARKERS = 150;
 /** "Loading places…" only shows when a read is slow; a quick pan or pinch stays quiet. */
 const LOADING_PILL_DELAY_MS = 400;
 /** Stalls whose hours are read for the "Open" label: one batched read (cards are capped at 24). */
 const CARD_HOURS_BATCH = 24;
-const BACK_BUTTON_SIZE = 44;
 /** Within this distance of the diner the map counts as centred on them. */
 const CENTERED_METERS = 50;
 const MINIMIZED_HEIGHT = 60;
@@ -120,6 +116,8 @@ const MINIMIZED_HEIGHT = 60;
 const CARDS_SNAP_INDEX = 1;
 const LIST_SNAP_INDEX = 1;
 const CARD_WIDTH = 320;
+/** "Zoom out" stops where the island fills the screen. */
+const MIN_ZOOM_OUT = 10;
 /** A cluster this small, or any cluster once the map is zoomed in, opens a list of its stalls. */
 const CLUSTER_LIST_MAX_COUNT = 60;
 const CLUSTER_LIST_MIN_ZOOM = 15;
@@ -130,12 +128,14 @@ const CLUSTER_LIST_LIMIT = 40;
 const COLOCATED_LIST_RADIUS_METERS = 30;
 /** The card in the carousel, top to bottom: photo, then padding, a name line and two detail lines. */
 const CARD_IMAGE_HEIGHT = 156;
+/** When no card in view has a photo, a shorter band for the logo leaves more of the map showing. */
+const CARD_LOGO_HEIGHT = 88;
 /** Name and rating, then hours and distance, then where it is: three tight lines under the photo. */
 const CARD_TEXT_PADDING = 8;
 const CARD_TEXT_HEIGHT = CARD_TEXT_PADDING * 2 + 20 + 16 * 2 + 2 * 2;
-/** Grabber and the Cards / List switch sit in this strip at the top of the sheet. */
 /** Thumbnail beside each row of the list. */
 const LIST_THUMB_SIZE = 72;
+/** The grabber, the count and the Cards / List switch sit in this strip at the top of the sheet. */
 const SHEET_HEADER_HEIGHT = 48;
 /** Clear space between the Cards / List switch and the first card. */
 const SHEET_CARD_TOP_PADDING = 14;
@@ -145,8 +145,12 @@ const CARD_BORDER_ALLOWANCE = 4;
 const CAROUSEL_CONTENT_HEIGHT =
   SHEET_CARD_TOP_PADDING + CARD_IMAGE_HEIGHT + CARD_TEXT_HEIGHT + CARD_BORDER_ALLOWANCE;
 const CAROUSEL_BASE_HEIGHT = SHEET_HEADER_HEIGHT + CAROUSEL_CONTENT_HEIGHT;
+/** With nothing to show, the sheet is only as tall as the message and its button. */
+const EMPTY_CONTENT_HEIGHT = 128;
+/** The most cards one read returns; a full read means there are more places than the count says. */
+const CARD_READ_LIMIT = 24;
 /** The map is the only screen for this; keep it above this rating and review floor. */
-const TOP_RATED_MIN_RATING = 4.5;
+const TOP_RATED_MIN_RATING = 4.4;
 
 const HOME_MAP_FILTER_OPTIONS: readonly { id: HomeMapFilterId; label: string }[] = [
   { id: "openNow", label: "Open now" },
@@ -155,75 +159,66 @@ const HOME_MAP_FILTER_OPTIONS: readonly { id: HomeMapFilterId; label: string }[]
   { id: "topRated", label: "Top rated" },
 ];
 
-/** One switch for what the sheet shows: swipeable cards or a scrolling list. */
-function SheetModeToggle({
-  value,
-  onChange,
+const SHEET_MODES = [
+  { value: "carousel", label: "Cards", accessibilityLabel: "Show cards in the sheet" },
+  { value: "list", label: "List", accessibilityLabel: "Show list in the sheet" },
+] as const;
+
+/** What the sheet says when it has no cards: what happened, what helps, and one button for it. */
+function SheetMessage({
+  title,
+  body,
+  actionLabel,
+  onAction,
 }: {
-  value: "carousel" | "list";
-  onChange: (next: "carousel" | "list") => void;
+  title: string;
+  body: string;
+  actionLabel: string;
+  onAction: () => void;
 }) {
-  const { palette, radii, spacing } = useHungryTheme();
-  const options = [
-    { id: "carousel", label: "Cards" },
-    { id: "list", label: "List" },
-  ] as const;
+  const { spacing } = useHungryTheme();
   return (
     <View
-      accessibilityRole="tablist"
-      style={{
-        backgroundColor: palette.bgSoft,
-        borderRadius: radii.pill,
-        flexDirection: "row",
-        padding: 2,
-      }}
+      accessibilityLiveRegion="polite"
+      style={{ alignItems: "flex-start", gap: spacing[1], paddingHorizontal: spacing[4] }}
     >
-      {options.map((option) => {
-        const selected = option.id === value;
-        return (
-          <Pressable
-            key={option.id}
-            accessibilityRole="tab"
-            accessibilityLabel={`Show ${option.label.toLowerCase()} in the sheet`}
-            accessibilityState={{ selected }}
-            hitSlop={8}
-            onPress={() => {
-              if (!selected) onChange(option.id);
-            }}
-            style={{
-              backgroundColor: selected ? palette.orange : "transparent",
-              borderRadius: radii.pill,
-              minHeight: 28,
-              justifyContent: "center",
-              paddingHorizontal: spacing[3],
-            }}
-          >
-            <AppText
-              variant="micro"
-              style={{
-                color: selected ? palette.textOnOrange : palette.textSecondary,
-                fontWeight: "700",
-              }}
-            >
-              {option.label}
-            </AppText>
-          </Pressable>
-        );
-      })}
+      <AppText variant="h3" numberOfLines={2}>
+        {title}
+      </AppText>
+      <AppText variant="bodySmall" tone="secondary">
+        {body}
+      </AppText>
+      <Button
+        label={actionLabel}
+        size="sm"
+        variant="secondary"
+        fullWidth={false}
+        onPress={onAction}
+        style={{ marginTop: spacing[1] }}
+      />
     </View>
   );
 }
 
-/** A stall's photo, its dish photo, or its designed no-photo tile, filling its parent. */
-function MapVenueImage({ venue }: { venue: CatalogRawVenueCard }) {
-  const imageUrl = venue.imageUrl ?? venue.representativeDish?.imageUrl;
+const venuePhoto = (venue: CatalogRawVenueCard) =>
+  venue.imageUrl ?? venue.representativeDish?.imageUrl;
+
+/** A stall's photo or its dish's, filling its parent; without one, the stall's logo on a tint. */
+function MapVenueImage({ venue, logoSize }: { venue: CatalogRawVenueCard; logoSize: number }) {
+  const { palette } = useHungryTheme();
+  const imageUrl = venuePhoto(venue);
   const fallback = (
-    <NoDishPhoto
-      designed
-      dishName={venue.name}
-      logoUrl={venue.logoUrl}
-      style={StyleSheet.absoluteFill}
-    />
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${venue.name}, no photo yet`}
+      style={[
+        StyleSheet.absoluteFill,
+        { alignItems: "center", backgroundColor: palette.orangeLight, justifyContent: "center" },
+      ]}
+    >
+      <StallLogoMark logoUrl={venue.logoUrl} name={venue.name} size={logoSize} borderWidth={2} />
+    </View>
   );
   return imageUrl ? (
     <AccessibleImage
@@ -267,7 +262,13 @@ function MapCardLines({
         </AppText>
         {rating ? (
           <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-            <AppSymbol name="star.fill" fallback={Star} filled size={12} color={palette.starFill} />
+            <AppSymbol
+              name="star.fill"
+              fallback={Star}
+              filled
+              size={12}
+              color={palette.ratingStar}
+            />
             <AppText variant="micro" tone="secondary" numberOfLines={1}>
               {rating}
             </AppText>
@@ -302,7 +303,8 @@ export function HomeMapScreen() {
   const catalogRawService = getCatalogRawService();
   // The map and its catalog pins are open to every diner, guests included.
   const insets = useSafeAreaInsets();
-  const { componentRadii, palette, radii, shadows, spacing, typography, zIndex } = useHungryTheme();
+  const { componentRadii, componentSizes, palette, radii, shadows, spacing, typography, zIndex } =
+    useHungryTheme();
   const { height: screenHeight } = useWindowDimensions();
   // Raw text stays local so spaces survive typing; it is sanitised only on submit.
   const [searchText, setSearchText] = useState("");
@@ -359,24 +361,50 @@ export function HomeMapScreen() {
     [canUseNearMe, establishmentTypes],
   );
 
-  const activeBuildingRecord = useMemo(() => {
+  const [launchZoneCenter, setLaunchZoneCenter] = useState<Coordinate>();
+  useEffect(() => {
+    if (!isLocationApproximate || selectedBuilding || highlightedStallVenueId) return;
+    let active = true;
+    void catalogRawService
+      .listLaunchZonePlaces()
+      .then((places) => {
+        const centre = places.find((place) => place.name === JURONG_WEST_HAWKER_CENTRE);
+        if (active && centre?.latitude != null && centre.longitude != null) {
+          setLaunchZoneCenter({ latitude: centre.latitude, longitude: centre.longitude });
+        }
+      })
+      .catch((error) =>
+        reportError(error, { screen: "HomeMapScreen", action: "launch_zone_center" }),
+      );
+    return () => {
+      active = false;
+    };
+  }, [catalogRawService, highlightedStallVenueId, isLocationApproximate, selectedBuilding]);
+
+  const activeBuildingCoordinate = useMemo(() => {
     const nameMatch = selectedBuilding?.name
-      ? singaporeBuildings.find((b) => b.name === selectedBuilding.name)
+      ? singaporeBuildings.find((building) => building.name === selectedBuilding.name)
       : undefined;
-    // Without a chosen building, open on the building nearest the user, not Maxwell.
+    if (nameMatch) return nameMatch.coordinate;
+    if (isLocationApproximate) return launchZoneCenter ?? JURONG_WEST_FALLBACK;
     return (
-      nameMatch ??
-      getNearestBuildings(currentLocation.latitude, currentLocation.longitude, 50, 1)[0] ??
-      getBuildingById(DEFAULT_BUILDING_ID)!
+      getNearestBuildings(currentLocation.latitude, currentLocation.longitude, 50, 1)[0]
+        ?.coordinate ?? currentLocation
     );
-  }, [currentLocation, selectedBuilding]);
+  }, [currentLocation, isLocationApproximate, launchZoneCenter, selectedBuilding]);
 
   const [currentZoom, setCurrentZoom] = useState(highlightedStallVenueId ? 17.1 : 15.5);
-  // Open on the diner when their location is known; a chosen building or stall wins.
-  const opensOnBuilding = Boolean(selectedBuilding || highlightedStallVenueId);
+  const [nativeBounds, setNativeBounds] = useState<MapViewportBounds>();
   const [mapCenter, setMapCenter] = useState(
-    !opensOnBuilding && !isLocationApproximate ? currentLocation : activeBuildingRecord.coordinate,
+    isLocationApproximate || selectedBuilding || highlightedStallVenueId
+      ? activeBuildingCoordinate
+      : currentLocation,
   );
+  const opensOnBuilding = Boolean(selectedBuilding || highlightedStallVenueId);
+  useEffect(() => {
+    if (!launchZoneCenter || opensOnBuilding || !isLocationApproximate) return;
+    setMapCenter((center) => (center === JURONG_WEST_FALLBACK ? launchZoneCenter : center));
+  }, [isLocationApproximate, launchZoneCenter, opensOnBuilding]);
   // The first fix can land after the map is open (cold start): move to it once, never again, so
   // a later fix does not pull the map away from where the diner has panned.
   const hasAutoCentredRef = useRef(!isLocationApproximate);
@@ -389,11 +417,13 @@ export function HomeMapScreen() {
   const [displayMode, setDisplayMode] = useState<"carousel" | "list">(() =>
     getExperimentVariant("map_default_sheet_v1", { expose: true }) === "list" ? "list" : "carousel",
   );
-  const [showLegend, setShowLegend] = useState(false);
   const [rawMapItems, setRawMapItems] = useState<CatalogMapItem[]>([]);
   const [rawVenueCards, setRawVenueCards] = useState<CatalogRawVenueCard[]>([]);
   const [mapLoadState, setMapLoadState] = useState<"idle" | "loading" | "error">("idle");
   const [mapReloadKey, setMapReloadKey] = useState(0);
+  // Nothing is called empty until one read has come back.
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [cardReadIsFull, setCardReadIsFull] = useState(false);
   // The dish a search matched at each stall (M6) and each stall's open state from its hours (M9).
   const [matchedDishByVenue, setMatchedDishByVenue] = useState<
     ReadonlyMap<string, MapCardMatchedDish>
@@ -435,25 +465,6 @@ export function HomeMapScreen() {
   const listRef = useRef<BottomSheetScrollViewMethods>(null);
   const listRowYRef = useRef<Record<string, number>>({});
 
-  // The home-indicator inset sits under the card, never over its text.
-  const CAROUSEL_HEIGHT = CAROUSEL_BASE_HEIGHT + insets.bottom;
-  // Heights follow the screen: 620 pt covered a 667 pt phone, search row included (L11).
-  const FULL_HEIGHT = Math.min(620, Math.round(screenHeight * 0.7));
-  const LIST_HEIGHT = Math.min(FULL_HEIGHT, Math.round(screenHeight * 0.5));
-
-  // The sheet is @gorhom/bottom-sheet: it drags and snaps on the UI thread. Its resting heights
-  // (detents) are the cards, or collapsed / list / full for the list.
-  const sheetRef = useRef<ElementRef<typeof BottomSheet>>(null);
-  const snapPoints = useMemo(
-    () =>
-      displayMode === "list"
-        ? [MINIMIZED_HEIGHT, LIST_HEIGHT, FULL_HEIGHT]
-        : [MINIMIZED_HEIGHT, CAROUSEL_HEIGHT],
-    [CAROUSEL_HEIGHT, FULL_HEIGHT, LIST_HEIGHT, displayMode],
-  );
-  const snapPointsRef = useRef(snapPoints);
-  snapPointsRef.current = snapPoints;
-  const sheetIndexRef = useRef(CARDS_SNAP_INDEX);
   // The sheet's top edge and the container height, read by the floating buttons on the UI thread.
   const sheetPosition = useSharedValue(screenHeight);
   const containerHeight = useSharedValue(screenHeight);
@@ -471,8 +482,8 @@ export function HomeMapScreen() {
   useEffect(() => {
     if (centeredBuildingNameRef.current === selectedBuilding?.name) return;
     centeredBuildingNameRef.current = selectedBuilding?.name;
-    setMapCenter(activeBuildingRecord.coordinate);
-  }, [selectedBuilding?.name]);
+    setMapCenter(activeBuildingCoordinate);
+  }, [activeBuildingCoordinate, selectedBuilding?.name]);
 
   // "Near me" only holds while the map sits on the diner. Panning to another
   // district (or losing the GPS fix) switches it off so that area's pins show.
@@ -503,24 +514,42 @@ export function HomeMapScreen() {
   );
 
   useEffect(() => {
+    if (hasLiveMapSurface() && !nativeBounds) return;
     let active = true;
     const span = currentZoom >= 15 ? 0.018 : currentZoom >= 13 ? 0.08 : 0.3;
+    const bounds = nativeBounds ?? {
+      minLatitude: mapCenter.latitude - span,
+      minLongitude: mapCenter.longitude - span,
+      maxLatitude: mapCenter.latitude + span,
+      maxLongitude: mapCenter.longitude + span,
+    };
     const buildingTypes = establishmentTypes;
     const nearCoordinate = nearMeActive ? currentLocation : undefined;
     const query = mapQuery || undefined;
     // The cards read the same region as the pins, not the 24 nearest places anywhere.
     const cardRadiusMeters = nearCoordinate
       ? NEAR_ME_RADIUS_METERS
-      : Math.round(span * METERS_PER_DEGREE);
+      : Math.max(
+          50,
+          Math.ceil(
+            Math.max(
+              calculateDistanceMeters(mapCenter, {
+                latitude: bounds.minLatitude,
+                longitude: bounds.minLongitude,
+              }),
+              calculateDistanceMeters(mapCenter, {
+                latitude: bounds.maxLatitude,
+                longitude: bounds.maxLongitude,
+              }),
+            ),
+          ),
+        );
     // Debounced so a pan or pinch reads once it settles; both reads run together.
     const timer = setTimeout(() => {
       setMapLoadState("loading");
       void Promise.all([
         catalogRawService.getMapViewport({
-          minLatitude: mapCenter.latitude - span,
-          minLongitude: mapCenter.longitude - span,
-          maxLatitude: mapCenter.latitude + span,
-          maxLongitude: mapCenter.longitude + span,
+          ...bounds,
           zoom: currentZoom,
           coordinate: nearCoordinate,
           radiusMeters: nearCoordinate ? NEAR_ME_RADIUS_METERS : undefined,
@@ -530,7 +559,7 @@ export function HomeMapScreen() {
         }),
         catalogRawService.listVenues({
           coordinate: nearCoordinate ?? mapCenter,
-          limit: 24,
+          limit: CARD_READ_LIMIT,
           radiusMeters: cardRadiusMeters,
           buildingTypes,
           query,
@@ -549,8 +578,23 @@ export function HomeMapScreen() {
       ])
         .then(([mapPage, venuePage, dishPage]) => {
           if (!active) return;
+          if (query && (mapPage.items.length || venuePage.items.length || dishPage?.items.length)) {
+            rememberSearch(query);
+          }
           setRawMapItems(mapPage.items);
-          setRawVenueCards(venuePage.items);
+          setRawVenueCards(
+            nativeBounds
+              ? venuePage.items.filter(
+                  (venue) =>
+                    venue.latitude != null &&
+                    venue.longitude != null &&
+                    venue.latitude >= bounds.minLatitude &&
+                    venue.latitude <= bounds.maxLatitude &&
+                    venue.longitude >= bounds.minLongitude &&
+                    venue.longitude <= bounds.maxLongitude,
+                )
+              : venuePage.items,
+          );
           const matched = new Map<string, MapCardMatchedDish>();
           for (const dish of dishPage?.items ?? []) {
             if (!matched.has(dish.venueId)) {
@@ -558,6 +602,8 @@ export function HomeMapScreen() {
             }
           }
           setMatchedDishByVenue(matched);
+          setCardReadIsFull(venuePage.items.length >= CARD_READ_LIMIT);
+          setHasLoadedOnce(true);
           setMapLoadState("idle");
         })
         .catch((error) => {
@@ -579,7 +625,9 @@ export function HomeMapScreen() {
     mapFilters,
     mapQuery,
     mapReloadKey,
+    nativeBounds,
     nearMeActive,
+    rememberSearch,
   ]);
 
   useEffect(() => {
@@ -665,16 +713,99 @@ export function HomeMapScreen() {
     rawMapItems,
     rawVenueCards,
   ]);
-  const emptyMessage =
-    mapLoadState === "idle" && venueCards.length === 0
-      ? mapQuery
-        ? `No places match "${mapQuery}" here. Zoom out or clear the search.`
-        : openNowActive
-          ? "No places here are open right now. Zoom out or turn off Open now."
-          : mapFilters.topRated
-            ? "No places here have enough ratings yet. Turn off Top rated to see them all."
-            : "No places here. Zoom out or clear filters."
-      : undefined;
+  const showAllPlaces = useCallback(() => {
+    for (const filter of ["openNow", "nearMe", "topRated"] as const) {
+      if (mapFilters[filter]) toggleMapFilter(filter);
+    }
+    setEstablishmentTypes([]);
+  }, [mapFilters, setEstablishmentTypes, toggleMapFilter]);
+  const zoomOut = useCallback(() => {
+    setCurrentZoom((zoom) => Math.max(MIN_ZOOM_OUT, zoom - 1.5));
+  }, []);
+  const clearMapSearch = useCallback(() => {
+    setSearchText("");
+    setMapQuery("");
+  }, []);
+  // It stays up while the next read runs, so the sheet does not jump as the map moves.
+  const sheetMessage =
+    venueCards.length > 0
+      ? undefined
+      : mapLoadState === "error"
+        ? {
+            title: "Couldn't load places",
+            body: "Check your connection and try again.",
+            actionLabel: "Try again",
+            onAction: () => setMapReloadKey((key) => key + 1),
+          }
+        : !hasLoadedOnce
+          ? undefined
+          : mapQuery
+            ? {
+                title: `No matches for "${mapQuery}" here`,
+                body: "Try a wider area.",
+                actionLabel: "Clear search",
+                onAction: clearMapSearch,
+              }
+            : openNowActive
+              ? {
+                  title: "Nothing open here right now",
+                  body: "Try a wider area.",
+                  actionLabel: "Show all places",
+                  onAction: showAllPlaces,
+                }
+              : mapFilters.topRated
+                ? {
+                    title: "No top rated places here yet",
+                    body: "They need more reviews first.",
+                    actionLabel: "Show all places",
+                    onAction: showAllPlaces,
+                  }
+                : establishmentTypes.length > 0
+                  ? {
+                      title: "None of these here",
+                      body: "Try another type.",
+                      actionLabel: "Show all places",
+                      onAction: showAllPlaces,
+                    }
+                  : {
+                      title: "No places here",
+                      body: "Move the map or zoom out.",
+                      actionLabel: "Zoom out",
+                      onAction: zoomOut,
+                    };
+  const hasMessage = sheetMessage !== undefined;
+  const isFirstLoad = !hasLoadedOnce && !hasMessage;
+  const placeCount = `${venueCards.length}${cardReadIsFull ? "+" : ""}`;
+  const sheetTitle =
+    venueCards.length === 0
+      ? undefined
+      : openNowActive
+        ? `${placeCount} open here`
+        : `${placeCount} ${placeCount === "1" ? "place" : "places"} here`;
+  const cardImageHeight =
+    venueCards.length > 0 && !venueCards.some(venuePhoto) ? CARD_LOGO_HEIGHT : CARD_IMAGE_HEIGHT;
+  // The home-indicator inset sits under the card, never over its text.
+  const CAROUSEL_HEIGHT =
+    CAROUSEL_BASE_HEIGHT - (CARD_IMAGE_HEIGHT - cardImageHeight) + insets.bottom;
+  // Heights follow the screen: 620 pt covered a 667 pt phone, search row included (L11).
+  const FULL_HEIGHT = Math.min(620, Math.round(screenHeight * 0.7));
+  const LIST_HEIGHT = Math.min(FULL_HEIGHT, Math.round(screenHeight * 0.5));
+
+  // The sheet is @gorhom/bottom-sheet: it drags and snaps on the UI thread. Its resting heights
+  // (detents) are the cards, or collapsed / list / full for the list.
+  const sheetRef = useRef<ElementRef<typeof BottomSheet>>(null);
+  const snapPoints = useMemo(
+    () =>
+      hasMessage
+        ? [MINIMIZED_HEIGHT, SHEET_HEADER_HEIGHT + EMPTY_CONTENT_HEIGHT + insets.bottom]
+        : displayMode === "list"
+          ? [MINIMIZED_HEIGHT, LIST_HEIGHT, FULL_HEIGHT]
+          : [MINIMIZED_HEIGHT, CAROUSEL_HEIGHT],
+    [CAROUSEL_HEIGHT, FULL_HEIGHT, LIST_HEIGHT, displayMode, hasMessage, insets.bottom],
+  );
+  const snapPointsRef = useRef(snapPoints);
+  snapPointsRef.current = snapPoints;
+  const sheetIndexRef = useRef(CARDS_SNAP_INDEX);
   const pinsAreCapped = rawMapItems.length > MAX_RENDERED_MARKERS;
 
   const snapToIndex = useCallback((index: number) => {
@@ -809,20 +940,12 @@ export function HomeMapScreen() {
 
   const submitSearch = useCallback(() => {
     const query = sanitizeSearchQuery(searchText);
-    if (query) {
-      rememberSearch(query);
-    }
     trackAnalyticsEvent("map_search_submitted", {
       has_query: Boolean(query),
       query_length: query.length,
     });
     setMapQuery(query);
-  }, [rememberSearch, searchText]);
-  const clearMapSearch = useCallback(() => {
-    setSearchText("");
-    setMapQuery("");
-  }, []);
-
+  }, [searchText]);
   // Always land on Discover: after sign-in or "open on map" the screen below may be Home.
   const backToList = useCallback(() => {
     navigation.popTo("MainTabs", { screen: "Discover" });
@@ -882,7 +1005,8 @@ export function HomeMapScreen() {
       rating: rating?.text,
       hours,
       distance,
-      location,
+      // With a search on, the dish it matched says more than the address (which is still spoken).
+      location: dishLine ?? location,
       label: mapCardAccessibilityLabel(venue, dishLine, detail, rating?.spoken),
     };
   };
@@ -926,18 +1050,31 @@ export function HomeMapScreen() {
         >
           <View style={[styles.dragBar, { backgroundColor: palette.border }]} />
         </View>
-        <View style={[styles.sheetModeToggle, { right: spacing[3] }]}>
-          <SheetModeToggle
-            value={displayMode}
-            onChange={(next) => {
-              setDisplayMode(next);
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            }}
-          />
+        <View
+          pointerEvents="box-none"
+          style={[styles.sheetTitleRow, { gap: spacing[2], paddingHorizontal: spacing[4] }]}
+        >
+          <AppText
+            variant="bodySmallBold"
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={{ flex: 1 }}
+          >
+            {sheetTitle}
+          </AppText>
+          {hasMessage ? null : (
+            <SegmentedControl
+              compact
+              accessibilityLabel="Show places as cards or a list"
+              options={SHEET_MODES}
+              value={displayMode}
+              onChange={setDisplayMode}
+            />
+          )}
         </View>
       </View>
     ),
-    [collapseSheet, displayMode, expandSheet, palette.border, spacing],
+    [collapseSheet, displayMode, expandSheet, hasMessage, palette.border, sheetTitle, spacing],
   );
 
   return (
@@ -960,9 +1097,18 @@ export function HomeMapScreen() {
               snapToIndex(sheetIndexRef.current === 0 ? CARDS_SNAP_INDEX : 0);
             }
           }}
-          onZoomChange={setCurrentZoom}
-          onViewportChange={({ centerCoordinate, zoom }) => {
+          onViewportMoving={() => setNativeBounds(undefined)}
+          onViewportChange={({ centerCoordinate, zoom, bounds }) => {
             setCurrentZoom(zoom);
+            setNativeBounds((current) =>
+              current &&
+              Math.abs(current.minLatitude - bounds.minLatitude) < 0.00001 &&
+              Math.abs(current.minLongitude - bounds.minLongitude) < 0.00001 &&
+              Math.abs(current.maxLatitude - bounds.maxLatitude) < 0.00001 &&
+              Math.abs(current.maxLongitude - bounds.maxLongitude) < 0.00001
+                ? current
+                : bounds,
+            );
             setMapCenter((current) =>
               Math.abs(current.latitude - centerCoordinate.latitude) < 0.00001 &&
               Math.abs(current.longitude - centerCoordinate.longitude) < 0.00001
@@ -1002,11 +1148,11 @@ export function HomeMapScreen() {
           right: 0,
           zIndex: placesOpen ? zIndex.toast - 1 : zIndex.overlay,
         }}
-        edges={["top"]}
+        edges={["top", "left", "right"]}
       >
         <View
           style={{
-            paddingHorizontal: spacing[3],
+            paddingHorizontal: spacing[4],
             paddingTop: spacing[2],
             gap: spacing[3],
           }}
@@ -1018,42 +1164,19 @@ export function HomeMapScreen() {
               alignItems: "center",
             }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              onPress={backToList}
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.surface,
-                borderRadius: BACK_BUTTON_SIZE / 2,
-                height: BACK_BUTTON_SIZE,
-                justifyContent: "center",
-                width: BACK_BUTTON_SIZE,
-                ...shadows.floating,
-              }}
-            >
-              <AppSymbol
-                name="chevron.backward"
-                fallback={ChevronLeft}
-                color={palette.text}
-                size={22}
-                weight="semibold"
-              />
-            </Pressable>
+            <CircularGlassButton icon="back" accessibilityLabel="Go back" onPress={backToList} />
             {/* Always showing: the search field is on the map from the start, no icon to tap. */}
-            <View
+            <GlassSurface
+              variant="elevated"
+              borderRadius={componentRadii.search}
               style={{
                 alignItems: "center",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: componentRadii.search,
-                borderWidth: 1,
                 flex: 1,
                 flexDirection: "row",
                 gap: spacing[2],
-                height: 52,
+                height: componentSizes.searchBarHeight,
+                minWidth: 0,
                 paddingHorizontal: spacing[3],
-                ...shadows.floating,
               }}
             >
               <AppSymbol name="search" size={20} color={palette.textMuted} />
@@ -1063,7 +1186,7 @@ export function HomeMapScreen() {
                 clearButtonMode="never"
                 onChangeText={setSearchText}
                 onSubmitEditing={submitSearch}
-                placeholder="Search dishes or stalls..."
+                placeholder="Search dishes or stalls"
                 placeholderTextColor={palette.textSecondary}
                 returnKeyType="search"
                 style={{
@@ -1071,7 +1194,8 @@ export function HomeMapScreen() {
                   flex: 1,
                   fontFamily: typography.body.fontFamily,
                   fontSize: typography.body.fontSize,
-                  height: 52,
+                  height: componentSizes.searchBarHeight,
+                  minWidth: 0,
                   padding: 0,
                 }}
                 value={searchText}
@@ -1081,13 +1205,19 @@ export function HomeMapScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Clear search"
                   accessibilityHint="Clears the current search query"
-                  hitSlop={12}
+                  hitSlop={8}
                   onPress={clearMapSearch}
+                  style={{
+                    alignItems: "center",
+                    height: 44,
+                    justifyContent: "center",
+                    width: 44,
+                  }}
                 >
                   <AppSymbol name="xmark" fallback={X} color={palette.textMuted} size={18} />
                 </Pressable>
               ) : null}
-            </View>
+            </GlassSurface>
           </View>
           <FilterChipRail
             options={filterOptions}
@@ -1103,20 +1233,21 @@ export function HomeMapScreen() {
             onSelect={handleFilterSelect}
             gap={spacing[2]}
             solidSelected
+            solidTone="ink"
             renderLeftIcon={(option, selected) =>
               option.id === "nearMe" ? (
                 <AppSymbol
                   name="location"
                   fallback={LocateFixed}
                   size={14}
-                  color={selected ? palette.textOnOrange : palette.textMuted}
+                  color={selected ? palette.bg : palette.textMuted}
                 />
               ) : option.id === "places" ? (
                 <AppSymbol
                   name="storefront"
                   fallback={Store}
                   size={14}
-                  color={selected ? palette.textOnOrange : palette.textMuted}
+                  color={selected ? palette.bg : palette.textMuted}
                 />
               ) : null
             }
@@ -1126,7 +1257,7 @@ export function HomeMapScreen() {
                   name={placesOpen ? "chevron.up" : "chevron.down"}
                   fallback={placesOpen ? ChevronUp : ChevronDown}
                   size={12}
-                  color={selected ? palette.textOnOrange : palette.textMuted}
+                  color={selected ? palette.bg : palette.textMuted}
                 />
               ) : null
             }
@@ -1175,15 +1306,14 @@ export function HomeMapScreen() {
               </Pressable>
             </View>
           ) : null}
-          {isLocationApproximate ? (
-            <LocationGate
-              compact
-              source="map"
-              title="See places near you"
-              body="Turn on location, or search for a place to look around."
-            />
+          {isLocationApproximate && !placesOpen ? (
+            <LocationGate row source="map" title="Location is off" body="Choose a place" />
           ) : null}
-          {mapLoadState === "idle" || (mapLoadState === "loading" && !showLoadingPill) ? null : (
+          {/* With no cards yet the sheet itself says it is loading, or that it failed. */}
+          {mapLoadState === "idle" ||
+          isFirstLoad ||
+          (mapLoadState === "error" && hasMessage) ||
+          (mapLoadState === "loading" && !showLoadingPill) ? null : (
             <Pressable
               accessibilityRole={mapLoadState === "error" ? "button" : "text"}
               accessibilityLabel={
@@ -1225,7 +1355,7 @@ export function HomeMapScreen() {
         </View>
       </SafeAreaView>
 
-      {/* Floating Buttons: legend, List/Map and recentre share one row; the legend opens above it */}
+      {/* Recentre, alone at the thumb */}
       <Animated.View
         style={[
           {
@@ -1233,100 +1363,35 @@ export function HomeMapScreen() {
             // Rides on top of the sheet (translateY follows its top edge) and fades once the
             // list is stretched over the map.
             bottom: spacing[4],
-            left: spacing[4],
             right: spacing[4],
             zIndex: zIndex.overlay,
-            gap: spacing[3],
           },
           floatingButtonsStyle,
         ]}
         pointerEvents="box-none"
       >
-        {showLegend ? (
-          <View testID="map-legend">
-            <BuildingLegend />
-          </View>
-        ) : null}
-        <View
-          style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}
-          pointerEvents="box-none"
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={showLegend ? "Hide map legend" : "Show map legend"}
-            accessibilityState={{ expanded: showLegend }}
-            onPress={() => {
-              setShowLegend(!showLegend);
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            }}
-            style={[
-              {
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                backgroundColor: palette.surface,
-                alignItems: "center",
-                justifyContent: "center",
-                ...shadows.floating,
-              },
-            ]}
-          >
-            <AppSymbol
-              name="square.3.layers.3d"
-              fallback={Layers}
-              color={palette.orange}
-              size={20}
-            />
-          </Pressable>
-
-          <SavedViewSwitch
-            accessibilityLabel="Show the map or go back to the list"
-            value="map"
-            onChange={backToList}
-          />
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              isLocationApproximate ? "Use my location" : "Recenter map on your location"
+        <CircularGlassButton
+          icon={isCenteredOnUser ? "nearMe" : "location"}
+          iconColor={palette.orangeText}
+          accessibilityLabel={
+            isLocationApproximate ? "Use my location" : "Recenter map on your location"
+          }
+          onPress={() => {
+            if (isLocationApproximate) {
+              // Ask for the device location; the map follows the phone, so a refusal just says so.
+              void grantLocation().then((granted) => {
+                if (!granted) {
+                  showToast({
+                    message: "Location access is off. Turn it on in Settings to use your location.",
+                    tone: "info",
+                  });
+                }
+              });
+              return;
             }
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              if (isLocationApproximate) {
-                // Ask for the device location; the map follows the phone, so a refusal just says so.
-                void grantLocation().then((granted) => {
-                  if (!granted) {
-                    showToast({
-                      message:
-                        "Location access is off. Turn it on in Settings to use your location.",
-                      tone: "info",
-                    });
-                  }
-                });
-                return;
-              }
-              setMapCenter(currentLocation);
-            }}
-            style={[
-              {
-                width: 52,
-                height: 52,
-                borderRadius: 26,
-                backgroundColor: palette.surface,
-                alignItems: "center",
-                justifyContent: "center",
-                ...shadows.floating,
-              },
-            ]}
-          >
-            <AppSymbol
-              name={isCenteredOnUser ? "location.fill" : "location"}
-              fallback={LocateFixed}
-              color={palette.orange}
-              size={24}
-            />
-          </Pressable>
-        </View>
+            setMapCenter(currentLocation);
+          }}
+        />
       </Animated.View>
 
       {/* Bottom sheet: detents are the resting heights, the handle carries the Cards / List switch */}
@@ -1337,7 +1402,7 @@ export function HomeMapScreen() {
         animatedPosition={sheetPosition}
         enableDynamicSizing={false}
         enablePanDownToClose={false}
-        enableOverDrag={false}
+        enableOverDrag
         // The cards swipe sideways: the sheet must not claim that drag, or it needs several
         // tries. The grabber strip still moves the sheet.
         enableContentPanningGesture={displayMode === "list"}
@@ -1355,28 +1420,44 @@ export function HomeMapScreen() {
         }}
         style={{ zIndex: zIndex.sheet }}
       >
-        {displayMode === "list" ? (
+        {sheetMessage ? (
+          <SheetMessage {...sheetMessage} />
+        ) : isFirstLoad ? (
+          // Quiet for a moment, then the shape of the cards on their way.
+          <View
+            accessible={showLoadingPill}
+            accessibilityLabel={showLoadingPill ? "Loading places" : undefined}
+            style={{
+              flexDirection: "row",
+              gap: spacing[4],
+              overflow: "hidden",
+              paddingHorizontal: spacing[4],
+              paddingTop: SHEET_CARD_TOP_PADDING,
+            }}
+            testID="map-first-load"
+          >
+            {showLoadingPill
+              ? [0, 1].map((slot) => (
+                  <View key={slot} style={{ gap: CARD_TEXT_PADDING, width: CARD_WIDTH }}>
+                    <Skeleton
+                      width={CARD_WIDTH}
+                      height={CARD_IMAGE_HEIGHT}
+                      borderRadius={componentRadii.card}
+                    />
+                    <Skeleton width="70%" height={16} />
+                    <Skeleton width="50%" height={12} />
+                    <Skeleton width="40%" height={12} />
+                  </View>
+                ))
+              : null}
+          </View>
+        ) : displayMode === "list" ? (
           <BottomSheetScrollView
             ref={listRef}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingBottom: insets.bottom + spacing[6] }}
           >
-            <AppText
-              variant="h2"
-              style={{ marginBottom: spacing[2], paddingHorizontal: spacing[4] }}
-            >
-              Nearby stalls
-            </AppText>
-            {emptyMessage ? (
-              <AppText
-                tone="secondary"
-                accessibilityLiveRegion="polite"
-                style={{ paddingHorizontal: spacing[4] }}
-              >
-                {emptyMessage}
-              </AppText>
-            ) : null}
             {/* Edge-to-edge rows split by a hairline, like the other lists: no card, no gap. */}
             {venueCards.map((venue, index) => (
               <PressableScale
@@ -1407,7 +1488,7 @@ export function HomeMapScreen() {
                     width: LIST_THUMB_SIZE,
                   }}
                 >
-                  <MapVenueImage venue={venue} />
+                  <MapVenueImage venue={venue} logoSize={48} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <MapCardLines
@@ -1434,15 +1515,6 @@ export function HomeMapScreen() {
               paddingTop: SHEET_CARD_TOP_PADDING,
             }}
           >
-            {emptyMessage ? (
-              <AppText
-                tone="secondary"
-                accessibilityLiveRegion="polite"
-                style={{ paddingHorizontal: spacing[4] }}
-              >
-                {emptyMessage}
-              </AppText>
-            ) : null}
             <BottomSheetScrollView
               ref={carouselRef}
               horizontal
@@ -1483,8 +1555,8 @@ export function HomeMapScreen() {
                     shadows.floating,
                   ]}
                 >
-                  <View style={{ height: CARD_IMAGE_HEIGHT }}>
-                    <MapVenueImage venue={venue} />
+                  <View style={{ height: cardImageHeight }}>
+                    <MapVenueImage venue={venue} logoSize={56} />
                   </View>
                   <View style={{ padding: CARD_TEXT_PADDING }}>
                     <MapCardLines
@@ -1544,16 +1616,21 @@ const styles = StyleSheet.create({
     width: "100%",
     height: SHEET_HEADER_HEIGHT,
     alignItems: "center",
-    justifyContent: "center",
   },
-  sheetModeToggle: {
+  sheetTitleRow: {
+    alignItems: "center",
+    bottom: 0,
+    flexDirection: "row",
+    left: 0,
     position: "absolute",
-    top: 10,
+    right: 0,
+    top: 4,
   },
   dragHandleTarget: {
     alignItems: "center",
     height: SHEET_HEADER_HEIGHT,
-    justifyContent: "center",
+    justifyContent: "flex-start",
+    paddingTop: 6,
     width: 80,
   },
   dragBar: {
