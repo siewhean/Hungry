@@ -2,7 +2,7 @@
 // Run with `node scripts/test-render.mjs src/app/screens/discover/decide.render.test.tsx`.
 
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import test, { afterEach, beforeEach, mock } from "node:test";
 import { act } from "react";
 import { AccessibilityInfo } from "react-native";
 
@@ -274,13 +274,22 @@ test("three left swipes on one food type push it back for the session, with a to
     dish("l4", "Laksa Goreng", { foodTypeTag: "Laksa" }),
     dish("r1", "Chicken Rice", { foodTypeTag: "Rice" }),
   ]);
-  const view = await renderResult({ surface: "push" });
-  for (let index = 0; index < 3; index += 1) {
-    await view.press(view.findByLabel("Not today"));
+  // The deal order follows the meal slot, so pin the clock to lunchtime in Singapore.
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T04:00:00.000Z") });
+  try {
+    const view = await renderResult({ surface: "push" });
+    for (let index = 0; index < 3; index += 1) {
+      await view.press(view.findByLabel("Not today"));
+    }
+    await view.settle();
+    assert.match(
+      useUIStore.getState().toast?.message ?? "",
+      /^Got it, fewer laksa (today|tonight)$/,
+    );
+    assert.ok(view.findByLabel(/^Chicken Rice at/), "the other food type comes first now");
+  } finally {
+    mock.timers.reset();
   }
-  await view.settle();
-  assert.match(useUIStore.getState().toast?.message ?? "", /^Got it, fewer laksa (today|tonight)$/);
-  assert.ok(view.findByLabel(/^Chicken Rice at/), "the other food type comes first now");
 });
 
 test("the card animates away before the next one when Reduce Motion is off", async () => {
