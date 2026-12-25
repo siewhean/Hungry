@@ -85,3 +85,52 @@ test("a snapshot that is old, broken or empty on disk is ignored", async () => {
     assert.equal(cache.peekHydratedDiscoverSnapshot("k"), undefined, name);
   }
 });
+
+const areaKey = (owner: string) => JSON.stringify([owner, "Jurong West"]);
+const diskCopy = (owner: string) =>
+  JSON.stringify({ key: areaKey(owner), savedAt: Date.now(), feed: feedOf(1) });
+
+test("an empty live answer removes the older copy for that area", async () => {
+  const { cache, storage } = await load();
+  cache.saveDiscoverSnapshot("jurong-west", feedOf(1));
+  cache.saveDiscoverSnapshot("jurong-west", feedOf(0));
+
+  assert.equal(cache.peekHydratedDiscoverSnapshot("jurong-west"), undefined);
+  assert.equal(await storage.getItem(STORAGE_KEY), null);
+});
+
+test("with no session a guest's copy stays, on disk and in memory", async () => {
+  const { cache, storage } = await load();
+  cache.clearDiscoverSnapshotCache();
+  await storage.setItem(STORAGE_KEY, diskCopy("guest"));
+
+  await cache.clearAccountDiscoverSnapshot();
+  assert.ok(await storage.getItem(STORAGE_KEY), "kept while only on disk");
+
+  await cache.hydrateDiscoverSnapshot();
+  await cache.clearAccountDiscoverSnapshot();
+  assert.ok(await storage.getItem(STORAGE_KEY));
+  assert.ok(cache.peekHydratedDiscoverSnapshot(areaKey("guest")));
+});
+
+test("with no session a copy that is not a guest's is removed", async () => {
+  const { cache, storage } = await load();
+  const cases = {
+    "account copy only on disk": { value: diskCopy("account-a"), restore: false },
+    "account copy in memory": { value: diskCopy("account-a"), restore: true },
+    "unreadable copy": { value: "{not json", restore: false },
+  };
+  for (const [name, { value, restore }] of Object.entries(cases)) {
+    cache.clearDiscoverSnapshotCache();
+    await storage.setItem(STORAGE_KEY, value);
+    if (restore) {
+      await cache.hydrateDiscoverSnapshot();
+      assert.ok(cache.peekHydratedDiscoverSnapshot(areaKey("account-a")), name);
+    }
+
+    await cache.clearAccountDiscoverSnapshot();
+
+    assert.equal(await storage.getItem(STORAGE_KEY), null, name);
+    assert.equal(cache.peekHydratedDiscoverSnapshot(areaKey("account-a")), undefined, name);
+  }
+});
