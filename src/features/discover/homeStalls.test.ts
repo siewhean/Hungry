@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 
 import type { DishDetail, VenueSummary } from "@/types/domain";
 import {
@@ -32,7 +32,14 @@ function dish(rating: number, reviewCount: number, distanceMeters = 0): DishDeta
 
 test("a closed stall reads just 'Closed', never 'Closed · Closed for today'", () => {
   // Closed all day: the detail depends on the clock ("Opens 12am tomorrow" or none), never a repeat.
-  const label = getStallRowOpenLabel(venue({ operatingHours: "Mon-Sun 00:00-00:01" }));
+  // The hours open for one minute a day, so pin the clock to midday Singapore time.
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T04:00:00.000Z") });
+  let label: string | undefined;
+  try {
+    label = getStallRowOpenLabel(venue({ operatingHours: "Mon-Sun 00:00-00:01" }));
+  } finally {
+    mock.timers.reset();
+  }
   assert.match(label ?? "", /^Closed/);
   assert.doesNotMatch(label ?? "", /Closed · Closed/);
   assert.equal(
