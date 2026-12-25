@@ -1388,3 +1388,5 @@ Executed the 7-phase audit remediation on `feat/ui-ux-redesign-liquid-glass`: St
 - 2026-12-24 19:50 SGT · Claude · PAGE-POLISH-202612 · claude/project-thread-7yw057 · Dish page: price and rating now start at the left of their halves, as sh asked. PR #334 merged into the redesign branch after #333 had gone to main, so this branch now carries the polish to main.
 
 - 2026-12-24 19:55 SGT · Claude · PAGE-POLISH-202612 · claude/project-thread-7yw057 · Dish and stall pages: Directions keeps its own chip and the other icons share one, as sh asked (`DetailActionBar`). Detail and component render tests 193, source contracts 26, 0 failures; typecheck clean. Opened at 390 light and 320 dark, 0 page errors.
+
+- 2026-12-25 17:35 SGT · Claude · FOOD-RECS-202612 · claude/project-thread-hm7rbu · Browser tests: the Search walk now taps Halal inside the Filters sheet (the results rail has one too, so it failed whenever the sheet opened first, on main as well), and the Settings width check waits for the page to settle. The four Search walks pass locally; eslint and tsc clean.

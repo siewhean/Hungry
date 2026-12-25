@@ -199,7 +199,11 @@ test.describe("search page walk", () => {
         });
         await test.step("22. Halal in Filters shows a count of 1 on the button", async () => {
           await page.getByRole("button", { name: /^Filters and sort/ }).click();
-          await page.getByRole("button", { name: "Halal", exact: true }).click();
+          // The results rail behind the sheet has a Halal chip too, so look inside the sheet.
+          await page
+            .getByRole("slider", { name: "Filters and sort" })
+            .getByRole("button", { name: "Halal", exact: true })
+            .click();
           await page.getByRole("button", { name: "Done" }).click();
           await expect(page.getByTestId("search-filters-badge")).toHaveText("1");
         });
