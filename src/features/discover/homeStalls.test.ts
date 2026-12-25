@@ -30,8 +30,9 @@ function dish(rating: number, reviewCount: number, distanceMeters = 0): DishDeta
   return { rating, reviewCount, distanceMeters } as DishDetail;
 }
 
-test("a closed stall reads just 'Closed', never 'Closed · Closed for today'", () => {
-  // Closed all day: the detail depends on the clock ("Opens 12am tomorrow" or none), never a repeat.
+test("a closed stall reads just 'Closed', never 'Closed · Closed for today'", (t) => {
+  // Noon in Singapore: these hours are open for one minute at midnight.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T12:00:00+08:00") });
   const label = getStallRowOpenLabel(venue({ operatingHours: "Mon-Sun 00:00-00:01" }));
   assert.match(label ?? "", /^Closed/);
   assert.doesNotMatch(label ?? "", /Closed · Closed/);
