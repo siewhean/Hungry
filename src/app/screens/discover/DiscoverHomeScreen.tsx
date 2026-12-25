@@ -400,6 +400,7 @@ export function DiscoverHomeScreen({
     areaDishPool,
     supabaseDiscoveryFeed,
     isSupabaseDiscoveryFeedLoading,
+    isFirstPageSettled,
     isDiscoverFeedPartial,
     isDiscoverFeedFirstPageOnly,
     discoverLoadError,
@@ -865,11 +866,13 @@ export function DiscoverHomeScreen({
   const moreBudgetHawker = useEndlessDishRail(budgetHawkerEndlessRequest);
   const seededHawkerAreaRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!endlessArea || seededHawkerAreaRef.current === discoverFeedKey) return;
+    if (!isFirstPageSettled || !endlessArea || seededHawkerAreaRef.current === discoverFeedKey) {
+      return;
+    }
     seededHawkerAreaRef.current = discoverFeedKey;
     moreHawker.loadMore();
     moreBudgetHawker.loadMore();
-  }, [discoverFeedKey, endlessArea, moreBudgetHawker, moreHawker]);
+  }, [discoverFeedKey, endlessArea, isFirstPageSettled, moreBudgetHawker, moreHawker]);
 
   // A chip filters the whole nearby pool first; only then do the cards get cut to the rail size.
   const quickBitePool = useMemo(() => {
@@ -2200,7 +2203,7 @@ export function DiscoverHomeScreen({
       setCatalogDirectories([]);
       return;
     }
-    if (!isFocused) return;
+    if (!isFocused || !isFirstPageSettled) return;
     const lat = discoverLocationLatitude ?? HOME_LAUNCH_AREA.coordinate.latitude;
     const lng = discoverLocationLongitude ?? HOME_LAUNCH_AREA.coordinate.longitude;
     const requestKey = `${lat}:${lng}:${networkReloadKey}`;
@@ -2230,6 +2233,7 @@ export function DiscoverHomeScreen({
   }, [
     discoverLocationLatitude,
     discoverLocationLongitude,
+    isFirstPageSettled,
     isFocused,
     isOffline,
     isSupabaseDataSource,

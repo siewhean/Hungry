@@ -1922,3 +1922,66 @@ test("idle Home sends no food-style search and preloads no results page; a press
   assert.match(String(searches()[0]!.p_query), /chicken rice/i);
   assert.equal(preloads.includes("SearchResults"), false);
 });
+
+/** Home's reads that can wait: the two wider dish searches and the food directory lookup. */
+const extraReads = () => ({
+  dishSearches: fake.callsTo("catalog_raw_dishes_page").length,
+  // The other place read finds the building the diner is in, which the feed itself needs.
+  places: fake.callsTo("catalog_raw_places").filter(({ args }) => args.p_limit === 20).length,
+});
+
+test("Home sends its extra reads only once the first page is showing", async () => {
+  await signInWithGps();
+  serveLiveFeed();
+  let releaseFirstPage: () => void = () => undefined;
+  const firstPageGate = new Promise<void>((resolve) => {
+    releaseFirstPage = resolve;
+  });
+  fake.rpc.get_discovery_feed_by_location = async (args) => {
+    await firstPageGate;
+    return { data: args.p_limit === 10 ? FEED_ROWS.slice(0, 2) : FEED_ROWS, error: null };
+  };
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  });
+  assert.deepEqual(extraReads(), { dishSearches: 0, places: 0 }, "nothing competes with the feed");
+
+  releaseFirstPage();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  });
+  await view.settle();
+  assert.match(view.text(), /Hajjah Mariam/);
+  assert.deepEqual(extraReads(), { dishSearches: 2, places: 1 }, "then each goes out once");
+});
+
+test("Home's extra reads still go out when the first page fails, and with the saved page", async () => {
+  await signInWithGps();
+  serveLiveFeed();
+  fake.rpc.get_discovery_feed_by_location = () => ({
+    data: null,
+    error: { message: "network request failed" },
+  });
+  // The home page itself: the entry screen swaps to the offline page on this failure.
+  const { DiscoverHomeScreen } = await import("./DiscoverHomeScreen");
+  const failed = await m.renderKit.render(createElement(DiscoverHomeScreen));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  });
+  assert.deepEqual(extraReads(), { dishSearches: 2, places: 1 }, "a failed page blocks nothing");
+  await failed.unmount();
+
+  serveLiveFeed();
+  const first = await m.renderKit.render(createElement(DiscoverHomeScreen));
+  await first.settle();
+  await first.unmount();
+  m.provider.getCatalogRawService().clearCache();
+  fake.rpcCalls.length = 0;
+  // The live read never answers, but the results saved by the last visit are on screen.
+  fake.rpc.get_discovery_feed_by_location = () => new Promise(() => undefined);
+  const saved = await m.renderKit.render(createElement(DiscoverHomeScreen));
+  await saved.settle();
+  assert.match(saved.text(), /Nasi Padang/);
+  assert.deepEqual(extraReads(), { dishSearches: 2, places: 1 });
+});
