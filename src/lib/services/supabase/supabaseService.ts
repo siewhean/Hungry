@@ -64,7 +64,7 @@ import {
   getSupabaseClientForOwner,
   isSupabaseConfigured,
 } from "@/lib/services/supabase/client";
-import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
+import { shareInFlight, stopSharingRead } from "@/lib/services/supabase/shareInFlight";
 import {
   mapNetworkStallPicks,
   mapPlacePeople,
@@ -2531,7 +2531,8 @@ async function getLiveTasteRecommendations(
     if (error.code !== "rate_limited") reportTasteRecommendationsError(error);
     // Onboarding is the only caller: it shows its own error state with Retry, which a silent
     // empty slate would hide as "no dishes match your taste".
-    throw new Error(error.message);
+    // The code lets the optional rails tell a server timeout from other errors.
+    throw Object.assign(new Error(error.message), { code: error.code });
   }
   if (!Array.isArray(data)) return undefined;
 
@@ -8669,7 +8670,9 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return [];
-      const { data, error } = await client.rpc("get_my_food_history", { p_limit: 300 });
+      const { data, error } = await shareInFlight(client, `food-history:${userId}`, async () =>
+        client.rpc("get_my_food_history", { p_limit: 300 }),
+      );
       if (error || !Array.isArray(data)) {
         if (error) {
           console.warn("Failed to load food history", error.message);
@@ -8692,20 +8695,25 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return;
+      // Reads sent during or after the delete must not join one that saw the old rows.
+      stopSharingRead(client, `food-history:${userId}`);
       const { error } = await client.from("user_dish_affinities").delete().eq("user_id", userId);
       if (error) throw error;
+      stopSharingRead(client, `food-history:${userId}`);
     },
 
     async getStallHistory() {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return [];
-      const { data, error } = await client
-        .from("user_stall_affinities")
-        .select("venue_id, evidence, abs_evidence, last_event_at, dismissed_until")
-        .eq("user_id", userId)
-        .order("last_event_at", { ascending: false })
-        .limit(300);
+      const { data, error } = await shareInFlight(client, `stall-history:${userId}`, async () =>
+        client
+          .from("user_stall_affinities")
+          .select("venue_id, evidence, abs_evidence, last_event_at, dismissed_until")
+          .eq("user_id", userId)
+          .order("last_event_at", { ascending: false })
+          .limit(300),
+      );
       if (error || !Array.isArray(data)) {
         if (error) {
           console.warn("Failed to load stall history", error.message);
@@ -8740,12 +8748,15 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return;
+      stopSharingRead(client, `stall-history:${userId}`);
       const { error } = await client.from("user_stall_affinities").delete().eq("user_id", userId);
       if (error) throw error;
+      stopSharingRead(client, `stall-history:${userId}`);
     },
 
     async recordExplicitFeedback(feedback) {
-      const profile = await supabaseService.profile.getProfile();
+      // A visit sends a burst of these; overlapping ones share one set of profile reads.
+      const profile = await getCurrentUserProfileOrGuest();
       const vectorBefore = clampTasteVector(feedback.userVectorBefore ?? profile.tasteVector);
       const createdAt = feedback.createdAt ?? new Date().toISOString();
       const persistedType = toPersistedFeedbackType(feedback);
@@ -8964,7 +8975,7 @@ export const supabaseService: HungryService = {
     },
 
     async processImplicitFeedback(signals: ImplicitSignalInput[]) {
-      const profile = await supabaseService.profile.getProfile();
+      const profile = await getCurrentUserProfileOrGuest();
       if (!signals || signals.length === 0) {
         return profile.tasteVector;
       }

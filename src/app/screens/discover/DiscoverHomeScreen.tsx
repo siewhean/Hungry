@@ -1652,6 +1652,9 @@ export function DiscoverHomeScreen({
     isSupabaseDataSource &&
     isSupabaseDiscoveryFeedLoading &&
     (supabaseDiscoveryFeed === null || loadedDiscoverFeedKey !== discoverFeedKey);
+  const savedResultsLabel = isSupabaseDiscoveryFeedLoading
+    ? "Showing saved results. Updating now."
+    : "Showing saved results. Tap to retry.";
   const shouldShowPopularFoodSkeleton =
     showPopularFoodSkeleton || showPopularFoodFilterSkeleton || showInitialDiscoverSkeleton;
   const showDiscoverFilterRailSkeleton =
@@ -3475,7 +3478,8 @@ export function DiscoverHomeScreen({
           // Keep same-area results visible during a transient interruption. Offline has its own page.
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Showing saved results. Tap to retry."
+            accessibilityLabel={savedResultsLabel}
+            disabled={isSupabaseDiscoveryFeedLoading}
             onPress={() => {
               void reloadDiscover();
             }}
@@ -3489,7 +3493,7 @@ export function DiscoverHomeScreen({
             }}
           >
             <AppText variant="bodySmall" style={{ color: palette.warningText }}>
-              Showing saved results. Tap to retry.
+              {savedResultsLabel}
             </AppText>
           </Pressable>
         ) : null}

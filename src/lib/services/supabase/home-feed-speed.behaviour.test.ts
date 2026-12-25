@@ -81,3 +81,87 @@ test("a stall's cuisine tags come through on the venue, even when it has no menu
   assert.equal(plain?.cuisineTags, undefined);
   assert.equal(feed?.results.length, 0, "no menu, no dish card");
 });
+
+/** Feed requests wait until answered with one stall, or none. */
+function holdFeedReads() {
+  const answers: ((venueId?: string) => void)[] = [];
+  fake.rpc.get_discovery_feed_by_location = () =>
+    new Promise((resolve) =>
+      answers.push((venueId) =>
+        resolve({
+          data: venueId ? [{ venue_id: venueId, building_id: "b1", venue_name: venueId }] : [],
+          error: null,
+        }),
+      ),
+    );
+  return answers;
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("a feed read sent after the catalog changes does not join one sent before it", async () => {
+  const { listDiscoveryFeedByLocationViaRpc } = await import("./supabaseRepository");
+  const { publishCatalogInvalidation } = await import("./catalogInvalidationBus");
+  const answers = holdFeedReads();
+  const read = () =>
+    listDiscoveryFeedByLocationViaRpc({ areaName: "Tampines", deferEnrichment: true });
+
+  const before = read();
+  const alsoBefore = read();
+  await tick();
+  assert.equal(answers.length, 1, "overlapping reads share one request");
+
+  publishCatalogInvalidation({ reason: "manual_revocation" });
+  const after = read();
+  await tick();
+  assert.equal(answers.length, 2, "a second request is sent");
+
+  // The old request finishes first: it must not end or replace the newer shared one.
+  answers[0]("withdrawn");
+  await Promise.all([before, alsoBefore]);
+  const alsoAfter = read();
+  await tick();
+  assert.equal(answers.length, 2, "reads sent after the change still share one request");
+  answers[1]("current");
+  for (const feed of await Promise.all([after, alsoAfter])) {
+    assert.deepEqual(
+      feed.venues.map(({ id }) => id),
+      ["current"],
+    );
+  }
+});
+
+test("neither the splash read nor a forced refresh saves a stall withdrawn before it was sent", async () => {
+  const { publishCatalogInvalidation } = await import("./catalogInvalidationBus");
+  const { loadDiscoverFirstPage, warmHomeFeed } = await import("@/features/discover/warmHomeFeed");
+  const { getDiscoverReadArgs } = await import("@/features/discover/discoverReadArgs");
+  const { discoverSnapshotKey, peekHydratedDiscoverSnapshot } =
+    await import("@/features/discover/discoverSnapshotCache");
+  const { catalogRequestScope } = await import("@/lib/services/catalogReads");
+  const { useLocationStore } = await import("@/store/useLocationStore");
+  const args = getDiscoverReadArgs(useLocationStore.getState());
+  const answers = holdFeedReads();
+
+  const before = warmHomeFeed();
+  await tick();
+  publishCatalogInvalidation({ reason: "manual_revocation" });
+  const after = warmHomeFeed();
+  await tick();
+  assert.equal(answers.length, 2);
+  publishCatalogInvalidation({ reason: "manual_revocation" });
+  const refresh = loadDiscoverFirstPage(catalogRequestScope(), args, true);
+  await tick();
+  assert.equal(answers.length, 3);
+  publishCatalogInvalidation({ reason: "manual_revocation" });
+  const last = warmHomeFeed();
+  await tick();
+
+  answers[0]("withdrawn");
+  answers[1]("withdrawn");
+  answers[2]("withdrawn");
+  answers[3]("current");
+  await Promise.all([before, after, refresh, last]);
+  assert.deepEqual(
+    peekHydratedDiscoverSnapshot(discoverSnapshotKey(args))?.feed.venues.map(({ id }) => id),
+    ["current"],
+  );
+});

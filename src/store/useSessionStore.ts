@@ -168,7 +168,7 @@ function syncProfileForAuthState(isAuthenticated: boolean, userId?: string | nul
   getProfileStoreState().syncProfile(isAuthenticated, userId);
 }
 
-function clearAccountScopedStores(): void {
+function clearAccountScopedStores(options?: { keepGuestSnapshot?: boolean }): void {
   const { useMutationOutboxStore } =
     require("./useMutationOutboxStore") as typeof import("./useMutationOutboxStore");
   useMutationOutboxStore.getState().clear();
@@ -241,6 +241,10 @@ function clearAccountScopedStores(): void {
   const { clearReviewFeedWarmCache } =
     require("@/features/review/warmReviewFeed") as typeof import("@/features/review/warmReviewFeed");
   clearReviewFeedWarmCache();
+  const snapshotCache =
+    require("@/features/discover/discoverSnapshotCache") as typeof import("@/features/discover/discoverSnapshotCache");
+  if (options?.keepGuestSnapshot) void snapshotCache.clearAccountDiscoverSnapshot();
+  else snapshotCache.clearDiscoverSnapshotCache();
 }
 
 function clearAuthenticatedProfile(): void {
@@ -781,7 +785,8 @@ export const useSessionStore = create<SessionState>()(
         const preferences = usePreferenceV3Store.getState();
         const keepGuestPreferences =
           !currentlyAuthenticated && preferences.ownerUserId === "guest-user";
-        clearAccountScopedStores();
+        // Saved Home results carry their owner: with nobody signed in, a guest's copy stays.
+        clearAccountScopedStores({ keepGuestSnapshot: !currentlyAuthenticated });
         if (keepGuestPreferences) {
           usePreferenceV3Store.setState({
             ownerUserId: preferences.ownerUserId,

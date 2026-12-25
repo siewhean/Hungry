@@ -51,6 +51,14 @@ export function shareInFlight<T>(
   return request;
 }
 
+/**
+ * Later reads for this key send their own request instead of joining the one on its way, for
+ * when what it reads has just been changed. Whoever already joined still gets its answer.
+ */
+export function stopSharingRead(scope: object, key: string): void {
+  pendingByClient.get(scope)?.delete(key);
+}
+
 interface AbortableEntry {
   request: Promise<unknown>;
   startedAt: number;

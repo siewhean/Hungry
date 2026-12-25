@@ -10,9 +10,13 @@ import {
   peekSettledDiscoverFirstPage,
 } from "@/features/discover/feedCache";
 import {
+  discoverSnapshotGeneration,
+  discoverSnapshotKey,
+  hydrateDiscoverSnapshot,
   peekHydratedDiscoverSnapshot,
   prefetchFeedDishImages,
   saveDiscoverSnapshot,
+  SNAPSHOT_MAX_AGE_MS,
 } from "@/features/discover/discoverSnapshotCache";
 import { mergeDiscoverFeeds } from "@/features/discover/feedMerge";
 import { discoverFirstPageKey, loadDiscoverFirstPage } from "@/features/discover/warmHomeFeed";
@@ -43,8 +47,21 @@ type FeedState = {
   preview?: DiscoveryLocationFeed;
   fullRead?: { placeId: string | undefined; succeeded: boolean };
   expiresAt?: number;
+  /** The feed is the copy saved on this phone, not an answer from this session. */
+  fromSnapshot?: boolean;
   failure?: CatalogReadFailure;
 };
+
+/** The saved copy, always marked as saved: diet, halal and opening claims are hidden with it. */
+function savedFeed(snapshotKey: string) {
+  const snapshot = peekHydratedDiscoverSnapshot(snapshotKey);
+  if (!snapshot?.feed.venues.length) return undefined;
+  return {
+    feed: { ...snapshot.feed, isFallback: true },
+    expiresAt: snapshot.savedAt + SNAPSHOT_MAX_AGE_MS,
+    fromSnapshot: true,
+  };
+}
 
 function requireLiveFeed(feed: DiscoveryLocationFeed | undefined): DiscoveryLocationFeed {
   if (feed?.isFallback) throw new CatalogReadError("Discover is unavailable.", "network");
@@ -92,6 +109,7 @@ export function useLiveDiscoverFeed(
   const wasOffline = useRef(isOffline);
   const scope = catalogRequestScope();
   const key = discoverFirstPageKey(scope, args);
+  const snapshotKey = discoverSnapshotKey(args);
   const [refresh, setRefresh] = useState({ key, attempt: 0 });
   const attempt = refresh.key === key ? refresh.attempt : 0;
   const [state, setState] = useState<FeedState | undefined>(() => {
@@ -109,17 +127,8 @@ export function useLiveDiscoverFeed(
       };
     }
     if (!isOffline) {
-      const snapshot = peekHydratedDiscoverSnapshot(key);
-      if (snapshot && snapshot.feed.venues.length > 0) {
-        return {
-          key,
-          attempt: 0,
-          phase: "partial",
-          feed: snapshot.feed,
-          firstPage: snapshot.feed,
-          preview: snapshot.feed,
-        };
-      }
+      const saved = savedFeed(snapshotKey);
+      if (saved) return { key, attempt: 0, phase: "partial", ...saved };
     }
     return undefined;
   });
@@ -169,6 +178,27 @@ export function useLiveDiscoverFeed(
     return () => clearTimeout(timer);
   }, [key, staleExpiresAt]);
 
+  // The disk copy can finish loading after Home opens, or belong to the area just switched to.
+  useEffect(() => {
+    if (!enabled || isOffline) return;
+    let active = true;
+    void hydrateDiscoverSnapshot().then(() => {
+      if (!active || !isCurrentPreview()) return;
+      setState((prior) => {
+        const current = prior?.key === key ? prior : undefined;
+        if (current?.feed || current?.phase === "complete" || current?.failure === "auth") {
+          return prior;
+        }
+        const saved = savedFeed(snapshotKey);
+        if (!saved) return prior;
+        return { key, attempt, phase: "partial", ...current, ...saved };
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [attempt, enabled, isCurrentPreview, isOffline, key, snapshotKey]);
+
   const reload = useCallback(async () => {
     if (!enabled) return;
     setRefresh((prior) => ({ key, attempt: prior.key === key ? prior.attempt + 1 : 1 }));
@@ -193,7 +223,11 @@ export function useLiveDiscoverFeed(
         if (!isCurrent()) return;
         setState((prior) => {
           const priorFeed = getGeographicFallback(prior);
-          const priorVisible = priorFeed?.venues.length && (prior?.expiresAt ?? 0) > Date.now();
+          // The copy on disk does not carry offline display rights (see feedCache).
+          const priorVisible =
+            !prior?.fromSnapshot &&
+            priorFeed?.venues.length &&
+            (prior?.expiresAt ?? 0) > Date.now();
           const visible = priorVisible ? priorFeed : cacheFeed;
           const expiresAt = priorVisible ? prior?.expiresAt : cached?.expiresAt;
           return {
@@ -211,12 +245,13 @@ export function useLiveDiscoverFeed(
       };
     }
 
+    const generation = discoverSnapshotGeneration();
     void loadDiscoverFirstPage(scope, args, forceFresh)
       .then(requireLiveFeed)
       .then((feed) => {
         if (!isCurrent()) return;
+        saveDiscoverSnapshot(snapshotKey, feed, generation);
         if (feed.venues.length > 0) {
-          saveDiscoverSnapshot(key, feed);
           prefetchFeedDishImages(feed);
           if (getAppEnvironment() === "staging") {
             try {
@@ -280,12 +315,16 @@ export function useLiveDiscoverFeed(
             failure !== "auth" &&
             previousFeed?.venues.length &&
             (prior?.expiresAt ?? 0) > Date.now();
+          // Every live answer is also saved, so a failed refresh falls back to that copy, marked
+          // as saved, instead of replacing results on screen with the error page.
+          const saved = failure !== "auth" ? savedFeed(snapshotKey) : undefined;
           return {
             key,
             attempt,
             phase: "failed",
-            feed: keep ? { ...previousFeed, isFallback: true } : undefined,
-            expiresAt: keep ? prior?.expiresAt : undefined,
+            ...saved,
+            ...(keep ? { feed: { ...previousFeed, isFallback: true } } : undefined),
+            ...(keep && !saved ? { expiresAt: prior?.expiresAt } : undefined),
             failure,
           };
         });
@@ -293,7 +332,7 @@ export function useLiveDiscoverFeed(
     return () => {
       active = false;
     };
-  }, [args, attempt, enabled, isCurrentPreview, isOffline, key, scope]);
+  }, [args, attempt, enabled, isCurrentPreview, isOffline, key, scope, snapshotKey]);
 
   useEffect(() => {
     if (!enabled || isOffline || !firstPage || hasFullReplacement) return;
@@ -349,6 +388,7 @@ export function useLiveDiscoverFeed(
 
     const loadRemaining = async () => {
       if (!isCurrent()) return;
+      const generation = discoverSnapshotGeneration();
       try {
         const feed = requireLiveFeed(
           await discovery.listDiscoveryFeedByLocation({
@@ -371,9 +411,7 @@ export function useLiveDiscoverFeed(
           discardDiscoverFirstPage(key);
         }
         const merged = mergeDiscoverFeeds(first, feed, currentPlaceId);
-        if (merged.venues.length > 0) {
-          saveDiscoverSnapshot(key, merged);
-        }
+        saveDiscoverSnapshot(snapshotKey, merged, generation);
         setState({
           key,
           attempt,
@@ -423,6 +461,7 @@ export function useLiveDiscoverFeed(
     isOffline,
     isPlaceResolving,
     key,
+    snapshotKey,
   ]);
 
   const visible: FeedState | undefined =
@@ -437,7 +476,11 @@ export function useLiveDiscoverFeed(
   return {
     key,
     state: enabled ? visible : undefined,
-    isLoading: enabled && (latest?.attempt !== attempt || isLoadingWiderFeed),
+    isLoading:
+      enabled &&
+      (latest?.attempt !== attempt ||
+        isLoadingWiderFeed ||
+        (latest?.fromSnapshot === true && latest.phase === "partial")),
     isRefreshing: enabled && attempt > 0 && latest?.attempt !== attempt,
     reload,
   };
