@@ -1879,3 +1879,46 @@ test("pulling Home down rotates to a fresh set of unseen dishes", async () => {
     "previously shown dishes are recorded immediately on refresh",
   );
 });
+
+/** A signed-in account on a phone with a GPS fix: every one of Home's reads can go out. */
+async function signInWithGps() {
+  setLocation({ permission: "granted" });
+  const { useSessionStore } = await import("@/store/useSessionStore");
+  useSessionStore.setState({
+    isAuthenticated: true,
+    authDataSource: "supabase",
+    authenticatedUserId: "11111111-1111-4111-8111-111111111111",
+  } as never);
+}
+
+test("idle Home sends no food-style search and preloads no results page; a press warms its first page", async () => {
+  await signInWithGps();
+  serveLiveFeed();
+  const preloads: string[] = [];
+  const navigation = Object.assign(m.renderKit.createFakeNavigation(), {
+    preload: (name: string) => preloads.push(name),
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen), { navigation });
+  const searches = () =>
+    fake.callsTo("catalog_raw_dishes_page").flatMap(({ args }) => (args.p_query ? [args] : []));
+  // Past the idle work Home queues on mount (fallback timer 160 ms, timeout 700 ms).
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  });
+  await view.settle();
+  assert.deepEqual(searches(), []);
+  assert.equal(preloads.includes("SearchResults"), false);
+
+  const chickenRice = view.findByLabel(/^Search for .*chicken rice/i);
+  assert.ok(chickenRice, "the Chicken rice food style is on screen");
+  const { window } = globalThis as unknown as { window: Window & typeof globalThis };
+  const touch = { bubbles: true, cancelable: true, button: 0, buttons: 1, detail: 1 };
+  await act(async () => {
+    chickenRice.dispatchEvent(new window.MouseEvent("mousedown", touch));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  await view.settle();
+  assert.equal(searches().length, 1, "the press starts the results page's own first request");
+  assert.match(String(searches()[0]!.p_query), /chicken rice/i);
+  assert.equal(preloads.includes("SearchResults"), false);
+});

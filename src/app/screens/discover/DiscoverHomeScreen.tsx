@@ -47,7 +47,7 @@ import { FreshHomeReviews } from "@/components/discover/home/HomeLaunchSections"
 import { HOME_LAUNCH_AREA } from "@/features/discover/discoverReadArgs";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useHomeVarietyStore } from "@/store/useHomeVarietyStore";
-import { useLocationStore } from "@/store/useLocationStore";
+import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { HomeFeedbackCard } from "@/components/feedback/HomeFeedbackCard";
 import { WelcomeBackCard } from "@/components/home/WelcomeBackCard";
 import { MealPicksCard } from "@/components/home/MealPicksCard";
@@ -131,11 +131,12 @@ import {
   mealPeriodForHour,
   toTitleCase,
 } from "@/features/discover/personalRails";
+import { roundCoordinate } from "@/features/search/browseGrid";
+import { prefetchOpeningResults } from "@/features/search/resultsPrefetch";
 import { dedupeNearestVenueCandidates } from "@/features/search/venueDedupe";
 import { navigateOnce } from "@/features/navigation/navigateOnce";
 import {
   prefetchDishDetail,
-  prefetchBrowseResults,
   prefetchImages,
   prefetchStallDetail,
   preloadRoute,
@@ -2488,13 +2489,33 @@ export function DiscoverHomeScreen({
   const prefetchFoodStyle = useCallback(
     (item: PopularFoodStyleItemData) => {
       prefetchImages([item.imageUrl], 1);
-      prefetchBrowseResults(item.query, navigation, { browseMode: "dishes" });
       if (item.dish?.id) {
         prefetchDishDetail(item.dish.id, repository);
         prefetchStallDetail(item.dish.venueId, repository);
       }
     },
-    [navigation, repository],
+    [repository],
+  );
+  // A press starts the results page's first request, so it opens with it on its way. The page
+  // itself is never preloaded: mounted unseen it would count a search nobody made.
+  const pressInFoodStyle = useCallback(
+    (item: PopularFoodStyleItemData) => {
+      prefetchFoodStyle(item);
+      const { initialFilter, placeId } = buildActiveSearchFilterParams();
+      // Inside a mall the page asks for that place only, which this request cannot match.
+      if (placeId) return;
+      const { coordinate } = getEffectiveLocation(useLocationStore.getState());
+      prefetchOpeningResults({
+        text: item.query,
+        category: initialFilter,
+        coordinate: {
+          latitude: roundCoordinate(coordinate.latitude),
+          longitude: roundCoordinate(coordinate.longitude),
+        },
+        mode: "dishes",
+      });
+    },
+    [buildActiveSearchFilterParams, prefetchFoodStyle],
   );
 
   useEffect(() => {
@@ -2903,7 +2924,7 @@ export function DiscoverHomeScreen({
               key={item.id}
               item={item}
               isFavourite={favouriteFoodStyleIds.includes(item.id)}
-              onPrefetch={prefetchFoodStyle}
+              onPrefetch={pressInFoodStyle}
               onPress={handleFoodStylePress}
               onToggleFavourite={toggleFoodStyleFavourite}
             />

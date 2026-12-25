@@ -115,10 +115,7 @@ test("discovery entry points never warm a local catalog index and map passes vie
     prefetch,
     /export function prefetchStallDetail[\s\S]*getServiceProvider\(\)\.mode === "supabase"\) \{\s*return;/,
   );
-  assert.match(
-    prefetch,
-    /export function prefetchBrowseResults[\s\S]*preloadRoute\(navigation, "SearchResults"/,
-  );
+  assert.doesNotMatch(prefetch, /preloadRoute\(navigation, "SearchResults"/);
   assert.doesNotMatch(searchHome, /getDiscoverStallCollections|getSearchResultsAsync|TasteFilter/);
   assert.doesNotMatch(discoverHome, /catalogReadV2|refreshPopularNearby/);
   assert.match(map, /onViewportChange/);
