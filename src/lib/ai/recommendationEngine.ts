@@ -116,6 +116,9 @@ function hasRealBiteImage(bite: Bite): boolean {
   return bite.imageSourceType !== "local_fallback" && isUsableDiscoverImageUrl(bite.photoUrl);
 }
 
+/** Points a diner without a palate gets for the server's best meal pick (mealScore 1). */
+const MEAL_PICK_POINTS = 15;
+
 type ScoredCandidate = {
   bite: Bite;
   dish?: DishDetail;
@@ -196,7 +199,8 @@ function scoreCandidate(
       bite.cravingCount > 0 && bite.rating > 0
         ? Math.min(58, 42 + (bite.rating / 5) * 14 + qualityPoints(bite.rating, bite.cravingCount))
         : 45;
-    baseScore = ratingScore;
+    // No palate yet: the server's own judgement of the meal is the best order there is.
+    baseScore = ratingScore + MEAL_PICK_POINTS * (dish?.mealScore ?? 0);
   }
 
   // Real dish photography gets a mild quality lift so photo-ready cards lead over fallbacks.

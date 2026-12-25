@@ -1,5 +1,19 @@
 # Hungry Verification
 
+### TASTE-PICKS-SPEED · Taste picks rank first · 2026-12-24
+
+Migration `20261224020000_taste_recommendations_rank_first` (not on staging or live). `get_taste_recommendations` ran row security's publication check on every dish on sale; it now ranks first and checks from the best dish down.
+
+- sh's Mac, synthetic lab with live's four select policies (352,000 dishes, 43% with a photo): 8 calls as guest, diner with favourites and merchant. Every row and position identical to the old function. 11 to 18 s became 0.25 to 0.55 s. A merchant list of 41,193 rows (100,000 asked for, which the app never does) takes 9.3 s (was 16.8 s).
+- Cloud lab (342,000 dishes): 18 calls, including no place, no radius, null inputs, two diets, no match and favourites. Identical rows. 40 to 48 s became 0.02 to 0.9 s.
+- Live hardware, read-only session, the ranking statements only, nothing installed: city centre 8 km 3.1 s on the first run, then 1.7 s; Jurong West 8 km 0.85 to 1.1 s; "chicken rice" 3 km 1.4 to 1.6 s; 3 km in the east 0.6 to 0.75 s. Reading the cards adds about 0.08 s (0.2 s on the first run). The first version took 7 to 14 s in the city centre: the photo rights check ran on 140,000 dishes.
+- Live refuses every stall read by a guest: role anon lost execute on `catalog_entity_has_whole_hold_r32` (migration 20261216180000 is not in live's ledger). This migration grants it again; the rollback keeps the grant.
+- App: no dish on live has a review, so a match tops out at 80 while "Worth the trip" asked for 80 and search for 60. The limits now scale for unrated dishes, a chain shows once, and sides, drinks and desserts stay out of "Worth the trip".
+- The old function on live is the 20261218190000 version, so the rollback restores what live runs. The schema dump after the rollback differs only by the kept grant. Smoke passed on the cloud lab.
+- Focused tests, typecheck, lint, rate limits and race checks passed. The staging rehearsal is skipped for this change only; sh approved that on 2026-12-24.
+- Memory: the ranking may use 32 MB per sort. Live had 4.3 GB available but its swap was nearly full, so watch it if many people search at once.
+- Still open: the whole call on live, many callers at once on live, a phone.
+
 ### HOME-BAO-01 · Live Featured restored · 2026-12-24
 
 Physical iPhone, 02:03 SGT. Signed QA bundle SHA-256 `443db98edd912848615bdcbcdd300b005961139569ffecaff00c0faadd02e551` on `feat/ui-ux-redesign-liquid-glass` at `9d9780b7b` with working changes. The screenshot in the chat visualization directory at `iphone-20261224/featured-stalls.png` shows Polar Puffs & Cakes below Top 3 with the hero, prices, three visible tiles and a fourth partially visible, logo and Pioneer MRT Station distance. No rating was invented.
@@ -115,6 +129,19 @@ Use the smallest check that matches the change risk.
 | 3.5 | Outbox ordering, offline account isolation and version policy tests. Confirm staging replay on the device. |
 | 3.4 | Metadata draft, six editable screenshot templates and native review-prompt tests. Apple account checks remain open. |
 
+### HOME-MEAL-PICKS-20261223
+
+2026-12-24, on the redesign branch, instead of the staging rehearsal (sh approved the skip for this change only):
+
+- Restore of live's 2026-12-24 schema on sh's Mac with 2,000 synthetic dishes: installs, smoke passes, the undo gives back an identical schema, installs again. Guests and signed-in people both get rows with live's missing guest grant reproduced. pgvector was replaced by text there; meal picks do not use it.
+- Cloud test database shaped like live, 342,000 dishes: installs in 41 s, smoke passes, undo exact. 54 calls (3 places, breakfast, lunch, dinner, guest and signed-in): 30 to 100 ms, 60 stalls each.
+- 3,712 unit tests (2 skipped) and 1,531 screen tests, typecheck, lint, migration safety, rate limits, N+1 and race checks pass.
+- Still open: speed on live's hardware, a phone.
+
+- Local PostgreSQL 16 + PostGIS with 342,000 menu rows: up 40-46 s (dish writes wait, reads do not), smoke passes, down then up repeats cleanly, 40-95 ms per call at 8 places.
+- Staging, read-only, with a shortened copy of the rules on the 45 nearest stalls with menus at 8 places: 236 dishes in the first tens for breakfast, lunch and dinner; no drinks or desserts, 7 snacks or sushi, 8 odd choices for breakfast. The rules were then corrected for loaded fries, carrot cake sticks, beef sushi, and wraps and kebabs at breakfast. Speed on staging was not measured.
+- Focused tests, the DiscoverEntryScreen render file (68), typecheck, N+1, race and rate-limit checks pass. Pending: staging rehearsal evidence, live menus.
+- 2026-12-24, on the redesign branch (what live runs): the picks now run as the owner and apply live's publication rules (closed or held stalls, held dishes, `dish_is_consumer_publishable_r32`). On the 342,000-row copy given live's structure (columns, holds and lineage tables, row rules read from the live schema): up 36 s, smoke passes, down restores the exact schema dump, 40-210 ms per call as a guest. Unit suite: one stale source contract, fixed and rerun; render suite 1,531/1,531, then the Home file again (73) after the last edit. Staging cannot rehearse this: it lacks the redesign migrations, and rehearse.sh still compares with the retired hosted production.
 
 ### CATALOG-FIRST-PAINT-20261124
 

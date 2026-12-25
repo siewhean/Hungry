@@ -76,7 +76,7 @@ import { stallBuildingLabel } from "@/features/detail/stallLocation";
 import { getDiscoverAreaCountLabel } from "@/features/discover/areaCount";
 import { useAreaVenueCount } from "@/features/discover/useAreaVenueCount";
 import { getFoodFamilyKey } from "@/features/discover/dishCourse";
-import { chipsAskForNonMains, isMainDish, keepMainDishes } from "@/features/discover/mainDishes";
+import { chipsAskForNonMains, isMainDish } from "@/features/discover/mainDishes";
 import { appendRailTail, RAIL_PAGE_SIZE, RAIL_POOL_SIZE } from "@/features/discover/railPaging";
 import { saveRailHandoff } from "@/features/discover/railHandoff";
 import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useEndlessDishRail";
@@ -85,6 +85,7 @@ import {
   recommendBites,
   type CoursePolicy,
 } from "@/lib/ai/recommendationEngine";
+import { hasMealPicks, keepMealDishes } from "@/features/discover/mealPicks";
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { orderHawkerClassics } from "@/features/discover/hawkerClassics";
 import { DIETARY_FILTER_FLAGS } from "@/features/search/browseFilters";
@@ -546,35 +547,31 @@ export function DiscoverHomeScreen({
 
   const isLateNightMakanVisible = isLateNightHour(currentHour);
   const areaVenueIds = useMemo(() => new Set(areaVenues.map((venue) => venue.id)), [areaVenues]);
-  // Home's dish rows lead with proper dishes; sides, desserts and drinks come back only when a
-  // Dessert or Drinks chip asks for them.
+  // Home's dish rows are meals that suit the time of day (or, without those, proper dishes); sides,
+  // desserts and drinks come back only when a Dessert or Drinks chip asks for them.
   const showsNonMains = chipsAskForNonMains(deferredDiscoverChipIds);
-  const feedCourseByDishId = useMemo(
-    () => new Map(supabaseFeedResults.map(({ dish }) => [dish.id, dish.course])),
+  const feedDishById = useMemo(
+    () => new Map(supabaseFeedResults.map(({ dish }) => [dish.id, dish])),
     [supabaseFeedResults],
   );
   const readBiteKind = useCallback(
-    (bite: Bite) => ({
-      name: bite.dishName,
-      course: feedCourseByDishId.get(bite.dishId),
-    }),
-    [feedCourseByDishId],
+    (bite: Bite) => {
+      const dish = feedDishById.get(bite.dishId);
+      return { name: bite.dishName, course: dish?.course, mealScore: dish?.mealScore };
+    },
+    [feedDishById],
   );
-  const discoverBaseBites = useMemo(() => {
-    const inArea = (bite: Bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId);
-    if (isSupabaseDataSource) {
-      return keepMainDishes(supabaseDiscoverBites.filter(inArea), readBiteKind, showsNonMains);
-    }
-
-    return keepMainDishes(getDiscoverBites(repository).filter(inArea), readBiteKind, showsNonMains);
-  }, [
-    areaVenueIds,
-    isSupabaseDataSource,
-    readBiteKind,
-    repository,
-    showsNonMains,
-    supabaseDiscoverBites,
-  ]);
+  const areaBites = useMemo(
+    () =>
+      (isSupabaseDataSource ? supabaseDiscoverBites : getDiscoverBites(repository)).filter(
+        (bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId),
+      ),
+    [areaVenueIds, isSupabaseDataSource, repository, supabaseDiscoverBites],
+  );
+  const discoverBaseBites = useMemo(
+    () => keepMealDishes(areaBites, readBiteKind, showsNonMains),
+    [areaBites, readBiteKind, showsNonMains],
+  );
   const biteDishLookup = isSupabaseDataSource ? repositoryLookup : repository;
   const allBiteCollections = useMemo(
     () =>
@@ -1266,6 +1263,14 @@ export function DiscoverHomeScreen({
   // reviewed. Both skip dishes the rails above already show, and hide when fewer than a rail's worth
   // remain.
   const personalRailMin = isDiscoverFiltering ? 1 : MIN_DISCOVER_RAIL_ITEMS;
+  // The server already picked meals for this hour; otherwise the dish name decides.
+  const mealRailPool = useMemo(
+    () =>
+      mealPeriod !== "lateNight" && hasMealPicks(tasteOrdered.bites.map(readBiteKind))
+        ? tasteOrdered.bites
+        : bitesForMealPeriod(tasteOrdered.bites, mealPeriod),
+    [mealPeriod, readBiteKind, tasteOrdered.bites],
+  );
   const mealRailCards = useMemo(() => {
     const shown = [
       ...pickedTrendingCards,
@@ -1275,7 +1280,8 @@ export function DiscoverHomeScreen({
       ...lateNightCards,
     ];
     return dropDishesShownElsewhere(
-      bitesForMealPeriod(tasteOrdered.bites, mealPeriod).slice(0, 12),
+      // More than a rail's worth: the row above shows the same picks first.
+      mealRailPool.slice(0, 18),
       shown,
       personalRailMin,
     ).slice(0, 6);
@@ -1283,11 +1289,10 @@ export function DiscoverHomeScreen({
     budgetCards,
     editorChoiceCards,
     lateNightCards,
-    mealPeriod,
+    mealRailPool,
     personalRailMin,
     pickedTrendingCards,
     quickBiteCards,
-    tasteOrdered.bites,
   ]);
   const similarRail = useMemo(() => {
     const shown = [
@@ -1659,9 +1664,11 @@ export function DiscoverHomeScreen({
     showDiscoverFilterRailSkeleton || count >= (isDiscoverFiltering ? 1 : minItems);
   const unfilteredAreaStallCards = useMemo(() => {
     if (isSupabaseDataSource) {
-      const dishesByVenueId = new Map(
-        supabaseFeedResults.map((result) => [result.dish.venueId, result.dish]),
-      );
+      // A stall can have two meal picks and the feed's own dish; the first is its best.
+      const dishesByVenueId = new Map<string, DishDetail>();
+      for (const { dish } of supabaseFeedResults) {
+        if (!dishesByVenueId.has(dish.venueId)) dishesByVenueId.set(dish.venueId, dish);
+      }
       return supabaseFeedVenues.map((venue) => {
         const building =
           areaBuildings.find((item) => item.id === venue.buildingId) ??

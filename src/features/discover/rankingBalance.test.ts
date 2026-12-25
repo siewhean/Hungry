@@ -128,3 +128,16 @@ test("favourites lean on liked dishes more and reserve fewer new slots than adve
   assert.ok(favourites.every > adventurous.every);
   assert.deepEqual(freshSlotsFor(), freshSlotsFor("mix"));
 });
+
+test("a dish that suits the hour beats a slightly better taste match that suits it less", () => {
+  const score = buildHomeScorer([]);
+  const chickenRice = dish("rice", { mealScore: 0.8, reviewCount: 0 });
+  const salad = dish("salad", { mealScore: 0.2, reviewCount: 0 });
+  assert.ok(score(chickenRice, 70) > score(salad, 80));
+  assert.ok(score(chickenRice, 40) < score(salad, 95), "a much better taste match still wins");
+  assert.equal(
+    score(dish("unscored", { reviewCount: 0 }), 70),
+    70,
+    "without a meal score nothing changes",
+  );
+});
