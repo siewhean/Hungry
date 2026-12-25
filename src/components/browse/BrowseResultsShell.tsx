@@ -38,6 +38,7 @@ export function BrowseResultsShell({
   if (isEmpty) {
     return (
       <EmptyState
+        kind="search"
         title={emptyTitle}
         body={emptyBody}
         ctaLabel={emptyActionLabel}

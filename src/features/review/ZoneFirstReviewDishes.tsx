@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
-import { AppText, Button } from "@/components/ui";
+import { ReviewPickRow } from "@/components/review/ReviewFirstList";
+import { AppText } from "@/components/ui";
 import type { CatalogRawDishCard } from "@/lib/services/catalog";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { useHungryTheme } from "@/theme";
@@ -52,11 +53,11 @@ export function ZoneFirstReviewDishes({
         Tried something in Jurong West?
       </AppText>
       {dishes.map((dish) => (
-        <Button
+        <ReviewPickRow
           key={dish.id}
-          label={`${dish.name} · ${dish.venueName}`}
-          accessibilityLabel={`Add ${dish.name} from ${dish.venueName}`}
-          variant="secondary"
+          title={dish.name}
+          subtitle={dish.venueName}
+          accessibilityLabel={`Review ${dish.name} from ${dish.venueName}`}
           onPress={() => onReview(dish)}
         />
       ))}

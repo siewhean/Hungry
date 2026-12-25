@@ -47,3 +47,13 @@ test("explainDishForPalate explains mild preference clearly", () => {
   assert.equal(result.headline, "Mild, easy on the spice");
   assert.deepEqual(result.chips, ["Mild spice"]);
 });
+
+test("a dish nobody has rated is never called popular or highly rated", () => {
+  const untagged = { ...LAKSA, tasteConfidence: 0 };
+  const headline = (dish: Partial<typeof LAKSA>) =>
+    explainDishForPalate({ ...untagged, ...dish }, SPICY_USER).headline;
+  assert.equal(headline({ rating: 0, reviewCount: 0 }), "Worth a first try");
+  assert.equal(headline({ rating: 4.5, reviewCount: 0 }), "Worth a first try");
+  assert.equal(headline({ rating: 4.2, reviewCount: 4 }), "Highly rated by diners");
+  assert.equal(headline({ rating: 4.7, reviewCount: 42 }), "Top-rated crowd favourite");
+});

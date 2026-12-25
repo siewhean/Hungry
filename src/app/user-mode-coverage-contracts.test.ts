@@ -7,7 +7,6 @@ import {
   assertSourceIncludes,
   readHomeSource,
   readRepoFile,
-  segmentBetween,
 } from "@/test/sourceContracts";
 
 test("user auth and onboarding flows cover account, taste, dietary, and location state", () => {
@@ -166,7 +165,7 @@ test("discover routes diners to details, opens the map from a toggle, and search
     [
       /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/,
       /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/,
-      /accessibilityLabel=\{cardAccessibilityLabel\(mode, item\)\}/,
+      /accessibilityLabel=\{cardAccessibilityLabel\(mode, labelled\)\}/,
       /type: "search_query"/,
       /type: "dish_result_click"/,
     ],
@@ -190,11 +189,6 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
   const dishDetail = readRepoFile("src/app/screens/detail/DishDetailScreenV2.tsx");
   const stallDetail = readRepoFile("src/app/screens/detail/StallDetailScreen.tsx");
   const discover = readHomeSource();
-  const userModeStallPress = segmentBetween(
-    discover,
-    'buttonId: "vertical_stall_showcase_card"',
-    'navigation.navigate("MapZoomedIn"',
-  );
 
   assertSourceIncludes(
     dishDetail,
@@ -213,8 +207,7 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
       /const streetAddress = \[/,
       /import \{ StallLogoMark \} from "@\/components\/stall\/StallLogoMark"/,
       /logoUrl=\{sanitizeCatalogImageUrl\(venue\.logoUrl\)\}/,
-      /<AppText variant="micro" tone="muted"[^>]*>\s*Address\s*<\/AppText>/,
-      /\{streetAddress\}/,
+      /label: "Address",\s*value: streetAddress,/,
       /Loading stall/,
       /<AppText variant="h2">Menu<\/AppText>/,
       /const \[visibleMenuItemCount, setVisibleMenuItemCount\] = useState\(INITIAL_MENU_ITEM_COUNT\)/,
@@ -249,10 +242,7 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
     ],
     "StallDetailScreen removed map/cart/rating/fade regressions",
   );
-  assert.match(
-    userModeStallPress,
-    /navigation\.navigate\("StallDetail", \{ venueId: card\.venue\.id \}\)/,
-  );
+  assert.match(discover, /navigation\.navigate\("StallDetail", \{ venueId: item\.venue\.id \}\)/);
 });
 
 test("review tab covers loading state, review cards, and bite card icon/sheet boundaries", () => {
@@ -263,14 +253,13 @@ test("review tab covers loading state, review cards, and bite card icon/sheet bo
     reviewFeed,
     [
       // The skeleton follows the real fetch, not a setTimeout(0) flag.
-      /useDelayedLoadingSkeleton\(isServiceFeedLoading, 0\)/,
+      /useDelayedLoadingSkeleton\(isServiceFeedLoading, 300\)/,
       /ReviewFeedSkeleton/,
-      // Round 6: a photo grid; a tap opens the review, a long press reports or blocks.
-      /<ReviewTile/,
+      // One readable card per review; a tap opens it, a long press reports or blocks.
+      /<ReviewFeedCard/,
       /onLongPress=\{handleSafetyPress\}/,
-      /numColumns=\{GRID_COLUMNS\}/,
     ],
-    "review feed photo grid",
+    "review feed cards",
   );
   assertSourceExcludes(
     reviewFeed,
@@ -405,8 +394,7 @@ test("profile surfaces keep own and other-user layouts linked while hiding taste
   assertSourceIncludes(
     profileHome,
     [
-      /<BaoAvatarStill look=\{equippedBaoLook\}/,
-      /avatarInitials/,
+      /<Avatar name=\{profile\.displayName\} uri=\{profile\.avatarUrl\}/,
       /<AppText[^>]*variant=\{compactTasteHeader \? "h3" : "h2"\}[^>]*numberOfLines=\{1\}[^>]*>\s*Taste Fingerprint\s*<\/AppText>/,
       /key: "reviews",/,
       /key: "saved",/,

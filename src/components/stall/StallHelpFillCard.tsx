@@ -1,18 +1,21 @@
 import { View } from "react-native";
 
-import { AppText, Button, Card } from "@/components/ui";
+import { AppText } from "@/components/ui";
+import { AppSymbol } from "@/components/ui/AppSymbol";
+import { StallRows, type StallAboutRow } from "@/components/detail/StallAboutCard";
+import { HoursSymbol, WriteReviewSymbol } from "@/components/stall/stallSymbols";
 import { useHungryTheme } from "@/theme";
 
 type Props = {
   /** What the stall lacks, in the order the sentence names it: "menu", "hours", "reviews". */
   missing: readonly ("menu" | "hours" | "reviews")[];
+  /** Opens the review composer for this stall. */
+  onAddDish?: () => void;
   /** Menu or stall photo upload (a signed-in diner on a phone); left out otherwise. */
   onAddMenuPhoto?: () => void;
   isAddingMenuPhoto?: boolean;
   /** Opens the report page with "opening hours" picked. */
   onAddHours?: () => void;
-  /** Opens the review composer for this stall. */
-  onWriteReview?: () => void;
 };
 
 /** "menu", "menu or reviews", "menu, hours or reviews". */
@@ -22,43 +25,59 @@ function joinParts(parts: readonly string[]) {
 }
 
 /**
- * One card for a stall that has nothing yet, in place of a "No menu" card, an hours line and
- * a "No reviews" card in a row. Each button asks for one thing the diner may know.
+ * One block for a stall that has nothing yet, in place of a "No menu" card, an hours line and
+ * a "No reviews" card in a row. Each row asks for one thing the diner may know.
  */
 export function StallHelpFillCard({
   missing,
+  onAddDish,
   onAddMenuPhoto,
   isAddingMenuPhoto = false,
   onAddHours,
-  onWriteReview,
 }: Props) {
-  const { spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
+  const rows: StallAboutRow[] = [];
+  if (onAddDish) {
+    rows.push({
+      id: "dish",
+      label: "Add a dish you ate",
+      icon: <WriteReviewSymbol color={palette.orange} size={20} />,
+      accessibilityLabel: "Add a dish you ate",
+      onPress: onAddDish,
+      testID: "stall-empty-add-dish",
+    });
+  }
+  if (onAddMenuPhoto) {
+    const label = isAddingMenuPhoto ? "Uploading..." : "Add a menu photo";
+    rows.push({
+      id: "menu-photo",
+      label,
+      icon: <AppSymbol name="camera" color={palette.orange} size={20} />,
+      accessibilityLabel: label,
+      disabled: isAddingMenuPhoto,
+      onPress: onAddMenuPhoto,
+    });
+  }
+  if (onAddHours) {
+    rows.push({
+      id: "hours",
+      label: "Add opening hours",
+      icon: <HoursSymbol color={palette.orange} size={20} />,
+      accessibilityLabel: "Add opening hours",
+      onPress: onAddHours,
+    });
+  }
   return (
-    <Card testID="stall-help-fill-card" style={{ gap: spacing[4], padding: spacing[4] }}>
+    <View testID="stall-help-fill-card" style={{ gap: spacing[3] }}>
       <View style={{ gap: spacing[1] }}>
-        <AppText variant="h3" accessibilityRole="header">
-          Help us fill this in
+        <AppText variant="h2" accessibilityRole="header">
+          Been here?
         </AppText>
         <AppText variant="body" tone="secondary">
-          {`No ${joinParts(missing)} yet. Know this stall?`}
+          {`No ${joinParts(missing)} yet.${rows.length > 0 ? " Help the next diner." : ""}`}
         </AppText>
       </View>
-      <View style={{ gap: spacing[2] }}>
-        {onAddMenuPhoto ? (
-          <Button
-            label={isAddingMenuPhoto ? "Uploading..." : "Add a menu/stall photo"}
-            variant="secondary"
-            disabled={isAddingMenuPhoto}
-            onPress={onAddMenuPhoto}
-          />
-        ) : null}
-        {onAddHours ? (
-          <Button label="Add opening hours" variant="secondary" onPress={onAddHours} />
-        ) : null}
-        {onWriteReview ? (
-          <Button label="Write the first review" variant="secondary" onPress={onWriteReview} />
-        ) : null}
-      </View>
-    </Card>
+      {rows.length > 0 ? <StallRows rows={rows} /> : null}
+    </View>
   );
 }

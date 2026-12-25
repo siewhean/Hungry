@@ -279,17 +279,17 @@ function useEmptyStall() {
   return empty;
 }
 
-test("R4-STALL-1: an empty stall shows one 'Help us fill this in' card, not three empty cards", async () => {
+test("R4-STALL-1: an empty stall shows one 'Been here?' card, not three empty cards", async () => {
   useEmptyStall();
   const view = await openStall(EMPTY_STALL);
   assert.ok(view.container.querySelector('[data-testid="stall-help-fill-card"]'), "the card");
-  assert.match(view.text(), /Help us fill this in/);
+  assert.match(view.text(), /Been here\?/);
   assert.match(view.text(), /No menu, hours or reviews yet/);
   assert.doesNotMatch(view.text(), /No menu available for this stall yet/);
   assert.doesNotMatch(view.text(), /No community reviews yet/);
   assert.ok(!view.findByText("Menu"), "no empty Menu heading");
   assert.ok(!view.findByText("Reviews"), "no empty Reviews heading");
-  assert.ok(view.findByText("Add a dish you ate here"));
+  assert.ok(view.findByText("Add a dish you ate"));
   assert.ok(view.findByText("Add opening hours"));
 });
 
@@ -318,7 +318,7 @@ test("R4-STALL-1: Add opening hours opens the opening hours page", async () => {
 test("R4-STALL-1: Add a dish opens the composer for this stall", async () => {
   useEmptyStall();
   const view = await openStall(EMPTY_STALL);
-  await view.press(view.findByText("Add a dish you ate here"));
+  await view.press(view.findByText("Add a dish you ate"));
   const call = view.navigation.calls.find((entry) => entry.method === "navigate");
   assert.deepEqual(call?.args, [
     "ReviewStack",
@@ -543,7 +543,7 @@ test("R4-STALL-8: the rating pill names what it counts and is a button", async (
   await view.press(pill);
 });
 
-test("R4-STALL-10: with a phone number, Call sits above the menu", async () => {
+test("R4-STALL-10: with a phone number, Call is a row in About, after the menu", async () => {
   withDiscovery({
     getPublicMerchantProfile: async () => ({
       outletId: "o1",
@@ -555,14 +555,14 @@ test("R4-STALL-10: with a phone number, Call sits above the menu", async () => {
   });
   const view = await openStall();
   const calls = Array.from(view.container.querySelectorAll('[aria-label^="Call "]'));
-  assert.ok(calls.length >= 1, "a Call button renders");
+  assert.equal(calls.length, 1, "one Call button renders");
   const menuHeading = Array.from(view.container.querySelectorAll("div, h1, h2, h3")).find(
     (node) => node.children.length === 0 && node.textContent?.trim() === "Menu",
   );
   assert.ok(menuHeading, "the Menu heading renders");
   assert.ok(
-    calls[0].compareDocumentPosition(menuHeading) & window.Node.DOCUMENT_POSITION_FOLLOWING,
-    "the first Call comes before the Menu heading",
+    calls[0].compareDocumentPosition(menuHeading) & window.Node.DOCUMENT_POSITION_PRECEDING,
+    "the food comes first",
   );
 });
 

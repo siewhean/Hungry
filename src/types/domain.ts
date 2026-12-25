@@ -283,6 +283,11 @@ export interface DishSummary {
   buildingType?: string;
   /** Main, Side, Drink or Dessert & bakery; only the dish search returns it. */
   course?: string;
+  /**
+   * How good a meal this is for the time of day (0-1): everyday dish, photo, distance, price. Only
+   * Home's meal picks carry it, so a dish without one is not known to suit the time of day.
+   */
+  mealScore?: number;
   /** Cuisine tags of the dish and its stall; only the dish search returns them. */
   cuisineTags?: string[];
   imageUrl: string;
@@ -589,6 +594,8 @@ export interface StallPost {
   venueName?: string;
   venueUnitNumber?: string;
   buildingName?: string;
+  /** The author's stars for the dish; undefined when they gave none. */
+  rating?: number;
 }
 
 export interface SearchHistoryEntry {

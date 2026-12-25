@@ -21,6 +21,7 @@ export function OfflineStateScreen() {
   return (
     <Screen title="Offline mode">
       <EmptyState
+        kind="offline"
         title="You're offline"
         body="Content you already opened stays visible. Reconnect to post reviews, save dishes or load new results."
       />

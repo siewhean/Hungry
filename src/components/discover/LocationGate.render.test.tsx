@@ -21,7 +21,7 @@ afterEach(async () => {
   useLocationStore.setState({ grantLocation: originalGrant });
 });
 
-const gate = (props: { compact?: boolean } = {}) =>
+const gate = (props: { row?: boolean } = {}) =>
   function Gate() {
     return (
       <LocationGate
@@ -82,11 +82,11 @@ test("a location read that throws is reported and shown as a failure", async () 
   assert.match(view.text(), /couldn't get your location/i);
 });
 
-test("the compact card keeps both choices and swaps its text on failure", async () => {
+test("the slim map row keeps both choices and swaps its text on failure", async () => {
   useLocationStore.setState({ grantLocation: async () => false });
-  const view = await renderScreen(gate({ compact: true }) as never, { name: "Gate" });
+  const view = await renderScreen(gate({ row: true }) as never, { name: "Gate" });
   assert.ok(view.findByText("Use my location"));
-  assert.ok(view.findByText("Search for a place"));
+  assert.ok(view.findByText("Needs a place."));
   await view.press(view.findByText("Use my location"));
   await view.settle();
   assert.match(view.text(), /couldn't get your location/i);

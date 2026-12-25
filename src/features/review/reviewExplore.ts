@@ -25,6 +25,9 @@ function isNearYou(meters: number | undefined): boolean {
   return meters !== undefined && meters <= NEAR_YOU_MAX_METERS;
 }
 
+/** A chip that leads to one review is not a filter, so a value needs at least this many. */
+const MIN_REVIEWS_PER_CHIP = 2;
+
 /** Most common values first, ties in A-Z order, at most `limit`. */
 function topValues(values: string[], limit: number): string[] {
   const counts = new Map<string, number>();
@@ -32,6 +35,7 @@ function topValues(values: string[], limit: number): string[] {
     if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
   }
   return [...counts.entries()]
+    .filter(([, count]) => count >= MIN_REVIEWS_PER_CHIP)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, limit)
     .map(([value]) => value);

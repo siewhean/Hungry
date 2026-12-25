@@ -17,7 +17,7 @@
 import { decideTasteScore } from "@/features/discovery/decideForMeCandidates";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { normalizeFoodType } from "@/lib/ai/foodHistory";
-import { canShowTastePercent } from "@/lib/ai/tasteTrust";
+import { tasteTrust } from "@/lib/ai/tasteTrust";
 import { getSingaporeMinutes, type OpenState } from "@/utils/operatingHours";
 import type { DishDetail, DishSummary, TasteVector } from "@/types/domain";
 
@@ -117,6 +117,9 @@ export function normalizeDishName(name: string): string {
 const TASTE_AXES: (keyof TasteVector)[] = ["spicy", "rich", "sweet", "sour", "salty", "aromatic"];
 /** Both the diner and the dish sit at or above this on an axis for it to count as a shared taste. */
 export const STRONG_TASTE_AXIS = 6.5;
+/** "Popular" needs this many ratings and this average. */
+const POPULAR_MIN_REVIEWS = 5;
+const POPULAR_MIN_RATING = 4;
 
 export interface DecideReasonContext {
   /** Dishes the diner saved (favourites), newest first. */
@@ -124,7 +127,7 @@ export interface DecideReasonContext {
   /** Dishes the diner liked (food history), newest first. */
   liked: DishSummary[];
   tasteVector: TasteVector;
-  /** A trusted taste profile (hasTrustedTasteProfile). Without one, picks are "Popular near you". */
+  /** A trusted taste profile (hasTrustedTasteProfile). Without one, no taste reason is given. */
   hasTasteProfile: boolean;
   /** The deck placed this dish as a "new for you" exploration pick. */
   isExploration: boolean;
@@ -139,7 +142,8 @@ function isSimilar(dish: DishSummary, other: DishSummary): boolean {
 /**
  * Why this card was picked, from real signals only, in this order: an exploration pick says it is
  * new; a dish like one the diner saved or liked names that dish; a trusted taste match names the
- * shared strong axes (verified dish tags only); a diner with no profile sees "Popular near you".
+ * shared strong axes (an estimated dish says "likely"); then a dish diners rate well says so. With
+ * none of these the chip says only what is always true of the deck: the stall is close.
  */
 export function decideReasonChip(dish: DishSummary, context: DecideReasonContext): string {
   if (context.isExploration) {
@@ -158,7 +162,8 @@ export function decideReasonChip(dish: DishSummary, context: DecideReasonContext
       ? "You liked this before"
       : `Like the ${likedLike.name.toLowerCase()} you liked`;
   }
-  if (context.hasTasteProfile && canShowTastePercent(dish)) {
+  const trust = tasteTrust(dish);
+  if (context.hasTasteProfile && trust !== "unknown") {
     const shared = TASTE_AXES.filter(
       (axis) =>
         context.tasteVector[axis] >= STRONG_TASTE_AXIS &&
@@ -166,10 +171,13 @@ export function decideReasonChip(dish: DishSummary, context: DecideReasonContext
     )
       .sort((a, b) => context.tasteVector[b] - context.tasteVector[a])
       .slice(0, 2);
+    if (shared.length > 0 && trust === "estimated") return "Likely your taste";
     if (shared.length === 2) return `You like ${shared[0]} and ${shared[1]}`;
     if (shared.length === 1) return `You like it ${shared[0]}`;
   }
-  return context.hasTasteProfile ? "Close by and a good fit" : "Popular near you";
+  return (dish.reviewCount ?? 0) >= POPULAR_MIN_REVIEWS && (dish.rating ?? 0) >= POPULAR_MIN_RATING
+    ? "Popular near you"
+    : "Close to you";
 }
 
 // ---------------------------------------------------------------------------------------------

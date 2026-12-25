@@ -119,3 +119,26 @@ test("a reset request the auth server refuses gives the same answer, and a bad c
   assert.equal(response.status, 400);
   assert.deepEqual(called, ["POST /auth/v1/recover", "POST /auth/v1/token"]);
 });
+
+test("a reset password shorter than the auth server's 10 characters is refused before any auth call", async (context) => {
+  const savedFetch = globalThis.fetch;
+  context.after(() => {
+    globalThis.fetch = savedFetch;
+  });
+  const called: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    called.push(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`);
+    return Response.json({}, { status: 400 });
+  };
+
+  const { POST: completeReset } = await import("../src/app/api/merchant/reset-password/route");
+  const response = await completeReset(
+    merchantRequest(
+      "/api/merchant/reset-password",
+      { password: "ninechars" },
+      "hungry_merchant_recovery_verifier=verifier; hungry_merchant_recovery_code=code",
+    ),
+  );
+  assert.equal(response.status, 400);
+  assert.deepEqual(called, []);
+});

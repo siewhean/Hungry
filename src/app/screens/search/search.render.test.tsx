@@ -51,7 +51,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  cleanup();
+  await cleanup();
   restore?.();
   restore = undefined;
   setExperimentFlagSource(undefined);
@@ -139,12 +139,12 @@ test("place-scoped results name the place and offer no radius widening (SEARCH-X
   assert.match(view.text(), /Top rated/);
 });
 
-test("browsing near the user still offers to widen, and the summary says within 3 km", async () => {
+test("browsing near the user still offers to widen, and with location off the summary names central Singapore", async () => {
   stubCatalog({ listDishes: async () => page<CatalogRawDishCard>([]) });
   const view = await renderResults({ browseMode: "dishes" });
-  assert.match(view.text(), /No dishes within 3 km/);
+  assert.match(view.text(), /No dishes near central Singapore/);
   assert.ok(view.findByText("Search all of Singapore"));
-  assert.match(view.text(), /Nearest/, "Best match without text is shown as Nearest");
+  assert.match(view.text(), /Nearest to centre/, "Best match without text is shown as Nearest");
   // SEARCH-16: the mode switch is a tablist of tabs; sort options are radios.
   const tabs = view.container.querySelectorAll('[role="tab"]');
   assert.deepEqual(
@@ -477,10 +477,11 @@ test("one note shows at a time and dismissing it brings up the next; location is
   assert.doesNotMatch(view.text(), /MUIS/);
   assert.equal(view.findByText(/more$/), null);
   // The location note is one compact chip in the rail, not a line of text.
-  assert.doesNotMatch(view.text(), /central Singapore/);
   assert.ok(view.findByTestId("search-location-chip"));
-  assert.match(view.text(), /Location off/);
-  assert.ok(view.findByLabel(/Turn on location$/));
+  assert.match(view.text(), /Use my location/);
+  // Nothing on the page claims a distance or a radius from the diner while location is off.
+  assert.match(view.text(), /1 dish near central Singapore/);
+  assert.doesNotMatch(view.text(), /\d (km|m)\b|within 3 km/);
   await view.press(view.findByLabel("Dismiss notes"));
   assert.equal(view.findByTestId("search-offline-copy"), null);
   assert.match(view.text(), /MUIS/);
@@ -621,19 +622,14 @@ test("a signed-in diner's palate and diet go with the first letter; the grid say
   }
 });
 
-for (const [width, cardWidth] of [
-  [320, "160px"],
-  [390, "195px"],
-] as const) {
-  test(`at ${width} wide the cells share the full width edge to edge and the search row keeps Filters (SR4-6)`, async () => {
+for (const width of [320, 390]) {
+  test(`at ${width} wide the search row keeps Filters (SR4-6)`, async () => {
     resizeWindow(width);
     try {
       stubCatalog({ listDishes: async () => page([dishCard("1")]), listPlaces: async () => [] });
       const view = await renderResults({ browseMode: "dishes" });
       await wait(400);
-      const card = view.findByLabel(/^Dish 1,/);
-      assert.ok(card, "a card");
-      assert.equal(card.parentElement?.style.width, cardWidth);
+      assert.ok(view.findByLabel(/^Dish 1,/), "a card");
       const row = view.findByTestId("search-sticky-row");
       assert.ok(row?.contains(view.findByLabel(/^Filters and sort/)));
     } finally {
@@ -1888,35 +1884,31 @@ test("SR5-6: the other tab's button switches to it", async () => {
   assert.ok(view.findByLabel(/^Laksa House v1/));
 });
 
-test("the browse grid is edge to edge: half-screen cells, no rounded bordered cards, equal text blocks", () => {
+test("results are one column of rows, the same with or without a photo", async () => {
+  stubCatalog({
+    listDishes: async () =>
+      page([{ ...dishCard("1"), imageUrl: "https://example.com/1.jpg" }, dishCard("2")]),
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  await wait(400);
+  for (const id of ["1", "2"]) {
+    const row = view.findByTestId(`search-card-dishes-${id}`);
+    assert.ok(row, `row ${id}`);
+    // The heart is beside the row's button: a button inside a button is invalid HTML on web.
+    assert.equal(row.querySelector('button, [role="button"]'), null);
+  }
   const results = readFileSync("src/app/screens/search/SearchResultsScreen.tsx", "utf8");
-  assert.match(results, /const itemWidth = width \/ 2;/);
-  // Every cell is the shared picture card, a fixed height taller than it is wide.
-  assert.match(results, /height: itemWidth \* PHOTO_GRID_CARD_RATIO/);
-  const card = results.slice(
-    results.indexOf("const RawCatalogCard"),
-    results.indexOf("const MODE_LABELS"),
-  );
-  assert.doesNotMatch(card, /componentRadii\.card|borderRadius: componentRadii/);
-  assert.doesNotMatch(card, /borderWidth: 1/, "the cell has no card outline");
-  const list = results.slice(
-    results.indexOf("numColumns={2}"),
-    results.indexOf("renderItem={renderItem}"),
-  );
-  assert.doesNotMatch(
-    list,
-    /paddingHorizontal|contentContainerStyle/,
-    "the list has no side padding",
-  );
+  assert.doesNotMatch(results, /numColumns/);
 });
 
 test("SR5-3: cards press down 0.97 over 120 ms (PressableScale) and list rows highlight", () => {
   const results = readFileSync("src/app/screens/search/SearchResultsScreen.tsx", "utf8");
   const home = readFileSync("src/app/screens/search/DishSearchScreen.tsx", "utf8");
-  const photoCard = readFileSync("src/components/discover/PhotoGridCard.tsx", "utf8");
-  assert.match(photoCard, /<PressableScale/);
-  assert.match(results, /<PhotoGridCard[\s\S]*?testID=\{`search-card-/);
-  assert.match(home, /<PressableScale[\s\S]*?accessibilityLabel=\{`View \$\{dish\.name\}/);
+  const row = readFileSync("src/components/search/SearchResultRow.tsx", "utf8");
+  assert.match(row, /<PressableScale/);
+  assert.match(results, /<SearchResultRow[\s\S]*?testID=\{`search-card-/);
+  assert.match(home, /<SearchResultRow[\s\S]*?accessibilityLabel=\{`View \$\{dish\.name\}/);
   assert.match(home, /style=\{\(\{ pressed \}\) => rowStyle\(pressed\)\}/);
   const pressable = readFileSync("src/components/ui/PressableScale.tsx", "utf8");
   assert.match(pressable, /PRESS_SCALE = 0\.97/);

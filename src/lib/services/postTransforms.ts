@@ -37,6 +37,7 @@ export function biteToStallPost(
     venueName: bite.venueName || undefined,
     venueUnitNumber: bite.unitNumber || undefined,
     buildingName: bite.buildingName || undefined,
+    rating: bite.rating || undefined,
     createdAt: bite.createdAt,
     publishedStatus: "published",
     visibility: "public",

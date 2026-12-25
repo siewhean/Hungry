@@ -249,6 +249,7 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
       return (
         <Screen title="Post">
           <EmptyState
+            kind="error"
             title="Couldn't load this post"
             body="Check your connection and try again."
             ctaLabel="Try again"

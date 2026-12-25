@@ -55,6 +55,7 @@ export function FeedStateView({
       }}
     >
       <EmptyState
+        kind={state === "error" ? "error" : undefined}
         title={title ?? (state === "error" ? "Unable to load feed" : "Nothing to show")}
         body={
           body ??

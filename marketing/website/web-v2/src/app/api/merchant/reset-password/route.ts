@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await readJsonObject(request);
     const password = getStringField(body, "password", {
-      min: 8, max: 1024, required: true, transform: "none",
+      min: 10, max: 1024, required: true, transform: "none",
     })!;
     const accessToken = await exchangePasswordRecoveryCode(code, verifier);
     await getMerchantPortalOverview(accessToken);

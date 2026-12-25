@@ -44,10 +44,14 @@ test.describe("settings page walk", () => {
       page.on("pageerror", (error) => problems.push(error.message));
       await openSettings(page, width);
 
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow).toBeLessThanOrEqual(0);
+      // Polled: the page is wider for a moment while it settles after the resize to phone width.
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+        )
+        .toBeLessThanOrEqual(0);
 
       await expect(page.getByRole("button", { name: /^Edit profile, / })).toBeVisible();
       for (const title of [

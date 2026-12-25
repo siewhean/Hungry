@@ -121,10 +121,9 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   assert.match(grid, /accessibilityLabel=\{`Sort by, \$\{sortLabel\}`\}/);
   assert.match(grid, /describeResultsSummary\(\{\s*count: matchCount,\s*mode,/);
   // M5/M6: card line, rating pill, full spoken label, result announcement.
-  assert.match(grid, /<PhotoGridCard/);
-  assert.match(grid, /chipLabel=\{chipLabel\}/);
+  assert.match(grid, /<SearchResultRow/);
   assert.match(grid, /ratingPillText\(dish\.rating, dish\.reviewCount\)/);
-  assert.match(grid, /accessibilityLabel=\{cardAccessibilityLabel\(mode, item\)\}/);
+  assert.match(grid, /accessibilityLabel=\{cardAccessibilityLabel\(mode, labelled\)\}/);
   assert.match(
     grid,
     /AccessibilityInfo\.announceForAccessibility\(describeMatchCount\(count, mode\)\)/,
@@ -147,7 +146,7 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   assert.match(grid, /maxLength=\{CATALOG_QUERY_MAX_CHARS\}/);
   // L10: the location-off note offers to turn location on (there is no area picker).
   assert.doesNotMatch(grid, /ManualLocationPicker/);
-  assert.match(grid, /Turn on location/);
+  assert.match(grid, /label="Use my location"/);
   // L12: one stable press handler; the live query is read from a ref when a card is tapped.
   assert.match(grid, /onOpen=\{handleOpen\}/);
   assert.match(grid, /queryRef\.current \|\| undefined/);
@@ -243,7 +242,11 @@ test("SR4 re-audit: Search home fits a 320 screen and a failed featured photo sh
   // A web <input> keeps its default width unless it may shrink; at 320 it pushed the page 21pt sideways.
   assert.match(source, /<View style=\{\{ flex: 1, minWidth: 0 \}\}>\s*<Input/);
   assert.match(source, /style=\{\{ minHeight: 48, minWidth: 0, paddingVertical: 0 \}\}/);
-  assert.match(source, /fallback=\{<FeaturedDishPlaceholder \/>\}/);
+  assert.match(source, /<SearchResultRow/);
+  assert.match(
+    read("src/components/search/SearchResultRow.tsx"),
+    /onError=\{\(\) => setFailedUrl\(photo\)\}/,
+  );
 });
 
 test("SR4 timing: stall text search picks candidates from indexed lookups, one set per word", () => {
