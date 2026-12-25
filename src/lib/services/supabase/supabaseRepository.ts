@@ -4,6 +4,7 @@ import {
 } from "@/lib/services/supabase/catalogInvalidationBus";
 import { repairCatalogueText } from "@/lib/services/catalogText";
 import { stripDeliveryPriceNote } from "@/features/detail/dishDescription";
+import { discoverSnapshotGeneration } from "@/features/discover/discoverSnapshotCache";
 import { toHalalStatus, toPriceBasis } from "@/features/detail/priceBasis";
 import { runRecommendationPipeline } from "@/lib/ai/tasteEngine";
 import { getDistanceMetersFromBuildingId } from "@/lib/geo/distance";
@@ -1423,14 +1424,17 @@ function addHomeMealPicks(feed: DiscoveryLocationFeed, rows: Row[]): DiscoveryLo
   };
 }
 
-/** Share a critical read only within the account and project that started it. */
+/**
+ * Share a critical read only within the account and project that started it, and only until the
+ * saved Home results are cleared: a read sent after a catalog change must not join an older one.
+ */
 export async function listDiscoveryFeedByLocationViaRpc(
   request: DiscoveryLocationFeedRequest,
 ): Promise<DiscoveryLocationFeed> {
   const scope = catalogRequestScope();
   return shareInFlight(
     getSupabaseClient(),
-    `feed:${scope}:${JSON.stringify(request)}`,
+    `feed:${scope}:${discoverSnapshotGeneration()}:${JSON.stringify(request)}`,
     async () => {
       const mealPicks = readHomeMealPicks(request);
       const rows = await strictCatalogRows(
