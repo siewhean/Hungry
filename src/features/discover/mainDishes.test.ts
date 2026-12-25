@@ -97,6 +97,7 @@ test("Home filters its dish rows and catalogue pages through the main-dish rules
   const source = readRepoFile("src/app/screens/discover/DiscoverHomeScreen.tsx");
   assert.match(source, /chipsAskForNonMains\(deferredDiscoverChipIds\)/);
   assert.match(source, /keepMealDishes\(areaBites, readBiteKind, showsNonMains\)/);
-  // Every row's catalogue pages go through appendRankedPagesTail.
-  assert.match(source, /page\.filter\(\(bite\) => isMainDish\(\{ name: bite\.dishName \}\)\)/);
+  // Every food-first catalogue rail goes through appendRankedPagesTail, which drops non-mains.
+  assert.match(source, /coursePolicy === "foodFirst" && !showsNonMains/);
+  assert.match(source, /rawPage\.filter\(\(bite\) => isMainDish\(\{ name: bite\.dishName \}\)\)/);
 });

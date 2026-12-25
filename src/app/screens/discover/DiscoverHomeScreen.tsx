@@ -76,6 +76,7 @@ import { stallBuildingLabel } from "@/features/detail/stallLocation";
 import { getDiscoverAreaCountLabel } from "@/features/discover/areaCount";
 import { useAreaVenueCount } from "@/features/discover/useAreaVenueCount";
 import { getFoodFamilyKey } from "@/features/discover/dishCourse";
+import { chipsAskForNonMains, isMainDish } from "@/features/discover/mainDishes";
 import { appendRailTail, RAIL_PAGE_SIZE, RAIL_POOL_SIZE } from "@/features/discover/railPaging";
 import { saveRailHandoff } from "@/features/discover/railHandoff";
 import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useEndlessDishRail";
@@ -84,7 +85,6 @@ import {
   recommendBites,
   type CoursePolicy,
 } from "@/lib/ai/recommendationEngine";
-import { chipsAskForNonMains, isMainDish } from "@/features/discover/mainDishes";
 import { hasMealPicks, keepMealDishes } from "@/features/discover/mealPicks";
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
 import { orderHawkerClassics } from "@/features/discover/hawkerClassics";
@@ -1445,13 +1445,13 @@ export function DiscoverHomeScreen({
       coursePolicy: CoursePolicy = "foodFirst",
     ) => {
       if (!pages.length) return rail;
-      const filteredPages = pages.map((page) => {
-        // Sides, desserts and drinks stay out of the scrolled-in dishes too.
-        const mains =
+      const filteredPages = pages.map((rawPage) => {
+        // Food-first rows keep catalogue sides, desserts and drinks out unless a chip asks for them.
+        const page =
           coursePolicy === "foodFirst" && !showsNonMains
-            ? page.filter((bite) => isMainDish({ name: bite.dishName }))
-            : page;
-        const chipFiltered = isDiscoverFiltering ? filterDiscoverBites([...mains]) : mains;
+            ? rawPage.filter((bite) => isMainDish({ name: bite.dishName }))
+            : rawPage;
+        const chipFiltered = isDiscoverFiltering ? filterDiscoverBites([...page]) : page;
         return hasV3Preferences
           ? chipFiltered.filter((bite) => !isBiteSuppressedByV3(bite))
           : chipFiltered;
