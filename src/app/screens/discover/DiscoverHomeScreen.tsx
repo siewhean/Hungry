@@ -76,6 +76,7 @@ import { stallBuildingLabel } from "@/features/detail/stallLocation";
 import { getDiscoverAreaCountLabel } from "@/features/discover/areaCount";
 import { useAreaVenueCount } from "@/features/discover/useAreaVenueCount";
 import { getFoodFamilyKey } from "@/features/discover/dishCourse";
+import { chipsAskForNonMains, isMainDish, keepMainDishes } from "@/features/discover/mainDishes";
 import { appendRailTail, RAIL_PAGE_SIZE, RAIL_POOL_SIZE } from "@/features/discover/railPaging";
 import { saveRailHandoff } from "@/features/discover/railHandoff";
 import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useEndlessDishRail";
@@ -545,17 +546,35 @@ export function DiscoverHomeScreen({
 
   const isLateNightMakanVisible = isLateNightHour(currentHour);
   const areaVenueIds = useMemo(() => new Set(areaVenues.map((venue) => venue.id)), [areaVenues]);
+  // Home's dish rows lead with proper dishes; sides, desserts and drinks come back only when a
+  // Dessert or Drinks chip asks for them.
+  const showsNonMains = chipsAskForNonMains(deferredDiscoverChipIds);
+  const feedCourseByDishId = useMemo(
+    () => new Map(supabaseFeedResults.map(({ dish }) => [dish.id, dish.course])),
+    [supabaseFeedResults],
+  );
+  const readBiteKind = useCallback(
+    (bite: Bite) => ({
+      name: bite.dishName,
+      course: feedCourseByDishId.get(bite.dishId),
+    }),
+    [feedCourseByDishId],
+  );
   const discoverBaseBites = useMemo(() => {
+    const inArea = (bite: Bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId);
     if (isSupabaseDataSource) {
-      return supabaseDiscoverBites.filter(
-        (bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId),
-      );
+      return keepMainDishes(supabaseDiscoverBites.filter(inArea), readBiteKind, showsNonMains);
     }
 
-    return getDiscoverBites(repository).filter(
-      (bite) => !areaVenueIds.size || areaVenueIds.has(bite.venueId),
-    );
-  }, [areaVenueIds, isSupabaseDataSource, repository, supabaseDiscoverBites]);
+    return keepMainDishes(getDiscoverBites(repository).filter(inArea), readBiteKind, showsNonMains);
+  }, [
+    areaVenueIds,
+    isSupabaseDataSource,
+    readBiteKind,
+    repository,
+    showsNonMains,
+    supabaseDiscoverBites,
+  ]);
   const biteDishLookup = isSupabaseDataSource ? repositoryLookup : repository;
   const allBiteCollections = useMemo(
     () =>
@@ -1421,7 +1440,12 @@ export function DiscoverHomeScreen({
       coursePolicy: CoursePolicy = "foodFirst",
     ) => {
       if (!pages.length) return rail;
-      const filteredPages = pages.map((page) => {
+      const filteredPages = pages.map((rawPage) => {
+        // Food-first rows keep catalogue sides, desserts and drinks out unless a chip asks for them.
+        const page =
+          coursePolicy === "foodFirst" && !showsNonMains
+            ? rawPage.filter((bite) => isMainDish({ name: bite.dishName }))
+            : rawPage;
         const chipFiltered = isDiscoverFiltering ? filterDiscoverBites([...page]) : page;
         return hasV3Preferences
           ? chipFiltered.filter((bite) => !isBiteSuppressedByV3(bite))
@@ -1456,6 +1480,7 @@ export function DiscoverHomeScreen({
       recentImpressions,
       sessionLikedFamilies,
       sessionSeed,
+      showsNonMains,
     ],
   );
   const quickBiteOrderedPages = useStablePageOrder(
