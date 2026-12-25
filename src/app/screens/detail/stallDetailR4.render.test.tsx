@@ -24,6 +24,10 @@ import { cleanup, render, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 import { readRepoFile } from "@/test/sourceContracts";
 
+const { Image } = require("expo-image") as {
+  Image: { prefetch: (url: string) => Promise<boolean> };
+};
+
 const STALL = "venue-tian-tian";
 const baseProvider = getServiceProvider();
 
@@ -607,4 +611,38 @@ test("Visited shows no spinner while the visit is stored: the box flips at once"
     /loading:[^\n]*(tryingInProgress|savingInProgress)/,
     "neither Visited nor Save ties its spinner to the write",
   );
+});
+
+test("the stall page loads its lead photo first, and only the next five menu rows ahead", async (t) => {
+  const photo = (n: number) => `https://cdn.example.sg/menu-${n}.jpg`;
+  const ahead: string[] = [];
+  t.mock.method(Image, "prefetch", async (url: string) => {
+    ahead.push(url);
+    return true;
+  });
+  const repo = getDataRepository();
+  const [base] = repo.listDishesByVenue(STALL);
+  const original = repo.listDishesByVenue;
+  repo.listDishesByVenue = () =>
+    Array.from({ length: 36 }, (_, n) => ({
+      ...base,
+      id: `menu-${n}`,
+      name: `Menu dish ${n}`,
+      imageUrl: photo(n),
+      gallery: [],
+    }));
+  restores.push(() => {
+    repo.listDishesByVenue = original;
+  });
+  const view = await openStall();
+  const lead = view.container.querySelector('[data-stub="expo-image.Image"][data-uri]');
+  assert.equal(lead?.getAttribute("data-priority"), "high", "the photo at the top goes first");
+  const grid = view.container.querySelector('[data-testid="stall-menu-grid"]')!;
+  const shown = Array.from(grid.querySelectorAll("[data-uri]"));
+  assert.equal(shown.length, 10, "five rows are drawn at first");
+  for (const image of shown) assert.equal(image.getAttribute("data-priority"), "high");
+  const menuAhead = ahead.filter((url) => url.includes("/menu-"));
+  assert.equal(menuAhead.length, 10, "five rows of two load ahead, not the whole menu");
+  const drawn = new Set(shown.map((image) => image.getAttribute("data-uri")));
+  assert.ok(menuAhead.every((url) => !drawn.has(url)));
 });

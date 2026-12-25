@@ -285,6 +285,8 @@ const RawCatalogCard = memo(function RawCatalogCard({
   );
 });
 
+const PHOTO_PREFETCH = { initial: 0, ahead: 5 };
+
 /** Rows sit apart from each other and from the screen edges; the list itself has no padding. */
 function ResultGap() {
   const { spacing } = useHungryTheme();
@@ -1500,10 +1502,12 @@ function RawCatalogBrowseGrid({
     tasteClusters,
   ]);
 
-  // Photos of the cards just below the screen load before the user scrolls to them.
-  const prefetchAhead = usePrefetchAhead(rows, (item) => [
-    mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow),
-  ]);
+  // The cards on screen ask for their own photos first; only the next few rows load ahead.
+  const prefetchAhead = usePrefetchAhead(
+    rows,
+    (item) => [mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow)],
+    PHOTO_PREFETCH,
+  );
   useEffect(() => {
     if (!openNowActive) return;
     const unread = venueIdsToRead(mode, items, openNowVenuesRef.current);

@@ -239,6 +239,7 @@ function reanimatedOverrides() {
 
 // FlashList needs native layout to render rows. Under jsdom it renders every row in order, with
 // the header, empty and footer components, so list contents can be read in a render test.
+// `el.__showRows(first, last)` reports those rows as the ones on screen.
 function flashListStub() {
   const asElement = (value) =>
     value == null ? null : React.isValidElement(value) ? value : React.createElement(value);
@@ -259,7 +260,19 @@ function flashListStub() {
     );
     return React.createElement(
       "div",
-      { "data-stub": "FlashList" },
+      {
+        "data-stub": "FlashList",
+        ref: (el) => {
+          if (el)
+            el.__showRows = (first, last) =>
+              props.onViewableItemsChanged?.({
+                viewableItems: data
+                  .slice(first, last + 1)
+                  .map((item, offset) => ({ item, index: first + offset, isViewable: true })),
+                changed: [],
+              });
+        },
+      },
       asElement(props.ListHeaderComponent),
       data.length ? rows : asElement(props.ListEmptyComponent),
       asElement(props.ListFooterComponent),
@@ -333,6 +346,7 @@ const imageStub = (props = {}) =>
     ...(props.source && typeof props.source === "object" && typeof props.source.uri === "string"
       ? { "data-uri": props.source.uri }
       : {}),
+    ...(props.priority ? { "data-priority": props.priority } : {}),
     ...(props.testID ? { "data-testid": props.testID } : {}),
     ref: (el) => {
       if (el)
