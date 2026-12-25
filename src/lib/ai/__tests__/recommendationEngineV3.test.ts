@@ -110,6 +110,7 @@ describe("recommendationEngine v3", () => {
       sessionHiddenFamilies: new Set(["chicken rice"]),
       sessionSeed: 0,
       reserveFresh: false,
+      mealSlot: "lunch",
     });
     assert.equal(res.bites[0].dishId, "d2");
   });
