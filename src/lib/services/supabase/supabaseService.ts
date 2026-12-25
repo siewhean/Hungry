@@ -64,7 +64,7 @@ import {
   getSupabaseClientForOwner,
   isSupabaseConfigured,
 } from "@/lib/services/supabase/client";
-import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
+import { shareInFlight, stopSharingRead } from "@/lib/services/supabase/shareInFlight";
 import {
   mapNetworkStallPicks,
   mapPlacePeople,
@@ -8695,8 +8695,11 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return;
+      // Reads sent during or after the delete must not join one that saw the old rows.
+      stopSharingRead(client, `food-history:${userId}`);
       const { error } = await client.from("user_dish_affinities").delete().eq("user_id", userId);
       if (error) throw error;
+      stopSharingRead(client, `food-history:${userId}`);
     },
 
     async getStallHistory() {
@@ -8745,8 +8748,10 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return;
+      stopSharingRead(client, `stall-history:${userId}`);
       const { error } = await client.from("user_stall_affinities").delete().eq("user_id", userId);
       if (error) throw error;
+      stopSharingRead(client, `stall-history:${userId}`);
     },
 
     async recordExplicitFeedback(feedback) {

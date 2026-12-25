@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { shareInFlight } from "./shareInFlight";
+import { shareInFlight, stopSharingRead } from "./shareInFlight";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -86,4 +86,23 @@ test("a failure reaches everyone who joined, and the next read tries again", asy
   await assert.rejects(first, /down/);
   await assert.rejects(second, /down/);
   assert.equal(await shareInFlight(scope, "fail", async () => 5), 5);
+});
+
+test("a read that is no longer shared cannot end or replace the one sent after it", async () => {
+  const scope = {};
+  const gates = [deferred<string>(), deferred<string>()];
+  let started = 0;
+  const read = () => shareInFlight(scope, "k", () => gates[started++].promise);
+  const old = read();
+  stopSharingRead(scope, "k");
+  stopSharingRead({}, "k");
+  const fresh = read();
+  assert.equal(started, 2, "the later read sends its own request");
+
+  gates[0].resolve("old");
+  assert.equal(await old, "old", "whoever joined the old one still gets its answer");
+  const joined = read();
+  assert.equal(started, 2, "the new request is still the shared one");
+  gates[1].resolve("new");
+  assert.deepEqual(await Promise.all([fresh, joined]), ["new", "new"]);
 });

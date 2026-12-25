@@ -10,6 +10,7 @@ import {
   peekSettledDiscoverFirstPage,
 } from "@/features/discover/feedCache";
 import {
+  discoverSnapshotGeneration,
   discoverSnapshotKey,
   hydrateDiscoverSnapshot,
   peekHydratedDiscoverSnapshot,
@@ -244,11 +245,12 @@ export function useLiveDiscoverFeed(
       };
     }
 
+    const generation = discoverSnapshotGeneration();
     void loadDiscoverFirstPage(scope, args, forceFresh)
       .then(requireLiveFeed)
       .then((feed) => {
         if (!isCurrent()) return;
-        saveDiscoverSnapshot(snapshotKey, feed);
+        saveDiscoverSnapshot(snapshotKey, feed, generation);
         if (feed.venues.length > 0) {
           prefetchFeedDishImages(feed);
           if (getAppEnvironment() === "staging") {
@@ -386,6 +388,7 @@ export function useLiveDiscoverFeed(
 
     const loadRemaining = async () => {
       if (!isCurrent()) return;
+      const generation = discoverSnapshotGeneration();
       try {
         const feed = requireLiveFeed(
           await discovery.listDiscoveryFeedByLocation({
@@ -408,7 +411,7 @@ export function useLiveDiscoverFeed(
           discardDiscoverFirstPage(key);
         }
         const merged = mergeDiscoverFeeds(first, feed, currentPlaceId);
-        saveDiscoverSnapshot(snapshotKey, merged);
+        saveDiscoverSnapshot(snapshotKey, merged, generation);
         setState({
           key,
           attempt,

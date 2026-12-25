@@ -15,14 +15,27 @@ interface StoredDiscoverSnapshot {
 
 let hydratedSnapshot: StoredDiscoverSnapshot | null = null;
 let hydratingPromise: Promise<void> | null = null;
-/** Bumped by a clear, so a disk read already under way cannot bring the cleared copy back. */
+/** Bumped by a clear: a disk read or a live answer already under way cannot refill the cache. */
 let clearCount = 0;
+/** Areas whose live answer is now empty: a copy of theirs still on disk is removed, not shown. */
+const emptiedKeys = new Set<string>();
 let legacyRemovalStarted = false;
 
 function snapshotStorageKey(): string | null {
   const host = catalogProjectHost();
   if (!host) return null;
   return `hungry:discover-snapshot:v2:${host}`;
+}
+
+function removeStoredSnapshot(): void {
+  const storageKey = snapshotStorageKey();
+  if (!storageKey) return;
+  void Promise.resolve(safeAsyncStorage.removeItem(storageKey)).catch(() => undefined);
+}
+
+/** Take this before sending a live read and hand it to saveDiscoverSnapshot with the answer. */
+export function discoverSnapshotGeneration(): number {
+  return clearCount;
 }
 
 /** Earlier app versions saved under v1. That copy is never read, only removed. */
@@ -116,7 +129,10 @@ export async function hydrateDiscoverSnapshot(): Promise<void> {
       ) {
         return;
       }
-      if (Date.now() - parsed.savedAt > SNAPSHOT_MAX_AGE_MS) return;
+      if (Date.now() - parsed.savedAt > SNAPSHOT_MAX_AGE_MS || emptiedKeys.has(parsed.key)) {
+        removeStoredSnapshot();
+        return;
+      }
       hydratedSnapshot = parsed;
       prefetchFeedDishImages(parsed.feed);
     } catch {
@@ -139,16 +155,32 @@ export function peekHydratedDiscoverSnapshot(
   return { feed: hydratedSnapshot.feed, savedAt: hydratedSnapshot.savedAt };
 }
 
-export function saveDiscoverSnapshot(key: string, feed: DiscoveryLocationFeed): void {
+export function saveDiscoverSnapshot(
+  key: string,
+  feed: DiscoveryLocationFeed,
+  generation = clearCount,
+): void {
   if (feed.isFallback) return;
+  // Requested before the saved copy was cleared: it may hold a listing withdrawn since.
+  if (generation !== clearCount) return;
   // A late answer for an account that has since signed out must not leave a copy behind.
   const owner = snapshotOwner(key);
   if (owner && owner !== "guest" && owner !== currentOwner()) return;
   if (feed.venues.length === 0) {
     // The live answer for this area is now empty: the older copy must not come back.
-    if (hydratedSnapshot?.key === key) clearDiscoverSnapshotCache();
+    // Only this area's: another area's copy, or answer on its way, is not affected.
+    if (hydratedSnapshot && hydratedSnapshot.key !== key) return;
+    emptiedKeys.add(key);
+    if (hydratedSnapshot) {
+      hydratedSnapshot = null;
+      removeStoredSnapshot();
+    } else {
+      // Not read from disk yet: that read removes it.
+      void hydrateDiscoverSnapshot();
+    }
     return;
   }
+  emptiedKeys.delete(key);
   const storageKey = snapshotStorageKey();
   if (!storageKey) return;
   const compact = compactFeedForSnapshot(feed);
@@ -165,7 +197,8 @@ export function saveDiscoverSnapshot(key: string, feed: DiscoveryLocationFeed): 
 
 /**
  * For when the app learns there is no session and nobody was signed in: a guest's copy stays.
- * Any other copy is removed, including one still being read from disk.
+ * Any other copy is removed, including one still being read from disk, unless its account has
+ * signed in by the time the disk answers.
  */
 export async function clearAccountDiscoverSnapshot(): Promise<void> {
   removeLegacySnapshot();
@@ -176,25 +209,24 @@ export async function clearAccountDiscoverSnapshot(): Promise<void> {
   if (key === undefined) {
     try {
       const raw = await safeAsyncStorage.getItem(storageKey);
-      // A copy restored or saved during the read is the one that counts.
-      key = hydratedSnapshot?.key;
-      if (key === undefined) {
-        if (!raw) return;
-        key = (JSON.parse(raw) as StoredDiscoverSnapshot | null)?.key;
-      }
+      if (!raw && !hydratedSnapshot) return;
+      key = (JSON.parse(raw ?? "null") as StoredDiscoverSnapshot | null)?.key;
     } catch {
       // A copy that cannot be read cannot be shown to be a guest's: remove it.
     }
+    // A copy restored or saved during the read is the one that counts.
+    key = hydratedSnapshot?.key ?? key;
   }
-  if (startedAt === clearCount && snapshotOwner(key) !== "guest") clearDiscoverSnapshotCache();
+  if (startedAt !== clearCount) return;
+  const owner = snapshotOwner(key);
+  if (owner !== "guest" && owner !== currentOwner()) clearDiscoverSnapshotCache();
 }
 
 export function clearDiscoverSnapshotCache(): void {
   hydratedSnapshot = null;
   hydratingPromise = null;
   clearCount += 1;
+  emptiedKeys.clear();
   removeLegacySnapshot();
-  const storageKey = snapshotStorageKey();
-  if (!storageKey) return;
-  void Promise.resolve(safeAsyncStorage.removeItem(storageKey)).catch(() => undefined);
+  removeStoredSnapshot();
 }

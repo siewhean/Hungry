@@ -14,6 +14,7 @@ import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import { clearCachedDiscoverFeed } from "@/features/discover/feedCache";
 import { useDiscoverFeed } from "@/features/discover/useDiscoverFeed";
 import { CatalogReadError, catalogProjectHost } from "@/lib/services/catalogReads";
+import { publishCatalogInvalidation } from "@/lib/services/supabase/catalogInvalidationBus";
 import {
   getServiceProvider,
   resetServiceProvider,
@@ -187,6 +188,46 @@ test("clearing or an empty live answer removes the copy on disk too", async () =
   assert.equal(peekHydratedDiscoverSnapshot(key), undefined);
   await hydrateDiscoverSnapshot();
   assert.equal(peekHydratedDiscoverSnapshot(key), undefined);
+});
+
+test("an answer on its way when the catalog changes is not saved, so a failed refresh cannot show it", async (context) => {
+  const start = Date.now();
+  const clock = context.mock.method(Date, "now", () => start);
+  const reads = installReads();
+  const { view, feed } = await mountFeed();
+  const key = currentKey();
+  const saved = () => peekHydratedDiscoverSnapshot(key);
+
+  // First page.
+  publishCatalogInvalidation({ reason: "manual_revocation" });
+  await act(async () => reads[0].resolve(savedFeed));
+  await view.settle();
+  assert.equal(saved(), undefined, "first page");
+
+  // Full read, already sent when the catalog changes again.
+  // It goes out when the phone is idle.
+  await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  assert.equal(reads.length, 2);
+  publishCatalogInvalidation({ reason: "manual_revocation" });
+  await act(async () => reads[1].resolve(savedFeed));
+  await view.settle();
+  assert.equal(saved(), undefined, "full read");
+
+  clock.mock.mockImplementation(() => start + 5 * 60_000);
+  await act(async () => {
+    await feed().reloadDiscover();
+  });
+  await act(async () => reads[2].reject(timeout()));
+  await view.settle();
+  assert.equal(feed().supabaseFeedVenues.length, 0, "the withdrawn stall does not come back");
+
+  // A read sent after the change is saved as usual.
+  await act(async () => {
+    await feed().reloadDiscover();
+  });
+  await act(async () => reads[3].resolve(savedFeed));
+  await view.settle();
+  assert.ok(saved());
 });
 
 test("signing out removes the saved results", async () => {

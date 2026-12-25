@@ -91,6 +91,63 @@ test("overlapping food and stall history reads share one request each", async ()
   assert.equal(fake.queriesOn("user_stall_affinities").length, 1);
 });
 
+/** Answers wait until released; each one holds the rows the server had when it was asked. */
+function holdHistoryReads() {
+  let rows: Record<string, unknown>[] = [{ dish_id: "old", venue_id: "old" }];
+  const release: (() => void)[] = [];
+  const answer = () => {
+    const data = rows;
+    return new Promise<{ data: unknown }>((resolve) => release.push(() => resolve({ data })));
+  };
+  let finishDelete: () => void = () => undefined;
+  const deleting = new Promise<void>((resolve) => (finishDelete = resolve));
+  const table = async (call: { ops: [string, unknown[]][] }) => {
+    if (!call.ops.some(([op]) => op === "delete")) return answer();
+    await deleting;
+    rows = [];
+    return { data: null };
+  };
+  fake.rpc.get_my_food_history = answer;
+  fake.tables.user_dish_affinities = table;
+  fake.tables.user_stall_affinities = table;
+  return { release, finishDelete };
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+for (const history of ["Food", "Stall"] as const) {
+  test(`${history.toLowerCase()} history read after a reset does not join a read sent before it`, async () => {
+    const { release, finishDelete } = holdHistoryReads();
+    const api = service.recommendations;
+    const read = () => (history === "Food" ? api.getFoodHistory() : api.getStallHistory());
+    const before = read();
+    await tick();
+    assert.equal(release.length, 1);
+
+    const reset = history === "Food" ? api.resetFoodHistory() : api.resetStallHistory();
+    await tick();
+    const during = read();
+    await tick();
+    assert.equal(release.length, 2, "a read sent during the delete is its own request");
+
+    finishDelete();
+    await reset;
+    const after = read();
+    await tick();
+    assert.equal(release.length, 3, "a read sent after the reset is its own request");
+
+    // The older answers land first: they must not end or replace the newer shared request.
+    release[0]();
+    release[1]();
+    await Promise.all([before, during]);
+    const joined = read();
+    await tick();
+    assert.equal(release.length, 3, "later reads still share the new request");
+    release[2]();
+    assert.deepEqual(await after, []);
+    assert.deepEqual(await joined, []);
+  });
+}
+
 test("a failed taste-picks read keeps the database error code", async () => {
   fake.rpc.get_taste_recommendations = () => ({
     error: { message: "canceling statement due to statement timeout", code: "57014" },
