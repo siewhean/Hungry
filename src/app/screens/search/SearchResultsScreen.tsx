@@ -137,6 +137,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
 type SearchResultsRoute = RouteProp<RootStackParamList, "SearchResults">;
@@ -1315,7 +1316,10 @@ function RawCatalogBrowseGrid({
           prefill: dishPrefillFrom(item),
         });
       } else {
-        navigation.navigate("StallDetail", { venueId: item.id });
+        navigation.navigate("StallDetail", {
+          venueId: item.id,
+          prefill: stallPrefillFrom(item as CatalogRawVenueCard),
+        });
       }
       trackAnalyticsEvent("search_result_opened", {
         mode: openedMode,

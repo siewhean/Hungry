@@ -256,7 +256,10 @@ test("dish cards open the redesigned dish page and stall rows the stall page, wi
   ]);
 
   await view.press(view.findByLabel("Open Zhen Zhen details"));
-  assert.deepEqual(view.navigation.calls.at(-1)?.args, ["StallDetail", { venueId: "venue-3" }]);
+  assert.deepEqual(view.navigation.calls.at(-1)?.args, [
+    "StallDetail",
+    { venueId: "venue-3", prefill: { name: "Zhen Zhen", locationName: "Maxwell Food Centre" } },
+  ]);
 
   await view.press(view.findByLabel("Search dishes, stalls, or hawker centres"));
   assert.deepEqual(view.navigation.calls.at(-1)?.args, ["SearchHome"]);

@@ -72,6 +72,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { SearchCategory } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 
 // The paged catalog request maps only these categories into a cuisine filter,
 // so other chips would do nothing.
@@ -385,7 +386,10 @@ export function DishSearchScreen() {
     }
     if (suggestion.kind === "stall" && suggestion.venueId) {
       // A stall name that belongs to one stall opens that stall; a chain's name searches all outlets.
-      navigation.navigate("StallDetail", { venueId: suggestion.venueId });
+      navigation.navigate("StallDetail", {
+        venueId: suggestion.venueId,
+        prefill: stallPrefillFrom({ name: suggestion.label }),
+      });
       return;
     }
     openResults(suggestion.label, "search_suggestion", suggestionMode(suggestion));
@@ -434,7 +438,7 @@ export function DishSearchScreen() {
       position,
       first_letter: firstLetterText,
     });
-    navigation.navigate("StallDetail", { venueId: stall.id });
+    navigation.navigate("StallDetail", { venueId: stall.id, prefill: stallPrefillFrom(stall) });
   };
 
   // Everything on this screen can come from the bundled copy of the catalog (SR4-31).

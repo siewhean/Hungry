@@ -311,7 +311,10 @@ test("stall cards show the main price without the matched menu item, and open th
   await view.press(view.findByLabel(/^Laksa House v1,/));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v1" }],
+    args: [
+      "StallDetail",
+      { venueId: "v1", prefill: { name: "Laksa House v1", locationName: "Maxwell Food Centre" } },
+    ],
   });
   const opened = getTrackedAnalyticsEvents().find(
     (event) => event.event === "search_result_opened",
@@ -787,7 +790,10 @@ test("a stall tap opens the stall page, whatever release the list came from", as
   await view.press(view.findByLabel(/^Laksa House v1,/));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v1" }],
+    args: [
+      "StallDetail",
+      { venueId: "v1", prefill: { name: "Laksa House v1", locationName: "Maxwell Food Centre" } },
+    ],
   });
 });
 
@@ -839,7 +845,7 @@ test("Search home: a stall suggestion with a venue id opens the stall; a chain's
   await view.press(view.findByLabel("Open Sungei Road Laksa, Stall at Maxwell Food Centre"));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v9" }],
+    args: ["StallDetail", { venueId: "v9", prefill: { name: "Sungei Road Laksa" } }],
   });
 
   await view.type(view.findByLabel("Search dishes, stalls, or hawker centres"), "ya kun");
@@ -906,7 +912,10 @@ test("Search home types ahead: Search “xyz” first, then the top dishes and s
   await view.press(view.findByLabel("Open Laksa House at Maxwell Food Centre"));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v1" }],
+    args: [
+      "StallDetail",
+      { venueId: "v1", prefill: { name: "Laksa House", locationName: "Maxwell Food Centre" } },
+    ],
   });
   const opened = getTrackedAnalyticsEvents().filter(
     (event) => event.event === "search_typeahead_opened",

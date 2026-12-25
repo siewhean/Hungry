@@ -135,6 +135,7 @@ import {
   getStallPin,
   summarizeStallRating,
 } from "@/features/detail/stallLocation";
+import { readStallPrefill, type StallPrefill } from "@/features/detail/stallPrefill";
 import { DETAIL_ACTION_BAR_CLEARANCE } from "@/components/detail/DetailActionBar";
 import { ReportProblemLink } from "@/components/stall/ReportProblemLink";
 import { askMediaSource } from "@/lib/permissions/mediaSource";
@@ -223,22 +224,51 @@ function reportStallError(error: unknown, action: string) {
   reportError(error, { screen: "StallDetail", action });
 }
 
-function StallDetailSkeleton({ onBack }: { onBack: () => void }) {
+/** The page before its first read lands; what the card already knew shows in place of grey bars. */
+function StallDetailSkeleton({
+  prefill,
+  onBack,
+}: {
+  prefill: StallPrefill | undefined;
+  onBack: () => void;
+}) {
   const { spacing, radii, palette } = useHungryTheme();
   const { width: screenWidth } = useWindowDimensions();
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.bg }}>
-      <Skeleton width="100%" height={screenWidth * 0.75} borderRadius={0} />
-      <View style={{ padding: spacing[4], gap: spacing[6], marginTop: 20 }}>
+      {prefill?.imageUrl ? (
+        // The loaded page's own hero height, so the photo stays put when the page fills in.
+        <AccessibleImage
+          source={{ uri: prefill.imageUrl }}
+          contentFit="cover"
+          style={{ height: Math.min(screenWidth, 480), width: screenWidth }}
+          decorative
+        />
+      ) : (
+        <Skeleton width="100%" height={screenWidth * 0.75} borderRadius={0} />
+      )}
+      <View style={{ padding: spacing[4], gap: spacing[6], marginTop: prefill?.imageUrl ? 0 : 20 }}>
+        {prefill ? (
+          <View style={{ gap: spacing[1] }}>
+            <AppText variant="h1">{toDisplayName(prefill.name)}</AppText>
+            {prefill.locationName ? (
+              <AppText variant="bodySmall" tone="secondary">
+                {prefill.locationName}
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
         <AppText variant="bodyBold" tone="secondary">
           Loading stall
         </AppText>
-        <View style={{ gap: spacing[1] }}>
-          <Skeleton width={150} height={20} />
-          <Skeleton width="70%" height={34} />
-          <Skeleton width="40%" height={24} />
-        </View>
+        {prefill ? null : (
+          <View style={{ gap: spacing[1] }}>
+            <Skeleton width={150} height={20} />
+            <Skeleton width="70%" height={34} />
+            <Skeleton width="40%" height={24} />
+          </View>
+        )}
         <Skeleton width="100%" height={80} borderRadius={radii.lg} />
         <View style={{ gap: spacing[4] }}>
           <Skeleton width={200} height={28} />
@@ -1362,7 +1392,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
   };
 
   if (Boolean(venueId) && !venue && !hasLoadedVenueDetail) {
-    return <StallDetailSkeleton onBack={goBackOrHome} />;
+    return (
+      <StallDetailSkeleton
+        prefill={readStallPrefill(route.params?.prefill)}
+        onBack={goBackOrHome}
+      />
+    );
   }
 
   if (!venue && venueLoadFailed) {

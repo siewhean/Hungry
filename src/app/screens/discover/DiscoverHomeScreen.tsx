@@ -190,6 +190,7 @@ import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore
 import { useHungryTheme } from "@/theme";
 import type { BuildingSummary, DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 import { DiscoverBiteRail, DiscoverRailBadge } from "@/components/discover/home/DiscoverBiteRail";
 import { TopPicksHeroCard } from "@/components/discover/home/TopPicksHeroCard";
 import { StallSpotlightSection } from "@/components/discover/home/StallSpotlightSection";
@@ -2303,7 +2304,7 @@ export function DiscoverHomeScreen({
     });
     if (isUserMode) {
       markCatalogTap("stall", venue.id);
-      navigation.navigate("StallDetail", { venueId: venue.id });
+      navigation.navigate("StallDetail", { venueId: venue.id, prefill: stallPrefillFrom(venue) });
       return;
     }
 
@@ -2809,7 +2810,10 @@ export function DiscoverHomeScreen({
         }}
         onOpenVenue={(item) => {
           markCatalogTap("stall", item.venue.id);
-          navigation.navigate("StallDetail", { venueId: item.venue.id });
+          navigation.navigate("StallDetail", {
+            venueId: item.venue.id,
+            prefill: stallPrefillFrom(item.venue),
+          });
         }}
         onPrefetchVenue={(item) => {
           prefetchStallDetail(item.venue.id, repository);
