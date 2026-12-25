@@ -108,10 +108,9 @@ describe("recommendationEngine v3", () => {
     const res = recommendBites(bites, dishMap, {
       tasteVector: { sweet: 2, spicy: 3, sour: 2, salty: 6, rich: 5, aromatic: 7 },
       sessionHiddenFamilies: new Set(["chicken rice"]),
-      // Fixed: at supper the supper-dish bonus is larger than the hide penalty.
-      mealSlot: "lunch",
       sessionSeed: 0,
       reserveFresh: false,
+      mealSlot: "lunch",
     });
     assert.equal(res.bites[0].dishId, "d2");
   });
