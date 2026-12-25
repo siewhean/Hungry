@@ -9,6 +9,7 @@ import {
   CatalogRateLimitedError,
   type CatalogRawDishCard,
   type CatalogRawVenueCard,
+  withDishTasteVectors,
 } from "@/lib/services/catalog";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
@@ -101,13 +102,18 @@ export function useTypeaheadMatches(
         coordinate: { latitude, longitude },
       });
       const options = { signal: controller.signal };
-      Promise.all([service.listDishes(request, options), service.listVenues(request, options)])
+      Promise.all([
+        service.listDishes(request, { ...options, tasteVectors: "later" }),
+        service.listVenues(request, options),
+      ])
         .then(([dishes, stalls]) => {
           if (!active) return;
           setAnswer({
             query: answerKey,
             matches: buildTypeaheadMatchesFromPages(dishes, stalls),
           });
+          // The rows shown need no taste vectors; the results page may, to rank Best match.
+          void withDishTasteVectors(dishes);
         })
         .catch((error) => {
           // Called off because the text changed: the next read answers.
