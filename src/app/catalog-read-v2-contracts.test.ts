@@ -11,7 +11,7 @@ test("search and browse read only the paged catalog (no legacy path or flag)", (
   assert.doesNotMatch(source, /catalogReadV2|LegacyBrowseGridScreen|LegacySearchResultsScreen/);
   assert.doesNotMatch(source, /browseIndex|getDataRepository|SearchResultsView/);
   assert.match(source, /RawCatalogBrowseGrid/);
-  assert.match(source, /service\.listDishes\(request\)/);
+  assert.match(source, /service\.listDishes\(request, ranksByTaste/);
   assert.match(source, /service\.listVenues\(request\)/);
   assert.match(source, /export function SearchResultsScreen\(\)[\s\S]*RawCatalogBrowseGrid/);
   assert.match(
@@ -115,10 +115,7 @@ test("discovery entry points never warm a local catalog index and map passes vie
     prefetch,
     /export function prefetchStallDetail[\s\S]*getServiceProvider\(\)\.mode === "supabase"\) \{\s*return;/,
   );
-  assert.match(
-    prefetch,
-    /export function prefetchBrowseResults[\s\S]*preloadRoute\(navigation, "SearchResults"/,
-  );
+  assert.doesNotMatch(prefetch, /preloadRoute\(navigation, "SearchResults"/);
   assert.doesNotMatch(searchHome, /getDiscoverStallCollections|getSearchResultsAsync|TasteFilter/);
   assert.doesNotMatch(discoverHome, /catalogReadV2|refreshPopularNearby/);
   assert.match(map, /onViewportChange/);

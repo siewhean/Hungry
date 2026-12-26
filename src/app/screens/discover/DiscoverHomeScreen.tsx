@@ -47,7 +47,7 @@ import { FreshHomeReviews } from "@/components/discover/home/HomeLaunchSections"
 import { HOME_LAUNCH_AREA } from "@/features/discover/discoverReadArgs";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useHomeVarietyStore } from "@/store/useHomeVarietyStore";
-import { useLocationStore } from "@/store/useLocationStore";
+import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { HomeFeedbackCard } from "@/components/feedback/HomeFeedbackCard";
 import { WelcomeBackCard } from "@/components/home/WelcomeBackCard";
 import { MealPicksCard } from "@/components/home/MealPicksCard";
@@ -131,11 +131,12 @@ import {
   mealPeriodForHour,
   toTitleCase,
 } from "@/features/discover/personalRails";
+import { roundCoordinate } from "@/features/search/browseGrid";
+import { prefetchOpeningResults } from "@/features/search/resultsPrefetch";
 import { dedupeNearestVenueCandidates } from "@/features/search/venueDedupe";
 import { navigateOnce } from "@/features/navigation/navigateOnce";
 import {
   prefetchDishDetail,
-  prefetchBrowseResults,
   prefetchImages,
   prefetchStallDetail,
   preloadRoute,
@@ -189,6 +190,7 @@ import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore
 import { useHungryTheme } from "@/theme";
 import type { BuildingSummary, DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 import { DiscoverBiteRail, DiscoverRailBadge } from "@/components/discover/home/DiscoverBiteRail";
 import { TopPicksHeroCard } from "@/components/discover/home/TopPicksHeroCard";
 import { StallSpotlightSection } from "@/components/discover/home/StallSpotlightSection";
@@ -399,6 +401,7 @@ export function DiscoverHomeScreen({
     areaDishPool,
     supabaseDiscoveryFeed,
     isSupabaseDiscoveryFeedLoading,
+    isFirstPageSettled,
     isDiscoverFeedPartial,
     isDiscoverFeedFirstPageOnly,
     discoverLoadError,
@@ -864,11 +867,13 @@ export function DiscoverHomeScreen({
   const moreBudgetHawker = useEndlessDishRail(budgetHawkerEndlessRequest);
   const seededHawkerAreaRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!endlessArea || seededHawkerAreaRef.current === discoverFeedKey) return;
+    if (!isFirstPageSettled || !endlessArea || seededHawkerAreaRef.current === discoverFeedKey) {
+      return;
+    }
     seededHawkerAreaRef.current = discoverFeedKey;
     moreHawker.loadMore();
     moreBudgetHawker.loadMore();
-  }, [discoverFeedKey, endlessArea, moreBudgetHawker, moreHawker]);
+  }, [discoverFeedKey, endlessArea, isFirstPageSettled, moreBudgetHawker, moreHawker]);
 
   // A chip filters the whole nearby pool first; only then do the cards get cut to the rail size.
   const quickBitePool = useMemo(() => {
@@ -2199,7 +2204,7 @@ export function DiscoverHomeScreen({
       setCatalogDirectories([]);
       return;
     }
-    if (!isFocused) return;
+    if (!isFocused || !isFirstPageSettled) return;
     const lat = discoverLocationLatitude ?? HOME_LAUNCH_AREA.coordinate.latitude;
     const lng = discoverLocationLongitude ?? HOME_LAUNCH_AREA.coordinate.longitude;
     const requestKey = `${lat}:${lng}:${networkReloadKey}`;
@@ -2229,6 +2234,7 @@ export function DiscoverHomeScreen({
   }, [
     discoverLocationLatitude,
     discoverLocationLongitude,
+    isFirstPageSettled,
     isFocused,
     isOffline,
     isSupabaseDataSource,
@@ -2298,7 +2304,7 @@ export function DiscoverHomeScreen({
     });
     if (isUserMode) {
       markCatalogTap("stall", venue.id);
-      navigation.navigate("StallDetail", { venueId: venue.id });
+      navigation.navigate("StallDetail", { venueId: venue.id, prefill: stallPrefillFrom(venue) });
       return;
     }
 
@@ -2488,13 +2494,33 @@ export function DiscoverHomeScreen({
   const prefetchFoodStyle = useCallback(
     (item: PopularFoodStyleItemData) => {
       prefetchImages([item.imageUrl], 1);
-      prefetchBrowseResults(item.query, navigation, { browseMode: "dishes" });
       if (item.dish?.id) {
         prefetchDishDetail(item.dish.id, repository);
         prefetchStallDetail(item.dish.venueId, repository);
       }
     },
-    [navigation, repository],
+    [repository],
+  );
+  // A press starts the results page's first request, so it opens with it on its way. The page
+  // itself is never preloaded: mounted unseen it would count a search nobody made.
+  const pressInFoodStyle = useCallback(
+    (item: PopularFoodStyleItemData) => {
+      prefetchFoodStyle(item);
+      const { initialFilter, placeId } = buildActiveSearchFilterParams();
+      // Inside a mall the page asks for that place only, which this request cannot match.
+      if (placeId) return;
+      const { coordinate } = getEffectiveLocation(useLocationStore.getState());
+      prefetchOpeningResults({
+        text: item.query,
+        category: initialFilter,
+        coordinate: {
+          latitude: roundCoordinate(coordinate.latitude),
+          longitude: roundCoordinate(coordinate.longitude),
+        },
+        mode: "dishes",
+      });
+    },
+    [buildActiveSearchFilterParams, prefetchFoodStyle],
   );
 
   useEffect(() => {
@@ -2784,7 +2810,10 @@ export function DiscoverHomeScreen({
         }}
         onOpenVenue={(item) => {
           markCatalogTap("stall", item.venue.id);
-          navigation.navigate("StallDetail", { venueId: item.venue.id });
+          navigation.navigate("StallDetail", {
+            venueId: item.venue.id,
+            prefill: stallPrefillFrom(item.venue),
+          });
         }}
         onPrefetchVenue={(item) => {
           prefetchStallDetail(item.venue.id, repository);
@@ -2903,7 +2932,7 @@ export function DiscoverHomeScreen({
               key={item.id}
               item={item}
               isFavourite={favouriteFoodStyleIds.includes(item.id)}
-              onPrefetch={prefetchFoodStyle}
+              onPrefetch={pressInFoodStyle}
               onPress={handleFoodStylePress}
               onToggleFavourite={toggleFoodStyleFavourite}
             />

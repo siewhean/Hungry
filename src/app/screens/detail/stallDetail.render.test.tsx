@@ -767,3 +767,78 @@ test("stall menu filters and groups by actual menu sections instead of preset Ch
   assert.ok(view.findByText(existing[0].name));
   assert.equal(view.findByText(existing[1].name), null);
 });
+
+// ─── What the card already knew, while the stall loads ────────────────────────────────
+
+const CARD = {
+  name: "Card Laksa",
+  imageUrl: "https://cdn.example.sg/card-laksa.jpg",
+  locationName: "Maxwell Food Centre",
+};
+const openFromCard = (prefill: unknown) =>
+  renderScreen(StallDetailScreen as never, {
+    name: "StallDetail",
+    params: { venueId: "venue-not-cached", prefill },
+  });
+const cardPhoto = (root: ParentNode) => root.querySelector(`[data-uri="${CARD.imageUrl}"]`);
+
+test("a stall opened from a card shows its name, photo and place while it loads, and no claims", async () => {
+  override(getHungryService().discovery, "getVenue", () => new Promise(() => undefined));
+  const view = await openFromCard({
+    ...CARD,
+    // Even if a card's param carried these, the page must not state them before the live answer.
+    isOpen: true,
+    halalStatus: "yes",
+    rating: 4.8,
+  });
+  assert.match(view.text(), /Card Laksa/);
+  assert.match(view.text(), /Maxwell Food Centre/);
+  assert.match(view.text(), /Loading stall/);
+  assert.ok(cardPhoto(view.container), "the card's photo is up");
+  assert.doesNotMatch(view.text(), /open|closed|halal|vegetarian|4\.8|review/i);
+  await view.press(view.findByLabel("Go back"));
+  assert.ok(view.navigation.calls.some((call) => call.method === "goBack"));
+});
+
+test("a withdrawn stall replaces the card's name and photo with Stall not found", async () => {
+  override(getHungryService().discovery, "getVenue", async () => undefined);
+  const view = await openFromCard(CARD);
+  assert.match(view.text(), /Stall not found/);
+  assert.doesNotMatch(view.text(), /Card Laksa|Maxwell/);
+  assert.equal(cardPhoto(view.container), null);
+});
+
+test("a failed read replaces the card's name and photo with the retry page", async () => {
+  override(getHungryService().discovery, "getVenue", async () => {
+    throw new TypeError("Network request failed");
+  });
+  const view = await openFromCard(CARD);
+  assert.match(view.text(), /Couldn't load this stall/);
+  assert.doesNotMatch(view.text(), /Card Laksa|Maxwell/);
+  assert.equal(cardPhoto(view.container), null);
+});
+
+test("the live answer replaces what the card said", async () => {
+  const live = getDataRepository().getVenueById(STALL)!;
+  override(getHungryService().discovery, "getVenue", async () => ({
+    ...live,
+    id: "venue-not-cached",
+    name: "Renamed Laksa",
+  }));
+  const view = await openFromCard(CARD);
+  assert.match(view.text(), /Renamed Laksa/);
+  assert.doesNotMatch(view.text(), /Card Laksa/);
+});
+
+for (const [from, prefill] of [
+  ["a link", undefined],
+  ["a link with a made-up prefill", "[object Object]"],
+] as const) {
+  test(`a stall opened from ${from} shows the plain loading page`, async () => {
+    override(getHungryService().discovery, "getVenue", () => new Promise(() => undefined));
+    const view = await openFromCard(prefill);
+    assert.match(view.text(), /Loading stall/);
+    assert.doesNotMatch(view.text(), /object/);
+    assert.equal(view.container.querySelector("[data-uri]"), null);
+  });
+}

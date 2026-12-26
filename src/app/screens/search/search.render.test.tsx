@@ -42,6 +42,10 @@ import { useUIStore } from "@/store/useUIStore";
 import { cleanup, render, renderScreen, type RenderResult } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 
+const { Image } = require("expo-image") as {
+  Image: { prefetch: (url: string) => Promise<boolean> };
+};
+
 type Service = ReturnType<typeof getCatalogRawService>;
 let restore: (() => void) | undefined;
 
@@ -311,7 +315,10 @@ test("stall cards show the main price without the matched menu item, and open th
   await view.press(view.findByLabel(/^Laksa House v1,/));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v1" }],
+    args: [
+      "StallDetail",
+      { venueId: "v1", prefill: { name: "Laksa House v1", locationName: "Maxwell Food Centre" } },
+    ],
   });
   const opened = getTrackedAnalyticsEvents().find(
     (event) => event.event === "search_result_opened",
@@ -787,7 +794,10 @@ test("a stall tap opens the stall page, whatever release the list came from", as
   await view.press(view.findByLabel(/^Laksa House v1,/));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v1" }],
+    args: [
+      "StallDetail",
+      { venueId: "v1", prefill: { name: "Laksa House v1", locationName: "Maxwell Food Centre" } },
+    ],
   });
 });
 
@@ -839,7 +849,7 @@ test("Search home: a stall suggestion with a venue id opens the stall; a chain's
   await view.press(view.findByLabel("Open Sungei Road Laksa, Stall at Maxwell Food Centre"));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v9" }],
+    args: ["StallDetail", { venueId: "v9", prefill: { name: "Sungei Road Laksa" } }],
   });
 
   await view.type(view.findByLabel("Search dishes, stalls, or hawker centres"), "ya kun");
@@ -906,7 +916,10 @@ test("Search home types ahead: Search “xyz” first, then the top dishes and s
   await view.press(view.findByLabel("Open Laksa House at Maxwell Food Centre"));
   assert.deepEqual(view.navigation.calls.at(-1), {
     method: "navigate",
-    args: ["StallDetail", { venueId: "v1" }],
+    args: [
+      "StallDetail",
+      { venueId: "v1", prefill: { name: "Laksa House", locationName: "Maxwell Food Centre" } },
+    ],
   });
   const opened = getTrackedAnalyticsEvents().filter(
     (event) => event.event === "search_typeahead_opened",
@@ -1961,4 +1974,33 @@ test("Open now hides stalls whose hours say closed, once the hours are read (1.3
   } finally {
     discovery.getVenuesByIds = originalRead;
   }
+});
+
+test("photos on screen are asked for first; only the next five rows load ahead", async (t) => {
+  const photo = (n: number) => `https://cdn.example.sg/ahead-${n}.jpg`;
+  const ahead: string[] = [];
+  t.mock.method(Image, "prefetch", async (url: string) => {
+    ahead.push(url);
+    return true;
+  });
+  stubCatalog({
+    listDishes: async () =>
+      page(Array.from({ length: 24 }, (_, n) => dishCard(`a${n}`, { imageUrl: photo(n) }))),
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await wait(400);
+  await view.settle();
+  const drawn = view.container.querySelector(`[data-uri="${photo(0)}"]`);
+  assert.equal(drawn?.getAttribute("data-priority"), "high");
+  assert.deepEqual(ahead, [], "nothing is queued in front of the photos on screen");
+
+  const list = view.container.querySelector('[data-stub="FlashList"]') as HTMLElement & {
+    __showRows: (first: number, last: number) => void;
+  };
+  list.__showRows(0, 2);
+  assert.deepEqual(ahead, [3, 4, 5, 6, 7].map(photo));
+  await wait(0);
+  list.__showRows(2, 4);
+  assert.deepEqual(ahead.slice(5), [8, 9].map(photo), "each photo is asked for once");
 });

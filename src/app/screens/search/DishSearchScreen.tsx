@@ -8,7 +8,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
@@ -72,6 +72,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { SearchCategory } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 
 // The paged catalog request maps only these categories into a cuisine filter,
 // so other chips would do nothing.
@@ -114,6 +115,10 @@ const DISH_SEARCH_PLACEHOLDER_PHRASES = [
 
 export function DishSearchScreen() {
   const navigation = useNavigation<RootNavigation>();
+  // A press on Home's search bar preloads this page: until it has been open once, nobody saw it.
+  const isFocused = useIsFocused();
+  const [hasOpened, setHasOpened] = useState(isFocused);
+  if (isFocused && !hasOpened) setHasOpened(true);
   const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
     useHungryTheme();
   const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
@@ -291,8 +296,10 @@ export function DishSearchScreen() {
     };
   }, [featuredArm, featuredLatitude, featuredLongitude, reportLoadError]);
   const featuredDishes = featured.arm === featuredArm ? featured.items : [];
-  // Exposed only once the section is actually on screen: no typed text, loaded, not empty.
+  // Exposed only once the section is actually on screen: no typed text, loaded, not empty, and the
+  // page opened rather than only preloaded.
   const featuredEligible =
+    hasOpened &&
     Boolean(featuredDecision?.inExperiment) &&
     !trimmedSearchText &&
     featured.settled &&
@@ -379,7 +386,10 @@ export function DishSearchScreen() {
     }
     if (suggestion.kind === "stall" && suggestion.venueId) {
       // A stall name that belongs to one stall opens that stall; a chain's name searches all outlets.
-      navigation.navigate("StallDetail", { venueId: suggestion.venueId });
+      navigation.navigate("StallDetail", {
+        venueId: suggestion.venueId,
+        prefill: stallPrefillFrom({ name: suggestion.label }),
+      });
       return;
     }
     openResults(suggestion.label, "search_suggestion", suggestionMode(suggestion));
@@ -428,7 +438,7 @@ export function DishSearchScreen() {
       position,
       first_letter: firstLetterText,
     });
-    navigation.navigate("StallDetail", { venueId: stall.id });
+    navigation.navigate("StallDetail", { venueId: stall.id, prefill: stallPrefillFrom(stall) });
   };
 
   // Everything on this screen can come from the bundled copy of the catalog (SR4-31).

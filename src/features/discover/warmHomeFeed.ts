@@ -4,6 +4,7 @@ import {
   discoverSnapshotGeneration,
   discoverSnapshotKey,
   hydrateDiscoverSnapshot,
+  peekHydratedDiscoverSnapshot,
   prefetchFeedDishImages,
   saveDiscoverSnapshot,
 } from "@/features/discover/discoverSnapshotCache";
@@ -11,6 +12,7 @@ import { readDiscoverFirstPage } from "@/features/discover/feedCache";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { catalogRequestScope, requireCurrentCatalogScope } from "@/lib/services/catalogReads";
 import { useLocationStore } from "@/store/useLocationStore";
+import { useUIStore } from "@/store/useUIStore";
 
 type ReadArgs = ReturnType<typeof getDiscoverReadArgs>;
 
@@ -54,6 +56,15 @@ export function loadDiscoverFirstPage(scope: string, args: ReadArgs, fresh = fal
     },
     fresh,
   );
+}
+
+/** Whether Home would open on this account's saved results for its area. Reads the phone only. */
+export async function hasSavedHomeFeed(): Promise<boolean> {
+  if (getServiceProvider().mode !== "supabase") return false;
+  await hydrateDiscoverSnapshot();
+  if (useUIStore.getState().isOffline) return false;
+  const key = discoverSnapshotKey(getDiscoverReadArgs(useLocationStore.getState()));
+  return peekHydratedDiscoverSnapshot(key) !== undefined;
 }
 
 export async function warmHomeFeed(): Promise<void> {

@@ -121,12 +121,12 @@ test("Screens with analytics mount effects are never preloaded", () => {
 
   assert.match(
     prefetch,
-    /NON_PRELOADABLE_ROUTES[\s\S]*"DecideForMeResult"[\s\S]*"MapZoomedIn"[\s\S]*"QuickBites"/,
+    /NON_PRELOADABLE_ROUTES[\s\S]*"DecideForMeResult"[\s\S]*"MapZoomedIn"[\s\S]*"QuickBites"[\s\S]*"SearchResults"/,
   );
   assert.match(prefetch, /if \(NON_PRELOADABLE_ROUTES\.has\(routeName\)\) \{\s*return;/);
   assert.doesNotMatch(
     discover,
-    /preloadRoute\(navigation, "(DecideForMeResult|MapZoomedIn|QuickBites)"/,
+    /preloadRoute\(navigation, "(DecideForMeResult|MapZoomedIn|QuickBites|SearchResults)"/,
   );
 });
 

@@ -630,7 +630,10 @@ test("Discover V1 contract: browse cards open the image-feed browse mode", () =>
   assert.match(searchResults, /<FlashList[\s\S]*renderItem=\{renderItem\}/);
   assert.doesNotMatch(searchResults, /numColumns/);
   assert.match(searchResults, /navigation\.navigate\("DishDetail"/);
-  assert.match(searchResults, /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/);
+  assert.match(
+    searchResults,
+    /navigation\.navigate\("StallDetail", \{\s*venueId: item\.id,\s*prefill: stallPrefillFrom\(/,
+  );
   assert.doesNotMatch(searchResults, /Dishes nearby/);
   assert.doesNotMatch(searchResults, /Stalls & restaurants nearby/);
   assert.match(searchResults, /function BrowseListLoadingState/);

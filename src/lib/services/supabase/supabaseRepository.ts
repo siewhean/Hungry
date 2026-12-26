@@ -2700,6 +2700,16 @@ export async function refreshSupabaseRepositoryVenueDishes(venueId: string): Pro
   cachedDishes = [...cachedDishes.filter((dish) => dish.venueId !== venueId), ...mapped];
 }
 
+/**
+ * What Featured stalls shows, ranks and checks display rights with. Up to 600 dishes come back, so
+ * descriptions and the rest stay out. Price basis is not here: the table has no such column.
+ */
+const FEATURED_DISH_COLUMNS =
+  "id,venue_id,building_id,name,food_type,course,cuisine_tags,taste_tags,image_url,blurhash," +
+  "rating_avg,review_count,price,price_range,price_checked_at,must_order,archived_at," +
+  "menu_approved_for_display,menu_rights_status,menu_source_url," +
+  "media_approved_for_display,media_rights_status,media_source_url";
+
 export async function listDishesForVenuesViaBatch(
   venueIds: readonly string[],
   venuesById?: ReadonlyMap<string, VenueSummary>,
@@ -2717,7 +2727,7 @@ export async function listDishesForVenuesViaBatch(
     const dishesResult = await client
       .from("dishes")
       .select(
-        "*,dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url),dish_dietary_flags(dietary_flags(slug))",
+        `${FEATURED_DISH_COLUMNS},dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url),dish_dietary_flags(dietary_flags(slug))`,
       )
       .in("venue_id", ids)
       .limit(limit);

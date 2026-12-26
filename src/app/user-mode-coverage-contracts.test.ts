@@ -138,7 +138,7 @@ test("discover routes diners to details, opens the map from a toggle, and search
     [
       /const isUserMode = !isDeveloperMode && !isMerchantMode/,
       /<SavedViewSwitch\s+accessibilityLabel="Show Home as a list or on a map"\s+value="list"/,
-      /navigation\.navigate\("StallDetail", \{ venueId: venue\.id \}\)/,
+      /navigation\.navigate\("StallDetail", \{\s*venueId: venue\.id,\s*prefill: stallPrefillFrom\(/,
       /navigation\.navigate\("MapZoomedIn", \{[\s\S]*buildingId: venue\.buildingId/,
       /navigation\.navigate\("BrowseStalls"\)/,
       /navigation\.navigate\("FoodStyles"\)/,
@@ -163,7 +163,7 @@ test("discover routes diners to details, opens the map from a toggle, and search
   assertSourceIncludes(
     searchResults,
     [
-      /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/,
+      /navigation\.navigate\("StallDetail", \{\s*venueId: item\.id,\s*prefill: stallPrefillFrom\(/,
       /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/,
       /accessibilityLabel=\{cardAccessibilityLabel\(mode, labelled\)\}/,
       /type: "search_query"/,
@@ -242,7 +242,10 @@ test("dish and stall details expose correct detail surfaces without user-mode ma
     ],
     "StallDetailScreen removed map/cart/rating/fade regressions",
   );
-  assert.match(discover, /navigation\.navigate\("StallDetail", \{ venueId: item\.venue\.id \}\)/);
+  assert.match(
+    discover,
+    /navigation\.navigate\("StallDetail", \{\s*venueId: item\.venue\.id,\s*prefill: stallPrefillFrom\(/,
+  );
 });
 
 test("review tab covers loading state, review cards, and bite card icon/sheet boundaries", () => {

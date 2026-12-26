@@ -100,9 +100,11 @@ import {
   CATALOG_QUERY_MAX_CHARS,
   CATALOG_QUERY_MIN_CHARS,
   CATALOG_SUGGEST_MIN_CHARS,
+  type CatalogPage,
   type CatalogPlace,
   type CatalogRawDishCard,
   type CatalogRawVenueCard,
+  withDishTasteVectors,
 } from "@/lib/services/catalog";
 import {
   CatalogAccessError,
@@ -135,6 +137,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
 type SearchResultsRoute = RouteProp<RootStackParamList, "SearchResults">;
@@ -281,6 +284,8 @@ const RawCatalogCard = memo(function RawCatalogCard({
     />
   );
 });
+
+const PHOTO_PREFETCH = { initial: 0, ahead: 5 };
 
 /** Rows sit apart from each other and from the screen edges; the list itself has no padding. */
 function ResultGap() {
@@ -639,6 +644,11 @@ function RawCatalogBrowseGrid({
     ],
   );
 
+  const hasPalateRef = useRef(false);
+  hasPalateRef.current = Boolean(searchTrustedPalate);
+  // Taste vectors that land after their dishes are on screen. Only a tap reads them (what the
+  // diner opened teaches their taste profile), so they never reorder or redraw the list.
+  const lateTasteRef = useRef(new Map<string, CatalogRawDishCard>());
   const loadPage = useCallback(
     async (cursor?: string, append = false) => {
       if (!isAuthenticated || supplementalSearch) return;
@@ -667,9 +677,22 @@ function RawCatalogBrowseGrid({
           widenRadius,
         );
         if (widenRadius && !request.query && !place) request.radiusMeters = WIDE_RADIUS_METERS;
+        // Best match for a diner with a palate is ordered by taste, so it waits for the vectors:
+        // the order must not change once shown. Any other list shows without them.
+        const ranksByTaste = sort === "relevance" && hasPalateRef.current;
         const page =
-          mode === "dishes" ? await service.listDishes(request) : await service.listVenues(request);
+          mode === "dishes"
+            ? await service.listDishes(request, ranksByTaste ? {} : { tasteVectors: "later" })
+            : await service.listVenues(request);
         if (requestVersion.current !== version) return;
+        if (!append) lateTasteRef.current.clear();
+        if (mode === "dishes" && !ranksByTaste) {
+          void withDishTasteVectors(page as CatalogPage<CatalogRawDishCard>).then(({ items }) => {
+            for (const card of items) {
+              if (card.tasteVector) lateTasteRef.current.set(card.id, card);
+            }
+          });
+        }
         // Defensive dedupe: FlashList keys must stay unique even if a source
         // repeats a row across pages.
         setItems((current) => (append ? appendUniqueById(current, page.items) : page.items));
@@ -1112,7 +1135,10 @@ function RawCatalogBrowseGrid({
       }),
       limit: 1,
     };
-    (otherMode === "dishes" ? service.listDishes(request) : service.listVenues(request))
+    (otherMode === "dishes"
+      ? service.listDishes(request, { tasteVectors: "later" })
+      : service.listVenues(request)
+    )
       .then((page) => {
         if (active) {
           setOtherModeCount({
@@ -1292,7 +1318,10 @@ function RawCatalogBrowseGrid({
           prefill: dishPrefillFrom(item),
         });
       } else {
-        navigation.navigate("StallDetail", { venueId: item.id });
+        navigation.navigate("StallDetail", {
+          venueId: item.id,
+          prefill: stallPrefillFrom(item as CatalogRawVenueCard),
+        });
       }
       trackAnalyticsEvent("search_result_opened", {
         mode: openedMode,
@@ -1301,7 +1330,7 @@ function RawCatalogBrowseGrid({
         search_id: searchIdRef.current,
       });
       if (openedMode === "dishes") {
-        const dishCard = item as CatalogRawDishCard;
+        const dishCard = lateTasteRef.current.get(item.id) ?? (item as CatalogRawDishCard);
         setLastOpenedSlateContext({
           slateId: searchIdRef.current ?? "search-results",
           surface: "search",
@@ -1473,10 +1502,12 @@ function RawCatalogBrowseGrid({
     tasteClusters,
   ]);
 
-  // Photos of the cards just below the screen load before the user scrolls to them.
-  const prefetchAhead = usePrefetchAhead(rows, (item) => [
-    mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow),
-  ]);
+  // The cards on screen ask for their own photos first; only the next few rows load ahead.
+  const prefetchAhead = usePrefetchAhead(
+    rows,
+    (item) => [mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow)],
+    PHOTO_PREFETCH,
+  );
   useEffect(() => {
     if (!openNowActive) return;
     const unread = venueIdsToRead(mode, items, openNowVenuesRef.current);

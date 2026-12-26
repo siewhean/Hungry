@@ -151,13 +151,11 @@ test("prefetch layer warms images, data, and route modules without blocking navi
   assert.match(prefetch, /export function prefetchStallDetail/);
   assert.match(prefetch, /export function prefetchPostDetail/);
   assert.match(prefetch, /export function preloadRoute/);
-  assert.match(prefetch, /export function prefetchBrowseResults/);
-  // The catalog is server-paged: browse prefetch only preloads the results route.
+  // The catalog is server-paged, and a mounted results page counts its query as a search: food
+  // styles warm its first request on press-in and never mount it, on idle or on touch.
   assert.doesNotMatch(prefetch, /getBrowseIndex|searchBrowseDishes/);
-  assert.match(
-    prefetch,
-    /export function prefetchBrowseResults[\s\S]*preloadRoute\(navigation, "SearchResults"/,
-  );
+  assert.doesNotMatch(prefetch, /preloadRoute\(navigation, "SearchResults"/);
+  assert.match(prefetch, /NON_PRELOADABLE_ROUTES[^;]*"SearchResults"/);
   assert.doesNotMatch(prefetch, /repository: DataRepository = getDataRepository\(\)/);
   assert.match(prefetch, /schedulePrefetchWork\(\(\) => \{[\s\S]*"preload" in navigation/);
   assert.match(prefetch, /"preload" in navigation/);
@@ -174,7 +172,13 @@ test("prefetch layer warms images, data, and route modules without blocking navi
   assert.match(discover, /onPrefetchBite: prefetchBiteCard/);
   assert.match(discover, /useDeferredValue\(activeDiscoverChipIds\)/);
   assert.match(discover, /renderLeftIcon=\{\(chip, isActive\) =>/);
-  assert.match(discover, /prefetchBrowseResults\(item\.query, navigation/);
+  assert.match(discover, /const pressInFoodStyle = [\s\S]{0,900}prefetchOpeningResults\(\{/);
+  assert.match(discover, /slice\(0, 4\)\.forEach\(prefetchFoodStyle\)/);
+  assert.doesNotMatch(
+    discover,
+    /const prefetchFoodStyle = useCallback\([\s\S]{0,400}(prefetchOpeningResults|preloadRoute)\(/,
+    "idle work never searches",
+  );
   assert.match(discover, /scheduleIdleWork\([\s\S]*preloadRoute\(navigation, "FoodStyles"\)/);
   assert.match(discover, /<PopularFoodStyleItem/);
   assert.doesNotMatch(discover, /preloadRoute\(navigation, "SearchResults"/);

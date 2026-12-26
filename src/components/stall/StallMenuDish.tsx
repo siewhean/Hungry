@@ -198,6 +198,7 @@ export function StallMenuDishCard({
             accessibilityLabel={`${dish.name} photo`}
             style={imageStyle}
             contentFit="cover"
+            priority="high"
             placeholder={dish.blurhash}
             transition={180}
             onError={() => setImageFailed(true)}
