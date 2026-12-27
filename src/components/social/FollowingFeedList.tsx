@@ -24,6 +24,7 @@ import {
 import { groupPostsByDay } from "@/features/foodPortfolio/followingFeedDays";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
+import { isContentHiddenForSession, useSafetyVersion } from "@/lib/security/communitySafety";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { Bite } from "@/lib/services/types";
 import { useHungryTheme } from "@/theme";
@@ -167,9 +168,14 @@ export function FollowingFeedList({
       .finally(() => setIsLoadingMore(false));
   }, [hasMore, isLoadingMore, posts]);
 
+  // Blocking someone, or hiding a post, takes it off this feed at once.
+  const safetyVersion = useSafetyVersion();
   const shown = useMemo(
-    () => (venueId ? posts.filter((post) => post.venueId === venueId) : posts),
-    [posts, venueId],
+    () =>
+      posts.filter(
+        (post) => (!venueId || post.venueId === venueId) && !isContentHiddenForSession(post),
+      ),
+    [posts, safetyVersion, venueId],
   );
   const days = useMemo(() => groupPostsByDay(shown), [shown]);
 
@@ -216,7 +222,7 @@ export function FollowingFeedList({
           ctaLabel="Retry"
           onPress={() => setReloadKey((key) => key + 1)}
         />
-      ) : shown.length === 0 && !venueId ? (
+      ) : shown.length === 0 && !venueId && !hasMore ? (
         <>
           <EmptyState
             title="Follow someone to see their dishes"
@@ -229,7 +235,7 @@ export function FollowingFeedList({
         </>
       ) : (
         <>
-          {shown.length === 0 ? (
+          {shown.length === 0 && venueId ? (
             <AppText tone="secondary" testID="following-feed-venue-empty">
               {hasMore
                 ? "Nothing from this stall in the newest dishes yet."

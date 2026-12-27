@@ -7,6 +7,7 @@ import { useFollowPress } from "@/features/profile/useFollowPress";
 import { followButtonLabel, suggestionReason } from "@/features/social/relationship";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
+import { getBlockedAuthorIdsForSession, useSafetyVersion } from "@/lib/security/communitySafety";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { PeopleSuggestion } from "@/lib/services/types";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -120,8 +121,12 @@ export function PeopleSuggestionsSection({
     };
   }, [isAuthenticated, tasteMatchesOnly]);
 
+  // Someone blocked from their profile is gone when you come back here.
+  useSafetyVersion();
+  const blockedIds = getBlockedAuthorIdsForSession();
   const matching = suggestions.filter(
     (suggestion) =>
+      !blockedIds.has(suggestion.userId) &&
       !excludeUserIds?.has(suggestion.userId) &&
       (!tasteMatchesOnly || (suggestion.tasteMatch ?? 0) >= 75),
   );

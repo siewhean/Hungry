@@ -31,6 +31,7 @@ import { useFollowPress } from "@/features/profile/useFollowPress";
 import { tasteMatchLabel } from "@/features/social/relationship";
 import { useTasteMatches } from "@/features/social/useTasteMatches";
 import { reportError } from "@/lib/monitoring/reportError";
+import { getBlockedAuthorIdsForSession, useSafetyVersion } from "@/lib/security/communitySafety";
 import { confirmAction } from "@/lib/runtime/confirmAction";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useRememberedState } from "@/features/profile/useRememberedState";
@@ -93,10 +94,17 @@ const FIND_PEOPLE_DEBOUNCE_MS = 350;
 
 type RememberedConnections = { people: UserProfileItem[]; rowCount: number };
 
+function withoutBlocked(people: UserProfileItem[]): UserProfileItem[] {
+  const blocked = getBlockedAuthorIdsForSession();
+  return blocked.size > 0 ? people.filter((person) => !blocked.has(person.userId)) : people;
+}
+
 function rememberedConnections(key: string): RememberedConnections | undefined {
   const value = peekCachedRead<RememberedConnections>(key)?.value;
-  if (!value || !Array.isArray(value.people) || value.people.length === 0) return undefined;
-  return value;
+  if (!value || !Array.isArray(value.people)) return undefined;
+  // Someone blocked since the list was remembered has left it.
+  const people = withoutBlocked(value.people);
+  return people.length > 0 ? { ...value, people } : undefined;
 }
 
 function toPersonItems(users: { userId: string; displayName: string; avatarUrl?: string }[]) {
@@ -275,6 +283,8 @@ function ProfileConnectionsScreen({ navigation }: Props) {
     followingCount: number;
   }>(isAuthenticated ? readCacheKey(profile.id, `follow-counts:${targetUserId}`) : null);
   const [requestCount, setRequestCount] = useState(0);
+  // A block made on a profile or post opened from here takes the person off these lists at once.
+  const safetyVersion = useSafetyVersion();
   const weeklyRanks = useWeeklyRanks(FEATURE_FLAGS.foodPortfolioEnabled && isAuthenticated);
 
   useEffect(() => {
@@ -307,7 +317,14 @@ function ProfileConnectionsScreen({ navigation }: Props) {
     return () => {
       isActive = false;
     };
-  }, [isAuthenticated, isOwnProfile, rememberFollowCounts, setFollowCounts, targetUserId]);
+  }, [
+    isAuthenticated,
+    isOwnProfile,
+    rememberFollowCounts,
+    safetyVersion,
+    setFollowCounts,
+    targetUserId,
+  ]);
   // Lists come only from the server for the profile being viewed; local follow state
   // only drives each row's Follow button.
   // The last list this account saw for the person and tab shows at once while the server answers.
@@ -457,11 +474,12 @@ function ProfileConnectionsScreen({ navigation }: Props) {
 
   const visiblePeople = useMemo(() => {
     // On your own lists you are not one of the people (you cannot follow yourself).
-    const others = isOwnProfile ? people.filter((user) => user.userId !== profile.id) : people;
+    const allowed = withoutBlocked(people);
+    const others = isOwnProfile ? allowed.filter((user) => user.userId !== profile.id) : allowed;
     return normalizedQuery
       ? others.filter((user) => user.name.toLowerCase().includes(normalizedQuery))
       : others;
-  }, [isOwnProfile, people, normalizedQuery, profile.id]);
+  }, [isOwnProfile, people, normalizedQuery, profile.id, safetyVersion]);
 
   // Find people: your own Following list also searches everyone on Hungry (server side).
   const canFindPeople = isOwnProfile && isFollowingTab;
@@ -522,8 +540,10 @@ function ProfileConnectionsScreen({ navigation }: Props) {
   }, [hasScores, sort, tasteMatches, visiblePeople]);
   const newPeople = useMemo(
     () =>
-      foundPeople.filter((person) => !knownIds.has(person.userId) && person.userId !== profile.id),
-    [foundPeople, knownIds, profile.id],
+      withoutBlocked(foundPeople).filter(
+        (person) => !knownIds.has(person.userId) && person.userId !== profile.id,
+      ),
+    [foundPeople, knownIds, profile.id, safetyVersion],
   );
 
   const openPerson = useCallback(

@@ -13,7 +13,10 @@ import {
 } from "@/app/screens/profile/ProfileConnectionsScreen";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { resetWeeklyRanks } from "@/features/leaderboard/boardRanks";
+import { promptPostSafetyActions } from "@/lib/security/communitySafety";
 import { getHungryService } from "@/lib/services/serviceProvider";
+import { useSocialStore } from "@/store/useSocialStore";
+import { useUIStore } from "@/store/useUIStore";
 import { cleanup, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 
@@ -115,6 +118,73 @@ test("someone else's lists: their name as the title and no Feed tab", async () =
   assert.ok(view.findByText("Ahmad"));
   assert.equal(view.findByText("Feed"), null);
   assert.equal(view.findByTestId("people-requests-banner"), null);
+});
+
+test("blocking someone from a post takes them off Following and ends the follow at once", async () => {
+  stubPeople();
+  stub(getHungryService().communitySafety, "blockUser", async () => undefined);
+  const view = await renderScreen(FollowingScreen as never, { name: "Following" });
+  assert.ok(view.findByText("Mei"));
+  assert.equal(useSocialStore.getState().followedUserIds.f1, true);
+
+  promptPostSafetyActions({ postId: "p1", authorName: "Mei", authorId: "f1" });
+  useUIStore.getState().safetyMenu?.onBlock();
+  await view.settle();
+  assert.equal(view.findByText("Mei"), null);
+  assert.ok(view.findByText("Arun"), "everyone else stays");
+  assert.equal(useSocialStore.getState().followedUserIds.f1, false);
+
+  // Opened again before the server answers: the remembered list neither shows nor re-follows them.
+  await cleanup();
+  stub(getHungryService().social, "listFollowing", () => new Promise<never>(() => undefined));
+  const again = await renderScreen(FollowingScreen as never, { name: "Following" });
+  assert.ok(again.findByText("Arun"));
+  assert.equal(again.findByText("Mei"), null);
+  assert.equal(useSocialStore.getState().followedUserIds.f1, false);
+});
+
+test("the Following feed drops a blocked person's dishes and a hidden post at once", async () => {
+  const { createElement } = await import("react");
+  const { FollowingFeedList } = await import("@/components/social/FollowingFeedList");
+  const { createFakeNavigation, render } = await import("@/test/render");
+  const post = (id: string, authorId: string) =>
+    ({
+      id,
+      authorId,
+      authorName: authorId,
+      dishName: `Dish ${id}`,
+      venueId: "venue-1",
+      venueName: "Hill Street",
+      photoUrl: "",
+      caption: "",
+      createdAt: new Date().toISOString(),
+    }) as never;
+  stub(getHungryService().foodPortfolio, "getFollowingFeed", async () => [
+    post("p1", "f1"),
+    post("p2", "f2"),
+    post("p3", "f2"),
+  ]);
+  stub(getHungryService().communitySafety, "blockUser", async () => undefined);
+  stub(getHungryService().communitySafety, "hidePost", async () => undefined);
+  const view = await render(
+    createElement(FollowingFeedList, {
+      navigation: createFakeNavigation(),
+      onFindPeople: () => undefined,
+    }),
+  );
+  await view.settle();
+  assert.ok(view.findByText("Dish p1"));
+
+  promptPostSafetyActions({ postId: "p1", authorName: "Mei", authorId: "f1" });
+  useUIStore.getState().safetyMenu?.onBlock();
+  await view.settle();
+  assert.equal(view.findByText("Dish p1"), null);
+
+  promptPostSafetyActions({ postId: "p2", authorName: "Arun", authorId: "f2" });
+  useUIStore.getState().safetyMenu?.onHide();
+  await view.settle();
+  assert.equal(view.findByText("Dish p2"), null);
+  assert.ok(view.findByText("Dish p3"));
 });
 
 test("FollowingFeedList on its own: day groups, a stall filter chip that clears, avatar to profile", async () => {
