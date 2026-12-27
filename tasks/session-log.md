@@ -1396,3 +1396,5 @@ Executed the 7-phase audit remediation on `feat/ui-ux-redesign-liquid-glass`: St
 - 2026-12-26 00:15 SGT · Claude · FOOD-RECS-202612 · claude/project-thread-hm7rbu · Three tests failed only at night (Singapore time): hidden-family ranking at supper, the pushed-back food type on Decide, and the closed-stall label at midnight. Each now uses a fixed time, with the same edits as PR #329 so the two do not conflict. No app code changed.
 
 - 2026-12-28 03:30 SGT · Claude · PAGE-REVIEW-202612 · claude/page-review-social · Review of every page with about 30 fixes, one new filter pill on search results, and a new food ranking page (FoodRanking, opened from a profile's Food Portfolio and /user/:id/portfolio). No database changes. Types clean, all unit and render tests pass; looked at in a browser in light and dark at 320 and 390 wide, not on a phone.
+
+- 2026-12-28 04:25 SGT · Claude · PAGE-REVIEW-202612 · claude/page-review-social · CodeRabbit read the start, merchant and social pages (review only PRs 346 to 348, closed after). About 60 of its points were right and are fixed here, among them the onboarding swipe, whose move handler could not run on a phone.
