@@ -38,7 +38,7 @@ export function enforcePreConsentAnalytics(): () => void {
 /**
  * Records the analytics answer: on this device now, then on the account. A signed-out answer
  * (first run) is saved by `syncConsentsWithAccount` after sign-in. A save that fails does not
- * undo the choice (a decline must not wait on the network); the next sign-in saves it.
+ * undo the choice (a decline must not wait on the network); the next account check saves it.
  */
 export async function answerAnalyticsConsent(granted: boolean): Promise<void> {
   useUIStore.getState().setAnalyticsEnabled(granted);
@@ -51,9 +51,16 @@ export async function answerAnalyticsConsent(granted: boolean): Promise<void> {
   }
   // Declining sends nothing, not even this change.
   if (granted) trackAnalyticsEvent("settings_changed", { setting: "usage_analytics", value: true });
-  if (!useSessionStore.getState().isAuthenticated) return;
+  const { authenticatedUserId, isAuthenticated } = useSessionStore.getState();
+  if (!isAuthenticated) return;
+  const unsaved = authenticatedUserId ? { userId: authenticatedUserId, granted } : null;
+  useConsentStore.getState().setUnsavedAnalytics(unsaved);
   try {
     await getHungryService().privacy.saveConsents({ analytics: granted });
+    // A newer answer given meanwhile waits for its own save.
+    if (useConsentStore.getState().unsavedAnalytics === unsaved) {
+      useConsentStore.getState().setUnsavedAnalytics(null);
+    }
   } catch (error) {
     reportError(error, { area: "consent_analytics_save" });
   }
@@ -70,13 +77,19 @@ export async function setAiSearchConsent(allowed: boolean): Promise<void> {
 
 /**
  * After sign-in: take the account's answers (an answer given on another phone wins), or save this
- * phone's analytics answer when the account has none yet.
+ * phone's analytics answer when the account has none yet, or when the last save of it failed.
  */
 export async function syncConsentsWithAccount(): Promise<void> {
   const account = await getHungryService().privacy.getConsents();
   const consent = useConsentStore.getState();
   consent.setAiSearchAllowed(account.aiSearch);
-  if (account.analytics !== null) {
+  const unsaved = consent.unsavedAnalytics;
+  if (unsaved && unsaved.userId === useSessionStore.getState().authenticatedUserId) {
+    // The account still holds the older answer: this one must not be undone by it.
+    useUIStore.getState().setAnalyticsEnabled(unsaved.granted);
+    await getHungryService().privacy.saveConsents({ analytics: unsaved.granted });
+    if (useConsentStore.getState().unsavedAnalytics === unsaved) consent.setUnsavedAnalytics(null);
+  } else if (account.analytics !== null) {
     useUIStore.getState().setAnalyticsEnabled(account.analytics);
     consent.setAnalyticsAsked(true);
   } else if (consent.analyticsAsked) {
