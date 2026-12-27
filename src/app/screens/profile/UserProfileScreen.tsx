@@ -27,7 +27,10 @@ export function UserProfileScreen({ navigation, route }: UserProfileScreenRouteP
   if (isSelf) return null;
 
   return (
+    // A link can swap the person on an open profile: each person starts from an empty page, so
+    // nothing read for the last one shows under the next.
     <UserProfileContent
+      key={route.params.authorId}
       navigation={navigation}
       authorName={route.params.authorName ?? ""}
       authorAvatarUrl={route.params.authorAvatarUrl}

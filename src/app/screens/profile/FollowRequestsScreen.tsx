@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, useWindowDimensions, View } from "react-n
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AppSymbol, Avatar, Button, EmptyState, ListRow } from "@/components/ui";
+import { AppSymbol, AppText, Avatar, Button, EmptyState, ListRow } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { confirmHaptic } from "@/lib/haptics";
@@ -84,8 +84,12 @@ export function FollowRequestsScreen({ navigation }: Props) {
 
   useEffect(() => loadFirstPage(), [loadFirstPage]);
 
+  // An answered request leaves the server's list and moves the rows after it up, so a page is
+  // never read while an answer is on its way (or the other way round): it would skip someone.
+  const isAnswering = Object.values(pendingAction).some(Boolean);
+
   const loadMore = () => {
-    if (isLoadingMore || !hasMore) return;
+    if (isLoadingMore || !hasMore || isAnswering) return;
     setIsLoadingMore(true);
     void getHungryService()
       .social.listFollowRequests({ limit: FOLLOW_REQUESTS_PAGE_SIZE, offset: loadedRowCount })
@@ -102,7 +106,7 @@ export function FollowRequestsScreen({ navigation }: Props) {
   };
 
   const respond = (request: FollowRequestItem, action: "approve" | "decline") => {
-    if (pendingAction[request.userId]) return;
+    if (pendingAction[request.userId] || isLoadingMore) return;
     setPendingAction((current) => ({ ...current, [request.userId]: action }));
     const service = getHungryService().social;
     void (
@@ -170,8 +174,13 @@ export function FollowRequestsScreen({ navigation }: Props) {
           ctaLabel="Try again"
           onPress={loadFirstPage}
         />
-      ) : requests.length ? (
+      ) : requests.length || hasMore ? (
         <View style={{ paddingBottom: spacing[5] }}>
+          {requests.length ? null : (
+            <AppText tone="secondary" style={{ textAlign: "center" }}>
+              You have more requests to review.
+            </AppText>
+          )}
           {requests.map((request, index) => {
             const action = pendingAction[request.userId];
             return (
@@ -200,7 +209,7 @@ export function FollowRequestsScreen({ navigation }: Props) {
                       size="sm"
                       fullWidth={false}
                       loading={action === "approve"}
-                      disabled={Boolean(action)}
+                      disabled={Boolean(action) || isLoadingMore}
                       accessibilityLabel={`Approve follow request from ${request.name}`}
                       onPress={() => respond(request, "approve")}
                     />
@@ -209,10 +218,10 @@ export function FollowRequestsScreen({ navigation }: Props) {
                         accessibilityRole="button"
                         accessibilityLabel={`Decline follow request from ${request.name}`}
                         accessibilityState={{
-                          disabled: Boolean(action),
+                          disabled: Boolean(action) || isLoadingMore,
                           busy: action === "decline",
                         }}
-                        disabled={Boolean(action)}
+                        disabled={Boolean(action) || isLoadingMore}
                         hitSlop={4}
                         onPress={() => respond(request, "decline")}
                         style={{
@@ -231,7 +240,7 @@ export function FollowRequestsScreen({ navigation }: Props) {
                         size="sm"
                         fullWidth={false}
                         loading={action === "decline"}
-                        disabled={Boolean(action)}
+                        disabled={Boolean(action) || isLoadingMore}
                         accessibilityLabel={`Decline follow request from ${request.name}`}
                         onPress={() => respond(request, "decline")}
                       />
@@ -247,6 +256,7 @@ export function FollowRequestsScreen({ navigation }: Props) {
               variant="ghost"
               size="sm"
               loading={isLoadingMore}
+              disabled={isAnswering}
               onPress={loadMore}
             />
           ) : null}

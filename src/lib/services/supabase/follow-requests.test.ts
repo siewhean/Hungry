@@ -165,7 +165,7 @@ test("follow button shows Requested and tapping it cancels the request", () => {
   );
   assert.match(store, /requestedUserIds: \{ \.\.\.prev\.requestedUserIds, \[userId\]: true \}/);
   assert.match(profile, /service\.getFollowStatus\(resolvedAuthorId\)/);
-  assert.match(profile, /setFollowRequested\(resolvedAuthorId, serverFollowStatus === "pending"\)/);
+  assert.match(profile, /setFollowRequested\(resolvedAuthorId, status === "pending"\)/);
   // The words come from the shared relationship helper: Requested, Following, Follow back, Follow.
   assert.match(profile, /followButtonWords\(\{[\s\S]*isRequested: isFollowRequested/);
   assert.match(
