@@ -38,13 +38,16 @@ import { useActivityStore } from "@/store/useActivityStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { usePublishedPostStore } from "@/store/usePublishedPostStore";
 import { useSessionStore } from "@/store/useSessionStore";
-import { useSocialStore, type SocialComment } from "@/store/useSocialStore";
+import { useSocialStore } from "@/store/useSocialStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { webShareUrl } from "@/constants/links";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ActivityPostDetail">;
+
+/** Ids of rows in the server's posts table. */
+const SERVER_POST_ID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function ActivityPostDetailScreen({ navigation, route }: Props) {
   const { palette, spacing, semanticSpacing } = useHungryTheme();
@@ -61,6 +64,7 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
   // (works signed out for public posts) instead of trusting local caches.
   const [fetchedBite, setFetchedBite] = useState<Bite | null>(null);
   const [fetchState, setFetchState] = useState<"loading" | "done" | "error">("loading");
+  const fetchStartedAtRef = useRef(0);
   // The read settles after the service has loaded its saved posts, so `fetchState` refreshes this
   // list once they are in; without it a cold open keeps the empty list it first rendered.
   const posts = useMemo(
@@ -72,10 +76,12 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
     let cancelled = false;
     setFetchedBite(null);
     setFetchState("loading");
+    const startedAt = Date.now();
     getHungryService()
       .social.getPostById(postId)
       .then((bite) => {
         if (cancelled) return;
+        fetchStartedAtRef.current = startedAt;
         // Only show the post that was asked for.
         setFetchedBite(bite && bite.id === postId ? bite : null);
         setFetchState("done");
@@ -95,7 +101,15 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
     [fetchedBite],
   );
   const cachedPost = posts.find((candidate) => candidate.id === postId);
-  const resolvedPost = fetchedPost ?? cachedPost;
+  // The server answered and has no such post (deleted, or no longer visible to this viewer): a copy
+  // saved on this phone must not stand in for it. Older stall posts have plain ids the post read
+  // does not know, so they still come from the cache.
+  const isGoneOnServer =
+    fetchState === "done" &&
+    !fetchedPost &&
+    getServiceProvider().mode === "supabase" &&
+    SERVER_POST_ID_PATTERN.test(postId);
+  const resolvedPost = fetchedPost ?? (isGoneOnServer ? undefined : cachedPost);
   const post =
     resolvedPost &&
     !isContentHiddenForSession({ id: resolvedPost.id, authorId: resolvedPost.authorId })
@@ -180,8 +194,11 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
   }, []);
 
   useEffect(() => {
-    if (post) initializeInteractions([post]);
-  }, [initializeInteractions, post]);
+    if (!post) return;
+    // A like or save made while the post was being read is newer than that read. The cached copy is
+    // older still, so it never replaces one either.
+    initializeInteractions([post], post === fetchedPost ? fetchStartedAtRef.current : 0);
+  }, [fetchedPost, initializeInteractions, post]);
 
   const requireSignIn = useCallback(() => {
     if (isAuthenticated) return true;
@@ -211,30 +228,6 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
       activityUpdates.find((candidate) => candidate.id === updateId)
     );
   }, [activityUpdates, dbActivityEvents, updateId]);
-
-  const seededCommentsForActiveReview = useMemo<SocialComment[]>(() => {
-    if (!activeCommentReview) {
-      return [];
-    }
-
-    const targetPost = posts.find((candidate) => candidate.id === activeCommentReview.id);
-    if (!targetPost) {
-      return [];
-    }
-
-    const seededComments = targetPost.dishIds
-      .map((dishId) => repository.getDishById(dishId))
-      .flatMap((dish) => dish?.reviews ?? [])
-      .map((review) => ({
-        id: review.id,
-        authorName: review.authorName,
-        authorAvatarUrl: undefined,
-        text: review.text,
-        createdAt: review.createdAt,
-      }));
-
-    return seededComments;
-  }, [activeCommentReview, posts, repository]);
 
   if (!post) {
     if (fetchState === "loading" && !resolvedPost) {
@@ -476,7 +469,6 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
           activeReview={activeCommentReview}
           inputRef={commentInputRef}
           innerRef={commentsSheetRef}
-          seededComments={seededCommentsForActiveReview}
           onDismiss={() => setActiveCommentReview(null)}
         />
       ) : null}

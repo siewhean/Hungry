@@ -76,3 +76,14 @@ test("profile social post detail shows only stored social counts", () => {
   assert.doesNotMatch(storeSource, /item\.cravingCount \?\? seededComments/);
   assert.doesNotMatch(storeSource, /reviews\?\.length \?\? 0/);
 });
+
+test("profile social post detail keeps a newer like or save, and shows no dish reviews as comments", () => {
+  const source = read("src/app/screens/profile/SocialPostDetailScreen.tsx");
+
+  assert.match(
+    source,
+    /const startedAt = Date\.now\(\);\s*void listSharedStallPosts\(repository\)/,
+  );
+  assert.match(source, /initializeInteractions\(posts, postsReadStartedAtRef\.current\)/);
+  assert.doesNotMatch(source, /seededComments/);
+});

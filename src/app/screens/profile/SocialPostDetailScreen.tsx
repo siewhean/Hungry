@@ -36,7 +36,7 @@ import { listSharedStallPosts, listSharedStallPostsSync } from "@/features/socia
 import { promptPostSafetyActions } from "@/lib/security/communitySafety";
 import { getDataRepository } from "@/lib/services/serviceProvider";
 import { usePublishedPostStore } from "@/store/usePublishedPostStore";
-import { useSocialStore, type SocialComment } from "@/store/useSocialStore";
+import { useSocialStore } from "@/store/useSocialStore";
 import { useHungryTheme } from "@/theme";
 import type { StallPost } from "@/types/domain";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
@@ -81,6 +81,8 @@ export function SocialPostDetailScreen({ navigation, route }: Props) {
   }, []);
 
   const [posts, setPosts] = useState<StallPost[]>(() => listSharedStallPostsSync(repository));
+  // When the shown posts were read; 0 for the copies already on this phone.
+  const postsReadStartedAtRef = useRef(0);
   const hidePostFromCurrentFeed = useCallback((postId: string) => {
     setPosts((current) => current.filter((post) => post.id !== postId));
   }, []);
@@ -90,9 +92,11 @@ export function SocialPostDetailScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     let isMounted = true;
+    const startedAt = Date.now();
     void listSharedStallPosts(repository)
       .then((sharedPosts) => {
         if (isMounted) {
+          postsReadStartedAtRef.current = startedAt;
           setPosts(sharedPosts);
         }
       })
@@ -106,7 +110,8 @@ export function SocialPostDetailScreen({ navigation, route }: Props) {
   }, [publishedPosts, repository]);
 
   useEffect(() => {
-    initializeInteractions(posts);
+    // A like or save made while the posts were being read is newer than that read.
+    initializeInteractions(posts, postsReadStartedAtRef.current);
   }, [initializeInteractions, posts]);
 
   const visiblePosts = useMemo(
@@ -124,30 +129,6 @@ export function SocialPostDetailScreen({ navigation, route }: Props) {
     if (!selectedPost) return visiblePosts;
     return [selectedPost, ...visiblePosts.filter((candidate) => candidate.id !== selectedPost.id)];
   }, [selectedPost, visiblePosts]);
-
-  const seededCommentsForActiveReview = useMemo<SocialComment[]>(() => {
-    if (!activeCommentReview) {
-      return [];
-    }
-
-    const targetPost = posts.find((candidate) => candidate.id === activeCommentReview.id);
-    if (!targetPost) {
-      return [];
-    }
-
-    const seededComments = targetPost.dishIds
-      .map((dishId) => repository.getDishById(dishId))
-      .flatMap((dish) => dish?.reviews ?? [])
-      .map((review) => ({
-        id: review.id,
-        authorName: review.authorName,
-        authorAvatarUrl: undefined,
-        text: review.text,
-        createdAt: review.createdAt,
-      }));
-
-    return seededComments;
-  }, [activeCommentReview, posts, repository]);
 
   if (!selectedPost || orderedPosts.length === 0) {
     return (
@@ -483,7 +464,6 @@ export function SocialPostDetailScreen({ navigation, route }: Props) {
           activeReview={activeCommentReview}
           inputRef={commentInputRef}
           innerRef={commentsSheetRef}
-          seededComments={seededCommentsForActiveReview}
           onDismiss={() => setActiveCommentReview(null)}
         />
       ) : null}

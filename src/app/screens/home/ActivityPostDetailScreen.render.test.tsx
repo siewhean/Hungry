@@ -8,13 +8,22 @@ import { Alert } from "react-native";
 
 import { ActivityPostDetailScreen } from "@/app/screens/home/ActivityPostDetailScreen";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
-import { getHungryService } from "@/lib/services/serviceProvider";
-import type { Bite } from "@/lib/services/types";
+import { biteToStallPost } from "@/lib/services/postTransforms";
+import {
+  getDataRepository,
+  getHungryService,
+  getServiceProvider,
+  setMockServiceProvider,
+  setServiceProvider,
+} from "@/lib/services/serviceProvider";
+import type { Bite, DataRepository } from "@/lib/services/types";
 import { useProfileStore } from "@/store/useProfileStore";
+import { usePublishedPostStore } from "@/store/usePublishedPostStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import { useUIStore } from "@/store/useUIStore";
 import { cleanup, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
+import type { StallPost } from "@/types/domain";
 
 const flags = FEATURE_FLAGS as unknown as Record<string, boolean>;
 const savedFlags = { ...flags };
@@ -153,4 +162,92 @@ test("an Only me post shows a lock and no Share; a public one can be shared", as
   await shared.press(shared.findByLabel("Share Hill Street in Hungry"));
   await shared.settle();
   assert.ok(shared.findByText("Share post link"));
+});
+
+const SERVER_POST_ID = "33333333-3333-4333-8333-333333333333";
+const LIKED_POST_ID = "44444444-4444-4444-8444-444444444444";
+
+/** Supabase mode over the mock service, with one post saved on this phone. */
+function serveSupabaseMode(cached: StallPost) {
+  const base = getServiceProvider();
+  const service = getHungryService();
+  const repository = {
+    ...getDataRepository(),
+    listStallPosts: () => [cached],
+  } as unknown as DataRepository;
+  setServiceProvider({ ...base, mode: "supabase", service, repository });
+  restores.push(() => setMockServiceProvider());
+}
+
+async function openById(postId: string) {
+  const view = await renderScreen(ActivityPostDetailScreen as never, {
+    name: "ActivityPostDetail",
+    params: { postId },
+  });
+  await view.settle();
+  return view;
+}
+
+test("a post deleted elsewhere says so instead of showing the copy saved on this phone", async () => {
+  const cached = biteToStallPost(bite({ id: SERVER_POST_ID }));
+  serveSupabaseMode(cached);
+  stub(getHungryService().social, "getPostById", async () => null);
+  const gone = await openById(SERVER_POST_ID);
+  assert.ok(gone.findByText("This post is no longer available"));
+  assert.doesNotMatch(gone.text(), /Clear and sweet/);
+  await cleanup();
+
+  // With no connection the saved copy still shows.
+  stub(getHungryService().social, "getPostById", async () => {
+    throw new Error("offline");
+  });
+  const offline = await openById(SERVER_POST_ID);
+  assert.match(offline.text(), /Clear and sweet/);
+});
+
+test("an older stall post the post read does not know still opens from the cache", async () => {
+  serveSupabaseMode(biteToStallPost(bite({ id: "legacy-post-1" })));
+  stub(getHungryService().social, "getPostById", async () => null);
+  const view = await openById("legacy-post-1");
+  assert.match(view.text(), /Clear and sweet/);
+});
+
+test("a like made while the post was still being read is not undone by that read", async () => {
+  useSocialStore.setState({ interactions: {} });
+  const cached = biteToStallPost(bite({ id: LIKED_POST_ID, viewerHasLiked: false }));
+  serveSupabaseMode(cached);
+  let answer: (post: Bite) => void = () => undefined;
+  stub(
+    getHungryService().social,
+    "getPostById",
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  stub(getHungryService().social, "reactToBite", (async () => undefined) as never);
+  const view = await openById(LIKED_POST_ID);
+  await view.press(view.findByLabel(/^Like /));
+  await view.settle();
+  assert.equal(useSocialStore.getState().interactions[LIKED_POST_ID]?.liked, true);
+
+  answer(bite({ id: LIKED_POST_ID, viewerHasLiked: false, caption: "Read from the server" }));
+  await view.settle();
+  assert.match(view.text(), /Read from the server/);
+  assert.equal(useSocialStore.getState().interactions[LIKED_POST_ID]?.liked, true);
+});
+
+test("the comment sheet never lists the dish's reviews as comments on the post", async () => {
+  flags.commentsEnabled = true;
+  const dish = getDataRepository()
+    .listPopularNearby()
+    .find((candidate) => candidate.reviews.some((review) => review.text));
+  assert.ok(dish, "a dish with a written review");
+  const reviewText = dish.reviews.find((review) => review.text)!.text;
+  const post = bite({ id: "post-with-reviewed-dish", dishId: dish.id, dishName: dish.name });
+  // A post this phone already has in its feed, like the ones opened from Home.
+  usePublishedPostStore.getState().upsertPost(biteToStallPost(post));
+  restores.push(() => usePublishedPostStore.getState().removePost(post.id));
+  const view = await openPost(post);
+  await view.press(view.findByLabel(/comment/i));
+  await view.settle();
+  assert.ok(view.findByText("No comments yet"));
+  assert.equal(view.text().includes(reviewText), false);
 });

@@ -202,7 +202,8 @@ test("activity update posts are functional routes, not static mockups", () => {
   // The detail screen reuses the Home feed card (its comment button opens the sheet).
   assert.match(detail, /<FeedPostCard/);
   assert.match(detail, /openComments: \(\) => \{/);
-  assert.match(detail, /seededCommentsForActiveReview/);
+  // Only comments on the post itself: reviews of its dish are not comments.
+  assert.doesNotMatch(detail, /seededComments/);
   assert.match(read("src/components/social/FeedPostCard.tsx"), /likeCount: 0/);
   assert.match(read("src/components/social/FeedPostCard.tsx"), /commentCount: 0/);
   assert.match(detail, /ReviewShareSheet/);
