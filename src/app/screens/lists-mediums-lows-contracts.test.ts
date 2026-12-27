@@ -125,7 +125,10 @@ test("wheel draws and spins the same deduped slices", () => {
   ]) {
     assert.match(read(file), /selectActiveWheelEntries\(/, file);
   }
-  assert.match(read("src/app/screens/wheel/WheelSpinScreen.tsx"), /activeEntriesRef\.current/);
+  // The winner is picked from the list the spin started with, and that same list is drawn.
+  const spin = read("src/app/screens/wheel/WheelSpinScreen.tsx");
+  assert.match(spin, /selectSpinEntries\(wheel\.entries, wheel\.spinEntryIds\)/);
+  assert.match(spin, /<WheelSvg entries=\{activeEntries\}/);
 });
 
 test("leaving the wheel clears the party, and lost state offers a new wheel", () => {
@@ -160,7 +163,9 @@ test("surprise me is honest, checks every dish, and caps the wheel", () => {
   const sheet = read("src/app/screens/wheel/WheelEntryAddSheet.tsx");
   assert.doesNotMatch(sheet, /random nearby stall/);
   assert.match(sheet, /dishes\.some\(\(dish\) => dish\.dietaryFlags\.includes\(pref\)\)/);
-  assert.match(sheet, /MAX_WHEEL_ENTRIES = 12/);
+  // The store holds the limit, so every add is checked against it.
+  assert.match(read("src/store/useWheelStore.ts"), /MAX_WHEEL_ENTRIES = 12/);
+  assert.match(sheet, /activeCount >= MAX_WHEEL_ENTRIES/);
   assert.match(sheet, /Every stall is already on the wheel/);
   assert.match(read("src/app/screens/wheel/WheelHomeScreen.tsx"), /dietaryPreferences/);
 });
