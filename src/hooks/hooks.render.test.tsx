@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRequire } from "node:module";
 import { AccessibilityInfo, Keyboard, Platform, Share, TextInput } from "react-native";
-import test, { afterEach } from "node:test";
+import test, { afterEach, mock } from "node:test";
 
 import {
   useItemDetailsState,
@@ -18,6 +18,7 @@ import { profileShareUrl, shareProfileLink } from "@/features/share/profileShare
 import { useFoodHistory } from "@/hooks/useFoodHistory";
 import { useIncreaseContrast } from "@/hooks/useIncreaseContrast";
 import { useKeyboardRevealFocusedInput } from "@/hooks/useKeyboardRevealFocusedInput";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useScrollToRevealBack } from "@/hooks/useScrollToRevealBack";
 import { askMediaSource, captureWithCamera } from "@/lib/permissions/mediaSource";
 import { getHungryService, setMockServiceProvider } from "@/lib/services/serviceProvider";
@@ -427,5 +428,25 @@ test("useIncreaseContrast follows the iOS Increase Contrast setting and stays of
     Object.defineProperty(Platform, "OS", { value: originalOS, configurable: true });
     info.isDarkerSystemColorsEnabled = originalRead;
     info.addEventListener = originalListen;
+  }
+});
+
+test("useMinuteClock moves on at each new minute and stops when the page is gone", async () => {
+  mock.timers.enable({
+    apis: ["Date", "setTimeout"],
+    now: new Date("2026-12-23T12:59:30.000Z"),
+  });
+  try {
+    const { box } = await renderHook(() => useMinuteClock());
+    assert.equal(box.current?.toISOString(), "2026-12-23T12:59:30.000Z");
+    await act(async () => mock.timers.tick(30_000));
+    assert.equal(box.current?.toISOString(), "2026-12-23T13:00:00.000Z");
+    await act(async () => mock.timers.tick(60_000));
+    assert.equal(box.current?.toISOString(), "2026-12-23T13:01:00.000Z");
+    await cleanup();
+    mock.timers.tick(120_000);
+    assert.equal(box.current?.toISOString(), "2026-12-23T13:01:00.000Z");
+  } finally {
+    mock.timers.reset();
   }
 });

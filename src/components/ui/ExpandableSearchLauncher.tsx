@@ -43,6 +43,8 @@ type ExpandableSearchLauncherProps = {
   showExpandedBacking?: boolean;
   /** Stay open after a search is submitted, so the query can be edited without tapping the icon. */
   keepOpenWithQuery?: boolean;
+  /** The icon sits in the middle of the screen: grow to both sides, not only to the left. */
+  expandFromCenter?: boolean;
 };
 
 export function ExpandableSearchLauncher({
@@ -68,6 +70,7 @@ export function ExpandableSearchLauncher({
   movingPlaceholderPhrases,
   showExpandedBacking = true,
   keepOpenWithQuery = false,
+  expandFromCenter = false,
 }: ExpandableSearchLauncherProps) {
   const {
     componentCornerCurve,
@@ -178,7 +181,8 @@ export function ExpandableSearchLauncher({
     onSubmit();
   }, [hideSearch, keepOpenWithQuery, onSubmit, query]);
 
-  const expandedAnchorStyle = { right: 0 };
+  const expandedRight = expandFromCenter ? (searchIconSlotWidth - expandedWidth) / 2 : 0;
+  const expandedAnchorStyle = { right: expandedRight };
   const launcherRowDirection = iconAlignment === "right" ? "row-reverse" : "row";
   const launcherAlignment =
     iconAlignment === "right" ? styles.alignLauncherRight : styles.alignLauncherLeft;
@@ -230,7 +234,7 @@ export function ExpandableSearchLauncher({
           style={[
             styles.expandedBacking,
             {
-              right: 0,
+              right: expandedRight,
               top: backingVerticalOffset,
               width: expandedWidth,
               height: backingHeight,
@@ -245,7 +249,7 @@ export function ExpandableSearchLauncher({
         style={[
           styles.expandedInput,
           {
-            right: 0,
+            right: expandedRight,
             gap: spacing[2],
             zIndex: 40,
             width: launcherWidth,

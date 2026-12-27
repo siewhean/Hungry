@@ -70,6 +70,8 @@ import {
 import { summarizeStallDietaryFlags } from "@/features/detail/dietaryLabels";
 import { HalalStatusTag } from "@/components/dish/PriceLabels";
 import { isOwnReview } from "@/features/review/reviewEdit";
+import { getReviewWriteCount } from "@/features/review/reviewWrites";
+import { isContentHiddenForSession, useSafetyVersion } from "@/lib/security/communitySafety";
 import { ensureAiSearchConsent } from "@/features/privacy/consent";
 import { StallReviewCard } from "@/components/stall/StallReviewCard";
 import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
@@ -152,6 +154,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { recordVerifiedVisit } from "@/features/passport/verifiedVisit";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -1119,6 +1122,17 @@ export function StallDetailScreen({ navigation, route }: Props) {
     };
   }, [optionalVenueId, reviewsReloadKey]);
 
+  // Back from the composer with a new review: read the first page, and its cursor, again.
+  const reviewWritesSeen = useRef(getReviewWriteCount());
+  useFocusEffect(
+    useCallback(() => {
+      const writes = getReviewWriteCount();
+      if (writes === reviewWritesSeen.current) return;
+      reviewWritesSeen.current = writes;
+      setReviewsReloadKey((key) => key + 1);
+    }, []),
+  );
+
   const loadMoreReviews = () => {
     if (!optionalVenueId || !reviewsCursor || isLoadingMoreReviews) return;
     setIsLoadingMoreReviews(true);
@@ -1144,9 +1158,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
       .finally(() => setIsLoadingMoreReviews(false));
   };
 
+  // Blocking an author drops all their reviews and photos here at once, not only the card used.
+  const safetyVersion = useSafetyVersion();
   const communityReviews = useMemo(
-    () => deriveStallCommunityReviews(reviewEntries, reviewEntries.length),
-    [reviewEntries],
+    () =>
+      deriveStallCommunityReviews(
+        reviewEntries.filter(({ review }) => !isContentHiddenForSession(review)),
+        reviewEntries.length,
+      ),
+    [reviewEntries, safetyVersion],
   );
   // "Photos from reviews" rail: newest public/approved reviews first, at most 12 photos.
   const stallReviewPhotos = useMemo(
@@ -1356,6 +1376,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
   );
   // One shared helper so the stall page and the dish page always agree: the owner's
   // temporary closure, then the weekly schedule with special hours, then the listed text.
+  const now = useMinuteClock();
   const openInfo = useMemo(
     () =>
       venue
@@ -1363,9 +1384,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
             venue,
             schedule: openingSchedule,
             temporaryClosure: merchantClosure ?? activeStallNotice,
+            now,
           })
         : undefined,
-    [activeStallNotice, merchantClosure, openingSchedule, venue],
+    [activeStallNotice, merchantClosure, now, openingSchedule, venue],
   );
 
   const requireAuthForProtectedAction = (message: string, onSignedIn?: () => void) =>
@@ -2102,7 +2124,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     missing={[
                       "menu",
                       ...(hoursMissing ? (["hours"] as const) : []),
-                      ...(reviewsStatus === "ready" && communityReviews.length === 0
+                      ...(reviewsStatus === "ready" &&
+                      communityReviews.length === 0 &&
+                      !hasMoreReviews
                         ? (["reviews"] as const)
                         : []),
                     ]}
@@ -2444,7 +2468,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
               ) : null}
               {/* Reviews */}
               {/* Reading reviews does not depend on whether writing them is switched on. */}
-              {showDeferredDetailControls && (!stallIsEmpty || communityReviews.length > 0) ? (
+              {/* A stall with no menu has no empty Reviews heading, but a failed read or older
+                  reviews still show, so the diner can load them. */}
+              {showDeferredDetailControls &&
+              (!stallIsEmpty ||
+                communityReviews.length > 0 ||
+                hasMoreReviews ||
+                reviewsStatus === "error") ? (
                 <View onLayout={handleReviewsSectionLayout} style={{ gap: spacing[4] }}>
                   <AppText variant="h2">Reviews</AppText>
                   {FEATURE_FLAGS.reviewCreationEnabled && !stallIsEmpty ? (
@@ -2468,7 +2498,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         onPress={() => setReviewsReloadKey((key) => key + 1)}
                       />
                     </Card>
-                  ) : communityReviews.length > 0 ? (
+                  ) : communityReviews.length > 0 || hasMoreReviews ? (
                     <>
                       {stallReviewPhotos.length > 0 ? (
                         <View style={{ gap: spacing[2] }}>

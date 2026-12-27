@@ -23,6 +23,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { useDetailSaveActions } from "@/features/checklistPortfolio/DetailSaveActions";
 import { resolveStallOpenInfo } from "@/features/detail/stallOpenState";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useDetailPaint } from "@/features/detail/useDetailPaint";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
@@ -436,6 +437,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
 
   // One shared helper decides open/closed for both pages: the owner's temporary closure,
   // then the weekly schedule with special hours, then the listed hours text.
+  const now = useMinuteClock();
   const openInfo = useMemo(
     () =>
       venue && !venue.isFallback
@@ -443,9 +445,10 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             venue,
             schedule: openingSchedule,
             temporaryClosure: merchantProfile?.temporaryClosure,
+            now,
           })
         : undefined,
-    [merchantProfile?.temporaryClosure, openingSchedule, venue],
+    [merchantProfile?.temporaryClosure, now, openingSchedule, venue],
   );
 
   useEffect(() => {
@@ -821,11 +824,21 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     );
   }
 
+  const retryDish = () => setDishReloadKey((key) => key + 1);
+  const retryAfterRenderError = () => {
+    // Drop the reviews on screen: if one of them broke the page, it would break it again.
+    setDishReviews([]);
+    setReviewsStatus("loading");
+    setReviewsReloadKey((key) => key + 1);
+    retryDish();
+  };
+
   if (!dish) {
     return (
       <FeedErrorBoundary
         title="Dish details unavailable"
         body="Couldn't load this dish — try again."
+        onRetry={retryDish}
       >
         <SafeAreaView style={{ backgroundColor: palette.bg, flex: 1 }} edges={["top"]}>
           <View style={{ paddingHorizontal: spacing[4], paddingTop: spacing[3] }}>
@@ -845,7 +858,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               title="Couldn't load this dish"
               body="Check your connection and try again."
               ctaLabel="Try again"
-              onPress={() => setDishReloadKey((key) => key + 1)}
+              onPress={retryDish}
             />
           ) : (
             <EmptyState
@@ -1103,7 +1116,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     try {
       const result = await markDishTried(dish, triedDishFacts(dish, hasTasteSignal));
       if (!result.saved) {
-        showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+        showToast({
+          message: "Couldn't mark this dish as tried. Try again.",
+          ...triedToastStyle,
+          tone: "error",
+        });
         return;
       }
       confirmHaptic();
@@ -1111,7 +1128,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       openReviewComposer();
     } catch (error) {
       reportError(error, { screen: "DishDetail", action: "mark_tried_before_review" });
-      showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+      showToast({
+        message: "Couldn't mark this dish as tried. Try again.",
+        ...triedToastStyle,
+        tone: "error",
+      });
     } finally {
       tryingFoodRef.current = false;
       setOptimisticTried(null);
@@ -1262,6 +1283,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           showToast({
             message: "Couldn't update your tried dishes. Try again.",
             ...triedToastStyle,
+            tone: "error",
           });
         }
       } finally {
@@ -1299,7 +1321,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   function afterTriedMarked({ saved, stallMarkFailed }: DishTriedResult) {
     if (!saved) {
       useUIStore.getState().releaseCredToast(true);
-      showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+      showToast({
+        message: "Couldn't mark this dish as tried. Try again.",
+        ...triedToastStyle,
+        tone: "error",
+      });
       return;
     }
     // The one moment of marking a dish tried: a soft thud and, with Sounds on, a short pluck.
@@ -1446,7 +1472,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     : [];
 
   return (
-    <FeedErrorBoundary title="Dish details unavailable" body="Couldn't load this dish — try again.">
+    <FeedErrorBoundary
+      title="Dish details unavailable"
+      body="Couldn't load this dish — try again."
+      onRetry={retryAfterRenderError}
+    >
       <SafeAreaView style={{ backgroundColor: palette.bg, flex: 1 }} edges={["left", "right"]}>
         <View style={{ flex: 1 }}>
           {/* First in the tree so screen readers reach Back first; the name fades in once the photo has. */}
@@ -2105,6 +2135,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         onDeleted={() => reviewActions.deleteReview(review.id)}
                         onRemoved={() => reviewActions.removeReview(review.id)}
                         followable={reviewFollowsOn}
+                        readOnly={FEATURE_FLAGS.release01CoreOnly}
                         boardRank={review.authorId ? weeklyRanks.get(review.authorId) : null}
                         portfolioLabel={portfolioLabels.get(review.id) ?? null}
                       />
@@ -2510,7 +2541,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           <Dialog
             visible={triedCardOpen}
             title={`Did you try ${dish.name}?`}
-            message={`You're not at ${venueName}. Say yes to add it to the dishes you've tried and review it.`}
+            // Asked when the diner is away and also when their position is unknown, so it claims neither.
+            message="Say yes to add it to the dishes you've tried and review it."
             buttons={[
               { text: "Yes, I tried it", onPress: () => void confirmTriedThenReview() },
               { text: "No", style: "cancel" },
