@@ -169,12 +169,13 @@ export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
       </View>
       {savedDishCount > 0 ? (
         <View style={{ gap: spacing[4] }}>
-          <Section title="Saved on this phone">
+          <Section title="Saved">
             <ListRow
               accessibilityLabel={`Your saved dishes, ${savedDishCount} saved`}
               icon="saved"
               onPress={() => navigation.navigate("Favourites", { section: "dishes" })}
-              subtitle={`${savedDishCount} ${savedDishCount === 1 ? "dish" : "dishes"}`}
+              // The ids are on the phone, but the dishes themselves may still have to load.
+              subtitle={`${savedDishCount} ${savedDishCount === 1 ? "dish" : "dishes"}, may need a connection`}
               title="Your saved dishes"
             />
           </Section>

@@ -17,6 +17,9 @@ import { confirmHaptic } from "@/lib/haptics";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { useHungryTheme } from "@/theme";
 
+/** Screen keeps its content this narrow on a tablet, so the columns must fit in it. */
+const SCREEN_CONTENT_MAX_WIDTH = 440;
+
 /**
  * Every popular dish as a picture circle, so one can be picked without scrolling Home's row.
  * Pinned dishes (a star on the circle) come first here and on Home. Hold a circle to pin it, or
@@ -41,7 +44,10 @@ export function FoodStylesScreen() {
   );
   const columns = Math.max(
     2,
-    Math.floor((width - semanticSpacing.screenEdge * 2) / (FOOD_STYLE_ITEM_WIDTH + spacing[2])),
+    Math.floor(
+      (Math.min(width, SCREEN_CONTENT_MAX_WIDTH) - semanticSpacing.screenEdge * 2) /
+        (FOOD_STYLE_ITEM_WIDTH + spacing[2]),
+    ),
   );
   const orderedItems = useMemo(
     () => putFavouritesFirst(items, favouriteIds),

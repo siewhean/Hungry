@@ -47,7 +47,16 @@ function FoodStyleButton({
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={isFavourite ? `Search for ${label}, favourite` : `Search for ${label}`}
+      accessibilityLabel={
+        // showPinHint is edit mode, where a tap pins or unpins instead of searching.
+        showPinHint
+          ? isFavourite
+            ? `Remove ${label} from favourites`
+            : `Add ${label} to favourites`
+          : isFavourite
+            ? `Search for ${label}, favourite`
+            : `Search for ${label}`
+      }
       accessibilityActions={
         onLongPress
           ? [
