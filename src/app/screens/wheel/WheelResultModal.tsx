@@ -7,7 +7,7 @@
  * CTA dock: "Spin again" (classic) / "Next round" (elimination).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, {
@@ -84,11 +84,14 @@ export function WheelResultModal({ navigation, route }: Props) {
     winnerVenueIdForSave ? Boolean(s.interactions[winnerVenueIdForSave]?.isSaved) : false,
   );
   const [savingStall, setSavingStall] = useState(false);
+  // The saved stalls could not be read: Save reads them again instead of "still loading" for ever.
+  const [savedReadFailed, setSavedReadFailed] = useState(false);
   useEffect(() => {
     if (!isAuthenticated || interactionsLoaded) return;
-    loadInteractions(userId).catch((error) =>
-      reportError(error, { screen: "WheelResultModal", action: "load_stall_interactions" }),
-    );
+    loadInteractions(userId).catch((error) => {
+      reportError(error, { screen: "WheelResultModal", action: "load_stall_interactions" });
+      setSavedReadFailed(true);
+    });
   }, [interactionsLoaded, isAuthenticated, loadInteractions, userId]);
   const cachedVenue = winnerEntry ? repository.getVenueById(winnerEntry.venueId) : undefined;
   // The catalog cache is row-capped: a stall beyond it is fetched from the server.
@@ -195,7 +198,7 @@ export function WheelResultModal({ navigation, route }: Props) {
       showToast({ message: "Sign in to save this stall.", tone: "info" });
       return;
     }
-    if (!interactionsLoaded) {
+    if (!interactionsLoaded && !savedReadFailed) {
       showToast({
         message: "Still loading your saved stalls. Try again in a moment.",
         tone: "info",
@@ -203,6 +206,23 @@ export function WheelResultModal({ navigation, route }: Props) {
       return;
     }
     setSavingStall(true);
+    if (!interactionsLoaded) {
+      try {
+        await loadInteractions(userId);
+        setSavedReadFailed(false);
+      } catch (error) {
+        reportError(error, { screen: "WheelResultModal", action: "load_stall_interactions" });
+        showToast({ message: "Couldn't load your saved stalls. Try again.", tone: "error" });
+        setSavingStall(false);
+        return;
+      }
+      // Only now known: it was saved before, and the diner asked to save it, not to remove it.
+      if (useStallInteractionStore.getState().interactions[winnerEntry.venueId]?.isSaved) {
+        showToast({ message: "This stall is already under Saved.", tone: "info" });
+        setSavingStall(false);
+        return;
+      }
+    }
     try {
       await toggleSaved(userId, winnerEntry.venueId);
       showToast({
@@ -225,8 +245,17 @@ export function WheelResultModal({ navigation, route }: Props) {
     rootNav.navigate("StallDetail", { venueId: winnerEntry.venueId });
   }
 
+  // Someone else in the party started the next spin: close the pop-up, so the wheel behind it shows.
+  const startedHere = useRef(false);
+  const partyStatus = party?.status;
+  useEffect(() => {
+    if (partyStatus !== "spinning" || startedHere.current) return;
+    if (navigation.canGoBack()) navigation.goBack();
+  }, [navigation, partyStatus]);
+
   function handleSpinAgain() {
     if (!party) return;
+    startedHere.current = true;
     // Clear the finished seed/winner, keep the options, and start the next spin right away.
     resetSpin();
     triggerSpin();
@@ -283,7 +312,7 @@ export function WheelResultModal({ navigation, route }: Props) {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: spacing[1.5],
                 paddingHorizontal: spacing[3],
                 paddingVertical: spacing[1.5],
                 borderRadius: radii.pill,

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { getSpinWinnerIndex, useWheelStore } from "./useWheelStore";
+import { getSpinWinnerIndex, MAX_WHEEL_ENTRIES, useWheelStore } from "./useWheelStore";
 
 const repoRoot = process.cwd();
 const read = (relativePath: string) => readFileSync(path.join(repoRoot, relativePath), "utf8");
@@ -94,4 +94,29 @@ test("spin screen resolves via completeSpin and offers a close control", () => {
     /resetSpin\(\);\s*triggerSpin\(\);[\s\S]*navigation\.goBack\(\)[\s\S]*navigation\.replace\("WheelSpin"/,
   );
   assert.match(spinScreen, /navigationRef\.current\.navigate\("WheelResult"/);
+});
+
+test("the store itself refuses a repeated stall and a thirteenth option, and says which", async () => {
+  await startSoloWheel("classic", MAX_WHEEL_ENTRIES - 1);
+  const { addEntry } = useWheelStore.getState();
+  assert.equal(addEntry("venue-0", "building-1", "Venue 0", ""), "duplicate");
+  assert.equal(addEntry("venue-last", "building-1", "Last one", ""), "added");
+  assert.equal(addEntry("venue-extra", "building-1", "One too many", ""), "full");
+  assert.equal(useWheelStore.getState().entries.length, MAX_WHEEL_ENTRIES);
+  useWheelStore.getState().reset();
+  assert.equal(addEntry("venue-0", "building-1", "Venue 0", ""), "unavailable", "no wheel");
+});
+
+test("a spinning wheel takes no changes until it has landed", async () => {
+  await startSoloWheel("classic", 3);
+  const wheel = useWheelStore.getState();
+  wheel.triggerSpin();
+  const winner = landedEntryId();
+  assert.equal(wheel.addEntry("venue-late", "building-1", "Late", ""), "unavailable");
+  wheel.removeEntry(winner);
+  assert.equal(useWheelStore.getState().entries.length, 3);
+  wheel.completeSpin(winner);
+  assert.equal(useWheelStore.getState().party?.winnerEntryId, winner);
+  assert.equal(wheel.addEntry("venue-late", "building-1", "Late", ""), "added");
+  wheel.reset();
 });

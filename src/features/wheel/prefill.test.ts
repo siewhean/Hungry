@@ -88,6 +88,7 @@ test("MD-W2 open stalls lead, stalls with no readable hours follow, and closed o
     ["b", "d", "c", "a"],
   );
   assert.equal(picks[3].opensAt, "Opens 8pm");
+  assert.equal(picks[3].opensInMinutes, 8 * 60);
   assert.equal(picks[0].opensAt, undefined);
 });
 

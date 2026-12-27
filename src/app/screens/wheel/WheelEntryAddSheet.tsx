@@ -11,6 +11,7 @@
 
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -52,11 +53,12 @@ import {
 import { formatDietaryFlag } from "@/features/detail/dietaryLabels";
 import { hasDishTasteSignal } from "@/lib/ai/tasteEngine";
 import { dishMatchesSearchCategory } from "@/lib/services/searchCategoryMatch";
+import { loadFavouriteStalls, type FavouriteStall } from "@/features/wheel/favouriteStalls";
 import { pickSurpriseCandidate } from "@/features/wheel/surprisePick";
 import { getDataRepository } from "@/lib/services/serviceProvider";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { getTasteSimilarityWithDish, useProfileStore } from "@/store/useProfileStore";
-import { useWheelStore } from "@/store/useWheelStore";
+import { MAX_WHEEL_ENTRIES, useWheelStore, type WheelAddResult } from "@/store/useWheelStore";
 import { useHungryTheme } from "@/theme";
 import type {
   SearchCategory,
@@ -76,9 +78,6 @@ const CATEGORIES: SearchCategory[] = [
 ];
 
 type Tab = "search" | "random" | "category" | "favourites";
-
-/** More slices than this makes labels unreadable on the wheel. */
-const MAX_WHEEL_ENTRIES = 12;
 
 // Without parties (production) the wheel is solo: no "party" or "group" wording.
 const PARTY_ENABLED = FEATURE_FLAGS.wheelPartyEnabled;
@@ -112,7 +111,7 @@ function VenueRow({
 }: {
   venue: VenueSummary;
   /** First dish of the venue, looked up once when the venue list is built. */
-  hero?: DishDetail;
+  hero?: Pick<DishDetail, "name" | "imageUrl"> & Partial<Pick<DishDetail, "tasteTags">>;
   onAdd: () => void;
   /** Taste match percentage (0-100) of the stall's best dish. */
   matchScore?: number;
@@ -237,6 +236,21 @@ function VenueRow({
   );
 }
 
+function SheetLoading({ label }: { label: string }) {
+  const { palette, spacing } = useHungryTheme();
+  return (
+    <View
+      accessible
+      accessibilityLabel={label}
+      accessibilityLiveRegion="polite"
+      style={{ alignItems: "center", gap: spacing[3], padding: spacing[8] }}
+    >
+      <ActivityIndicator color={palette.orange} />
+      <AppText tone="secondary">{label}</AppText>
+    </View>
+  );
+}
+
 export function WheelEntryAddSheet({ visible, onClose }: Props) {
   const { palette, spacing, radii, shadows } = useHungryTheme();
   const addEntry = useWheelStore((s) => s.addEntry);
@@ -273,6 +287,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
 
   const activeCount = entries.filter((e) => !e.isEliminated).length;
   const atEntryCap = activeCount >= MAX_WHEEL_ENTRIES;
+  const favouriteDishIds = profile.favouriteDishIds;
 
   // MD-W2: the sheet stays open after an add, so several stalls take one visit. The row flips to
   // "already on the wheel" and the header counts them; Done (or the X) closes the sheet.
@@ -288,13 +303,31 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
     AccessibilityInfo.announceForAccessibility(message);
   }
 
+  function showNotAdded(name: string, reason: Exclude<WheelAddResult, "added">) {
+    if (reason === "duplicate") showNotice(`${name} is already on the wheel`);
+    else if (reason === "full")
+      showNotice(`The wheel is full. Remove an option first (up to ${MAX_WHEEL_ENTRIES}).`);
+    else showNotice(`Couldn't add ${name} right now. Try again in a moment.`);
+  }
+
+  // The store checks again: the wheel can change while the diet alert is up or between two taps.
+  function addToWheel(venue: VenueSummary, imageUrl: string) {
+    const result = addEntry(venue.id, venue.buildingId, venue.name, imageUrl);
+    if (result !== "added") {
+      showNotAdded(venue.name, result);
+      return;
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    confirmAdded(venue.name);
+  }
+
   function addVenue(venue: VenueSummary) {
     if (addedVenueIds.has(venue.id)) {
-      showNotice(`${venue.name} is already on the wheel`);
+      showNotAdded(venue.name, "duplicate");
       return;
     }
     if (atEntryCap) {
-      showNotice(`The wheel is full. Remove an option first (up to ${MAX_WHEEL_ENTRIES}).`);
+      showNotAdded(venue.name, "full");
       return;
     }
     const dishes = repository.listDishesByVenue(venue.id);
@@ -316,11 +349,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
             { text: "Pick something else", style: "cancel" },
             {
               text: "Add anyway",
-              onPress: () => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                addEntry(venue.id, venue.buildingId, venue.name, venueDish?.imageUrl ?? "");
-                confirmAdded(venue.name);
-              },
+              onPress: () => addToWheel(venue, venueDish?.imageUrl ?? ""),
             },
           ],
         );
@@ -328,9 +357,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
       }
     }
 
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    addEntry(venue.id, venue.buildingId, venue.name, venueDish?.imageUrl ?? "");
-    confirmAdded(venue.name);
+    addToWheel(venue, venueDish?.imageUrl ?? "");
   }
 
   // Stalls the Surprise tab can still add; empty means every stall is already on the wheel.
@@ -380,22 +407,29 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
   const deferredQuery = useDeferredValue(query);
   // The Search tab asks the server, which sees the whole catalog; the local cache is
   // capped by the API's row limit. If the server call fails it falls back to the cache.
-  const [remoteVenues, setRemoteVenues] = useState<VenueSummary[] | null>(null);
+  // The answer is kept with the text it is for, so one search's stalls never show under another.
+  const [remoteSearch, setRemoteSearch] = useState<{
+    query: string;
+    /** null: the read failed. */
+    venues: VenueSummary[] | null;
+  } | null>(null);
+  const remoteVenues = remoteSearch?.query === deferredQuery.trim() ? remoteSearch.venues : null;
+  const searchPending = query.trim() !== "" && remoteSearch?.query !== query.trim();
   useEffect(() => {
     const normalizedQuery = deferredQuery.trim();
     if (!visible || tab !== "search" || !normalizedQuery) {
-      setRemoteVenues(null);
+      setRemoteSearch(null);
       return;
     }
     let mounted = true;
     const timer = setTimeout(() => {
       searchPickerStalls(normalizedQuery, SEARCH_RESULT_LIMIT)
         .then((venues) => {
-          if (mounted) setRemoteVenues(venues);
+          if (mounted) setRemoteSearch({ query: normalizedQuery, venues });
         })
         .catch((error) => {
           reportError(error, { screen: "WheelEntryAddSheet", action: "search_venues" });
-          if (mounted) setRemoteVenues(null);
+          if (mounted) setRemoteSearch({ query: normalizedQuery, venues: null });
         });
     }, 250);
     return () => {
@@ -436,17 +470,38 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
     [allVenues, tab, selectedCategory],
   );
 
+  // Favourites come from the server: the phone's own copy of the catalog may hold none of them,
+  // and "No favourites yet" would be wrong then.
+  const favouriteKey = favouriteDishIds.join(",");
+  const [favourites, setFavourites] = useState<{
+    status: "loading" | "error" | "ready";
+    stalls: FavouriteStall[];
+  }>({ status: "loading", stalls: [] });
+  const [favouritesAttempt, setFavouritesAttempt] = useState(0);
+  const showsFavourites = visible && tab === "favourites";
+  useEffect(() => {
+    if (!showsFavourites) return;
+    let mounted = true;
+    setFavourites((current) => ({ ...current, status: "loading" }));
+    loadFavouriteStalls(favouriteKey ? favouriteKey.split(",") : [])
+      .then((stalls) => {
+        if (mounted) setFavourites({ status: "ready", stalls });
+      })
+      .catch((error: unknown) => {
+        reportError(error, { screen: "WheelEntryAddSheet", action: "load_favourites" });
+        if (mounted) setFavourites({ status: "error", stalls: [] });
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [favouriteKey, favouritesAttempt, showsFavourites]);
   const favouriteVenues = useMemo(
     () =>
-      tab === "favourites" && profile
-        ? profile.favouriteDishIds
-            .map((dishId) => repository.getDishById(dishId))
-            .filter(Boolean)
-            .map((dish) => allVenues.find((v) => v.id === dish!.venueId))
-            .filter((v): v is (typeof allVenues)[0] & { matchScore: number } => v !== undefined)
-            .filter((v, i, arr) => arr.findIndex((x) => x.id === v.id) === i)
-        : [],
-    [allVenues, tab, profile, repository],
+      favourites.stalls.map((stall) => ({
+        ...stall,
+        matchScore: calculateMatchScore(repository.listDishesByVenue(stall.venue.id), profile),
+      })),
+    [favourites.stalls, profile, repository],
   );
 
   const tabs: { id: Tab; label: string }[] = [
@@ -516,8 +571,8 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 4,
-                    marginTop: 2,
+                    gap: spacing[1],
+                    marginTop: spacing[0.5],
                   }}
                 >
                   <AppSymbol
@@ -585,7 +640,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                     borderColor: tab === t.id ? palette.orangeControl : palette.border,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 6,
+                    gap: spacing[1.5],
                   }}
                 >
                   <View style={{ opacity: tab === t.id ? 1 : 0.6 }}>
@@ -676,7 +731,9 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                   )}
                   contentContainerStyle={{ paddingBottom: 40 }}
                   ListEmptyComponent={
-                    query.trim() ? (
+                    searchPending ? (
+                      <SheetLoading label="Searching stalls…" />
+                    ) : query.trim() ? (
                       <EmptyState
                         title="No stalls found"
                         body={`No stalls found for "${query}".`}
@@ -874,32 +931,44 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
             {tab === "favourites" && (
               <FlatList
                 data={favouriteVenues}
-                keyExtractor={(v) => v.id}
+                keyExtractor={(item) => item.venue.id}
                 keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
                 keyboardShouldPersistTaps="handled"
                 renderItem={({ item }) => (
                   <VenueRow
-                    venue={item}
+                    venue={item.venue}
                     hero={item.hero}
-                    onAdd={() => addVenue(item)}
+                    onAdd={() => addVenue(item.venue)}
                     matchScore={item.matchScore}
-                    added={addedVenueIds.has(item.id)}
+                    added={addedVenueIds.has(item.venue.id)}
                   />
                 )}
                 contentContainerStyle={{ paddingBottom: 40 }}
                 ListEmptyComponent={
-                  <EmptyState
-                    title="No favourites yet"
-                    body="Start liking some dishes to save them for this wheel."
-                    icon={
-                      <AppSymbol
-                        name="heart"
-                        fallback={Heart}
-                        size={40}
-                        color={palette.textMuted}
-                      />
-                    }
-                  />
+                  favourites.status === "loading" ? (
+                    <SheetLoading label="Loading your favourites…" />
+                  ) : favourites.status === "error" ? (
+                    <EmptyState
+                      kind="error"
+                      title="Couldn't load your favourites"
+                      body="Check your connection and try again."
+                      ctaLabel="Try again"
+                      onPress={() => setFavouritesAttempt((count) => count + 1)}
+                    />
+                  ) : (
+                    <EmptyState
+                      title="No favourites yet"
+                      body="Start liking some dishes to save them for this wheel."
+                      icon={
+                        <AppSymbol
+                          name="heart"
+                          fallback={Heart}
+                          size={40}
+                          color={palette.textMuted}
+                        />
+                      }
+                    />
+                  )
                 }
               />
             )}

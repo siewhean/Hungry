@@ -15,6 +15,12 @@ import type {
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 
+/** More slices than this makes labels unreadable on the wheel. */
+export const MAX_WHEEL_ENTRIES = 12;
+
+/** What became of an add; anything but "added" left the wheel as it was. */
+export type WheelAddResult = "added" | "duplicate" | "full" | "unavailable";
+
 // ─── Mock Global DB ─────────────────────────────────────────────────────────
 // In a real app, this is Supabase or Firebase.
 const mockPartyStore = new Map<
@@ -60,6 +66,20 @@ export function selectActiveWheelEntries(entries: WheelEntry[]): WheelEntry[] {
 }
 
 /**
+ * The slices of one spin, in the order the phone that started it listed them. Every phone draws and
+ * settles this list, so two people who added at the same moment still see the same winner. Without
+ * a started spin (or for someone who joined during one) it is what is on the wheel now.
+ */
+export function selectSpinEntries(
+  entries: WheelEntry[],
+  spinEntryIds: readonly string[] | null,
+): WheelEntry[] {
+  if (!spinEntryIds) return selectActiveWheelEntries(entries);
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  return spinEntryIds.flatMap((id) => byId.get(id) ?? []);
+}
+
+/**
  * Maps a spin seed onto a slice index. Seeds are non-negative integers so every
  * client derives the same whole-number winner from the broadcast seed.
  */
@@ -80,6 +100,8 @@ interface WheelState {
   entries: WheelEntry[];
   myMemberId: string | null;
   connectionError: string | null;
+  /** The entries of the latest spin, in its slice order. */
+  spinEntryIds: string[] | null;
   _channel: IRealtimeChannel | null;
 
   // Actions
@@ -95,14 +117,17 @@ interface WheelState {
     avatarUrl?: string,
     dietaryPreferences?: DietaryFlag[],
   ): Promise<void>;
-  /** `source` tells a stall the diner picked from one the app put on a new wheel. */
+  /**
+   * `source` tells a stall the diner picked from one the app put on a new wheel. Repeats, a full
+   * wheel and a wheel that is spinning are checked against the entries at the time of the call.
+   */
   addEntry(
     venueId: string,
     buildingId: string,
     label: string,
     imageUrl: string,
     source?: "manual" | "prefill",
-  ): void;
+  ): WheelAddResult;
   removeEntry(entryId: string): void;
   triggerSpin(): void;
   /** Settles a finished spin: classic resolves the winner, elimination drops the landed entry. */
@@ -125,6 +150,7 @@ const initialState = {
   entries: [],
   myMemberId: null,
   connectionError: null,
+  spinEntryIds: null,
   _channel: null,
 };
 
@@ -245,7 +271,9 @@ const wheelState: StateCreator<WheelState> = (set, get) => ({
 
   addEntry(venueId, buildingId, label, imageUrl, source = "manual") {
     const { party, myMemberId, entries, _channel } = get();
-    if (!party || !myMemberId || !_channel) return;
+    if (!party || !myMemberId || !_channel || party.status === "spinning") return "unavailable";
+    if (entries.some((entry) => entry.venueId === venueId)) return "duplicate";
+    if (selectActiveWheelEntries(entries).length >= MAX_WHEEL_ENTRIES) return "full";
 
     if (party.maxEntriesPerMember) {
       const myEntriesCount = entries.filter((e) => e.addedByMemberId === myMemberId).length;
@@ -253,7 +281,7 @@ const wheelState: StateCreator<WheelState> = (set, get) => ({
         set({
           connectionError: `Limit reached: Max ${party.maxEntriesPerMember} entries per person.`,
         });
-        return;
+        return "unavailable";
       }
     }
 
@@ -280,13 +308,15 @@ const wheelState: StateCreator<WheelState> = (set, get) => ({
       entry_count: get().entries.length,
       source,
     });
+    return "added";
   },
 
   // ── removeEntry ────────────────────────────────────────────────────────────
 
   removeEntry(entryId) {
-    const { _channel } = get();
-    if (!_channel) return;
+    const { party, _channel } = get();
+    // A spin in progress keeps its options: the one it lands on must still be there.
+    if (!_channel || party?.status === "spinning") return;
 
     _channel.broadcast({ type: "entry_removed", entryId });
     set((state) => ({
@@ -313,6 +343,7 @@ const wheelState: StateCreator<WheelState> = (set, get) => ({
     });
 
     set((state) => ({
+      spinEntryIds: activeEntryIds,
       party: state.party
         ? {
             ...state.party,
@@ -456,6 +487,7 @@ const wheelState: StateCreator<WheelState> = (set, get) => ({
         )
           break;
         set((state) => ({
+          spinEntryIds: event.activeEntryIds,
           party: state.party
             ? {
                 ...state.party,

@@ -78,7 +78,13 @@ export function WheelHomeScreen({ navigation, route }: Props) {
     setJoinError("");
     setJoining(true);
     try {
-      await joinParty(joinCode.trim(), joinName.trim());
+      // The guest's dietary needs count for the group too, like the host's above.
+      await joinParty(
+        joinCode.trim(),
+        joinName.trim(),
+        undefined,
+        useProfileStore.getState().profile.dietaryPreferences,
+      );
       const party = useWheelStore.getState().party;
       if (!party) {
         setJoinError("Party not found. Double-check the code.");

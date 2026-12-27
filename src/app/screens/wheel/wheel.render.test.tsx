@@ -4,12 +4,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { afterEach, beforeEach } from "node:test";
-import { Linking } from "react-native";
+import { Alert, Linking } from "react-native";
 
 import { WheelEntryAddSheet } from "@/app/screens/wheel/WheelEntryAddSheet";
 import { WheelHomeScreen } from "@/app/screens/wheel/WheelHomeScreen";
 import { WheelLobbyScreen } from "@/app/screens/wheel/WheelLobbyScreen";
 import { WheelResultModal } from "@/app/screens/wheel/WheelResultModal";
+import { WheelSpinScreen } from "@/app/screens/wheel/WheelSpinScreen";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import { clearExperimentOverrides, setExperimentOverride } from "@/lib/experiments/experiments";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
@@ -17,11 +18,11 @@ import { useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useUIStore } from "@/store/useUIStore";
-import { useWheelStore } from "@/store/useWheelStore";
+import { createWheelStore, selectSpinEntries, useWheelStore } from "@/store/useWheelStore";
 import { cleanup, createFakeNavigation, renderScreen, render } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 import type { DishDetail, SearchFilters } from "@/types/domain";
-import { createElement } from "react";
+import { act, createElement } from "react";
 
 const HERE = { latitude: 1.3521, longitude: 103.8198 };
 
@@ -54,6 +55,8 @@ const discovery = getHungryService().discovery;
 const originals = {
   searchDishes: discovery.searchDishes,
   getVenuesByIds: discovery.getVenuesByIds,
+  getSavedDishCards: discovery.getSavedDishCards,
+  searchVenuesByLocation: discovery.searchVenuesByLocation,
 };
 let searchCalls: SearchFilters[] = [];
 
@@ -615,4 +618,372 @@ test("the add sheet names your dietary needs in words, not in codes", async () =
   );
   assert.match(view.text(), /needs: Pork-free, Halal/);
   assert.doesNotMatch(view.text(), /PORK_FREE/i);
+});
+
+const wait = (ms: number) =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+
+test("host and guest who add at the same moment still draw one wheel and one winner", async () => {
+  const host = createWheelStore();
+  const guest = createWheelStore();
+  const party = await host.getState().createParty("classic", "manual");
+  await guest.getState().joinParty(party.code, "Sam");
+  // Each phone lists its own stall first and the other's when it arrives.
+  host.getState().addEntry("v-host", "b", "Host pick", "");
+  guest.getState().addEntry("v-guest", "b", "Guest pick", "");
+  await wait(80);
+  const labels = (store: typeof host) => store.getState().entries.map((entry) => entry.label);
+  assert.deepEqual(labels(host), ["Host pick", "Guest pick"]);
+  assert.deepEqual(labels(guest), ["Guest pick", "Host pick"]);
+
+  host.getState().triggerSpin();
+  await wait(80);
+  const slices = (store: typeof host) =>
+    selectSpinEntries(store.getState().entries, store.getState().spinEntryIds).map((e) => e.label);
+  assert.deepEqual(slices(guest), slices(host));
+  assert.equal(guest.getState().party?.spinSeed, host.getState().party?.spinSeed);
+  guest.getState().reset();
+  host.getState().leaveParty();
+});
+
+/** Another phone hosts a wheel with two stalls; this phone's store joins it as Sam. */
+async function joinHostedWheel() {
+  useWheelStore.getState().reset();
+  const host = createWheelStore();
+  const party = await host.getState().createParty("classic", "manual");
+  host.getState().addEntry("v1", "b", "One", "");
+  host.getState().addEntry("v2", "b", "Two", "");
+  restores.push(() => host.getState().leaveParty());
+  const join = () => useWheelStore.getState().joinParty(party.code, "Sam");
+  return { host, party, join };
+}
+
+/** A fake navigation whose focus the test moves, as opening and closing a screen would. */
+function createFocusableNavigation() {
+  const navigation = createFakeNavigation();
+  const listeners = new Map<string, Set<() => void>>();
+  let focused = true;
+  navigation.isFocused = () => focused;
+  navigation.addListener = ((name: string, listener: () => void) => {
+    const set = listeners.get(name) ?? new Set();
+    listeners.set(name, set.add(listener));
+    return () => set.delete(listener);
+  }) as never;
+  const setFocused = (next: boolean) =>
+    act(async () => {
+      focused = next;
+      listeners.get(next ? "focus" : "blur")?.forEach((listener) => listener());
+    });
+  return { navigation, setFocused };
+}
+
+test("a guest's own diet joins the party with them", async () => {
+  const { party } = await joinHostedWheel();
+  const { profile } = useProfileStore.getState();
+  useProfileStore.setState({ profile: { ...profile, dietaryPreferences: ["halal"] } });
+  restores.push(() => useProfileStore.setState({ profile }));
+  const view = await renderScreen(WheelHomeScreen as never, {
+    name: "WheelHome",
+    params: undefined,
+  });
+  const inputs = view.container.querySelectorAll("input");
+  await view.type(inputs[0] as HTMLElement, party.code);
+  await view.type(inputs[1] as HTMLElement, "Sam");
+  await view.press(view.findByText("Join the room"));
+  const { members, myMemberId } = useWheelStore.getState();
+  assert.deepEqual(members.find((member) => member.id === myMemberId)?.dietaryPreferences, [
+    "halal",
+  ]);
+});
+
+test("a guest in the lobby is taken to the wheel each time the host spins, once per spin", async () => {
+  const { host, party, join } = await joinHostedWheel();
+  await join();
+  const { navigation, setFocused } = createFocusableNavigation();
+  const view = await renderScreen(WheelLobbyScreen as never, {
+    name: "WheelLobby",
+    params: { partyId: party.id },
+    navigation,
+  });
+  const opened = () =>
+    navigation.calls.filter((call) => call.method === "navigate").map((call) => call.args[0]);
+  assert.match(view.text(), /Waiting for the host to start the spin/);
+  await act(async () => host.getState().triggerSpin());
+  await wait(80);
+  assert.deepEqual(opened(), ["WheelSpin"]);
+
+  // Swiping back during the spin stays in the lobby; the winner then opens there.
+  await setFocused(false);
+  await setFocused(true);
+  assert.deepEqual(opened(), ["WheelSpin"]);
+  await act(async () => host.getState().completeSpin(host.getState().entries[0].id));
+  await wait(80);
+  assert.deepEqual(opened(), ["WheelSpin", "WheelResult"]);
+
+  await act(async () => {
+    host.getState().resetSpin();
+    host.getState().triggerSpin();
+  });
+  await wait(80);
+  assert.deepEqual(opened(), ["WheelSpin", "WheelResult", "WheelSpin"]);
+});
+
+test("a winner shown by the spin screen is not opened again when the guest returns to the lobby", async () => {
+  const { host, party, join } = await joinHostedWheel();
+  await join();
+  const { navigation, setFocused } = createFocusableNavigation();
+  await renderScreen(WheelLobbyScreen as never, {
+    name: "WheelLobby",
+    params: { partyId: party.id },
+    navigation,
+  });
+  await act(async () => host.getState().triggerSpin());
+  await wait(80);
+  await setFocused(false);
+  await act(async () => host.getState().completeSpin(host.getState().entries[0].id));
+  await wait(80);
+  await setFocused(true);
+  assert.equal(useWheelStore.getState().party?.status, "resolved");
+  assert.equal(navigation.calls.filter((call) => call.args[0] === "WheelResult").length, 0);
+});
+
+test("a guest who joins after the wheel landed sees the winner", async () => {
+  const { host, party, join } = await joinHostedWheel();
+  host.getState().triggerSpin();
+  const winner = host.getState().entries[1].id;
+  host.getState().completeSpin(winner);
+  await join();
+  const view = await renderLobby(party);
+  await view.settle();
+  assert.deepEqual(view.navigation.calls.find((call) => call.method === "navigate")?.args, [
+    "WheelResult",
+    { partyId: party.id, winnerEntryId: winner },
+  ]);
+});
+
+test("a host's Spin opens the wheel once, and swiping back out of it unlocks the options", async () => {
+  useLocationStore.setState({ permission: "denied", currentLocation: undefined });
+  const party = await startWheel();
+  useWheelStore.getState().addEntry("v1", "b", "One", "");
+  useWheelStore.getState().addEntry("v2", "b", "Two", "");
+  const { navigation, setFocused } = createFocusableNavigation();
+  const view = await renderScreen(WheelLobbyScreen as never, {
+    name: "WheelLobby",
+    params: { partyId: party.id },
+    navigation,
+  });
+  await view.press(view.findByText("Spin"));
+  assert.equal(navigation.calls.filter((call) => call.method === "navigate").length, 1);
+  assert.equal(useWheelStore.getState().party?.status, "spinning");
+  await setFocused(false);
+  assert.equal(useWheelStore.getState().party?.status, "spinning");
+  await setFocused(true);
+  assert.equal(useWheelStore.getState().party?.status, "lobby");
+  await view.press(view.findByLabel("Remove One from the wheel"));
+  assert.equal(useWheelStore.getState().entries.length, 1);
+});
+
+test("the wheel keeps drawing the options the spin started with when one arrives mid-spin", async () => {
+  const party = await startWheel();
+  const wheel = useWheelStore.getState();
+  wheel.addEntry("v1", "b", "One", "");
+  wheel.addEntry("v2", "b", "Two", "");
+  wheel.triggerSpin();
+  const view = await renderScreen(WheelSpinScreen as never, {
+    name: "WheelSpin",
+    params: { partyId: party.id },
+  });
+  assert.ok(view.findByLabel("Hungry wheel with 2 options: One, Two"));
+  await act(async () =>
+    wheel._onEvent({
+      type: "entry_added",
+      entry: { ...useWheelStore.getState().entries[0], id: "late", venueId: "v3", label: "Late" },
+    }),
+  );
+  assert.equal(useWheelStore.getState().entries.length, 3);
+  assert.ok(view.findByLabel("Hungry wheel with 2 options: One, Two"), "same slices, same winner");
+  assert.match(view.text(), /2 options active/);
+  await act(async () => useWheelStore.getState().resetSpin());
+  assert.ok(view.findByLabel("Hungry wheel with 3 options: One, Two, Late"), "in for the next one");
+});
+
+test("the winner pop-up closes when someone else starts the next spin", async () => {
+  const { navigation } = await renderWinnerPopup();
+  assert.equal(navigation.calls.length, 0);
+  await act(async () => useWheelStore.getState().triggerSpin());
+  assert.deepEqual(
+    navigation.calls.map((call) => call.method),
+    ["goBack"],
+  );
+});
+
+test("Save on the winner pop-up reads the saved stalls again after a failed read", async () => {
+  captureReports();
+  await enterScenario("user");
+  const store = useStallInteractionStore.getState();
+  let fails = true;
+  let reads = 0;
+  useStallInteractionStore.setState({
+    loadInteractions: async () => {
+      reads += 1;
+      if (fails) throw new Error("offline");
+      useStallInteractionStore.setState({ interactions: {}, isLoaded: true });
+    },
+  });
+  restores.push(() =>
+    useStallInteractionStore.setState({ loadInteractions: store.loadInteractions }),
+  );
+  const venueId = getDataRepository().listPopularNearby()[0].venueId;
+  await startWheel();
+  useWheelStore.getState().addEntry(venueId, "b", "Winner", "");
+  useStallInteractionStore.setState({ interactions: {}, isLoaded: false });
+  const view = await renderScreen(WheelResultModal as never, {
+    name: "WheelResult",
+    params: { winnerEntryId: useWheelStore.getState().entries[0].id },
+  });
+  await view.settle();
+  await view.press(view.findByText("Save stall"));
+  assert.equal(
+    useUIStore.getState().toast?.message,
+    "Couldn't load your saved stalls. Try again.",
+    "not 'Still loading' for ever",
+  );
+  fails = false;
+  await view.press(view.findByText("Save stall"));
+  await view.settle();
+  assert.equal(reads, 3);
+  assert.equal(useStallInteractionStore.getState().interactions[venueId]?.isSaved, true);
+});
+
+test("'Closed now' goes when the stall opens while the lobby is on screen", async () => {
+  const sgtHour = (new Date().getUTCHours() + 8) % 24;
+  const opens = `Daily ${hourText(sgtHour + 2)}-${hourText(sgtHour + 4)}`;
+  serve([dish("d1", "v1", 100), dish("d2", "v2", 200)]);
+  const base = discovery.getVenuesByIds;
+  discovery.getVenuesByIds = (async (ids: string[]) =>
+    (await base(ids)).map((venue) =>
+      venue.id === "v2" ? { ...venue, operatingHours: opens } : venue,
+    )) as typeof discovery.getVenuesByIds;
+  // The one long timer is the lobby's: keep it, and let the test say when it is time.
+  const realSetTimeout = globalThis.setTimeout;
+  const realNow = Date.now;
+  let alarm: { run: () => void; delay: number } | undefined;
+  globalThis.setTimeout = ((run: () => void, delay = 0, ...rest: unknown[]) => {
+    if (delay < 30 * 60_000) return realSetTimeout(run, delay, ...(rest as []));
+    alarm = { run, delay };
+    return 0;
+  }) as typeof setTimeout;
+  restores.push(() => {
+    globalThis.setTimeout = realSetTimeout;
+    Date.now = realNow;
+  });
+  const view = await renderLobby(await startWheel());
+  await view.settle();
+  assert.match(view.text(), /Closed now · Opens/);
+  assert.match(view.text(), /1 open stall and 1 that open soon/);
+  assert.ok(alarm && alarm.delay <= 2 * 60 * 60_000, "set for the opening time");
+  const { run, delay } = alarm;
+  Date.now = () => realNow() + delay;
+  await act(async () => run());
+  assert.doesNotMatch(view.text(), /Closed now/);
+  assert.match(view.text(), /We added 2 open stalls/);
+});
+
+const renderSheet = () =>
+  render(createElement(WheelEntryAddSheet as never, { visible: true, onClose: () => undefined }));
+
+test("a new search in the add sheet never shows the last search's stalls, and says it is searching", async () => {
+  await startWheel();
+  serve([]);
+  const found = (query?: string) => [
+    {
+      id: `stall-${query}`,
+      buildingId: "b",
+      name: `Stall for ${query}`,
+      unitNumber: "01-01",
+      floor: "L1",
+      isOpen: true,
+      topDishId: "",
+      operatingHours: "",
+      deliveryLinks: [],
+    },
+  ];
+  discovery.searchVenuesByLocation = (async ({ query }: { query?: string }) =>
+    query === "nothing" ? [] : found(query)) as typeof discovery.searchVenuesByLocation;
+  const view = await renderSheet();
+  const input = view.findByLabel("Search stalls or dishes");
+  await view.type(input, "zzlaksa");
+  assert.match(view.text(), /Searching stalls…/);
+  assert.doesNotMatch(view.text(), /No stalls found/);
+  await wait(320);
+  assert.ok(view.findByLabel("Add Stall for zzlaksa to wheel"));
+
+  await view.type(input, "nothing");
+  assert.equal(view.findByLabel("Add Stall for zzlaksa to wheel"), null);
+  assert.match(view.text(), /Searching stalls…/);
+  await wait(320);
+  assert.match(view.text(), /No stalls found/);
+  assert.doesNotMatch(view.text(), /Searching stalls…/);
+});
+
+test("'Add anyway' after someone else added the stall says so and adds no second slice", async () => {
+  const repository = getDataRepository();
+  const venue = repository.getVenueById(repository.listPopularNearby()[0].venueId)!;
+  // A need no demo dish meets, so the diet alert comes up.
+  await useWheelStore
+    .getState()
+    .createParty("classic", "manual", undefined, ["no-such-need" as never]);
+  serve([]);
+  discovery.searchVenuesByLocation = (async () => [
+    venue,
+  ]) as typeof discovery.searchVenuesByLocation;
+  const originalAlert = Alert.alert;
+  let addAnyway: (() => void) | undefined;
+  Alert.alert = (_title, _message, buttons) => {
+    addAnyway = buttons?.find((button) => button.text === "Add anyway")?.onPress as () => void;
+  };
+  restores.push(() => {
+    Alert.alert = originalAlert;
+  });
+  const view = await renderSheet();
+  await view.type(view.findByLabel("Search stalls or dishes"), "zz");
+  await wait(320);
+  await view.press(view.findByLabel(`Add ${venue.name} to wheel`));
+  assert.ok(addAnyway, "the alert is up");
+  await act(async () => {
+    useWheelStore.getState().addEntry(venue.id, venue.buildingId, venue.name, "");
+  });
+  await act(async () => addAnyway?.());
+  assert.equal(useWheelStore.getState().entries.length, 1);
+  const header = view.findByTestId("wheel-add-sheet-count")?.textContent ?? "";
+  assert.match(header, /is already on the wheel/);
+});
+
+test("Faves lists the stalls of saved dishes from the server, and a failed read can be tried again", async () => {
+  captureReports();
+  await startWheel();
+  const { profile } = useProfileStore.getState();
+  useProfileStore.setState({ profile: { ...profile, favouriteDishIds: ["not-on-this-phone"] } });
+  restores.push(() => useProfileStore.setState({ profile }));
+  serve([]);
+  discovery.getSavedDishCards = async () => {
+    throw new Error("offline");
+  };
+  const view = await renderSheet();
+  await view.press(view.findByText("Faves"));
+  await view.settle();
+  assert.match(view.text(), /Couldn't load your favourites/);
+  assert.doesNotMatch(view.text(), /No favourites yet/);
+
+  discovery.getSavedDishCards = async (ids) => [{ id: ids[0], name: "Laksa", venueId: "v7" }];
+  await view.press(view.findByText("Try again"));
+  await view.settle();
+  await view.press(view.findByLabel("Add Venue v7 to wheel"));
+  assert.equal(useWheelStore.getState().entries[0]?.venueId, "v7");
+
+  useProfileStore.setState({ profile: { ...profile, favouriteDishIds: [] } });
+  await wait(20);
+  assert.match(view.text(), /No favourites yet/);
 });

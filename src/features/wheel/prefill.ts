@@ -18,6 +18,8 @@ export interface WheelPrefillStall {
   imageUrl: string;
   /** "Opens 7am", set only on a stall that is closed now and was added to fill the wheel. */
   opensAt?: string;
+  /** Minutes from now until it opens, set together with `opensAt`. */
+  opensInMinutes?: number;
 }
 
 /**
@@ -52,13 +54,13 @@ export function pickPrefillStalls(
   });
   const toStall = (
     { dish, venue }: (typeof ranked)[number],
-    opensAt?: string,
+    opening?: Pick<WheelPrefillStall, "opensAt" | "opensInMinutes">,
   ): WheelPrefillStall => ({
     venueId: dish.venueId,
     buildingId: dish.buildingId,
     label: venue?.name || dish.venueName,
     imageUrl: dish.imageUrl,
-    ...(opensAt ? { opensAt } : {}),
+    ...opening,
   });
   const openNow = ranked
     .filter((item) => item.state.status !== "closed")
@@ -77,6 +79,6 @@ export function pickPrefillStalls(
     .filter(({ wait }) => Number.isFinite(wait))
     .sort((a, b) => a.wait - b.wait || a.item.dish.distanceMeters - b.item.dish.distanceMeters)
     .slice(0, count - openNow.length)
-    .map(({ item }) => toStall(item, item.state.detail));
+    .map(({ item, wait }) => toStall(item, { opensAt: item.state.detail, opensInMinutes: wait }));
   return [...openNow, ...soonest];
 }

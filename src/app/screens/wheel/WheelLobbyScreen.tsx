@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, useWindowDimensions, View } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Copy, List, Trash2, Users, Plus } from "@/components/ui/appSymbolIcons";
 import * as Clipboard from "expo-clipboard";
@@ -37,6 +38,7 @@ export function WheelLobbyScreen({ navigation }: Props) {
   const myMemberId = useWheelStore((s) => s.myMemberId);
   const removeEntry = useWheelStore((s) => s.removeEntry);
   const triggerSpin = useWheelStore((s) => s.triggerSpin);
+  const resetSpin = useWheelStore((s) => s.resetSpin);
 
   const addEntry = useWheelStore((s) => s.addEntry);
   const profile = useProfileStore((s) => s.profile);
@@ -57,7 +59,23 @@ export function WheelLobbyScreen({ navigation }: Props) {
   const [prefilling, setPrefilling] = useState(false);
   const [prefilledCount, setPrefilledCount] = useState(0);
   // Stalls added while closed (late at night), by venue id, with when they open.
-  const [opensAtByVenue, setOpensAtByVenue] = useState<Record<string, string>>({});
+  const [openings, setOpenings] = useState<{ venueId: string; label: string; opensAtMs: number }[]>(
+    [],
+  );
+  const [now, setNow] = useState(() => Date.now());
+  const stillClosed = openings.filter((opening) => opening.opensAtMs > now);
+  const opensAtByVenue = Object.fromEntries(
+    stillClosed.map((opening) => [opening.venueId, opening.label]),
+  );
+  // Look at the clock again when the next one opens, so "Closed now" does not outlive the opening.
+  const nextOpeningMs = stillClosed.length
+    ? Math.min(...stillClosed.map((opening) => opening.opensAtMs))
+    : undefined;
+  useEffect(() => {
+    if (nextOpeningMs === undefined) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextOpeningMs - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextOpeningMs, now]);
   // The prefill ran and nothing near the diner is open: say so, rather than a bare empty wheel.
   const [prefillFoundNone, setPrefillFoundNone] = useState(false);
   const prefillStarted = useRef(false);
@@ -89,9 +107,14 @@ export function WheelLobbyScreen({ navigation }: Props) {
           addEntry(stall.venueId, stall.buildingId, stall.label, stall.imageUrl, "prefill");
         }
         setPrefilledCount(stalls.length);
-        setOpensAtByVenue(
-          Object.fromEntries(
-            stalls.flatMap((stall) => (stall.opensAt ? [[stall.venueId, stall.opensAt]] : [])),
+        // Hours are in whole minutes, so count from the start of this one.
+        const minuteStart = Math.floor(Date.now() / 60_000) * 60_000;
+        setNow(Date.now());
+        setOpenings(
+          stalls.flatMap(({ venueId, opensAt, opensInMinutes }) =>
+            opensAt && opensInMinutes !== undefined
+              ? [{ venueId, label: opensAt, opensAtMs: minuteStart + opensInMinutes * 60_000 }]
+              : [],
           ),
         );
         setPrefillFoundNone(stalls.length === 0);
@@ -108,6 +131,53 @@ export function WheelLobbyScreen({ navigation }: Props) {
     };
     // The origin and profile are read once, when the wheel opens.
   }, [partyId, isHostMember, isApproximate, prefillReady, prefillVariant]);
+
+  // Guests have no Spin button: when the host spins they are taken to the wheel, and someone who
+  // arrives after it landed sees the winner. Each spin and each winner opens once, so going back to
+  // the lobby stays there. While another screen is on top, that screen shows it.
+  const isFocused = useIsFocused();
+  const openedSpin = useRef<number | undefined>(undefined);
+  const openedWinner = useRef<string | undefined>(undefined);
+  const partyStatus = party?.status;
+  const spinStartedAt = party?.spinStartedAt;
+  const winnerEntryId = party?.winnerEntryId;
+  useEffect(() => {
+    if (!partyId || !myMemberId || isHostMember) return;
+    if (partyStatus !== "resolved") openedWinner.current = undefined;
+    if (partyStatus === "spinning") {
+      if (!isFocused || openedSpin.current === spinStartedAt) return;
+      openedSpin.current = spinStartedAt;
+      setAddSheetOpen(false);
+      navigation.navigate("WheelSpin", { partyId });
+    } else if (partyStatus === "resolved" && winnerEntryId) {
+      if (openedWinner.current === winnerEntryId) return;
+      openedWinner.current = winnerEntryId;
+      if (!isFocused) return;
+      setAddSheetOpen(false);
+      navigation.navigate("WheelResult", { partyId, winnerEntryId });
+    }
+  }, [
+    isFocused,
+    isHostMember,
+    myMemberId,
+    navigation,
+    partyId,
+    partyStatus,
+    spinStartedAt,
+    winnerEntryId,
+  ]);
+
+  // The host swiped back out of a spin (Close does this itself): the wheel is open for changes again.
+  const wasAway = useRef(false);
+  useEffect(() => {
+    if (!isFocused) {
+      wasAway.current = true;
+      return;
+    }
+    if (!wasAway.current) return;
+    wasAway.current = false;
+    if (isHostMember && partyStatus === "spinning") resetSpin();
+  }, [isFocused, isHostMember, partyStatus, resetSpin]);
 
   const activeEntries = useMemo(() => selectActiveWheelEntries(entries), [entries]);
   const rowTextHeight = (typography.bodyBold.lineHeight + typography.micro.lineHeight) * fontScale;
@@ -318,7 +388,7 @@ export function WheelLobbyScreen({ navigation }: Props) {
                     style={{
                       color: palette.white,
                       letterSpacing: 6,
-                      marginTop: -4,
+                      marginTop: -spacing[1],
                     }}
                   >
                     {party.code}
@@ -344,7 +414,7 @@ export function WheelLobbyScreen({ navigation }: Props) {
                     style={{
                       color: palette.white,
                       fontWeight: "700",
-                      marginTop: 4,
+                      marginTop: spacing[1],
                     }}
                   >
                     {copied ? "Copied" : "Copy"}

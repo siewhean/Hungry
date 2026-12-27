@@ -35,8 +35,14 @@ import { MemberAvatarRow } from "@/components/wheel/MemberAvatarRow";
 import { WheelSvg } from "@/components/wheel/WheelSvg";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { getSpinWinnerIndex, selectActiveWheelEntries, useWheelStore } from "@/store/useWheelStore";
+import {
+  getSpinWinnerIndex,
+  selectActiveWheelEntries,
+  selectSpinEntries,
+  useWheelStore,
+} from "@/store/useWheelStore";
 import { useHungryTheme } from "@/theme";
+import type { WheelEntry } from "@/types/domain";
 import type { WheelStackParamList } from "./WheelStack";
 
 type Props = NativeStackScreenProps<WheelStackParamList, "WheelSpin">;
@@ -79,11 +85,12 @@ export function WheelSpinScreen({ navigation }: Props) {
   const lastHapticAt = useRef(0);
   const reduceMotion = useReduceMotion();
 
-  // Same deduped list WheelSvg draws, so the landed slice index matches the drawing.
-  const activeEntries = useMemo(() => selectActiveWheelEntries(entries), [entries]);
-  // Latest values for the spin-completion callback, which outlives the render that started it.
-  const activeEntriesRef = useRef(activeEntries);
-  activeEntriesRef.current = activeEntries;
+  // The list one spin started with. Its winner is picked from this list, so the wheel keeps drawing
+  // it until the next spin or the lobby, whatever anyone adds or removes meanwhile.
+  const [spunEntries, setSpunEntries] = useState<WheelEntry[] | null>(null);
+  const liveEntries = useMemo(() => selectActiveWheelEntries(entries), [entries]);
+  const activeEntries =
+    spunEntries && party && party.status !== "lobby" ? spunEntries : liveEntries;
   const navigationRef = useRef(navigation);
   navigationRef.current = navigation;
   const isHost = members.find((m) => m.id === myMemberId)?.isHost ?? false;
@@ -120,8 +127,10 @@ export function WheelSpinScreen({ navigation }: Props) {
   useEffect(() => {
     if (party?.status !== "spinning" || party.spinSeed == null || !party.spinStartedAt) return;
     if (isSpinning.current) return;
-    const spinEntries = activeEntriesRef.current;
+    const wheel = useWheelStore.getState();
+    const spinEntries = selectSpinEntries(wheel.entries, wheel.spinEntryIds);
     if (spinEntries.length < 2) return;
+    setSpunEntries(spinEntries);
 
     const seed = party.spinSeed;
     const startedAt = party.spinStartedAt;
@@ -185,6 +194,9 @@ export function WheelSpinScreen({ navigation }: Props) {
     reduceMotion,
     spinAnim,
   ]);
+
+  // Swiped away mid-spin: a wheel nobody sees must not land and open its winner later.
+  useEffect(() => () => spinAnim.stopAnimation(), [spinAnim]);
 
   const rotation = spinAnim.interpolate({
     inputRange: [0, 360],
@@ -356,7 +368,7 @@ export function WheelSpinScreen({ navigation }: Props) {
               }}
             >
               <Animated.View style={{ transform: [{ rotate: rotation }] }}>
-                <WheelSvg entries={entries} size={wheelSize} />
+                <WheelSvg entries={activeEntries} size={wheelSize} />
               </Animated.View>
             </View>
           </>
