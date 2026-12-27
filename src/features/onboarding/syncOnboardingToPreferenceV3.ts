@@ -1,3 +1,4 @@
+import { normalizeTokenKey } from "@/lib/ai/preferenceEngineV3";
 import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import type { DietaryFlag, DishDetail } from "@/types/domain";
 
@@ -26,6 +27,26 @@ export function dietaryFlagsToAvoidTokens(flags: readonly DietaryFlag[]): string
     for (const token of mapped) tokens.add(token);
   }
   return Array.from(tokens);
+}
+
+/** The strength seedFromPreferences gives an avoid; a dish the person turned down makes it 1 or 2. */
+const SEEDED_AVOID_STRENGTH = 1.2;
+
+/**
+ * Takes back the avoids that a diet choice added once the choice is gone; without this, un-ticking
+ * Vegan would keep meat dishes low for good. What the person turned down on a dish stays.
+ */
+export function removeDietaryAvoids(
+  previous: readonly DietaryFlag[],
+  next: readonly DietaryFlag[],
+): void {
+  const kept = new Set(dietaryFlagsToAvoidTokens(next).map(normalizeTokenKey));
+  for (const key of dietaryFlagsToAvoidTokens(previous).map(normalizeTokenKey)) {
+    const { state, removeAvoidToken } = usePreferenceV3Store.getState();
+    if (kept.has(key)) continue;
+    if (state.penalties.avoidedTokens[key]?.strength !== SEEDED_AVOID_STRENGTH) continue;
+    removeAvoidToken(key);
+  }
 }
 
 /**

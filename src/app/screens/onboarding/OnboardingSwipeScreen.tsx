@@ -103,7 +103,9 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
-        onPanResponderMove: Animated.event([null, { dx: x }], { useNativeDriver: true }),
+        // A plain function: PanResponder calls this itself, and Animated.event with the native
+        // driver returns an object that cannot be called.
+        onPanResponderMove: (_event, gesture) => x.setValue(gesture.dx),
         onPanResponderRelease: (_event, gesture) => {
           if (gesture.dx > SWIPE_DISTANCE || gesture.vx > 0.6) decideRef.current(true);
           else if (gesture.dx < -SWIPE_DISTANCE || gesture.vx < -0.6) decideRef.current(false);

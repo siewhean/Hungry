@@ -119,6 +119,8 @@ export function LocationPermissionScreen({ navigation }: Props) {
   const allowDeviceLocation = async () => {
     try {
       const granted = await grantLocation();
+      // They went back while the phone looked for a fix: do not pull them forward again.
+      if (!navigation.isFocused()) return;
       if (granted) {
         next();
         return;
@@ -285,6 +287,8 @@ export function LocationPermissionScreen({ navigation }: Props) {
             <Button
               label={showSettingsPrimary ? "Pick my area" : "Pick my area instead"}
               variant="secondary"
+              // The location found for "Allow location" would replace an area picked meanwhile.
+              disabled={isContinuing}
               onPress={() => navigation.navigate("ManualLocationPicker", { mode: "onboarding" })}
             />
           )}

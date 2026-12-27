@@ -57,7 +57,7 @@ test("onboarding food visuals use generated local food assets", () => {
   // A missing photo, or one that fails to load, shows the cuisine tile (labelled "no photo yet").
   assert.match(
     resultCardSource,
-    /!dish\.imageUrl \|\| failed\) \{\s*return <CuisineTile dish=\{dish\}[\s\S]*source=\{\{ uri: dish\.imageUrl \}\}[\s\S]*onError=\{\(\) => setFailed\(true\)\}/,
+    /!dish\.imageUrl \|\| failedUrl === dish\.imageUrl\) \{\s*return <CuisineTile dish=\{dish\}[\s\S]*source=\{\{ uri: dish\.imageUrl \}\}[\s\S]*onError=\{\(\) => setFailedUrl\(dish\.imageUrl/,
     "onboarding result recommendations should use dish.imageUrl with the cuisine-tile fallback",
   );
   assert.doesNotMatch(

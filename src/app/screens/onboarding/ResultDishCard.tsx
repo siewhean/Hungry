@@ -82,8 +82,9 @@ function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
 
 /** The dish's own photo, or the cuisine tile when it has none or it fails to load. */
 export function ResultDishPhoto({ dish, height }: { dish: DishDetail; height: number }) {
-  const [failed, setFailed] = useState(false);
-  if (!dish.imageUrl || failed) {
+  // Remembered by address: the swipe step shows the next dish in this same place.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (!dish.imageUrl || failedUrl === dish.imageUrl) {
     return <CuisineTile dish={dish} height={height} />;
   }
   return (
@@ -92,7 +93,7 @@ export function ResultDishPhoto({ dish, height }: { dish: DishDetail; height: nu
       contentFit="cover"
       style={{ height, width: "100%" }}
       accessibilityLabel={`Photo of ${dish.name}`}
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(dish.imageUrl ?? null)}
     />
   );
 }
