@@ -26,6 +26,8 @@ export interface FoodPortfolioState {
   hasMoreEntries: boolean;
   isLoadingMore: boolean;
   picks: PortfolioPicks;
+  /** When the shown picks were asked for, so a like made since is not undone by them. */
+  picksReadStartedAt: number;
   /** "failed" keeps the last picks read. */
   picksState: LoadState;
   stalls: FoodPortfolioStall[];
@@ -101,6 +103,7 @@ export function useFoodPortfolio(
   const [hasMoreEntries, setHasMoreEntries] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [picks, setPicks] = useState<PortfolioPicks>(NO_PICKS);
+  const [picksReadStartedAt, setPicksReadStartedAt] = useState(0);
   const [picksState, setPicksState] = useState<LoadState>("loading");
   const [picksKey, setPicksKey] = useState(0);
   const [stalls, setStalls] = useState<FoodPortfolioStall[]>([]);
@@ -156,9 +159,13 @@ export function useFoodPortfolio(
     if (!userId || !enabled) return;
     let isActive = true;
     setPicksState("loading");
+    const startedAt = Date.now();
     void readPortfolioPicks(userId).then((result) => {
       if (!isActive) return;
-      if (result) setPicks(result);
+      if (result) {
+        setPicks(result);
+        setPicksReadStartedAt(startedAt);
+      }
       setPicksState(result ? "loaded" : "failed");
     });
     return () => {
@@ -206,6 +213,7 @@ export function useFoodPortfolio(
     hasMoreEntries,
     isLoadingMore,
     picks,
+    picksReadStartedAt,
     picksState,
     stalls,
     stallsState,

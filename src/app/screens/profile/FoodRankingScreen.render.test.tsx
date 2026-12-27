@@ -263,3 +263,49 @@ test("empty, private and failed rankings say so, and Try again reads it again", 
   await failed.settle();
   assert.match(failed.text(), /Best laksa/);
 });
+
+test("your own with nothing ranked says when your dishes cannot be read, and tries again", async () => {
+  const me = useProfileStore.getState().profile.id;
+  serve([bite("a", "Laksa", me)], { topThree: [], bests: [] });
+  const { getDiary } = getHungryService().foodPortfolio;
+  let fail = true;
+  stub(getHungryService().foodPortfolio, "getDiary", async (...args) => {
+    if (fail) throw new Error("offline");
+    return getDiary(...args);
+  });
+  const view = await open(me);
+  assert.match(view.text(), /Couldn't load this ranking/);
+  assert.doesNotMatch(view.text(), /Start your food ranking/);
+  fail = false;
+  await view.press(view.findByText("Try again"));
+  await view.settle();
+  assert.match(view.text(), /Still to rank/);
+});
+
+test("a like made while the ranking is read again is not undone by that read", async () => {
+  const postId = "55555555-5555-4555-8555-555555555555";
+  const laksa = bite(postId, "Laksa", OTHER);
+  stub(getHungryService().social, "reactToBite", (async () => undefined) as never);
+  serve([laksa], { topThree: [], bests: [{ foodType: "Laksa", post: laksa }] });
+  await open(OTHER, "Mei");
+  await cleanup();
+
+  // The page opens again: its read starts, the like is saved, then the older answer arrives.
+  let answerRead: () => void = () => undefined;
+  stub(
+    getHungryService().foodPortfolio,
+    "getPicks",
+    () =>
+      new Promise<PortfolioPicks>((resolve) => {
+        answerRead = () => resolve({ topThree: [], bests: [{ foodType: "Laksa", post: laksa }] });
+      }),
+  );
+  const again = await open(OTHER, "Mei");
+  await useSocialStore.getState().toggleLike(postId);
+  await again.settle();
+  assert.equal(useSocialStore.getState().interactions[postId].liked, true);
+  answerRead();
+  await again.settle();
+  assert.match(again.text(), /Best laksa/);
+  assert.equal(useSocialStore.getState().interactions[postId].liked, true);
+});

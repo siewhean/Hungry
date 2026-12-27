@@ -142,7 +142,7 @@ export function FoodRankingScreen({ navigation, route }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const portfolio = useFoodPortfolio(userId, FEATURE_FLAGS.foodPortfolioEnabled, reloadKey);
-  const { entries, picks, picksState } = portfolio;
+  const { entries, picks, picksReadStartedAt, picksState } = portfolio;
   const owner = useRankingOwner(userId, isSelf);
   const ownerName = isSelf ? viewerName : userName?.trim() || owner.name;
   const following = useFollowedPeople(viewerId, isAuthenticated && peopleLinksEnabled());
@@ -153,9 +153,12 @@ export function FoodRankingScreen({ navigation, route }: Props) {
   );
   useEffect(() => {
     if (rankedPosts.length > 0) {
-      initializeInteractions(rankedPosts.map((post) => biteToStallPost(post)));
+      initializeInteractions(
+        rankedPosts.map((post) => biteToStallPost(post)),
+        picksReadStartedAt,
+      );
     }
-  }, [initializeInteractions, rankedPosts]);
+  }, [initializeInteractions, picksReadStartedAt, rankedPosts]);
   useEffect(() => {
     if (picksState !== "loading") setRefreshing(false);
   }, [picksState, picks]);
@@ -424,6 +427,15 @@ export function FoodRankingScreen({ navigation, route }: Props) {
     );
   };
 
+  // With nothing ranked, your own page is built from your posted dishes, so it waits for them (and
+  // says when they cannot be read) instead of looking as if you had posted none.
+  const needsEntries = isSelf && entries.length === 0;
+  const bodyState = hasRanking
+    ? "loaded"
+    : picksState === "loaded" && needsEntries
+      ? portfolio.entriesState
+      : picksState;
+
   const showTop = picks.topThree.length > 0 || (isSelf && publicEntries.length > 0);
   // Someone else's ranking can hold only #2 and #3: the first one they have takes the big card.
   const shownPlaces = isSelf
@@ -432,13 +444,13 @@ export function FoodRankingScreen({ navigation, route }: Props) {
   const [firstPlace, ...otherPlaces] = shownPlaces;
 
   const body =
-    picksState === "loading" && !hasRanking ? (
+    bodyState === "loading" ? (
       <View style={{ gap: spacing[3] }} testID="food-ranking-loading">
         <Skeleton width="100%" height={220} borderRadius={componentRadii.card} />
         <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
         <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
       </View>
-    ) : picksState === "failed" && !hasRanking ? (
+    ) : bodyState === "failed" ? (
       <EmptyState
         kind="error"
         title="Couldn't load this ranking"
@@ -456,7 +468,7 @@ export function FoodRankingScreen({ navigation, route }: Props) {
         }
         icon={<PortfolioEmptyIllustration testID="food-ranking-empty-art" />}
       />
-    ) : isSelf && portfolio.entriesState === "loaded" && entries.length === 0 && !hasRanking ? (
+    ) : needsEntries && !hasRanking ? (
       <EmptyState
         title="Start your food ranking"
         body="Post a dish you love, then rank it. Your friends can see your best laksa, chicken rice and more."
