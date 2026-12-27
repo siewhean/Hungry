@@ -21,8 +21,24 @@ type Props = NativeStackScreenProps<ProfileStackParamList, "PortfolioCollaborato
 
 type FollowedPerson = { userId: string; displayName: string; avatarUrl?: string };
 
-/** The list RPC's page maximum; the picker shows people the owner follows. */
-const FOLLOWING_PICKER_LIMIT = 500;
+/** The list RPC's page maximum; the picker shows everyone the owner follows. */
+const FOLLOWING_PAGE_SIZE = 500;
+/** Stops a list that never ends; the pages before it are still shown. */
+const FOLLOWING_MAX_PAGES = 20;
+
+async function listEveryoneFollowed(profileId: string): Promise<FollowedPerson[]> {
+  const people = new Map<string, FollowedPerson>();
+  for (let page = 0; page < FOLLOWING_MAX_PAGES; page += 1) {
+    // n-plus-one-ok: offset-paged read, one call per 500 people.
+    const rows = await getHungryService().social.listFollowing(profileId, {
+      limit: FOLLOWING_PAGE_SIZE,
+      offset: page * FOLLOWING_PAGE_SIZE,
+    });
+    for (const row of rows) people.set(row.userId, row);
+    if (rows.length < FOLLOWING_PAGE_SIZE) break;
+  }
+  return [...people.values()];
+}
 
 export function PortfolioCollaboratorsScreen({ navigation, route }: Props) {
   const { palette, spacing } = useHungryTheme();
@@ -75,9 +91,7 @@ export function PortfolioCollaboratorsScreen({ navigation, route }: Props) {
   const loadFollowing = useCallback(async () => {
     setFollowingState("loading");
     try {
-      const rows = await getHungryService().social.listFollowing(profileId, {
-        limit: FOLLOWING_PICKER_LIMIT,
-      });
+      const rows = await listEveryoneFollowed(profileId);
       setFollowing(rows.filter((row) => row.userId && row.userId !== profileId));
       setFollowingState("ready");
     } catch (error) {
@@ -105,7 +119,7 @@ export function PortfolioCollaboratorsScreen({ navigation, route }: Props) {
     if (addingUserId) return;
     setAddingUserId(person.userId);
     const name = collaboratorName(person);
-    await runListMutation(() => addCollaborator(portfolioId, person.userId, role), {
+    await runListMutation(() => addCollaborator(portfolioId, person.userId, role, person), {
       success: `${name} can now ${role === "editor" ? "edit" : "view"} this list`,
       failure: "Couldn't add the collaborator.",
     });
@@ -241,7 +255,7 @@ export function PortfolioCollaboratorsScreen({ navigation, route }: Props) {
 
   return (
     <>
-      {/* One virtualized list: up to 500 followed people must not all render at once. */}
+      {/* One virtualized list: hundreds of followed people must not all render at once. */}
       <FlatList
         style={{
           flex: 1,
@@ -295,7 +309,7 @@ export function PortfolioCollaboratorsScreen({ navigation, route }: Props) {
       <Dialog
         visible={removing !== null}
         title={removing ? `Remove ${collaboratorName(removing)}?` : ""}
-        message="They will no longer see or edit this list."
+        message="They will no longer be a collaborator. If this list is public, they can still see it."
         buttons={[
           { text: "Cancel", style: "cancel" },
           {

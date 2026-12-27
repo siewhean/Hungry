@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
+import { PortfolioCollaboratorsScreen } from "@/app/screens/portfolio/PortfolioCollaboratorsScreen";
 import { PortfolioDetailScreen } from "@/app/screens/portfolio/PortfolioDetailScreen";
 import { PortfolioEditScreen } from "@/app/screens/portfolio/PortfolioEditScreen";
 import { PortfolioItemPickerScreen } from "@/app/screens/portfolio/PortfolioItemPickerScreen";
@@ -18,8 +19,8 @@ import { usePortfolioStore } from "@/store/usePortfolioStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { cleanup, render, renderScreen, type RenderResult } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
-import type { Portfolio, PublicPortfolio } from "@/types/domain";
-import { createElement } from "react";
+import type { Portfolio, PortfolioCollaborator, PublicPortfolio } from "@/types/domain";
+import { act, createElement } from "react";
 
 const restores: (() => void)[] = [];
 function stub<T extends object, K extends keyof T>(target: T, key: K, value: T[K]) {
@@ -396,4 +397,125 @@ test("a lists tab that fails late does not show its error on the tab you moved t
   fails.shared();
   await view.settle();
   assert.ok(view.findByText("Couldn't load lists"));
+});
+
+function openCollaborators(portfolioId: string) {
+  return renderScreen(PortfolioCollaboratorsScreen as never, {
+    name: "PortfolioCollaborators",
+    params: { portfolioId },
+  });
+}
+
+test("everyone you follow can be added to a list, past the first 500", async () => {
+  const list = await ownList();
+  const people = Array.from({ length: 501 }, (_, index) => ({
+    userId: `person-${index}`,
+    displayName: index === 500 ? "Wei Jie Last" : `Friend ${index}`,
+  }));
+  stub(service(), "getPortfolioCollaborators", async () => []);
+  stub(getHungryService().social, "listFollowing", async (_id, page) =>
+    people.slice(page?.offset ?? 0, (page?.offset ?? 0) + (page?.limit ?? 100)),
+  );
+  const view = await openCollaborators(list.id);
+  await view.type(
+    document.body.querySelector("input[placeholder='Search people you follow']") as never,
+    "wei jie",
+  );
+  assert.ok(view.findByText("Wei Jie Last"));
+});
+
+test("a changed role and a new collaborator show even when the list can't be read again", async () => {
+  const list = await ownList();
+  let offline = false;
+  stub(service(), "getPortfolioCollaborators", async () => {
+    if (offline) throw new Error("offline");
+    return [
+      {
+        id: "c1",
+        portfolioId: list.id,
+        userId: "friend-1",
+        role: "viewer",
+        createdAt: "2026-10-01T00:00:00Z",
+        displayName: "Mei Ling",
+      } as PortfolioCollaborator,
+    ];
+  });
+  stub(service(), "updatePortfolioCollaboratorRole", async () => undefined);
+  stub(service(), "addPortfolioCollaborator", async () => undefined);
+  stub(getHungryService().social, "listFollowing", async () => [
+    { userId: "friend-2", displayName: "Arjun" },
+  ]);
+  const view = await openCollaborators(list.id);
+  offline = true;
+  const rows = () =>
+    (usePortfolioStore.getState().collaborators[list.id] ?? []).map((row) => [
+      row.displayName,
+      row.role,
+    ]);
+  await view.press(view.findByText("Make editor"));
+  assert.ok(view.findByText("Make viewer"), "the row says what the server holds");
+  assert.deepEqual(rows(), [["Mei Ling", "editor"]]);
+  await view.press(view.findByLabel("Add Arjun as viewer"));
+  assert.ok(view.findByText("Added"));
+  assert.deepEqual(rows(), [
+    ["Mei Ling", "editor"],
+    ["Arjun", "viewer"],
+  ]);
+});
+
+test("removing a collaborator says a public list can still be seen", async () => {
+  const list = await ownList();
+  stub(service(), "getPortfolioCollaborators", async () => [
+    {
+      id: "c1",
+      portfolioId: list.id,
+      userId: "friend-1",
+      role: "viewer",
+      createdAt: "2026-10-01T00:00:00Z",
+      displayName: "Mei Ling",
+    } as PortfolioCollaborator,
+  ]);
+  const view = await openCollaborators(list.id);
+  await view.press(document.body.querySelector("[aria-label^='Remove ']") as HTMLElement);
+  assert.match(view.text(), /If this list is public, they can still see it/);
+});
+
+test("a link to another list never leaves the last list on screen", async () => {
+  stub(service(), "getPublicPortfolio", async (id) => {
+    if (id === SHARED.id) return SHARED;
+    throw new Error("offline");
+  });
+  const open = (portfolioId: string) =>
+    createElement(PortfolioPublicViewScreen as never, {
+      navigation: { setParams() {}, navigate() {}, goBack() {} },
+      route: { key: "list", name: "PortfolioPublicView", params: { portfolioId } },
+    });
+  const view = await render(open(SHARED.id));
+  await view.settle();
+  assert.ok(view.findByText("Noodle ranking"));
+  await view.rerender(open("another-list"));
+  await view.settle();
+  assert.ok(!view.findByText("Noodle ranking"));
+  assert.ok(view.findByText("Couldn't load this list"));
+  assert.ok(view.findByText("Retry"));
+});
+
+test("saving a shared list before its status is read still shows it as saved", async () => {
+  let answer: (following: boolean) => void = () => undefined;
+  stub(
+    service(),
+    "isFollowingPortfolio",
+    () =>
+      new Promise<boolean>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  stub(service(), "followPortfolio", async () => undefined);
+  const view = await openShared();
+  await view.press(view.findByText("Save this list"));
+  assert.equal(usePortfolioStore.getState().follows[SHARED.id], true);
+  await act(async () => answer(false));
+  await view.settle();
+  assert.equal(usePortfolioStore.getState().follows[SHARED.id], true);
+  assert.ok(!view.findByText("Save this list"));
 });
