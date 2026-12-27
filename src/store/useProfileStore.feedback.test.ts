@@ -294,3 +294,39 @@ test("hiding a dish from Home keeps it hidden for 30 days in the food history", 
   const days = (Date.parse(row.dismissedUntil) - Date.now()) / 86_400_000;
   assert.ok(days > 29 && days <= 30, `dismissed for ${days} days`);
 });
+
+test("setTasteVector says whether the account saved it, and puts the old palate back when it did not", async () => {
+  const userId = "taste-save-user";
+  let canSave = false;
+  setServiceProvider({
+    mode: "supabase",
+    repository: dataRepositoryMock,
+    service: {
+      profile: {
+        updateTasteVector: async () => {
+          if (!canSave) throw new Error("offline");
+        },
+      },
+    } as unknown as HungryService,
+    similarityScore: () => 1,
+  });
+  const originalConsoleError = console.error;
+  console.error = () => undefined;
+  try {
+    useProfileStore.getState().clearProfile();
+    useProfileStore.setState((state) => ({ profile: { ...state.profile, id: userId } }));
+    useSessionStore.setState({ isAuthenticated: true, authenticatedUserId: userId });
+    const before = useProfileStore.getState().profile.tasteVector;
+    const next = { sweet: 8, spicy: 9, sour: 3, salty: 6, rich: 7, aromatic: 8 };
+
+    assert.equal(await useProfileStore.getState().setTasteVector(next), false);
+    assert.deepEqual(useProfileStore.getState().profile.tasteVector, before);
+    canSave = true;
+    assert.equal(await useProfileStore.getState().setTasteVector(next), true);
+    assert.deepEqual(useProfileStore.getState().profile.tasteVector, next);
+  } finally {
+    console.error = originalConsoleError;
+    useSessionStore.setState({ isAuthenticated: false, authenticatedUserId: null });
+    resetServiceProvider();
+  }
+});
