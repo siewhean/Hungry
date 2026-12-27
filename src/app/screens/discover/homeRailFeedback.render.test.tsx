@@ -423,3 +423,41 @@ test("an area with no stalls says so, also after Try again on the offline page",
     { screen: "ManualLocationPicker", params: { mode: "settings" } },
   ]);
 });
+
+test("See more of Late night eats asks for no extra pages: they carry no opening hours", async () => {
+  serveFeed(FEED);
+  serveCatalog([catalogRow("c1", "Lunch Only Rice")]);
+  const view = await openQuickBites({ collection: "lateNight" });
+  assert.match(view.text(), /Nasi Padang/, "a stall open past 10pm is listed");
+  assert.doesNotMatch(view.text(), /Lunch Only Rice/);
+  assert.equal(fake.callsTo("catalog_raw_dishes_page").length, 0);
+});
+
+test("See all keeps the filters that are on, for the stalls and for the dietary dishes", async () => {
+  serveFeed(
+    FEED.map((row) => ({ ...row, top_dish_price: 4 })),
+    ["dish-1", "dish-2", "dish-3"],
+  );
+  serveCatalog([
+    catalogRow("c1", "Halal Briyani", { dietary_flags: ["halal"], price: 4 }),
+    catalogRow("c2", "Halal Laksa", { dietary_flags: ["halal"], price: 4 }),
+  ]);
+  setProfile({ dietaryPreferences: ["halal"], maxDishBudget: undefined });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.settle();
+  await view.press(view.findByLabel("Under S$5"));
+  await view.settle();
+  const opened = async (label: string | RegExp) => {
+    await view.press(view.findByLabel(label));
+    const params = view.navigation.calls.at(-1)?.args[1] as { initialFilter?: string };
+    return params.initialFilter ?? "";
+  };
+  for (const label of ["See all stalls", /^See all Halal dishes/i]) {
+    const filters = (await opened(label)).split(",");
+    assert.ok(filters.includes("Halal"), `${label} keeps Halal`);
+    assert.ok(
+      filters.some((filter) => filter.startsWith("Under S$")),
+      `${label} keeps the price chip`,
+    );
+  }
+});
