@@ -748,6 +748,16 @@ export function DiscoverHomeScreen({
     }
     return map;
   }, [areaVenues]);
+  // Time-of-day rows only show stalls that can serve now: Late night and Supper need the stall
+  // open right now, the meal rows leave out stalls whose hours say they are closed.
+  const isMealSlotStrict = mealSlot === "supper" || mealPeriod === "lateNight";
+  const servesNow = useCallback(
+    (venueId: string, strict: boolean) => {
+      const state = openStateByVenueId.get(venueId);
+      return strict ? state === "open" : state !== "closed";
+    },
+    [openStateByVenueId],
+  );
   const { sessionLikedFamilies, sessionHiddenFamilies } = useMemo(() => {
     const liked = new Set<string>();
     const hidden = new Set<string>();
@@ -1126,9 +1136,10 @@ export function DiscoverHomeScreen({
     () =>
       varyBites(
         recommendRailPool(
-          isDiscoverFiltering
+          (isDiscoverFiltering
             ? filterDiscoverBites(discoverBiteCollections.lateNight)
-            : discoverBiteCollections.lateNight,
+            : discoverBiteCollections.lateNight
+          ).filter((bite) => servesNow(bite.venueId, true)),
         ),
       ),
     [
@@ -1136,6 +1147,7 @@ export function DiscoverHomeScreen({
       filterDiscoverBites,
       isDiscoverFiltering,
       recommendRailPool,
+      servesNow,
       varyBites,
     ],
   );
@@ -1266,10 +1278,11 @@ export function DiscoverHomeScreen({
   // The server already picked meals for this hour; otherwise the dish name decides.
   const mealRailPool = useMemo(
     () =>
-      mealPeriod !== "lateNight" && hasMealPicks(tasteOrdered.bites.map(readBiteKind))
+      (mealPeriod !== "lateNight" && hasMealPicks(tasteOrdered.bites.map(readBiteKind))
         ? tasteOrdered.bites
-        : bitesForMealPeriod(tasteOrdered.bites, mealPeriod),
-    [mealPeriod, readBiteKind, tasteOrdered.bites],
+        : bitesForMealPeriod(tasteOrdered.bites, mealPeriod)
+      ).filter((bite) => servesNow(bite.venueId, isMealSlotStrict)),
+    [isMealSlotStrict, mealPeriod, readBiteKind, servesNow, tasteOrdered.bites],
   );
   const mealRailCards = useMemo(() => {
     const shown = [
@@ -1548,11 +1561,21 @@ export function DiscoverHomeScreen({
     () =>
       railTail(
         mealRailCards,
-        tasteOrdered.bites.filter((bite) =>
-          matchesMealSlot(bite, discoverDishById.get(bite.dishId), mealSlot),
+        tasteOrdered.bites.filter(
+          (bite) =>
+            matchesMealSlot(bite, discoverDishById.get(bite.dishId), mealSlot) &&
+            servesNow(bite.venueId, isMealSlotStrict),
         ),
       ),
-    [discoverDishById, mealRailCards, mealSlot, railTail, tasteOrdered.bites],
+    [
+      discoverDishById,
+      isMealSlotStrict,
+      mealRailCards,
+      mealSlot,
+      railTail,
+      servesNow,
+      tasteOrdered.bites,
+    ],
   );
   const mealRailEndlessCards = useMemo(
     () =>
@@ -1561,10 +1584,7 @@ export function DiscoverHomeScreen({
         moreMeal.pages.map((page) =>
           page.filter((bite) => {
             if (!matchesMealSlot(bite, discoverDishById.get(bite.dishId), mealSlot)) return false;
-            if (mealSlot === "supper") {
-              return openStateByVenueId.get(bite.venueId) !== "closed";
-            }
-            return true;
+            return servesNow(bite.venueId, isMealSlotStrict);
           }),
         ),
         "foodFirst",
@@ -1572,15 +1592,23 @@ export function DiscoverHomeScreen({
     [
       appendRankedPagesTail,
       discoverDishById,
+      isMealSlotStrict,
       mealRailPagedCards,
       mealSlot,
       moreMeal.pages,
-      openStateByVenueId,
+      servesNow,
     ],
   );
+  // The extra pages are nearby dishes with no hours check of their own, so only stalls known to be
+  // open right now carry on the Late night row.
   const lateNightEndlessCards = useMemo(
-    () => appendRankedPagesTail(lateNightRailCards, moreLateNight.pages, "foodFirst"),
-    [appendRankedPagesTail, lateNightRailCards, moreLateNight.pages],
+    () =>
+      appendRankedPagesTail(
+        lateNightRailCards,
+        moreLateNight.pages.map((page) => page.filter((bite) => servesNow(bite.venueId, true))),
+        "foodFirst",
+      ),
+    [appendRankedPagesTail, lateNightRailCards, moreLateNight.pages, servesNow],
   );
   const similarRailPagedCards = useMemo(
     () =>
