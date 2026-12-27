@@ -18,6 +18,8 @@ export interface PurchaseOutcome {
 
 export interface UseHungryPlusPurchasesResult {
   plans: HungryPlusPlan[];
+  /** Plans the store sells in this build: buying one charges, in a beta build too. */
+  storePlanIds: ReadonlySet<PlanId>;
   isLoadingOfferings: boolean;
   isPurchasing: boolean;
   isRestoring: boolean;
@@ -65,6 +67,7 @@ export function useHungryPlusPurchases(options?: {
 }): UseHungryPlusPurchasesResult {
   const isBetaMode = options?.isBetaMode ?? false;
   const [plans, setPlans] = useState<HungryPlusPlan[]>([...DEFAULT_HUNGRY_PLUS_PLANS]);
+  const [storePlanIds, setStorePlanIds] = useState<ReadonlySet<PlanId>>(new Set());
   const [isLoadingOfferings, setIsLoadingOfferings] = useState(true);
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -104,7 +107,15 @@ export function useHungryPlusPurchases(options?: {
         const available = offerings.current?.availablePackages ?? [];
         if (available.length > 0) {
           packagesRef.current = new Map(available.map((pkg) => [pkg.identifier, pkg]));
-          setPlans(mapRevenueCatPackages(available));
+          const storePlans = mapRevenueCatPackages(available);
+          setPlans(storePlans);
+          setStorePlanIds(
+            new Set(
+              storePlans
+                .filter((plan) => packagesRef.current.has(plan.rcPackageId))
+                .map((plan) => plan.id),
+            ),
+          );
         }
       } catch (err) {
         if (!mounted) return;
@@ -192,6 +203,7 @@ export function useHungryPlusPurchases(options?: {
 
   return {
     plans,
+    storePlanIds,
     isLoadingOfferings,
     isPurchasing,
     isRestoring,

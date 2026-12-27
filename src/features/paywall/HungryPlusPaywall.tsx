@@ -237,7 +237,7 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
     () => createPaywallAnalytics(analyticsClient ?? undefined),
     [analyticsClient],
   );
-  const { plans, isPurchasing, isRestoring, purchasePlan, restorePurchases } =
+  const { plans, storePlanIds, isPurchasing, isRestoring, purchasePlan, restorePurchases } =
     useHungryPlusPurchases({ isBetaMode });
 
   const [selectedPlanId, setSelectedPlanId] = useState<PlanId>("yearly");
@@ -323,14 +323,17 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
     onClose();
   }, [analytics, onClose, source]);
 
-  const heroCtaLabel = isBetaMode ? "Try Hungry+ free" : "Subscribe to Hungry+";
-  const bottomCtaLabel = isBetaMode
+  // "Free during beta" only while the button really gives the free pass: once the store sells the
+  // chosen plan, tapping it opens a real purchase, so the price is shown instead.
+  const isFreeBeta = isBetaMode && !storePlanIds.has(selectedPlan.id);
+  const heroCtaLabel = isFreeBeta ? "Try Hungry+ free" : "Subscribe to Hungry+";
+  const bottomCtaLabel = isFreeBeta
     ? "Activate Hungry+ Beta"
     : selectedPlanId === "lifetime"
       ? `Unlock Lifetime · ${selectedPlan.priceString}`
       : `Subscribe · ${selectedPlan.priceString}`;
 
-  const selectedPlanTrialLine = isBetaMode
+  const selectedPlanTrialLine = isFreeBeta
     ? selectedPlan.id === "yearly"
       ? `Yearly plan (${selectedPlan.priceString}/yr) after free beta.`
       : selectedPlan.id === "monthly"
@@ -474,7 +477,7 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
           </View>
 
           <AppText variant="bodySmall" style={{ color: pt.text.secondary, textAlign: "center" }}>
-            {isBetaMode ? (
+            {isFreeBeta ? (
               <>
                 <AppText variant="bodySmallBold" style={{ color: pt.text.primary }}>
                   Free during beta.{" "}
@@ -723,7 +726,7 @@ const PaywallBody: React.FC<HungryPlusPaywallProps> = ({
             variant="bodySmall"
             style={{ color: pt.text.secondary, textAlign: "center", maxWidth: 320 }}
           >
-            {isBetaMode ? (
+            {isFreeBeta ? (
               <>
                 <AppText variant="bodySmallBold" style={{ color: pt.text.primary }}>
                   Free during beta.{" "}

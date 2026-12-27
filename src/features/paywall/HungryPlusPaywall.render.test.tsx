@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
+import Purchases from "react-native-purchases";
 
 import { cleanup, render } from "@/test/render";
 import { HungryPlusPaywallScreen } from "@/features/paywall/HungryPlusPaywall";
@@ -64,4 +65,55 @@ test("HungryPlusWelcomeSplash and 6-step HungryPlusTourOverlay render cleanly", 
   const tour = await render(createElement(HungryPlusTourOverlay));
   assert.ok(tour.findByText("STEP 1 OF 6"));
   assert.ok(tour.findByText("Find it here: Adaptive Picks"));
+});
+
+test("a beta build says free only while no store plan is loaded; a plan the store sells shows its price", async () => {
+  const screen = () =>
+    createElement(HungryPlusPaywallScreen, {
+      source: "settings",
+      isBetaMode: true,
+      onClose: () => undefined,
+    });
+  const free = await render(screen());
+  await free.settle();
+  assert.ok(free.findByLabel("Activate Hungry+ Beta"));
+  assert.match(free.text(), /Free during beta/);
+  await cleanup();
+
+  const store = Purchases as unknown as Record<string, unknown>;
+  const originals = {
+    configure: store.configure,
+    getOfferings: store.getOfferings,
+    getCustomerInfo: store.getCustomerInfo,
+  };
+  const key = process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
+  process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY = "test";
+  Object.assign(store, {
+    configure: () => undefined,
+    getCustomerInfo: async () => ({ entitlements: { active: {} } }),
+    getOfferings: async () => ({
+      current: {
+        availablePackages: [
+          {
+            identifier: "$rc_annual",
+            product: { price: 29.98, priceString: "S$29.98", currencyCode: "SGD" },
+          },
+        ],
+      },
+    }),
+  });
+  try {
+    const sold = await render(screen());
+    await sold.settle();
+    assert.equal(sold.findByLabel("Activate Hungry+ Beta"), null);
+    assert.ok(sold.findByLabel("Subscribe · S$29.98"));
+    assert.doesNotMatch(sold.text(), /Free during beta/);
+    // Monthly is not in the store here, so choosing it still gives the free pass.
+    await sold.press(sold.findByText("Monthly"));
+    assert.ok(sold.findByLabel("Activate Hungry+ Beta"));
+  } finally {
+    Object.assign(store, originals);
+    if (key === undefined) delete process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY;
+    else process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY = key;
+  }
 });
