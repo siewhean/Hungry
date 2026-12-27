@@ -228,6 +228,59 @@ test("a search query stays editable after the last short page arrives", async ()
   assert.equal(view.findByLabel("Search this menu"), null);
 });
 
+test("halal is the stall's own tag, and price range and rating wait for the whole menu", async () => {
+  const base = getServiceProvider();
+  const venue = getDataRepository().getVenueById(STALL);
+  const fixture = getDataRepository().listDishesByVenue(STALL)[0];
+  assert.ok(venue && fixture);
+  const dish = (id: string, price: number, flags: string[]) => ({
+    ...fixture,
+    id,
+    name: `Dish ${id}`,
+    price,
+    rating: 4,
+    reviewCount: 10,
+    dietaryFlags: flags as typeof fixture.dietaryFlags,
+  });
+  let dietaryTags: string[] | undefined;
+  setServiceProvider({
+    ...base,
+    mode: "supabase",
+    service: {
+      ...base.service,
+      discovery: {
+        ...base.service.discovery,
+        getStallHeader: async () => ({ ...venue, dietaryTags }),
+        listStallMenuPage: async (_venueId, cursor) =>
+          cursor
+            ? { dishes: [dish("c", 12, ["halal"])] }
+            : {
+                dishes: [dish("a", 5, ["halal"]), dish("b", 8, ["halal"])],
+                nextCursor: "last-page",
+              },
+      },
+    },
+  });
+  restores.push(() => setServiceProvider(base));
+
+  const partial = await openStall();
+  assert.ok(partial.findByText("Dish a"), "the first page shows");
+  assert.ok(!partial.findByTestId("stall-halal-tag"), "no halal claim from some dishes");
+  assert.doesNotMatch(partial.text(), /S\$5\.00–S\$8\.00/);
+  assert.ok(!partial.findByLabel(/dish ratings$/), "no rating from some dishes");
+
+  // Searching the menu reads the rest of it.
+  await partial.type(partial.findByLabel("Search this menu"), "Dish");
+  assert.match(partial.text(), /S\$5\.00–S\$12\.00/);
+  assert.ok(partial.findByLabel("Rated 4.0 out of 5 from 30 dish ratings"));
+  assert.ok(!partial.findByTestId("stall-halal-tag"), "nor from every dish");
+  await cleanup();
+
+  dietaryTags = ["halal"];
+  const certified = await openStall();
+  assert.ok(certified.findByTestId("stall-halal-tag"), "the stall's own tag shows");
+});
+
 test("live stall shows the header before its independently retryable menu", async () => {
   const base = getServiceProvider();
   const venue = getDataRepository().getVenueById(STALL);
@@ -729,6 +782,51 @@ test("chain stalls show Other outlets near the top and navigate to sibling outle
     method: "push",
     args: ["StallDetail", { venueId: "venue-tian-tian-bedok" }],
   });
+});
+
+test("other outlets say Open or Closed from their hours, never from the stored flag", async () => {
+  const base = getServiceProvider();
+  const venue = getDataRepository().getVenueById(STALL);
+  assert.ok(venue);
+  const current = { ...venue, name: "Tian Tian Chicken Rice (Maxwell)" };
+  const outlet = (id: string, isOpen: boolean, operatingHours: string) => ({
+    ...venue,
+    id,
+    name: `Tian Tian Chicken Rice (${id})`,
+    isOpen,
+    operatingHours,
+    openingSchedule: undefined,
+    closureNotice: undefined,
+    closedUntil: undefined,
+  });
+  const asked: string[][] = [];
+  setServiceProvider({
+    ...base,
+    mode: "supabase",
+    service: {
+      ...base.service,
+      discovery: {
+        ...base.service.discovery,
+        getStallHeader: async () => current,
+        searchVenuesByLocation: async () => [
+          outlet("Shut", true, "Daily closed"),
+          outlet("Unread", true, ""),
+        ],
+        getVenuesByIds: async (ids: string[]) => {
+          asked.push(ids);
+          return [outlet("Unread", false, "Daily 24 hours")];
+        },
+      },
+    },
+  });
+  restores.push(() => setServiceProvider(base));
+
+  const view = await openStall();
+  await view.settle();
+  const card = (id: string) => view.findByLabel(new RegExp(`Open Tian Tian Chicken Rice \\(${id}`));
+  assert.match(card("Shut")?.textContent ?? "", /Closed$/);
+  assert.match(card("Unread")?.textContent ?? "", /Open$/);
+  assert.deepEqual(asked.at(-1), ["Unread"], "one read, only for outlets without hours");
 });
 
 test("stall menu filters and groups by actual menu sections instead of preset Chicken/Seafood/Rice guesses", async () => {

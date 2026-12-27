@@ -39,6 +39,12 @@ export function openStateOf(venue: OpenStateVenue) {
     : getVenueOpenState(venue.operatingHours, isOpen);
 }
 
+/** Whether a stall is open now from its hours, or undefined when they cannot be read. */
+export function isOpenFromHours(venue: OpenStateVenue): boolean | undefined {
+  const { status } = openStateOf(venue);
+  return status === "unknown" ? undefined : status === "open";
+}
+
 export type HomeStallCard = { venue: VenueSummary; topDish?: DishDetail };
 
 /** "Open · Closes 9pm" / "Closed · Opens 5pm" for stall rows; nothing when hours are unknown. */

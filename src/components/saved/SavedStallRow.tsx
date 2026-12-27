@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/components/ui";
+import { isOpenFromHours } from "@/features/discover/homeStalls";
 import { useHungryTheme } from "@/theme";
 import type { VenueSummary } from "@/types/domain";
 
@@ -58,6 +59,8 @@ export function SavedStallRow({
   onRemove,
 }: Props) {
   const { palette, spacing } = useHungryTheme();
+  // From the stall's hours, as on its page: the stored flag goes stale.
+  const isOpen = isOpenFromHours(venue);
   const place = [venue.unitNumber?.trim(), venue.buildingName].filter(Boolean).join(" · ");
   return (
     <View
@@ -90,9 +93,9 @@ export function SavedStallRow({
           <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
             <AppText
               variant="bodySmallBold"
-              style={{ color: venue.isOpen ? palette.success : palette.textMuted }}
+              style={{ color: isOpen ? palette.success : palette.textMuted }}
             >
-              {venue.isOpen ? "Open now" : "Closed"}
+              {isOpen === undefined ? "Hours not confirmed" : isOpen ? "Open now" : "Closed"}
             </AppText>
             {distanceLabel ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>

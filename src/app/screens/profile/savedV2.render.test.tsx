@@ -225,6 +225,7 @@ test("a saved stall row shows its place and open state, with Remove only when it
     unitNumber: "#01-23",
     buildingName: "Maxwell Food Centre",
     isOpen: true,
+    operatingHours: "Daily 24 hours",
   } as VenueSummary;
   let opened = 0;
   const view = await render(
@@ -242,6 +243,21 @@ test("a saved stall row shows its place and open state, with Remove only when it
   assert.equal(view.findByLabel("Remove Nam Sing from Saved"), null);
   await view.press(view.findByLabel("Open Nam Sing"));
   assert.equal(opened, 1);
+});
+
+test("a saved stall's open state comes from its hours, not the stored flag", async () => {
+  const textFor = async (isOpen: boolean, operatingHours: string) => {
+    const venue = { id: "s1", name: "Nam Sing", isOpen, operatingHours } as VenueSummary;
+    const view = await render(createElement(SavedStallRow, { venue, onOpen: () => undefined }));
+    const text = view.text();
+    await cleanup();
+    return text;
+  };
+  assert.match(await textFor(true, "Daily closed"), /Closed/);
+  assert.match(await textFor(false, "Daily 24 hours"), /Open now/);
+  const unknown = await textFor(true, "");
+  assert.match(unknown, /Hours not confirmed/);
+  assert.doesNotMatch(unknown, /Open now/);
 });
 
 // ─── SavedMapView ────────────────────────────────────────────────────────────────────────────

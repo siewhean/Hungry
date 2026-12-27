@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import test, { afterEach } from "node:test";
 
+import { FoodDirectorySection } from "@/components/stall/FoodDirectorySection";
 import { StallHelpFillCard } from "@/components/stall/StallHelpFillCard";
 import { StallHeroFallback } from "@/components/stall/StallHeroFallback";
 import {
@@ -16,7 +17,7 @@ import {
 import { StallReviewCard } from "@/components/stall/StallReviewCard";
 import { StallVisitedSheet } from "@/components/stall/StallVisitedSheet";
 import { cleanup, render } from "@/test/render";
-import type { DishDetail } from "@/types/domain";
+import type { DishDetail, VenueSummary } from "@/types/domain";
 
 afterEach(cleanup);
 
@@ -198,4 +199,35 @@ test("a menu with no photos drops the photo area but keeps the Must order chip",
   await cleanup();
   const mixed = await render(createElement(StallMenuDishCard, props));
   assert.ok(mixed.container.querySelector('[aria-label="Laksa, no photo yet"]'));
+});
+
+test("FoodDirectorySection counts and labels open stalls from their hours", async () => {
+  const stall = (id: string, isOpen: boolean, operatingHours: string) =>
+    ({
+      id,
+      name: `Stall ${id}`,
+      buildingId: "b1",
+      unitNumber: "",
+      floor: "",
+      isOpen,
+      topDishId: "",
+      operatingHours,
+      deliveryLinks: [],
+    }) as VenueSummary;
+  const view = await render(
+    createElement(FoodDirectorySection, {
+      directoryName: "Koufu",
+      stalls: [
+        stall("a", false, "Daily 24 hours"),
+        stall("b", true, "Daily closed"),
+        stall("c", true, ""),
+      ],
+      status: "ready",
+      onSelectStall: () => undefined,
+    }),
+  );
+  assert.match(view.text(), /3 stalls · 1 open/);
+  // Each stall shows twice (the popular rail and the list); the one without hours says neither.
+  assert.equal(view.text().match(/Open now/g)?.length, 2);
+  assert.equal(view.text().match(/Closed/g)?.length, 2);
 });

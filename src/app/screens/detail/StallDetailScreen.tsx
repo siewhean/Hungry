@@ -127,6 +127,7 @@ import {
   compareMenuCategories,
   extractMenuSections,
 } from "@/features/detail/menuCategory";
+import { isOpenFromHours } from "@/features/discover/homeStalls";
 import { filterDirectoryStalls, isFoodDirectoryVenue } from "@/features/detail/foodDirectory";
 import {
   buildStallMapsUrl,
@@ -811,7 +812,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
             buildingName: b.name,
             unitNumber: item.unitNumber || undefined,
             floor: item.floor || undefined,
-            isOpen: item.isOpen,
+            isOpen: isOpenFromHours(item),
           });
         }
       }
@@ -837,7 +838,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 unitNumber: item.unitNumber,
                 floor: item.floor,
                 distanceMeters: item.distanceMeters,
-                isOpen: item.isOpen,
               })),
             );
           }
@@ -868,7 +868,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   getBuildingById(item.buildingId)?.name,
                 unitNumber: item.unitNumber || undefined,
                 floor: item.floor || undefined,
-                isOpen: item.isOpen,
+                isOpen: isOpenFromHours(item),
               })),
             );
           }
@@ -884,8 +884,26 @@ export function StallDetailScreen({ navigation, route }: Props) {
       return loadLocalOutlets();
     };
 
-    void loadRemoteOutlets().then((matches) => {
-      if (active) setOtherOutlets(matches);
+    void loadRemoteOutlets().then(async (matches) => {
+      if (!active) return;
+      setOtherOutlets(matches);
+      // Catalog cards carry no hours, only a stored flag that goes stale: the outlets' hours are
+      // read once, after the cards show. Until then, or if that fails, no card says Open or Closed.
+      const unread = matches.flatMap((outlet) => (outlet.isOpen === undefined ? [outlet.id] : []));
+      if (serviceProviderMode !== "supabase" || unread.length === 0) return;
+      try {
+        const venues = await getHungryService().discovery.getVenuesByIds(unread);
+        if (!active) return;
+        const openById = new Map(venues.map((item) => [item.id, isOpenFromHours(item)]));
+        setOtherOutlets(
+          matches.map((outlet) => ({
+            ...outlet,
+            isOpen: outlet.isOpen ?? openById.get(outlet.id),
+          })),
+        );
+      } catch (error) {
+        reportStallError(error, "load_outlet_hours");
+      }
     });
 
     return () => {
@@ -1140,12 +1158,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
     [communityReviews],
   );
   const stallDietarySummary = useMemo(() => summarizeStallDietaryFlags(dishes), [dishes]);
-  // Halal shows on the stall itself: the stall's own tag (MUIS certified), or every listed dish halal.
-  const isHalalStall =
-    Boolean(venue?.dietaryTags?.includes("halal")) ||
-    stallDietarySummary.some(
-      (item) => item.flag === "halal" && item.allDishes && item.dishCount > 0,
-    );
+  // Halal is the stall's own tag (MUIS certified) and nothing else. Dishes never turn it on: the
+  // menu comes 20 dishes at a time, and dishes tagged halal are not a certificate.
+  const isHalalStall = Boolean(venue?.dietaryTags?.includes("halal"));
+  // Every page of the menu is in. The price range and the rating are about the whole menu, so they
+  // wait for it instead of being worked out from the first dishes.
+  const menuComplete = menuStatus === "ready" && !menuNextCursor && !staleMenu;
   const menuSections = useMemo(() => extractMenuSections(dishes), [dishes]);
   const menuCategoryByDishId = menuSections.sectionByDishId;
   const menuCategories = useMemo(
@@ -1303,7 +1321,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
   }, [activeMenuCategory, menuCategories]);
 
   // Derived once per input change, not on every scroll batch or review page.
-  const ratingSummary = useMemo(() => summarizeStallRating(dishes), [dishes]);
+  const ratingSummary = useMemo(
+    () => (menuComplete ? summarizeStallRating(dishes) : undefined),
+    [dishes, menuComplete],
+  );
   // Menu photos load into the image cache as soon as the menu arrives, so they are ready by the
   // time the user scrolls down to them.
   useEffect(() => {
@@ -1312,7 +1333,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
       MENU_PHOTO_PREFETCH_LIMIT,
     );
   }, [dishes]);
-  const priceBand = useMemo(() => formatStallPriceBand(dishes), [dishes]);
+  const priceBand = useMemo(
+    () => (menuComplete ? formatStallPriceBand(dishes) : undefined),
+    [dishes, menuComplete],
+  );
   // Owner cover, then the stall photo, then each dish's photo, then review photos.
   const heroPhotos = useMemo(
     () =>

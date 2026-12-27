@@ -10,6 +10,7 @@ import {
   sortDirectoryStalls,
   type DirectorySortMode,
 } from "@/features/detail/foodDirectory";
+import { isOpenFromHours } from "@/features/discover/homeStalls";
 import { useHungryTheme } from "@/theme";
 import type { VenueSummary } from "@/types/domain";
 
@@ -40,7 +41,17 @@ export function FoodDirectorySection({
   const [activeCuisine, setActiveCuisine] = useState<string>("All");
   const [query, setQuery] = useState("");
 
-  const openCount = useMemo(() => stalls.filter((s) => s.isOpen).length, [stalls]);
+  // From each stall's hours, as on its page: the stored flag goes stale. A stall whose hours
+  // cannot be read has no entry, and shows neither word.
+  const openByStallId = useMemo(() => {
+    const states = new Map<string, boolean>();
+    for (const stall of stalls) {
+      const isOpen = isOpenFromHours(stall);
+      if (isOpen !== undefined) states.set(stall.id, isOpen);
+    }
+    return states;
+  }, [stalls]);
+  const openCount = [...openByStallId.values()].filter(Boolean).length;
   const cuisines = useMemo(() => extractDirectoryCuisines(stalls), [stalls]);
   const popularPicks = useMemo(() => sortDirectoryStalls(stalls, "popular").slice(0, 6), [stalls]);
 
@@ -203,14 +214,16 @@ export function FoodDirectorySection({
                       <AppText tone="muted" variant="micro" numberOfLines={1}>
                         {stall.unitNumber}
                       </AppText>
-                    ) : (
+                    ) : openByStallId.has(stall.id) ? (
                       <AppText
                         variant="micro"
-                        style={{ color: stall.isOpen ? palette.success : palette.textMuted }}
+                        style={{
+                          color: openByStallId.get(stall.id) ? palette.success : palette.textMuted,
+                        }}
                       >
-                        {stall.isOpen ? "Open now" : "Closed"}
+                        {openByStallId.get(stall.id) ? "Open now" : "Closed"}
                       </AppText>
-                    )}
+                    ) : null}
                   </Pressable>
                 ))}
               </ScrollView>
@@ -409,15 +422,19 @@ export function FoodDirectorySection({
                             </AppText>
                           </View>
                         ) : null}
-                        <AppText
-                          variant="micro"
-                          style={{
-                            color: stall.isOpen ? palette.success : palette.textMuted,
-                            fontWeight: "600",
-                          }}
-                        >
-                          {stall.isOpen ? "Open now" : "Closed"}
-                        </AppText>
+                        {openByStallId.has(stall.id) ? (
+                          <AppText
+                            variant="micro"
+                            style={{
+                              color: openByStallId.get(stall.id)
+                                ? palette.success
+                                : palette.textMuted,
+                              fontWeight: "600",
+                            }}
+                          >
+                            {openByStallId.get(stall.id) ? "Open now" : "Closed"}
+                          </AppText>
+                        ) : null}
                       </View>
                     </View>
                     <AppSymbol

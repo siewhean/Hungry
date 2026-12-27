@@ -1,3 +1,4 @@
+import { isOpenFromHours } from "@/features/discover/homeStalls";
 import type { VenueSummary } from "@/types/domain";
 
 export type DirectorySortMode = "popular" | "highest_rated" | "most_reviewed" | "az";
@@ -53,7 +54,7 @@ export function directoryPopularityScore(stall: VenueSummary): number {
   const reviews = Math.max(0, stall.googleReviewCount ?? 0);
   const ratingScore = rating > 0 ? rating * Math.log10(reviews + 10) : 0;
   const savedBoost = Math.min(3, (stall.savedCount ?? 0) * 0.15);
-  const openBoost = stall.isOpen ? 1.2 : 0;
+  const openBoost = isOpenFromHours(stall) ? 1.2 : 0;
   const mediaBoost = (stall.logoUrl ? 0.8 : 0) + (stall.imageUrl ? 0.5 : 0);
   const menuBoost = stall.topDishId ? 0.9 : 0;
   return ratingScore + savedBoost + openBoost + mediaBoost + menuBoost;
@@ -89,8 +90,9 @@ export function sortDirectoryStalls(
       return a.name.localeCompare(b.name);
     });
   }
+  const scores = new Map(copy.map((stall) => [stall.id, directoryPopularityScore(stall)]));
   return copy.sort((a, b) => {
-    const diff = directoryPopularityScore(b) - directoryPopularityScore(a);
+    const diff = (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
     if (Math.abs(diff) > 1e-6) return diff;
     return a.name.localeCompare(b.name);
   });
