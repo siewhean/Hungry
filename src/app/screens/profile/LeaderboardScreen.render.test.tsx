@@ -14,6 +14,7 @@ import type {
   LeaderboardSummary,
   PortfolioPointsEntry,
 } from "@/lib/services/types";
+import { useSocialStore } from "@/store/useSocialStore";
 import { cleanup, renderScreen, type FakeNavigation } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 
@@ -98,6 +99,8 @@ function stubBoard({
 
 beforeEach(async () => {
   await enterScenario("user");
+  // Someone who follows a person: the board opens on Friends.
+  useSocialStore.setState({ followedUserIds: { z: true } });
   flags.foodPortfolioEnabled = true;
 });
 
@@ -135,6 +138,15 @@ test("shows your points, the podium, your pinned row and how points work; a row 
     "UserProfile",
     { authorId: "a", authorName: "Diner a", authorAvatarUrl: undefined },
   ]);
+});
+
+test("a person who follows nobody opens on everyone, and Friends is one tap away", async () => {
+  useSocialStore.setState({ followedUserIds: { z: false } });
+  const queries = stubBoard();
+  const view = await renderScreen(LeaderboardScreen as never, { name: "Leaderboard" });
+  assert.equal(queries[0].scope, "everyone");
+  await view.press(view.findByText("Friends"));
+  assert.equal(queries.at(-1)?.scope, "following");
 });
 
 test("switching board, period and scope reads the matching board", async () => {

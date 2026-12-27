@@ -323,7 +323,13 @@ export function LeaderboardScreen({ navigation }: Props) {
   const [pickedBoard, setBoard] = useState<LeaderboardBoard | null>(null);
   const board = pickedBoard ?? openingBoard;
   const [period, setPeriod] = useState<LeaderboardPeriod>("week");
-  const [scope, setScope] = useState<LeaderboardScope>("following");
+  // Opens on Friends, or on everyone for a person who follows nobody yet: their Friends board
+  // would only ever be empty.
+  const [scope, setScope] = useState<LeaderboardScope>(() =>
+    Object.values(useSocialStore.getState().followedUserIds).some(Boolean)
+      ? "following"
+      : "everyone",
+  );
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
   const [reloadKey, setReloadKey] = useState(0);
