@@ -22,6 +22,7 @@ import {
   EmptyState,
   IconButton,
   SegmentedControl,
+  Skeleton,
   UnderlineTabs,
 } from "@/components/ui";
 import { isLiveMapAvailable } from "@/components/map/mapAvailability";
@@ -404,6 +405,7 @@ export function FavouritesScreen({
               <SavedListsSection
                 lists={ownLists}
                 failed={listsFailed}
+                isLoading={canLoadLists && mineIds === undefined && !listsFailed}
                 onRetry={retryLists}
                 onOpenList={openList}
                 onCreateList={() => openListsScreen("PortfolioCreate")}
@@ -812,6 +814,7 @@ function SavedStallsList({
 function SavedListsSection({
   lists,
   failed,
+  isLoading,
   onRetry,
   onOpenList,
   onCreateList,
@@ -820,13 +823,15 @@ function SavedListsSection({
 }: {
   lists: readonly Portfolio[];
   failed: boolean;
+  /** The first read has not come back: an empty array does not mean "no lists" yet. */
+  isLoading: boolean;
   onRetry: () => void;
   onOpenList: (portfolioId: string) => void;
   onCreateList: () => void;
   onOpenSharedLists: () => void;
   onOpenChecklists: () => void;
 }) {
-  const { spacing } = useHungryTheme();
+  const { componentRadii, spacing } = useHungryTheme();
   const { width } = useWindowDimensions();
   const items = usePortfolioStore((state) => state.items);
   // Two columns inside the screen's spacing[4] gutters.
@@ -845,6 +850,8 @@ function SavedListsSection({
     );
   }
 
+  const showSkeleton = isLoading && lists.length === 0;
+
   return (
     <View style={{ gap: spacing[4] }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[3] }}>
@@ -859,8 +866,13 @@ function SavedListsSection({
             onPress={() => onOpenList(portfolio.id)}
           />
         ))}
+        {showSkeleton ? (
+          <View accessible accessibilityLabel="Loading your lists">
+            <Skeleton width={tileWidth} height={tileWidth} borderRadius={componentRadii.card} />
+          </View>
+        ) : null}
       </View>
-      {lists.length === 0 ? (
+      {lists.length === 0 && !showSkeleton ? (
         <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
           Make lists like &quot;Date night&quot; or &quot;Supper spots&quot;, then save dishes into
           them from any dish page.

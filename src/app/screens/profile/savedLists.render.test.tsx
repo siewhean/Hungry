@@ -268,6 +268,30 @@ test("Saved > Collections shows an error with Retry and reports when lists fail 
   assert.equal(view.findByText("Couldn't load your lists"), null);
 });
 
+test("Saved > Lists shows it is loading, not the no lists hint, until your lists arrive", async () => {
+  const original = usePortfolioStore.getState().loadPortfolioScope;
+  restores.push(() => usePortfolioStore.setState({ loadPortfolioScope: original }));
+  let arrive: () => void = () => undefined;
+  usePortfolioStore.setState({
+    scopeIds: {},
+    loadPortfolioScope: () =>
+      new Promise<void>((resolve) => {
+        arrive = () => {
+          usePortfolioStore.setState({ scopeIds: { mine: [] } });
+          resolve();
+        };
+      }),
+  });
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  await view.press(view.findByLabel("Saved lists"));
+  assert.ok(view.findByLabel("Loading your lists"));
+  assert.doesNotMatch(view.text(), /Make lists like/);
+  arrive();
+  await view.settle();
+  assert.equal(view.findByLabel("Loading your lists"), null);
+  assert.match(view.text(), /Make lists like/);
+});
+
 /** reportError logs `[reportError]`, error, context in development; this collects the contexts. */
 function captureReports() {
   const reports: Record<string, unknown>[] = [];

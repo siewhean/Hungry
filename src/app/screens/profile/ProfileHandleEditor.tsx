@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Share, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 
-import { AppText, Button, Input } from "@/components/ui";
+import { AppText, Button, Input, Skeleton } from "@/components/ui";
 import {
   claimProfileHandle,
   getOwnProfileHandle,
@@ -15,7 +15,7 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { useHungryTheme } from "@/theme";
 
 export function ProfileHandleEditor({ userId }: { userId: string }) {
-  const { palette, spacing } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const [savedHandle, setSavedHandle] = useState<string | null | undefined>(undefined);
   const [draft, setDraft] = useState<string | null>(null);
   const [loadingFailed, setLoadingFailed] = useState(false);
@@ -88,7 +88,14 @@ export function ProfileHandleEditor({ userId }: { userId: string }) {
     );
   }
 
-  if (savedHandle === undefined) return null;
+  if (savedHandle === undefined) {
+    return (
+      <View accessible accessibilityLabel="Loading your handle" style={{ gap: spacing[2] }}>
+        <Skeleton width="40%" height={spacing[4]} />
+        <Skeleton height={spacing[12]} borderRadius={componentRadii.input} />
+      </View>
+    );
+  }
 
   return (
     <View style={{ gap: spacing[2] }}>
