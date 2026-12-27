@@ -19,7 +19,10 @@ import {
 import {
   dishTypeWords,
   entryActionSheet,
+  onlyMeQuestion,
+  onlyMeToast,
   topThreePlaceOptions,
+  type LinkedReviewState,
   type PortfolioEntryAction,
 } from "@/features/foodPortfolio/portfolioEntryActions";
 import { FoodPortfolioShareSheet } from "@/components/foodPortfolio/FoodPortfolioShareSheet";
@@ -28,6 +31,8 @@ import { portfolioCardPhotos, portfolioCardStatLine } from "@/features/foodPortf
 import { useFoodPortfolio } from "@/features/foodPortfolio/useFoodPortfolio";
 import { useBoardRank } from "@/features/leaderboard/boardRanks";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import { reportError } from "@/lib/monitoring/reportError";
+import { getHungryService } from "@/lib/services/serviceProvider";
 import type { Bite, PortfolioDiaryEntry } from "@/lib/services/types";
 import { askChoice } from "@/store/useChoiceSheetStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -45,6 +50,16 @@ type FoodPortfolioSectionProps = {
 };
 
 type PortfolioTab = "diary" | "stalls";
+
+/** Whether the owner's entry has a review, which stays public when the entry goes Only me. */
+async function readLinkedReview(postId: string): Promise<LinkedReviewState> {
+  try {
+    return (await getHungryService().foodPortfolio.getReviewForEntry(postId)) ? "linked" : "none";
+  } catch (error) {
+    reportError(error, { screen: "FoodPortfolio", action: "read_linked_review" });
+    return "unknown";
+  }
+}
 
 /** "1 dish", "2 dishes". */
 export function dishWord(count: number): string {
@@ -280,6 +295,7 @@ export function FoodPortfolioSection({
     entry: PortfolioDiaryEntry,
     action: PortfolioEntryAction,
     place?: number,
+    review: LinkedReviewState = "none",
   ) => {
     const done = await portfolio.changeEntry(entry, action, place);
     if (!done) {
@@ -292,7 +308,7 @@ export function FoodPortfolioSection({
       remove_best: `No longer your best ${foodType}.`,
       top_three: `Now #${place} in your top three.`,
       remove_top_three: "Taken out of your top three.",
-      private: "Only you can see this dish now.",
+      private: onlyMeToast(review),
       public: "This dish is public again.",
     };
     showToast({ message: messages[action], tone: "success" });
@@ -309,6 +325,12 @@ export function FoodPortfolioSection({
       });
       if (!place) return;
       await runChange(entry, "top_three", Number(place));
+      return;
+    }
+    if (choice === "private") {
+      const review = await readLinkedReview(entry.post.id);
+      if (review === "linked" && (await askChoice(onlyMeQuestion(entry))) !== "private") return;
+      await runChange(entry, choice, undefined, review);
       return;
     }
     await runChange(entry, choice);

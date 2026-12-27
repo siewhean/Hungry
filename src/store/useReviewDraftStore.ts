@@ -29,6 +29,9 @@ interface ReviewDraftState {
   /** Sets (or with undefined clears) one taste answer for `dishId`. */
   setFeltTaste: (dishId: string, key: TasteKey, value: number | undefined) => void;
   clearFeltTaste: () => void;
+  /** Public or "Only me", saved with the draft so a resumed review is never public by surprise. */
+  entryVisibility: "public" | "private";
+  setEntryVisibility: (visibility: "public" | "private") => void;
   isSubmitting: boolean;
   /** Client review id reused across retries of the same draft so retries never duplicate it. */
   pendingReviewId?: string;
@@ -53,6 +56,7 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
     (set, get) => ({
       draft: initialDraft,
       feltTaste: emptyFeltTaste(),
+      entryVisibility: "public",
       isSubmitting: false,
       pendingReviewId: undefined,
       ensurePendingReviewId: () => {
@@ -166,10 +170,12 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
           return { feltTaste: { dishId, values } };
         }),
       clearFeltTaste: () => set({ feltTaste: emptyFeltTaste() }),
+      setEntryVisibility: (entryVisibility) => set({ entryVisibility }),
       resetDraft: () =>
         set({
           draft: createInitialReviewDraft(),
           feltTaste: emptyFeltTaste(),
+          entryVisibility: "public",
           isSubmitting: false,
           pendingReviewId: undefined,
         }),
@@ -199,6 +205,7 @@ export const useReviewDraftStore = create<ReviewDraftState>()(
       partialize: (state) => ({
         draft: state.draft,
         feltTaste: state.feltTaste,
+        entryVisibility: state.entryVisibility,
         pendingReviewId: state.pendingReviewId,
       }),
     },

@@ -50,3 +50,22 @@ test("useReviewDraftStore covers all draft actions, feltTaste, media, and v1 mig
 
   useReviewDraftStore.getState().resetDraft();
 });
+
+test("Only me is saved with the draft, kept across dishes and cleared with the draft", () => {
+  const { partialize, merge } = useReviewDraftStore.persist.getOptions();
+  const store = useReviewDraftStore.getState();
+  store.resetDraft();
+  store.selectDish("v1", "d1");
+  store.setEntryVisibility("private");
+  store.selectDish("v1", "d2");
+  const saved = partialize!(useReviewDraftStore.getState()) as { entryVisibility?: string };
+  assert.equal(saved.entryVisibility, "private");
+  store.resetDraft();
+  assert.equal(useReviewDraftStore.getState().entryVisibility, "public");
+  // A draft saved before this field existed opens as public, as it did then.
+  const { entryVisibility: _left, ...oldDraft } = saved;
+  const reopened = merge
+    ? merge(oldDraft, useReviewDraftStore.getState())
+    : { ...useReviewDraftStore.getState(), ...oldDraft };
+  assert.equal(reopened.entryVisibility, "public");
+});

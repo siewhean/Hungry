@@ -324,6 +324,51 @@ test("Edit: Only me and back to public; an Only me entry offers no picks", async
   assert.ok(view.findByLabel("Open Dish d at Hill Street"));
 });
 
+test("Only me on an entry with a review says the review stays public, before and after", async () => {
+  const calls = stubPortfolio();
+  stub(getHungryService().foodPortfolio, "getReviewForEntry", async () => "review-c");
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  await view.press(view.findByLabel("Edit your picks"));
+  await view.press(view.findByLabel("Choose for Dish c"));
+  await answerChoice(view, "private");
+  assert.match(sheet().message ?? "", /Your review stays public on the dish page/);
+  await answerChoice(view, null);
+  assert.deepEqual(calls.visibility, [], "backing out changes nothing");
+
+  await view.press(view.findByLabel("Choose for Dish c"));
+  await answerChoice(view, "private");
+  await answerChoice(view, "private");
+  assert.deepEqual(calls.visibility, [["c", "private"]]);
+  assert.match(useUIStore.getState().toast?.message ?? "", /Your review is still public/);
+});
+
+test("Only me never promises a hidden review when the review could not be looked up", async () => {
+  const calls = stubPortfolio();
+  stub(getHungryService().foodPortfolio, "getReviewForEntry", async () => {
+    throw new Error("offline");
+  });
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  await view.press(view.findByLabel("Edit your picks"));
+  await view.press(view.findByLabel("Choose for Dish c"));
+  await answerChoice(view, "private");
+  assert.deepEqual(calls.visibility, [["c", "private"]]);
+  assert.match(useUIStore.getState().toast?.message ?? "", /If you reviewed this dish/);
+});
+
 test("a refused change shows an error and leaves the entry as it was", async () => {
   stubPortfolio();
   stub(getHungryService().foodPortfolio, "setEntryVisibility", async () => {

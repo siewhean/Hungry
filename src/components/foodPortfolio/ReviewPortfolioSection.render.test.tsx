@@ -201,6 +201,29 @@ test("an Only me entry is sent private and never made a best", async () => {
   assert.equal(picks, 0);
 });
 
+test("a saved draft reopens with Only me still chosen, and a new review starts public", async () => {
+  const dish = stubPicks(null);
+  const draft = useReviewDraftStore.getState();
+  draft.selectDish(dish.venueId, dish.id);
+  draft.setRating(4);
+  const submitted: SubmitReviewInput[] = [];
+  stub(getHungryService().reviews, "submitReview", async (input) => {
+    submitted.push(input);
+    return { portfolioPostId: "new-post" };
+  });
+  const first = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+  await first.settle();
+  await first.press(first.findByLabel("Only me"));
+  await cleanup();
+
+  const reopened = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+  await reopened.settle();
+  await reopened.press(reopened.findByText("Publish"));
+  await reopened.settle();
+  assert.equal(submitted[0].portfolio?.visibility, "private");
+  assert.equal(useReviewDraftStore.getState().entryVisibility, "public", "the next review");
+});
+
 test("a dish without a photo still goes to the portfolio, public or Only me", async () => {
   for (const visibility of ["public", "private"] as const) {
     const dish = stubPicks(null);

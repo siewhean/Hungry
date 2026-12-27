@@ -44,10 +44,7 @@ import {
   TasteRatingInput,
   nearestTasteRatingLevel,
 } from "@/components/review";
-import {
-  ReviewPortfolioSection,
-  type PortfolioEntryChoice,
-} from "@/components/foodPortfolio/ReviewPortfolioSection";
+import { ReviewPortfolioSection } from "@/components/foodPortfolio/ReviewPortfolioSection";
 import { loadPortfolioPicks } from "@/features/foodPortfolio/foodPortfolioLoaders";
 import { loadPostPoints } from "@/features/foodPortfolio/postAnnouncement";
 import { usePointsScoreBar } from "@/features/leaderboard/pointsScoreBar";
@@ -250,7 +247,9 @@ export function ReviewScreen({ navigation, route }: Props) {
   // "Add a dish": the dish also goes in your Food Portfolio diary (on by default), Public or
   // Only me, and can be made your best of its dish type.
   const [addToPortfolio, setAddToPortfolio] = useState(FEATURE_FLAGS.foodPortfolioEnabled);
-  const [entryVisibility, setEntryVisibility] = useState<PortfolioEntryChoice>("public");
+  // Kept with the draft: reopening a saved "Only me" review must not make it public.
+  const entryVisibility = useReviewDraftStore((state) => state.entryVisibility);
+  const setEntryVisibility = useReviewDraftStore((state) => state.setEntryVisibility);
   const [makeBest, setMakeBest] = useState(false);
   const portfolioOn = FEATURE_FLAGS.foodPortfolioEnabled && addToPortfolio;
   const profileId = useProfileStore((state) => state.profile.id);
