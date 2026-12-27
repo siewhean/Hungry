@@ -49,6 +49,7 @@ import {
   bestDishMatchPercent,
   joinVenueSubtitle,
 } from "@/features/wheel/venueRow";
+import { formatDietaryFlag } from "@/features/detail/dietaryLabels";
 import { hasDishTasteSignal } from "@/lib/ai/tasteEngine";
 import { dishMatchesSearchCategory } from "@/lib/services/searchCategoryMatch";
 import { pickSurpriseCandidate } from "@/features/wheel/surprisePick";
@@ -308,7 +309,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
       if (conflicts.length > 0) {
         Alert.alert(
           "May not suit your diet",
-          `This stall may not accommodate: ${conflicts.join(", ")}. ${
+          `This stall may not accommodate: ${conflicts.map(formatDietaryFlag).join(", ")}. ${
             PARTY_ENABLED ? "Someone in your party has" : "You have"
           } these restrictions. Add anyway?`,
           [
@@ -527,7 +528,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                   />
                   <AppText variant="micro" style={{ color: palette.error, fontWeight: "700" }}>
                     {PARTY_ENABLED ? "Group needs" : "Your needs"}:{" "}
-                    {groupDietaryRestrictions.join(", ").toUpperCase()}
+                    {groupDietaryRestrictions.map(formatDietaryFlag).join(", ")}
                   </AppText>
                 </View>
               )}

@@ -451,11 +451,11 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         ) : null}
       </View>
 
-      {/* Legacy 2D Noodle Collection header */}
+      {/* Noodle Collection header */}
       <View style={{ gap: spacing[0.5] }}>
         <AppText variant="bodyBold">Singapore Noodle Collection 01</AppText>
         <AppText variant="micro" tone="secondary">
-          Legacy 2D Noodle Collection — eat 20 distinct dishes to unlock
+          Try 20 different dishes of a noodle to unlock its outfit
         </AppText>
       </View>
 

@@ -56,7 +56,7 @@ export function WeeklyGoalCard({
         ? "A rest week covered last week"
         : null;
   const milestoneLabel = progress.nextMilestone
-    ? ` · next: ${progress.nextMilestone.title} (${progress.nextMilestone.weeks} weeks)`
+    ? ` · next: ${progress.nextMilestone.title} (${progress.nextMilestone.weeks} ${progress.nextMilestone.weeks === 1 ? "week" : "weeks"})`
     : "";
 
   return (

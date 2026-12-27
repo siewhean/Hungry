@@ -604,3 +604,15 @@ test("R5-7 the spin ticks with selection haptics and ends with a success notific
   assert.match(src, /Haptics\.notificationAsync\(Haptics\.NotificationFeedbackType\.Success\)/);
   assert.doesNotMatch(src, /ImpactFeedbackStyle/);
 });
+
+test("the add sheet names your dietary needs in words, not in codes", async () => {
+  useWheelStore.getState().reset();
+  await useWheelStore
+    .getState()
+    .createParty("classic", "manual", undefined, ["pork_free", "halal"]);
+  const view = await render(
+    createElement(WheelEntryAddSheet as never, { visible: true, onClose: () => undefined }),
+  );
+  assert.match(view.text(), /needs: Pork-free, Halal/);
+  assert.doesNotMatch(view.text(), /PORK_FREE/i);
+});

@@ -37,6 +37,7 @@ test("MascotCustomisationScreen shows progress for locked costumes and Wear butt
   // Tap Laksa tile -> shows 3 / 20 distinct Laksa dishes tried & Find Laksa nearby CTA (never Hungry+ unlock)
   await view.press(view.findByTestId("mascot-tile-laksa"));
   assert.match(view.text(), /Singapore Noodle Collection/);
+  assert.doesNotMatch(view.text(), /Legacy|2D/);
   assert.match(view.text(), /3 \/ 20 distinct Laksa dishes tried/);
   assert.ok(view.findByTestId("mascot-find-nearby-button"));
   assert.doesNotMatch(view.text(), /Hungry\+/);
