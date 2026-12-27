@@ -1,3 +1,5 @@
+import { visibleCharacters } from "@/features/profile/profileName";
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Length is the only client rule (also pinned in supabase/config.toml); Supabase rejects leaked passwords once HIBP protection is on in the dashboard. */
 export const MIN_PASSWORD_LENGTH = 10;
@@ -144,8 +146,8 @@ export const RESERVED_DISPLAY_NAME_MESSAGE = "That name is reserved. Please choo
 
 /** The name shown on reviews: required, at most 40 characters, not a reserved name. */
 export function validateDisplayName(value: string, label = "Name"): true | string {
-  const required = validateRequired(value, label);
-  if (required !== true) return required;
+  // A name of only invisible characters shows as nothing, so it counts as empty.
+  if (visibleCharacters(value).length === 0) return validateRequired("", label);
   const name = value.trim();
   if (name.length > MAX_DISPLAY_NAME_LENGTH) {
     return `${label} can be up to ${MAX_DISPLAY_NAME_LENGTH} characters`;

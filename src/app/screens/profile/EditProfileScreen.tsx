@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View, Pressable } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
-import { AccessibleImage, AppSymbol, AppText, CircularGlassButton, Input } from "@/components/ui";
+import {
+  AccessibleImage,
+  AppSymbol,
+  AppText,
+  avatarInitials,
+  CircularGlassButton,
+  Input,
+} from "@/components/ui";
 import { validateEmail } from "@/features/auth/validation";
 import { PROFILE_BIO_MAX_LENGTH } from "@/features/profile/profileBio";
 import {
@@ -62,17 +69,6 @@ export function EditProfileScreen({ navigation }: Props) {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const avatarPreviewUri = removeAvatar ? undefined : (avatarUri ?? profile.avatarUrl);
   const avatarSize = spacing[20];
-  const avatarInitials = useMemo(
-    () =>
-      displayName
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase())
-        .join("") || "HU",
-    [displayName],
-  );
 
   const trimmedName = displayName.trim();
   const nameError = validateDisplayName(displayName);
@@ -314,7 +310,7 @@ export function EditProfileScreen({ navigation }: Props) {
                   textAlign: "center",
                 }}
               >
-                {avatarInitials}
+                {avatarInitials(displayName)}
               </AppText>
             )}
           </View>

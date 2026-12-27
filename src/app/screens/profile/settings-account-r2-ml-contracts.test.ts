@@ -41,6 +41,8 @@ test("display names: 40-character cap and reserved names mirror the server guard
     assert.equal(isReservedDisplayName(fine), false, fine);
   }
   assert.equal(validateDisplayName("   "), "Enter a display name.");
+  assert.equal(validateDisplayName("\u200b\u200d\u3164"), "Enter a display name.");
+  assert.equal(validateDisplayName("🍜 Mei"), undefined);
   assert.match(validateDisplayName("x".repeat(41)) ?? "", /40 characters or fewer/);
   assert.match(validateDisplayName("Hungry Team") ?? "", /reserved/);
   assert.equal(validateDisplayName("Mei Ling"), undefined);
