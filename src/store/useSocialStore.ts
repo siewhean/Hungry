@@ -66,18 +66,54 @@ export type ShareChannel = "in_app" | "system_share" | "copy_link" | "whatsapp" 
 // state when a feed read lands.
 const reactionQueues = new Map<string, Promise<void>>();
 const pendingReactionCounts = new Map<string, number>();
+type ReactionValue = { on: boolean; savedAt?: string };
+// For each post and reaction with writes in flight: what the server holds, and the newest tap.
+// A refused tap goes back to what the server holds, not to the taps before it, which may have
+// been refused as well.
+const reactionTruth = new Map<string, { server: ReactionValue; latestTap: number }>();
 // When each post's last like/save write settled. A feed read that started
 // before then may carry pre-write viewer state, so it is ignored for that post.
 const lastReactionSettledAt = new Map<string, number>();
 // Users with a follow, unfollow or request cancel still on its way to the server.
 const followWritesInFlight = new Set<string>();
 
+const reactionKey = (postId: string, reaction: "craving" | "save") => `${postId}:${reaction}`;
+
+/**
+ * Sends one tap on Like or Save. Resolves with nothing when the server took it, or when a later
+ * tap decides the outcome; otherwise with the value to put back. Failures are reported here.
+ */
+async function sendReactionTap(
+  postId: string,
+  reaction: "craving" | "save",
+  before: ReactionValue,
+  next: ReactionValue,
+): Promise<ReactionValue | undefined> {
+  const key = reactionKey(postId, reaction);
+  const truth = reactionTruth.get(key) ?? { server: before, latestTap: 0 };
+  reactionTruth.set(key, truth);
+  truth.latestTap += 1;
+  const tap = truth.latestTap;
+  try {
+    await enqueueReactionWrite(postId, reaction, async () => {
+      await getHungryService().social.reactToBite(postId, reaction, next.on);
+      truth.server = next;
+    });
+    return undefined;
+  } catch (e) {
+    const name = reaction === "craving" ? "liked" : "saved";
+    console.error(`Failed to sync ${name} post reaction; rolled back optimistic state.`, e);
+    reportError(e, { screen: "social_store", action: `sync_${name}_post_reaction` });
+    return tap === truth.latestTap && truth.server.on !== next.on ? truth.server : undefined;
+  }
+}
+
 function enqueueReactionWrite(
   postId: string,
   reaction: "craving" | "save",
   write: () => Promise<void>,
 ) {
-  const key = `${postId}:${reaction}`;
+  const key = reactionKey(postId, reaction);
   pendingReactionCounts.set(postId, (pendingReactionCounts.get(postId) ?? 0) + 1);
   const run = (reactionQueues.get(key) ?? Promise.resolve()).then(write, write);
   const settled = run
@@ -87,7 +123,10 @@ function enqueueReactionWrite(
       if (remaining > 0) pendingReactionCounts.set(postId, remaining);
       else pendingReactionCounts.delete(postId);
       lastReactionSettledAt.set(postId, Date.now());
-      if (reactionQueues.get(key) === settled) reactionQueues.delete(key);
+      if (reactionQueues.get(key) === settled) {
+        reactionQueues.delete(key);
+        reactionTruth.delete(key);
+      }
     });
   reactionQueues.set(key, settled);
   return run;
@@ -99,19 +138,6 @@ function isUuidPostId(postId: string) {
 
 function canUseLocalAuthorFollowFallback() {
   return getServiceProvider().mode === "mock" || (typeof __DEV__ !== "undefined" && __DEV__);
-}
-
-function interactionStatesMatch(left: InteractionState | undefined, right: InteractionState) {
-  if (!left) return false;
-  return (
-    left.liked === right.liked &&
-    left.saved === right.saved &&
-    left.savedAt === right.savedAt &&
-    left.likeCount === right.likeCount &&
-    left.saveCount === right.saveCount &&
-    left.shareCount === right.shareCount &&
-    left.commentCount === right.commentCount
-  );
 }
 
 interface SocialState {
@@ -349,30 +375,27 @@ export const useSocialStore = create<SocialState>()(
         if (isLiked) trackAnalyticsEvent("post_liked", { post_id: postId });
 
         if (isUuidPostId(postId)) {
-          void (async () => {
-            try {
-              await enqueueReactionWrite(postId, "craving", () =>
-                getHungryService().social.reactToBite(postId, "craving", isLiked),
-              );
-            } catch (e) {
-              console.error("Failed to sync liked post reaction; rolled back optimistic state.", e);
-              reportError(e, { screen: "social_store", action: "sync_liked_post_reaction" });
+          void sendReactionTap(postId, "craving", { on: current.liked }, { on: isLiked }).then(
+            (back) => {
+              if (!back) return;
               showSocialToast(
                 isLiked
                   ? "Couldn't like this post. Please try again."
                   : "Couldn't remove your like. Please try again.",
               );
               set((prev) => {
-                if (!interactionStatesMatch(prev.interactions[postId], nextState)) return prev;
+                const now = prev.interactions[postId];
+                if (!now || now.liked === back.on) return prev;
+                const likeCount = Math.max(0, now.likeCount + (back.on ? 1 : -1));
                 return {
                   interactions: {
                     ...prev.interactions,
-                    [postId]: current,
+                    [postId]: { ...now, liked: back.on, likeCount },
                   },
                 };
               });
-            }
-          })();
+            },
+          );
         }
       },
 
@@ -408,30 +431,30 @@ export const useSocialStore = create<SocialState>()(
         if (isSaved) trackAnalyticsEvent("post_saved", { post_id: postId });
 
         if (isUuidPostId(postId)) {
-          void (async () => {
-            try {
-              await enqueueReactionWrite(postId, "save", () =>
-                getHungryService().social.reactToBite(postId, "save", isSaved),
-              );
-            } catch (e) {
-              console.error("Failed to sync saved post reaction; rolled back optimistic state.", e);
-              reportError(e, { screen: "social_store", action: "sync_saved_post_reaction" });
-              showSocialToast(
-                isSaved
-                  ? "Couldn't save this post. Please try again."
-                  : "Couldn't remove this post from saved. Please try again.",
-              );
-              set((prev) => {
-                if (!interactionStatesMatch(prev.interactions[postId], nextState)) return prev;
-                return {
-                  interactions: {
-                    ...prev.interactions,
-                    [postId]: current,
-                  },
-                };
-              });
-            }
-          })();
+          void sendReactionTap(
+            postId,
+            "save",
+            { on: current.saved, savedAt: current.savedAt },
+            { on: isSaved, savedAt: nextState.savedAt },
+          ).then((back) => {
+            if (!back) return;
+            showSocialToast(
+              isSaved
+                ? "Couldn't save this post. Please try again."
+                : "Couldn't remove this post from saved. Please try again.",
+            );
+            set((prev) => {
+              const now = prev.interactions[postId];
+              if (!now || now.saved === back.on) return prev;
+              const saveCount = Math.max(0, now.saveCount + (back.on ? 1 : -1));
+              return {
+                interactions: {
+                  ...prev.interactions,
+                  [postId]: { ...now, saved: back.on, savedAt: back.savedAt, saveCount },
+                },
+              };
+            });
+          });
         }
       },
 
@@ -733,11 +756,13 @@ export const useSocialStore = create<SocialState>()(
               console.error("Failed to sync shared post; rolled back optimistic state.", e);
               reportError(e, { screen: "social_store", action: "sync_shared_post" });
               set((prev) => {
-                if (!interactionStatesMatch(prev.interactions[postId], nextState)) return prev;
+                // Only the share count: a like or save tapped meanwhile stays.
+                const now = prev.interactions[postId];
+                if (now?.shareCount !== nextState.shareCount) return prev;
                 return {
                   interactions: {
                     ...prev.interactions,
-                    [postId]: current,
+                    [postId]: { ...now, shareCount: current.shareCount },
                   },
                 };
               });

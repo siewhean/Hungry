@@ -441,12 +441,15 @@ test("MVP browse surfaces do not show obvious fake trust claims", () => {
 test("social store rolls back failed production reactions instead of persisting local-only truth", () => {
   const source = read("src/store/useSocialStore.ts");
 
-  assert.match(source, /interactionStatesMatch/);
   // Idempotent: the store sends the state it wants, never a blind toggle.
-  assert.match(source, /social\.reactToBite\(postId, "craving", isLiked\)/);
-  assert.match(source, /social\.reactToBite\(postId, "save", isSaved\)/);
+  assert.match(source, /social\.reactToBite\(postId, reaction, next\.on\)/);
+  assert.match(
+    source,
+    /sendReactionTap\(postId, "craving", \{ on: current\.liked \}, \{ on: isLiked \}/,
+  );
+  assert.match(source, /\{ on: isSaved, savedAt: nextState\.savedAt \}/);
   // Writes for one post run in tap order.
-  assert.match(source, /enqueueReactionWrite\(postId, "craving"/);
+  assert.match(source, /enqueueReactionWrite\(postId, reaction, async \(\) =>/);
   // The liker never gets a "liked your post" update in their own inbox.
   assert.doesNotMatch(source, /addActivityUpdate/);
   // Feed reads carry the viewer's like/save, which overrides stale local state.

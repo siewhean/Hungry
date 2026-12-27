@@ -117,7 +117,8 @@ test("social store contract: like and save toggles roll back failed Supabase syn
 
   assert.match(source, /liked: isLiked/);
   assert.match(source, /saved: isSaved/);
-  assert.match(source, /interactionStatesMatch/);
+  // A refused tap goes back to what the server holds (useSocialStore.reaction-rollback.test.ts).
+  assert.match(source, /truth\.server\.on !== next\.on \? truth\.server : undefined/);
   assert.match(source, /rolled back optimistic state/);
 });
 
