@@ -340,6 +340,10 @@ export function DishSearchScreen() {
     }).start();
   }, [entryOpacity, motion.screenTransition, reduceMotion]);
 
+  // The chips show only beside typed text, so one picked for an earlier text no longer counts once
+  // the field is empty (a recent search, "See all dishes").
+  const activeCategory = trimmedSearchText ? selectedCategory : undefined;
+
   const openResults = (query: string, source: SearchHomeSource, browseMode?: BrowseMode) => {
     Keyboard.dismiss();
     // The results grid saves a submitted query as a recent search, once it commits it.
@@ -348,7 +352,7 @@ export function DishSearchScreen() {
       const resolved = resolveSearchQueryToIntent(trimmedQuery);
       useFeedFeedbackStore.getState().recordSearchIntent({
         query: trimmedQuery,
-        foodFamily: resolved?.foodFamily ?? selectedCategory,
+        foodFamily: resolved?.foodFamily ?? activeCategory,
         cuisineTag: resolved?.cuisineTag,
         tasteVector: resolved?.tasteVector,
         weight: source === "search_suggestion" ? 0.9 : 0.75,
@@ -358,7 +362,7 @@ export function DishSearchScreen() {
     navigation.navigate("SearchResults", {
       browseMode,
       initialQuery: trimmedQuery || undefined,
-      foodTypeTag: selectedCategory,
+      foodTypeTag: activeCategory,
       source,
     });
   };
@@ -393,7 +397,7 @@ export function DishSearchScreen() {
   const prefetchResultsFor = (text: string, mode: BrowseMode = "dishes") =>
     prefetchOpeningResults({
       text,
-      category: selectedCategory,
+      category: activeCategory,
       coordinate: pressInCoordinate,
       mode,
     });
@@ -437,7 +441,7 @@ export function DishSearchScreen() {
   );
 
   const showRecents = allowSearchHistory && recentSearches.length > 0;
-  const rowStyle = (pressed: boolean) => rowStyleFor(palette, spacing, pressed);
+  const rowStyle = (pressed: boolean) => rowStyleFor(palette, spacing, radii, pressed);
 
   const quickFilter = (filter?: string) =>
     navigation.navigate("SearchResults", { browseMode: "dishes", initialFilter: filter });
@@ -987,11 +991,11 @@ export function DishSearchScreen() {
 }
 
 function TypeaheadSkeleton({ label, rows }: { label: string; rows: number }) {
-  const { spacing } = useHungryTheme();
+  const { radii, spacing } = useHungryTheme();
   return (
     <View accessibilityLabel={label} accessibilityRole="progressbar" style={{ gap: spacing[2] }}>
       {Array.from({ length: rows }, (_, index) => (
-        <Skeleton key={index} width="100%" height={44} borderRadius={12} />
+        <Skeleton key={index} width="100%" height={44} borderRadius={radii.md} />
       ))}
     </View>
   );
@@ -1040,7 +1044,7 @@ function TypeaheadRow({
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       onPressIn={onPressIn}
-      style={({ pressed }) => ({ ...rowStyleFor(palette, spacing, pressed), minHeight: 56 })}
+      style={({ pressed }) => ({ ...rowStyleFor(palette, spacing, radii, pressed), minHeight: 56 })}
     >
       {imageUrl ? (
         <AccessibleImage
@@ -1072,12 +1076,13 @@ function TypeaheadRow({
 function rowStyleFor(
   palette: ReturnType<typeof useHungryTheme>["palette"],
   spacing: ReturnType<typeof useHungryTheme>["spacing"],
+  radii: ReturnType<typeof useHungryTheme>["radii"],
   pressed: boolean,
 ): ViewStyle {
   return {
     alignItems: "center",
     backgroundColor: pressed ? palette.surfaceRaised : "transparent",
-    borderRadius: 12,
+    borderRadius: radii.md,
     flexDirection: "row",
     gap: spacing[3],
     minHeight: 44,

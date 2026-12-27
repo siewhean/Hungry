@@ -36,6 +36,7 @@ import { getCatalogRawService, getHungryService } from "@/lib/services/servicePr
 import type { MoodSearchIntent } from "@/types/domain";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
+import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -2042,4 +2043,170 @@ test("the other tab is offered only when it has results for the same filters and
   assert.deepEqual(counts.at(-1)?.dietaryFlags, ["halal"], "the typed halal is asked for too");
   assert.ok(counts.at(-1)?.foodKeywords?.length, "and the food filter");
   assert.doesNotMatch(view.text(), /stall matches/, "no way into another empty tab");
+});
+
+test("Search home: a chip picked for earlier text does not filter a recent search once the field is cleared", async () => {
+  useSearchStore.setState({ recentSearches: ["laksa"] });
+  stubCatalog({ suggest: async () => [], listDishes: async () => page<CatalogRawDishCard>([]) });
+  const view = await renderScreen(DishSearchScreen as never, {
+    name: "DishSearch",
+    params: undefined,
+  });
+  const input = view.findByLabel("Search dishes, stalls, or hawker centres");
+  await view.type(input, "mee");
+  await view.press(view.findByText("Noodles"));
+  await view.press(view.findByLabel("Search for mee"));
+  const sent = () => (view.navigation.calls.at(-1)?.args[1] ?? {}) as Record<string, unknown>;
+  assert.equal(sent().foodTypeTag, "noodles", "the chip beside the text is sent");
+
+  await view.press(view.findByLabel("Clear search"));
+  await view.press(view.findByText("laksa"));
+  assert.equal(sent().initialQuery, "laksa");
+  assert.equal(sent().foodTypeTag, undefined, "a chip that is no longer on screen is not");
+});
+
+test("a search from Search home adds one session signal, one from elsewhere still adds its own", async () => {
+  stubCatalog({
+    suggest: async () => [],
+    listDishes: async () => page([dishCard("1")]),
+    listPlaces: async () => [],
+  });
+  const intents = () => useFeedFeedbackStore.getState().sessionIntents;
+  useFeedFeedbackStore.getState().clearSessionIntents();
+  const home = await renderScreen(DishSearchScreen as never, {
+    name: "DishSearch",
+    params: undefined,
+  });
+  await home.type(home.findByLabel("Search dishes, stalls, or hawker centres"), "laksa");
+  await home.press(home.findByLabel("Search for laksa"));
+  assert.equal(intents().length, 1);
+  await renderResults(home.navigation.calls.at(-1)?.args[1] as Record<string, unknown>);
+  assert.equal(intents().length, 1, "the results page does not count the same search again");
+
+  useFeedFeedbackStore.getState().clearSessionIntents();
+  await renderResults({ browseMode: "dishes", initialQuery: "mee pok" });
+  assert.equal(intents().length, 1, "a link or the Map bar has no other recorder");
+});
+
+test("scrolling while a new search waits never sends the old page's cursor", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request) => {
+      requests.push({ ...request });
+      return { ...page([dishCard("1")]), nextCursor: "laksa-page-2" };
+    },
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  await view.type(view.findByTestId("browse-results-search-input"), "mee pok");
+  await reachEnd(view);
+  assert.equal(
+    requests.some((request) => request.query === "mee pok" && request.cursor),
+    false,
+  );
+  await wait(500);
+  assert.deepEqual(
+    requests.map((request) => [request.query, request.cursor]),
+    [
+      ["laksa", undefined],
+      ["mee pok", undefined],
+    ],
+  );
+  await reachEnd(view);
+  assert.equal(requests.at(-1)?.cursor, "laksa-page-2", "the settled list still pages");
+});
+
+test("coming back from Reviews reads the dishes again and keeps the typed filters", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request) => {
+      requests.push({ ...request });
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa under $5" });
+  assert.match(view.text(), /Dish 1/);
+  await view.press(view.findByText("Reviews"));
+  await view.settle();
+  await view.press(view.findByText("Dishes"));
+  await wait(100);
+  await view.settle();
+  assert.match(view.text(), /Dish 1/);
+  assert.ok(requests.length > 1, "the list was read again");
+  assert.ok(
+    requests.every((request) => request.maxPrice === requests[0].maxPrice),
+    "the price cap stays on",
+  );
+  const names = getTrackedAnalyticsEvents().map((event) => event.event);
+  assert.equal(names.includes("search_parse_relaxed"), false);
+  assert.equal(names.includes("search_zero_results"), false);
+});
+
+test("one letter after a typed diet word keeps the hint, not unfiltered first-letter dishes", async () => {
+  let firstLetterReads = 0;
+  stubCatalog({
+    listDishes: async () => page([dishCard("1")]),
+    listPlaces: async () => [],
+    listFirstLetter: async () => {
+      firstLetterReads += 1;
+      return firstLetterAnswer({ dishes: [dishCard("pork", { name: "Lor Mee" })] });
+    },
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "halal l" });
+  await wait(300);
+  assert.equal(firstLetterReads, 0);
+  assert.doesNotMatch(view.text(), /Lor Mee/);
+  assert.match(view.text(), /Type at least 2 letters/);
+});
+
+test("one letter after a failed search shows only the hint, not the old error or 'no matches'", async () => {
+  stubCatalog({
+    listDishes: async () => {
+      throw new CatalogUnavailableError("down");
+    },
+    listFirstLetter: async () => null,
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+  assert.match(view.text(), /Catalog unavailable/);
+  await view.type(view.findByTestId("browse-results-search-input"), "l");
+  await wait(300);
+  assert.match(view.text(), /Type at least 2 letters/);
+  assert.doesNotMatch(view.text(), /Catalog unavailable|Retry|No matches found/);
+});
+
+test("a sort that arrives on an open results screen is applied", async () => {
+  const requests: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async (request) => {
+      requests.push({ ...request });
+      return page([dishCard("1")]);
+    },
+    listPlaces: async () => [],
+  });
+  function RouteHarness() {
+    const [sort, setSort] = useState<string | undefined>(undefined);
+    return createElement(
+      "div",
+      null,
+      createElement("button", { onClick: () => setSort("price"), "aria-label": "Cheapest first" }),
+      createElement(
+        NavigationRouteContext.Provider,
+        {
+          value: {
+            key: "r3",
+            name: "SearchResults",
+            params: { browseMode: "dishes", initialQuery: "laksa", initialSort: sort },
+          } as never,
+        },
+        createElement(SearchResultsScreen),
+      ),
+    );
+  }
+  const view = await render(createElement(RouteHarness));
+  await wait(300);
+  await view.press(view.findByLabel("Cheapest first"));
+  await wait(300);
+  assert.equal(requests.at(-1)?.sort, "price");
 });
