@@ -31,6 +31,18 @@ test("root error boundary reports through reportError and offers a restart", () 
   assert.match(reporter, /Sentry\.captureException\(asError\(error\)/);
 });
 
+test("release and staging builds carry a Sentry DSN, so app errors are reported", () => {
+  // A blank value turns Sentry off without any warning (see App.tsx). The DSN is public: every
+  // app copy carries it, and it can only send events.
+  for (const file of [".env.production", ".env.staging"]) {
+    assert.match(
+      readRepoFile(file),
+      /^EXPO_PUBLIC_SENTRY_DSN=https:\/\/[0-9a-f]{32}@o\d+\.ingest\.(us\.)?sentry\.io\/\d+$/m,
+      `${file} needs EXPO_PUBLIC_SENTRY_DSN`,
+    );
+  }
+});
+
 test("EmptyState hides raw error text and the Send error action in production", () => {
   const emptyState = readRepoFile("src/components/ui/EmptyState.tsx");
 
