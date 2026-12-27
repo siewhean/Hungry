@@ -3,6 +3,7 @@ import { Controller, useForm } from "react-hook-form";
 import { Pressable, View, type TextInput } from "react-native";
 import { useEffect, useRef, useState } from "react";
 
+import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import {
   AppText,
   Button,
@@ -56,6 +57,10 @@ export function LoginScreen({ navigation, route }: Props) {
   const passwordRef = useRef<TextInput>(null);
   const completeAuth = useSessionStore((state) => state.completeAuth);
   const sessionExpired = useSessionStore((state) => state.sessionExpired);
+  // A guest already looking around has the app behind this screen.
+  const canLookAround = useSessionStore(
+    (state) => !state.isAuthenticated && !state.isGuestBrowsing,
+  );
   const pendingAuthNotice = useSessionStore((state) => state.authNotice);
   const showToast = useUIStore((state) => state.showToast);
   const [authNotice, setAuthNotice] = useState<AuthNotice | null>(null);
@@ -216,6 +221,20 @@ export function LoginScreen({ navigation, route }: Props) {
                 </AppText>
               </Pressable>
             </View>
+            {/* Signing out lands here, and Welcome (where guests start) is no longer behind it. */}
+            {canLookAround ? (
+              <AuthTextLink
+                label={AUTH_COPY.login.lookAroundAction}
+                hint="Opens Hungry without an account"
+                disabled={isBusy}
+                onPress={() =>
+                  getRootNavigation(navigation).navigate("OnboardingStack", {
+                    screen: "OnboardingWelcome",
+                    params: { lookAround: true },
+                  })
+                }
+              />
+            ) : null}
           </View>
         }
       >

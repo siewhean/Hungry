@@ -78,3 +78,37 @@ test("signing in as another account drops a half-finished onboarding draft", () 
   });
   assert.equal(useOnboardingDraftStore.getState().dietary, null);
 });
+
+function signOutAfterOnboarding() {
+  useSessionStore.setState({
+    isAuthenticated: true,
+    authenticatedUserId: "00000000-0000-4000-8000-000000000005",
+    hasCompletedOnboarding: true,
+    hasSkippedTasteQuiz: true,
+  });
+  useSessionStore.getState().signOut();
+}
+
+test("after a sign-out, a new account on the same phone still goes through onboarding", () => {
+  signOutAfterOnboarding();
+  useSessionStore.getState().applyAuthStateFromSession({
+    isAuthenticated: true,
+    userId: "00000000-0000-4000-8000-000000000006",
+    isNewUser: true,
+  });
+  const state = useSessionStore.getState();
+  assert.equal(state.hasCompletedOnboarding, false);
+  assert.equal(state.hasSkippedTasteQuiz, false);
+});
+
+test("after a sign-out, the same person signs back in without onboarding again", () => {
+  signOutAfterOnboarding();
+  assert.equal(useSessionStore.getState().returningAccountIntent, true);
+  useSessionStore.getState().applyAuthStateFromSession({
+    isAuthenticated: true,
+    userId: "00000000-0000-4000-8000-000000000005",
+    completedOnboarding: true,
+    isNewUser: false,
+  });
+  assert.equal(useSessionStore.getState().hasCompletedOnboarding, true);
+});

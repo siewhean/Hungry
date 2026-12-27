@@ -204,8 +204,10 @@ test("manual signOut clears auth state but keeps returning users on login", () =
   assert.equal(state.authenticatedUserId, null);
   assert.equal(state.authDataSource, null);
   assert.equal(state.isAuthReady, true);
-  assert.equal(state.hasCompletedOnboarding, true);
-  assert.equal(state.hasSkippedTasteQuiz, true);
+  // Login opens through this intent; onboarding itself belongs to the account that signed out.
+  assert.equal(state.returningAccountIntent, true);
+  assert.equal(state.hasCompletedOnboarding, false);
+  assert.equal(state.hasSkippedTasteQuiz, false);
 });
 
 test("manual signOut clears account-scoped optimistic caches", () => {

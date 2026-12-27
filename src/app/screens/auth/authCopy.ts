@@ -13,6 +13,7 @@ export const AUTH_COPY = {
     divider: "or use email",
     footerPrompt: "New to Hungry? ",
     footerAction: "Create account",
+    lookAroundAction: "Look around first",
     emailNotConfirmedToast: "Please verify your email before signing in.",
     verifyEmailAction: "Enter the code from the email",
     closeLabel: "Close sign in",

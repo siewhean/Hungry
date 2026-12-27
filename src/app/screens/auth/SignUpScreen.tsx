@@ -458,8 +458,7 @@ export function SignUpScreen({ navigation }: Props) {
               ) : null}
 
               <AppText variant="bodySmall" tone="secondary">
-                Your profile is public. People can see your reviews and lists. You can change this
-                in Settings.
+                Your profile is public. People can see your reviews and the lists you make public.
               </AppText>
               <Button
                 label={AUTH_COPY.signUp.primaryButton}

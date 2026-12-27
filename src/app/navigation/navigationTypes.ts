@@ -48,7 +48,8 @@ export type AuthStackParamList = {
 };
 
 export type OnboardingStackParamList = {
-  OnboardingWelcome: undefined;
+  /** `lookAround`: opened from Login's "Look around first", straight on the area choice. */
+  OnboardingWelcome: { lookAround?: boolean } | undefined;
   /** The slider onboarding (flag EXPO_PUBLIC_ENABLE_SLIDER_ONBOARDING): one route per new screen. */
   OnboardingName: undefined;
   OnboardingAreas: { mode?: "onboarding" | "settings" } | undefined;

@@ -241,3 +241,27 @@ test("AUTH-V6: opening the code screen from Login keeps the onboarding flag a si
   await view.settle();
   assert.equal(await takePendingEmailVerificationCompletesOnboarding(), true);
 });
+
+test("Login lets a signed-out person look around without an account", async () => {
+  const view = await renderScreen(LoginScreen as never, { name: "Login" });
+  await view.press(view.findByLabel("Look around first"));
+  assert.deepEqual(view.navigation.calls.at(-1), {
+    method: "navigate",
+    args: ["OnboardingStack", { screen: "OnboardingWelcome", params: { lookAround: true } }],
+  });
+  await view.unmount();
+
+  // A guest already has the app behind Login.
+  useSessionStore.setState({ isGuestBrowsing: true });
+  const guest = await renderScreen(LoginScreen as never, { name: "Login" });
+  assert.equal(guest.findByLabel("Look around first"), null);
+});
+
+test("Sign up does not promise a profile privacy setting, and refuses an invisible name", async () => {
+  const view = await renderScreen(SignUpScreen as never, { name: "SignUp" });
+  assert.match(view.text(), /People can see your reviews and the lists you make public\./);
+  assert.doesNotMatch(view.text(), /change this in Settings/);
+  await view.type(inputs(view)[0], "\u200b\u3164");
+  await view.press(view.findByLabel("Create account"));
+  assert.match(view.text(), /is required/);
+});
