@@ -336,7 +336,8 @@ function UpdatesTab({
                 });
                 return;
               }
-              if (update.postId) {
+              // A stall submission keeps its own id in postId: it has no post page to open.
+              if (update.postId && update.kind !== "submission") {
                 navigation.navigate("ActivityPostDetail", {
                   postId: update.postId,
                   updateId: update.id,

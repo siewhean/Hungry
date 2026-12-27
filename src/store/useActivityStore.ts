@@ -108,6 +108,12 @@ export const useActivityStore = create<ActivityState>()(
       },
       markAllActivityRead: async () => {
         const mode = getServiceProvider().mode;
+        const requestEpoch = activityEpoch;
+        const unreadEventIds = new Set(
+          get()
+            .dbActivityEvents.filter((event) => event.unread)
+            .map((event) => event.id),
+        );
         const unreadLocalKeys = selectActivitySourceUpdates(mode, [], get().activityUpdates)
           .filter((update) => update.unread)
           .map((update) => getActivityReadKey("update", update.id));
@@ -125,8 +131,14 @@ export const useActivityStore = create<ActivityState>()(
         } catch (error) {
           console.warn("Failed to mark all activity read", error);
           reportError(error, { screen: "activity_store", action: "mark_all_activity_read" });
+          if (requestEpoch !== activityEpoch) return;
           showActivityToast("Couldn't mark updates as read. Please try again.");
-          // Put back what the server still has as unread.
+          // Put the unread dots back here first: offline, the read below fails too.
+          set((state) => ({
+            dbActivityEvents: state.dbActivityEvents.map((event) =>
+              unreadEventIds.has(event.id) ? { ...event, unread: true } : event,
+            ),
+          }));
           await get().fetchActivityEvents();
         }
       },

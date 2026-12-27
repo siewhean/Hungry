@@ -55,3 +55,20 @@ test("Activity opens the archived recap for the current account", async () => {
     useSessionStore.setState({ authenticatedUserId: existingOwner });
   }
 });
+
+test("a stall submission update opens its own details, not a post that does not exist", async () => {
+  useActivityStore.setState({ activityUpdates: [], readActivityIds: [] });
+  useActivityStore.getState().addActivityUpdate({
+    kind: "submission",
+    postId: "submission-1",
+    actorName: "Wei Ming",
+    recipientUserId: useProfileStore.getState().profile.id,
+    text: "submitted a stall to be reviewed",
+    target: "Ah Hock Noodles",
+    time: "now",
+  });
+  const view = await renderScreen(ActivityInboxScreen as never, { name: "ActivityInbox" });
+  await view.press(view.findByLabel(/submitted a stall to be reviewed: Ah Hock Noodles/));
+  assert.deepEqual(view.navigation.calls, []);
+  assert.ok(view.findByLabel("Close update details"));
+});
