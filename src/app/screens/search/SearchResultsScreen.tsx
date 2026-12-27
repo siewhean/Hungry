@@ -58,7 +58,7 @@ import {
 } from "@/hooks/useImplicitSignalCollector";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { SearchResultRow, SearchResultRowSkeleton } from "@/components/search/SearchResultRow";
-import { filterOpenNow, venueIdsToRead } from "@/features/search/openNowFilter";
+import { filterOpenNow, venueIdOfResult, venueIdsToRead } from "@/features/search/openNowFilter";
 import type { VenueSummary } from "@/types/domain";
 import {
   BROWSE_ALL_FILTER,
@@ -166,6 +166,8 @@ const SEARCH_TYPING_DEBOUNCE_MS = 400;
 const RATE_LIMIT_RETRY_MS = 10_000;
 /** "Search all Singapore" when the 3 km browse radius is empty: wide enough to cover the island. */
 const WIDE_RADIUS_METERS = 30_000;
+/** Pages Open now reads by itself when every stall so far is closed (24 results a page). */
+const OPEN_NOW_LOOKAHEAD_PAGES = 3;
 
 /** Dietary choices are reported as "dietary", not by name (privacy, like onboarding). */
 function analyticsFilterName(filter: string) {
@@ -382,6 +384,8 @@ function RawCatalogBrowseGrid({
   const openNowVenuesRef = useRef(new Map<string, VenueSummary>());
   const [openNowReads, setOpenNowReads] = useState(0);
   const [openNowFailed, setOpenNowFailed] = useState(false);
+  // Pages Open now has fetched by itself for this search while every stall so far was closed.
+  const [openNowLookahead, setOpenNowLookahead] = useState({ key: "", pages: 0 });
   const shownFilterCount = filterCount + (openNowOnly ? 1 : 0);
   const [sort, setSort] = useState<BrowseSortId>(initialSort ?? "relevance");
   // "Search all Singapore" applies only to the query, filters and place it was tapped for.
@@ -639,6 +643,8 @@ function RawCatalogBrowseGrid({
     ],
   );
 
+  const openNowOnlyRef = useRef(openNowOnly);
+  openNowOnlyRef.current = openNowOnly;
   const loadPage = useCallback(
     async (cursor?: string, append = false) => {
       if (!isAuthenticated || supplementalSearch) return;
@@ -700,8 +706,11 @@ function RawCatalogBrowseGrid({
           setLoadedKey(requestKey);
           // New results start at the top, not wherever the old list was scrolled to.
           listRef.current?.scrollToOffset({ offset: 0, animated: false });
-          // Screen readers hear the result count when a new set lands.
-          AccessibilityInfo.announceForAccessibility(describeMatchCount(count, mode));
+          // Screen readers hear the result count when a new set lands. Under Open now that count
+          // still holds closed stalls, so the open ones are announced once their hours are read.
+          if (!openNowOnlyRef.current) {
+            AccessibilityInfo.announceForAccessibility(describeMatchCount(count, mode));
+          }
         }
       } catch (loadError) {
         if (
@@ -1090,12 +1099,15 @@ function RawCatalogBrowseGrid({
   }, [filterCount, hasNoResults, parsed.parts.length, query, service]);
 
   // An empty Dishes tab can still have stalls with that name (and the other way round): one
-  // single-row count request tells the empty state to offer the other tab.
+  // single-row count request tells the empty state to offer the other tab. It asks for what that
+  // tab will show, with the same filters, typed words and area: a count without them would send
+  // the diner to a tab that is empty too, and back again.
   const otherMode: BrowseMode = mode === "dishes" ? "stalls" : "dishes";
   const [otherModeCount, setOtherModeCount] = useState<{
     count: number;
     mode: BrowseMode;
-    query: string;
+    /** The search that came up empty here; a count for another one is never shown. */
+    key: string;
   } | null>(null);
   useEffect(() => {
     if (!hasNoResults || willRelax || !allowModeSwitch || query.length < CATALOG_QUERY_MIN_CHARS) {
@@ -1103,13 +1115,19 @@ function RawCatalogBrowseGrid({
     }
     let active = true;
     const request = {
-      ...buildBrowseRequest({
-        query,
-        filters: [],
-        sort: "relevance",
-        coordinate,
-        buildingId: place?.id,
-      }),
+      ...applySingaporeSearchScope(
+        buildBrowseRequest({
+          query,
+          filters,
+          foodTypes,
+          parsed: parsedFilters,
+          sort: "relevance",
+          coordinate,
+          buildingId: place?.id,
+        }),
+        singaporeScope,
+        countrywide,
+      ),
       limit: 1,
     };
     (otherMode === "dishes" ? service.listDishes(request) : service.listVenues(request))
@@ -1118,7 +1136,7 @@ function RawCatalogBrowseGrid({
           setOtherModeCount({
             count: page.matchCount ?? page.items.length,
             mode: otherMode,
-            query,
+            key: requestKey,
           });
         }
       })
@@ -1128,7 +1146,22 @@ function RawCatalogBrowseGrid({
     return () => {
       active = false;
     };
-  }, [allowModeSwitch, coordinate, hasNoResults, otherMode, place?.id, query, service, willRelax]);
+  }, [
+    allowModeSwitch,
+    coordinate,
+    countrywide,
+    filters,
+    foodTypes,
+    hasNoResults,
+    otherMode,
+    parsedFilters,
+    place?.id,
+    query,
+    requestKey,
+    service,
+    singaporeScope,
+    willRelax,
+  ]);
 
   // Android reads the hint's live region; iOS needs it announced.
   useEffect(() => {
@@ -1190,6 +1223,7 @@ function RawCatalogBrowseGrid({
     });
     setOpenNowOnly(!openNowOnly);
     setOpenNowFailed(false);
+    setOpenNowLookahead({ key: "", pages: 0 });
   }, [mode, openNowOnly]);
 
   const handleSelectFoodType = useCallback(
@@ -1511,10 +1545,16 @@ function RawCatalogBrowseGrid({
     };
   }, [mode, openNowActive, openNowReads, items]);
   // A page whose stalls are all closed leaves no row to scroll to, so no end-reached call would
-  // ever fetch the next one: keep loading until a stall is open or no pages remain.
+  // ever fetch the next one: look a few pages ahead for an open stall, then stop and ask.
+  const nothingOpenYet = openNowActive && items.length > 0 && rows.length === 0;
+  const lookaheadPages = openNowLookahead.key === requestKey ? openNowLookahead.pages : 0;
+  const canLookAhead = Boolean(nextCursor) && lookaheadPages < OPEN_NOW_LOOKAHEAD_PAGES;
+  const isCheckingOpenNow =
+    nothingOpenYet && !loadMoreFailed && (isLoading || isLoadingMore || canLookAhead);
   useEffect(() => {
     if (!openNowActive || rows.length > 0 || items.length === 0) return;
-    if (nextCursor && !isLoading && !isLoadingMore && !loadMoreFailed) {
+    if (nextCursor && canLookAhead && !isLoading && !isLoadingMore && !loadMoreFailed) {
+      setOpenNowLookahead({ key: requestKey, pages: lookaheadPages + 1 });
       void loadPage(nextCursor, true);
     }
   }, [
@@ -1526,13 +1566,31 @@ function RawCatalogBrowseGrid({
     isLoadingMore,
     loadMoreFailed,
     loadPage,
+    canLookAhead,
+    lookaheadPages,
+    requestKey,
   ]);
   const isRefreshing = isLoading && items.length > 0;
+  // The server's count holds closed stalls too, so Open now counts the open results on screen.
+  const openCount = openNowActive
+    ? rows.filter((item) => openNowVenuesRef.current.has(venueIdOfResult(mode, item))).length
+    : 0;
+  const openCountSettled = openCount > 0 && loadedKey === requestKey && !isLoading;
+  useEffect(() => {
+    if (openCountSettled) {
+      AccessibilityInfo.announceForAccessibility(`${describeMatchCount(openCount, mode)} open now`);
+    }
+    // Once per search: more results while scrolling are not announced, as without the filter.
+  }, [openCountSettled, requestKey]);
   const summary =
-    matchCount !== undefined && !error && loadedKey === requestKey
+    matchCount !== undefined &&
+    (!openNowActive || openCount > 0) &&
+    !error &&
+    loadedKey === requestKey
       ? describeResultsSummary({
           count: matchCount,
           mode,
+          openNow: openNowActive ? { count: openCount, more: Boolean(nextCursor) } : undefined,
           hasQuery: Boolean(query || singaporeScope.unitNumber),
           query: [query, singaporeScope.unitNumber].filter(Boolean).join(" "),
           placeName: place?.name ?? singaporeScope.location?.name,
@@ -2040,6 +2098,7 @@ function RawCatalogBrowseGrid({
               scrollEventThrottle={250}
               onScroll={(event) => {
                 if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
+                if (nothingOpenYet) return;
                 const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
                 if (
                   layoutMeasurement.height > 0 &&
@@ -2051,7 +2110,8 @@ function RawCatalogBrowseGrid({
               }}
               onEndReached={() => {
                 if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
-                  void loadPage(nextCursor, true);
+                  // With nothing open yet the look ahead above decides, so its limit holds.
+                  if (!nothingOpenYet) void loadPage(nextCursor, true);
                 }
               }}
               onEndReachedThreshold={1.5}
@@ -2091,7 +2151,34 @@ function RawCatalogBrowseGrid({
                         />
                       </View>
                     </View>
-                  ) : openNowActive && items.length > 0 && rows.length === 0 && !nextCursor ? (
+                  ) : isCheckingOpenNow ? (
+                    <View
+                      accessibilityLiveRegion="polite"
+                      style={{ alignItems: "center", padding: spacing[4] }}
+                    >
+                      <AppText tone="secondary">Checking which stalls are open</AppText>
+                    </View>
+                  ) : nothingOpenYet && nextCursor ? (
+                    // A few pages in and all closed: stop, say so, and let the diner go on.
+                    <View style={{ gap: spacing[2] }}>
+                      <EmptyState
+                        title="Nothing open so far"
+                        body="The closest matches are closed or have no confirmed hours."
+                        ctaLabel="Show closed stalls too"
+                        onPress={handleToggleOpenNow}
+                      />
+                      {loadMoreFailed ? null : (
+                        <View style={{ alignItems: "center" }}>
+                          <Button
+                            label="Check more stalls"
+                            variant="secondary"
+                            fullWidth={false}
+                            onPress={() => setOpenNowLookahead({ key: requestKey, pages: 0 })}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  ) : nothingOpenYet ? (
                     // Every stall found is closed (hours read), which is not "no matches".
                     <EmptyState
                       title="Nothing open right now"
@@ -2133,7 +2220,7 @@ function RawCatalogBrowseGrid({
                       otherMode={
                         otherModeCount &&
                         otherModeCount.mode === otherMode &&
-                        otherModeCount.query === query &&
+                        otherModeCount.key === requestKey &&
                         otherModeCount.count > 0
                           ? { mode: otherMode, count: otherModeCount.count }
                           : undefined

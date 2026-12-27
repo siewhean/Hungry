@@ -300,8 +300,12 @@ export function describeResultsSummary(input: {
   widened: boolean;
   /** Location is off, so "near" means near the centre of Singapore, not near the diner. */
   fromCentre?: boolean;
+  /** Open now is on: shown instead of `count`, which holds closed stalls too. */
+  openNow?: { count: number; more: boolean };
 }): string {
-  const found = describeMatchCount(input.count, input.mode);
+  const found = input.openNow
+    ? describeOpenNowCount(input.openNow.count, input.mode, input.openNow.more)
+    : describeMatchCount(input.count, input.mode);
   const count = input.hasQuery && input.query ? `${found} for “${input.query}”` : found;
   if (input.placeName !== undefined) return `${count} at ${input.placeName}`;
   if (input.hasQuery) return count;
@@ -315,6 +319,13 @@ export function describeMatchCount(count: number, mode: BrowseMode): string {
   if (count <= 0) return `No ${many}`;
   if (count >= CATALOG_MATCH_COUNT_CAP) return `${CATALOG_MATCH_COUNT_CAP}+ ${many}`;
   return count === 1 ? `1 ${one}` : `${count} ${many}`;
+}
+
+/** "3 stalls open now", or "3+ stalls open now" while there are more pages to check. */
+function describeOpenNowCount(count: number, mode: BrowseMode, more: boolean): string {
+  const [one, many] = mode === "dishes" ? ["dish", "dishes"] : ["stall", "stalls"];
+  if (more) return `${count}+ ${many} open now`;
+  return `${count} ${count === 1 ? one : many} open now`;
 }
 
 /** A shareable link to this search: https://usehungry.com/search?q=&filter=&mode=&place=&sort= */

@@ -132,12 +132,16 @@ test("H26: raw cards store only images cleared by catalog_display_image_url", ()
   assert.ok("trg_catalog_raw_venue_display_images" > "trg_catalog_raw_venue_card_without_drafts");
 });
 
-test("Open now keeps loading pages while every loaded stall is closed", () => {
+test("Open now looks a few pages ahead while every loaded stall is closed, then stops", () => {
   const screen = read("src/app/screens/search/SearchResultsScreen.tsx");
   assert.match(screen, /!openNowActive \|\| rows\.length > 0 \|\| items\.length === 0/);
   assert.match(
     screen,
     /void loadPage\(nextCursor, true\);\s*\}\s*\}, \[\s*openNowActive,\s*rows\.length/,
   );
-  assert.match(screen, /openNowActive && items\.length > 0 && rows\.length === 0 && !nextCursor/);
+  assert.match(
+    screen,
+    /nothingOpenYet = openNowActive && items\.length > 0 && rows\.length === 0;/,
+  );
+  assert.match(screen, /lookaheadPages < OPEN_NOW_LOOKAHEAD_PAGES/);
 });

@@ -1962,3 +1962,84 @@ test("Open now hides stalls whose hours say closed, once the hours are read (1.3
     discovery.getVenuesByIds = originalRead;
   }
 });
+
+test("Open now checks a few pages for an open stall, then stops and asks", async () => {
+  const cursors: (string | undefined)[] = [];
+  let holdNext: Promise<void> | undefined;
+  stubCatalog({
+    listDishes: async (request) => {
+      cursors.push(request.cursor);
+      const number = cursors.length;
+      if (request.cursor) await holdNext;
+      return { ...page([dishCard(`p${number}`)]), matchCount: 60, nextCursor: `cursor-${number}` };
+    },
+    listPlaces: async () => [],
+  });
+  const discovery = getHungryService().discovery;
+  const originalRead = discovery.getVenuesByIds;
+  const openIds = new Set<string>();
+  discovery.getVenuesByIds = (async (ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      isOpen: true,
+      operatingHours: openIds.has(id) ? "Daily 24 hours" : "Daily closed",
+    }))) as unknown as typeof originalRead;
+  try {
+    const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
+    await wait(400);
+    assert.match(view.text(), /60 dishes for “laksa”/);
+    // Any end-reached reads before the filter are not what this test counts.
+    const before = cursors.length;
+    let release!: () => void;
+    holdNext = new Promise((resolve) => {
+      release = resolve;
+    });
+    await view.press(view.findByText("Open now"));
+    await wait(50);
+    assert.match(view.text(), /Checking which stalls are open/);
+    assert.doesNotMatch(view.text(), /No matches found/);
+    assert.doesNotMatch(view.text(), /60 dishes/, "the full count is not the open count");
+    release();
+    await wait(600);
+    assert.equal(cursors.length - before, 3, "three extra pages, then it stops");
+    assert.match(view.text(), /Nothing open so far/);
+    assert.doesNotMatch(view.text(), /No matches found/);
+
+    // Going on is the diner's choice; the count is of open dishes.
+    openIds.add(`venue-p${cursors.length + 1}`);
+    await view.press(view.findByText("Check more stalls"));
+    await wait(400);
+    assert.match(view.text(), /1\+ dishes open now for “laksa”/);
+  } finally {
+    discovery.getVenuesByIds = originalRead;
+  }
+});
+
+test("the other tab is offered only when it has results for the same filters and typed words", async () => {
+  const counts: CatalogPageRequest[] = [];
+  stubCatalog({
+    listDishes: async () => page<CatalogRawDishCard>([]),
+    listVenues: async (request) => {
+      counts.push(request);
+      // Stalls match the word alone, never as halal under $5.
+      return request.dietaryFlags?.includes("halal")
+        ? page<CatalogRawVenueCard>([])
+        : page([stallCard("v1")]);
+    },
+    listPlaces: async () => [],
+    suggest: async () => [],
+  });
+  const view = await renderResults({
+    browseMode: "dishes",
+    initialQuery: "halal zzz",
+    initialFilter: "Noodles",
+  });
+  await wait(500);
+  await wait(500);
+  await wait(500);
+  assert.ok(view.findByTestId("search-empty-state"));
+  assert.equal(counts.at(-1)?.query, "zzz");
+  assert.deepEqual(counts.at(-1)?.dietaryFlags, ["halal"], "the typed halal is asked for too");
+  assert.ok(counts.at(-1)?.foodKeywords?.length, "and the food filter");
+  assert.doesNotMatch(view.text(), /stall matches/, "no way into another empty tab");
+});
