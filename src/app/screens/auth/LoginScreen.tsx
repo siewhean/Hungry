@@ -260,9 +260,10 @@ export function LoginScreen({ navigation, route }: Props) {
               <EmailCodeEntry
                 screen="login"
                 askName={false}
-                initialEmail={route.params?.email}
+                initialEmail={getValues("email")}
                 onSignedIn={() => finishSignIn("email")}
-                onUsePassword={() => {
+                onUsePassword={({ email }) => {
+                  setValue("email", email);
                   setFormError(null);
                   setPasswordChosen(true);
                 }}

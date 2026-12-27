@@ -193,7 +193,10 @@ test("auth-M6: reset links report errors, and a dead link is shown before any ty
 
 test("auth-L14: leaving reset with a recovery session signs it out", () => {
   const reset = read("src/app/screens/auth/ResetPasswordScreen.tsx");
-  assert.match(reset, /hasRecoverySession \? "Cancel" : "Back to sign in"/);
+  assert.match(
+    reset,
+    /hasRecoverySession \? "Cancel" : fromSignedIn \? "Back" : "Back to sign in"/,
+  );
   assert.match(
     reset,
     /const leaveReset = \(\) => \{[\s\S]*?if \(hasRecoverySession[\s\S]*?\.signOut\(\);/,
@@ -201,7 +204,7 @@ test("auth-L14: leaving reset with a recovery session signs it out", () => {
   // AUTH-7: swipe-back / Android back leave through leaveReset too.
   assert.match(
     reset,
-    /addListener\("beforeRemove", \(event\) => \{\s*if \(leavingRef\.current\) return;\s*event\.preventDefault\(\);\s*leaveReset\(\);/,
+    /addListener\("beforeRemove", \(event\) => \{\s*if \(leavingRef\.current \|\| resetCompletedRef\.current\) return;\s*event\.preventDefault\(\);\s*leaveReset\(\);/,
   );
   // AUTH-4: a user who was signed in before the reset is not signed out by Cancel.
   assert.match(reset, /if \(fromSignedIn\) \{[\s\S]*?return;\s*\}\s*if \(hasRecoverySession/);

@@ -31,6 +31,22 @@ import { AUTH_EYE_BUTTON_STYLE } from "./authEyeButton";
 
 type Props = NativeStackScreenProps<AuthStackParamList, "ResetPassword">;
 type FormValues = { password: string };
+type LinkProblem = "expired" | "other_device" | "offline" | "rate_limited";
+
+// A failed check uses up the link on this phone, so every message leads to a new one.
+const LINK_PROBLEM_MESSAGES: Record<LinkProblem, string> = {
+  expired: "This reset link has expired or was already used.",
+  other_device:
+    "Open this link on the phone you asked for it on. Or send a new link and type the 8-digit code from the email instead.",
+  offline:
+    "We couldn't check your link because the connection dropped. Check your connection, then send a new link.",
+  rate_limited: "Too many attempts. Wait a minute, then send a new link.",
+};
+
+function getSignedInUserId(): string | null {
+  const { authenticatedUserId, isAuthenticated } = useSessionStore.getState();
+  return isAuthenticated ? (authenticatedUserId ?? null) : null;
+}
 
 export function ResetPasswordScreen({ navigation, route }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
@@ -45,12 +61,29 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
   const recoveryCodeExchangedRef = useRef(route.params?.recoveryVerified === true);
   // An expired, used or cross-device link can never succeed on retry; offer a new one
   // instead of letting the user type a password first.
-  const [linkProblem, setLinkProblem] = useState<"expired" | "other_device" | null>(null);
+  const [linkProblem, setLinkProblem] = useState<LinkProblem | null>(null);
   const [isCheckingLink, setIsCheckingLink] = useState(false);
   // A recovery session exists (the link or code was exchanged): it is a real sign-in.
   const [hasRecoverySession, setHasRecoverySession] = useState(
     route.params?.recoveryVerified === true,
   );
+  // The account already signed in when the emailed link opened this screen. The link carries no
+  // `fromSignedIn`, so it is read here, before the code is exchanged.
+  const signedInAsRef = useRef(
+    route.params?.recoveryVerified === true ? null : getSignedInUserId(),
+  );
+  // The link belonged to a different account from the one signed in.
+  const [switchedAccount, setSwitchedAccount] = useState(false);
+  // A user who was signed in before ("Forgot current password?" in Settings) stays signed in
+  // and goes back to where they came from.
+  const fromSignedIn =
+    route.params?.fromSignedIn === true || (signedInAsRef.current !== null && !switchedAccount);
+  // The person left on purpose: Cancel, or a swipe back that was turned into one.
+  const leavingRef = useRef(false);
+  const unmountedRef = useRef(false);
+  // The new password is saved. This screen stays mounted under ResetPasswordSuccess, and
+  // Continue removes both, which is no longer someone giving up on the reset.
+  const resetCompletedRef = useRef(false);
   const {
     control,
     handleSubmit,
@@ -66,7 +99,13 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
   }, []);
 
   // Leaving the reset flow releases the hold so RootNavigator can route onward.
-  useEffect(() => () => setPasswordRecoveryInProgress(false), [setPasswordRecoveryInProgress]);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      setPasswordRecoveryInProgress(false);
+    };
+  }, [setPasswordRecoveryInProgress]);
 
   // Exchanging the recovery code signs the user in. Hold RootNavigator's signed-in
   // redirect until the new password is saved and confirmed on ResetPasswordSuccess,
@@ -84,18 +123,31 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
         await getHungryService().auth.exchangeRecoveryCode(route.params?.code ?? "");
         recoveryCodeExchangedRef.current = true;
       } catch (error) {
-        // No session was created, so nothing to hold.
-        setPasswordRecoveryInProgress(false);
+        // No session was created, so nothing to hold. Someone already signed in keeps the hold,
+        // or RootNavigator would send them Home before they can read what went wrong.
+        setPasswordRecoveryInProgress(
+          signedInAsRef.current !== null && !leavingRef.current && !unmountedRef.current,
+        );
         trackAuthFailed("password_reset", "email", error, "reset_password");
         const missingVerifier =
           (error as { name?: unknown } | null)?.name === "AuthPKCECodeVerifierMissingError";
         if (!missingVerifier && isUnexpectedAuthError(error)) {
           reportError(error, { flow: "password_reset_link" });
         }
+        const kind = getAuthErrorKind(error);
         // Without the PKCE verifier the link was opened on a different phone than asked.
-        setLinkProblem(missingVerifier ? "other_device" : "expired");
+        setLinkProblem(missingVerifier ? "other_device" : kind === "other" ? "expired" : kind);
         return false;
       }
+      const switched =
+        signedInAsRef.current !== null && getSignedInUserId() !== signedInAsRef.current;
+      if (leavingRef.current || unmountedRef.current) {
+        // They left while the link was being checked: finish what Cancel does.
+        if (signedInAsRef.current === null || switched) useSessionStore.getState().signOut();
+        setPasswordRecoveryInProgress(false);
+        return false;
+      }
+      setSwitchedAccount(switched);
     }
     setHasRecoverySession(true);
     return true;
@@ -146,22 +198,21 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
     } else {
       setPasswordRecoveryInProgress(true);
     }
+    resetCompletedRef.current = true;
     trackPasswordResetCompleted();
     navigation.navigate("ResetPasswordSuccess", { otherDevicesSignedOut });
   });
 
   // A recovery session is already a sign-in. Leaving without a new password signs it out
   // again, so "Back to sign in" never lands the user in the app on a password they did not set.
-  // A user who was signed in before ("Forgot current password?" in Settings) stays signed in
-  // and goes back to where they came from.
-  const fromSignedIn = route.params?.fromSignedIn === true;
-  const leavingRef = useRef(false);
   const leaveReset = () => {
     leavingRef.current = true;
     if (fromSignedIn) {
       const parent = navigation.getParent();
       if (parent?.canGoBack()) parent.goBack();
-      else navigation.goBack();
+      else if (navigation.canGoBack()) navigation.goBack();
+      // The link started the app, so there is nothing behind: RootNavigator opens Home.
+      else setPasswordRecoveryInProgress(false);
       return;
     }
     if (hasRecoverySession && getConfiguredDataSource() === "supabase") {
@@ -177,11 +228,13 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
   useEffect(() => {
     if (!mustSignOutOnLeave) return;
     return navigation.addListener("beforeRemove", (event) => {
-      if (leavingRef.current) return;
+      if (leavingRef.current || resetCompletedRef.current) return;
       event.preventDefault();
       leaveReset();
     });
   });
+
+  const backLabel = hasRecoverySession ? "Cancel" : fromSignedIn ? "Back" : "Back to sign in";
 
   return (
     <FeedErrorBoundary
@@ -192,12 +245,12 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
         title="Set a new password"
         compact
         onBack={leaveReset}
-        backLabel={hasRecoverySession ? "Cancel" : "Back to sign in"}
+        backLabel={backLabel}
         footer={
           <Pressable
             accessible
             accessibilityRole="button"
-            accessibilityLabel={hasRecoverySession ? "Cancel" : "Back to sign in"}
+            accessibilityLabel={backLabel}
             accessibilityHint={
               fromSignedIn
                 ? "Leaves without changing your password"
@@ -216,16 +269,15 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
           >
             <AppSymbol name="back" color={palette.text} size={12} />
             <AppText tone="secondary" style={{ fontWeight: "600" }}>
-              {hasRecoverySession ? "Cancel" : "Back to sign in"}
+              {backLabel}
             </AppText>
           </Pressable>
         }
       >
         <View style={{ gap: spacing[4] }}>
           {linkProblem ? (
+            // Not `accessible`: that would hide the button inside it from VoiceOver.
             <View
-              accessible
-              accessibilityRole="alert"
               style={{
                 backgroundColor: palette.errorSoft,
                 borderRadius: componentRadii.card,
@@ -233,19 +285,22 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
                 padding: spacing[3],
               }}
             >
-              <AppText variant="bodySmall" style={{ color: palette.error }}>
-                {linkProblem === "other_device"
-                  ? "Open this link on the phone you asked for it on. Or send a new link and type the 8-digit code from the email instead."
-                  : "This reset link has expired or was already used."}
+              <AppText
+                variant="bodySmall"
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                style={{ color: palette.error }}
+              >
+                {LINK_PROBLEM_MESSAGES[linkProblem]}
               </AppText>
               <Button
                 label="Send a new link"
                 variant="secondary"
                 onPress={() =>
-                  navigation.navigate(
-                    "ForgotPassword",
-                    route.params?.email ? { email: route.params.email } : undefined,
-                  )
+                  navigation.navigate("ForgotPassword", {
+                    ...(route.params?.email ? { email: route.params.email } : {}),
+                    ...(fromSignedIn ? { fromSignedIn: true } : {}),
+                  })
                 }
               />
             </View>

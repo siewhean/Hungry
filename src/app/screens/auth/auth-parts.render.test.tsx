@@ -8,6 +8,7 @@ import { AuthTextLink } from "@/app/screens/auth/AuthTextLink";
 import { DisplayNameField } from "@/app/screens/auth/DisplayNameField";
 import { EmailCodeEntry } from "@/app/screens/auth/EmailCodeEntry";
 import { EmailSuggestionHint, useEmailSuggestion } from "@/app/screens/auth/EmailSuggestion";
+import { SignupHandleField } from "@/app/screens/auth/SignupHandleField";
 import { ProfileSyncFailureBanner } from "@/app/screens/auth/ProfileSyncFailureBanner";
 import { useEmailCodeFirst } from "@/features/auth/useEmailCodeFirst";
 import { AppText } from "@/components/ui";
@@ -115,13 +116,26 @@ test("useEmailSuggestion suggests on check and clears on the next edit", async (
   assert.equal(view.text(), "none");
 });
 
+test("SignupHandleField says why a handle is refused", async () => {
+  const show = (value: string) =>
+    createElement(SignupHandleField, { value, onChangeText: () => undefined });
+  const view = await render(show("admin"));
+  assert.match(view.text(), /That handle is reserved\. Choose another one\./);
+  await view.rerender(show("a!"));
+  assert.match(view.text(), /Use 3 to 24 letters, numbers or underscores\./);
+  await view.rerender(show("mei_tan"));
+  assert.doesNotMatch(view.text(), /reserved|Use 3 to 24/);
+});
+
 test("ProfileSyncFailureBanner is an alert whose Try again retries", async () => {
   let retries = 0;
   const view = await render(
     createElement(ProfileSyncFailureBanner, { onRetry: () => (retries += 1), retrying: false }),
   );
-  assert.ok(view.container.querySelector('[role="alert"]'));
-  assert.match(view.text(), /couldn't load your taste profile/);
+  const alert = view.container.querySelector('[role="alert"]');
+  assert.match(alert?.textContent ?? "", /couldn't load your taste profile/);
+  // VoiceOver cannot reach a button inside an accessible element, so it sits beside the alert.
+  assert.ok(!alert?.contains(view.findByText("Try again")));
   await view.press(view.findByText("Try again"));
   assert.equal(retries, 1);
 });

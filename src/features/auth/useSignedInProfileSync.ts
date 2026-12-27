@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { reportError } from "@/lib/monitoring/reportError";
+import { getHungryService } from "@/lib/services/serviceProvider";
 import type { Session } from "@/lib/services/types";
 import { applySignedInProfile } from "./applySignedInProfile";
 
@@ -11,12 +12,19 @@ interface ApplyOptions {
   onSynced: () => void | Promise<void>;
 }
 
+/** The same account's session with its profile read again. */
+async function rereadSession(session: Session): Promise<Session> {
+  const current = await getHungryService().auth.getCurrentSession();
+  if (current?.userId !== session.userId) throw new Error("The signed-in session has ended.");
+  return current;
+}
+
 /**
  * A failed profile sync after sign-in used to end the handler with a bare `return`: the person
  * was signed in (the auth listener had already seen the session) yet got no message and their
  * onboarding answers were never merged. This keeps the failure on screen: `failed` drives a
- * banner with a "Try again" that re-runs the same sync and then `onSynced`, and every failure
- * reaches error tracking.
+ * banner with a "Try again" that reads the profile again, re-runs the sync and then `onSynced`,
+ * and every failure reaches error tracking.
  */
 export function useSignedInProfileSync(screen: string) {
   const [failed, setFailed] = useState(false);
@@ -25,9 +33,12 @@ export function useSignedInProfileSync(screen: string) {
 
   /** Resolves true when the profile is in and `onSynced` ran. */
   const apply = useCallback(
-    async (session: Session, options: ApplyOptions): Promise<boolean> => {
-      const run = async (): Promise<boolean> => {
+    async (signedIn: Session, options: ApplyOptions): Promise<boolean> => {
+      const run = async (isRetry: boolean): Promise<boolean> => {
         try {
+          // `profileReady` is one read that has already settled: a retry that waited on it
+          // again would get the same failure back.
+          const session = isRetry ? await rereadSession(signedIn) : signedIn;
           const migration = await applySignedInProfile(session.profile, {
             profileReady: session.profileReady,
             onSyncWarning: options.onSyncWarning,
@@ -49,8 +60,8 @@ export function useSignedInProfileSync(screen: string) {
         await options.onSynced();
         return true;
       };
-      retryRef.current = run;
-      return run();
+      retryRef.current = () => run(true);
+      return run(false);
     },
     [screen],
   );

@@ -14,10 +14,8 @@ export function ProfileSyncFailureBanner({
 }) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   return (
+    // Not `accessible`: that would hide the button inside it from VoiceOver.
     <View
-      accessible
-      accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
       style={{
         backgroundColor: palette.errorSoft,
         borderRadius: componentRadii.card,
@@ -25,7 +23,12 @@ export function ProfileSyncFailureBanner({
         padding: spacing[3],
       }}
     >
-      <AppText variant="bodySmall" style={{ color: palette.error }}>
+      <AppText
+        variant="bodySmall"
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        style={{ color: palette.error }}
+      >
         {AUTH_COPY.emailCode.syncFailed}
       </AppText>
       <Button

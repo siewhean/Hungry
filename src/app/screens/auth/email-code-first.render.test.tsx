@@ -195,6 +195,41 @@ test("Use a password instead opens the password form, and Email me a code instea
   assert.equal(inputs(view).length, 1);
 });
 
+test("switching between the code and the password keeps what was typed", async () => {
+  const login = await renderScreen(LoginScreen as never, { name: "Login" });
+  await login.type(inputs(login)[0], "mei@example.sg");
+  await login.press(login.findByText("Use a password instead"));
+  assert.equal(inputs(login)[0].value, "mei@example.sg");
+  await login.type(inputs(login)[0], "mei.tan@example.sg");
+  await login.press(login.findByText("Email me a code instead"));
+  assert.equal(inputs(login)[0].value, "mei.tan@example.sg");
+  await login.unmount();
+
+  for (const [Screen, name] of [
+    [SignUpScreen, "SignUp"],
+    [OnboardingAuthScreen, "OnboardingAuth"],
+  ] as const) {
+    const view = await renderScreen(Screen as never, { name });
+    await view.type(inputs(view)[0], "Mei");
+    await view.type(inputs(view)[1], "mei@example.sg");
+    await view.press(view.findByText("Use a password instead"));
+    assert.deepEqual(
+      inputs(view)
+        .slice(0, 2)
+        .map((input) => input.value),
+      ["Mei", "mei@example.sg"],
+      name,
+    );
+    await view.press(view.findByText("Email me a code instead"));
+    assert.deepEqual(
+      inputs(view).map((input) => input.value),
+      ["Mei", "mei@example.sg"],
+      name,
+    );
+    await view.unmount();
+  }
+});
+
 test("a flag that says control keeps the password form first", async () => {
   setExperimentOverride("auth_email_code_first_v1", "control");
   const view = await renderScreen(LoginScreen as never, { name: "Login" });
@@ -240,25 +275,23 @@ test("a wrong password offers Reset password only in the nudge arm", async () =>
 });
 
 test("a sign-in code that is accepted but whose profile cannot load shows Try again, and retry finishes", async () => {
-  let reads = 0;
   const profile = getHungryService().profile;
   const accountProfile = await profile.getProfile();
+  // One read that failed: the promise stays rejected, as the account service hands it over.
+  const failedRead = Promise.reject(new Error("profile read failed"));
+  void failedRead.then(undefined, () => undefined);
   const session = {
     userId: "user-1",
     accessToken: "t",
     refreshToken: "r",
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     profile: accountProfile,
-    get profileReady() {
-      reads += 1;
-      return reads === 1
-        ? Promise.reject(new Error("profile read failed"))
-        : Promise.resolve(accountProfile);
-    },
+    profileReady: failedRead,
   } as unknown as Session;
   const restore = stubAuth({
     signInWithEmailCode: async () => undefined,
     verifyEmailCode: async () => session,
+    getCurrentSession: async () => ({ ...session, profileReady: undefined }),
   });
   // Mock mode never fails a sync; the account-backed mode does.
   const original = getServiceProvider();

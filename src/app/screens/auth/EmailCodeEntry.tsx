@@ -46,10 +46,14 @@ interface EmailCodeEntryProps {
   /** Sign-up asks for the name shown on reviews; sign-in does not. */
   askName: boolean;
   initialEmail?: string;
+  initialName?: string;
   /** Finishes the sign-in for this surface (completeAuth and onward). Runs once the profile is in. */
   onSignedIn: () => void | Promise<void>;
-  /** When given, a "Use a password instead" link sits under the email step. */
-  onUsePassword?: () => void;
+  /**
+   * When given, a "Use a password instead" link sits under the email step. It hands over what
+   * was typed, so the password form does not ask for it again.
+   */
+  onUsePassword?: (typed: { email: string; displayName: string }) => void;
   /** Tighter spacing for short screens. */
   compact?: boolean;
 }
@@ -79,6 +83,7 @@ export function EmailCodeEntry({
   screen,
   askName,
   initialEmail = "",
+  initialName,
   onSignedIn,
   onUsePassword,
   compact = false,
@@ -86,6 +91,8 @@ export function EmailCodeEntry({
   const { componentRadii, palette, spacing } = useHungryTheme();
   const showToast = useUIStore((state) => state.showToast);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  // While a code is checked the address cannot change: the answer belongs to `sentTo`.
+  const [isVerifying, setIsVerifying] = useState(false);
   // The first email step is already on screen; only a step reached later is animated in.
   const [stepChanged, setStepChanged] = useState(false);
   // Inline copy of the last server error, so it is not only a passing toast.
@@ -99,12 +106,13 @@ export function EmailCodeEntry({
   const prefilledName = useOnboardingAnswersStore((state) => state.displayName);
   const {
     control,
+    getValues,
     handleSubmit,
     setValue,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    defaultValues: { displayName: prefilledName || "", email: initialEmail },
+    defaultValues: { displayName: initialName || prefilledName || "", email: initialEmail },
   });
 
   const profileHandle = handleDraft ?? suggestProfileHandle(watch("displayName"));
@@ -155,6 +163,7 @@ export function EmailCodeEntry({
   const handleVerify = async (code: string) => {
     if (!sentTo) return;
     let session;
+    setIsVerifying(true);
     try {
       session = await getHungryService().auth.verifyEmailCode(sentTo, code, "email");
       if (!session) throw new Error("Code accepted but no active session.");
@@ -162,6 +171,8 @@ export function EmailCodeEntry({
       trackAuthFailed("email_code", "email", error, screen);
       if (isUnexpectedAuthError(error)) reportError(error, { screen, action: "verify_code" });
       throw error;
+    } finally {
+      setIsVerifying(false);
     }
     await profileSync.apply(session, {
       onSyncWarning: () => showToast({ message: AUTH_COPY.emailCode.syncWarning, tone: "warning" }),
@@ -211,6 +222,7 @@ export function EmailCodeEntry({
           <View style={{ alignItems: "center" }}>
             <AuthTextLink
               label={AUTH_COPY.emailCode.wrongEmail}
+              disabled={isVerifying}
               onPress={() => {
                 setSentTo(null);
                 setFormError(null);
@@ -310,7 +322,10 @@ export function EmailCodeEntry({
       />
       {onUsePassword ? (
         <View style={{ alignItems: "center" }}>
-          <AuthTextLink label={AUTH_COPY.emailCode.usePassword} onPress={onUsePassword} />
+          <AuthTextLink
+            label={AUTH_COPY.emailCode.usePassword}
+            onPress={() => onUsePassword(getValues())}
+          />
         </View>
       ) : null}
     </View>
