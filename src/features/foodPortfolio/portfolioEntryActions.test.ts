@@ -8,6 +8,8 @@ import {
   applyEntryChange,
   entryActionSheet,
   entryName,
+  onlyMeQuestion,
+  onlyMeToast,
   replacedBest,
   topThreePlaceOptions,
 } from "@/features/foodPortfolio/portfolioEntryActions";
@@ -58,6 +60,32 @@ test("an entry with no dish type cannot be a best; an Only me entry can only go 
     onlyMe.options.map((option) => option.id),
     ["public"],
   );
+});
+
+test("a dish that is a best and in the top three can leave either", () => {
+  const both = entryActionSheet(entry("a", { pickKinds: ["dish_type", "overall"] }), picks);
+  assert.deepEqual(
+    both.options.map((option) => option.label),
+    [
+      "Stop being my best chicken rice",
+      "Move in my top three",
+      "Take out of my top three",
+      "Make it Only me",
+    ],
+  );
+});
+
+test("going Only me says what happens to a review of the same dish", () => {
+  const question = onlyMeQuestion(entry("c"));
+  assert.equal(question.title, "Make Dish c at Hill Street Only me?");
+  assert.match(question.message, /Your review stays public/);
+  assert.deepEqual(
+    question.options.map((option) => option.id),
+    ["private"],
+  );
+  assert.match(onlyMeToast("linked"), /Your review is still public/);
+  assert.match(onlyMeToast("unknown"), /If you reviewed this dish/);
+  assert.equal(onlyMeToast("none"), "Only you can see this dish now.");
 });
 
 test("the top three places name what they replace and where the entry is now", () => {
