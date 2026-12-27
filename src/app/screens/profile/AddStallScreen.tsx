@@ -39,6 +39,15 @@ type FormErrors = Partial<
   Record<"stallName" | "imageUri" | "openingHours" | "postalCode" | "deliveryLink", string>
 >;
 
+/** The form's checked fields, top to bottom. */
+const CHECKED_FIELDS = [
+  "imageUri",
+  "stallName",
+  "postalCode",
+  "openingHours",
+  "deliveryLink",
+] as const satisfies readonly (keyof FormErrors)[];
+
 const SINGAPORE_POSTAL_CODE_PATTERN = /^\d{6}$/;
 
 /** Ordering links must be https, as the form's error says. */
@@ -267,6 +276,8 @@ export function AddStallScreen({ navigation }: Props) {
   const incrementMission = useMissionStore((state) => state.incrementProgress);
   const recordPassportContribution = usePassportStore((state) => state.recordContribution);
   const timePickerSheetRef = useRef<BottomSheetModal>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const fieldRefs = useRef<Partial<Record<keyof FormErrors, View | null>>>({});
 
   const [stallName, setStallName] = useState("");
   const [selectedImages, setSelectedImages] = useState<SelectedStallImage[]>([]);
@@ -575,6 +586,23 @@ export function AddStallScreen({ navigation }: Props) {
     timePickerSheetRef.current?.dismiss();
   };
 
+  // Submit sits at the bottom of a long form, so a mistake near the top would be off screen.
+  const scrollToFirstError = (nextErrors: FormErrors) => {
+    const first = CHECKED_FIELDS.find((field) => nextErrors[field]);
+    // Missing from React Native's own types; both native and web have it.
+    const scrollView = scrollRef.current as
+      | (ScrollView & { getInnerViewRef?: () => View | null })
+      | null;
+    const content = scrollView?.getInnerViewRef?.();
+    if (!first || !content) return;
+    fieldRefs.current[first]?.measureLayout(content, (_x, y) =>
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing[4]), animated: true }),
+    );
+  };
+  const fieldRef = (field: keyof FormErrors) => (node: View | null) => {
+    fieldRefs.current[field] = node;
+  };
+
   const submit = async () => {
     const nextErrors: FormErrors = {};
     if (!stallName.trim()) nextErrors.stallName = "Stall name is required.";
@@ -590,7 +618,10 @@ export function AddStallScreen({ navigation }: Props) {
       nextErrors.deliveryLink = "Enter a full link starting with https://";
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      scrollToFirstError(nextErrors);
+      return;
+    }
 
     const menuItems = menuItemDrafts
       .map((item) => ({
@@ -664,9 +695,14 @@ export function AddStallScreen({ navigation }: Props) {
   };
 
   return (
-    <ProfileScreenShell title="Add a stall" testID="add-stall-screen" keyboardAvoiding>
+    <ProfileScreenShell
+      title="Add a stall"
+      testID="add-stall-screen"
+      keyboardAvoiding
+      scrollRef={scrollRef}
+    >
       <Card style={{ gap: spacing[4], padding: spacing[4] }}>
-        <View style={{ gap: spacing[1] }}>
+        <View ref={fieldRef("imageUri")} collapsable={false} style={{ gap: spacing[1] }}>
           <AppText variant="h3">Photos</AppText>
           <AppText variant="bodySmall" tone="muted">
             Add up to {MAX_STALL_IMAGES} clear storefront, menu, or dish photos. The first photo is
@@ -839,18 +875,20 @@ export function AddStallScreen({ navigation }: Props) {
           </AppText>
         ) : null}
 
-        <Input
-          label="Stall name"
-          placeholder="Enter stall name"
-          value={stallName}
-          onChangeText={(value) => {
-            setStallName(value);
-            setErrors((current) => ({ ...current, stallName: undefined }));
-          }}
-          error={Boolean(errors.stallName)}
-          errorText={errors.stallName}
-          maxLength={120}
-        />
+        <View ref={fieldRef("stallName")} collapsable={false}>
+          <Input
+            label="Stall name"
+            placeholder="Enter stall name"
+            value={stallName}
+            onChangeText={(value) => {
+              setStallName(value);
+              setErrors((current) => ({ ...current, stallName: undefined }));
+            }}
+            error={Boolean(errors.stallName)}
+            errorText={errors.stallName}
+            maxLength={120}
+          />
+        </View>
         {similarVenues.length > 0 ? (
           <View
             testID="add-stall-similar-venues"
@@ -919,20 +957,22 @@ export function AddStallScreen({ navigation }: Props) {
           value={address}
           onChangeText={setAddress}
         />
-        <Input
-          label="Postal code"
-          placeholder="Enter postal code"
-          value={postalCode}
-          onChangeText={(value) => {
-            setPostalCode(value);
-            setErrors((current) => ({ ...current, postalCode: undefined }));
-          }}
-          keyboardType="number-pad"
-          maxLength={6}
-          error={Boolean(errors.postalCode)}
-          errorText={errors.postalCode}
-        />
-        <View style={{ gap: spacing[3] }}>
+        <View ref={fieldRef("postalCode")} collapsable={false}>
+          <Input
+            label="Postal code"
+            placeholder="Enter postal code"
+            value={postalCode}
+            onChangeText={(value) => {
+              setPostalCode(value);
+              setErrors((current) => ({ ...current, postalCode: undefined }));
+            }}
+            keyboardType="number-pad"
+            maxLength={6}
+            error={Boolean(errors.postalCode)}
+            errorText={errors.postalCode}
+          />
+        </View>
+        <View ref={fieldRef("openingHours")} collapsable={false} style={{ gap: spacing[3] }}>
           <AppText variant="h3">Opening hours</AppText>
           {errors.openingHours ? (
             <AppText variant="micro" style={{ color: palette.error }}>
@@ -1231,19 +1271,21 @@ export function AddStallScreen({ navigation }: Props) {
         >
           <Plus color={palette.orange} size={22} />
         </Pressable>
-        <Input
-          label="Ordering or delivery link"
-          placeholder="https://"
-          value={deliveryLink}
-          onChangeText={(value) => {
-            setDeliveryLink(value);
-            setErrors((current) => ({ ...current, deliveryLink: undefined }));
-          }}
-          autoCapitalize="none"
-          keyboardType="default"
-          error={Boolean(errors.deliveryLink)}
-          errorText={errors.deliveryLink}
-        />
+        <View ref={fieldRef("deliveryLink")} collapsable={false}>
+          <Input
+            label="Ordering or delivery link"
+            placeholder="https://"
+            value={deliveryLink}
+            onChangeText={(value) => {
+              setDeliveryLink(value);
+              setErrors((current) => ({ ...current, deliveryLink: undefined }));
+            }}
+            autoCapitalize="none"
+            keyboardType="default"
+            error={Boolean(errors.deliveryLink)}
+            errorText={errors.deliveryLink}
+          />
+        </View>
       </Card>
 
       <Button

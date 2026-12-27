@@ -403,6 +403,32 @@ test("AddStall says so when the photo picker fails instead of failing silently",
   );
 });
 
+test("AddStall scrolls up to the first mistake on Submit", async () => {
+  const scrolledTo: number[] = [];
+  const originalScroll = Element.prototype.scroll;
+  Element.prototype.scroll = ((options: ScrollToOptions) => {
+    scrolledTo.push(options.top ?? 0);
+  }) as never;
+  // jsdom has no layout: Photos, the first mistake, starts 120 down the page and the name 400.
+  const originalOffset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetTop")!;
+  Object.defineProperty(HTMLElement.prototype, "offsetTop", {
+    configurable: true,
+    get(this: HTMLElement) {
+      const start = this.firstElementChild?.textContent ?? "";
+      return start === "Photos" ? 120 : start.startsWith("Stall name") ? 400 : 0;
+    },
+  });
+  restores.push(() => {
+    Element.prototype.scroll = originalScroll;
+    Object.defineProperty(HTMLElement.prototype, "offsetTop", originalOffset);
+  });
+  const view = await renderScreen(AddStallScreen as never, { name: "AddStall" });
+  await view.press(view.findByText("Submit stall"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(view.findByText("At least one stall photo is required."));
+  assert.deepEqual(scrolledTo, [104], "16 above the Photos heading");
+});
+
 test("SET-V5: an unconfirmed stall submission points to My submissions instead of 'try again'", async () => {
   const { resolveSubmitErrorMessage } =
     require("@/app/screens/profile/AddStallScreen") as typeof import("@/app/screens/profile/AddStallScreen");

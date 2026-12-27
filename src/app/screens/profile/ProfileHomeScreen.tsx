@@ -1451,16 +1451,17 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           </View>
         ) : null}
 
-        {stallSubmissions.length > 0 ? (
-          <Button
-            label="See my stall submissions"
-            variant="ghost"
-            size="sm"
-            fullWidth={false}
-            onPress={() => navigation.navigate("StallSubmissions")}
-            style={{ alignSelf: "flex-start", minHeight: 44 }}
-          />
-        ) : null}
+        {/* Always here: the submissions page is where a first stall is added too. */}
+        <Button
+          label={
+            stallSubmissions.length > 0 ? "See my stall submissions" : "Suggest a missing stall"
+          }
+          variant="ghost"
+          size="sm"
+          fullWidth={false}
+          onPress={() => navigation.navigate("StallSubmissions")}
+          style={{ alignSelf: "flex-start", minHeight: 44 }}
+        />
 
         <BottomSheetModal
           ref={shareSheetRef}

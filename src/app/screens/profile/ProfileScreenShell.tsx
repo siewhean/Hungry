@@ -1,5 +1,5 @@
-import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { View, type RefreshControlProps } from "react-native";
+import type { PropsWithChildren, ReactElement, ReactNode, RefObject } from "react";
+import { View, type RefreshControlProps, type ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, Screen } from "@/components/ui";
@@ -15,6 +15,8 @@ interface ProfileScreenShellProps {
   /** False when the body is its own virtualised list (it fills the screen under the header). */
   scroll?: boolean;
   keyboardAvoiding?: boolean;
+  /** The screen's scroll view, for a form that scrolls to its first error. */
+  scrollRef?: RefObject<ScrollView | null>;
   footer?: ReactNode;
   onBackPress?: () => void;
   /** Pull to refresh. */
@@ -30,6 +32,7 @@ export function ProfileScreenShell({
   testID,
   scroll = true,
   keyboardAvoiding = false,
+  scrollRef,
   footer,
   onBackPress,
   refreshControl,
@@ -51,6 +54,7 @@ export function ProfileScreenShell({
       contentContainerStyle={{ paddingTop: topPadding }}
       scroll={scroll}
       keyboardAvoiding={keyboardAvoiding}
+      scrollRef={scrollRef}
       footer={footer}
       refreshControl={refreshControl}
     >

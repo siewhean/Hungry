@@ -12,6 +12,7 @@ import { usePassportStore } from "@/store/usePassportStore";
 import { usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
+import { useStallSubmissionStore } from "@/store/useStallSubmissionStore";
 import { cleanup, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 
@@ -53,4 +54,14 @@ test("the Taste Palette button counts the owner's avoids and ignores another acc
   usePreferenceV3Store.setState({ ownerUserId: "someone-else" });
   view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
   assert.doesNotMatch(view.text(), /\d avoids?/);
+});
+
+test("someone with no submissions can still reach the page that adds a stall", async () => {
+  useStallSubmissionStore.setState({ submissions: [] });
+  const view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome" });
+  await view.press(view.findByText("Suggest a missing stall"));
+  assert.deepEqual(view.navigation.calls.at(-1), {
+    method: "navigate",
+    args: ["StallSubmissions"],
+  });
 });
