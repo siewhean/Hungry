@@ -11,6 +11,8 @@ import { ProfileHomeScreen } from "@/app/screens/profile/ProfileHomeScreen";
 import { ReviewHistoryScreen } from "@/app/screens/profile/ReviewHistoryScreen";
 import { UserProfileContent } from "@/app/screens/profile/UserProfileContent";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { deleteLinked } from "@/features/foodPortfolio/linkedDelete";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import {
   resetExperimentSession,
@@ -571,6 +573,41 @@ test("PROF-18a: saving an edit to your own review marks it Edited straight away"
   );
   assert.ok(view.findByText("Better on a second visit"), "the card shows the new text");
   assert.ok(view.text().includes("Edited"), "the card says Edited without a reload");
+});
+
+test("a review edited or deleted elsewhere is read again when you come back to Profile", async () => {
+  let rows = [review(1, { text: "First words" }), review(2, { text: "Going away" })];
+  let reads = 0;
+  stub(getHungryService().reviews, "getUserReviews", async () => {
+    reads += 1;
+    return rows;
+  });
+  stub(getHungryService().reviews, "deleteReview", async () => undefined);
+  const navigation = focusableNavigation();
+  const view = await renderScreen(ProfileHomeScreen as never, { name: "ProfileHome", navigation });
+  assert.match(view.text(), /First words/);
+  assert.match(view.text(), /Going away/);
+  const leaveAndReturn = async () => {
+    navigation.setFocused(false);
+    await view.settle();
+    navigation.setFocused(true);
+    await view.settle();
+  };
+  await leaveAndReturn();
+  assert.equal(reads, 1, "a quick return with nothing written reads nothing");
+
+  // One edited on the dish page.
+  rows = [review(1, { text: "Better words" }), review(2, { text: "Going away" })];
+  noteReviewWritten();
+  await leaveAndReturn();
+  assert.match(view.text(), /Better words/);
+
+  // The other deleted together with its post, from the post page.
+  rows = rows.slice(0, 1);
+  assert.equal(await deleteLinked("entry", "review-2"), true);
+  await leaveAndReturn();
+  assert.doesNotMatch(view.text(), /Going away/);
+  assert.equal(reads, 3);
 });
 
 test("Edit profile keeps a typed bio after a trip to the taste quiz", async () => {

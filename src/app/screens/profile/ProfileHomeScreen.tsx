@@ -54,6 +54,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import { OwnReviewMenuButton, useOwnReviewEditor } from "@/features/profile/useOwnReviewEditor";
+import { getReviewWriteCount } from "@/features/review/reviewWrites";
 import { profileShareUrl, shareProfileLink } from "@/features/share/profileShare";
 import { biteToStallPost } from "@/lib/services/postTransforms";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
@@ -387,11 +388,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   }, [profilePosts]);
 
   // Own reviews come from the reviews read, not reviewedDishIds (which also holds "tried" taps).
-  // Refetched on focus only when stale, or when a review was added or removed since the last read.
+  // Refetched on focus only when stale, or when a review was added, edited or removed (on any page)
+  // since the last read.
   const reviewedDishKey = profile.reviewedDishIds.join(",");
   useEffect(() => {
     if (!hasAccountProfile || !isFocused) return;
-    const loadKey = `${profile.id}:${reviewedDishKey}:${ownReviewsReloadKey}`;
+    const loadKey = `${profile.id}:${reviewedDishKey}:${ownReviewsReloadKey}:${getReviewWriteCount()}`;
     const loaded = ownReviewsLoadedRef.current;
     if (loaded && loaded.key === loadKey && Date.now() - loaded.at < OWN_REVIEWS_STALE_MS) return;
     let isActive = true;

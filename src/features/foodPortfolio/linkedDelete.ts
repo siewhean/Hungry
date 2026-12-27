@@ -1,4 +1,5 @@
 import { markReviewDeletedForSession } from "@/features/review/reviewExplore";
+import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { reportError } from "@/lib/monitoring/reportError";
 import { markPostRemovedForSession } from "@/lib/security/communitySafety";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -78,6 +79,7 @@ export async function deleteLinked(side: LinkedDeleteSide, otherId: string): Pro
     } else {
       await service.reviews.deleteReview(otherId);
       markReviewDeletedForSession(otherId);
+      noteReviewWritten();
     }
     return true;
   } catch (error) {
