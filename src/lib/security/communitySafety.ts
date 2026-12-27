@@ -168,11 +168,11 @@ function reportContent(target: ContentSafetyTarget, reason: SafetyReportReason):
 }
 
 /** What a block changes on this device: their content is filtered, and the follow it ended is off. */
-function noteAuthorBlocked(authorId: string): void {
-  blockedAuthorIds.add(authorId);
+function noteAuthorBlocked(blockedAuthorId: string): void {
+  blockedAuthorIds.add(blockedAuthorId);
   const social = useSocialStore.getState();
-  social.setFollowedUserId(authorId, false);
-  social.setFollowRequested(authorId, false);
+  social.setFollowedUserId(blockedAuthorId, false);
+  social.setFollowRequested(blockedAuthorId, false);
   safetyChanged();
 }
 
