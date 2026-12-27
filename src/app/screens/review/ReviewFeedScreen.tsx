@@ -39,6 +39,7 @@ import {
   readRememberedReviewFeed,
   REVIEW_FEED_PAGE_SIZE,
 } from "@/features/review/reviewFeedCache";
+import { reviewDraftHasContent } from "@/features/review/reviewDraft";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useStallHistoryStore } from "@/store/useStallHistoryStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
@@ -149,10 +150,12 @@ function ReviewSearchQuerySummary({
   query,
   count,
   hasMore,
+  failed,
 }: {
   query: string;
   count: number;
   hasMore: boolean;
+  failed: boolean;
 }) {
   const { spacing } = useHungryTheme();
 
@@ -167,7 +170,9 @@ function ReviewSearchQuerySummary({
       accessibilityLiveRegion="polite"
       style={{ paddingHorizontal: spacing[1] }}
     >
-      {`${count}${hasMore ? "+" : ""} ${count === 1 && !hasMore ? "result" : "results"}`}
+      {failed
+        ? `Couldn't search every review. ${count} found in the latest ones. Pull down to try again.`
+        : `${count}${hasMore ? "+" : ""} ${count === 1 && !hasMore ? "result" : "results"}`}
     </AppText>
   );
 }
@@ -254,6 +259,9 @@ export function ReviewFeedScreen({
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [searchState, setSearchState] = useState<ReviewSearchState | null>(null);
   const searchLoadIdRef = useRef(0);
+  /** The query whose results are on screen, so a failed refresh of it keeps them. */
+  const searchReadyRef = useRef<string | null>(null);
+  searchReadyRef.current = searchState?.status === "ready" ? searchState.query : null;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreServiceReviews, setHasMoreServiceReviews] = useState(
@@ -265,6 +273,8 @@ export function ReviewFeedScreen({
   const [safetyFilterVersion, setSafetyFilterVersion] = useState(0);
   const bumpSafetyFilter = useCallback(() => setSafetyFilterVersion((current) => current + 1), []);
   const serviceLoadIdRef = useRef(0);
+  /** The read of newer reviews after coming back to the tab, while it is on its way. */
+  const topUpRef = useRef<Promise<void> | null>(null);
   /** True while reviews from the service are on screen (a failed refresh keeps them). */
   const hasLoadedItemsRef = useRef(false);
   hasLoadedItemsRef.current = (serviceReviewItems?.length ?? 0) > 0;
@@ -378,6 +388,13 @@ export function ReviewFeedScreen({
     [showToast, toServiceFeedItem, viewerId],
   );
 
+  const loadNewerReviews = useCallback(() => {
+    const run: Promise<void> = loadServiceReviews("prepend").finally(() => {
+      if (topUpRef.current === run) topUpRef.current = null;
+    });
+    topUpRef.current = run;
+  }, [loadServiceReviews]);
+
   const applyCachedPage = useCallback(
     (cached: {
       page: {
@@ -434,16 +451,22 @@ export function ReviewFeedScreen({
         }
         if (cached && cached.fetchedAt > 0) {
           if (Date.now() - cached.fetchedAt > REVIEW_FEED_STALE_MS) {
-            void loadServiceReviews("prepend");
+            loadNewerReviews();
           }
         } else {
           void loadServiceReviews("replace");
         }
       } else if (Date.now() - lastServiceLoadAtRef.current > REVIEW_FEED_STALE_MS) {
-        void loadServiceReviews("prepend");
+        loadNewerReviews();
       }
       return undefined;
-    }, [applyCachedPage, bumpSafetyFilter, loadServiceReviews, serviceProviderMode]),
+    }, [
+      applyCachedPage,
+      bumpSafetyFilter,
+      loadNewerReviews,
+      loadServiceReviews,
+      serviceProviderMode,
+    ]),
   );
 
   useEffect(
@@ -466,21 +489,14 @@ export function ReviewFeedScreen({
   const serverSearching =
     serviceProviderMode !== "mock" && activeQuery.length >= REVIEW_SEARCH_MIN_LENGTH;
 
-  useEffect(() => {
+  const runSearch = useCallback((): Promise<void> => {
     const loadId = ++searchLoadIdRef.current;
-    if (!serverSearching) {
-      setSearchState(null);
-      return;
-    }
-    setSearchState((current) =>
-      current?.query === activeQuery
-        ? current
-        : { query: activeQuery, items: [], hasMore: false, status: "loading" },
-    );
-    getHungryService()
+    return getHungryService()
       .reviews.searchReviewsPage({
         query: activeQuery,
         limit: REVIEW_FEED_PAGE_SIZE,
+        // The list shows reviews without a photo too.
+        withPhotos: false,
       })
       .then((page) => {
         if (loadId !== searchLoadIdRef.current) return;
@@ -495,12 +511,29 @@ export function ReviewFeedScreen({
       .catch((error: unknown) => {
         if (loadId !== searchLoadIdRef.current) return;
         reportError(error, { screen: "ReviewFeedScreen", action: "search_reviews" });
+        // A failed pull-to-refresh keeps the results on screen and says so.
+        if (searchReadyRef.current === activeQuery) {
+          showToast({ message: "Couldn't refresh reviews. Pull to try again.", tone: "warning" });
+          return;
+        }
         setSearchState({ query: activeQuery, items: [], hasMore: false, status: "failed" });
       });
+  }, [activeQuery, showToast, toServiceFeedItem]);
+  useEffect(() => {
+    if (!serverSearching) {
+      setSearchState(null);
+      return undefined;
+    }
+    setSearchState((current) =>
+      current?.query === activeQuery
+        ? current
+        : { query: activeQuery, items: [], hasMore: false, status: "loading" },
+    );
+    void runSearch();
     return () => {
       searchLoadIdRef.current += 1;
     };
-  }, [activeQuery, serverSearching, toServiceFeedItem]);
+  }, [activeQuery, runSearch, serverSearching]);
 
   const loadMoreSearchResults = useCallback(async () => {
     const current = searchState;
@@ -510,6 +543,7 @@ export function ReviewFeedScreen({
       const page = await getHungryService().reviews.searchReviewsPage({
         query: current.query,
         limit: REVIEW_FEED_PAGE_SIZE,
+        withPhotos: false,
         before: current.cursor.before,
         beforeId: current.cursor.beforeId,
       });
@@ -538,11 +572,12 @@ export function ReviewFeedScreen({
     if (serviceProviderMode === "mock") return;
     setIsRefreshing(true);
     try {
-      await loadServiceReviews("replace");
+      // While searching, the search results are the list on screen.
+      await (serverSearching ? runSearch() : loadServiceReviews("replace"));
     } finally {
       setIsRefreshing(false);
     }
-  }, [loadServiceReviews, serviceProviderMode]);
+  }, [loadServiceReviews, runSearch, serverSearching, serviceProviderMode]);
 
   const handleRetry = useCallback(() => {
     setServiceLoadFailed(false);
@@ -563,10 +598,13 @@ export function ReviewFeedScreen({
       return;
     }
     if (!hasMoreServiceReviews) return;
-    const cursor = feedCursorRef.current;
-    if (!cursor) return;
     setIsLoadingMore(true);
     try {
+      // Newer reviews on their way land first: a later load would throw them away.
+      const loadId = serviceLoadIdRef.current;
+      await topUpRef.current;
+      const cursor = feedCursorRef.current;
+      if (!cursor || loadId !== serviceLoadIdRef.current) return;
       await loadServiceReviews("append", cursor);
     } finally {
       setIsLoadingMore(false);
@@ -695,24 +733,27 @@ export function ReviewFeedScreen({
     tasteVector,
     trimmedQuery,
   ]);
+  const searchFailed =
+    serverSearching && searchState?.query === activeQuery && searchState.status === "failed";
   const searchHasMore = Boolean(serverSearchItems && searchState?.hasMore);
   const railReviews = useMemo(() => filteredReviews.map((item) => item.review), [filteredReviews]);
 
   const ownReviewEditor = useOwnReviewEditor({
-    onUpdated: (updated) =>
-      setServiceReviewItems((current) =>
-        current
-          ? current.map((item) =>
-              item.review.id === updated.id
-                ? { ...item, review: { ...item.review, ...updated } }
-                : item,
-            )
-          : current,
-      ),
-    onDeleted: (reviewId) =>
-      setServiceReviewItems((current) =>
-        current ? current.filter((item) => item.review.id !== reviewId) : current,
-      ),
+    onUpdated: (updated) => {
+      const apply = (item: ReviewFeedItem) =>
+        item.review.id === updated.id ? { ...item, review: { ...item.review, ...updated } } : item;
+      setServiceReviewItems((current) => current?.map(apply) ?? current);
+      setSearchState((current) =>
+        current ? { ...current, items: current.items.map(apply) } : null,
+      );
+    },
+    onDeleted: (reviewId) => {
+      const keep = (item: ReviewFeedItem) => item.review.id !== reviewId;
+      setServiceReviewItems((current) => current?.filter(keep) ?? current);
+      setSearchState((current) =>
+        current ? { ...current, items: current.items.filter(keep) } : null,
+      );
+    },
   });
   const { enabled: canEditOwnReviews, openActions: openOwnReviewActions } = ownReviewEditor;
 
@@ -855,7 +896,9 @@ export function ReviewFeedScreen({
     if (allReviews.length === 0 && !searchQuery) {
       trackAnalyticsEvent("review_empty_state_cta_pressed", {});
     }
-    useReviewDraftStore.getState().resetDraft();
+    // An unfinished review opens again (the editor's Cancel promised to keep it).
+    const { draft, feltTaste, resetDraft } = useReviewDraftStore.getState();
+    if (!reviewDraftHasContent(draft, feltTaste)) resetDraft();
     openComposer();
   }, [allReviews.length, openComposer, searchQuery]);
 
@@ -948,6 +991,7 @@ export function ReviewFeedScreen({
           query={searchQuery}
           count={filteredReviews.length}
           hasMore={searchHasMore}
+          failed={searchFailed}
         />
       </View>
 
@@ -1041,8 +1085,8 @@ export function ReviewFeedScreen({
                   body={
                     serverSearchItems
                       ? "Try a different dish, stall or taste."
-                      : searchState?.status === "failed"
-                        ? "Couldn't search every review. Showing the latest ones only."
+                      : searchFailed
+                        ? "Check your connection and try again."
                         : serverSearching
                           ? "Searching every review…"
                           : "Try a different search term."

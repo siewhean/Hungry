@@ -147,12 +147,12 @@ export function ReviewShareSheet({
     async (channel: "whatsapp" | "telegram") => {
       if (!activeReview) return;
       const link = withShareSource(activeReview.link, channel);
-      await openTrustedMessagingShareUrl(
+      const opened = await openTrustedMessagingShareUrl(
         channel === "whatsapp"
           ? buildWhatsAppShareUrl(activeReview.message, link)
           : buildTelegramShareUrl(activeReview.message, link),
       );
-      trackShare(activeReview, channel);
+      if (opened) trackShare(activeReview, channel);
     },
     [activeReview, trackShare],
   );
