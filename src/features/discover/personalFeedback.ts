@@ -24,7 +24,7 @@ export const SESSION_ACTION_LIMIT = 10;
 /** The most one axis can move for this visit. */
 export const SESSION_SHIFT_MAX = 3;
 /** A dish tagged with less confidence than this does not show a match percentage (tasteTrust). */
-export const MATCH_PERCENT_MIN_CONFIDENCE = VERIFIED_TASTE_CONFIDENCE;
+const MATCH_PERCENT_MIN_CONFIDENCE = VERIFIED_TASTE_CONFIDENCE;
 
 export type SessionActionKind = "open" | "save" | "hide";
 
