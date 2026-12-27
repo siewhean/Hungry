@@ -58,6 +58,7 @@ import {
   SegmentedControl,
   Skeleton,
 } from "@/components/ui";
+import { TOP_RATED_MIN_RATING, TOP_RATED_MIN_REVIEWS } from "@/features/discover/bites";
 import { getNearestBuildings, singaporeBuildings } from "@/lib/geo/singaporeBuildings";
 import { calculateDistanceMeters } from "@/lib/geo/distance";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
@@ -79,6 +80,7 @@ import {
   type MapCardMatchedDish,
 } from "@/features/discovery/mapCardText";
 import {
+  colocatedVenueIds,
   groupColocatedVenues,
   isColocatedCluster,
   menuStallsFirst,
@@ -124,6 +126,10 @@ const CLUSTER_LIST_MIN_ZOOM = 15;
 /** Stalls in one cluster sit within this distance of its pin. */
 const CLUSTER_LIST_RADIUS_METERS = 150;
 const CLUSTER_LIST_LIMIT = 40;
+/** Pages read at most to find every stall of one pin (a big food centre on one spot). */
+const CLUSTER_LIST_MAX_PAGES = 4;
+/** The most stalls one batched hours read takes. */
+const CLUSTER_HOURS_MAX = 50;
 /** Stalls on one spot are within this distance of each other. */
 const COLOCATED_LIST_RADIUS_METERS = 30;
 /** The card in the carousel, top to bottom: photo, then padding, a name line and two detail lines. */
@@ -149,8 +155,6 @@ const CAROUSEL_BASE_HEIGHT = SHEET_HEADER_HEIGHT + CAROUSEL_CONTENT_HEIGHT;
 const EMPTY_CONTENT_HEIGHT = 128;
 /** The most cards one read returns; a full read means there are more places than the count says. */
 const CARD_READ_LIMIT = 24;
-/** The map is the only screen for this; keep it above this rating and review floor. */
-const TOP_RATED_MIN_RATING = 4.4;
 
 const HOME_MAP_FILTER_OPTIONS: readonly { id: HomeMapFilterId; label: string }[] = [
   { id: "openNow", label: "Open now" },
@@ -703,10 +707,18 @@ export function HomeMapScreen() {
   }, [openNowUnchecked, showToast]);
   const venueCards = useMemo(() => {
     const pinIds = new Set(rawMapItems.flatMap((item) => (item.kind === "venue" ? [item.id] : [])));
+    // The card read only sorts by rating, so Top rated keeps the same stalls the pins do.
+    const ratedCards = mapFilters.topRated
+      ? rawVenueCards.filter(
+          (card) =>
+            (card.qualityRating ?? 0) >= TOP_RATED_MIN_RATING &&
+            (card.qualityReviewCount ?? 0) >= TOP_RATED_MIN_REVIEWS,
+        )
+      : rawVenueCards;
     const narrowedByPins =
       currentZoom < 14 || !(mapFilters.topRated || mapQuery)
-        ? rawVenueCards
-        : rawVenueCards.filter((card) => pinIds.has(card.id));
+        ? ratedCards
+        : ratedCards.filter((card) => pinIds.has(card.id));
     // Stalls with dishes lead the cards; stalls without a menu follow (never hidden).
     return menuStallsFirst(
       openNowActive
@@ -755,33 +767,41 @@ export function HomeMapScreen() {
                 actionLabel: "Clear search",
                 onAction: clearMapSearch,
               }
-            : openNowActive
+            : openNowActive && cardReadIsFull
               ? {
-                  title: "Nothing open here right now",
-                  body: "Try a wider area.",
+                  // Only the first places were checked, so "nothing open" would be a guess.
+                  title: `The first ${CARD_READ_LIMIT} places are not open now`,
+                  body: "Zoom in to check a smaller area.",
                   actionLabel: "Show all places",
                   onAction: showAllPlaces,
                 }
-              : mapFilters.topRated
+              : openNowActive
                 ? {
-                    title: "No top rated places here yet",
-                    body: "They need more reviews first.",
+                    title: "Nothing open here right now",
+                    body: "Try a wider area.",
                     actionLabel: "Show all places",
                     onAction: showAllPlaces,
                   }
-                : establishmentTypes.length > 0
+                : mapFilters.topRated
                   ? {
-                      title: "None of these here",
-                      body: "Try another type.",
+                      title: "No top rated places here yet",
+                      body: "They need more reviews first.",
                       actionLabel: "Show all places",
                       onAction: showAllPlaces,
                     }
-                  : {
-                      title: "No places here",
-                      body: "Move the map or zoom out.",
-                      actionLabel: "Zoom out",
-                      onAction: zoomOut,
-                    };
+                  : establishmentTypes.length > 0
+                    ? {
+                        title: "None of these here",
+                        body: "Try another type.",
+                        actionLabel: "Show all places",
+                        onAction: showAllPlaces,
+                      }
+                    : {
+                        title: "No places here",
+                        body: "Move the map or zoom out.",
+                        actionLabel: "Zoom out",
+                        onAction: zoomOut,
+                      };
   const hasMessage = sheetMessage !== undefined;
   const isFirstLoad = !hasLoadedOnce && !hasMessage;
   const placeCount = `${venueCards.length}${cardReadIsFull ? "+" : ""}`;
@@ -835,29 +855,42 @@ export function HomeMapScreen() {
   );
 
   const openClusterList = useCallback(
-    async (item: { id: string; count: number; latitude: number; longitude: number }) => {
+    async (
+      item: { id: string; count: number; latitude: number; longitude: number },
+      // The stalls on this exact spot; undefined for a server cluster, which lists its area.
+      spotVenueIds?: ReadonlySet<string>,
+    ) => {
       const run = ++clusterPickRun.current;
       returnToClusterRef.current = false;
       setClusterSheetOpen(true);
       setClusterPick({ count: item.count, venues: [], hoursById: new Map(), loading: true });
       try {
-        const page = await catalogRawService.listVenues({
-          coordinate: { latitude: item.latitude, longitude: item.longitude },
-          limit: CLUSTER_LIST_LIMIT,
-          radiusMeters: item.id.startsWith("here-")
-            ? COLOCATED_LIST_RADIUS_METERS
-            : CLUSTER_LIST_RADIUS_METERS,
-          buildingTypes: establishmentTypes,
-          query: mapQuery || undefined,
-          sort: "nearby",
-        });
+        const venues: CatalogRawVenueCard[] = [];
+        let cursor: string | undefined;
+        for (let pageIndex = 0; pageIndex < CLUSTER_LIST_MAX_PAGES; pageIndex += 1) {
+          // n-plus-one-ok: each page starts after the one before, and only while stalls are missing
+          const page = await catalogRawService.listVenues({
+            coordinate: { latitude: item.latitude, longitude: item.longitude },
+            limit: CLUSTER_LIST_LIMIT,
+            radiusMeters: item.id.startsWith("here-")
+              ? COLOCATED_LIST_RADIUS_METERS
+              : CLUSTER_LIST_RADIUS_METERS,
+            buildingTypes: establishmentTypes,
+            query: mapQuery || undefined,
+            sort: "nearby",
+            cursor,
+          });
+          venues.push(...page.items.filter((venue) => !spotVenueIds || spotVenueIds.has(venue.id)));
+          cursor = page.nextCursor;
+          if (!spotVenueIds || venues.length >= spotVenueIds.size || !cursor) break;
+        }
         // Hours come from one batched read; without them the rows just leave the word out.
         const hoursById = new Map<string, string>();
         try {
-          const venues = await getHungryService().discovery.getVenuesByIds(
-            page.items.map((venue) => venue.id),
+          const details = await getHungryService().discovery.getVenuesByIds(
+            venues.slice(0, CLUSTER_HOURS_MAX).map((venue) => venue.id),
           );
-          for (const venue of venues) {
+          for (const venue of details) {
             const hours = formatMapCardHours(getVenueOpenStateNow(venue));
             if (hours) hoursById.set(venue.id, hours);
           }
@@ -867,7 +900,7 @@ export function HomeMapScreen() {
         if (run !== clusterPickRun.current) return;
         setClusterPick({
           count: item.count,
-          venues: menuStallsFirst(page.items),
+          venues: menuStallsFirst(venues),
           hoursById,
           loading: false,
         });
@@ -883,17 +916,16 @@ export function HomeMapScreen() {
   );
 
   // Stalls on one spot are one count pin, so each can be reached from the list that pin opens.
-  const mapItems = useMemo(
+  const visiblePins = useMemo(
     () =>
-      groupColocatedVenues(
-        openNowActive
-          ? rawMapItems.filter(
-              (item) => item.kind === "venue" && venueCards.some((card) => card.id === item.id),
-            )
-          : rawMapItems,
-      ),
+      openNowActive
+        ? rawMapItems.filter(
+            (item) => item.kind === "venue" && venueCards.some((card) => card.id === item.id),
+          )
+        : rawMapItems,
     [openNowActive, rawMapItems, venueCards],
   );
+  const mapItems = useMemo(() => groupColocatedVenues(visiblePins), [visiblePins]);
   const handleRawMarkerPress = useCallback(
     (markerId: string) => {
       const item = mapItems.find(
@@ -909,7 +941,10 @@ export function HomeMapScreen() {
           item.count <= CLUSTER_LIST_MAX_COUNT ||
           currentZoom >= CLUSTER_LIST_MIN_ZOOM
         ) {
-          void openClusterList(item);
+          void openClusterList(
+            item,
+            isColocatedCluster(item) ? colocatedVenueIds(visiblePins, item.id) : undefined,
+          );
           return;
         }
         setMapCenter({ latitude: item.latitude, longitude: item.longitude });
@@ -1390,8 +1425,12 @@ export function HomeMapScreen() {
               // Ask for the device location; the map follows the phone, so a refusal just says so.
               void grantLocation().then((granted) => {
                 if (!granted) {
+                  // Access can be on and the fix still fail (indoors, no GPS).
+                  const isAccessOn = useLocationStore.getState().permission === "granted";
                   showToast({
-                    message: "Location access is off. Turn it on in Settings to use your location.",
+                    message: isAccessOn
+                      ? "Couldn't find your location. Try again."
+                      : "Location access is off. Turn it on in Settings to use your location.",
                     tone: "info",
                   });
                 }
