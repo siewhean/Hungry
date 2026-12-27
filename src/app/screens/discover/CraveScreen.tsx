@@ -15,6 +15,7 @@ import * as Haptics from "@/lib/haptics";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { AccessibleImage, AppText, Button, HungryLogo } from "@/components/ui";
+import { filterSafeDishes } from "@/lib/ai/dietaryGate";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -45,10 +46,14 @@ export function CraveScreen() {
 
   // Get a set of appealing dishes for swiping
   const [dishes, setDishes] = useState<DishDetail[]>(() => {
-    return repository
-      .listBuildings()
-      .flatMap((b) => repository.listVenuesByBuilding(b.id))
-      .flatMap((v) => repository.listDishesByVenue(v.id))
+    // The saved cache holds every dish, so the diner's dietary needs are applied here.
+    return filterSafeDishes(
+      repository
+        .listBuildings()
+        .flatMap((b) => repository.listVenuesByBuilding(b.id))
+        .flatMap((v) => repository.listDishesByVenue(v.id)),
+      profile.dietaryPreferences,
+    )
       .sort(() => Math.random() - 0.5)
       .slice(0, 20);
   });
