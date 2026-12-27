@@ -129,7 +129,13 @@ function SectionTitle({ children }: { children: string }) {
  * best chicken rice). Anyone can open it, like a dish, follow the person and share it. On your own
  * you also choose and move the dishes, see which foods still need a best, and post a new dish.
  */
-export function FoodRankingScreen({ navigation, route }: Props) {
+export function FoodRankingScreen(props: Props) {
+  // A link can swap the person on an open page: start again, so one person's dishes never show
+  // under another's name.
+  return <PersonFoodRanking key={props.route.params.userId} {...props} />;
+}
+
+function PersonFoodRanking({ navigation, route }: Props) {
   const { userId, userName } = route.params;
   const { componentRadii, palette, spacing } = useHungryTheme();
   const viewerId = useProfileStore((state) => state.profile.id);
@@ -208,7 +214,17 @@ export function FoodRankingScreen({ navigation, route }: Props) {
   const choosePlace = async (place: number) => {
     const candidates = placeCandidates(entries, picks, place);
     if (candidates.length === 0) {
-      showToast({ message: "Post another dish to fill this place.", tone: "info" });
+      showToast({
+        message:
+          portfolio.entriesState === "loading"
+            ? "Your dishes are still loading. Try again in a moment."
+            : portfolio.entriesState === "failed"
+              ? "Couldn't load your dishes. Try again."
+              : portfolio.hasMoreEntries
+                ? "Show older dishes to fill this place."
+                : "Post another dish to fill this place.",
+        tone: "info",
+      });
       return;
     }
     const chosen = await askChoice({
@@ -436,6 +452,10 @@ export function FoodRankingScreen({ navigation, route }: Props) {
       ? portfolio.entriesState
       : picksState;
 
+  // With a ranking on screen, the dishes it is chosen from load (or fail) under it.
+  const entriesPending =
+    isSelf && hasRanking && entries.length === 0 ? portfolio.entriesState : null;
+
   const showTop = picks.topThree.length > 0 || (isSelf && publicEntries.length > 0);
   // Someone else's ranking can hold only #2 and #3: the first one they have takes the big card.
   const shownPlaces = isSelf
@@ -587,6 +607,33 @@ export function FoodRankingScreen({ navigation, route }: Props) {
               );
             })}
           </View>
+        ) : null}
+
+        {entriesPending === "loading" ? (
+          <View
+            accessible
+            accessibilityLabel="Loading your dishes"
+            testID="food-ranking-dishes-loading"
+          >
+            <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+          </View>
+        ) : entriesPending === "failed" ? (
+          <View style={{ gap: spacing[2] }} testID="food-ranking-dishes-failed">
+            <AppText tone="secondary">Couldn&apos;t load your other dishes.</AppText>
+            <Button label="Try again" variant="secondary" size="sm" onPress={portfolio.retry} />
+          </View>
+        ) : null}
+
+        {isSelf && portfolio.hasMoreEntries ? (
+          <Button
+            testID="food-ranking-older"
+            label="Show older dishes"
+            accessibilityHint="Adds more of your dishes to rank"
+            variant="ghost"
+            size="sm"
+            loading={portfolio.isLoadingMore}
+            onPress={portfolio.loadMore}
+          />
         ) : null}
 
         {isSelf ? (

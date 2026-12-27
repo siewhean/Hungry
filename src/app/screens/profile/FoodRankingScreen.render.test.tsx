@@ -309,3 +309,69 @@ test("a like made while the ranking is read again is not undone by that read", a
   assert.match(again.text(), /Best laksa/);
   assert.equal(useSocialStore.getState().interactions[postId].liked, true);
 });
+
+test("your own: dishes older than the first page can be added and ranked", async () => {
+  const me = useProfileStore.getState().profile.id;
+  const newest = Array.from({ length: 30 }, (_, index) => bite(`n${index}`, "Laksa", me));
+  const oldest = bite("old", "Satay", me);
+  const server = serve([...newest, oldest], { topThree: [], bests: [] });
+  const { getDiary } = getHungryService().foodPortfolio;
+  stub(getHungryService().foodPortfolio, "getDiary", async (...args) => {
+    const all = await getDiary(...args);
+    return args[1]?.before ? all.slice(30) : all.slice(0, 30);
+  });
+  const view = await open(me);
+  assert.equal(view.findByTestId("ranking-rank-satay"), null);
+  await view.press(view.findByTestId("food-ranking-older"));
+  await view.settle();
+  assert.equal(view.findByTestId("food-ranking-older"), null, "that was the last page");
+  await view.press(view.findByTestId("ranking-rank-satay"));
+  assert.deepEqual(server.calls, ["dish_type:Satay:old"]);
+});
+
+test("your own ranking stays while your other dishes load, and says when they fail", async () => {
+  const me = useProfileStore.getState().profile.id;
+  const laksa = bite("a", "Laksa", me);
+  serve([laksa, bite("b", "Satay", me)], { topThree: [{ place: 1, post: laksa }], bests: [] });
+  const { getDiary } = getHungryService().foodPortfolio;
+  let answer: (work: boolean) => void = () => undefined;
+  stub(getHungryService().foodPortfolio, "getDiary", async (...args) => {
+    if (!(await new Promise<boolean>((resolve) => (answer = resolve)))) throw new Error("offline");
+    return getDiary(...args);
+  });
+  const view = await open(me);
+  assert.ok(view.findByTestId("ranking-top-1"));
+  assert.ok(view.findByLabel("Loading your dishes"));
+  await view.press(view.findByTestId("ranking-empty-2"));
+  assert.match(useUIStore.getState().toast?.message ?? "", /still loading/);
+  answer(false);
+  await view.settle();
+  assert.ok(view.findByText("Couldn't load your other dishes."));
+  assert.ok(view.findByTestId("ranking-top-1"), "the ranking stays");
+  await view.press(view.findByText("Try again"));
+  answer(true);
+  await view.settle();
+  assert.equal(view.findByTestId("food-ranking-dishes-failed"), null);
+  assert.ok(view.findByTestId("ranking-rank-satay"));
+});
+
+test("a ranking opened over another never shows the first person's dishes", async () => {
+  const { createElement } = await import("react");
+  const { createFakeNavigation, render } = await import("@/test/render");
+  const laksa = bite("a", "Laksa", OTHER);
+  serve([laksa], { topThree: [{ place: 1, post: laksa }], bests: [] });
+  const navigation = createFakeNavigation();
+  const screen = (userId: string, userName: string) =>
+    createElement(FoodRankingScreen as never, {
+      navigation,
+      route: { key: "same", name: "FoodRanking", params: { userId, userName } },
+    });
+  const view = await render(screen(OTHER, "Mei"), { navigation });
+  assert.ok(view.findByTestId("ranking-top-1"));
+  stub(getHungryService().foodPortfolio, "getPicks", async () => {
+    throw new Error("offline");
+  });
+  await view.rerender(screen("33333333-3333-4333-8333-333333333333", "Ahmad"));
+  assert.equal(view.findByTestId("ranking-top-1"), null);
+  assert.match(view.text(), /Couldn't load this ranking/);
+});

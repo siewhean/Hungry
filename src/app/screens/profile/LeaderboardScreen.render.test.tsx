@@ -117,7 +117,11 @@ test("shows your points, the podium, your pinned row and how points work; a row 
   assert.ok(view.findByText("2 of 6 credited posts today"));
   assert.deepEqual(queries[0], { board: "active", period: "week", scope: "following", limit: 50 });
   assert.ok(view.findByTestId("leaderboard-row-a"));
-  assert.ok(view.findByTestId("leaderboard-own-row"), "you are #51, outside the rows shown");
+  assert.equal(
+    view.findByTestId("leaderboard-own-row"),
+    null,
+    "#51 is your place among everyone, not among friends",
+  );
   assert.ok(view.findByTestId("leaderboard-be-first"), "fewer than 10 people on the board");
   assert.ok(view.findByTestId("leaderboard-podium"), "the top three stand on the podium");
   assert.ok(view.findByTestId("leaderboard-summary-art"));
@@ -138,6 +142,33 @@ test("shows your points, the podium, your pinned row and how points work; a row 
     "UserProfile",
     { authorId: "a", authorName: "Diner a", authorAvatarUrl: undefined },
   ]);
+});
+
+test("your place among everyone is pinned on the everyone board only", async () => {
+  stubBoard();
+  const view = await renderScreen(LeaderboardScreen as never, { name: "Leaderboard" });
+  await view.press(view.findByText("Friends"));
+  assert.ok(view.findByTestId("leaderboard-own-row"), "you are #51, outside the rows shown");
+  await view.press(view.findByText("Friends"));
+  assert.equal(view.findByTestId("leaderboard-own-row"), null);
+});
+
+test("another board shows its skeleton until it is read, never the last board's people", async () => {
+  stubBoard();
+  const view = await renderScreen(LeaderboardScreen as never, { name: "Leaderboard" });
+  assert.ok(view.findByTestId("leaderboard-row-a"));
+  let answer: (rows: LeaderboardRow[]) => void = () => undefined;
+  stub(
+    getHungryService().leaderboard,
+    "getLeaderboard",
+    () => new Promise<LeaderboardRow[]>((resolve) => (answer = resolve)),
+  );
+  await view.press(view.findByText("Trending"));
+  assert.equal(view.findByTestId("leaderboard-row-a"), null);
+  assert.ok(view.findByTestId("leaderboard-loading"));
+  answer([row(1, "t")]);
+  await view.settle();
+  assert.ok(view.findByTestId("leaderboard-row-t"));
 });
 
 test("a person who follows nobody opens on everyone, and Friends is one tap away", async () => {
