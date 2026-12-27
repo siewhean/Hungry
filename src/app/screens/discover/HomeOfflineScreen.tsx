@@ -1,0 +1,185 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+
+import type { RootStackParamList } from "@/app/navigation/navigationTypes";
+import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
+import { AppSymbol, AppText, Button, PressableScale, type AppSymbolName } from "@/components/ui";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
+import { useProfileStore } from "@/store/useProfileStore";
+import { useUIStore } from "@/store/useUIStore";
+import { useHungryTheme } from "@/theme";
+
+export const HOME_OFFLINE_COPY = {
+  offline: {
+    title: "You're offline",
+    body: "Connect to Wi-Fi or mobile data and Home will load again by itself.",
+  },
+  unreachable: {
+    title: "Can't reach Hungry",
+    body: "Home is taking longer than usual to load. Try again in a moment.",
+  },
+} as const;
+
+type Props = {
+  /** Tries the live Home again (Try again, or the connection coming back). */
+  onRetry: () => unknown;
+  /** True while a Try again is loading the live Home; the button shows it is working. */
+  retrying?: boolean;
+};
+
+function ListRow({
+  icon,
+  title,
+  subtitle,
+  accessibilityLabel,
+  onPress,
+}: {
+  icon: AppSymbolName;
+  title: string;
+  subtitle?: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const { palette, radii, spacing } = useHungryTheme();
+  return (
+    <PressableScale
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{
+        alignItems: "center",
+        flexDirection: "row",
+        gap: spacing[3],
+        minHeight: 56,
+        paddingHorizontal: spacing[3],
+        paddingVertical: spacing[2],
+      }}
+    >
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: palette.bgSoft,
+          borderRadius: radii.md,
+          height: 36,
+          justifyContent: "center",
+          width: 36,
+        }}
+      >
+        <AppSymbol color={palette.orange} name={icon} size={18} weight="medium" />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <AppText numberOfLines={1} variant="bodyBold">
+          {title}
+        </AppText>
+        {subtitle ? (
+          <AppText numberOfLines={1} tone="secondary" variant="bodySmall">
+            {subtitle}
+          </AppText>
+        ) : null}
+      </View>
+      <AppSymbol color={palette.textMuted} name="chevronRight" size={14} weight="semibold" />
+    </PressableScale>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const { palette, radii, spacing } = useHungryTheme();
+  return (
+    <View style={{ gap: spacing[2] }}>
+      <AppText accessibilityRole="header" tone="secondary" variant="bodySmall">
+        {title}
+      </AppText>
+      <View
+        style={{
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderRadius: radii.lg,
+          borderWidth: 1,
+          overflow: "hidden",
+        }}
+      >
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The Home a diner sees when the live Home can't load: no connection, or the server is too slow.
+ * It says which, puts Try again right under the message, retries by itself when the phone comes
+ * back online, and keeps saved dishes in reach. The page is one fixed screen: it never scrolls,
+ * and it keeps clear of the floating tab bar so the button is always tappable.
+ */
+export function HomeOfflineScreen({ onRetry, retrying = false }: Props) {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const insets = useSafeAreaInsets();
+  const { componentSizes, palette, semanticSpacing, spacing } = useHungryTheme();
+  const isOffline = useUIStore((state) => state.isOffline);
+  const savedDishCount = useProfileStore((state) => state.profile.favouriteDishIds.length);
+
+  // The phone coming back online tries the live Home again without a tap.
+  const wasOffline = useRef(isOffline);
+  useEffect(() => {
+    if (wasOffline.current && !isOffline) onRetry();
+    wasOffline.current = isOffline;
+  }, [isOffline, onRetry]);
+
+  const copy = isOffline ? HOME_OFFLINE_COPY.offline : HOME_OFFLINE_COPY.unreachable;
+  // The iPhone's tab bar floats over the page, so the page keeps the bar's height free itself.
+  const tabBarOverlap =
+    Platform.OS === "ios" && FEATURE_FLAGS.nativeTabBarEnabled
+      ? componentSizes.bottomTabBar + tabBarBottomPadding(insets.bottom, spacing[2])
+      : 0;
+
+  return (
+    <View
+      style={{
+        backgroundColor: palette.bg,
+        flex: 1,
+        paddingBottom: Math.max(tabBarOverlap, spacing[6]),
+        paddingHorizontal: semanticSpacing.screenEdge,
+        paddingTop: insets.top + spacing[6],
+      }}
+      testID="home-offline-root"
+    >
+      <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
+        <View accessibilityRole="alert" style={{ alignItems: "center", gap: spacing[3] }}>
+          <MunchyEquippedAvatar size={120} mood="thinking" showAura interactive />
+          <AppText accessibilityRole="header" style={{ textAlign: "center" }} variant="h1">
+            {copy.title}
+          </AppText>
+          <AppText style={{ maxWidth: 320, textAlign: "center" }} tone="secondary" variant="body">
+            {copy.body}
+          </AppText>
+          <Button
+            label={retrying ? "Trying again" : "Try again"}
+            loading={retrying}
+            leftIcon={
+              <AppSymbol color={palette.textOnPrimary} name="retry" size={16} weight="semibold" />
+            }
+            onPress={onRetry}
+            style={{ marginTop: spacing[2], minWidth: 200 }}
+            testID="home-offline-retry"
+          />
+        </View>
+      </View>
+      {savedDishCount > 0 ? (
+        <View style={{ gap: spacing[4] }}>
+          <Section title="Saved on this phone">
+            <ListRow
+              accessibilityLabel={`Your saved dishes, ${savedDishCount} saved`}
+              icon="saved"
+              onPress={() => navigation.navigate("Favourites", { section: "dishes" })}
+              subtitle={`${savedDishCount} ${savedDishCount === 1 ? "dish" : "dishes"}`}
+              title="Your saved dishes"
+            />
+          </Section>
+        </View>
+      ) : null}
+    </View>
+  );
+}
