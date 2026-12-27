@@ -49,8 +49,14 @@ test("day by day hours keep special dates in the note", () => {
 test("hours with nothing set, a bad time or too many dates cannot be sent", () => {
   const empty = { ...emptySuggestedHoursDraft(), mode: "custom" as const };
   assert.match(suggestedHoursProblem(empty) ?? "", /Switch on the days/);
-  const noTimes = { ...emptySuggestedHoursDraft(), daily: [] };
-  assert.match(suggestedHoursProblem(noTimes) ?? "", /Add the opening times/);
+  // The form starts blank: no default hours that a quick Send would pass on.
+  assert.match(suggestedHoursProblem(emptySuggestedHoursDraft()) ?? "", /Add the opening times/);
+  const noWeekend = {
+    ...emptySuggestedHoursDraft(),
+    mode: "weekdayWeekend" as const,
+    weekday: [{ open: "07:00", close: "15:00" }],
+  };
+  assert.match(suggestedHoursProblem(noWeekend) ?? "", /weekend opening times, or choose Closed/);
   const badTime = { ...emptySuggestedHoursDraft(), daily: [{ open: "9am", close: "21:00" }] };
   assert.match(suggestedHoursProblem(badTime) ?? "", /24-hour times/);
   const special = Array.from({ length: 40 }, (_, i) => ({

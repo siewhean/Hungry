@@ -41,6 +41,12 @@ test("every day hours are sent for review as a wrong_hours note", async () => {
   });
   assert.match(view.text(), /When is Nam Sing open\?/);
   assert.ok(view.findByLabel("How to set the hours"));
+  // Nothing is filled in for the diner, so a quick Send cannot send made up hours.
+  assert.match(view.text(), /Add the opening times\./);
+  await view.press(view.findByText("Send opening hours"));
+  await view.settle();
+  assert.equal(sent.length, 0);
+  await view.press(view.findByLabel("Add opening times, every day"));
   await view.press(view.findByText("Send opening hours"));
   await view.settle();
   assert.equal(sent.length, 1);
@@ -58,7 +64,11 @@ test("weekdays and weekends show separate times, and the weekend can be closed",
   await view.press(view.findByLabel("Different hours on weekdays and weekends"));
   assert.ok(view.findByText("Monday to Friday"));
   assert.ok(view.findByText("Saturday and Sunday"));
-  await view.press(view.findByLabel("Open on weekends"));
+  await view.press(view.findByLabel("Add opening times, weekdays"));
+  assert.match(view.text(), /Add the weekend opening times, or choose Closed\./);
+  await view.press(view.findByText("Send opening hours"));
+  assert.equal(sent.length, 0, "the weekend is not guessed either");
+  await view.press(view.findByLabel("Closed on weekends"));
   await view.press(view.findByText("Send opening hours"));
   await view.settle();
   assert.match(sent[0]?.note ?? "", /Sat-Sun Closed/);

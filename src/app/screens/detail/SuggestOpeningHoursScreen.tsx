@@ -48,7 +48,7 @@ export function SuggestOpeningHoursScreen({ navigation, route }: Props) {
   const [draft, setDraft] = useState<SuggestedHoursDraft>(emptySuggestedHoursDraft);
   const [isSending, setIsSending] = useState(false);
   const problem = suggestedHoursProblem(draft);
-  const weekendOpen = draft.weekend.length > 0;
+  const weekendOpen = (draft.weekend ?? []).length > 0;
 
   const patch = (next: Partial<SuggestedHoursDraft>) =>
     setDraft((current) => ({ ...current, ...next }));
@@ -86,6 +86,18 @@ export function SuggestOpeningHoursScreen({ navigation, route }: Props) {
       setIsSending(false);
     }
   };
+
+  // The times start only once the diner asks for them, so none are sent that nobody set.
+  const addTimesButton = (label: string, onPress: () => void) => (
+    <Button
+      label="Add opening times"
+      accessibilityLabel={`Add opening times, ${label}`}
+      variant="secondary"
+      size="sm"
+      fullWidth={false}
+      onPress={onPress}
+    />
+  );
 
   const sectionStyle = {
     borderColor: palette.border,
@@ -135,11 +147,15 @@ export function SuggestOpeningHoursScreen({ navigation, route }: Props) {
         {draft.mode === "daily" ? (
           <View style={sectionStyle}>
             <AppText variant="bodyBold">Every day</AppText>
-            <RangeRows
-              label="Every day"
-              ranges={draft.daily}
-              onChange={(daily) => patch({ daily })}
-            />
+            {draft.daily.length === 0 ? (
+              addTimesButton("every day", () => patch({ daily: [{ ...DEFAULT_SUGGESTED_RANGE }] }))
+            ) : (
+              <RangeRows
+                label="Every day"
+                ranges={draft.daily}
+                onChange={(daily) => patch({ daily })}
+              />
+            )}
           </View>
         ) : null}
 
@@ -147,32 +163,57 @@ export function SuggestOpeningHoursScreen({ navigation, route }: Props) {
           <>
             <View style={sectionStyle}>
               <AppText variant="bodyBold">Monday to Friday</AppText>
-              <RangeRows
-                label="Weekdays"
-                ranges={draft.weekday}
-                onChange={(weekday) => patch({ weekday })}
-              />
+              {draft.weekday.length === 0 ? (
+                addTimesButton("weekdays", () =>
+                  patch({ weekday: [{ ...DEFAULT_SUGGESTED_RANGE }] }),
+                )
+              ) : (
+                <RangeRows
+                  label="Weekdays"
+                  ranges={draft.weekday}
+                  onChange={(weekday) => patch({ weekday })}
+                />
+              )}
             </View>
             <View style={sectionStyle}>
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
                 <AppText variant="bodyBold" style={{ flex: 1 }}>
                   Saturday and Sunday
                 </AppText>
-                <AppText variant="bodySmall" tone="muted">
-                  {weekendOpen ? "Open" : "Closed"}
-                </AppText>
-                <AnimatedSwitch
-                  accessibilityLabel="Open on weekends"
-                  value={weekendOpen}
-                  onValueChange={(open) =>
-                    patch({ weekend: open ? [{ ...DEFAULT_SUGGESTED_RANGE }] : [] })
-                  }
-                />
+                {draft.weekend ? (
+                  <>
+                    <AppText variant="bodySmall" tone="muted">
+                      {weekendOpen ? "Open" : "Closed"}
+                    </AppText>
+                    <AnimatedSwitch
+                      accessibilityLabel="Open on weekends"
+                      value={weekendOpen}
+                      onValueChange={(open) =>
+                        patch({ weekend: open ? [{ ...DEFAULT_SUGGESTED_RANGE }] : [] })
+                      }
+                    />
+                  </>
+                ) : null}
               </View>
+              {!draft.weekend ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+                  {addTimesButton("weekends", () =>
+                    patch({ weekend: [{ ...DEFAULT_SUGGESTED_RANGE }] }),
+                  )}
+                  <Button
+                    label="Closed"
+                    accessibilityLabel="Closed on weekends"
+                    variant="secondary"
+                    size="sm"
+                    fullWidth={false}
+                    onPress={() => patch({ weekend: [] })}
+                  />
+                </View>
+              ) : null}
               {weekendOpen ? (
                 <RangeRows
                   label="Weekends"
-                  ranges={draft.weekend}
+                  ranges={draft.weekend ?? []}
                   onChange={(weekend) => patch({ weekend })}
                 />
               ) : null}

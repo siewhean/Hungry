@@ -19,8 +19,8 @@ export type SuggestedHoursDraft = {
   daily: OpeningTimeRange[];
   /** Monday to Friday. */
   weekday: OpeningTimeRange[];
-  /** Saturday and Sunday; empty means closed. */
-  weekend: OpeningTimeRange[];
+  /** Saturday and Sunday; empty means closed, undefined means the diner has not said yet. */
+  weekend?: OpeningTimeRange[];
   /** Day by day, with special dates. */
   custom: OpeningSchedule;
 };
@@ -31,12 +31,12 @@ const NOTE_PREFIX = "Opening hours: ";
 
 export const DEFAULT_SUGGESTED_RANGE: OpeningTimeRange = { open: "09:00", close: "21:00" };
 
+/** Nothing is filled in, so hours the diner never set cannot be sent as theirs. */
 export function emptySuggestedHoursDraft(): SuggestedHoursDraft {
   return {
     mode: "daily",
-    daily: [DEFAULT_SUGGESTED_RANGE],
-    weekday: [DEFAULT_SUGGESTED_RANGE],
-    weekend: [DEFAULT_SUGGESTED_RANGE],
+    daily: [],
+    weekday: [],
     custom: { weekly: {}, special: [] },
   };
 }
@@ -48,7 +48,8 @@ export function buildSuggestedSchedule(draft: SuggestedHoursDraft): OpeningSched
   if (draft.mode === "custom") return draft.custom;
   const weekly: OpeningSchedule["weekly"] = {};
   OPENING_DAY_KEYS.forEach((key, index) => {
-    const ranges = draft.mode === "daily" ? draft.daily : index < 5 ? draft.weekday : draft.weekend;
+    const ranges =
+      draft.mode === "daily" ? draft.daily : index < 5 ? draft.weekday : (draft.weekend ?? []);
     weekly[key] = copy(ranges);
   });
   return { weekly, special: [] };
@@ -74,6 +75,9 @@ export function suggestedHoursProblem(draft: SuggestedHoursDraft): string | unde
   if (draft.mode === "daily" && draft.daily.length === 0) return "Add the opening times.";
   if (draft.mode === "weekdayWeekend" && draft.weekday.length === 0) {
     return "Add the weekday opening times.";
+  }
+  if (draft.mode === "weekdayWeekend" && draft.weekend === undefined) {
+    return "Add the weekend opening times, or choose Closed.";
   }
   const specialCount = (schedule.special ?? []).length;
   const hasWeekly = hasWeeklyHours(schedule);
