@@ -704,6 +704,22 @@ test("the dish bar leads with Directions, the diet notice is in words and nothin
   assert.ok(view.findByTestId("dish-preference-question"));
 });
 
+test("the stars wait until the diner's own review has been looked for", async () => {
+  let offline = true;
+  const own = review("own", useProfileStore.getState().profile.id, "Me");
+  stub(getHungryService().reviews, "listRecentReviews", (async () => {
+    if (offline) throw new Error("offline");
+    return [{ review: own }];
+  }) as never);
+  const { view } = await openDish();
+  await view.settle();
+  assert.ok(!view.findByLabel("Rate 4 stars"), "unknown yet: a second review is not offered");
+  offline = false;
+  await view.press(view.findByLabel(/try again|retry/i) ?? view.findByText(/try again|retry/i));
+  await view.settle();
+  assert.ok(!view.findByLabel("Rate 4 stars"), "already reviewed");
+});
+
 test("a star rating marks the dish as tried", async () => {
   stubReviews([]);
   stub(getHungryService().reviews, "submitReview", (async () => ({ id: "r-quick" })) as never);

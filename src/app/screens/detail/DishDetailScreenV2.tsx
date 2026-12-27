@@ -1144,6 +1144,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     isOwnReview(review, isAuthenticated ? profile.id : undefined),
   );
 
+  // A signed-in diner's own review must be looked for first: rating again would post a second one.
+  const canQuickRate = !hasReviewed && (!isAuthenticated || scopedReviewsStatus === "ready");
+
   const submitQuickRating = async (rating: number) => {
     if (FEATURE_FLAGS.release01CoreOnly || ratingInFlight.current || currentQuickRating) return;
     if (
@@ -2001,7 +2004,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 {showDeferredDetailControls &&
                 showDeferredDetailControls &&
                 FEATURE_FLAGS.reviewCreationEnabled &&
-                (!hasReviewed || currentQuickRating) ? (
+                (canQuickRate || currentQuickRating) ? (
                   <View
                     style={[
                       {
