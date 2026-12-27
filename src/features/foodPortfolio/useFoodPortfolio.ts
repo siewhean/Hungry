@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FOOD_PORTFOLIO_DIARY_PAGE_SIZE,
   loadPortfolioDiaryPage,
-  loadPortfolioPicks,
   loadPortfolioStalls,
   mergeDiaryEntries,
+  readPortfolioPicks,
 } from "@/features/foodPortfolio/foodPortfolioLoaders";
 import {
   applyEntryChange,
@@ -26,6 +26,8 @@ export interface FoodPortfolioState {
   hasMoreEntries: boolean;
   isLoadingMore: boolean;
   picks: PortfolioPicks;
+  /** "failed" keeps the last picks read. */
+  picksState: LoadState;
   stalls: FoodPortfolioStall[];
   stallsState: LoadState;
   loadMore: () => void;
@@ -41,18 +43,36 @@ export interface FoodPortfolioState {
   ) => Promise<boolean>;
 }
 
+/**
+ * Every mounted portfolio, so a change on the ranking page also refreshes the profile under it
+ * (and the other way round) when both show the same person.
+ */
+const mountedPortfolios = new Set<{ userId: string | undefined; refresh: () => void }>();
+
 async function runEntryChange(
   entry: PortfolioDiaryEntry,
   action: PortfolioEntryAction,
-  place?: number,
+  place: number | undefined,
+  picks: PortfolioPicks,
 ): Promise<string | undefined> {
   const portfolio = getHungryService().foodPortfolio;
   const postId = entry.post.id;
   switch (action) {
     case "best":
       return (await portfolio.setPick(postId, "dish_type")).replacedPostId;
-    case "top_three":
-      return (await portfolio.setPick(postId, "overall", place)).replacedPostId;
+    case "top_three": {
+      const oldPlace = picks.topThree.find((pick) => pick.post.id === postId)?.place;
+      const { replacedPostId } = await portfolio.setPick(postId, "overall", place);
+      if (!replacedPostId || !oldPlace || oldPlace === place) return replacedPostId;
+      // A move inside the top three swaps the two dishes: the server only frees the old place.
+      try {
+        await portfolio.setPick(replacedPostId, "overall", oldPlace);
+        return undefined;
+      } catch (error) {
+        reportError(error, { screen: "FoodPortfolio", action: "swap_top_three" });
+        return replacedPostId;
+      }
+    }
     case "remove_best":
       await portfolio.removePick(postId, "dish_type");
       return undefined;
@@ -81,12 +101,28 @@ export function useFoodPortfolio(
   const [hasMoreEntries, setHasMoreEntries] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [picks, setPicks] = useState<PortfolioPicks>(NO_PICKS);
+  const [picksState, setPicksState] = useState<LoadState>("loading");
   const [picksKey, setPicksKey] = useState(0);
   const [stalls, setStalls] = useState<FoodPortfolioStall[]>([]);
   const [stallsState, setStallsState] = useState<LoadState>("loading");
   const [retryKey, setRetryKey] = useState(0);
   const activeUserRef = useRef(userId);
   activeUserRef.current = userId;
+  const mountedRef = useRef({
+    userId,
+    refresh: () => {
+      setRetryKey((key) => key + 1);
+    },
+  });
+  mountedRef.current.userId = userId;
+
+  useEffect(() => {
+    const mounted = mountedRef.current;
+    mountedPortfolios.add(mounted);
+    return () => {
+      mountedPortfolios.delete(mounted);
+    };
+  }, []);
 
   useEffect(() => {
     if (!userId || !enabled) return;
@@ -119,8 +155,11 @@ export function useFoodPortfolio(
   useEffect(() => {
     if (!userId || !enabled) return;
     let isActive = true;
-    void loadPortfolioPicks(userId).then((result) => {
-      if (isActive) setPicks(result);
+    setPicksState("loading");
+    void readPortfolioPicks(userId).then((result) => {
+      if (!isActive) return;
+      if (result) setPicks(result);
+      setPicksState(result ? "loaded" : "failed");
     });
     return () => {
       isActive = false;
@@ -144,16 +183,21 @@ export function useFoodPortfolio(
   const changeEntry = useCallback(
     async (entry: PortfolioDiaryEntry, action: PortfolioEntryAction, place?: number) => {
       try {
-        const replacedPostId = await runEntryChange(entry, action, place);
+        const replacedPostId = await runEntryChange(entry, action, place, picks);
         setEntries((current) => applyEntryChange(current, entry.post.id, action, replacedPostId));
         setPicksKey((key) => key + 1);
+        for (const other of mountedPortfolios) {
+          if (other !== mountedRef.current && other.userId === activeUserRef.current) {
+            other.refresh();
+          }
+        }
         return true;
       } catch (error) {
         reportError(error, { screen: "FoodPortfolio", action: `entry_${action}` });
         return false;
       }
     },
-    [],
+    [picks],
   );
 
   return {
@@ -162,6 +206,7 @@ export function useFoodPortfolio(
     hasMoreEntries,
     isLoadingMore,
     picks,
+    picksState,
     stalls,
     stallsState,
     loadMore,

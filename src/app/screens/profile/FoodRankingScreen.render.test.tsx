@@ -1,0 +1,265 @@
+// The food ranking page: someone else's (view, like, follow, share, open) and your own (choose a
+// best, fill and swap top three places), with the empty, private and failed states. Likes go through
+// RankingLikeButton.
+// Run with `node scripts/test-render.mjs src/app/screens/profile/FoodRankingScreen.render.test.tsx`.
+
+import assert from "node:assert/strict";
+import test, { afterEach, beforeEach } from "node:test";
+import { Share } from "react-native";
+
+import { FoodRankingScreen } from "@/app/screens/profile/FoodRankingScreen";
+import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { getHungryService } from "@/lib/services/serviceProvider";
+import type { Bite, PortfolioDiaryEntry, PortfolioPicks } from "@/lib/services/types";
+import { notifyChoiceSheetClosed, useChoiceSheetStore } from "@/store/useChoiceSheetStore";
+import { useProfileStore } from "@/store/useProfileStore";
+import { useSocialStore } from "@/store/useSocialStore";
+import { useUIStore } from "@/store/useUIStore";
+import { cleanup, renderScreen, type RenderResult } from "@/test/render";
+import { enterScenario } from "@/test/render/sessions";
+
+const flags = FEATURE_FLAGS as unknown as Record<string, boolean>;
+const savedFlags = { ...flags };
+const restores: (() => void)[] = [];
+const OTHER = "22222222-2222-4222-8222-222222222222";
+
+function stub<T extends object, K extends keyof T>(target: T, key: K, value: T[K]) {
+  const original = target[key];
+  target[key] = value;
+  restores.push(() => {
+    target[key] = original;
+  });
+}
+
+function bite(id: string, dishName: string, authorId: string, likes = 0): Bite {
+  return {
+    id,
+    authorId,
+    authorName: "Mei",
+    dishId: `dish-${id}`,
+    dishName,
+    venueId: "venue-1",
+    venueName: `Stall ${id}`,
+    unitNumber: "",
+    buildingId: "b1",
+    buildingName: "Chinatown Complex",
+    photoUrl: `https://example.com/${id}.jpg`,
+    caption: "",
+    tags: [],
+    cravingCount: likes,
+    savedCount: 0,
+    viewerHasLiked: false,
+    rating: 0,
+    price: 0,
+    expiresAt: "2026-11-06T10:00:00Z",
+    createdAt: "2026-11-06T10:00:00Z",
+  } as unknown as Bite;
+}
+
+/** A small server: the same slot rules as set_portfolio_pick. */
+function serve(posts: Bite[], start: PortfolioPicks) {
+  const picks: PortfolioPicks = {
+    topThree: [...start.topThree],
+    bests: [...start.bests],
+  };
+  const calls: string[] = [];
+  const { foodPortfolio } = getHungryService();
+  const find = (id: string) => posts.find((post) => post.id === id)!;
+  stub(foodPortfolio, "getPicks", async () => ({
+    topThree: [...picks.topThree].sort((a, b) => a.place - b.place),
+    bests: [...picks.bests],
+  }));
+  stub(foodPortfolio, "getDiary", async () =>
+    posts.map(
+      (post): PortfolioDiaryEntry => ({
+        post,
+        visibility: "public",
+        dishFoodType: post.dishName,
+        pickKinds: [],
+      }),
+    ),
+  );
+  stub(foodPortfolio, "listStalls", async () => []);
+  stub(foodPortfolio, "setPick", async (postId, kind, place) => {
+    calls.push(`${kind}:${place ?? find(postId).dishName}:${postId}`);
+    const post = find(postId);
+    if (kind === "dish_type") {
+      const replaced = picks.bests.find((best) => best.foodType === post.dishName);
+      picks.bests = picks.bests.filter((best) => best !== replaced);
+      picks.bests.push({ foodType: post.dishName, post });
+      return { kind, slot: post.dishName, postId, replacedPostId: replaced?.post.id };
+    }
+    picks.topThree = picks.topThree.filter((pick) => pick.post.id !== postId);
+    const replaced = picks.topThree.find((pick) => pick.place === place);
+    picks.topThree = picks.topThree.filter((pick) => pick !== replaced);
+    picks.topThree.push({ place: place!, post });
+    return { kind, slot: String(place), postId, replacedPostId: replaced?.post.id };
+  });
+  return { picks, calls };
+}
+
+async function open(userId: string, userName?: string): Promise<RenderResult> {
+  return renderScreen(FoodRankingScreen as never, {
+    name: "FoodRanking",
+    params: { userId, userName },
+  });
+}
+
+async function answer(view: RenderResult, id: string) {
+  await view.settle();
+  const { request } = useChoiceSheetStore.getState();
+  assert.ok(request, "a question is open");
+  useChoiceSheetStore.getState().settle(id);
+  notifyChoiceSheetClosed();
+  await view.settle();
+}
+
+beforeEach(async () => {
+  flags.foodPortfolioEnabled = true;
+  flags.followConnectionsEnabled = true;
+  await enterScenario("user");
+  useSocialStore.setState({ interactions: {}, followedUserIds: {}, requestedUserIds: {} });
+  stub(getHungryService().social, "listFollowing", async () => []);
+  stub(getHungryService().social, "listPeopleSuggestions", async () => []);
+});
+
+afterEach(async () => {
+  await cleanup();
+  while (restores.length) restores.pop()!();
+  Object.assign(flags, savedFlags);
+});
+
+test("someone else's ranking: top three, bests, likes, follow, share and other rankings", async () => {
+  const laksa = bite("a", "Laksa", OTHER, 4);
+  const rice = bite("b", "Chicken Rice", OTHER);
+  serve([laksa, rice], {
+    topThree: [{ place: 1, post: laksa }],
+    bests: [
+      { foodType: "Laksa", post: laksa },
+      { foodType: "Chicken Rice", post: rice },
+    ],
+  });
+  stub(getHungryService().social, "listFollowing", async () => [
+    { userId: "u-emma", displayName: "Emma" },
+  ]);
+  const shared: string[] = [];
+  stub(Share, "share", (async (content: { message: string }) => {
+    shared.push(content.message);
+    return { action: "sharedAction" };
+  }) as never);
+
+  const view = await open(OTHER, "Mei");
+  assert.match(view.text(), /Mei's food ranking/);
+  assert.match(view.text(), /1 top dish, best of 2 foods/);
+  assert.match(view.text(), /Best laksa/);
+  assert.match(view.text(), /Best chicken rice/);
+  assert.equal(view.findByTestId("food-ranking-post"), null, "only the owner posts from here");
+  assert.equal(view.findByTestId("ranking-edit-1"), null, "only the owner changes places");
+  assert.equal(view.findByTestId("ranking-empty-2"), null, "no empty places on someone else's");
+
+  await view.press(view.findByTestId("ranking-like-b"));
+  assert.equal(useSocialStore.getState().interactions.b.liked, true);
+  assert.equal(useSocialStore.getState().interactions.b.likeCount, 1);
+
+  assert.ok(view.findByTestId("food-ranking-follow"));
+  await view.press(view.findByTestId("food-ranking-share"));
+  assert.match(shared[0], /^Mei's food ranking on Hungry: https:\/\/.*\/user\//);
+
+  await view.press(view.findByTestId("ranking-open-1"));
+  await view.press(view.findByLabel("Emma's food ranking"));
+  assert.deepEqual(
+    view.navigation.calls.map((call) => [call.method, ...call.args]),
+    [
+      ["navigate", "ActivityPostDetail", { postId: "a" }],
+      ["push", "FoodRanking", { userId: "u-emma", userName: "Emma" }],
+    ],
+  );
+});
+
+test("your own: pick the best of a food you posted twice, and make a single dish your best", async () => {
+  const me = useProfileStore.getState().profile.id;
+  const posts = [bite("a", "Laksa", me), bite("b", "Laksa", me), bite("c", "Satay", me)];
+  const server = serve(posts, { topThree: [], bests: [] });
+  const view = await open(me);
+  assert.match(view.text(), /My food ranking/);
+  assert.match(view.text(), /Still to rank/);
+
+  await view.press(view.findByTestId("ranking-rank-laksa"));
+  await answer(view, "b");
+  await view.press(view.findByTestId("ranking-rank-satay"));
+  await view.settle();
+  assert.deepEqual(server.calls, ["dish_type:Laksa:b", "dish_type:Satay:c"]);
+  assert.match(view.text(), /Best laksa/);
+  assert.doesNotMatch(view.text(), /Still to rank/);
+  assert.equal(useUIStore.getState().toast?.message, "Now your best satay.");
+});
+
+test("your own: fill an empty place, then moving #2 to #1 swaps the two dishes", async () => {
+  const me = useProfileStore.getState().profile.id;
+  const [a, b] = [bite("a", "Laksa", me), bite("b", "Satay", me)];
+  const server = serve([a, b], { topThree: [{ place: 1, post: a }], bests: [] });
+  const view = await open(me);
+
+  await view.press(view.findByTestId("ranking-empty-2"));
+  await answer(view, "b");
+  assert.deepEqual(
+    server.picks.topThree.map((pick) => [pick.place, pick.post.id]),
+    [
+      [1, "a"],
+      [2, "b"],
+    ],
+  );
+
+  await view.press(view.findByTestId("ranking-edit-2"));
+  await answer(view, "move");
+  const labels = useChoiceSheetStore.getState().request?.options.map((option) => option.label);
+  assert.deepEqual(labels, ["#1, swaps with Laksa at Stall a", "#3"]);
+  await answer(view, "1");
+  assert.deepEqual(
+    server.picks.topThree.map((pick) => [pick.place, pick.post.id]).sort(),
+    [
+      [1, "b"],
+      [2, "a"],
+    ],
+    "nothing falls out of the top three",
+  );
+});
+
+test("a guest is asked to sign in before a like", async () => {
+  await enterScenario("guest");
+  const laksa = bite("a", "Laksa", OTHER);
+  serve([laksa], { topThree: [], bests: [{ foodType: "Laksa", post: laksa }] });
+  const view = await open(OTHER, "Mei");
+  await view.press(view.findByTestId("ranking-like-a"));
+  assert.notEqual(useSocialStore.getState().interactions.a?.liked, true);
+  assert.equal(useUIStore.getState().signInPrompt?.title, "Sign in to like dishes");
+});
+
+test("empty, private and failed rankings say so, and Try again reads it again", async () => {
+  serve([], { topThree: [], bests: [] });
+  const none = await open(OTHER, "Mei");
+  assert.match(none.text(), /Mei hasn't ranked any dishes yet/);
+  await cleanup();
+
+  stub(getHungryService().profile, "getPublicProfile", async () => undefined);
+  const hidden = await open(OTHER);
+  assert.match(hidden.text(), /This ranking isn't available/);
+  await cleanup();
+
+  const mine = await open(useProfileStore.getState().profile.id);
+  assert.match(mine.text(), /Start your food ranking/);
+  await cleanup();
+
+  const laksa = bite("a", "Laksa", OTHER);
+  let fail = true;
+  stub(getHungryService().foodPortfolio, "getPicks", async () => {
+    if (fail) throw new Error("offline");
+    return { topThree: [], bests: [{ foodType: "Laksa", post: laksa }] };
+  });
+  const failed = await open(OTHER, "Mei");
+  assert.match(failed.text(), /Couldn't load this ranking/);
+  fail = false;
+  await failed.press(failed.findByText("Try again"));
+  await failed.settle();
+  assert.match(failed.text(), /Best laksa/);
+});

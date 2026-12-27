@@ -83,6 +83,7 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "BlockedAndHidden",
   "UserFollowers",
   "PlacePeople",
+  "FoodRanking",
   "UserFollowing",
   "Crave",
   "MusicSelection",
@@ -393,6 +394,10 @@ const loadPlacePeopleScreen = () =>
   (
     require("@/app/screens/profile/PlacePeopleScreen") as typeof import("@/app/screens/profile/PlacePeopleScreen")
   ).PlacePeopleScreen;
+const loadFoodRankingScreen = () =>
+  (
+    require("@/app/screens/profile/FoodRankingScreen") as typeof import("@/app/screens/profile/FoodRankingScreen")
+  ).FoodRankingScreen;
 const loadUserFollowersScreen = () =>
   (
     require("@/app/screens/profile/ProfileConnectionsScreen") as typeof import("@/app/screens/profile/ProfileConnectionsScreen")
@@ -936,6 +941,9 @@ export function RootNavigator({ theme }: { theme: Theme }) {
           <RootStack.Screen getComponent={loadBlockedAndHiddenScreen} name="BlockedAndHidden" />
           {FEATURE_FLAGS.foodPortfolioEnabled && FEATURE_FLAGS.followConnectionsEnabled ? (
             <RootStack.Screen getComponent={loadPlacePeopleScreen} name="PlacePeople" />
+          ) : null}
+          {FEATURE_FLAGS.foodPortfolioEnabled ? (
+            <RootStack.Screen getComponent={loadFoodRankingScreen} name="FoodRanking" />
           ) : null}
           <RootStack.Screen getComponent={loadUserFollowersScreen} name="UserFollowers" />
           <RootStack.Screen getComponent={loadUserFollowingScreen} name="UserFollowing" />

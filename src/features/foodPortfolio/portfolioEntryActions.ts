@@ -77,11 +77,12 @@ export function entryActionSheet(
   return { title, message, options };
 }
 
-/** The places 1 to 3, each naming the dish it would replace. */
+/** The places 1 to 3, each naming the dish it would replace, or swap with when both are in it. */
 export function topThreePlaceOptions(
   entry: PortfolioDiaryEntry,
   picks: PortfolioPicks,
 ): ChoiceOption[] {
+  const isTop = picks.topThree.some((pick) => pick.post.id === entry.post.id);
   return Array.from({ length: FOOD_PORTFOLIO_MAX_PINS }, (_, index) => {
     const place = index + 1;
     const holder = picks.topThree.find((pick) => pick.place === place)?.post;
@@ -89,7 +90,7 @@ export function topThreePlaceOptions(
       holder && holder.id === entry.post.id
         ? `#${place} (here now)`
         : holder
-          ? `#${place}, replaces ${entryName(holder)}`
+          ? `#${place}, ${isTop ? "swaps with" : "replaces"} ${entryName(holder)}`
           : `#${place}`;
     return { id: String(place), label };
   });

@@ -62,7 +62,7 @@ test("with the Food Portfolio on, /following and /leaderboard open their screens
   if (!saved) assert.equal(off.FollowingFeed, undefined);
 });
 
-test("/user/:id/people opens their People screen with the Food Portfolio on; /portfolio opens the profile", () => {
+test("/user/:id/people opens their People screen with the Food Portfolio on; /portfolio opens their food ranking", () => {
   const flags = FEATURE_FLAGS as unknown as Record<string, boolean>;
   const saved = flags.foodPortfolioEnabled;
   flags.foodPortfolioEnabled = true;
@@ -74,16 +74,18 @@ test("/user/:id/people opens their People screen with the Food Portfolio on; /po
       params: { userId: "user-1" },
     });
     assert.deepEqual(linking.getStateFromPath("user/user-1/portfolio")?.routes?.[1], {
-      name: "UserProfile",
-      params: { authorId: "user-1" },
+      name: "FoodRanking",
+      params: { userId: "user-1" },
     });
     assert.equal(linking.getStateFromPath("user/%3Cscript%3E/people"), undefined);
+    assert.equal(linking.getStateFromPath("user/%3Cscript%3E/portfolio"), undefined);
   } finally {
     flags.foodPortfolioEnabled = saved;
   }
   if (!saved) {
     const off = createRootLinking("exp://127.0.0.1:8081/--/", signedIn);
     assert.equal(off.getStateFromPath("user/user-1/people")?.routes?.[1]?.name, "UserProfile");
+    assert.equal(off.getStateFromPath("user/user-1/portfolio")?.routes?.[1]?.name, "UserProfile");
   }
 });
 

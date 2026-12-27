@@ -57,14 +57,19 @@ export async function loadPortfolioDiaryPage(
   }
 }
 
-/** The top three and bests by dish type. A failed read is empty: the diary still shows. */
-export async function loadPortfolioPicks(userId: string): Promise<PortfolioPicks> {
+/** The top three and bests by dish type; null when the read failed (already reported). */
+export async function readPortfolioPicks(userId: string): Promise<PortfolioPicks | null> {
   try {
     return await getHungryService().foodPortfolio.getPicks(userId);
   } catch (error) {
     reportError(error, { screen: "FoodPortfolio", action: "load_picks" });
-    return { topThree: [], bests: [] };
+    return null;
   }
+}
+
+/** The top three and bests by dish type. A failed read is empty: the diary still shows. */
+export async function loadPortfolioPicks(userId: string): Promise<PortfolioPicks> {
+  return (await readPortfolioPicks(userId)) ?? { topThree: [], bests: [] };
 }
 
 /** The stalls tab; null when the read failed (already reported). */

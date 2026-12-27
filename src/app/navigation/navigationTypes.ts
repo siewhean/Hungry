@@ -267,6 +267,8 @@ export type RootStackParamList = {
   BlockedAndHidden: undefined;
   /** Who reviewed or posted at one stall or one dish (give exactly one id). */
   PlacePeople: { venueId?: string; dishId?: string; placeName?: string };
+  /** One person's food ranking: their top three dishes and best of each food. */
+  FoodRanking: { userId: string; userName?: string };
   /** Another user's follower/following lists, opened from their profile. */
   UserFollowers: { userId: string; userDisplayName?: string };
   UserFollowing: { userId: string; userDisplayName?: string };

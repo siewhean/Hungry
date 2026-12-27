@@ -66,6 +66,11 @@ test("the top three places name what they replace and where the entry is now", (
     ["#1, replaces Dish a at Hill Street", "#2", "#3"],
   );
   assert.equal(topThreePlaceOptions(entry("a"), picks)[0].label, "#1 (here now)");
+  const two = { ...picks, topThree: [...picks.topThree, { place: 2, post: post("b") }] };
+  assert.equal(
+    topThreePlaceOptions(entry("a"), two)[1].label,
+    "#2, swaps with Dish b at Hill Street",
+  );
 });
 
 test("a change updates the entry and takes the pick off the entry it replaced", () => {

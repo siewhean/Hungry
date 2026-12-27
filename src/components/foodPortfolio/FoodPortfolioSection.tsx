@@ -51,12 +51,14 @@ export function dishWord(count: number): string {
   return count === 1 ? "dish" : "dishes";
 }
 
-function PostTile({
+/** One dish as a photo tile (or its name when there is no photo). Shared with the ranking page. */
+export function PostTile({
   post,
   label,
   onPress,
   onLongPress,
   selectedIndex,
+  badgeSize = 24,
   onlyMe = false,
   showCaption = true,
   testID,
@@ -68,6 +70,8 @@ function PostTile({
   onLongPress?: () => void;
   /** 0-based top three place, shown as a number. */
   selectedIndex?: number;
+  /** How big that number's badge is. */
+  badgeSize?: number;
   /** An Only me entry: shows a lock. */
   onlyMe?: boolean;
   /** Names the dish on a tile without a photo; off where the name already sits under the tile. */
@@ -130,15 +134,18 @@ function PostTile({
             position: "absolute",
             top: 6,
             right: 6,
-            minWidth: 24,
-            height: 24,
+            minWidth: badgeSize,
+            height: badgeSize,
             borderRadius: radii.pill,
             alignItems: "center",
             justifyContent: "center",
             backgroundColor: palette.orange,
           }}
         >
-          <AppText variant="micro" style={{ color: palette.textOnOrange, fontWeight: "700" }}>
+          <AppText
+            variant={badgeSize > 30 ? "bodyBold" : "micro"}
+            style={{ color: palette.textOnOrange, fontWeight: "700" }}
+          >
             {selectedIndex + 1}
           </AppText>
         </View>
@@ -307,6 +314,11 @@ export function FoodPortfolioSection({
     await runChange(entry, choice);
   };
 
+  const openRanking = () => {
+    trackAnalyticsEvent("food_ranking_opened", { source: isSelf ? "own_profile" : "profile" });
+    navigation.navigate("FoodRanking", { userId, userName: ownerName });
+  };
+
   const startChoosing = () => {
     setTab("diary");
     setIsEditing(true);
@@ -320,6 +332,7 @@ export function FoodPortfolioSection({
   const hasPublicEntries = publicPosts.length > 0;
   const showTopThree = topPosts.length > 0 || (isSelf && hasPublicEntries);
   const showBests = picks.bests.length > 0;
+  const showRankingLink = isSelf || topPosts.length > 0 || showBests;
 
   // A full row runs edge to edge; one or two dishes sit in line with the page as rounded tiles.
   const isShortGrid = entries.length < 3;
@@ -639,6 +652,16 @@ export function FoodPortfolioSection({
             ))}
           </View>
         </View>
+      ) : null}
+
+      {showRankingLink ? (
+        <Button
+          testID="food-portfolio-open-ranking"
+          label={isSelf ? "Open my food ranking" : "See full food ranking"}
+          variant="secondary"
+          leftIcon={<AppSymbol name="leaderboard" size={18} color={palette.text} />}
+          onPress={openRanking}
+        />
       ) : null}
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
