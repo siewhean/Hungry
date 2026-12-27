@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -28,19 +28,25 @@ export function PortfolioSearchScreen({ navigation }: Props) {
   const [isSearching, setIsSearching] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
 
+  // The newest search: an older answer that arrives late must not replace its results.
+  const latestSearchRef = useRef(0);
+
   async function runSearch() {
+    latestSearchRef.current += 1;
+    const search = latestSearchRef.current;
     setIsSearching(true);
     setSearchFailed(false);
     try {
       const nextResults = await searchPortfolios(query);
+      if (search !== latestSearchRef.current) return;
       setResults(nextResults);
       setHasSearched(true);
     } catch (error) {
       console.error("Failed to search lists:", error);
       reportError(error, { screen: "PortfolioSearchScreen", action: "search_lists" });
-      setSearchFailed(true);
+      if (search === latestSearchRef.current) setSearchFailed(true);
     } finally {
-      setIsSearching(false);
+      if (search === latestSearchRef.current) setIsSearching(false);
     }
   }
 
@@ -69,7 +75,7 @@ export function PortfolioSearchScreen({ navigation }: Props) {
         <View style={{ flex: 1 }}>
           <AppText variant="h1">Search lists</AppText>
           <AppText variant="bodySmall" tone="secondary">
-            Find public lists by title, notes, or type.
+            Find public lists by name or description.
           </AppText>
         </View>
       </View>

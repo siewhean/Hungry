@@ -7,7 +7,9 @@ import test, { afterEach, beforeEach } from "node:test";
 
 import { PortfolioDetailScreen } from "@/app/screens/portfolio/PortfolioDetailScreen";
 import { PortfolioEditScreen } from "@/app/screens/portfolio/PortfolioEditScreen";
+import { PortfolioItemPickerScreen } from "@/app/screens/portfolio/PortfolioItemPickerScreen";
 import { PortfolioPublicViewScreen } from "@/app/screens/portfolio/PortfolioPublicViewScreen";
+import { PortfolioSearchScreen } from "@/app/screens/portfolio/PortfolioSearchScreen";
 import { PortfoliosHomeScreen } from "@/app/screens/portfolio/PortfoliosHomeScreen";
 import { PortfolioItemRow } from "@/components/portfolio";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -267,4 +269,131 @@ test("the Lists tabs are as wide as their names and scroll instead of being cut 
   const row = shared.closest("[role='tablist']")?.parentElement?.parentElement;
   assert.ok(row);
   assert.equal(window.getComputedStyle(row).overflowX, "auto");
+});
+
+// ─── Adding, searching and loading lists when the connection drops ───────────────────────────
+
+test("a dish that could not be added says so inside the sheet, and can be tried again", async () => {
+  const list = await ownList();
+  const view = await renderScreen(PortfolioItemPickerScreen as never, {
+    name: "PortfolioItemPicker",
+    params: { portfolioId: list.id, mode: "dish" },
+  });
+  await wait(300);
+  await view.settle();
+  const { addPortfolioItem } = service();
+  let fail = true;
+  stub(service(), "addPortfolioItem", async (...args) => {
+    if (fail) throw new Error("Network request failed");
+    return addPortfolioItem.apply(service(), args);
+  });
+  await view.press(view.findByLabel(/^Add .* to list$/));
+  await view.press(view.findByText("Add to list"));
+  assert.ok(view.findByText("Network request failed"));
+  assert.equal(view.navigation.calls.length, 0, "the sheet stays open");
+
+  fail = false;
+  await view.press(view.findByText("Add to list"));
+  assert.equal(view.findByText("Network request failed"), null);
+  assert.equal(view.navigation.calls.at(-1)?.method, "goBack");
+});
+
+test("a failed dish search in the picker has Retry", async () => {
+  const list = await ownList();
+  const { discovery } = getHungryService();
+  const original = discovery.searchDishes;
+  let fail = true;
+  stub(discovery, "searchDishes", (async (...args: Parameters<typeof original>) => {
+    if (fail) throw new Error("offline");
+    return original.apply(discovery, args);
+  }) as typeof original);
+  const view = await renderScreen(PortfolioItemPickerScreen as never, {
+    name: "PortfolioItemPicker",
+    params: { portfolioId: list.id, mode: "dish" },
+  });
+  await view.type(view.findByLabel("Search"), "laksa");
+  await wait(300);
+  await view.settle();
+  assert.ok(view.findByText("Couldn't search right now"));
+  fail = false;
+  await view.press(view.findByText("Retry"));
+  await wait(300);
+  await view.settle();
+  assert.equal(view.findByText("Couldn't search right now"), null);
+  assert.ok(view.findByLabel(/^Add .*laksa.* to list$/i));
+});
+
+test("changing an item's score that fails to save says so inside the sheet", async () => {
+  const list = await ownList();
+  await usePortfolioStore
+    .getState()
+    .addItem({ portfolioId: list.id, itemType: "dish", dishId: "dish-laksa", score: 7 });
+  const view = await renderScreen(PortfolioDetailScreen as never, {
+    name: "PortfolioDetail",
+    params: { portfolioId: list.id },
+  });
+  await view.press(view.findByLabel(/^Edit /));
+  stub(service(), "updatePortfolioItem", async () => {
+    throw new Error("Network request failed");
+  });
+  await view.type(view.findByLabel("Score"), "9");
+  await view.press(view.findByText("Save"));
+  assert.ok(view.findByText("Network request failed"));
+});
+
+test("an older list search that answers late never replaces the newer one", async () => {
+  const answers = new Map<string, { resolve: (rows: Portfolio[]) => void; reject: () => void }>();
+  stub(
+    service(),
+    "searchPortfolios",
+    (query: string) =>
+      new Promise<Portfolio[]>((resolve, reject) => {
+        answers.set(query, { resolve, reject: () => reject(new Error("offline")) });
+      }),
+  );
+  const row = (name: string) =>
+    ({ id: name, name, type: "ranking", visibility: "public" }) as unknown as Portfolio;
+  const view = await renderScreen(PortfolioSearchScreen as never, { name: "PortfolioSearch" });
+  assert.doesNotMatch(view.text(), /by title, notes, or type/);
+  const submit = async (query: string) => {
+    const input = view.findByLabel("Search") as HTMLInputElement;
+    await view.type(input, query);
+    input.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    await view.settle();
+  };
+  await submit("rice");
+  await submit("noodles");
+  await submit("soup");
+  assert.deepEqual([...answers.keys()], ["rice", "noodles", "soup"]);
+
+  answers.get("soup")!.resolve([row("Best soup")]);
+  await view.settle();
+  answers.get("rice")!.resolve([row("Best rice")]);
+  answers.get("noodles")!.reject();
+  await view.settle();
+  assert.ok(view.findByText("Best soup"));
+  assert.equal(view.findByText("Best rice"), null);
+  assert.equal(view.findByText("Couldn't search lists"), null);
+});
+
+test("a lists tab that fails late does not show its error on the tab you moved to", async () => {
+  const original = usePortfolioStore.getState().loadPortfolioScope;
+  restores.push(() => usePortfolioStore.setState({ loadPortfolioScope: original }));
+  const fails: Record<string, () => void> = {};
+  usePortfolioStore.setState({
+    loadPortfolioScope: (scope) =>
+      new Promise<void>((_, reject) => {
+        fails[scope] = () => reject(new Error("offline"));
+      }),
+  });
+  const view = await renderScreen(PortfoliosHomeScreen as never, { name: "PortfoliosHome" });
+  await view.press(view.findByLabel("Shared with me lists"));
+  fails.mine();
+  await view.settle();
+  assert.equal(view.findByText("Couldn't load lists"), null, "Shared is still loading");
+  fails.shared();
+  await view.settle();
+  assert.ok(view.findByText("Couldn't load lists"));
 });

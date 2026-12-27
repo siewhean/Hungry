@@ -50,11 +50,13 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
   const [query, setQuery] = useState("");
   const insets = useSafeAreaInsets();
   // A failed load with no cache shows an error with Retry instead of "Loading..." forever.
-  const [loadFailed, setLoadFailed] = useState(false);
+  // Kept per tab, so a late failure never shows on the tab you moved to.
+  const [failedTabs, setFailedTabs] = useState<Partial<Record<PortfolioTab, boolean>>>({});
+  const loadFailed = failedTabs[activeTab] === true;
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(async () => {
-    setLoadFailed(false);
+    setFailedTabs((current) => ({ ...current, [activeTab]: false }));
     // Follows load on their own: a failure there must not hide the lists.
     void loadFollowedPortfolios().catch((error) => {
       console.error("Failed to load followed lists:", error);
@@ -66,7 +68,7 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
       console.error("Failed to load lists:", error);
       reportError(error, { screen: "PortfoliosHomeScreen", action: "load_lists", tab: activeTab });
       trackAnalyticsEvent("list_load_failed", { list_kind: "portfolio" });
-      setLoadFailed(true);
+      setFailedTabs((current) => ({ ...current, [activeTab]: true }));
     }
   }, [activeTab, loadFollowedPortfolios, loadPortfolioScope]);
 

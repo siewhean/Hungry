@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Check, Search } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -70,6 +70,8 @@ export function PortfolioItemPickerScreen({ navigation, route }: Props) {
   const addedDishIds = new Set((listItems ?? []).flatMap((item) => item.dishId ?? []));
   const addedStallIds = new Set((listItems ?? []).flatMap((item) => item.stallId ?? []));
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const canAddItem = !isSaving;
   const insets = useSafeAreaInsets();
 
@@ -105,11 +107,12 @@ export function PortfolioItemPickerScreen({ navigation, route }: Props) {
       mounted = false;
       clearTimeout(timer);
     };
-  }, [mode, query, resultLimit]);
+  }, [mode, query, resultLimit, searchAttempt]);
 
   async function addPending(details: PortfolioItemDetailsInput) {
     if (!pending) return;
     setIsSaving(true);
+    setSaveError(null);
     try {
       await addItem({
         portfolioId,
@@ -122,7 +125,8 @@ export function PortfolioItemPickerScreen({ navigation, route }: Props) {
       setPending(null);
       navigation.goBack();
     } catch (error) {
-      Alert.alert("List update failed", listErrorMessage(error, "Please refresh and try again."));
+      reportError(error, { screen: "PortfolioItemPicker", action: "add_item", mode });
+      setSaveError(listErrorMessage(error, "Couldn't add this to the list. Please try again."));
     } finally {
       setIsSaving(false);
     }
@@ -197,6 +201,11 @@ export function PortfolioItemPickerScreen({ navigation, route }: Props) {
           <AppText variant="body" tone="secondary">
             Check your connection and try again.
           </AppText>
+          <Button
+            label="Retry"
+            variant="secondary"
+            onPress={() => setSearchAttempt((attempt) => attempt + 1)}
+          />
         </Card>
       ) : (mode === "dish" ? dishes : venues).length === 0 ? (
         <Card>
@@ -264,7 +273,11 @@ export function PortfolioItemPickerScreen({ navigation, route }: Props) {
         title={pending?.label ?? ""}
         confirmLabel="Add to list"
         isSaving={isSaving}
-        onClose={() => setPending(null)}
+        errorText={saveError}
+        onClose={() => {
+          setPending(null);
+          setSaveError(null);
+        }}
         onSubmit={(details) => void addPending(details)}
       />
     </ScrollView>

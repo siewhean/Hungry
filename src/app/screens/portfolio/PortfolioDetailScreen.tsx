@@ -129,6 +129,7 @@ export function PortfolioDetailScreen({ navigation, route }: Props) {
   const [reportOpen, setReportOpen] = useState(false);
   const [isReporting, setIsReporting] = useState(false);
   const [editingItem, setEditingItem] = useState<PortfolioItem | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   // Loading, failed and missing are different screens: only a confirmed miss says "not found".
   const [listState, setListState] = useState<ListLoadState>(portfolio ? "ready" : "loading");
   const [itemsState, setItemsState] = useState<ListLoadState>(
@@ -667,14 +668,25 @@ export function PortfolioDetailScreen({ navigation, route }: Props) {
         initialPublicNotes={editingItem?.publicNotes}
         initialPrivateNotes={editingItem?.privateNotes}
         isSaving={isSaving}
-        onClose={() => setEditingItem(null)}
+        errorText={editError}
+        onClose={() => {
+          setEditingItem(null);
+          setEditError(null);
+        }}
         onSubmit={(next) => {
           const target = editingItem;
           if (!target) return;
           void runOwnerAction(async () => {
             // Only changed fields are sent; the server keeps the old value for anything left
             // out, so a private note that failed to load is never wiped by an untouched field.
-            await updateItem(target.id, buildPortfolioItemUpdate(target, next));
+            setEditError(null);
+            try {
+              await updateItem(target.id, buildPortfolioItemUpdate(target, next));
+            } catch (error) {
+              // The sheet covers the toast, so it says so itself.
+              setEditError(listErrorMessage(error, "Couldn't save. Please try again."));
+              throw error;
+            }
             setEditingItem(null);
           });
         }}

@@ -39,6 +39,8 @@ interface PortfolioItemEditSheetProps {
   initialPublicNotes?: string;
   initialPrivateNotes?: string;
   isSaving?: boolean;
+  /** Why the last save failed. Shown inside the sheet: a toast would sit behind it. */
+  errorText?: string | null;
   onSubmit: (details: PortfolioItemDetailsInput) => void;
   onClose: () => void;
 }
@@ -54,6 +56,7 @@ export function PortfolioItemEditSheet({
   initialPublicNotes,
   initialPrivateNotes,
   isSaving = false,
+  errorText,
   onSubmit,
   onClose,
 }: PortfolioItemEditSheetProps) {
@@ -133,6 +136,13 @@ export function PortfolioItemEditSheet({
               maxLength={PORTFOLIO_TEXT_MAX_LENGTH}
               multiline
             />
+            {errorText ? (
+              <View accessible accessibilityRole="alert" accessibilityLiveRegion="polite">
+                <AppText variant="bodySmall" style={{ color: palette.errorText }}>
+                  {errorText}
+                </AppText>
+              </View>
+            ) : null}
             <Button
               label={confirmLabel}
               loading={isSaving}
