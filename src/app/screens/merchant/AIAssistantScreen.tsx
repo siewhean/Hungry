@@ -48,19 +48,29 @@ export function AIAssistantScreen() {
   /** Dismissal writes run in order, so a quick second dismissal does not overwrite the first. */
   const dismissalWrites = useRef<Promise<unknown>>(Promise.resolve());
 
+  // Only the newest load may write, and one outlet's tips never show under another.
+  const latestRequestId = useRef(0);
+  const outletId = activeOutlet?.id;
+  useEffect(() => {
+    setInsights([]);
+    setWeeklySummary(null);
+  }, [outletId]);
+
   const loadInsights = useCallback(async () => {
+    const requestId = ++latestRequestId.current;
     setIsLoading(true);
     setError(null);
-    if (!activeOutlet) {
+    if (!outletId) {
       setError("No active outlet selected for insights.");
       setIsLoading(false);
       return;
     }
     try {
       const [data, dismissedIds] = await Promise.all([
-        getHungryService().merchant.getAIInsights(activeOutlet.id),
-        readDismissedInsightIds(activeOutlet.id),
+        getHungryService().merchant.getAIInsights(outletId),
+        readDismissedInsightIds(outletId),
       ]);
+      if (requestId !== latestRequestId.current) return;
       const dismissed = new Set(dismissedIds);
       setInsights(
         data.filter((i) => i.type !== "weekly_summary" && !i.isDismissed && !dismissed.has(i.id)),
@@ -69,12 +79,13 @@ export function AIAssistantScreen() {
       // The weekly summary is one of the insights: no second read of the same analytics.
       setWeeklySummary(data.find((insight) => insight.type === "weekly_summary") ?? null);
     } catch (e) {
+      if (requestId !== latestRequestId.current) return;
       reportError(e, { screen: "AIAssistant", action: "load_insights" });
       setError(e instanceof Error ? e.message : "Failed to load insights.");
     } finally {
-      setIsLoading(false);
+      if (requestId === latestRequestId.current) setIsLoading(false);
     }
-  }, [activeOutlet]);
+  }, [outletId]);
 
   useEffect(() => {
     void loadInsights();
@@ -313,10 +324,9 @@ export function AIAssistantScreen() {
               padding: spacing[4],
             }}
           >
-            <AppText variant="bodyBold">Nothing needs your attention</AppText>
+            <AppText variant="bodyBold">No tips right now</AppText>
             <AppText variant="bodySmall" tone="muted" style={{ marginTop: spacing[1] }}>
-              Your reviews are answered, your dishes have photos and your hours are set. New tips
-              appear here as your stall changes.
+              New tips appear here as your stall changes.
             </AppText>
           </View>
         ) : null}

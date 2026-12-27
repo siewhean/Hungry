@@ -402,8 +402,13 @@ export function MerchantDashboardScreen() {
   const dateRange: DashboardRange =
     pickedRange ?? (defaultRangeVariant === "seven_days" ? "7d" : "today");
   const setDateRange = setAnalyticsRange;
-  const [analytics, setAnalytics] = useState<MerchantAnalytics | null>(null);
-  const [summary, setSummary] = useState<MerchantDashboardSummary | null>(null);
+  // The last numbers that loaded, with the outlet and range they belong to.
+  const [loaded, setLoaded] = useState<{
+    outletId: string;
+    range: DashboardRange;
+    analytics: MerchantAnalytics;
+    summary: MerchantDashboardSummary;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -454,6 +459,12 @@ export function MerchantDashboardScreen() {
   );
 
   const activeOutletId = activeOutlet?.id;
+  // Another outlet's numbers never show under this one's name.
+  const shown = loaded?.outletId === activeOutletId ? loaded : null;
+  const analytics = shown?.analytics ?? null;
+  const summary = shown?.summary ?? null;
+  // After a failed range change the old numbers stay, so they keep their own range's words.
+  const shownRange = shown?.range ?? dateRange;
 
   const loadDashboard = useCallback(async () => {
     const requestId = latestRequestId.current + 1;
@@ -462,7 +473,7 @@ export function MerchantDashboardScreen() {
     setIsLoading(true);
     if (!activeOutletId) {
       setError("No active outlet selected.");
-      setAnalytics(null);
+      setLoaded(null);
       setIsLoading(false);
       return;
     }
@@ -476,8 +487,12 @@ export function MerchantDashboardScreen() {
         service.merchant.getDashboardSummary(activeOutletId),
       ]);
       if (requestId !== latestRequestId.current) return;
-      setAnalytics(data);
-      setSummary(counts);
+      setLoaded({
+        outletId: activeOutletId,
+        range: dateRange,
+        analytics: data,
+        summary: counts,
+      });
     } catch (err) {
       if (requestId !== latestRequestId.current) return;
       reportError(err, { screen: "MerchantDashboard", action: "load_dashboard" });
@@ -585,7 +600,7 @@ export function MerchantDashboardScreen() {
   const viewsDelta = analytics
     ? getMetricDelta(analytics.profileVisits, analytics.previousPeriodComparison.profileVisits)
     : undefined;
-  const viewsComparison = RANGE_COMPARISON_LABELS[dateRange];
+  const viewsComparison = RANGE_COMPARISON_LABELS[shownRange];
   const viewsSubtext = viewsDelta ? (
     `${viewsDelta.label} ${viewsComparison}`
   ) : (
@@ -598,7 +613,9 @@ export function MerchantDashboardScreen() {
     <Skeleton height={24} width={40} borderRadius={radii.sm} />
   );
   const ratingSubtext = analytics ? (
-    formatReviewCountLabel(analytics.reviewCount, RANGE_LABELS[dateRange])
+    formatReviewCountLabel(analytics.reviewCount, RANGE_LABELS[shownRange], {
+      zeroLabel: `No reviews ${RANGE_LABELS[shownRange]}`,
+    })
   ) : (
     <Skeleton height={12} width={80} borderRadius={radii.sm} />
   );

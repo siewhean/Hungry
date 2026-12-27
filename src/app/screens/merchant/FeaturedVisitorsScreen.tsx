@@ -39,6 +39,7 @@ export function FeaturedVisitorsScreen() {
   // Each load gets a number; only the latest one may write, so a slow load for the outlet
   // that was open before cannot overwrite the current outlet's lists.
   const loadSeq = useRef(0);
+  const outletId = activeOutlet?.id;
   const loadVisitors = useCallback(async () => {
     const seq = ++loadSeq.current;
     if (!activeOutlet) {
@@ -69,7 +70,8 @@ export function FeaturedVisitorsScreen() {
     } finally {
       if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, [activeOutlet]);
+    // By id: an account refresh hands back a new object for the same outlet.
+  }, [outletId]);
 
   useEffect(() => {
     void loadVisitors();
@@ -102,9 +104,19 @@ export function FeaturedVisitorsScreen() {
     }
   }, [activeOutlet, candidates, isLoadingMore]);
 
+  // Pins, unpins and moves all change the same order, so they run one at a time; and an answer
+  // for the outlet that was open before must not write into this one's list.
+  const changing = useRef(false);
+  const openOutletId = useRef(outletId);
+  useEffect(() => {
+    openOutletId.current = outletId;
+  }, [outletId]);
+  const isStillOpen = () => openOutletId.current === outletId;
+
   const handlePin = useCallback(
     async (candidate: PopularVisitorCandidate) => {
-      if (!activeOutlet || pins.length >= 6) return;
+      if (!activeOutlet || pins.length >= 6 || changing.current) return;
+      changing.current = true;
       setBusyId(candidate.reviewId);
       setActionError(null);
       try {
@@ -113,41 +125,50 @@ export function FeaturedVisitorsScreen() {
           candidate.reviewId,
         );
         // Update from the mutation result instead of refetching both lists.
+        if (!isStillOpen()) return;
         setPins((current) => [...current.filter((item) => item.id !== pin.id), pin]);
       } catch (caughtError) {
         reportError(caughtError, { screen: "FeaturedVisitors", action: "pin" });
+        if (!isStillOpen()) return;
         setActionError(
           caughtError instanceof Error ? caughtError.message : "Unable to pin visitor.",
         );
       } finally {
+        changing.current = false;
         setBusyId(null);
       }
     },
     [activeOutlet, pins.length],
   );
 
-  const handleUnpin = useCallback(async (pinId: string) => {
+  const handleUnpin = async (pinId: string) => {
+    if (changing.current) return;
+    changing.current = true;
     setBusyId(pinId);
     setActionError(null);
     try {
       await getHungryService().merchant.unpinPopularVisitor(pinId);
+      // A pin id belongs to one outlet, so this cannot touch another outlet's list.
       setPins((current) => current.filter((pin) => pin.id !== pinId));
     } catch (caughtError) {
       reportError(caughtError, { screen: "FeaturedVisitors", action: "unpin" });
+      if (!isStillOpen()) return;
       setActionError(
         caughtError instanceof Error ? caughtError.message : "Unable to unpin visitor.",
       );
     } finally {
+      changing.current = false;
       setBusyId(null);
     }
-  }, []);
+  };
 
   const handleMove = useCallback(
     async (pinId: string, direction: -1 | 1) => {
-      if (!activeOutlet) return;
+      if (!activeOutlet || changing.current) return;
       const index = pins.findIndex((pin) => pin.id === pinId);
       const targetIndex = index + direction;
       if (index < 0 || targetIndex < 0 || targetIndex >= pins.length) return;
+      changing.current = true;
       const previousPins = pins;
       const reordered = [...pins];
       const [current] = reordered.splice(index, 1);
@@ -160,14 +181,16 @@ export function FeaturedVisitorsScreen() {
           activeOutlet.id,
           reordered.map((pin) => pin.id),
         );
-        setPins(updated);
+        if (isStillOpen()) setPins(updated);
       } catch (caughtError) {
         reportError(caughtError, { screen: "FeaturedVisitors", action: "reorder" });
+        if (!isStillOpen()) return;
         setPins(previousPins);
         setActionError(
           caughtError instanceof Error ? caughtError.message : "Unable to reorder visitors.",
         );
       } finally {
+        changing.current = false;
         setBusyId(null);
       }
     },
@@ -261,6 +284,7 @@ export function FeaturedVisitorsScreen() {
                         size="sm"
                         fullWidth={false}
                         loading={busyId === pin.id}
+                        disabled={busyId !== null}
                         leftIcon={<PinOff size={15} color={palette.textSecondary} />}
                         onPress={() => handleUnpin(pin.id)}
                       />
@@ -274,7 +298,7 @@ export function FeaturedVisitorsScreen() {
                         variant="secondary"
                         size="sm"
                         fullWidth={false}
-                        disabled={index === 0 || busyId === pin.id}
+                        disabled={index === 0 || busyId !== null}
                         leftIcon={<ArrowUp size={15} color={palette.textSecondary} />}
                         onPress={() => handleMove(pin.id, -1)}
                       />
@@ -283,7 +307,7 @@ export function FeaturedVisitorsScreen() {
                         variant="secondary"
                         size="sm"
                         fullWidth={false}
-                        disabled={index === pins.length - 1 || busyId === pin.id}
+                        disabled={index === pins.length - 1 || busyId !== null}
                         leftIcon={<ArrowDown size={15} color={palette.textSecondary} />}
                         onPress={() => handleMove(pin.id, 1)}
                       />
@@ -317,7 +341,7 @@ export function FeaturedVisitorsScreen() {
                         variant={isPinned ? "secondary" : "primary"}
                         size="sm"
                         fullWidth={false}
-                        disabled={isPinned || pins.length >= 6}
+                        disabled={isPinned || pins.length >= 6 || busyId !== null}
                         loading={busyId === candidate.reviewId}
                         leftIcon={
                           <Pin

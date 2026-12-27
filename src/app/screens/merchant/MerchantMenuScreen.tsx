@@ -105,6 +105,8 @@ export function MerchantMenuScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   // Dishes with a Featured request in flight: a second tap waits instead of flipping it back.
   const featuredInFlight = useRef(new Set<string>());
+  // Dishes with a sold-out change in flight, for the same reason.
+  const soldOutInFlight = useRef(new Set<string>());
   const [searchQuery, setSearchQuery] = useState("");
   const [filter, setFilter] = useState<MenuFilter>("all");
   const [showCreateOptions, setShowCreateOptions] = useState(false);
@@ -227,7 +229,8 @@ export function MerchantMenuScreen() {
 
   // Optimistic: flip the row now, send the explicit target state, roll back on failure.
   const handleToggleSoldOut = async (dish: DishDetail, soldOut?: boolean) => {
-    if (!activeOutlet) return;
+    if (!activeOutlet || soldOutInFlight.current.has(dish.id)) return;
+    soldOutInFlight.current.add(dish.id);
     const nextSoldOut = soldOut ?? !hasAvailabilityFlag(dish.availabilityFlags, "sold_out");
     selectHaptic();
     setMenu((prev) => prev.map((d) => (d.id === dish.id ? withSoldOut(d, nextSoldOut) : d)));
@@ -240,6 +243,8 @@ export function MerchantMenuScreen() {
       setMenu((prev) => prev.map((d) => (d.id === dish.id ? withSoldOut(d, !nextSoldOut) : d)));
       reportError(e, { screen: "MerchantMenu", action: "toggle_sold_out" });
       showError(showAlert, "Could not update availability", e);
+    } finally {
+      soldOutInFlight.current.delete(dish.id);
     }
   };
 

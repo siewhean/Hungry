@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { View, StyleSheet, Pressable } from "react-native";
 import { ArrowRight, Plus, Calendar, Target, BarChart2, X } from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -86,8 +86,18 @@ export function PromotionListScreen() {
     }
   };
 
+  // Only the newest load may write, and one outlet's promotions never show under another.
+  const latestRequestId = useRef(0);
+  const outletId = activeOutlet?.id;
+  useEffect(() => {
+    latestRequestId.current += 1;
+    setPromotions([]);
+    setError(null);
+  }, [outletId]);
+
   const loadPromotions = useCallback(async () => {
-    if (!activeOutlet) {
+    const requestId = ++latestRequestId.current;
+    if (!outletId) {
       setPromotions([]);
       setIsLoading(false);
       return;
@@ -95,15 +105,17 @@ export function PromotionListScreen() {
     setError(null);
     setIsLoading(true);
     try {
-      const data = await getHungryService().merchant.getPromotions(activeOutlet.id);
+      const data = await getHungryService().merchant.getPromotions(outletId);
+      if (requestId !== latestRequestId.current) return;
       setPromotions(data);
     } catch (e) {
+      if (requestId !== latestRequestId.current) return;
       reportError(e, { screen: "PromotionList", action: "load_promotions" });
       setError(e instanceof Error ? e.message : "Failed to load promotions.");
     } finally {
-      setIsLoading(false);
+      if (requestId === latestRequestId.current) setIsLoading(false);
     }
-  }, [activeOutlet]);
+  }, [outletId]);
 
   // One fetch per focus (this also covers the first time the screen opens).
   useFocusEffect(

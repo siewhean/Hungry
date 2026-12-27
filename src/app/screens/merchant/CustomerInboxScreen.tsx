@@ -95,9 +95,18 @@ const REPORT_REASONS = [
   "Not about this stall",
 ];
 
-/** Id plus reply state of each review: equal signatures mean the loaded page is current. */
+/** What a card shows of each review: equal signatures mean the loaded page is current. */
 function inboxSignature(items: readonly CustomerInteraction[]): string {
-  return items.map((item) => `${item.id}:${item.reply?.repliedAt ?? ""}`).join("|");
+  return JSON.stringify(
+    items.map((item) => [
+      item.id,
+      item.authorName,
+      item.rating,
+      item.text,
+      item.reply?.text,
+      item.reply?.repliedAt,
+    ]),
+  );
 }
 
 export function CustomerInboxScreen() {
@@ -187,10 +196,17 @@ export function CustomerInboxScreen() {
         unrepliedOnly,
       });
       if (loadId !== latestLoadId.current) return;
-      const current = interactionsRef.current;
-      if (inboxSignature(current.slice(0, data.length)) !== inboxSignature(data)) {
+      // A page that is not full is the whole list, so anything loaded after it is gone.
+      const isWholeList = data.length < INBOX_PAGE_SIZE;
+      const current = isWholeList
+        ? interactionsRef.current
+        : interactionsRef.current.slice(0, data.length);
+      if (inboxSignature(current) !== inboxSignature(data)) {
+        // An older page still on its way belongs to the list this one replaces.
+        latestLoadId.current += 1;
         setInteractions(data);
-        setHasMore(data.length >= INBOX_PAGE_SIZE);
+        setHasMore(!isWholeList);
+        setIsLoading(false);
       }
       setError(null);
     } catch (e) {
@@ -829,6 +845,7 @@ function ReplyComposer({
                 }))}
                 selectedIds={suggestion ? [suggestion.kind] : []}
                 onSelect={(kind) => {
+                  if (isSending) return;
                   const next = buildReplySuggestion(kind, interaction.authorName);
                   const fill = () => {
                     setText(next);
@@ -854,6 +871,7 @@ function ReplyComposer({
             multiline
             value={text}
             onChangeText={setText}
+            editable={!isSending}
             maxLength={MERCHANT_REPLY_MAX_LENGTH}
             autoFocus
             style={{ minHeight: 120, textAlignVertical: "top" }}

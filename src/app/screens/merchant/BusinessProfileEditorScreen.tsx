@@ -253,10 +253,17 @@ export function BusinessProfileEditorScreen() {
       setPostalStatus("Enter a 6-digit postal code.");
       return;
     }
+    const lookedUpOutletId = seededOutletId.current;
     setIsLookingUpPostal(true);
     setPostalStatus(undefined);
     try {
       const result = await lookupPostalCode(postalCode);
+      // The code was changed, or another outlet opened, while this one was looked up.
+      if (
+        getValues("postalCode").trim() !== postalCode ||
+        seededOutletId.current !== lookedUpOutletId
+      )
+        return;
       if (!result) {
         setPostalStatus("No address found for this postal code.");
         return;
@@ -302,7 +309,11 @@ export function BusinessProfileEditorScreen() {
     };
   }, [isRefreshingAccount, setAccount]);
 
-  const leaveEditor = useCallback(() => navigation.goBack(), [navigation]);
+  // The tab stays mounted, so discarding also puts the saved profile back in the form.
+  const leaveEditor = useCallback(() => {
+    if (activeOutlet) reset(toFormData(activeOutlet));
+    navigation.goBack();
+  }, [activeOutlet, navigation, reset]);
   const confirmLeave = useUnsavedChangesGuard(isDirty && !isSubmitting, leaveEditor, showAlert);
 
   const onSubmit = async (data: FormData) => {
@@ -338,9 +349,15 @@ export function BusinessProfileEditorScreen() {
         ...(data.businessType === "home_based"
           ? { locationPrivacy: toHomeBasedPrivacy(data.locationPrivacy) }
           : {}),
-        openingSchedule: data.openingSchedule,
-        // The readable line older screens and the catalog show; "Open now" uses the schedule.
-        operatingHours: formatScheduleText(data.openingSchedule),
+        // Hours typed as text can be more than the weekly editor could read from them, so they
+        // are only replaced when the merchant changed the hours.
+        ...(dirtyFields.openingSchedule
+          ? {
+              openingSchedule: data.openingSchedule,
+              // The readable line older screens and the catalog show; "Open now" uses the schedule.
+              operatingHours: formatScheduleText(data.openingSchedule),
+            }
+          : {}),
         temporaryClosure: data.temporaryClosure,
         profilePhotoUrl,
         coverPhotoUrl,

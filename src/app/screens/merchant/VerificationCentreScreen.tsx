@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { View, ScrollView, Pressable, ActivityIndicator } from "react-native";
 import {
   ShieldAlert,
@@ -49,6 +49,12 @@ export function VerificationCentreScreen({ navigation }: Props) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   // Picking only stages the file; nothing is uploaded until the merchant reviews and submits.
   const [pendingEvidence, setPendingEvidence] = useState<PendingEvidence | null>(null);
+  // A file picked for one outlet is dropped when the merchant switches to another.
+  const outletId = activeOutlet?.id;
+  useEffect(() => {
+    setPendingEvidence(null);
+    setUploadError(null);
+  }, [outletId]);
 
   // The checklist test only applies while the stall is not verified: that is its first open.
   const checklistVariant = useExperimentVariant("merchant_setup_checklist_v1", {
@@ -121,7 +127,14 @@ export function VerificationCentreScreen({ navigation }: Props) {
         resubmission: isResubmission,
       });
       setPendingEvidence(null);
-      const updatedAccount = await getHungryService().merchant.getMerchantAccount();
+      // Sent. A failed refresh only leaves the old status on screen; it must not ask for the
+      // same files again.
+      const updatedAccount = await getHungryService()
+        .merchant.getMerchantAccount()
+        .catch((error: unknown) => {
+          reportError(error, { screen: "VerificationCentre", action: "refresh_account" });
+          return null;
+        });
       if (updatedAccount) setAccount(updatedAccount);
     } catch (e) {
       reportError(e, { screen: "VerificationCentre", action: "submit_evidence" });

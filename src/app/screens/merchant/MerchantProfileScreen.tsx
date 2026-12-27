@@ -109,9 +109,10 @@ export function MerchantProfileScreen() {
     : undefined;
   const outletPhoto =
     activeOutlet?.profilePhotoUrl ?? activeOutlet?.coverPhotoUrl ?? activeOutlet?.galleryUrls[0];
-  const outletLocation = [outletBuilding?.name, activeOutlet?.floor, activeOutlet?.unitNumber]
-    .filter(Boolean)
-    .join(" ");
+  const outletLocation =
+    [outletBuilding?.name, activeOutlet?.floor, activeOutlet?.unitNumber]
+      .filter(Boolean)
+      .join(" ") || activeOutlet?.address?.trim();
   // `||` after trimming: an empty phone must fall through to the email, then to the fallback.
   // Contact details are never cached, so before the account sync lands they are unknown, not empty.
   const contactKnown = useMerchantStore((state) => state.accountSyncedAt !== null);
