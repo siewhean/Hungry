@@ -201,6 +201,36 @@ test("your own portfolio shares a Story picture; someone else's has no Share", a
   assert.equal(view.findByTestId("food-portfolio-share"), null);
 });
 
+test("a share that fails says so in the sheet, and trying again clears it", async () => {
+  stubPortfolio();
+  const { native, shared } = fakeNative();
+  let broken = true;
+  setShareCardNativeForTests({
+    ...native,
+    captureRef: async (target, options) => {
+      if (broken) throw new Error("capture failed");
+      return native.captureRef(target, options);
+    },
+  });
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  await view.press(view.findByTestId("food-portfolio-share"));
+  await view.press(view.findByTestId("food-portfolio-share-button"));
+  assert.ok(view.findByText("Couldn't share that. Try again."));
+  assert.equal(events("food_portfolio_card_shared").length, 0);
+
+  broken = false;
+  await view.press(view.findByTestId("food-portfolio-share-button"));
+  assert.equal(shared.length, 1);
+  assert.equal(view.findByText("Couldn't share that. Try again."), null);
+});
+
 test("Share my rank appears once you are ranked and shares the Rank card", async () => {
   const service = getHungryService();
   stub(service.leaderboard, "getLeaderboard", async () => []);
