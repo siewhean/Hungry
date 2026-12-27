@@ -177,13 +177,32 @@ export function FavouritesScreen({
     () => savedDishes.savedIds.flatMap((id) => savedDishes.cards.get(id) ?? []),
     [savedDishes.cards, savedDishes.savedIds],
   );
-  const search = useSavedSearch({
+  const savedSearch = useSavedSearch({
     rawQuery: query,
     userId: ownerId,
     dishes: searchableDishes,
     stalls: savedStalls.stalls,
     lists: ownLists,
   });
+  // "No matches" is only honest once your dishes, stalls and lists have been read too.
+  const listsLoading = canLoadLists && mineIds === undefined && !listsFailed;
+  const sourceStatuses = [savedDishes.status, savedStalls.status];
+  const nothingFound = savedSearch.status === "ready" && savedSearch.results.total === 0;
+  const search = {
+    ...savedSearch,
+    status:
+      nothingFound && (listsFailed || sourceStatuses.includes("error"))
+        ? ("error" as const)
+        : nothingFound && (listsLoading || sourceStatuses.includes("loading"))
+          ? ("loading" as const)
+          : savedSearch.status,
+  };
+  const retrySearch = () => {
+    if (savedDishes.status === "error") void savedDishes.reload().catch(() => undefined);
+    if (savedStalls.status === "error") savedStalls.retry();
+    if (listsFailed) retryLists();
+    savedSearch.retry?.();
+  };
 
   // One event per finished search, not per keystroke.
   const searchedFor = useRef<string | null>(null);
@@ -206,7 +225,10 @@ export function FavouritesScreen({
   const showMapSwitch =
     isLiveMapAvailable() &&
     !searching &&
-    ((activeSection === "dishes" && searchableDishes.length > 0) ||
+    ((activeSection === "dishes" &&
+      (dishTab === "tried" ? savedDishes.triedIds : savedDishes.savedIds).some((id) =>
+        savedDishes.cards.has(id),
+      )) ||
       (activeSection === "stalls" && savedStalls.stalls.length > 0));
 
   const chooseSection = (next: SavedSection) => {
@@ -347,7 +369,7 @@ export function FavouritesScreen({
         <SavedSearchResults
           search={search}
           onClear={() => setQuery("")}
-          onRetry={() => search.retry?.()}
+          onRetry={retrySearch}
           onOpenDish={(dish) => {
             trackAnalyticsEvent("saved_item_opened", {
               item_type: "dish",
@@ -405,7 +427,7 @@ export function FavouritesScreen({
               <SavedListsSection
                 lists={ownLists}
                 failed={listsFailed}
-                isLoading={canLoadLists && mineIds === undefined && !listsFailed}
+                isLoading={listsLoading}
                 onRetry={retryLists}
                 onOpenList={openList}
                 onCreateList={() => openListsScreen("PortfolioCreate")}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanResponder, Platform, Pressable, ScrollView, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { Clock, GripVertical, ImagePlus, Plus, Store, X } from "@/components/ui/appSymbolIcons";
@@ -333,7 +334,8 @@ export function AddStallScreen({ navigation }: Props) {
   const dragSourceIndexRef = useRef<number>(-1);
   const dragTargetIndexRef = useRef<number>(-1);
 
-  const hasSubmittedRef = useRef(false);
+  // Set once the stall is saved. The page closes in the effect below, after the prompt is off.
+  const [isSubmitted, setIsSubmitted] = useState(false);
 
   useEffect(() => {
     selectedImagesRef.current = selectedImages;
@@ -354,20 +356,19 @@ export function AddStallScreen({ navigation }: Props) {
   );
 
   // Leaving with a half-filled form asks first, so details are not lost by a stray swipe.
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-    return navigation.addListener("beforeRemove", (event) => {
-      if (hasSubmittedRef.current) return;
-      event.preventDefault();
-      confirmAction({
-        title: "Discard this stall?",
-        message: "The details you entered will be lost.",
-        confirmLabel: "Discard",
-        destructive: true,
-        onConfirm: () => navigation.dispatch(event.data.action),
-      });
+  // usePreventRemove (not a bare beforeRemove listener) also stops the iOS swipe back.
+  usePreventRemove(hasUnsavedChanges && !isSubmitted, ({ data }) => {
+    confirmAction({
+      title: "Discard this stall?",
+      message: "The details you entered will be lost.",
+      confirmLabel: "Discard",
+      destructive: true,
+      onConfirm: () => navigation.dispatch(data.action),
     });
-  }, [hasUnsavedChanges, navigation]);
+  });
+  useEffect(() => {
+    if (isSubmitted) navigation.goBack();
+  }, [isSubmitted, navigation]);
 
   const moveSelectedImage = (fromIndex: number, toIndex: number) => {
     setSelectedImages((current) => {
@@ -655,7 +656,7 @@ export function AddStallScreen({ navigation }: Props) {
 
     try {
       const submission = await submitStall(input);
-      hasSubmittedRef.current = true;
+      setIsSubmitted(true);
       if (FEATURE_FLAGS.gamificationEnabled) {
         const rewards = await Promise.allSettled([
           awardFoodCred("stall_submitted", submission.id),
@@ -684,7 +685,6 @@ export function AddStallScreen({ navigation }: Props) {
         message: "Stall details submitted. We'll review them soon.",
         tone: "success",
       });
-      navigation.goBack();
     } catch (error) {
       reportError(error, { area: "add_stall_submit" });
       showToast({

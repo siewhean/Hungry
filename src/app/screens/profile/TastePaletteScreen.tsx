@@ -141,7 +141,8 @@ export function TastePaletteScreen({ navigation }: Props) {
   const retakeQuiz = () =>
     navigation.navigate("OnboardingStack", { screen: "TasteQuiz", params: { mode: "profile" } });
 
-  if (!hasPalate) {
+  // Tuning can bring every taste back to neutral: the bars and Undo stay while you are at it.
+  if (!hasPalate && !undoVector) {
     return (
       <ProfileScreenShell title="Taste Palette" testID="taste-palette-screen">
         <View style={cardStyle} testID="taste-palette-empty">

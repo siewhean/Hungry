@@ -221,6 +221,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                   <PressableScale
                     key={mood.id}
                     accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
                     haptic
                     onPress={() => {
                       setSelectedMood(mood.id);
@@ -314,6 +315,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
             >
               <PressableScale
                 accessibilityRole="button"
+                accessibilityState={{ selected: equippedFlairAchievementId === null }}
                 haptic
                 onPress={() => equipAchievementFlair(null)}
                 style={{
@@ -338,6 +340,7 @@ export function MascotCustomisationScreen({ navigation }: Props) {
                   <PressableScale
                     key={row.id}
                     accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
                     haptic
                     onPress={() => equipAchievementFlair(active ? null : row.id)}
                     style={{

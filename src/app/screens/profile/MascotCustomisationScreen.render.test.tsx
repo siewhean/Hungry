@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
@@ -52,4 +53,11 @@ test("MascotCustomisationScreen shows progress for locked costumes and Wear butt
   assert.ok(wearBtn);
   await view.press(wearBtn);
   assert.equal(useMascotStore.getState().equippedCostumeSlug, "laksa");
+});
+
+test("mood and flair buttons tell a screen reader which one is picked", () => {
+  // react-native-web drops accessibilityState, so check the source the buttons are built from.
+  const source = readFileSync("src/app/screens/profile/MascotCustomisationScreen.tsx", "utf8");
+  assert.equal(source.match(/accessibilityState=\{\{ selected: active \}\}/g)?.length, 2);
+  assert.match(source, /selected: equippedFlairAchievementId === null/);
 });

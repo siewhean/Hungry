@@ -487,6 +487,30 @@ test("Review history keeps loaded pages after visiting a dish and coming back", 
   assert.ok(view.findByText("Notes 59"), "the second page is still there");
 });
 
+test("Review history drops a review deleted elsewhere from every page already loaded", async () => {
+  let server = Array.from({ length: 100 }, (_, index) => review(index));
+  stub(getHungryService().reviews, "getUserReviews", async (_id: string, page) => {
+    const start = page?.offset ?? 0;
+    return server.slice(start, start + (page?.limit ?? 50));
+  });
+  useServerReviews();
+  const navigation = focusableNavigation();
+  const view = await renderScreen(ReviewHistoryScreen as never, {
+    name: "ReviewHistory",
+    navigation,
+  });
+  await view.press(view.findByText("Load more"));
+  assert.ok(view.findByText("Notes 1"));
+  server = server.filter((item) => item.id !== "review-1" && item.id !== "review-70");
+  navigation.setFocused(false);
+  await view.settle();
+  navigation.setFocused(true);
+  await view.settle();
+  assert.equal(view.findByText("Notes 1"), null);
+  assert.equal(view.findByText("Notes 70"), null);
+  assert.ok(view.findByText("Notes 98"), "the rest stays");
+});
+
 test("PROF-V3: a review deleted elsewhere does not make Load more skip the next one", async () => {
   let server = Array.from({ length: 120 }, (_, index) => review(index));
   stub(getHungryService().reviews, "getUserReviews", async (_id: string, page) => {
@@ -546,6 +570,11 @@ test("PROF-18a: saving an edit to your own review marks it Edited straight away"
   stub(reviews, "updateReview", async (id: string, patch) => {
     updates.push({ id, patch });
   });
+  let statReads = 0;
+  stub(reviews, "getMyReviewStats", async () => {
+    statReads += 1;
+    return undefined;
+  });
   type AlertButton = { text?: string; onPress?: () => void };
   const prompts: AlertButton[][] = [];
   stub(Alert, "alert", ((_title: string, _message?: string, buttons?: AlertButton[]) => {
@@ -573,6 +602,7 @@ test("PROF-18a: saving an edit to your own review marks it Edited straight away"
   );
   assert.ok(view.findByText("Better on a second visit"), "the card shows the new text");
   assert.ok(view.text().includes("Edited"), "the card says Edited without a reload");
+  assert.equal(statReads, 2, "the average and the bars are read again after the edit");
 });
 
 test("a review edited or deleted elsewhere is read again when you come back to Profile", async () => {

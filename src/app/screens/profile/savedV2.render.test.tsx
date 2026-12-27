@@ -540,6 +540,34 @@ test("a search with no match says so and clears", async () => {
   assert.ok(view.findByLabel("Saved dishes"));
 });
 
+test("a search over saved dishes that could not be read offers Retry, never 'no matches'", async () => {
+  saveDishes(["d-laksa"]);
+  let fail = true;
+  stub(getHungryService().discovery, "getSavedDishCards", async () => {
+    if (fail) throw new Error("offline");
+    return [LAKSA];
+  });
+  stub(getHungryService().reviews, "getUserReviews", async () => []);
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  await view.type(view.findByLabel("Search everything you saved"), "laksa");
+  await sleep(SEARCH_WAIT_MS);
+  await view.settle();
+  fail = false;
+  await view.press(view.findByText("Retry"));
+  await view.settle();
+  assert.ok(view.findByText("Laksa"));
+});
+
+test("Tried dishes have the List / Map switch when nothing is saved", async () => {
+  useProfileStore.setState((state) => ({
+    profile: { ...state.profile, favouriteDishIds: [], reviewedDishIds: ["d-laksa"] },
+  }));
+  stubCards([LAKSA]);
+  useSavedViewStore.getState().setTab("tried");
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  assert.ok(view.findByLabel("Map view"));
+});
+
 test("the map view pins saved dishes by stall, opens a card with directions, and counts dishes with no point", async () => {
   saveDishes([LAKSA.id, LAKSA_2.id, RICE.id, NOWHERE.id]);
   stubCards([LAKSA, LAKSA_2, RICE, NOWHERE]);

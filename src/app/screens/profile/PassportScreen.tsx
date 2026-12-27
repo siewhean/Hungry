@@ -72,6 +72,8 @@ const CONTRIBUTION_EVENT_LABELS: Record<PassportProgressEvent["eventType"], stri
   trail_completed: "Completed a trail",
 };
 
+type ContributionsRead = "loading" | "loaded" | "failed";
+
 function formatContributionDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -211,13 +213,18 @@ export function PassportScreen({ navigation }: Props) {
     }, [loadMissions, profileId, showMissions]),
   );
 
-  useFocusEffect(
-    useCallback(() => {
-      void Promise.all([loadPassportStamps(), loadPassportEvents()]).catch((error) =>
-        reportError(error, { screen: "Passport", action: "load_passport" }),
-      );
-    }, [loadPassportEvents, loadPassportStamps]),
-  );
+  // The contribution counts come from this read, so they are not a real 0 until it has worked.
+  const [contributionsRead, setContributionsRead] = useState<ContributionsRead>("loading");
+  const loadContributions = useCallback(() => {
+    setContributionsRead((current) => (current === "loaded" ? current : "loading"));
+    void Promise.all([loadPassportStamps(), loadPassportEvents()])
+      .then(() => setContributionsRead("loaded"))
+      .catch((error) => {
+        reportError(error, { screen: "Passport", action: "load_passport" });
+        setContributionsRead((current) => (current === "loaded" ? current : "failed"));
+      });
+  }, [loadPassportEvents, loadPassportStamps]);
+  useFocusEffect(loadContributions);
 
   useFocusEffect(
     useCallback(() => {
@@ -846,6 +853,8 @@ export function PassportScreen({ navigation }: Props) {
           <PortfolioContributionPanel
             componentRadii={componentRadii}
             contributionStats={contributionStats}
+            onRetry={loadContributions}
+            readState={contributionsRead}
             palette={palette}
             radii={radii}
             reduceMotion={reduceMotion}
@@ -941,13 +950,17 @@ function PassportNavRow({
 function PortfolioContributionPanel({
   componentRadii,
   contributionStats,
+  onRetry,
   palette,
   radii,
+  readState,
   reduceMotion,
   spacing,
 }: {
   componentRadii: ReturnType<typeof useHungryTheme>["componentRadii"];
   contributionStats: PassportContributionStats;
+  onRetry: () => void;
+  readState: ContributionsRead;
   palette: ReturnType<typeof useHungryTheme>["palette"];
   radii: ReturnType<typeof useHungryTheme>["radii"];
   reduceMotion: boolean;
@@ -961,6 +974,8 @@ function PortfolioContributionPanel({
     { label: "Trails", value: contributionStats.trailsCompleted },
   ];
   const hasRecentActivity = contributionStats.recentEvents.length > 0;
+  // Counts kept on the phone from an earlier visit still show; a 0 waits for the read.
+  const isUnread = readState !== "loaded" && !hasRecentActivity;
 
   return (
     <View
@@ -996,7 +1011,7 @@ function PortfolioContributionPanel({
             }}
           >
             <AppText style={{ color: palette.orangeDark }} variant="bodyBold">
-              {stat.value}
+              {isUnread && stat.value === 0 ? "–" : stat.value}
             </AppText>
             <AppText tone="muted" variant="micro">
               {stat.label}
@@ -1030,6 +1045,17 @@ function PortfolioContributionPanel({
               </AppText>
             </View>
           ))
+        ) : readState === "loading" ? (
+          <AppText tone="muted" variant="bodySmall">
+            Loading your contributions...
+          </AppText>
+        ) : readState === "failed" ? (
+          <View style={{ gap: spacing[2] }}>
+            <AppText tone="muted" variant="bodySmall">
+              Couldn&apos;t load your contributions.
+            </AppText>
+            <Button label="Try again" variant="secondary" size="sm" onPress={onRetry} />
+          </View>
         ) : (
           <View
             style={{

@@ -2,8 +2,9 @@ import { Pressable, View } from "react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { MapPin } from "@/components/ui/appSymbolIcons";
 
-import { AppText, Card, EmptyState } from "@/components/ui";
+import { AppText, Button, Card, EmptyState } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
+import { describeMissingStalls } from "@/features/profile/loadVenuesByIds";
 import { useVisitedStalls } from "@/features/saved/useSavedStalls";
 import { useHungryTheme } from "@/theme";
 import type { ProfileStackParamList } from "./ProfileStack";
@@ -25,6 +26,16 @@ export function VisitedStallsScreen({ navigation }: Props) {
   return (
     <ProfileScreenShell title="Visited stalls">
       <View style={{ gap: spacing[3], paddingBottom: spacing[5] }}>
+        {visitedVenues.length > 0 && (visited.status === "error" || visited.missingCount > 0) ? (
+          <View style={{ gap: spacing[2] }} testID="visited-stalls-partial">
+            <AppText tone="secondary" variant="bodySmall">
+              {visited.missingCount > 0
+                ? describeMissingStalls(visited.missingCount)
+                : "Couldn't refresh your visited stalls."}
+            </AppText>
+            <Button label="Try again" variant="secondary" size="sm" onPress={visited.retry} />
+          </View>
+        ) : null}
         {visitedVenues.length ? (
           visitedVenues.map((venue) => (
             <Pressable

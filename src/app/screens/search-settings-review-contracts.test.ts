@@ -112,7 +112,7 @@ test("edit profile: no pre-prompt, honest toast, unsaved-changes guard, labelled
 
   assert.doesNotMatch(edit, /confirmGalleryAccess|requestMediaLibraryPermissionsAsync/);
   assert.match(edit, /Photo selected\. Tap Save to use it\./);
-  assert.match(edit, /addListener\("beforeRemove"/);
+  assert.match(edit, /usePreventRemove\(isDirty && !isSaved/);
   assert.match(edit, /validateDisplayName\(displayName\)/);
   assert.match(read("src/features/profile/profileName.ts"), /Enter a display name\./);
   assert.match(edit, /accessibilityLabel="Change profile photo"/);

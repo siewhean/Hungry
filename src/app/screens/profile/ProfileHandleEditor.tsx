@@ -53,7 +53,8 @@ export function ProfileHandleEditor({ userId }: { userId: string }) {
         return;
       }
       setSavedHandle(nextHandle);
-      setDraft(null);
+      // Something typed while this was saving is kept.
+      setDraft((current) => (current === draft ? null : current));
       setFeedback({ text: "Handle saved.", warning: false });
     } catch (error) {
       reportError(error, { screen: "EditProfile", action: "claim_handle" });

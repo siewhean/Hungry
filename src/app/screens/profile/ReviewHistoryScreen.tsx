@@ -1,6 +1,6 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useIsFocused } from "@react-navigation/native";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -31,6 +31,8 @@ type Props = NativeStackScreenProps<ProfileStackParamList, "ReviewHistory">;
 
 /** Reviews per server page. */
 const REVIEW_HISTORY_PAGE_SIZE = 50;
+/** The most rows getUserReviews returns in one request. */
+const MAX_REVIEWS_READ = 500;
 // Load more re-reads this many rows before the end, so reviews deleted or posted elsewhere
 // (which shift the server's offsets) cannot make it skip one; repeats are dropped by id.
 const LOAD_MORE_OVERLAP = 5;
@@ -58,15 +60,35 @@ export function ReviewHistoryScreen({ navigation }: Props) {
   const [reloadKey, setReloadKey] = useState(0);
   // Coming back from "Write another review" shows the new review without reopening the screen.
   const isFocused = useIsFocused();
+  // Totals are read again after an edit or a delete: the average and the bars change with it.
+  const loadStats = useCallback((isActive: () => boolean) => {
+    void getHungryService()
+      .reviews.getMyReviewStats()
+      .then((result) => {
+        if (isActive()) setStats(result);
+      })
+      .catch((error) => {
+        // The totals are a bonus: the list still shows, with the average of what is loaded.
+        reportError(error, { screen: "ReviewHistory", action: "load_review_stats" });
+      });
+  }, []);
+  const refreshStats = () => {
+    if (serviceProviderMode !== "mock") {
+      loadStats(() => useProfileStore.getState().profile.id === profile.id);
+    }
+  };
   const ownReviewEditor = useOwnReviewEditor({
-    onUpdated: (updated) =>
+    onUpdated: (updated) => {
       setRemoteReviews((current) =>
         current.map((review) => (review.id === updated.id ? updated : review)),
-      ),
+      );
+      refreshStats();
+    },
     onDeleted: (reviewId) => {
       setRemoteReviews((current) => current.filter((review) => review.id !== reviewId));
       // The server's rows after it move up by one.
       setLoadedRows((current) => Math.max(0, current - 1));
+      refreshStats();
     },
   });
   const mockHistory = useMemo(
@@ -100,33 +122,21 @@ export function ReviewHistoryScreen({ navigation }: Props) {
       };
     }
 
-    void getHungryService()
-      .reviews.getMyReviewStats()
-      .then((result) => {
-        if (active) setStats(result);
-      })
-      .catch((error) => {
-        // The totals are a bonus: the list still shows, with the average of what is loaded.
-        reportError(error, { screen: "ReviewHistory", action: "load_review_stats" });
-      });
+    loadStats(() => active);
 
+    // Coming back reads every page already loaded in one request, so the list does not jump back
+    // to the first 50 after opening a dish and a review deleted elsewhere leaves it.
+    const limit = Math.min(
+      Math.max(loadedRowsRef.current, REVIEW_HISTORY_PAGE_SIZE),
+      MAX_REVIEWS_READ,
+    );
     void getHungryService()
-      .reviews.getUserReviews(profile.id, { limit: REVIEW_HISTORY_PAGE_SIZE, offset: 0 })
+      .reviews.getUserReviews(profile.id, { limit, offset: 0 })
       .then((reviews) => {
         if (!active) return;
-        // Coming back refreshes page 1 and keeps the pages already loaded below it, so the
-        // list does not jump back to the first 50 after opening a dish.
-        const keepLaterPages = loadedRowsRef.current > REVIEW_HISTORY_PAGE_SIZE;
-        const pageOneIds = new Set(reviews.map((review) => review.id));
-        setRemoteReviews((current) =>
-          keepLaterPages
-            ? [...reviews, ...current.filter((review) => !pageOneIds.has(review.id))]
-            : reviews,
-        );
-        if (!keepLaterPages) {
-          setLoadedRows(reviews.length);
-          setHasMore(reviews.length === REVIEW_HISTORY_PAGE_SIZE);
-        }
+        setRemoteReviews(reviews);
+        setLoadedRows(reviews.length);
+        setHasMore(reviews.length === limit);
         setRemoteLoaded(true);
       })
       .catch((error) => {

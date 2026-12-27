@@ -644,6 +644,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       setProfileHandle(null);
       return;
     }
+    // Read again on return, so a handle saved in Edit profile shows.
+    if (!isFocused) return;
     let active = true;
     void getOwnProfileHandle(profile.id)
       .then((result) => {
@@ -653,7 +655,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     return () => {
       active = false;
     };
-  }, [hasAccountProfile, profile.id]);
+  }, [hasAccountProfile, isFocused, profile.id]);
 
   const pinnedAchievementIds = usePassportStore((state) => state.pinnedAchievementIds);
   const achievementInput = useAchievementInput();
