@@ -6,6 +6,7 @@
       "react-native": ["./src/test/reactNativeStub"],
       "react-native/*": ["./src/test/reactNativeStub"],
       "@react-native-async-storage/async-storage": ["./src/test/asyncStorageStub"],
+      "expo-haptics": ["./src/test/expoHapticsStub"],
       "expo-web-browser": ["./src/test/expoWebBrowserStub"],
       "posthog-react-native": ["./src/test/posthogStub"],
       "@sentry/react-native": ["./src/test/sentryStub"]
