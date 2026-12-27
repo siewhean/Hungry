@@ -9,6 +9,7 @@ import { clearExperimentOverrides, setExperimentOverride } from "@/lib/experimen
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import { useDiscoveryStore } from "@/store/useDiscoveryStore";
+import { useUIStore } from "@/store/useUIStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { cleanup, createFakeNavigation, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
@@ -393,6 +394,10 @@ test("R5-12 a failed hours read leaves Open now showing every stall", async () =
     await settleCatalogRead(view);
     assert.match(view.text(), /Tian Tian Chicken Rice/);
     assert.doesNotMatch(view.text(), /Nothing open here/);
+    assert.equal(
+      useUIStore.getState().toast?.message,
+      "Couldn't check opening hours, so all places are shown.",
+    );
   } finally {
     console.error = originalConsoleError;
   }

@@ -22,6 +22,7 @@ import {
   getServiceProvider,
   setServiceProvider,
 } from "@/lib/services/serviceProvider";
+import { useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { cleanup, createFakeNavigation, renderScreen, type RenderResult } from "@/test/render";
@@ -701,4 +702,51 @@ test("the dish bar leads with Directions, the diet notice is in words and nothin
   assert.match(view.text(), /Halal not confirmedAsk the stall before you order\./);
   assert.equal(view.findByTestId("dish-palate-recommendation"), null);
   assert.ok(view.findByTestId("dish-preference-question"));
+});
+
+test("a star rating marks the dish as tried", async () => {
+  stubReviews([]);
+  stub(getHungryService().reviews, "submitReview", (async () => ({ id: "r-quick" })) as never);
+  const { dish, view } = await openDish();
+  assert.ok(!useProfileStore.getState().profile.reviewedDishIds.includes(dish.id));
+  await view.press(view.findByLabel("Rate 4 stars"));
+  await view.settle();
+  assert.ok(useProfileStore.getState().profile.reviewedDishIds.includes(dish.id));
+});
+
+test("the distance is from the diner to the stall, never the dish's stored number", async () => {
+  stubReviews([]);
+  const dish = pickDish();
+  const repository = getDataRepository();
+  const getDish = repository.getDishById.bind(repository);
+  stub(repository, "getDishById", ((id: string) => {
+    const found = getDish(id);
+    return found && id === dish.id ? { ...found, distanceMeters: 777 } : found;
+  }) as never);
+  const venue = repository.getVenueById(dish.venueId);
+  assert.ok(venue);
+  const getVenue = repository.getVenueById.bind(repository);
+  stub(repository, "getVenueById", ((id: string) =>
+    id === dish.venueId ? { ...venue, latitude: 1.3, longitude: 103.8 } : getVenue(id)) as never);
+  const before = useLocationStore.getState();
+  restores.push(() => useLocationStore.setState(before));
+  const label = async () => {
+    const view = await renderScreen(DishDetailScreenV2 as never, {
+      name: "DishDetail",
+      params: { dishId: dish.id },
+    });
+    const text = view.findByLabel(/^Open .* stall details$/)?.textContent ?? "";
+    await cleanup();
+    return text;
+  };
+
+  // 0.02 degrees of latitude is about 2.2 km.
+  useLocationStore.setState({
+    permission: "granted",
+    currentLocation: { latitude: 1.32, longitude: 103.8 },
+  });
+  assert.match(await label(), /2\.2km away/);
+
+  useLocationStore.setState({ permission: "denied", manualCoordinate: undefined });
+  assert.doesNotMatch(await label(), /away/, "no distance without the diner's location");
 });

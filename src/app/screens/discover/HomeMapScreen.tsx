@@ -692,6 +692,15 @@ export function HomeMapScreen() {
   // the cards keep only those stalls so a card never names a place the map hides.
   // "Open now" keeps the stalls whose hours say open, once the hours are read.
   const openNowActive = mapFilters.openNow && hoursReadFor === rawVenueCards && !hoursFailed;
+  // Without hours the filter cannot be honest, so every place stays on the map: say so.
+  const openNowUnchecked = mapFilters.openNow && hoursFailed;
+  useEffect(() => {
+    if (!openNowUnchecked) return;
+    showToast({
+      message: "Couldn't check opening hours, so all places are shown.",
+      tone: "warning",
+    });
+  }, [openNowUnchecked, showToast]);
   const venueCards = useMemo(() => {
     const pinIds = new Set(rawMapItems.flatMap((item) => (item.kind === "venue" ? [item.id] : [])));
     const narrowedByPins =

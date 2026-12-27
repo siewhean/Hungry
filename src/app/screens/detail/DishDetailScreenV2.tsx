@@ -123,6 +123,7 @@ import {
 } from "@/lib/services/serviceProvider";
 import { DISH_OPEN_DWELL_MS, shouldRecordDishOpen } from "@/features/discover/dishOpen";
 import { useProfileStore } from "@/store/useProfileStore";
+import { useLocationStore } from "@/store/useLocationStore";
 import { useAchievementTallyStore, triedDishFacts } from "@/store/useAchievementTallyStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -170,7 +171,11 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { firstDishTimingProps } from "@/lib/analytics/firstDishTiming";
 import { getBuildingById } from "@/lib/geo/singaporeBuildings";
-import { formatFullStallAddress, getStallPin } from "@/features/detail/stallLocation";
+import {
+  formatDistanceFromUser,
+  formatFullStallAddress,
+  getStallPin,
+} from "@/features/detail/stallLocation";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { getReviewWriteCount, noteReviewWritten } from "@/features/review/reviewWrites";
 
@@ -236,6 +241,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const toggleFavourite = useProfileStore((state) => state.toggleFavourite);
   const forgetTriedDish = useAchievementTallyStore((state) => state.forgetTriedDish);
   const setDishTried = useProfileStore((state) => state.setDishTried);
+  const locationPermission = useLocationStore((state) => state.permission);
+  const currentLocation = useLocationStore((state) => state.currentLocation);
+  const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const requireAccount = useRequireAccount();
   const showToast = useUIStore((state) => state.showToast);
@@ -1150,6 +1158,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       noteReviewWritten();
       if (useProfileStore.getState().profile.id !== profile.id) return;
       setQuickRating({ dishId: dish.id, userId: profile.id, reviewId, rating });
+      // A rated dish is a tried dish, as after a full review.
+      useProfileStore.getState().addReviewedDish(dish.id);
       if (rating >= 4 || rating <= 2) {
         const v3Input: PreferenceDishInput = {
           id: dish.id,
@@ -1744,12 +1754,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               </View>
 
               {(() => {
-                const distanceLabel =
-                  typeof dish.distanceMeters === "number" && dish.distanceMeters > 0
-                    ? dish.distanceMeters < 1000
-                      ? `${Math.round(dish.distanceMeters)} m away`
-                      : `${(dish.distanceMeters / 1000).toFixed(1)} km away`
-                    : undefined;
+                // From the diner to the stall, as on the stall page. The dish's own
+                // distanceMeters is a stored column, not measured from the diner.
+                const distanceLabel = formatDistanceFromUser(
+                  locationPermission === "granted" ? currentLocation : manualCoordinate,
+                  similarSearchPoint,
+                );
                 const stallSubline =
                   [venueUnit, venue?.buildingName ?? building?.name, distanceLabel]
                     .filter(Boolean)
