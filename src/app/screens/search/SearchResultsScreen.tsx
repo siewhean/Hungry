@@ -26,7 +26,6 @@ import {
   AppText,
   BottomSheet,
   Button,
-  Chip,
   ChipGroup,
   EmptyState,
   IconButton,
@@ -130,6 +129,7 @@ import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useSessionStore } from "@/store/useSessionStore";
+import { SearchFilterPill } from "@/components/search/SearchFilterPill";
 import { PeopleSearchResults } from "@/components/social/PeopleSearchResults";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -1725,68 +1725,67 @@ function RawCatalogBrowseGrid({
           })
         }
       />
-      {/* One rail: the Dishes and Stalls segment, the filters read from the text, the chosen filters,
-          and the location chip. */}
+      {/* One rail: the filters read from the text, the ones chosen in the sheet, the quick ones, then
+          the location action. A quick filter keeps its place when it is switched on, so nothing
+          jumps and all three stay on screen. */}
       <RailScrollView
         horizontal
         testID="search-results-filter-rail"
         showsHorizontalScrollIndicator={false}
-        // Room above and below so a chosen chip's border is not cut by the tabs line above it.
-        style={{ marginHorizontal: -spacing[4], marginTop: spacing[2] }}
+        style={{ marginHorizontal: -spacing[4], marginTop: spacing[1] }}
         contentContainerStyle={{
           alignItems: "center",
           gap: spacing[2],
           paddingHorizontal: spacing[4],
-          paddingVertical: spacing[1],
         }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
-        {isUsingDefaultLocation ? (
-          <Chip
-            label="Use my location"
-            accessibilityLabel="Use my location. Distances are hidden because location is off"
-            leftIcon={<AppSymbol name="location" color={palette.orangeText} size={14} />}
-            onPress={turnOnLocation}
-            testID="search-location-chip"
-          />
-        ) : null}
         <ParsedQueryChips parts={parsed.parts} onRemove={handleRemoveParsedPart} />
-        {filters.map((filter) => (
-          <Chip
-            key={filter}
-            label={filter}
-            accessibilityLabel={`Remove ${filter} filter`}
-            rightIcon={<AppSymbol name="close" color={palette.orangeText} size={14} />}
-            selected
-            onPress={() => handleSelectFilter(filter)}
-          />
-        ))}
-        {openNowOnly ? (
-          <Chip
-            label="Open now"
-            accessibilityLabel="Remove Open now filter"
-            rightIcon={<AppSymbol name="close" color={palette.orangeText} size={14} />}
-            selected
-            onPress={handleToggleOpenNow}
-          />
-        ) : null}
+        {filters
+          .filter((filter) => !quickFilters.includes(filter))
+          .map((filter) => (
+            <SearchFilterPill
+              key={filter}
+              label={filter}
+              accessibilityLabel={`Remove ${filter} filter`}
+              selected
+              onPress={() => handleSelectFilter(filter)}
+            />
+          ))}
         {foodTypes.map((label) => (
-          <Chip
+          <SearchFilterPill
             key={`food:${label}`}
             label={label}
             accessibilityLabel={`Remove ${label} filter`}
-            rightIcon={<AppSymbol name="close" color={palette.orangeText} size={14} />}
             selected
             onPress={() => handleSelectFoodType(label)}
           />
         ))}
-        {openNowOnly ? null : <Chip label="Open now" onPress={handleToggleOpenNow} />}
-        {quickFilters
-          .filter((filter) => !filters.includes(filter))
-          .map((filter) => (
-            <Chip key={filter} label={filter} onPress={() => handleSelectFilter(filter)} />
-          ))}
+        <SearchFilterPill
+          label="Open now"
+          accessibilityLabel={openNowOnly ? "Remove Open now filter" : "Open now"}
+          selected={openNowOnly}
+          onPress={handleToggleOpenNow}
+        />
+        {quickFilters.map((filter) => (
+          <SearchFilterPill
+            key={filter}
+            label={filter}
+            accessibilityLabel={filters.includes(filter) ? `Remove ${filter} filter` : filter}
+            selected={filters.includes(filter)}
+            onPress={() => handleSelectFilter(filter)}
+          />
+        ))}
+        {isUsingDefaultLocation ? (
+          <SearchFilterPill
+            label="Use my location"
+            accessibilityLabel="Use my location. Distances are hidden because location is off"
+            tone="action"
+            onPress={turnOnLocation}
+            testID="search-location-chip"
+          />
+        ) : null}
       </RailScrollView>
       <ResultsNotes notes={notes} />
       {openNowFailed ? (
