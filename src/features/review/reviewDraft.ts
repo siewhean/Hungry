@@ -15,10 +15,16 @@ export function createInitialReviewDraft(): ReviewDraft {
 
 /**
  * True when the draft holds anything worth asking about, with or without a dish: a rating, text,
- * a photo, a picked tag or a Yes/No on recommending.
+ * a photo, a picked tag, a Yes/No on recommending, or taste answers for its dish.
  */
-export function reviewDraftHasContent(draft: ReviewDraft): boolean {
+export function reviewDraftHasContent(
+  draft: ReviewDraft,
+  feltTaste?: { dishId?: string; values: object },
+): boolean {
   return (
+    (feltTaste !== undefined &&
+      feltTaste.dishId === draft.selectedDishId &&
+      Object.keys(feltTaste.values).length > 0) ||
     draft.rating > 0 ||
     draft.text.trim().length > 0 ||
     draft.photos.length > 0 ||

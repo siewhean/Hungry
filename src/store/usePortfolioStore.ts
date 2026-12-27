@@ -62,10 +62,12 @@ interface PortfolioState {
   deleteItem: (id: string, portfolioId: string) => Promise<void>;
   reorderItems: (portfolioId: string, itemIds: string[]) => Promise<void>;
 
+  /** `person` names the new row until the server's own row is read. */
   addCollaborator: (
     portfolioId: string,
     userId: string,
     role: "viewer" | "editor",
+    person?: Pick<PortfolioCollaborator, "displayName" | "avatarUrl">,
   ) => Promise<void>;
   updateCollaboratorRole: (
     portfolioId: string,
@@ -334,6 +336,22 @@ function inOrder(items: PortfolioItem[], itemIds: string[]): PortfolioItem[] {
   );
 }
 
+/** One collaborator's row added, or replaced where it already stands. */
+function withCollaborator(
+  state: Pick<PortfolioState, "collaborators">,
+  row: PortfolioCollaborator,
+): Pick<PortfolioState, "collaborators"> {
+  const rows = state.collaborators[row.portfolioId] ?? [];
+  return {
+    collaborators: {
+      ...state.collaborators,
+      [row.portfolioId]: rows.some((c) => c.userId === row.userId)
+        ? rows.map((c) => (c.userId === row.userId ? row : c))
+        : [...rows, row],
+    },
+  };
+}
+
 export const usePortfolioStore = create<PortfolioState>()(
   persist(
     (set, get) => ({
@@ -424,8 +442,11 @@ export const usePortfolioStore = create<PortfolioState>()(
 
       checkFollowStatus: async (portfolioId: string) => {
         const service = getHungryService();
+        const before = get().follows[portfolioId];
         try {
           const isFollowing = await service.portfolio.isFollowingPortfolio(portfolioId);
+          // Saved or removed while this read was on its way: the write knows better.
+          if (get().follows[portfolioId] !== before) return;
           set((state) => ({
             follows: { ...state.follows, [portfolioId]: isFollowing },
           }));
@@ -663,7 +684,7 @@ export const usePortfolioStore = create<PortfolioState>()(
         }
       },
 
-      addCollaborator: (portfolioId: string, userId: string, role: "viewer" | "editor") =>
+      addCollaborator: (portfolioId, userId, role, person) =>
         mutatePortfolio(get, set, portfolioId, async () => {
           const service = getHungryService();
           await service.portfolio.addPortfolioCollaborator(
@@ -671,6 +692,17 @@ export const usePortfolioStore = create<PortfolioState>()(
             userId,
             role,
             getPortfolioMutationOptions(get().portfolios, portfolioId),
+          );
+          // Shown even when the read below fails; that read then fills in the server's own row.
+          set((state) =>
+            withCollaborator(state, {
+              id: `${portfolioId}:${userId}`,
+              portfolioId,
+              userId,
+              role,
+              createdAt: new Date().toISOString(),
+              ...person,
+            }),
           );
           await get().loadPortfolioCollaborators(portfolioId);
           await get().refreshPortfolio(portfolioId);
@@ -685,6 +717,9 @@ export const usePortfolioStore = create<PortfolioState>()(
             role,
             getPortfolioMutationOptions(get().portfolios, portfolioId),
           );
+          // Shown even when the read below fails.
+          const current = get().collaborators[portfolioId]?.find((c) => c.userId === userId);
+          if (current) set((state) => withCollaborator(state, { ...current, role }));
           await get().loadPortfolioCollaborators(portfolioId);
           await get().refreshPortfolio(portfolioId);
         }),

@@ -43,7 +43,7 @@ test("core-only builds keep detail controls read-only despite targeted feature o
 
   assert.match(
     dish,
-    /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(!hasReviewed \|\| currentQuickRating\) \? \([\s\S]*?>\s*Rate this dish\s*</,
+    /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(canQuickRate \|\| currentQuickRating\) \? \([\s\S]*?>\s*Rate this dish\s*</,
   );
   assert.match(stall, /const showDeferredDetailControls = !FEATURE_FLAGS\.release01CoreOnly/);
   assert.match(stall, /showVisited=\{showDeferredDetailControls\}/);

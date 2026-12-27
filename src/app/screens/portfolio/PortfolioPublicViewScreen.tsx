@@ -55,6 +55,8 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     let mounted = true;
+    // A link to another list can reuse this page: the last list must not stay on screen.
+    setPortfolio(null);
     setLoadState("loading");
     void getHungryService()
       .portfolio.getPublicPortfolio(portfolioId)

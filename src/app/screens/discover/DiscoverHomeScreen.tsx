@@ -2628,7 +2628,7 @@ export function DiscoverHomeScreen({
         { timeout: 500, fallbackDelayMs: 80 },
       );
     },
-    [getBiteDish, navigation, recordTasteInteraction],
+    [getBiteDish, homeSlateId, navigation, rankedTasteOrdered.bites, recordTasteInteraction],
   );
 
   const openDiscoverCollection = useCallback(
@@ -2879,9 +2879,12 @@ export function DiscoverHomeScreen({
           const filters = Object.entries(DIETARY_FILTER_FLAGS)
             .filter(([, flag]) => flag && catalogDietaryFlags.includes(flag))
             .map(([label]) => label);
+          // The chips narrowed this row too (Under S$, Rice...), so they go along.
+          const chipFilters = buildActiveSearchFilterParams().initialFilter?.split(",") ?? [];
+          const allFilters = [...new Set([...filters, ...chipFilters])];
           navigation.navigate("SearchResults", {
             browseMode: "dishes",
-            ...(filters.length ? { initialFilter: filters.join(",") } : {}),
+            ...(allFilters.length ? { initialFilter: allFilters.join(",") } : {}),
             source: "discover_chip",
           });
         }}
@@ -3746,6 +3749,7 @@ export function DiscoverHomeScreen({
                 onPress={() =>
                   navigation.navigate("SearchResults", {
                     browseMode: "dishes",
+                    ...buildActiveSearchFilterParams(),
                     placeId: currentPlace.id,
                     placeName: currentPlace.name,
                   })
@@ -3866,6 +3870,7 @@ export function DiscoverHomeScreen({
                 onSeeAll={() =>
                   navigation.navigate("SearchResults", {
                     browseMode: "stalls",
+                    ...buildActiveSearchFilterParams(),
                     placeId: currentPlace.id,
                     placeName: currentPlace.name,
                   })
@@ -4191,10 +4196,11 @@ export function DiscoverHomeScreen({
                         isUserMode && currentPlace
                           ? {
                               browseMode: "stalls",
+                              ...buildActiveSearchFilterParams(),
                               placeId: currentPlace.id,
                               placeName: currentPlace.name,
                             }
-                          : { browseMode: "stalls" },
+                          : { browseMode: "stalls", ...buildActiveSearchFilterParams() },
                       )
                     }
                     style={{

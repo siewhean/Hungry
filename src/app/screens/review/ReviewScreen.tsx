@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   Alert,
   FlatList,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -173,6 +174,10 @@ export function ReviewScreen({ navigation, route }: Props) {
     dishes: DishDetail[];
     venueName?: string;
   } | null>(null);
+  const [menuAttempt, setMenuAttempt] = useState(0);
+  const [failedMenuVenueId, setFailedMenuVenueId] = useState<string | null>(null);
+  const [failedDishId, setFailedDishId] = useState<string | null>(null);
+  const [dishAttempt, setDishAttempt] = useState(0);
   // Set when the review was opened for a stall: a stall with one dish needs no picking.
   const autoPickVenueRef = useRef<string | null>(null);
   // Server results for the query that has stopped changing; null = use the cached catalog.
@@ -435,7 +440,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     const routeVenueForDish =
       routeVenueId ?? (routeDishId ? repository.getDishById(routeDishId)?.venueId : undefined);
     // Read after hydration: the render-time draft may still be the empty initial one.
-    const draft = useReviewDraftStore.getState().draft;
+    const { draft, feltTaste } = useReviewDraftStore.getState();
     const draftMatchesRoute = routeDishId
       ? draft.selectedDishId === routeDishId
       : draft.selectedVenueId === routeVenueId;
@@ -464,7 +469,7 @@ export function ReviewScreen({ navigation, route }: Props) {
       }
     };
 
-    if (!reviewDraftHasContent(draft)) {
+    if (!reviewDraftHasContent(draft, feltTaste)) {
       startFromRoute();
       return;
     }
@@ -491,18 +496,20 @@ export function ReviewScreen({ navigation, route }: Props) {
   useEffect(() => {
     if (!selectedDishId || repository.getDishById(selectedDishId)) return;
     let active = true;
+    setFailedDishId(null);
     getHungryService()
       .discovery.getDish(selectedDishId)
       .then((dish) => {
         if (active && dish) setRemoteDish(dish);
       })
-      .catch((error: unknown) =>
-        reportError(error, { screen: "ReviewScreen", action: "load_selected_dish" }),
-      );
+      .catch((error: unknown) => {
+        reportError(error, { screen: "ReviewScreen", action: "load_selected_dish" });
+        if (active) setFailedDishId(selectedDishId);
+      });
     return () => {
       active = false;
     };
-  }, [repository, selectedDishId]);
+  }, [repository, selectedDishId, dishAttempt]);
 
   // A swipe down on the card while a sheet or the picker is on top of it would dismiss the card
   // under that modal and leave the screen frozen: the card stays put until they are closed.
@@ -548,18 +555,20 @@ export function ReviewScreen({ navigation, route }: Props) {
   useEffect(() => {
     if (!pickerVenueId) return;
     let active = true;
+    setFailedMenuVenueId(null);
     const discovery = getHungryService().discovery;
     Promise.all([discovery.listDishesByVenue(pickerVenueId), discovery.getVenue(pickerVenueId)])
       .then(([dishes, venue]) => {
         if (active) setVenueMenu({ venueId: pickerVenueId, dishes, venueName: venue?.name });
       })
-      .catch((error: unknown) =>
-        reportError(error, { screen: "ReviewScreen", action: "load_venue_menu" }),
-      );
+      .catch((error: unknown) => {
+        reportError(error, { screen: "ReviewScreen", action: "load_venue_menu" });
+        if (active) setFailedMenuVenueId(pickerVenueId);
+      });
     return () => {
       active = false;
     };
-  }, [pickerVenueId]);
+  }, [pickerVenueId, menuAttempt]);
 
   const localPickerDishes = pickerVenueId ? repository.listDishesByVenue(pickerVenueId) : [];
   const pickerDishes =
@@ -568,6 +577,12 @@ export function ReviewScreen({ navigation, route }: Props) {
       : venueMenu && venueMenu.venueId === pickerVenueId
         ? venueMenu.dishes
         : [];
+  const menuState =
+    failedMenuVenueId === pickerVenueId
+      ? "failed"
+      : venueMenu?.venueId === pickerVenueId
+        ? "ready"
+        : "loading";
   const pickerVenue = pickerVenueId
     ? (repository.getVenueById(pickerVenueId) ?? {
         id: pickerVenueId,
@@ -639,6 +654,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     // What the server keeps (allowed list, at most REVIEW_MAX_TAGS), so the device matches it.
     const reviewTags = normalizeReviewTags(draft.selectedTags);
     // Fixed before the submit so the success modal can offer to share this exact review.
+    const earlierAttemptId = useReviewDraftStore.getState().pendingReviewId;
     const reviewId = ensurePendingReviewId();
     const successPayload = {
       reviewId,
@@ -654,8 +670,23 @@ export function ReviewScreen({ navigation, route }: Props) {
     const reviewText = sanitizeFreeText(draft.text, REVIEW_TEXT_MAX_LENGTH);
     const withPortfolioEntry = portfolioOn;
     const isPrivateDiaryOnly = withPortfolioEntry && entryVisibility === "private";
+    Keyboard.dismiss();
     setSubmitting(true);
     try {
+      // A Publish that seemed to fail may have posted after all; Only me takes that review back
+      // first. The stars already given on the dish page stay: this review only adds to them.
+      if (isPrivateDiaryOnly && earlierAttemptId) {
+        const posted = await getHungryService().reviews.getReviewById(earlierAttemptId);
+        const isEarlierRating =
+          earlierAttemptId === existingReviewId &&
+          !posted?.review.text.trim() &&
+          !posted?.review.photos.length;
+        if (posted && !isEarlierRating) {
+          await getHungryService().reviews.deleteReview(earlierAttemptId, {
+            deleteLinkedPost: true,
+          });
+        }
+      }
       const profile = useProfileStore.getState().profile;
       const submitted = await getHungryService().reviews.submitReview({
         dishId: selectedDish.id,
@@ -757,7 +788,8 @@ export function ReviewScreen({ navigation, route }: Props) {
         photoUrl: draft.photos[0],
         authorName: useProfileStore.getState().profile.displayName,
       });
-      resetDraft();
+      // Left alone when the person already moved on to another review.
+      if (useReviewDraftStore.getState().pendingReviewId === reviewId) resetDraft();
       // The editor is the only screen in its stack: leave the stack so the user
       // lands back where they started (usually the dish they reviewed).
       const parentNavigation = navigation.getParent();
@@ -904,12 +936,26 @@ export function ReviewScreen({ navigation, route }: Props) {
           </View>
         </GlassSurface>
       ) : (
-        <Button
-          label="Select a dish"
-          variant="secondary"
-          onPress={openPicker}
-          leftIcon={<AppSymbol name="search" size={18} color={palette.text} />}
-        />
+        <View style={{ gap: spacing[2] }}>
+          {failedDishId !== null && failedDishId === selectedDishId ? (
+            <>
+              <AppText variant="bodySmall" tone="secondary">
+                {"Couldn't load the dish you picked."}
+              </AppText>
+              <Button
+                label="Try again"
+                variant="secondary"
+                onPress={() => setDishAttempt((attempt) => attempt + 1)}
+              />
+            </>
+          ) : null}
+          <Button
+            label="Select a dish"
+            variant="secondary"
+            onPress={openPicker}
+            leftIcon={<AppSymbol name="search" size={18} color={palette.text} />}
+          />
+        </View>
       )}
     </View>
   );
@@ -961,6 +1007,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         maxLength={REVIEW_TEXT_MAX_LENGTH}
         value={draft.text}
         onChangeText={setText}
+        editable={!isSubmitting}
         style={{ minHeight: 96 }}
       />
     </View>
@@ -1245,7 +1292,12 @@ export function ReviewScreen({ navigation, route }: Props) {
           title="Review editor failed"
           body="We hit a snag loading the editor. Please try again."
         >
-          <View style={{ gap: spacing[4] }}>
+          {/* What is being sent can't change under the send. */}
+          <View
+            testID="review-editor-fields"
+            pointerEvents={isSubmitting ? "none" : "auto"}
+            style={{ gap: spacing[4] }}
+          >
             {dishSection}
 
             <GlassSurface
@@ -1403,22 +1455,39 @@ export function ReviewScreen({ navigation, route }: Props) {
                 data={pickerDishes}
                 keyExtractor={(item) => item.id}
                 ListEmptyComponent={
-                  <View style={{ gap: spacing[3] }}>
-                    <AppText tone="secondary">No dishes listed for this stall yet.</AppText>
-                    <Button
-                      label="Suggest a dish"
-                      variant="secondary"
-                      fullWidth={false}
-                      onPress={() => {
-                        // A short form that sends the dish to the team to add to the menu.
-                        closePicker();
-                        rootNavigation.navigate("SuggestDish", {
-                          venueId: pickerVenue.id,
-                          subjectName: pickerVenue.name,
-                        });
-                      }}
-                    />
-                  </View>
+                  menuState === "loading" ? (
+                    <View accessibilityLabel="Loading the menu" style={{ gap: spacing[3] }}>
+                      <Skeleton width="100%" height={44} />
+                      <Skeleton width="100%" height={44} />
+                    </View>
+                  ) : menuState === "failed" ? (
+                    <View style={{ gap: spacing[3] }}>
+                      <AppText tone="secondary">{"Couldn't load this stall's menu."}</AppText>
+                      <Button
+                        label="Try again"
+                        variant="secondary"
+                        fullWidth={false}
+                        onPress={() => setMenuAttempt((attempt) => attempt + 1)}
+                      />
+                    </View>
+                  ) : (
+                    <View style={{ gap: spacing[3] }}>
+                      <AppText tone="secondary">No dishes listed for this stall yet.</AppText>
+                      <Button
+                        label="Suggest a dish"
+                        variant="secondary"
+                        fullWidth={false}
+                        onPress={() => {
+                          // A short form that sends the dish to the team to add to the menu.
+                          closePicker();
+                          rootNavigation.navigate("SuggestDish", {
+                            venueId: pickerVenue.id,
+                            subjectName: pickerVenue.name,
+                          });
+                        }}
+                      />
+                    </View>
+                  )
                 }
                 ListFooterComponent={
                   pickerDishes.length > 0 ? (

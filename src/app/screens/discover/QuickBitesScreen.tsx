@@ -429,6 +429,8 @@ export function QuickBitesScreen() {
   }, [currentLocation, fallbackBites, isSupabaseDataSource, manualLocation, reloadKey, seedBites]);
 
   const endlessRequest = useMemo(() => {
+    // The extra pages carry no opening hours, so they can't be checked for late night.
+    if (collection === "lateNight") return null;
     // The saved needs are asked for here too, so pages come back full of dishes that fit.
     const handoffRequest = handoff?.endlessRequest;
     if (handoffRequest !== undefined) {

@@ -124,7 +124,10 @@ test("review editor: dish required, stars optional, modal picker and protected d
   assert.match(review, /"Unfinished review"/);
   assert.match(review, /\{ text: "Start new", onPress: startFromRoute \}/);
   // A draft with content but no dish still counts; a manual dish switch asks first.
-  assert.match(review, /if \(!reviewDraftHasContent\(draft\)\) \{\s*startFromRoute\(\);/);
+  assert.match(
+    review,
+    /if \(!reviewDraftHasContent\(draft, feltTaste\)\) \{\s*startFromRoute\(\);/,
+  );
   assert.match(review, /"Change dish\?"/);
   // Photo filters were preview-only (the original file uploads), so they are removed.
   assert.doesNotMatch(review, /filterId|onSetFilter|filter_id|reviewFiltersEnabled/);

@@ -64,9 +64,11 @@ const HERO_ASPECT_RATIO = 4 / 5;
 function ReviewPhotoHero({
   photos,
   onOpen,
+  onPhotoError,
 }: {
   photos: string[];
   onOpen: (index: number) => void;
+  onPhotoError: (url: string) => void;
 }) {
   const { palette, radii, spacing } = useHungryTheme();
   const { width: windowWidth } = useWindowDimensions();
@@ -105,6 +107,7 @@ function ReviewPhotoHero({
               decorative
               style={{ backgroundColor: palette.bgSoft, height, width }}
               contentFit="cover"
+              onError={() => onPhotoError(uri)}
             />
           </Pressable>
         ))}
@@ -146,6 +149,13 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
   // Bumped after a report or block so the page re-checks whether the review is hidden.
   const [, setSafetyVersion] = useState(0);
   const loadedIdRef = useRef<string | null>(null);
+  // A photo that can't load leaves the page and the full-screen viewer; the next read tries again.
+  const [failedPhotos, setFailedPhotos] = useState<readonly string[]>([]);
+  const handlePhotoError = useCallback(
+    (url: string) =>
+      setFailedPhotos((current) => (current.includes(url) ? current : [...current, url])),
+    [],
+  );
 
   // Loads on focus, so an edit made elsewhere (the dish page) shows on Back. Only the first
   // load (or a retry) shows the skeleton; a refocus refreshes in place.
@@ -160,6 +170,8 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           if (cancelled) return;
           loadedIdRef.current = reviewId;
           setEntry(found);
+          setFailedPhotos([]);
+          setViewerIndex(null);
           setState("done");
         })
         .catch((error: unknown) => {
@@ -199,6 +211,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
   });
 
   const review = entry?.review;
+  const photos = review?.photos.filter((url) => !failedPhotos.includes(url)) ?? [];
   const portfolioLabels = useReviewPortfolioLabels(review ? [review.id] : []);
   const portfolioLabel = review ? portfolioLabels.get(review.id) : undefined;
   const hidden = review && isContentHiddenForSession({ id: review.id, authorId: review.authorId });
@@ -386,8 +399,12 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           </View>
         ) : null}
 
-        {review.photos.length > 0 ? (
-          <ReviewPhotoHero photos={review.photos} onOpen={setViewerIndex} />
+        {photos.length > 0 ? (
+          <ReviewPhotoHero
+            photos={photos}
+            onOpen={setViewerIndex}
+            onPhotoError={handlePhotoError}
+          />
         ) : null}
 
         {/* The stars (read-only, 14pt) and, on someone else's review, the like. */}
@@ -504,10 +521,11 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
           />
         )}
       </View>
-      {viewerIndex !== null ? (
+      {viewerIndex !== null && photos.length > 0 ? (
         <ReviewPhotoViewer
-          photos={review.photos}
+          photos={photos}
           initialIndex={viewerIndex}
+          onPhotoError={handlePhotoError}
           label={`${entry.dishName} review`}
           onClose={() => setViewerIndex(null)}
         />
