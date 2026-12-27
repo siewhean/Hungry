@@ -5,6 +5,13 @@ import { formatDietaryFlag, orderDietaryFlags } from "@/features/detail/dietaryL
 export const HOME_CHEAP_PRICE_LIMIT = 5;
 const DIETARY_CHIP_LABEL_COUNT = 2;
 
+/** The highest price the cheap chip lets through: the diner's own dish budget, or under S$5. */
+export function cheapChipMaxPrice(maxDishBudget?: number | null): number {
+  return typeof maxDishBudget === "number" && Number.isFinite(maxDishBudget) && maxDishBudget > 0
+    ? maxDishBudget
+    : HOME_CHEAP_PRICE_LIMIT - 0.01;
+}
+
 /**
  * The saved needs in words ("Halal · Vegetarian +1", or "Beef free"): halal and vegetarian
  * first, with a count for the rest. Empty when none are saved.

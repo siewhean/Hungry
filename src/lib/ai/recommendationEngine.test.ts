@@ -368,3 +368,17 @@ test("before a palate is set, the server's better meal picks lead", () => {
     ["meal-2", "meal-0", "meal-1"],
   );
 });
+
+test("a dish outside the feed is judged by its own dietary flags, and unknown flags are never safe", () => {
+  const dishes = ["halal", "plain", "unknown"].map((id) => makeDish({ id, name: `${id} rice` }));
+  const [halal, plain, unknown] = dishes.map(makeBite);
+  const page: Bite[] = [
+    { ...halal, dietaryFlags: ["halal"] },
+    { ...plain, dietaryFlags: [] },
+    { ...unknown, dietaryFlags: undefined },
+  ];
+  const options = { tasteVector: NEUTRAL_TASTE_VECTOR, dietaryFlags: ["halal" as const] };
+  const shown = (bites: Bite[]) => bites.map((bite) => bite.dishId);
+  assert.deepEqual(shown(recommendBites(page, new Map(), options).bites), ["halal"]);
+  assert.deepEqual(shown(rankEndlessPageBites(page, [], new Map(), options)), ["halal"]);
+});

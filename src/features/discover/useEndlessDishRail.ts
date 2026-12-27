@@ -17,6 +17,8 @@ type RailState = {
   pages: Bite[][];
   cursor?: string;
   done: boolean;
+  /** The last page could not be read; `retry` asks for it again. */
+  failed?: boolean;
 };
 
 /**
@@ -70,8 +72,8 @@ export function useEndlessDishRail(request: Omit<CatalogPageRequest, "cursor" | 
         // Stop here: the rail keeps what it has instead of retrying in a loop.
         setState((latest) =>
           latest?.key === key
-            ? { ...latest, done: true }
-            : { key, bites: [], pages: [], done: true },
+            ? { ...latest, done: true, failed: true }
+            : { key, bites: [], pages: [], done: true, failed: true },
         );
       })
       .finally(() => {
@@ -82,13 +84,25 @@ export function useEndlessDishRail(request: Omit<CatalogPageRequest, "cursor" | 
       });
   }, [key]);
 
+  /** Reads the page that failed once more, only when the diner asks for it. */
+  const retry = useCallback(() => {
+    const prior = stateRef.current;
+    if (!prior?.failed || prior.key !== key) return;
+    const reopened = { ...prior, done: false, failed: false };
+    stateRef.current = reopened;
+    setState(reopened);
+    loadMore();
+  }, [key, loadMore]);
+
   const activeState = state && state.key === key ? state : null;
   const bites = activeState ? activeState.bites : EMPTY;
   const pages = activeState ? activeState.pages : EMPTY_PAGES;
   const hasMore = Boolean(key) && !activeState?.done && bites.length < ENDLESS_RAIL_MAX;
   const isLoadingMore = Boolean(key && loadingKey === key);
 
-  return { bites, pages, loadMore, isLoadingMore, hasMore };
+  const hasFailed = Boolean(activeState?.failed);
+
+  return { bites, pages, loadMore, isLoadingMore, hasMore, hasFailed, retry };
 }
 
 const EMPTY: Bite[] = [];

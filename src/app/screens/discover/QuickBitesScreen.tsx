@@ -54,8 +54,8 @@ import { sanitizeSearchQuery } from "@/lib/security/inputSanitization";
 import { reportError } from "@/lib/monitoring/reportError";
 import { groupBitesByStall, type QuickBiteStallItem } from "@/features/discover/stallGroups";
 import {
-  BUDGET_PRICE_CEILING,
   TOP_RATED_MIN_RATING,
+  TOP_RATED_MIN_REVIEWS,
   getDiscoverBiteCollection,
   getDiscoverBiteDistance,
   getDiscoverBites,
@@ -70,6 +70,7 @@ import { useEndlessDishRail, useStablePageOrder } from "@/features/discover/useE
 import { getMealSlotMeta, type MealSlot } from "@/features/discover/mealTime";
 import { bitesForMealPeriod } from "@/features/discover/personalRails";
 import { resolveFoodOpenness } from "@/lib/ai/exploration";
+import { buildFoodHistory } from "@/lib/ai/foodHistory";
 import { appendRankedPages, recommendBites } from "@/lib/ai/recommendationEngine";
 import type { DishDetail } from "@/types/domain";
 
@@ -258,7 +259,7 @@ export const COLLECTION_COPY: Record<
     emptyBody: "Try another filter or search for a dish.",
   },
   budget: {
-    title: "Budget Under S$8",
+    title: "Budget up to S$8",
     placeholder: "Find budget dishes...",
     emptyTitle: "No budget dishes found nearby",
     emptyBody: "Try another filter or search for a dish.",
@@ -270,6 +271,11 @@ export const COLLECTION_COPY: Record<
     emptyBody: "Try another filter or search for a dish.",
   },
 };
+
+/** The list keeps to the diner's own dish budget, so its title names that amount. */
+function budgetTitle(ceiling: number) {
+  return `Budget up to S$${Number.isInteger(ceiling) ? ceiling : ceiling.toFixed(2)}`;
+}
 
 export function QuickBitesScreen() {
   const navigation = useNavigation<RootNavigation>();
@@ -302,6 +308,12 @@ export function QuickBitesScreen() {
   const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
   const userBudgetCeiling = resolveUserBudgetRailCeiling(maxDishBudget);
   const foodOpenness = useProfileStore((state) => resolveFoodOpenness(state.profile.tasteProfile));
+  // Dishes marked "Not for me" stay hidden here too, as on Home.
+  const foodHistoryRows = useProfileStore((state) => state.foodHistory);
+  const dismissedDishIds = useMemo(
+    () => buildFoodHistory(foodHistoryRows).dismissedDishIds,
+    [foodHistoryRows],
+  );
   const collection: DiscoverCollection = route.params?.collection ?? "quickBites";
   const mealPeriod = route.params?.mealPeriod;
   const handoff = useMemo(
@@ -325,7 +337,9 @@ export function QuickBitesScreen() {
         placeholder: `Find ${mealMeta.railTitle.toLowerCase()}...`,
         emptyTitle: `No ${mealMeta.railTitle.toLowerCase()} found nearby`,
       }
-    : COLLECTION_COPY[collection];
+    : collection === "budget"
+      ? { ...COLLECTION_COPY.budget, title: budgetTitle(userBudgetCeiling) }
+      : COLLECTION_COPY[collection];
 
   const isSupabaseDataSource = getServiceProvider().mode === "supabase";
   // Mock and Excel builds fill in from the local data; live builds never read it (HOME-X7).
@@ -415,9 +429,18 @@ export function QuickBitesScreen() {
   }, [currentLocation, fallbackBites, isSupabaseDataSource, manualLocation, reloadKey, seedBites]);
 
   const endlessRequest = useMemo(() => {
-    if (handoff?.endlessRequest !== undefined) return handoff.endlessRequest;
+    // The saved needs are asked for here too, so pages come back full of dishes that fit.
+    const handoffRequest = handoff?.endlessRequest;
+    if (handoffRequest !== undefined) {
+      if (!handoffRequest || dietaryPreferences.length === 0) return handoffRequest;
+      const dietaryFlags = [
+        ...new Set([...(handoffRequest.dietaryFlags ?? []), ...dietaryPreferences]),
+      ];
+      return { ...handoffRequest, dietaryFlags };
+    }
     if (!isSupabaseDataSource) return null;
     const base = {
+      ...(dietaryPreferences.length > 0 ? { dietaryFlags: dietaryPreferences } : {}),
       coordinate: {
         latitude: currentLocation.latitude,
         longitude: currentLocation.longitude,
@@ -438,7 +461,15 @@ export function QuickBitesScreen() {
       return { ...base, sort: "quality" as const, maxPrice: userBudgetCeiling };
     }
     return { ...base, sort: "quality" as const };
-  }, [collection, currentLocation, handoff, isSupabaseDataSource, mealMeta, userBudgetCeiling]);
+  }, [
+    collection,
+    currentLocation,
+    dietaryPreferences,
+    handoff,
+    isSupabaseDataSource,
+    mealMeta,
+    userBudgetCeiling,
+  ]);
 
   const endlessRail = useEndlessDishRail(endlessRequest);
   const hawkerEndlessRequest = useMemo(() => {
@@ -452,9 +483,17 @@ export function QuickBitesScreen() {
       radiusMeters: DISCOVER_AREA_RADIUS_METERS,
       sort: "quality" as const,
       buildingTypes: ["hawker_centre", "coffeeshop", "food_court"],
+      ...(dietaryPreferences.length > 0 ? { dietaryFlags: dietaryPreferences } : {}),
       ...(collection === "budget" ? { maxPrice: userBudgetCeiling } : {}),
     };
-  }, [collection, currentLocation, isSupabaseDataSource, mealPeriod, userBudgetCeiling]);
+  }, [
+    collection,
+    currentLocation,
+    dietaryPreferences,
+    isSupabaseDataSource,
+    mealPeriod,
+    userBudgetCeiling,
+  ]);
   const hawkerEndlessRail = useEndlessDishRail(hawkerEndlessRequest);
   const [maxScrolledIndex, setMaxScrolledIndex] = useState(0);
   const quickBiteDishMap = useMemo(() => {
@@ -470,7 +509,9 @@ export function QuickBitesScreen() {
   const filterPeriod = mealPeriod === "supper" ? "lateNight" : mealPeriod;
 
   const baseBites = useMemo(() => {
-    const all = getDiscoverBiteCollection(collection, bites, dishLookup, venueHours);
+    const all = getDiscoverBiteCollection(collection, bites, dishLookup, venueHours, {
+      budgetCeiling: userBudgetCeiling,
+    });
     const baseCategoryPool = filterPeriod ? bitesForMealPeriod(all, filterPeriod) : all;
     const rankedArea = recommendBites(baseCategoryPool, quickBiteDishMap, {
       tasteVector,
@@ -506,6 +547,7 @@ export function QuickBitesScreen() {
     seedBites,
     sessionSeed,
     tasteVector,
+    userBudgetCeiling,
     venueHours,
   ]);
 
@@ -513,7 +555,10 @@ export function QuickBitesScreen() {
     (page: readonly Bite[]) => {
       let filtered = page;
       if (collection === "editorChoice") {
-        filtered = filtered.filter((bite) => bite.rating >= TOP_RATED_MIN_RATING);
+        filtered = filtered.filter(
+          (bite) =>
+            bite.rating >= TOP_RATED_MIN_RATING && bite.cravingCount >= TOP_RATED_MIN_REVIEWS,
+        );
       } else if (collection === "budget") {
         filtered = filtered.filter((bite) => bite.price > 0 && bite.price <= userBudgetCeiling);
       } else if (collection === "trending") {
@@ -547,11 +592,12 @@ export function QuickBitesScreen() {
         mealPeriod: filterPeriod,
         recentImpressions,
         reserveFresh: false,
-      }),
+      }).filter((bite) => !dismissedDishIds.has(bite.dishId)),
     [
       baseBites,
       coursePolicy,
       dietaryPreferences,
+      dismissedDishIds,
       quickBiteDishMap,
       foodOpenness,
       filterPeriod,
@@ -701,7 +747,10 @@ export function QuickBitesScreen() {
   );
   const shownCount = mode === "dishes" ? filteredBites.length : stallRows.length;
   const [one, many] = mode === "dishes" ? ["dish", "dishes"] : ["stall", "stalls"];
-  const countSuffix = mode === "dishes" && endlessRail.hasMore ? "+" : "";
+  const hasMorePages = endlessRail.hasMore || hawkerEndlessRail.hasMore;
+  const isLoadingPage = endlessRail.isLoadingMore || hawkerEndlessRail.isLoadingMore;
+  const hasFailedPage = endlessRail.hasFailed || hawkerEndlessRail.hasFailed;
+  const countSuffix = hasMorePages ? "+" : "";
   const summary = isLoading
     ? collectionCopy.title
     : `${collectionCopy.title} · ${shownCount}${countSuffix} ${shownCount === 1 ? one : many}`;
@@ -802,7 +851,7 @@ export function QuickBitesScreen() {
           onScroll={handleListScroll}
           scrollEventThrottle={250}
           onEndReached={
-            mode === "dishes" && (endlessRail.hasMore || hawkerEndlessRail.hasMore)
+            hasMorePages
               ? () => {
                   if (endlessRail.hasMore) endlessRail.loadMore();
                   if (hawkerEndlessRail.hasMore) hawkerEndlessRail.loadMore();
@@ -813,16 +862,31 @@ export function QuickBitesScreen() {
           contentContainerStyle={{ paddingBottom: insets.bottom + spacing[6] }}
           showsVerticalScrollIndicator={false}
           ListFooterComponent={
-            mode === "dishes" && endlessRail.isLoadingMore ? (
+            // An empty list shows the skeleton while a page loads; this note is for a list with rows.
+            isLoadingPage && shownCount > 0 ? (
               <View style={{ paddingVertical: spacing[4], alignItems: "center" }}>
                 <AppText tone="muted" variant="bodySmall">
-                  Loading more dishes...
+                  Loading more {many}...
                 </AppText>
+              </View>
+            ) : hasFailedPage && !loadFailed ? (
+              <View style={{ paddingVertical: spacing[4], alignItems: "center", gap: spacing[2] }}>
+                <AppText tone="muted" variant="bodySmall">
+                  {`Couldn't load more ${many}`}
+                </AppText>
+                <Button
+                  label="Try again"
+                  variant="secondary"
+                  onPress={() => {
+                    endlessRail.retry();
+                    hawkerEndlessRail.retry();
+                  }}
+                />
               </View>
             ) : null
           }
           ListEmptyComponent={
-            isLoading ? (
+            isLoading || (isLoadingPage && !loadFailed) ? (
               <QuickBitesLoadingGrid itemWidth={itemWidth} />
             ) : (
               <View

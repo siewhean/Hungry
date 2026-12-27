@@ -7,6 +7,7 @@
  *  - A match percentage is shown only when both the profile and the dish tags can be trusted.
  * The screen passes what it already holds; nothing here reads a service or a store.
  */
+import { normalizeFoodType } from "@/lib/ai/foodHistory";
 import { isNeutralTasteVector } from "@/lib/ai/tasteEngine";
 import { VERIFIED_TASTE_CONFIDENCE } from "@/lib/ai/tasteTrust";
 import type { Bite } from "@/lib/services/types";
@@ -101,24 +102,29 @@ export function activeMutedFoodTypes(
   return muted.filter((item) => item.until > now);
 }
 
+type FoodTypeFeedback = {
+  mutedFoodTypes: ReadonlySet<string>;
+  foodTypeOf: (dishId: string) => string | undefined;
+};
+
+/** True for a dish of a food type the diner asked to see less of. */
+export function isMutedBite(bite: Bite, options: FoodTypeFeedback): boolean {
+  // A catalogue dish is not in the feed, so its own label says what food it is.
+  const foodType = options.foodTypeOf(bite.dishId) ?? normalizeFoodType(bite.foodTypeTag);
+  return foodType !== undefined && options.mutedFoodTypes.has(foodType);
+}
+
 /**
  * Takes hidden dishes out of a rail and moves muted food types to its end. Nothing else
  * changes order, and a muted dish is demoted rather than removed: "show less" is not "never".
  */
 export function applyFeedbackToBites(
   bites: readonly Bite[],
-  options: {
-    dismissedDishIds: ReadonlySet<string>;
-    mutedFoodTypes: ReadonlySet<string>;
-    foodTypeOf: (dishId: string) => string | undefined;
-  },
+  options: FoodTypeFeedback & { dismissedDishIds: ReadonlySet<string> },
 ): Bite[] {
   const kept = bites.filter((bite) => !options.dismissedDishIds.has(bite.dishId));
   if (options.mutedFoodTypes.size === 0) return kept;
-  const isMuted = (bite: Bite) => {
-    const foodType = options.foodTypeOf(bite.dishId);
-    return foodType !== undefined && options.mutedFoodTypes.has(foodType);
-  };
+  const isMuted = (bite: Bite) => isMutedBite(bite, options);
   return [...kept.filter((bite) => !isMuted(bite)), ...kept.filter(isMuted)];
 }
 

@@ -61,6 +61,14 @@ export const INTENT_CHIPS: readonly {
   ...CATEGORY_CHIP_IDS.map((id) => ({ id, label: getHomeCategory(id).chipLabel })),
 ] as const;
 
+/** What a chip reads from a dish: a feed dish, or a catalogue card with the same facts. */
+export type ChipDish = Pick<
+  DishDetail,
+  "name" | "venueId" | "venueName" | "dietaryFlags" | "tasteVector" | "price" | "foodTypeTag"
+> &
+  Partial<Pick<DishDetail, "tasteTags" | "priceRange">> &
+  Pick<DishDetail, "availabilityFlags">;
+
 type UseDiscoverFiltersOptions = {
   /** Opening hours of a stall, for the late-night chip. */
   getVenueHours: (venueId?: string) => string | undefined;
@@ -212,7 +220,7 @@ export function useDiscoverFilters({
     ],
   );
   const matchesDiscoverChipSelection = useCallback(
-    (dish?: DishDetail, textParts: string[] = []) => {
+    (dish?: ChipDish, textParts: string[] = []) => {
       if (!deferredDiscoverChipSet.size) {
         return true;
       }
@@ -225,7 +233,7 @@ export function useDiscoverFilters({
         cachedHaystack = [
           dish?.name,
           dish?.venueName,
-          dish?.tasteTags.join(" "),
+          dish?.tasteTags?.join(" "),
           dish?.priceRange,
           ...textParts,
         ]

@@ -472,6 +472,16 @@ function diversifyCandidates(
   return result;
 }
 
+/** The dish decides; without it the bite's own confirmed flags do. Unknown is never safe. */
+function isBiteSafe(
+  bite: Bite,
+  dish: DishDetail | undefined,
+  dietaryFlags: DietaryFlag[],
+): boolean {
+  const known = dish?.dietaryFlags ?? bite.dietaryFlags;
+  return known ? isDishSafe({ dietaryFlags: known }, dietaryFlags) : false;
+}
+
 /**
  * Ranks and diversifies bites for a diner based on their 6-axis taste profile,
  * liked-dish affinity, dietary safety, meal-period context, 48h impression fatigue,
@@ -490,10 +500,7 @@ export function recommendBites(
   const dietaryFlags = options.dietaryFlags ?? [];
   const safeBites =
     dietaryFlags.length > 0
-      ? bites.filter((bite) => {
-          const dish = dishById.get(bite.dishId);
-          return dish ? isDishSafe(dish, dietaryFlags) : false;
-        })
+      ? bites.filter((bite) => isBiteSafe(bite, dishById.get(bite.dishId), dietaryFlags))
       : [...bites];
 
   const hasPalate = hasPersonalTasteProfile(options.tasteVector);
@@ -656,10 +663,7 @@ export function rankEndlessPageBites(
   const dietaryFlags = options.dietaryFlags ?? [];
   const safeFresh =
     dietaryFlags.length > 0
-      ? fresh.filter((bite) => {
-          const dish = dishById.get(bite.dishId);
-          return dish ? isDishSafe(dish, dietaryFlags) : false;
-        })
+      ? fresh.filter((bite) => isBiteSafe(bite, dishById.get(bite.dishId), dietaryFlags))
       : fresh;
 
   if (safeFresh.length === 0) return [];

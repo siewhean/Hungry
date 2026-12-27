@@ -233,3 +233,19 @@ function createBite(overrides: Partial<Bite>): Bite {
     ...overrides,
   };
 }
+
+test("the Budget rail keeps to the diner's own ceiling and leaves unknown prices out", () => {
+  const bites = [0, 4, 11, 12, 13].map((price) =>
+    createBite({ id: `b${price}`, dishId: `d${price}`, dishName: `Rice ${price}`, price }),
+  );
+  const { budget } = getDiscoverBiteCollections(
+    bites,
+    { getDishById: () => undefined },
+    () => undefined,
+    { budgetCeiling: 12 },
+  );
+  assert.deepEqual(
+    budget.map((bite) => bite.price).sort((a, b) => a - b),
+    [4, 11, 12],
+  );
+});

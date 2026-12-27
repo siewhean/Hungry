@@ -179,3 +179,15 @@ test("a match percentage needs a trusted profile and confident dish tags", () =>
   assert.equal(shouldShowMatchPercent({ profileTrusted: true, dishConfidence: 0.69 }), false);
   assert.equal(shouldShowMatchPercent({ profileTrusted: false, dishConfidence: 1 }), false);
 });
+
+test("a catalogue dish the feed does not know is muted by its own food type", () => {
+  const rail = applyFeedbackToBites([{ ...bite("a"), foodTypeTag: "Laksa" }, bite("b")], {
+    dismissedDishIds: new Set(),
+    mutedFoodTypes: new Set(["laksa"]),
+    foodTypeOf: () => undefined,
+  });
+  assert.deepEqual(
+    rail.map((item) => item.dishId),
+    ["b", "a"],
+  );
+});

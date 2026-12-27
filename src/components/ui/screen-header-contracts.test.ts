@@ -698,7 +698,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /quickBites: imagePriorityBites/);
   assert.match(
     discoverBites,
-    /budget: sortBudgetBitesByDishPriority\(\s*bitesWithImages\.filter\(\(bite\) => bite\.price < BUDGET_PRICE_CEILING\)/,
+    /budget: sortBudgetBitesByDishPriority\(\s*bitesWithImages\.filter\(isBudget\)/,
   );
   // Top rated needs a rating and some reviews behind it.
   assert.match(
@@ -713,7 +713,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /const lateNight = syncedBites/);
   assert.match(
     quickBites,
-    /getDiscoverBiteCollection\(collection, bites, dishLookup, venueHours\)/,
+    /getDiscoverBiteCollection\(collection, bites, dishLookup, venueHours, \{\s*budgetCeiling: userBudgetCeiling/,
   );
   // The footer carousel repeated the grid above it.
   assert.doesNotMatch(quickBites, /renderFoodCarousel|carousel-\$\{bite\.id\}/);

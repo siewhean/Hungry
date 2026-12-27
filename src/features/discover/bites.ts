@@ -342,6 +342,7 @@ export function searchResultToDiscoverBite(result: SearchResult, index: number):
     ...(dish.course ? { course: dish.course } : {}),
     ...(dish.cuisineTags?.length ? { cuisineTags: dish.cuisineTags } : {}),
     ...(dish.buildingType ? { buildingType: dish.buildingType } : {}),
+    dietaryFlags: dish.dietaryFlags,
     expiresAt: new Date(new Date(createdAt).getTime() + 24 * 60 * 60 * 1000).toISOString(),
     createdAt,
     distanceMeters: dish.distanceMeters,
@@ -366,11 +367,15 @@ export async function getDiscoverFeedBites(options: {
     radiusMeters: options.radiusMeters,
     limit: DISCOVER_FEED_LIMIT,
   });
+  const areFlagsConfirmed = !feed?.isFallback && !feed?.needsEnrichment;
   const hoursByVenueId = new Map(
     (feed?.venues ?? []).map((venue) => [venue.id, venue.operatingHours] as const),
   );
   return {
-    bites: keepMealDishes(feed?.results ?? [], ({ dish }) => dish).map(searchResultToDiscoverBite),
+    bites: keepMealDishes(feed?.results ?? [], ({ dish }) => dish)
+      .map(searchResultToDiscoverBite)
+      // As on Home: a saved or half-read feed cannot confirm what is in a dish.
+      .map((bite) => (areFlagsConfirmed ? bite : { ...bite, dietaryFlags: [] })),
     venueHours: (venueId) => hoursByVenueId.get(venueId) || undefined,
     isFallback: Boolean(feed?.isFallback),
   };
@@ -415,8 +420,9 @@ export function getDiscoverBiteCollection(
   bites: Bite[] = getDiscoverBites(),
   repository: DiscoverDishLookup = getDataRepository(),
   venueHours?: VenueHoursLookup,
+  options: { budgetCeiling?: number } = {},
 ) {
-  return getDiscoverBiteCollections(bites, repository, venueHours)[collection];
+  return getDiscoverBiteCollections(bites, repository, venueHours, options)[collection];
 }
 
 /** Bites from this building first; both groups keep their order. */
@@ -432,9 +438,15 @@ export function getDiscoverBiteCollections(
   bites: Bite[] = getDiscoverBites(),
   repository: DiscoverDishLookup = getDataRepository(),
   venueHours: VenueHoursLookup = (venueId) => repository.getVenueById?.(venueId)?.operatingHours,
-  options: { preferBuildingId?: string } = {},
+  /** `budgetCeiling` is the most a Budget dish may cost for this diner (their own dish budget). */
+  options: { preferBuildingId?: string; budgetCeiling?: number } = {},
 ): DiscoverBiteCollections {
-  const collections = buildDiscoverBiteCollections(bites, repository, venueHours);
+  const collections = buildDiscoverBiteCollections(
+    bites,
+    repository,
+    venueHours,
+    options.budgetCeiling,
+  );
   const { preferBuildingId } = options;
   if (!preferBuildingId) return collections;
   return {
@@ -450,7 +462,12 @@ function buildDiscoverBiteCollections(
   bites: Bite[],
   repository: DiscoverDishLookup,
   venueHours: VenueHoursLookup,
+  budgetCeiling?: number,
 ): DiscoverBiteCollections {
+  const isBudget = (bite: Bite) =>
+    budgetCeiling === undefined
+      ? bite.price < BUDGET_PRICE_CEILING
+      : bite.price > 0 && bite.price <= budgetCeiling;
   const syncedBites = bites.map((bite) => {
     const dish = repository.getDishById(bite.dishId);
     if (!dish) {
@@ -506,9 +523,8 @@ function buildDiscoverBiteCollections(
   return {
     // Every dish near the diner, photos first. The rail is called "Near you".
     quickBites: imagePriorityBites,
-    budget: sortBudgetBitesByDishPriority(
-      bitesWithImages.filter((bite) => bite.price < BUDGET_PRICE_CEILING),
-      (dishId) => repository.getDishById(dishId),
+    budget: sortBudgetBitesByDishPriority(bitesWithImages.filter(isBudget), (dishId) =>
+      repository.getDishById(dishId),
     ),
     // A rating only counts with some reviews behind it: one 5-star review is not "top rated".
     editorChoice: sortBitesByImagePriority(
