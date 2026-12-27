@@ -482,12 +482,12 @@ fusion western cuisine	140169	Hawker
 px chicken rice mr1	529889	Hawker
 tenderbest	820322	Hawker
 amigo s	640221	Hawker
-ban mian fish soup s3 fork & spoon woodlands mart	730768	Hawker
+ban mian fish soup fork & spoon woodlands mart	730768	Hawker
 original vadai	069111	Hawker
 jollibee	528553	Hawker
 jollibee	757012	Hawker
 jollibee	577218	Hawker
-fitra chicken rice s8 food dynasty lazada one	189554	Hawker
+fitra chicken rice food dynasty lazada one	189554	Hawker
 shiok	738547	Hawker
 tenderbest	571514	Hawker
 fusion western cuisine	650155	Hawker
@@ -530,20 +530,20 @@ amigo s	823421	Hawker
 ace western mr2 foodgle hub ite college west	688236	Hawker
 haji m n shahul hameed marketing	210665	Hawker
 kopi & tarts	018961	Hawker
-a po hokkien mee s9 food junction lot one	689812	Hawker
+a po hokkien mee food junction lot one	689812	Hawker
 spize asian kitchen	469512	Hawker
 spize continental kitchen	469516	Hawker
 toko ngopi	760925	Hawker
 mini wok mr3 fork & spoon woodlands mart	730768	Hawker
-fire western n grill s18 foodjunction lot one	689812	Hawker
+fire western n grill foodjunction lot one	689812	Hawker
 quench	689812	Hawker
 tenderbest	601267	Hawker
-156 japanese korean s5 coffee & tea yishun	760156	Hawker
+156 japanese korean coffee & tea yishun	760156	Hawker
 carrot cake	671524	Hawker
 fishball noodle	402001	Hawker
 chicky fun	807011	Hawker
 bara bara	820108	Hawker
-indonesian cuisine s8 east delight ite college east	486047	Hawker
+indonesian cuisine east delight ite college east	486047	Hawker
 munchi pancakes	677632	Hawker
 hotto neko	599489	Hawker
 beradik western cuisine	641638	Hawker
@@ -554,13 +554,13 @@ dou	640498	Hawker
 kaki makan	819665	Hawker
 western food	529757	Hawker
 mari mari seafood mr5	737859	Hawker
-nasi lemak & economic noodles s2 tuan tuan & puan puan	738343	Hawker
+nasi lemak & economic noodles tuan tuan & puan puan	738343	Hawker
 chicken rice	738343	Hawker
-ok chicken rice & humfull prawn laksa s6 broadway marsiling lane	730019	Hawker
+ok chicken rice & humfull prawn laksa broadway marsiling lane	730019	Hawker
 uncle penyet	828629	Hawker
-nasi lada house of pepper rice stall 5 kedai kopi 108 ang mo kio	560108	Hawker
+nasi lada house of pepper rice kedai kopi 108 ang mo kio	560108	Hawker
 tenderbest	520827	Hawker
-97 nasi lemak s3 senja hawker centre	677632	Hawker
+97 nasi lemak senja hawker centre	677632	Hawker
 abang gemuk	650506	Hawker
 abang gemuk	670547	Hawker
 abang gemuk	640496	Hawker
@@ -573,7 +573,7 @@ fatty bom bom sizzle	823273	Hawker
 fatty bom bom sizzle	730167	Hawker
 fatty bom bom	532365	Hawker
 fatty bom bom	460209	Hawker
-fatty bom bom s3 grains & hops 494 tampines	523494	Hawker
+fatty bom bom grains & hops 494 tampines	523494	Hawker
 fatty bom bom	120325	Hawker
 fatty bom bom	790455	Hawker
 fatty bom bom	680145	Hawker
@@ -591,59 +591,59 @@ munchi pancakes	544829	Hawker
 munchi pancakes	528523	Hawker
 fusion western cuisine	750361	Hawker
 thai makan	119074	Hawker
-lim s yong tau foo s6 kopitiam fairprice hub	629117	Hawker
-yong tau foo s1 kopitiam mbfc	018982	Hawker
-salbiah malay stall s5 teban market place food centre	601037	Hawker
+lim s yong tau foo kopitiam fairprice hub	629117	Hawker
+yong tau foo kopitiam mbfc	018982	Hawker
+salbiah malay stall teban market place food centre	601037	Hawker
 ok chicken rice & humfull prawn laksa	161051	Hawker
-bbq chicken wing & western cuisine s69 kopitiam lau pa sat	048582	Hawker
+bbq chicken wing & western cuisine kopitiam lau pa sat	048582	Hawker
 ok chicken rice & humfull prawn laksa	530932	Hawker
 cik lim yong tau foo mr3	486038	Hawker
 munchi pancakes	538767	Hawker
 indian food	640456	Hawker
 good day	599489	Hawker
-nasi lada house of pepper rice stall 8 kedai kopi 925 yishun	760925	Hawker
+nasi lada house of pepper rice kedai kopi 925 yishun	760925	Hawker
 western cuisine	567720	Hawker
 5 western	380005	Hawker
 nenek recipe indonesian grill & bbq mr2	618642	Hawker
-fusion western cuisine s5 food hub bangkit	670257	Hawker
+fusion western cuisine	670257	Hawker
 munchi pancakes	520248	Hawker
 chicky fun	169608	Hawker
 uncle penyet	650233	Hawker
 sinar seafood	650376	Hawker
 sinar seafood	560108	Hawker
-tenderbest s9 ff 419 f&b	520419	Hawker
+tenderbest	520419	Hawker
 tenderbest	650376	Hawker
 toko ngopi	650376	Hawker
 munchi pancakes	648202	Hawker
 wingstop	349328	Hawker
 fried rice story	540330	Hawker
 tasty wok	460209	Hawker
-fitra chicken rice s10 food junction westgate	608532	Hawker
+fitra chicken rice food junction westgate	608532	Hawker
 sri bistari seafood	757387	Hawker
 hot & cold drink stall	757387	Hawker
 ah tas muffins	555945	Hawker
 guan kee seafood	229495	Hawker
 cik lim yong tau foo mr4 kopitiam amk hub	569933	Hawker
-maxwell chicken rice stall 39	756973	Hawker
+maxwell chicken rice	756973	Hawker
 domino s pizza	528553	Hawker
 ayam penyet yb	648202	Hawker
-haus ban mian s8 cantine paya lebar square	409051	Hawker
+haus ban mian cantine paya lebar square	409051	Hawker
 spize beverages	469516	Hawker
 telur thai	529510	Hawker
 subway	819642	Hawker
 rasa sayang rasa sayang	648202	Hawker
 abang nasi goreng	730676	Hawker
-add more mala hot pot stall 49	756973	Hawker
+add more mala hot pot	756973	Hawker
 kamala express	650376	Hawker
 jing house yong tau foo	510258	Hawker
-ok chicken rice&humfull prawn laksa s4 252 foodcourt jurong east	600252	Hawker
-korean cuisine sanchon s3 kopitiam changi airport t4	819665	Hawker
+ok chicken rice&humfull prawn laksa 252 foodcourt jurong east	600252	Hawker
+korean cuisine sanchon kopitiam changi airport t4	819665	Hawker
 al madina famous prata corner	310233	Hawker
 al madina famous prata corner	140040	Hawker
 stt mr2	730326	Hawker
 fusion western cuisine	550326	Hawker
 1a heritage	120449	Hawker
-a po hokkien mee s6 kopitiam northpoint city	769098	Hawker
+a po hokkien mee kopitiam northpoint city	769098	Hawker
 fusion western	120449	Hawker
 sunbo chicken rice mr3 cookhouse whitesands	518457	Hawker
 munchi pancakes	540118	Hawker
@@ -668,32 +668,32 @@ hotto neko hotplate & bingsu	737907	Hawker
 shami banana leaf delights mr1	769098	Hawker
 beradik	569933	Hawker
 ok chicken rice&humfull prawn laksa mr8	151055	Hawker
-5 western s5 hzb canteen wave 9	757048	Hawker
+5 western	757048	Hawker
 nasi ayam	560728	Hawker
 local delights	560728	Hawker
-seabay delight wok delight s1 cantine corner admiralty place	731678	Hawker
+seabay delight wok delight cantine corner admiralty place	731678	Hawker
 seabay delights hokkien mee mr8 kopitiam changi airport t4	819665	Hawker
 jollibee k8 smart city kitchens bukit batok	659578	Hawker
 greentea rice	797650	Hawker
 d s hood mr1	751334	Hawker
 penyet kartini mr 1 kopitiam sengkang square	544829	Hawker
-hjh maimunah mini s4 koufu hq foodcourt	737859	Hawker
-hjh maimunah mini s2 kedai kopi yishun	760925	Hawker
+hjh maimunah mini koufu hq foodcourt	737859	Hawker
+hjh maimunah mini kedai kopi yishun	760925	Hawker
 hjh maimunah mini mr7 food junction westgate	608532	Hawker
 hjh maimunah mini mr1 kopitiam tampines mall	529510	Hawker
-ananas s1 padang house	769093	Hawker
+ananas padang house	769093	Hawker
 nasi lemak & noodles	738344	Hawker
-hong le korean & japanese s10 one two eat heartbeat bedok	469662	Hawker
+hong le korean & japanese	469662	Hawker
 beradik	518457	Hawker
-kampong delights mini wok s2 one two eat heartbeat bedok	469662	Hawker
+kampong delights mini wok one two eat heartbeat bedok	469662	Hawker
 mala wok	469662	Hawker
 hjh maimunah mini mr1 food republic city square mall	208539	Hawker
 alsa nasi padang	229899	Hawker
-san chon korean & japanese cuisine s7 koufu republic polytechnic	737907	Hawker
+san chon korean & japanese cuisine koufu republic polytechnic	737907	Hawker
 tenderbest	570280	Hawker
 anas bakery	769093	Hawker
 syed mr2	271006	Hawker
-cravy for crispy chicken s112 marketplace expo	486150	Hawker
+cravy for crispy chicken marketplace expo	486150	Hawker
 western cuisine	510258	Hawker
 beradik western	238839	Hawker
 canadian 2 for 1 pizza	397629	Hawker
@@ -704,27 +704,27 @@ ananas	689715	Hawker
 korean & japanese	680475	Hawker
 fried rice story	537476	Hawker
 sedap padi emas	119074	Hawker
-tenderbest stall 6 kedai kopi 925 yishun	760925	Hawker
+tenderbest kedai kopi 925 yishun	760925	Hawker
 el carbon	819643	Hawker
 smashed	819643	Hawker
 saffrons	528553	Hawker
 agor western	229899	Hawker
-ali s fry & grill mini wok western s5 koufu wisteria mall	768698	Hawker
+ali s fry & grill mini wok western koufu wisteria mall	768698	Hawker
 zhenghua yong tau foo	229899	Hawker
-mala hot pot stall 4	117275	Hawker
-dou stall 4	520824	Hawker
-haus fish & spinach soup s9 kopitiam changi airport t4	819665	Hawker
-seabay delight wok delight s14 kopitiam nuh main building	119074	Hawker
-haus ban mian s10 cantine pasir ris mall	519612	Hawker
+mala hot pot	117275	Hawker
+dou	520824	Hawker
+haus fish & spinach soup kopitiam changi airport t4	819665	Hawker
+seabay delight wok delight kopitiam nuh main building	119074	Hawker
+haus ban mian cantine pasir ris mall	519612	Hawker
 western food	469520	Hawker
 chicken duck rice & seafood	469520	Hawker
 shami banana leaf delights mr6	529509	Hawker
 rasa sayang chicken rice	120449	Hawker
 telur thai	730548	Hawker
-seabay delight wok delight s2 koufu woodlands health	737628	Hawker
+seabay delight wok delight koufu woodlands health	737628	Hawker
 quench	208539	Hawker
-kubis authentic korean cuisine s7 kopitiam northpoint city	769098	Hawker
-ampang yong tau foo s12 cantine pasir ris mall	519612	Hawker
+kubis authentic korean cuisine kopitiam northpoint city	769098	Hawker
+ampang yong tau foo cantine pasir ris mall	519612	Hawker
 ampang yong tau foo	169608	Hawker
 ampang yong tau foo	409051	Hawker
 ampang yong tau foo	518457	Hawker
@@ -734,53 +734,52 @@ y&h penyet	119074	Hawker
 tasty wok mr5	538766	Hawker
 tenderbest	510446	Hawker
 belinda s pancake	560341	Hawker
-halim s fish soup s3 food republic city square mall	208539	Hawker
-sumber ayam chicken rice s5 food republic city square mall	208539	Hawker
+halim s fish soup food republic city square mall	208539	Hawker
+sumber ayam chicken rice food republic city square mall	208539	Hawker
 jiak papa ban mian fish soup	737628	Hawker
 munchi pancakes	363202	Hawker
 munchi pancakes	540339	Hawker
-yes nasi kukus & nasi lemak s3 hzb canteen wave 9	757048	Hawker
-d s hood s129 marketplace expo	486150	Hawker
+yes nasi kukus & nasi lemak	757048	Hawker
+d s hood marketplace expo	486150	Hawker
 rindu rasa western	730548	Hawker
 funeatayampenyetxwesterncuisine mr3 koufusunplaza	757713	Hawker
-cik lim yong tau foo s8 boleh boleh harbourfront	099253	Hawker
-sunbo chicken rice s11 koufu kkwch	229899	Hawker
+cik lim yong tau foo boleh boleh harbourfront	099253	Hawker
+sunbo chicken rice koufu kkwch	229899	Hawker
 shock japanese cuisine	208539	Hawker
 ok chicken rice & humfull prawn laksa	760513	Hawker
 al madina famous prata corner	120449	Hawker
 97 nasi lemak	540339	Hawker
-sunbo chicken rice s6 koufu woodlands health	737628	Hawker
+sunbo chicken rice koufu woodlands health	737628	Hawker
 tenderbest	600132	Hawker
-brisket king beef noodles s4 food republic city square mall	208539	Hawker
+brisket king beef noodles food republic city square mall	208539	Hawker
 tenderbest	550237	Hawker
-happiness sunbo chicken rice s7 kopitiam ktph	768828	Hawker
-ann & kalsri chicken rice f&b s3 east gourmet ite college east	486047	Hawker
+happiness sunbo chicken rice kopitiam ktph	768828	Hawker
+ann & kalsri chicken rice f&b east gourmet ite college east	486047	Hawker
 sinar seafood mr2	760925	Hawker
 yong tau foo mr2	690127	Hawker
 seabay delight wok delight mr2 koufu sengkang community hospital	544835	Hawker
 seabay delight mini wok mr1 kopitiam ktph	768828	Hawker
 ok chicken rice & humfull prawn laksa	681160	Hawker
-ronda grill western cuisine s6 kopitiam ktph	768828	Hawker
-cik lim yong tau foo s8 kopitiam ktph	768828	Hawker
+ronda grill western cuisine kopitiam ktph	768828	Hawker
+cik lim yong tau foo kopitiam ktph	768828	Hawker
 hjh maimunah mini mr3 kopitiam compass one	545078	Hawker
 udang udang prawn mee mr4	737859	Hawker
 cinta chicken rice	545078	Hawker
 cinta hainanese chicken rice	819642	Hawker
 monster western express mr5	519612	Hawker
 monster western mr5	529509	Hawker
-beradik western cuisine s5 koufu tengah	690127	Hawker
+beradik western cuisine koufu tengah	690127	Hawker
 asam tree malay cuisine	768828	Hawker
 cik lim yong tau foo mr7 makan street imm	609601	Hawker
 delibowl	529510	Hawker
 406 western	520406	Hawker
 pepper lunch express	828761	Hawker
-hjh maimunah mini s5 koufu hq foodcourt	737859	Hawker
-super shiok nasi lemak s115 bedok market & food centre	460538	Hawker
-super shiok nasi lemak s13 bendemeer market & food centre	330029	Hawker
+super shiok nasi lemak bedok market & food centre	460538	Hawker
+super shiok nasi lemak bendemeer market & food centre	330029	Hawker
 dou	821431	Hawker
 swee heng 1989 classic	768828	Hawker
 texas lone star	519641	Hawker
-tenderbest s1 y418 coffee station yishun	760418	Hawker
+tenderbest	760418	Hawker
 terbaik ban mian congee	768828	Hawker
 sizzling hotplate	567720	Hawker
 tenderbest	541170	Hawker
@@ -793,20 +792,20 @@ kenny rogers express mr8	238895	Hawker
 al madina famous prata corner	650207	Hawker
 al madina famous prata corner	680803	Hawker
 rasa sayang rasa sayang mr3 yong li coffee station 105 canberra	750105	Hawker
-xiang lian korean cuisine s2 kopitiam ktph	768828	Hawker
+xiang lian korean cuisine kopitiam ktph	768828	Hawker
 sunbo chicken rice & ayam penyet	768698	Hawker
-seabay delight wok delight s11 cantine jurong point	648886	Hawker
+seabay delight wok delight cantine jurong point	648886	Hawker
 ok chicken rice & humfull prawn laksa mr2	737859	Hawker
-haus fish & spinach soup s11 kopitiam changi airport t3	819663	Hawker
+haus fish & spinach soup kopitiam changi airport t3	819663	Hawker
 telur thai	609601	Hawker
 lin xuan yong tau foo mr7	819665	Hawker
 seabay delight wok delight	208767	Hawker
-haus ban mian & spinach soup s1 koufu vhotel lavender	208767	Hawker
+haus ban mian & spinach soup koufu vhotel lavender	208767	Hawker
 pepper lunch express	238895	Hawker
 beradik western	819663	Hawker
-nasi kandar s8 kopitiam changi airport t4	819665	Hawker
+nasi kandar kopitiam changi airport t4	819665	Hawker
 nene chicken	460136	Hawker
-seabay delight wok delight s1 cantine northshore plaza ii	820418	Hawker
+seabay delight wok delight cantine northshore plaza ii	820418	Hawker
 monster western	828761	Hawker
 jom chicken rice	730548	Hawker
 ampang yong tau foo	544835	Hawker
@@ -827,12 +826,12 @@ wild west grills	138497	Hawker
 ritz s kitchen kitchen 14	648166	Hawker
 ommas jap & korean	141085	Hawker
 ok chicken rice & humfull prawn laksa	650323	Hawker
-fitra chicken rice s5 kopitiam nuh main building	119074	Hawker
+fitra chicken rice kopitiam nuh main building	119074	Hawker
 fitra hainanese chicken rice mr5 kopitiam parkway parade	449269	Hawker
 cik lim yong tau foo mr2	159964	Hawker
 nene chicken	600130	Hawker
 heritage grill	737628	Hawker
-homemade italian s58 tiong bahru market	168898	Hawker
+homemade italian tiong bahru market	168898	Hawker
 haus ban mian & spinach	731678	Hawker
 greentea rice	528523	Hawker
 5 western mr1 bgain eating house 121 hougang	530121	Hawker
@@ -982,7 +981,7 @@ sunbo express chicken rice bbq	569830	Hawker
 toppot mala hotpot grill fish	420002	Hawker
 abang 991 nasi padang	530991	Hawker
 abang 991 nasi padang	629117	Hawker
-makan by bay s9 satay by bay	018953	Hawker
+makan by bay satay by bay	018953	Hawker
 yummy sedap	760110	Hawker
 pho viet nam	098585	Hawker
 pho viet nam	738099	Hawker
@@ -1366,7 +1365,7 @@ daily fiesta	460204	Hawker
 happiness sunbo chicken rice	569933	Hawker
 happiness sunbo chicken rice	768867	Hawker
 hong le japan & korean cuisine	820418	Hawker
-fitra hainanese chicken rice s15 food republic 313 somerset	238895	Hawker
+fitra hainanese chicken rice food republic 313 somerset	238895	Hawker
 wingstop	757012	Hawker
 fitra chicken rice	529510	Hawker
 western food	389731	Hawker
@@ -1381,7 +1380,7 @@ yong tau foo	820681	Hawker
 modern grill seafood	229495	Hawker
 cik lim yong tau foo mr2	750133	Hawker
 fitra chicken rice	689812	Hawker
-fitra hainanese chicken rice s1 food republic wisma atria	238877	Hawker
+fitra hainanese chicken rice food republic wisma atria	238877	Hawker
 srisun prata com	640651	Hawker
 srisun prata com	640964	Hawker
 dim sum & chicken rice	640414	Hawker
@@ -1396,7 +1395,7 @@ hawkerman	120380	Hawker
 goh chew kee seafood	229495	Hawker
 crave	545078	Hawker
 crave	467360	Hawker
-fitra chicken rice s10 food market century square	529509	Hawker
+fitra chicken rice food market century square	529509	Hawker
 butternut	618499	Hawker
 amigo s	750365	Hawker
 amigo s	640651	Hawker
@@ -1419,18 +1418,18 @@ tenderbest	650292	Hawker
 tenderbest	680803	Hawker
 tenderbest	530246	Hawker
 tenderbest	730888	Hawker
-ali s fry & grill s7 koufu commonwealth	141088	Hawker
+ali s fry & grill koufu commonwealth	141088	Hawker
 my kampung chicken rice	730676	Hawker
 chicken rice & snacks	759775	Hawker
 ming yen bbq & seafood s67 &	048582	Hawker
 chicken rice	648886	Hawker
-ampang yong tau foo s5 food market century square	529509	Hawker
+ampang yong tau foo food market century square	529509	Hawker
 yong tau foo	738099	Hawker
 sinar malay seafood 456	640456	Hawker
 malay & indian cuisine	119081	Hawker
 malay cuisine	138613	Hawker
 indian cuisine	138613	Hawker
-drinks & snacks s3 sambal sambal admiralty mrt	738344	Hawker
+drinks & snacks	738344	Hawker
 wingstop	577218	Hawker
 indian cuisine	138596	Hawker
 el carbon	560721	Hawker
@@ -1456,10 +1455,10 @@ fusion delight	640456	Hawker
 aishwarya kitchen	757512	Hawker
 ban mian & fish soup	310470	Hawker
 mala wok	469572	Hawker
-yes steam rice fried chicken s3 food hub	608586	Hawker
+yes steam rice fried chicken food hub	608586	Hawker
 nanyang	738964	Hawker
-cik lim yong tau foo s2 ntuc food fare cgh	529889	Hawker
-bedok corner hokkien fried squid prawn mee s29 bedok food centre	469572	Hawker
+cik lim yong tau foo ntuc food fare cgh	529889	Hawker
+bedok corner hokkien fried squid prawn mee bedok food centre	469572	Hawker
 district 33	059724	Hawker
 uncle penyet	730676	Hawker
 uncle penyet	567720	Hawker
@@ -1467,9 +1466,9 @@ uncle penyet	640504	Hawker
 uncle penyet	408868	Hawker
 texas lone star	671524	Hawker
 texas lone star	544829	Hawker
-lucky yishun malay food s3 ntwu canteen yishun interchange	769100	Hawker
+lucky yishun malay food ntwu canteen yishun interchange	769100	Hawker
 fortune popiah	330029	Hawker
-cik lim yong tau foo s14 food republic 313 somerset	238895	Hawker
+cik lim yong tau foo food republic 313 somerset	238895	Hawker
 sengkang square oyster omelette s57 &	544829	Hawker
 subway	637331	Hawker
 dou	730693	Hawker
@@ -1496,7 +1495,7 @@ al madina famous prata corner	670257	Hawker
 al madina famous prata corner	523494	Hawker
 uncle penyet	820322	Hawker
 a po hokkien mee mr1	529509	Hawker
-drinks & snacks s1 tuan tuan puan puan	738343	Hawker
+drinks & snacks	738343	Hawker
 pepper lunch express	018961	Hawker
 pepper lunch express	757713	Hawker
 pepper lunch express	238839	Hawker
@@ -1512,12 +1511,12 @@ old times	730676	Hawker
 uncle penyet	151116	Hawker
 chicken rice & drinks	689715	Hawker
 nasi lemak & noodles	689715	Hawker
-encik jiang chicken rice s7 orchis t1 canteen	819642	Hawker
-chicken rice s7 fork & spoon woodlands mart	730768	Hawker
+encik jiang chicken rice orchis t1 canteen	819642	Hawker
+chicken rice fork & spoon woodlands mart	730768	Hawker
 fortune popiah	530209	Hawker
 1a heritage	460209	Hawker
 halims fish soup	529509	Hawker
-s bistari changi village ayam penyet s5 swee sian yuen e h	760101	Hawker
+s bistari changi village ayam penyet swee sian yuen e h	760101	Hawker
 adam chicken	120503	Hawker
 local delights	402001	Hawker
 local delights	731306	Hawker
@@ -4149,7 +4148,7 @@ subway	569830	Snack Bar / Bakery
 primadeli	510625	Snack Bar / Bakery
 staff canteen stall	199593	Staff Canteen
 indian bangla malay stall	637301	Staff Canteen
-western stall s3 twrp mngd by thomson catering	637301	Staff Canteen
+western stall twrp mngd by thomson catering	637301	Staff Canteen
 indian int l malay bakery msb cafeteria mngd by curate kitchen	339942	Staff Canteen
 makan point	169629	Staff Canteen
 malay delights & beverage counter	238873	Staff Canteen
@@ -4157,11 +4156,11 @@ signatures	018982	Staff Canteen
 bakery & beverages	018982	Staff Canteen
 staff cafeteria exxon mobil mngd by compass group	628498	Staff Canteen
 staff canteen stall utac s goon mng by pro 3 inst catering pl	554916	Staff Canteen
-makan alley s3 pcc canteen mngd by catering solutions	637051	Staff Canteen
+makan alley pcc canteen mngd by catering solutions	637051	Staff Canteen
 staff canteen stall utac amk mngd by pro 3 inst catering pl	569506	Staff Canteen
-ann&kalsri chicken rice f&b chinese kitchen s5 monfort sec sch	538785	Canteen
+ann&kalsri chicken rice f&b chinese kitchen monfort sec sch	538785	Canteen
 malay stall	509932	Staff Canteen
-beverages fruits s3 saesl mngd by first cuisine food industries	509932	Staff Canteen
+beverages fruits saesl mngd by first cuisine food industries	509932	Staff Canteen
 malay&western wokfried cafeteria scdfhq mgd by hong yun catering	408827	Staff Canteen
 beverages & snacks cafeteria scdf hq mgd by hong yun catering	408827	Staff Canteen
 kopi & teh	109841	Staff Canteen
@@ -4169,7 +4168,7 @@ staff canteen stall shell tuas mngd by catering solutions	636991	Staff Canteen
 staff canteen stall	637377	Staff Canteen
 staff cafeteria stall halliburton mngd by catering solutions pl	637131	Staff Canteen
 staff cafeteria	637578	Staff Canteen
-malay cuisine canteen stall 2	628553	Staff Canteen
+malay cuisine canteen	628553	Staff Canteen
 85 holiday inn mngd by pro 3 institutional catering pl	169075	Staff Canteen
 stall a	738203	Staff Canteen
 stall b	738203	Staff Canteen
@@ -4230,6 +4229,6 @@ international delights malay & indian delights	797575	Staff Canteen
 staff cafeteria	639164	Staff Canteen
 staff canteen	498790	Staff Canteen
 malay kitchen	469276	Staff Canteen
-hot bites s5 teck whye primary school	688261	Canteen
+hot bites teck whye primary school	688261	Canteen
 western kingdom	538786	Canteen
 \.
