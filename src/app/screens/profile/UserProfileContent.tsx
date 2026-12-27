@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { formatItemCount } from "@/features/checklistPortfolio/listLabels";
 import { FollowPillButton } from "@/components/social/FollowPillButton";
 import { listSharedStallPosts, mergeStallPosts } from "@/features/social/sharedStallPosts";
 import { shareProfileLink } from "@/features/share/profileShare";
@@ -812,7 +813,7 @@ export function UserProfileContent({
                             <AppText variant="micro" tone="secondary">
                               {list.visibility === "followers_only" ? "Followers only" : "Public"}
                               {typeof list.itemCount === "number"
-                                ? ` · ${list.itemCount} items`
+                                ? ` · ${formatItemCount(list.itemCount)}`
                                 : ""}
                             </AppText>
                           </View>

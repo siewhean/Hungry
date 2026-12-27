@@ -80,7 +80,8 @@ export function PortfolioItemRow({
       ? [
           "Dish",
           detail?.stallName,
-          detail?.price !== undefined ? `S$${detail.price.toFixed(2)}` : null,
+          // An unknown price comes back as 0; it is left out, never shown as S$0.00.
+          detail?.price ? `S$${detail.price.toFixed(2)}` : null,
         ]
           .filter(Boolean)
           .join(" · ")

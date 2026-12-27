@@ -1,0 +1,270 @@
+// List edit after someone else's change, clearing a description, a deleted list, the shared list
+// page (Report, score, price) and the Lists tabs. Run with
+// `node scripts/test-render.mjs src/app/screens/portfolio/portfolioFixes.render.test.tsx`.
+
+import assert from "node:assert/strict";
+import test, { afterEach, beforeEach } from "node:test";
+
+import { PortfolioDetailScreen } from "@/app/screens/portfolio/PortfolioDetailScreen";
+import { PortfolioEditScreen } from "@/app/screens/portfolio/PortfolioEditScreen";
+import { PortfolioPublicViewScreen } from "@/app/screens/portfolio/PortfolioPublicViewScreen";
+import { PortfoliosHomeScreen } from "@/app/screens/portfolio/PortfoliosHomeScreen";
+import { PortfolioItemRow } from "@/components/portfolio";
+import { getHungryService } from "@/lib/services/serviceProvider";
+import type { PortfolioCreateInput } from "@/lib/services/types";
+import { usePortfolioStore } from "@/store/usePortfolioStore";
+import { useSessionStore } from "@/store/useSessionStore";
+import { cleanup, render, renderScreen, type RenderResult } from "@/test/render";
+import { enterScenario } from "@/test/render/sessions";
+import type { Portfolio, PublicPortfolio } from "@/types/domain";
+import { createElement } from "react";
+
+const restores: (() => void)[] = [];
+function stub<T extends object, K extends keyof T>(target: T, key: K, value: T[K]) {
+  const original = target[key];
+  target[key] = value;
+  restores.push(() => {
+    target[key] = original;
+  });
+}
+
+beforeEach(async () => {
+  await enterScenario("user");
+});
+afterEach(async () => {
+  await cleanup();
+  while (restores.length) restores.pop()?.();
+  usePortfolioStore.getState()._reset();
+});
+
+const service = () => getHungryService().portfolio;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function ownList(overrides: Partial<Portfolio> = {}): Promise<Portfolio> {
+  return usePortfolioStore.getState().createPortfolio({
+    name: "Supper spots",
+    description: "Late food",
+    type: "recommendation",
+    visibility: "public",
+    ...overrides,
+  });
+}
+
+function openEdit(portfolioId: string) {
+  return renderScreen(PortfolioEditScreen as never, {
+    name: "PortfolioEdit",
+    params: { portfolioId },
+  });
+}
+
+/** Someone else changes the list on the server after this phone read it. */
+async function changeElsewhere(id: string, updates: Partial<PortfolioCreateInput>) {
+  // The mock's version is a millisecond clock: make sure this write gets a later one.
+  await wait(5);
+  await service().updatePortfolio(id, updates);
+}
+
+const titleBox = (view: RenderResult) => view.findByLabel("Title") as HTMLInputElement;
+const descriptionBox = (view: RenderResult) => view.findByLabel("Description") as HTMLInputElement;
+const saveButton = (view: RenderResult) => view.findByLabel("Save changes");
+
+test("a second Save after a conflict never puts back the older visibility", async () => {
+  const list = await ownList();
+  const view = await openEdit(list.id);
+  await view.type(titleBox(view), "My supper spots");
+  await changeElsewhere(list.id, { visibility: "private", description: "Changed elsewhere" });
+
+  await view.press(saveButton(view));
+  assert.ok(view.findByText("This list changed somewhere else"));
+  // Untouched fields now show the newest version; the edited title is kept.
+  assert.equal(descriptionBox(view).value, "Changed elsewhere");
+  assert.equal(titleBox(view).value, "My supper spots");
+
+  // Save waits for a choice.
+  await view.press(saveButton(view));
+  let stored = await service().getPortfolio(list.id);
+  assert.equal(stored.name, "Supper spots");
+  assert.equal(stored.visibility, "private");
+
+  await view.press(view.findByText("Keep my edits"));
+  await view.press(saveButton(view));
+  stored = await service().getPortfolio(list.id);
+  assert.equal(stored.name, "My supper spots");
+  assert.equal(stored.visibility, "private", "the list stays private");
+  assert.equal(stored.description, "Changed elsewhere");
+  assert.ok(view.navigation.calls.some((call) => call.method === "goBack"));
+});
+
+test("Use the newest version drops the edits and shows what the other person saved", async () => {
+  const list = await ownList();
+  const view = await openEdit(list.id);
+  await view.type(titleBox(view), "My supper spots");
+  await changeElsewhere(list.id, { name: "Team supper" });
+  await view.press(saveButton(view));
+  await view.press(view.findByText("Use the newest version"));
+  assert.equal(titleBox(view).value, "Team supper");
+  assert.equal(view.findByText("This list changed somewhere else"), null);
+});
+
+test("a newer version loaded while the form opens replaces the saved copy's old values", async () => {
+  const list = await ownList();
+  await changeElsewhere(list.id, { name: "Team supper", visibility: "private" });
+  // The phone still holds the old copy when the form opens.
+  const view = await openEdit(list.id);
+  assert.equal(titleBox(view).value, "Team supper");
+  await view.type(descriptionBox(view), "New words");
+  await view.press(saveButton(view));
+  const stored = await service().getPortfolio(list.id);
+  assert.equal(stored.visibility, "private");
+  assert.equal(stored.name, "Team supper");
+  assert.equal(stored.description, "New words");
+});
+
+test("an emptied description is cleared", async () => {
+  const list = await ownList();
+  const view = await openEdit(list.id);
+  await view.type(descriptionBox(view), "");
+  await view.press(saveButton(view));
+  assert.ok(!(await service().getPortfolio(list.id)).description);
+});
+
+test("a deleted list says so instead of opening the copy saved on this phone", async () => {
+  const list = await ownList();
+  await service().deletePortfolio(list.id);
+  assert.ok(usePortfolioStore.getState().portfolios.some((entry) => entry.id === list.id));
+  const params = { portfolioId: list.id };
+  const detail = await renderScreen(PortfolioDetailScreen as never, {
+    name: "PortfolioDetail",
+    params,
+  });
+  assert.ok(detail.findByText("List not found"));
+  assert.equal(detail.findByText("Supper spots"), null);
+  await detail.unmount();
+
+  const edit = await openEdit(list.id);
+  assert.ok(edit.findByText("List not found"));
+});
+
+test("a list that fails to load for another reason keeps showing the saved copy", async () => {
+  const list = await ownList();
+  stub(service(), "getPortfolio", async () => {
+    throw new Error("Network request failed");
+  });
+  const view = await renderScreen(PortfolioDetailScreen as never, {
+    name: "PortfolioDetail",
+    params: { portfolioId: list.id },
+  });
+  assert.ok(view.findByText("Supper spots"));
+});
+
+const SHARED: PublicPortfolio = {
+  id: "shared-list",
+  ownerId: "someone-else",
+  name: "Noodle ranking",
+  ownerDisplayName: "Mei",
+  type: "ranking",
+  items: [
+    {
+      itemType: "dish",
+      dishId: "d1",
+      name: "Signature Braised Duck Kway Chap With Extra Everything",
+      stallName: "Ah Seng",
+      price: 0,
+      score: 9,
+    },
+    { itemType: "dish", dishId: "d2", name: "Laksa", stallName: "328", price: 6.5 },
+  ],
+};
+
+function openShared() {
+  stub(service(), "getPublicPortfolio", async () => SHARED);
+  return renderScreen(PortfolioPublicViewScreen as never, {
+    name: "PortfolioPublicView",
+    params: { portfolioId: SHARED.id },
+  });
+}
+
+test("a shared list can be reported by someone who does not own it", async () => {
+  const flags: unknown[][] = [];
+  stub(service(), "flagPortfolio", async (...args) => {
+    flags.push(args);
+  });
+  const view = await openShared();
+  await view.press(view.findByLabel("Report this list"));
+  await view.press(view.findByText("Spam"));
+  await view.press(view.findByText("Send report"));
+  assert.deepEqual(flags, [[SHARED.id, "spam", undefined]]);
+});
+
+test("a guest who reports a shared list signs in first and comes back to it", async () => {
+  await enterScenario("guest");
+  const view = await openShared();
+  await view.press(view.findByLabel("Report this list"));
+  assert.deepEqual(view.navigation.calls.at(-1), {
+    method: "navigate",
+    args: ["AuthStack", { screen: "Login" }],
+  });
+  assert.deepEqual(useSessionStore.getState().returnRoute, {
+    name: "PortfolioPublicView",
+    params: { portfolioId: SHARED.id },
+  });
+});
+
+test("the owner of a shared list is not offered Report", async () => {
+  const owner = await ownList();
+  stub(service(), "getPublicPortfolio", async () => ({ ...SHARED, ownerId: owner.ownerId }));
+  const view = await renderScreen(PortfolioPublicViewScreen as never, {
+    name: "PortfolioPublicView",
+    params: { portfolioId: SHARED.id },
+  });
+  assert.ok(view.findByText("Your list"));
+  assert.equal(view.findByLabel("Report this list"), null);
+});
+
+test("a shared list shows the score in its own text and leaves out an unknown price", async () => {
+  const view = await openShared();
+  assert.ok(view.findByText("9/10"), "the score is not part of the shortened name");
+  assert.ok(view.findByText("Ah Seng"));
+  assert.ok(view.findByText("328 · S$6.50"));
+  assert.doesNotMatch(view.text(), /S\$0\.00/);
+});
+
+test("a list row leaves out an unknown price", async () => {
+  const noop = () => undefined;
+  const view = await render(
+    createElement(PortfolioItemRow, {
+      item: {
+        id: "i1",
+        portfolioId: "p1",
+        itemType: "dish",
+        dishId: "d1",
+        position: 0,
+        createdAt: "",
+        updatedAt: "",
+      },
+      label: "Laksa",
+      detail: { name: "Laksa", stallName: "328", price: 0 },
+      index: 0,
+      totalCount: 1,
+      canEdit: false,
+      onOpen: noop,
+      onMoveUp: noop,
+      onMoveDown: noop,
+      onEdit: noop,
+      onDelete: noop,
+    } as never),
+  );
+  assert.ok(view.findByText("Dish · 328"));
+});
+
+test("the Lists tabs are as wide as their names and scroll instead of being cut off", async () => {
+  const view = await renderScreen(PortfoliosHomeScreen as never, { name: "PortfoliosHome" });
+  assert.ok(view.findByText("Shared"));
+  const shared = view.findByLabel("Shared with me lists");
+  assert.ok(shared, "screen readers still hear the full name");
+  // Equal quarters of the row ("flex: 1") are what cut "Following" off on a small phone.
+  assert.notEqual(window.getComputedStyle(shared).flexGrow, "1");
+  const row = shared.closest("[role='tablist']")?.parentElement?.parentElement;
+  assert.ok(row);
+  assert.equal(window.getComputedStyle(row).overflowX, "auto");
+});

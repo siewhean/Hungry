@@ -19,7 +19,8 @@ import {
 import { usePortfolioStore } from "@/store/usePortfolioStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
-import type { PortfolioType, PortfolioVisibility } from "@/types/domain";
+import type { PortfolioCreateInput } from "@/lib/services/types";
+import type { Portfolio, PortfolioType, PortfolioVisibility } from "@/types/domain";
 import { reportError } from "@/lib/monitoring/reportError";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
@@ -49,8 +50,9 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
   );
   const [isSaving, setIsSaving] = useState(false);
   const [loadState, setLoadState] = useState<ListLoadState>(portfolio ? "ready" : "loading");
-  // The id the form was last filled from: a reload of the same list must not wipe typing.
-  const seededFor = useRef<string | null>(portfolio ? portfolio.id : null);
+  // The version of the list the form was last filled from. A field that still matches it has not
+  // been edited, so it follows a newer version; an edited field keeps the person's typing.
+  const base = useRef<Portfolio | undefined>(portfolio);
 
   useEffect(() => {
     let mounted = true;
@@ -68,25 +70,41 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
   }, [portfolioId, refreshPortfolio]);
 
   useEffect(() => {
-    // Fill the form once per list, when it first becomes available.
-    if (!portfolio || seededFor.current === portfolio.id) return;
-    seededFor.current = portfolio.id;
+    if (!portfolio) return;
+    const previous = base.current?.id === portfolio.id ? base.current : undefined;
+    base.current = portfolio;
+    const latest = <T,>(before: T | undefined, now: T) => {
+      return (current: T) => (!previous || current === before ? now : current);
+    };
+    setName(latest(previous?.name, portfolio.name));
+    setDescription(latest(previous && (previous.description ?? ""), portfolio.description ?? ""));
+    setType(latest(previous?.type, portfolio.type));
+    setVisibility(latest(previous?.visibility, portfolio.visibility));
+  }, [portfolio]);
+
+  function takeLatest() {
+    if (!portfolio) return;
     setName(portfolio.name);
     setDescription(portfolio.description ?? "");
     setType(portfolio.type);
     setVisibility(portfolio.visibility);
-  }, [portfolio]);
+    clearConflict(portfolioId);
+  }
 
   async function save() {
-    if (!portfolio || !name.trim()) return;
+    if (!portfolio || conflict || !name.trim()) return;
     setIsSaving(true);
     try {
-      await updatePortfolio(portfolio.id, {
-        name: name.trim(),
-        description: description.trim() || undefined,
-        type,
-        visibility,
-      });
+      // Only what the person changed is sent, so a save never puts back an older value of a
+      // field they did not touch. An emptied description is sent as "" to clear it.
+      const updates: Partial<PortfolioCreateInput> = {};
+      if (name.trim() !== portfolio.name) updates.name = name.trim();
+      if (description.trim() !== (portfolio.description ?? "")) {
+        updates.description = description.trim();
+      }
+      if (type !== portfolio.type) updates.type = type;
+      if (visibility !== portfolio.visibility) updates.visibility = visibility;
+      if (Object.keys(updates).length > 0) await updatePortfolio(portfolio.id, updates);
       navigation.goBack();
     } catch (error) {
       reportError(error, { screen: "PortfolioEditScreen", action: "update_list" });
@@ -129,7 +147,7 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      {!portfolio ? (
+      {!portfolio || loadState === "missing" ? (
         <Card>
           <AppText variant="h3">
             {loadState === "loading"
@@ -157,14 +175,15 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
         <>
           {conflict ? (
             <Card>
-              <AppText variant="bodyBold">Latest version loaded</AppText>
+              <AppText variant="bodyBold">This list changed somewhere else</AppText>
               <AppText variant="bodySmall" tone="secondary">
-                {conflict.message}
+                Your edits are still below and are not saved yet. Everything you did not edit now
+                shows the newest version. Choose what to keep before you save.
               </AppText>
+              <Button label="Use the newest version" size="sm" onPress={takeLatest} />
               <Button
-                label="Review latest"
+                label="Keep my edits"
                 size="sm"
-                fullWidth={false}
                 variant="secondary"
                 onPress={() => clearConflict(portfolioId)}
               />
@@ -193,7 +212,12 @@ export function PortfolioEditScreen({ navigation, route }: Props) {
             <AppText variant="bodyBold">Who can see it</AppText>
             <PortfolioVisibilitySelector value={visibility} onChange={setVisibility} />
           </Card>
-          <Button label="Save changes" loading={isSaving} disabled={!name.trim()} onPress={save} />
+          <Button
+            label="Save changes"
+            loading={isSaving}
+            disabled={!name.trim() || Boolean(conflict)}
+            onPress={save}
+          />
         </>
       )}
     </ScrollView>

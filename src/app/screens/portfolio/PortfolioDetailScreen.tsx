@@ -220,7 +220,8 @@ export function PortfolioDetailScreen({ navigation, route }: Props) {
     setReloadKey((key) => key + 1);
   };
 
-  if (!portfolio) {
+  // A copy saved on this phone must not stand in for a list that was deleted or made private.
+  if (!portfolio || listState === "missing") {
     return (
       <View
         style={[
@@ -585,7 +586,7 @@ export function PortfolioDetailScreen({ navigation, route }: Props) {
       <Dialog
         visible={confirm?.kind === "leaveList"}
         title="Leave this list?"
-        message="You'll stop seeing it under Shared with me. The owner can add you again."
+        message="You'll stop seeing it under Shared. The owner can add you again."
         buttons={[
           { text: "Cancel", style: "cancel" },
           {

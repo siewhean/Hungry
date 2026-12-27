@@ -21,9 +21,12 @@ import { AppSymbol } from "@/components/ui/AppSymbol";
 type Props = NativeStackScreenProps<ProfileStackParamList, "PortfoliosHome">;
 type PortfolioTab = PortfolioListScope;
 
+/** What screen readers say, where the short label on screen leaves something out. */
+const TAB_SPOKEN_LABELS: Partial<Record<PortfolioTab, string>> = { shared: "Shared with me" };
+
 const TAB_LABELS: Record<PortfolioTab, string> = {
   mine: "My",
-  shared: "Shared with me",
+  shared: "Shared",
   following: "Following",
   discover: "Discover",
 };
@@ -134,17 +137,26 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
         ) : null}
       </View>
 
-      <UnderlineTabs
-        accessibilityLabel="List sections"
-        fill
-        tabs={(Object.keys(TAB_LABELS) as PortfolioTab[]).map((tab) => ({
-          value: tab,
-          label: TAB_LABELS[tab],
-          accessibilityLabel: `${TAB_LABELS[tab]} lists`,
-        }))}
-        value={activeTab}
-        onChange={setActiveTab}
-      />
+      {/* Each tab is as wide as its name and the row scrolls when they do not all fit (small phones,
+          large text), so no name is cut off. */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ flexGrow: 1 }}
+      >
+        <UnderlineTabs
+          accessibilityLabel="List sections"
+          style={{ flexGrow: 1, justifyContent: "space-between" }}
+          tabs={(Object.keys(TAB_LABELS) as PortfolioTab[]).map((tab) => ({
+            value: tab,
+            label: TAB_LABELS[tab],
+            accessibilityLabel: `${TAB_SPOKEN_LABELS[tab] ?? TAB_LABELS[tab]} lists`,
+          }))}
+          value={activeTab}
+          onChange={setActiveTab}
+        />
+      </ScrollView>
 
       <Input
         accessibilityLabel="Search your lists"

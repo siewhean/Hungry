@@ -9191,12 +9191,8 @@ export const supabaseService: HungryService = {
             { p_user_id: filters.userId },
           );
           if (rpcError) return [];
-          const rows = (publicRows || []) as Row[];
-          const counts = await readPortfolioItemCounts(
-            client,
-            rows.map((row) => String(row.id ?? "")),
-          );
-          return rows.map((row) => mapPortfolio(withItemCount(row, counts)));
+          // No item counts: guests may not read portfolio_items, and asking failed the whole read.
+          return ((publicRows || []) as Row[]).map(mapPortfolio);
         }
       }
 
