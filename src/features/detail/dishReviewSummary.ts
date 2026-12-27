@@ -25,6 +25,11 @@ export type ReviewSummary = {
 
 const time = (review: Review) => Date.parse(review.createdAt) || 0;
 
+/** A review with words or a photo; a quick star rating is stored as a review with neither. */
+export function isWrittenReview(review: Pick<Review, "text" | "photos">): boolean {
+  return Boolean(review.text?.trim()) || (review.photos?.length ?? 0) > 0;
+}
+
 /** A sorted copy. Ties fall back to newest first, then id, so the order never shuffles. */
 export function sortReviews(reviews: readonly Review[], sort: ReviewSort): Review[] {
   const byNewest = (a: Review, b: Review) => time(b) - time(a) || (a.id < b.id ? -1 : 1);

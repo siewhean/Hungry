@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
@@ -10,12 +11,14 @@ import { AppText, Button, EmptyState, FeedErrorBoundary, Screen } from "@/compon
 import {
   buildReviewSummary,
   filterReviews,
+  isWrittenReview,
   sortReviews,
   type ReviewSort,
 } from "@/features/detail/dishReviewSummary";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { useDishReviewActions } from "@/features/detail/useDishReviewActions";
 import { isOwnReview } from "@/features/review/reviewEdit";
+import { getReviewWriteCount } from "@/features/review/reviewWrites";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -44,6 +47,7 @@ export function DishReviewsScreen({ navigation, route }: Props) {
   const requireAccount = useRequireAccount();
   const showToast = useUIStore((state) => state.showToast);
   const [dish, setDish] = useState<DishDetail>();
+  const [dishFailed, setDishFailed] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [status, setStatus] = useState<"loading" | "error" | "ready">("loading");
   const [reloadKey, setReloadKey] = useState(0);
@@ -60,10 +64,23 @@ export function DishReviewsScreen({ navigation, route }: Props) {
     onOwnReviewChanged: () => setDishReloadKey((key) => key + 1),
   });
 
+  // Back from the composer with a new review: read the list, the score and the total again.
+  const reviewWritesSeen = useRef(getReviewWriteCount());
+  useFocusEffect(
+    useCallback(() => {
+      const writes = getReviewWriteCount();
+      if (writes === reviewWritesSeen.current) return;
+      reviewWritesSeen.current = writes;
+      setReloadKey((key) => key + 1);
+      setDishReloadKey((key) => key + 1);
+    }, []),
+  );
+
   // The dish carries the score and total; a failed dish read still leaves the reviews.
   useEffect(() => {
     let active = true;
     if (!dishId) return () => undefined;
+    setDishFailed(false);
     void getHungryService()
       .discovery.getDish(dishId)
       .then((next) => {
@@ -71,6 +88,7 @@ export function DishReviewsScreen({ navigation, route }: Props) {
       })
       .catch((error) => {
         reportError(error, { screen: "DishReviews", action: "load_dish", dishId });
+        if (active) setDishFailed(true);
       });
     return () => {
       active = false;
@@ -134,16 +152,30 @@ export function DishReviewsScreen({ navigation, route }: Props) {
       .finally(() => setIsLoadingMore(false));
   };
 
-  const summary = useMemo(() => buildReviewSummary(reviews), [reviews]);
-  const portfolioLabels = useReviewPortfolioLabels(reviews.map((review) => review.id));
+  // The server's pages also hold quick star ratings; paging still follows the raw rows.
+  const written = useMemo(() => reviews.filter(isWrittenReview), [reviews]);
+  const summary = useMemo(() => buildReviewSummary(written), [written]);
+  const portfolioLabels = useReviewPortfolioLabels(written.map((review) => review.id));
   const shown = useMemo(
-    () => sortReviews(filterReviews(reviews, { withPhotos }), sort),
-    [reviews, sort, withPhotos],
+    () => sortReviews(filterReviews(written, { withPhotos }), sort),
+    [written, sort, withPhotos],
   );
+  // As on the dish page: the composer exists only where both allow it.
+  const canWriteReview =
+    Boolean(dishId) && FEATURE_FLAGS.reviewCreationEnabled && !FEATURE_FLAGS.release01CoreOnly;
   const viewerId = isAuthenticated ? profile.id : undefined;
 
   return (
-    <FeedErrorBoundary title="Reviews unavailable" body="Couldn't load these reviews — try again.">
+    <FeedErrorBoundary
+      title="Reviews unavailable"
+      body="Couldn't load these reviews — try again."
+      onRetry={() => {
+        // Drop what could not be drawn, or the page would fail again before the new read lands.
+        setReviews([]);
+        setStatus("loading");
+        setReloadKey((key) => key + 1);
+      }}
+    >
       <Screen title={dish ? `Reviews · ${dish.name}` : "Reviews"}>
         <View style={{ gap: spacing[3] }} testID="dish-reviews-screen">
           {status === "loading" ? (
@@ -171,13 +203,13 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                 onPress={() => setReloadKey((key) => key + 1)}
               />
             </View>
-          ) : reviews.length === 0 ? (
+          ) : written.length === 0 && !hasMore ? (
             <EmptyState
               title="No written reviews yet"
               body="Ratings without words are counted on the dish page."
-              ctaLabel={dishId ? "Write a review" : undefined}
+              ctaLabel={canWriteReview ? "Write a review" : undefined}
               onPress={
-                dishId
+                canWriteReview
                   ? () => {
                       if (
                         !requireAccount("Sign in to review this dish.", {
@@ -199,7 +231,7 @@ export function DishReviewsScreen({ navigation, route }: Props) {
             <>
               <DishReviewSummary
                 rating={dish?.rating ?? 0}
-                ratingCount={dish?.reviewCount ?? reviews.length}
+                ratingCount={dish?.reviewCount ?? 0}
                 summary={summary}
                 hasMore={hasMore}
                 sort={sort}
@@ -209,10 +241,30 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                 }}
                 withPhotos={withPhotos}
                 onToggleWithPhotos={() => setWithPhotos((current) => !current)}
-                anyPhotos={reviews.some((review) => (review.photos?.length ?? 0) > 0)}
+                // Older reviews may have photos even when none of the loaded ones do.
+                anyPhotos={hasMore || written.some((review) => (review.photos?.length ?? 0) > 0)}
                 showTools
               />
-              {FEATURE_FLAGS.reviewCreationEnabled && dishId ? (
+              {hasMore && (sort !== "newest" || withPhotos) ? (
+                <AppText variant="bodySmall" tone="secondary">
+                  {`From the newest ${reviews.length} reviews. Show more to add older ones.`}
+                </AppText>
+              ) : null}
+              {dishFailed && !dish ? (
+                <View style={{ alignItems: "flex-start", gap: spacing[2] }}>
+                  <AppText variant="bodySmall" tone="secondary">
+                    Couldn&apos;t load the score for this dish.
+                  </AppText>
+                  <Button
+                    label="Load the score"
+                    variant="secondary"
+                    size="sm"
+                    fullWidth={false}
+                    onPress={() => setDishReloadKey((key) => key + 1)}
+                  />
+                </View>
+              ) : null}
+              {canWriteReview ? (
                 <Button
                   label="Write a review"
                   variant="secondary"
@@ -236,7 +288,11 @@ export function DishReviewsScreen({ navigation, route }: Props) {
               ) : null}
               {shown.length === 0 ? (
                 <AppText variant="bodySmall" tone="secondary">
-                  No reviews with photos yet.
+                  {!hasMore
+                    ? "No reviews with photos yet."
+                    : withPhotos
+                      ? "None of these reviews have photos."
+                      : "The newest ratings have no words. Show more to see older reviews."}
                 </AppText>
               ) : (
                 shown.map((review) => (
@@ -251,6 +307,7 @@ export function DishReviewsScreen({ navigation, route }: Props) {
                     onUpdated={(patch) => actions.updateReview(review.id, patch)}
                     onDeleted={() => actions.deleteReview(review.id)}
                     onRemoved={() => actions.removeReview(review.id)}
+                    readOnly={FEATURE_FLAGS.release01CoreOnly}
                   />
                 ))
               )}
