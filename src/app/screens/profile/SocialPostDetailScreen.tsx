@@ -352,6 +352,7 @@ export function SocialPostDetailScreen({ navigation, route }: Props) {
                   const shareTitle =
                     primaryDish?.name ?? venue?.name ?? `${feedPost.authorName}'s post`;
                   setActiveShareReview({
+                    kind: "post",
                     reviewId: feedPost.id,
                     postId: feedPost.id,
                     title: shareTitle,

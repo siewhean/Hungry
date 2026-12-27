@@ -40,7 +40,7 @@ export function biteToStallPost(
     rating: bite.rating || undefined,
     createdAt: bite.createdAt,
     publishedStatus: "published",
-    visibility: "public",
+    visibility: bite.visibility === "private" ? "private" : "public",
     likeCount: bite.cravingCount,
     savedCount: bite.savedCount,
     viewerHasLiked: bite.viewerHasLiked,

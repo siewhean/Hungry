@@ -2275,6 +2275,7 @@ async function mapFeedRpcRowToBite(client: SupabaseClient, row: Row): Promise<Bi
     // Only v3 and get_post_by_id return the viewer's own state.
     viewerHasLiked: typeof row.viewer_has_liked === "boolean" ? row.viewer_has_liked : undefined,
     viewerHasSaved: typeof row.viewer_has_saved === "boolean" ? row.viewer_has_saved : undefined,
+    visibility: row.visibility === "private" ? "private" : undefined,
     rating: asNumber(meta.rating) ?? 0,
     price: asNumber(row.dish_price) ?? asNumber(dishMeta.price) ?? 0,
     expiresAt: asString(row.published_at) ?? asString(row.created_at) ?? new Date().toISOString(),

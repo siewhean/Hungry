@@ -17,6 +17,7 @@ import {
   deleteLinked,
   linkedDeleteMessage,
 } from "@/features/foodPortfolio/linkedDelete";
+import { useFollowPress } from "@/features/profile/useFollowPress";
 import { confirmOwnDelete, promptOwnContentActions } from "@/features/profile/ownContentActions";
 import {
   isContentHiddenForSession,
@@ -105,6 +106,11 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
   const showToast = useUIStore((state) => state.showToast);
   const viewerId = useProfileStore((state) => state.profile.id);
   const removePublishedPost = usePublishedPostStore((state) => state.removePost);
+  // Without the social feed, Save keeps the post's dish in Saved; there is no list of saved posts.
+  const savedDishId = FEATURE_FLAGS.socialFeedEnabled ? undefined : post?.dishIds[0];
+  const isDishSaved = useProfileStore((state) =>
+    savedDishId ? state.profile.favouriteDishIds.includes(savedDishId) : undefined,
+  );
   const isOwnPost = Boolean(isAuthenticated && post?.authorId && post.authorId === viewerId);
   const [isEditingCaption, setIsEditingCaption] = useState(false);
   const deleteOwnPost = useCallback(
@@ -151,7 +157,7 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
   const activityUpdates = useActivityStore((state) => state.activityUpdates);
   const dbActivityEvents = useActivityStore((state) => state.dbActivityEvents);
   const fetchActivityEvents = useActivityStore((state) => state.fetchActivityEvents);
-  const toggleFollow = useSocialStore((state) => state.toggleFollow);
+  const followPress = useFollowPress();
   const toggleAuthorFollow = useSocialStore((state) => state.toggleAuthorFollow);
   const initializeInteractions = useSocialStore((state) => state.initializeInteractions);
   const toggleLike = useSocialStore((state) => state.toggleLike);
@@ -300,29 +306,36 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
     },
     save: () => {
       if (!requireSignIn()) return;
-      const linkedDishId = post.dishIds?.[0];
-      if (!FEATURE_FLAGS.socialFeedEnabled && linkedDishId) {
-        const targetDish =
-          dishes.find((item) => item.id === linkedDishId) ??
-          getDataRepository().getDishById(linkedDishId);
-        if (targetDish) {
-          void useProfileStore
-            .getState()
-            .toggleFavourite(targetDish, { surface: "activity_post_detail" })
-            .then((saved) => {
-              useUIStore.getState().showToast({
-                message: saved ? "Saved dish to your list." : "Removed dish from Saved.",
-                tone: "success",
-              });
+      if (savedDishId) {
+        // A dish this device has not loaded saves by its id.
+        const targetDish = dishes.find((item) => item.id === savedDishId) ?? {
+          id: savedDishId,
+          venueId: post.venueId,
+        };
+        void useProfileStore
+          .getState()
+          .toggleFavourite(targetDish, { surface: "activity_post_detail" })
+          .then((result) => {
+            if (result.status === "failed") {
+              // A tap while the last one is still saving changes nothing: no toast for it.
+              if (result.reason !== "pending")
+                showToast({ message: result.message, tone: "error" });
+              return;
+            }
+            showToast({
+              message:
+                result.status === "saved" ? "Saved dish to your list." : "Removed dish from Saved.",
+              tone: "success",
             });
-          return;
-        }
+          });
+        return;
       }
       void toggleSave(post.id);
     },
     share: () => {
       const title = dishName ?? post.authorName;
       setActiveShareReview({
+        kind: "post",
         reviewId: post.id,
         postId: post.id,
         title,
@@ -374,7 +387,15 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
           }),
     toggleFollow: () => {
       if (!requireSignIn()) return;
-      void (post.authorId ? toggleFollow(post.authorId) : toggleAuthorFollow(post.authorName));
+      if (!post.authorId) {
+        toggleAuthorFollow(post.authorName);
+        return;
+      }
+      followPress({
+        userId: post.authorId,
+        name: post.authorName,
+        avatarUrl: post.authorAvatarUrl,
+      });
     },
     openProfile: () =>
       navigation.navigate("UserProfile", {
@@ -447,6 +468,7 @@ export function ActivityPostDetailScreen({ navigation, route }: Props) {
         canShowFollow={Boolean(post.authorId) || canUseAuthorFallbackFollow}
         commentsEnabled={commentsEnabled}
         viewerId={viewerId}
+        saved={isDishSaved}
       />
 
       {commentsEnabled ? (

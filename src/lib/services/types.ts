@@ -398,6 +398,8 @@ export interface Bite {
   /** The viewer's own like/save, when the read returns it (undefined = unknown). */
   viewerHasLiked?: boolean;
   viewerHasSaved?: boolean;
+  /** "private" is the viewer's own Only me post; reads that cannot tell leave it out. */
+  visibility?: "public" | "private";
   rating: number;
   price: number;
   /** Where the price came from; shown as a tag next to it. Undefined when unknown. */

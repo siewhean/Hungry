@@ -148,6 +148,12 @@ test("a review published as private is not returned by getPostById after a reloa
   });
   assert.ok(portfolioPostId, "the review made a portfolio entry");
 
+  assert.equal(
+    (await hungryService.social.getPostById(portfolioPostId))?.visibility,
+    "private",
+    "its author is told it is Only me",
+  );
+
   // The stored record carries the private state, not only the in-memory set.
   assert.equal(findPublishedStallPost(portfolioPostId)?.visibility, "private");
   assert.ok(

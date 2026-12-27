@@ -2619,7 +2619,12 @@ export const hungryService: HungryService = {
       const bite = MOCK_BITES_FEED.find(
         (candidate) => candidate.id === postId && !_blockedUsers.has(candidate.authorId),
       );
-      if (bite) return resolve(withMockViewerReactions(bite));
+      if (bite) {
+        const read = withMockViewerReactions(bite);
+        return resolve(
+          _mockPrivatePostIds.has(bite.id) ? { ...read, visibility: "private" as const } : read,
+        );
+      }
       // A reload empties the in-memory feed: read the post back from the posts this device
       // published and persisted, under the same public and not-blocked rules.
       const persisted = findPublishedStallPost(postId);
