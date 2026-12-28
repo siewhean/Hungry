@@ -84,6 +84,8 @@ const ROOT_ROUTE_NAMES = new Set<RootRouteName>([
   "UserFollowers",
   "PlacePeople",
   "FoodRanking",
+  "RankFood",
+  "RankingStyle",
   "UserFollowing",
   "Crave",
   "MusicSelection",
@@ -124,6 +126,8 @@ const PROTECTED_ROOT_ROUTES = new Set<RootRouteName>([
   "BlockedAndHidden",
   "UserFollowers",
   "PlacePeople",
+  "RankFood",
+  "RankingStyle",
   "UserFollowing",
   "EditProfile",
   "ChangePassword",
@@ -394,6 +398,14 @@ const loadPlacePeopleScreen = () =>
   (
     require("@/app/screens/profile/PlacePeopleScreen") as typeof import("@/app/screens/profile/PlacePeopleScreen")
   ).PlacePeopleScreen;
+const loadRankFoodScreen = () =>
+  (
+    require("@/app/screens/profile/RankFoodScreen") as typeof import("@/app/screens/profile/RankFoodScreen")
+  ).RankFoodScreen;
+const loadRankingStyleScreen = () =>
+  (
+    require("@/app/screens/profile/RankingStyleScreen") as typeof import("@/app/screens/profile/RankingStyleScreen")
+  ).RankingStyleScreen;
 const loadFoodRankingScreen = () =>
   (
     require("@/app/screens/profile/FoodRankingScreen") as typeof import("@/app/screens/profile/FoodRankingScreen")
@@ -943,7 +955,11 @@ export function RootNavigator({ theme }: { theme: Theme }) {
             <RootStack.Screen getComponent={loadPlacePeopleScreen} name="PlacePeople" />
           ) : null}
           {FEATURE_FLAGS.foodPortfolioEnabled ? (
-            <RootStack.Screen getComponent={loadFoodRankingScreen} name="FoodRanking" />
+            <>
+              <RootStack.Screen getComponent={loadFoodRankingScreen} name="FoodRanking" />
+              <RootStack.Screen getComponent={loadRankFoodScreen} name="RankFood" />
+              <RootStack.Screen getComponent={loadRankingStyleScreen} name="RankingStyle" />
+            </>
           ) : null}
           <RootStack.Screen getComponent={loadUserFollowersScreen} name="UserFollowers" />
           <RootStack.Screen getComponent={loadUserFollowingScreen} name="UserFollowing" />

@@ -26,6 +26,7 @@ export * from "./HalalMark";
 export * from "./HungryLogo";
 export * from "./IconButton";
 export * from "./ListRow";
+export * from "./Medal";
 export * from "./InlineSearchField";
 export * from "./InlineBanner";
 export * from "./Dialog";

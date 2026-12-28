@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Pressable, RefreshControl, Share, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { RefreshControl, Share, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { PostTile } from "@/components/foodPortfolio/FoodPortfolioSection";
 import { FoodPortfolioShareSheet } from "@/components/foodPortfolio/FoodPortfolioShareSheet";
-import { RankingLikeButton } from "@/components/foodPortfolio/RankingLikeButton";
+import { FoodCard } from "@/components/foodRanking/FoodCard";
+import { PostTile } from "@/components/foodRanking/PostTile";
+import { RankingTitle } from "@/components/foodRanking/RankingTitle";
 import { PortfolioEmptyIllustration } from "@/components/icons/food/SocialIllustrations";
 import { PeopleSuggestionsSection } from "@/components/social/PeopleSuggestionsSection";
 import { PersonFollowPill, peopleLinksEnabled } from "@/components/social/PersonFollowPill";
@@ -20,85 +21,43 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
-import { FOOD_PORTFOLIO_MAX_PINS } from "@/features/foodPortfolio/foodPortfolioLoaders";
+import { portfolioCardPhotos, portfolioCardStatLine } from "@/features/foodPortfolio/shareCards";
+import { useFoodPortfolio } from "@/features/foodPortfolio/useFoodPortfolio";
 import {
-  bestLabel,
-  dishChoices,
-  placeCandidates,
+  foodWords,
   rankingSummary,
   rankingTitle,
   unrankedFoods,
-  type UnrankedFood,
-} from "@/features/foodPortfolio/foodRanking";
-import {
-  dishTypeWords,
-  entryName,
-  topThreePlaceOptions,
-  type PortfolioEntryAction,
-} from "@/features/foodPortfolio/portfolioEntryActions";
-import { portfolioCardPhotos, portfolioCardStatLine } from "@/features/foodPortfolio/shareCards";
-import { useFoodPortfolio } from "@/features/foodPortfolio/useFoodPortfolio";
+} from "@/features/foodRanking/foodRanking";
+import { useFoodRankings } from "@/features/foodRanking/useFoodRankings";
+import { useRankingOwner } from "@/features/foodRanking/useRankingOwner";
 import { profileShareUrl } from "@/features/share/profileShare";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { biteToStallPost } from "@/lib/services/postTransforms";
 import { getHungryService } from "@/lib/services/serviceProvider";
-import type { Bite, PortfolioDiaryEntry } from "@/lib/services/types";
-import { askChoice } from "@/store/useChoiceSheetStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
+import { FoodRankingFoodPage } from "./FoodRankingFoodPage";
 import { ProfileScreenShell } from "./ProfileScreenShell";
 
 type Props = NativeStackScreenProps<RootStackParamList, "FoodRanking">;
 
-const PLACES = Array.from({ length: FOOD_PORTFOLIO_MAX_PINS }, (_, index) => index + 1);
-/** Follows whose rankings are offered under someone's ranking. */
+/** Follows whose Food Portfolios are offered under someone's. */
 const FOLLOWING_LIMIT = 10;
 
 type Person = { userId: string; displayName: string; avatarUrl?: string };
 
-/**
- * The owner's name and photo, for a page opened from a link or a list that only knows the id.
- * "missing": no such account, or it is hidden from this viewer.
- */
-function useRankingOwner(userId: string, isSelf: boolean) {
-  const [owner, setOwner] = useState<{ name?: string; avatarUrl?: string; missing: boolean }>({
-    missing: false,
-  });
-  useEffect(() => {
-    if (isSelf) return;
-    let isActive = true;
-    setOwner({ missing: false });
-    void getHungryService()
-      .profile.getPublicProfile(userId)
-      .then((row) => {
-        if (!isActive) return;
-        setOwner(
-          row
-            ? { name: row.displayName?.trim(), avatarUrl: row.avatarUrl, missing: false }
-            : { missing: true },
-        );
-      })
-      .catch((error) => {
-        reportError(error, { screen: "FoodRanking", action: "load_owner" });
-      });
-    return () => {
-      isActive = false;
-    };
-  }, [isSelf, userId]);
-  return owner;
-}
-
-/** People you follow, so their rankings are one tap away. Hidden while empty or failed. */
+/** People you follow, so their Food Portfolios are one tap away. Hidden while empty or failed. */
 function useFollowedPeople(viewerId: string | undefined, enabled: boolean): Person[] {
   const [people, setPeople] = useState<Person[]>([]);
   useEffect(() => {
     if (!enabled || !viewerId) {
       setPeople([]);
-      return;
+      return undefined;
     }
     let isActive = true;
     void getHungryService()
@@ -116,26 +75,23 @@ function useFollowedPeople(viewerId: string | undefined, enabled: boolean): Pers
   return people;
 }
 
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <AppText variant="h3" accessibilityRole="header">
-      {children}
-    </AppText>
+/** Someone's Food Portfolio (every food they ranked), or with `foodType` their ranking of one. */
+export function FoodRankingScreen(props: Props) {
+  const { foodType, userId } = props.route.params;
+  // A link can swap the person or the food on an open page: start again, so one person's dishes
+  // never show under another's name.
+  return foodType?.trim() ? (
+    <FoodRankingFoodPage key={`${userId}:${foodType}`} {...props} foodType={foodType.trim()} />
+  ) : (
+    <PersonFoodPortfolio key={userId} {...props} />
   );
 }
 
 /**
- * One person's food ranking: their top three dishes, then their best of each food (best laksa,
- * best chicken rice). Anyone can open it, like a dish, follow the person and share it. On your own
- * you also choose and move the dishes, see which foods still need a best, and post a new dish.
+ * One card for each food this person ranked. Anyone can open it, like a food, follow the person
+ * and share it. Your own also lists the foods you posted and have not ranked yet.
  */
-export function FoodRankingScreen(props: Props) {
-  // A link can swap the person on an open page: start again, so one person's dishes never show
-  // under another's name.
-  return <PersonFoodRanking key={props.route.params.userId} {...props} />;
-}
-
-function PersonFoodRanking({ navigation, route }: Props) {
+function PersonFoodPortfolio({ navigation, route }: Props) {
   const { userId, userName } = route.params;
   const { componentRadii, palette, spacing } = useHungryTheme();
   const viewerId = useProfileStore((state) => state.profile.id);
@@ -144,153 +100,49 @@ function PersonFoodRanking({ navigation, route }: Props) {
   const initializeInteractions = useSocialStore((state) => state.initializeInteractions);
   const showToast = useUIStore((state) => state.showToast);
   const isSelf = isAuthenticated && userId === viewerId;
-  const [reloadKey, setReloadKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
-  const portfolio = useFoodPortfolio(userId, FEATURE_FLAGS.foodPortfolioEnabled, reloadKey);
-  const { entries, picks, picksReadStartedAt, picksState } = portfolio;
+  const rankings = useFoodRankings(userId, FEATURE_FLAGS.foodPortfolioEnabled);
+  // Your posted dishes say what is still to rank; nobody else's page needs them.
+  const portfolio = useFoodPortfolio(
+    isSelf ? userId : undefined,
+    FEATURE_FLAGS.foodPortfolioEnabled,
+  );
   const owner = useRankingOwner(userId, isSelf);
   const ownerName = isSelf ? viewerName : userName?.trim() || owner.name;
   const following = useFollowedPeople(viewerId, isAuthenticated && peopleLinksEnabled());
 
-  const rankedPosts = useMemo(
-    () => [...picks.topThree.map((pick) => pick.post), ...picks.bests.map((best) => best.post)],
-    [picks],
-  );
+  const foods = useMemo(() => rankings.data?.foods ?? [], [rankings.data]);
+  const rankedPosts = useMemo(() => foods.flatMap((food) => food.top.map((d) => d.post)), [foods]);
+  const { readStartedAt, refresh, state } = rankings;
   useEffect(() => {
     if (rankedPosts.length > 0) {
       initializeInteractions(
         rankedPosts.map((post) => biteToStallPost(post)),
-        picksReadStartedAt,
+        readStartedAt,
       );
     }
-  }, [initializeInteractions, picksReadStartedAt, rankedPosts]);
+  }, [initializeInteractions, rankedPosts, readStartedAt]);
   useEffect(() => {
-    if (picksState !== "loading") setRefreshing(false);
-  }, [picksState, picks]);
+    if (state !== "loading") setRefreshing(false);
+  }, [state]);
 
+  const { entries } = portfolio;
   const publicEntries = entries.filter((entry) => entry.visibility !== "private");
-  const toRank = isSelf ? unrankedFoods(entries, picks) : [];
-  const hasRanking = rankedPosts.length > 0;
-  const returnTo = { userId, userName: ownerName };
+  const toRank = isSelf && rankings.data ? unrankedFoods(entries, foods) : [];
+  const summary = rankingSummary(foods);
 
-  const openPost = (post: Bite) => {
-    trackAnalyticsEvent("profile_item_opened", { kind: "post", source: "food_ranking" });
-    navigation.navigate("ActivityPostDetail", { postId: post.id });
+  const openFood = (foodType: string) => {
+    trackAnalyticsEvent("food_ranking_opened", { source: "food_card" });
+    navigation.push("FoodRanking", { userId, userName: ownerName, foodType });
+  };
+  const openPortfolio = (person: Person) => {
+    trackAnalyticsEvent("food_ranking_opened", { source: "ranking" });
+    navigation.push("FoodRanking", { userId: person.userId, userName: person.displayName });
   };
   const openComposer = () => {
     trackAnalyticsEvent("food_portfolio_post_tapped", { source: "food_ranking" });
     navigation.navigate("Post");
-  };
-  const openRanking = (person: Person) => {
-    trackAnalyticsEvent("food_ranking_opened", { source: "ranking" });
-    navigation.push("FoodRanking", { userId: person.userId, userName: person.displayName });
-  };
-
-  const change = async (
-    entry: PortfolioDiaryEntry,
-    action: PortfolioEntryAction,
-    message: string,
-    place?: number,
-  ) => {
-    const done = await portfolio.changeEntry(entry, action, place);
-    if (done) trackAnalyticsEvent("food_ranking_changed", { action });
-    showToast(
-      done
-        ? { message, tone: "success" }
-        : { message: "Couldn't save that. Try again.", tone: "error" },
-    );
-  };
-
-  /** A ranked dish as a diary entry, also when it is older than the entries read so far. */
-  const entryFor = (post: Bite, foodType?: string): PortfolioDiaryEntry =>
-    entries.find((entry) => entry.post.id === post.id) ?? {
-      post,
-      visibility: "public",
-      dishFoodType: foodType,
-      pickKinds: [],
-    };
-
-  const choosePlace = async (place: number) => {
-    const candidates = placeCandidates(entries, picks, place);
-    if (candidates.length === 0) {
-      showToast({
-        message:
-          portfolio.entriesState === "loading"
-            ? "Your dishes are still loading. Try again in a moment."
-            : portfolio.entriesState === "failed"
-              ? "Couldn't load your dishes. Try again."
-              : portfolio.hasMoreEntries
-                ? "Show older dishes to fill this place."
-                : "Post another dish to fill this place.",
-        tone: "info",
-      });
-      return;
-    }
-    const chosen = await askChoice({
-      title: `Which dish is your #${place}?`,
-      options: dishChoices(candidates, picks),
-    });
-    const entry = candidates.find((candidate) => candidate.post.id === chosen);
-    if (entry) await change(entry, "top_three", `Now #${place} in your top three.`, place);
-  };
-
-  const chooseBest = async (food: UnrankedFood) => {
-    const words = dishTypeWords(food.foodType);
-    let entry: PortfolioDiaryEntry | undefined = food.entries[0];
-    if (food.entries.length > 1) {
-      const chosen = await askChoice({
-        title: `Which is your best ${words}?`,
-        options: dishChoices(food.entries),
-      });
-      entry = food.entries.find((candidate) => candidate.post.id === chosen);
-    }
-    if (entry) await change(entry, "best", `Now your best ${words}.`);
-  };
-
-  const editTop = async (post: Bite, place: number) => {
-    const choice = await askChoice({
-      title: `#${place}: ${entryName(post)}`,
-      options: [
-        { id: "move", label: "Move to another place" },
-        { id: "change", label: `Choose another dish for #${place}` },
-        { id: "remove", label: "Take out of my top three" },
-      ],
-    });
-    const entry = entryFor(post);
-    if (choice === "change") await choosePlace(place);
-    if (choice === "remove") {
-      await change(entry, "remove_top_three", "Taken out of your top three.");
-    }
-    if (choice === "move") {
-      const next = await askChoice({
-        title: "Which place?",
-        options: topThreePlaceOptions(entry, picks).filter((option) => option.id !== String(place)),
-      });
-      if (next) {
-        await change(entry, "top_three", `Now #${next} in your top three.`, Number(next));
-      }
-    }
-  };
-
-  const editBest = async (post: Bite, foodType: string) => {
-    const words = dishTypeWords(foodType);
-    const others = publicEntries.filter(
-      (entry) =>
-        entry.post.id !== post.id &&
-        entry.dishFoodType?.trim().toLowerCase() === foodType.trim().toLowerCase(),
-    );
-    const choice = await askChoice({
-      title: `${bestLabel(foodType)}: ${entryName(post)}`,
-      options: [
-        ...(others.length > 0 ? [{ id: "change", label: `Choose another ${words}` }] : []),
-        { id: "remove", label: `Stop being my best ${words}` },
-      ],
-    });
-    if (choice === "change") await chooseBest({ foodType, entries: others });
-    if (choice === "remove") {
-      await change(entryFor(post, foodType), "remove_best", `No longer your best ${words}.`);
-    }
   };
 
   const share = useCallback(async () => {
@@ -308,298 +160,99 @@ function PersonFoodRanking({ navigation, route }: Props) {
     }
   }, [isSelf, ownerName, showToast, userId]);
 
-  const dishText = (post: Bite, size: "large" | "small") => (
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <AppText
-        variant={size === "large" ? "h3" : "bodyBold"}
-        numberOfLines={size === "large" ? 2 : 1}
-      >
-        {post.dishName || "Dish"}
-      </AppText>
-      {post.venueName ? (
-        <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-          {post.venueName}
-        </AppText>
-      ) : null}
-    </View>
-  );
-
-  /** A best: the dish and its stall, or the stall alone when the dish name only repeats the food. */
-  const bestText = (post: Bite, foodType: string) => {
-    const repeats = post.dishName?.trim().toLowerCase() === foodType.trim().toLowerCase();
-    if (!repeats || !post.venueName) return dishText(post, "small");
-    return (
-      <>
-        <AppText variant="bodyBold" numberOfLines={1}>
-          {post.venueName}
-        </AppText>
-        {post.buildingName ? (
-          <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-            {post.buildingName}
-          </AppText>
-        ) : null}
-      </>
-    );
-  };
-
-  const editButton = (label: string, onPress: () => void, testID: string) => (
-    <IconButton
-      variant="ghost"
-      size={44}
-      icon={<AppSymbol name="rowActions" size={18} color={palette.textSecondary} />}
-      accessibilityLabel={label}
-      onPress={onPress}
-      testID={testID}
-    />
-  );
-
-  const topPlace = (place: number, large: boolean): ReactNode => {
-    const post = picks.topThree.find((pick) => pick.place === place)?.post;
-    if (!post) {
-      if (!isSelf) return null;
-      return (
-        <Pressable
-          key={place}
-          accessibilityRole="button"
-          accessibilityLabel={`Choose your number ${place} dish`}
-          onPress={() => void choosePlace(place)}
-          testID={`ranking-empty-${place}`}
-          style={({ pressed }) => ({
-            alignItems: "center",
-            backgroundColor: pressed ? palette.bgSoft : "transparent",
-            borderColor: palette.border,
-            borderRadius: componentRadii.card,
-            borderStyle: "dashed",
-            borderWidth: 1.5,
-            flex: large ? undefined : 1,
-            gap: spacing[1],
-            justifyContent: "center",
-            minHeight: large ? 96 : 140,
-            padding: spacing[3],
-          })}
-        >
-          <AppSymbol name="add" size={20} color={palette.accentText} />
-          <AppText variant="bodySmallBold">{`Choose #${place}`}</AppText>
-        </Pressable>
-      );
-    }
-    return (
-      <View
-        key={place}
-        testID={`ranking-top-${place}`}
-        style={{
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
-          borderRadius: componentRadii.card,
-          borderWidth: 1,
-          flex: large ? undefined : 1,
-          overflow: "hidden",
-        }}
-      >
-        <View style={{ aspectRatio: large ? 16 / 10 : 4 / 3 }}>
-          <PostTile
-            post={post}
-            label={`Number ${place}: open ${post.dishName || "dish"} at ${post.venueName || "this stall"}`}
-            selectedIndex={place - 1}
-            badgeSize={large ? 36 : 28}
-            showCaption={false}
-            onPress={() => openPost(post)}
-            testID={`ranking-open-${place}`}
-          />
-        </View>
-        <View
-          style={{
-            alignItems: large ? "center" : "stretch",
-            flexDirection: large ? "row" : "column",
-            paddingBottom: large ? spacing[2] : 0,
-            paddingLeft: spacing[3],
-            paddingRight: large ? spacing[1] : spacing[3],
-            paddingTop: spacing[2],
-          }}
-        >
-          {dishText(post, large ? "large" : "small")}
-          <View
-            style={{
-              alignItems: "center",
-              flexDirection: "row",
-              justifyContent: "space-between",
-              marginHorizontal: large ? 0 : -spacing[2],
-              minHeight: 44,
-            }}
-          >
-            <RankingLikeButton post={post} returnTo={returnTo} />
-            {isSelf ? (
-              <View style={{ marginLeft: "auto" }}>
-                {editButton(
-                  `Change number ${place}, ${post.dishName || "dish"}`,
-                  () => void editTop(post, place),
-                  `ranking-edit-${place}`,
-                )}
-              </View>
-            ) : null}
-          </View>
-        </View>
-      </View>
-    );
-  };
-
   // With nothing ranked, your own page is built from your posted dishes, so it waits for them (and
   // says when they cannot be read) instead of looking as if you had posted none.
-  const needsEntries = isSelf && entries.length === 0;
-  const bodyState = hasRanking
-    ? "loaded"
-    : picksState === "loaded" && needsEntries
-      ? portfolio.entriesState
-      : picksState;
-
-  // With a ranking on screen, the dishes it is chosen from load (or fail) under it.
-  const entriesPending =
-    isSelf && hasRanking && entries.length === 0 ? portfolio.entriesState : null;
-
-  const showTop = picks.topThree.length > 0 || (isSelf && publicEntries.length > 0);
-  // Someone else's ranking can hold only #2 and #3: the first one they have takes the big card.
-  const shownPlaces = isSelf
-    ? PLACES
-    : PLACES.filter((place) => picks.topThree.some((pick) => pick.place === place));
-  const [firstPlace, ...otherPlaces] = shownPlaces;
+  const waitsForEntries = isSelf && entries.length === 0;
+  const bodyState =
+    foods.length > 0
+      ? "loaded"
+      : rankings.data && waitsForEntries
+        ? portfolio.entriesState
+        : rankings.data
+          ? "loaded"
+          : state;
 
   const body =
     bodyState === "loading" ? (
       <View style={{ gap: spacing[3] }} testID="food-ranking-loading">
-        <Skeleton width="100%" height={220} borderRadius={componentRadii.card} />
-        <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
-        <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
+        <Skeleton width="100%" height={240} borderRadius={componentRadii.card} />
+        <Skeleton width="100%" height={240} borderRadius={componentRadii.card} />
       </View>
     ) : bodyState === "failed" ? (
       <EmptyState
         kind="error"
-        title="Couldn't load this ranking"
+        title="Couldn't load this Food Portfolio"
         body="Check your connection and try again."
         ctaLabel="Try again"
-        onPress={portfolio.retry}
+        onPress={() => {
+          refresh();
+          portfolio.retry();
+        }}
       />
-    ) : !hasRanking && !isSelf ? (
+    ) : foods.length === 0 && !isSelf ? (
       <EmptyState
-        title={owner.missing ? "This ranking isn't available" : "Nothing ranked yet"}
+        title={owner.missing ? "This Food Portfolio isn't available" : "Nothing ranked yet"}
         body={
           owner.missing
             ? "The account may be private or may have been removed."
-            : `${ownerName ?? "This diner"} hasn't ranked any dishes yet.`
+            : `${ownerName ?? "This diner"} hasn't ranked any food yet.`
         }
         icon={<PortfolioEmptyIllustration testID="food-ranking-empty-art" />}
       />
-    ) : needsEntries && !hasRanking ? (
+    ) : foods.length === 0 && publicEntries.length === 0 ? (
       <EmptyState
-        title="Start your food ranking"
-        body="Post a dish you love, then rank it. Your friends can see your best laksa, chicken rice and more."
+        title="Start your Food Portfolio"
+        body="Post a dish you love, then give it a medal. Your friends can see your best laksa, chicken rice and more."
         icon={<PortfolioEmptyIllustration testID="food-ranking-empty-art" />}
         ctaLabel="Post a dish"
         onPress={openComposer}
       />
     ) : (
       <>
-        {showTop && firstPlace ? (
-          <View style={{ gap: spacing[2] }} testID="food-ranking-top">
-            <SectionTitle>Top 3</SectionTitle>
-            {topPlace(firstPlace, true)}
-            {otherPlaces.length > 0 ? (
-              <View style={{ flexDirection: "row", gap: spacing[2] }}>
-                {otherPlaces.map((place) => topPlace(place, false))}
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {picks.bests.length > 0 ? (
-          <View style={{ gap: spacing[1] }} testID="food-ranking-bests">
-            <SectionTitle>Best of each food</SectionTitle>
-            {picks.bests.map(({ foodType, post }, index) => (
-              <View
-                key={foodType}
-                testID={`ranking-best-${post.id}`}
-                style={{
-                  alignItems: "center",
-                  borderTopColor: palette.border,
-                  borderTopWidth: index === 0 ? 0 : 1,
-                  flexDirection: "row",
-                  gap: spacing[2],
-                }}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${bestLabel(foodType)}: open ${entryName(post)}`}
-                  onPress={() => openPost(post)}
-                  style={({ pressed }) => ({
-                    alignItems: "center",
-                    backgroundColor: pressed ? palette.bgSoft : "transparent",
-                    flex: 1,
-                    flexDirection: "row",
-                    gap: spacing[3],
-                    minHeight: 80,
-                    minWidth: 0,
-                    paddingVertical: spacing[2],
-                  })}
-                >
-                  <View
-                    style={{
-                      borderRadius: componentRadii.card,
-                      height: 64,
-                      overflow: "hidden",
-                      width: 64,
-                    }}
-                  >
-                    <PostTile post={post} label="" showCaption={false} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                      {bestLabel(foodType)}
-                    </AppText>
-                    {bestText(post, foodType)}
-                  </View>
-                </Pressable>
-                <RankingLikeButton post={post} returnTo={returnTo} />
-                {isSelf
-                  ? editButton(
-                      `Change your best ${dishTypeWords(foodType)}`,
-                      () => void editBest(post, foodType),
-                      `ranking-edit-best-${post.id}`,
-                    )
-                  : null}
-              </View>
-            ))}
-          </View>
-        ) : null}
+        {foods.map((food) => (
+          <FoodCard
+            key={food.foodType}
+            food={food}
+            ownerId={userId}
+            ownerName={ownerName}
+            onPress={() => openFood(food.foodType)}
+          />
+        ))}
 
         {toRank.length > 0 ? (
           <View style={{ gap: spacing[1] }} testID="food-ranking-to-rank">
-            <SectionTitle>Still to rank</SectionTitle>
+            <AppText variant="h3" accessibilityRole="header">
+              Ready to rank
+            </AppText>
             {toRank.map((food, index) => {
-              const words = dishTypeWords(food.foodType);
               const count = food.entries.length;
+              const words = foodWords(food.foodType);
               return (
                 <ListRow
                   key={food.foodType}
                   first={index === 0}
                   title={food.foodType}
-                  subtitle={
-                    count > 1
-                      ? `${count} dishes posted`
-                      : food.entries[0].post.dishName?.trim().toLowerCase() === words
-                        ? food.entries[0].post.venueName || "1 dish posted"
-                        : entryName(food.entries[0].post)
+                  subtitle={count === 1 ? "1 dish posted" : `${count} dishes posted`}
+                  leading={
+                    <View
+                      style={{
+                        borderRadius: componentRadii.card,
+                        height: 56,
+                        overflow: "hidden",
+                        width: 56,
+                      }}
+                    >
+                      <PostTile post={food.entries[0].post} label="" showCaption={false} />
+                    </View>
                   }
                   trailing={
                     <Button
-                      label={count === 1 ? "Make it my best" : "Pick the best"}
-                      accessibilityLabel={
-                        count === 1
-                          ? `Make ${entryName(food.entries[0].post)} your best ${words}`
-                          : `Pick your best ${words}`
-                      }
+                      label="Rank"
+                      accessibilityLabel={`Rank your ${words}`}
                       variant="secondary"
                       size="sm"
                       fullWidth={false}
-                      onPress={() => void chooseBest(food)}
+                      onPress={() => navigation.navigate("RankFood", { foodType: food.foodType })}
                       testID={`ranking-rank-${words.replace(/\s+/g, "-")}`}
                     />
                   }
@@ -609,15 +262,10 @@ function PersonFoodRanking({ navigation, route }: Props) {
           </View>
         ) : null}
 
-        {entriesPending === "loading" ? (
-          <View
-            accessible
-            accessibilityLabel="Loading your dishes"
-            testID="food-ranking-dishes-loading"
-          >
-            <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
-          </View>
-        ) : entriesPending === "failed" ? (
+        {isSelf &&
+        foods.length > 0 &&
+        entries.length === 0 &&
+        portfolio.entriesState === "failed" ? (
           <View style={{ gap: spacing[2] }} testID="food-ranking-dishes-failed">
             <AppText tone="secondary">Couldn&apos;t load your other dishes.</AppText>
             <Button label="Try again" variant="secondary" size="sm" onPress={portfolio.retry} />
@@ -628,59 +276,67 @@ function PersonFoodRanking({ navigation, route }: Props) {
           <Button
             testID="food-ranking-older"
             label="Show older dishes"
-            accessibilityHint="Adds more of your dishes to rank"
+            accessibilityHint="Adds more of your foods to rank"
             variant="ghost"
             size="sm"
             loading={portfolio.isLoadingMore}
             onPress={portfolio.loadMore}
           />
         ) : null}
-
-        {isSelf ? (
-          <Button
-            testID="food-ranking-post"
-            label="Post a dish"
-            leftIcon={<AppSymbol name="camera" size={18} color={palette.textOnPrimary} />}
-            onPress={openComposer}
-          />
-        ) : null}
       </>
     );
 
   const followedOthers = following.filter((person) => person.userId !== userId);
-  const summary = rankingSummary(picks);
 
   return (
     <ProfileScreenShell
       title={rankingTitle(ownerName, isSelf)}
+      titleNode={<RankingTitle ownerName={ownerName} isSelf={isSelf} />}
       testID="food-ranking-screen"
       headerRight={
-        hasRanking ? (
+        foods.length > 0 ? (
           <IconButton
             variant="ghost"
             size={44}
             icon={<AppSymbol name="share" size={20} color={palette.text} />}
-            accessibilityLabel={isSelf ? "Share your food ranking" : "Share this food ranking"}
+            accessibilityLabel={isSelf ? "Share your Food Portfolio" : "Share this Food Portfolio"}
             onPress={() => void share()}
             testID="food-ranking-share"
           />
-        ) : undefined
+        ) : (
+          // Keeps the title in the middle of the header.
+          <View style={{ width: 44 }} />
+        )
       }
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
           onRefresh={() => {
             setRefreshing(true);
-            setReloadKey((key) => key + 1);
+            refresh();
+            if (isSelf) portfolio.retry();
           }}
         />
       }
     >
-      {isSelf ? (
-        <AppText variant="bodySmall" tone="secondary">
-          {summary ?? "Rank the dishes you have posted. Everyone can see your ranking."}
-        </AppText>
-      ) : ownerName ? (
+      {isSelf && publicEntries.length + foods.length > 0 ? (
+        <ListRow
+          first
+          title={summary ?? "Nothing ranked yet"}
+          subtitle="Anyone can see this"
+          leading={<Avatar name={ownerName ?? "You"} uri={owner.avatarUrl} size={44} />}
+          trailing={
+            <Button
+              label="Post a dish"
+              variant="secondary"
+              size="sm"
+              fullWidth={false}
+              onPress={openComposer}
+              testID="food-ranking-post"
+            />
+          }
+        />
+      ) : !isSelf && ownerName ? (
         <ListRow
           first
           title={ownerName}
@@ -708,7 +364,9 @@ function PersonFoodRanking({ navigation, route }: Props) {
 
       {followedOthers.length > 0 ? (
         <View style={{ gap: spacing[1] }} testID="food-ranking-following">
-          <SectionTitle>From people you follow</SectionTitle>
+          <AppText variant="h3" accessibilityRole="header">
+            From people you follow
+          </AppText>
           {followedOthers.map((person, index) => (
             <ListRow
               key={person.userId}
@@ -716,8 +374,8 @@ function PersonFoodRanking({ navigation, route }: Props) {
               title={person.displayName}
               chevron
               leading={<Avatar name={person.displayName} uri={person.avatarUrl} size={44} />}
-              accessibilityLabel={`${person.displayName}'s food ranking`}
-              onPress={() => openRanking(person)}
+              accessibilityLabel={`${person.displayName}'s Food Portfolio`}
+              onPress={() => openPortfolio(person)}
               testID={`ranking-person-${person.userId}`}
             />
           ))}
@@ -725,11 +383,11 @@ function PersonFoodRanking({ navigation, route }: Props) {
       ) : null}
       {peopleLinksEnabled() ? (
         <PeopleSuggestionsSection
-          title="More food rankings"
+          title="More Food Portfolios"
           max={5}
           excludeUserIds={new Set([userId, ...following.map((person) => person.userId)])}
-          rowHint="Opens their food ranking"
-          onOpen={openRanking}
+          rowHint="Opens their Food Portfolio"
+          onOpen={openPortfolio}
         />
       ) : null}
 

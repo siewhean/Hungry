@@ -8,7 +8,7 @@ export function PortfolioLabel({
   authorName,
   onPress,
 }: {
-  label: Pick<ReviewPortfolioLabel, "foodType" | "overallPlace">;
+  label: Pick<ReviewPortfolioLabel, "foodType">;
   authorName: string;
   onPress?: () => void;
 }) {

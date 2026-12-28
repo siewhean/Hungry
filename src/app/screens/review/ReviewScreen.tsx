@@ -49,6 +49,7 @@ import {
 } from "@/components/review";
 import { ReviewPortfolioSection } from "@/components/foodPortfolio/ReviewPortfolioSection";
 import { loadPortfolioPicks } from "@/features/foodPortfolio/foodPortfolioLoaders";
+import { refreshFoodRankings } from "@/features/foodRanking/useFoodRankings";
 import { loadPostPoints } from "@/features/foodPortfolio/postAnnouncement";
 import { usePointsScoreBar } from "@/features/leaderboard/pointsScoreBar";
 import { TRENDING_MUSIC } from "@/features/review/musicData";
@@ -737,6 +738,7 @@ export function ReviewScreen({ navigation, route }: Props) {
           // the profile, so it never fails the publish.
           try {
             await getHungryService().foodPortfolio.setPick(submitted.portfolioPostId, "dish_type");
+            refreshFoodRankings();
           } catch (error) {
             reportError(error, { screen: "ReviewScreen", action: "set_best_pick" });
             useUIStore.getState().showToast({

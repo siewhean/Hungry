@@ -13,12 +13,17 @@ export function TagChipsInput({
   tags,
   onChange,
   suggestions = [],
+  suggestionsTitle = "Your most used tags",
   placeholder = "Add a tag",
+  maxLength,
 }: {
   tags: readonly string[];
   onChange: (tags: string[]) => void;
   suggestions?: readonly string[];
+  suggestionsTitle?: string;
   placeholder?: string;
+  /** The most characters in one tag. */
+  maxLength?: number;
 }) {
   const { spacing } = useHungryTheme();
   const [draft, setDraft] = useState("");
@@ -47,7 +52,8 @@ export function TagChipsInput({
         </View>
       ) : null}
       <Input
-        accessibilityLabel="Add a tag"
+        accessibilityLabel={placeholder}
+        maxLength={maxLength}
         value={draft}
         onChangeText={(text) => (text.includes(",") ? commit(text) : setDraft(text))}
         onSubmitEditing={() => commit(draft)}
@@ -59,7 +65,7 @@ export function TagChipsInput({
       {offered.length > 0 ? (
         <View>
           <AppText variant="micro" tone="muted">
-            Your most used tags
+            {suggestionsTitle}
           </AppText>
           <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
             {offered.map((tag) => (

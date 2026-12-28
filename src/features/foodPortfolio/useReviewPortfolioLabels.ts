@@ -12,28 +12,23 @@ export const REVIEW_LABELS_BATCH = 50;
 const EMPTY: ReadonlyMap<string, ReviewPortfolioLabel> = new Map();
 
 /**
- * The words beside a review: "Emma's best laksa", "#2 in Emma's Food Portfolio", or both
- * ("Emma's best laksa, #2 overall"). Null when the label has neither.
+ * The words beside a review of its author's gold dish: "Emma's best laksa". Null for a place in
+ * the older top three across all foods, which rankings per food replaced.
  */
 export function portfolioLabelText(
-  label: Pick<ReviewPortfolioLabel, "foodType" | "overallPlace">,
+  label: Pick<ReviewPortfolioLabel, "foodType">,
   authorName: string,
 ): string | null {
-  const name = authorName.trim();
-  const owner = name ? `${name}'s` : "Their";
   const foodType = label.foodType?.trim().toLowerCase();
-  const place = label.overallPlace;
-  if (foodType && place) return `${owner} best ${foodType}, #${place} overall`;
-  if (foodType) return `${owner} best ${foodType}`;
-  if (place)
-    return name ? `#${place} in ${name}'s Food Portfolio` : `#${place} in their Food Portfolio`;
-  return null;
+  if (!foodType) return null;
+  const name = authorName.trim();
+  return `${name ? `${name}'s` : "Their"} best ${foodType}`;
 }
 
 /**
  * The Food Portfolio label of each review on screen, by review id: one batched read. The server
- * returns a label only when the review's dish is its author's best of that dish type or in their
- * top three, and the author has at least five public dishes. A failed read is reported and shows
+ * returns a label only when the review's dish is its author's best of that dish type (or in an
+ * older top three, which shows nothing) and the author has at least five public dishes. A failed read is reported and shows
  * no labels.
  */
 export function useReviewPortfolioLabels(

@@ -7,6 +7,8 @@ import { useHungryTheme } from "@/theme";
 
 interface ProfileScreenShellProps {
   title: string;
+  /** Drawn in place of the title; see Screen. */
+  titleNode?: ReactNode;
   headerRight?: ReactNode;
   /** Replaces the back button, such as a Cancel on a form. */
   headerLeft?: ReactNode;
@@ -26,6 +28,7 @@ interface ProfileScreenShellProps {
 export function ProfileScreenShell({
   children,
   title,
+  titleNode,
   headerRight,
   headerLeft,
   showBack = true,
@@ -46,6 +49,7 @@ export function ProfileScreenShell({
   return (
     <Screen
       title={title}
+      titleNode={titleNode}
       headerRight={headerRight}
       headerLeft={headerLeft}
       showBack={showBack}

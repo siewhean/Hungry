@@ -9,8 +9,6 @@ import type {
 
 /** Posts per page; matches listUserPosts' default page size. */
 export const FOOD_PORTFOLIO_PAGE_SIZE = 60;
-/** Most dishes a portfolio pins as its top three. */
-export const FOOD_PORTFOLIO_MAX_PINS = 3;
 
 /** Newest first, no duplicates (a retry or page overlap can repeat a post). */
 export function mergePortfolioPosts(current: Bite[], next: Bite[]): Bite[] {
@@ -57,19 +55,14 @@ export async function loadPortfolioDiaryPage(
   }
 }
 
-/** The top three and bests by dish type; null when the read failed (already reported). */
-export async function readPortfolioPicks(userId: string): Promise<PortfolioPicks | null> {
+/** The best of each dish type. A failed read is empty (already reported). */
+export async function loadPortfolioPicks(userId: string): Promise<PortfolioPicks> {
   try {
     return await getHungryService().foodPortfolio.getPicks(userId);
   } catch (error) {
     reportError(error, { screen: "FoodPortfolio", action: "load_picks" });
-    return null;
+    return { topThree: [], bests: [] };
   }
-}
-
-/** The top three and bests by dish type. A failed read is empty: the diary still shows. */
-export async function loadPortfolioPicks(userId: string): Promise<PortfolioPicks> {
-  return (await readPortfolioPicks(userId)) ?? { topThree: [], bests: [] };
 }
 
 /** The stalls tab; null when the read failed (already reported). */

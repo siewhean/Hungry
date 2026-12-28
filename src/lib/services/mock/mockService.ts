@@ -147,6 +147,7 @@ import { applyVerificationSubmission } from "@/features/merchant/verificationSta
 import { validateMerchantProfileUpdates } from "@/features/merchant/profileValidation";
 import { filterCustomerVisiblePromotions } from "@/features/merchant/customerPromotions";
 import { validateMerchantPromotionInput } from "@/features/merchant/promotionValidation";
+import { createMockFoodRanking } from "./mockFoodRanking";
 import { loadMockState, saveMockState } from "./persistence";
 import { POST_CAPTION_MAX_LENGTH, sanitizeFreeText } from "@/lib/security/inputSanitization";
 import { biteToStallPost, stallPostToBite } from "@/lib/services/postTransforms";
@@ -354,6 +355,24 @@ const _mockPortfolioPicks: Record<
   { kind: PortfolioPickKind; slot: string; postId: string }[]
 > = {};
 const _mockPrivatePostIds = new Set<string>();
+const _mockFoodRanking = createMockFoodRanking({
+  viewerId: () => _profile.id,
+  posts: async () => {
+    await hydrateSocial();
+    return MOCK_BITES_FEED.map(withMockViewerReactions);
+  },
+  isPrivate: (postId) => _mockPrivatePostIds.has(postId),
+  isBlocked: (userId) => _blockedUsers.has(userId),
+  onGoldChanged: (userId, foodType, postId) => {
+    const others = (_mockPortfolioPicks[userId] ?? []).filter(
+      (pick) => pick.kind !== "dish_type" || pick.slot.toLowerCase() !== foodType.toLowerCase(),
+    );
+    _mockPortfolioPicks[userId] = postId
+      ? [...others, { kind: "dish_type", slot: foodType, postId }]
+      : others;
+  },
+  resolve,
+});
 let _mockPinnedDishIds: string[] = [];
 const _submittedClientReviewIds = new Set<string>();
 /** Mock: the portfolio entry made with each submitted review, for a retried submission. */
@@ -3185,6 +3204,7 @@ export const hungryService: HungryService = {
         ...mine.filter((pick) => pick !== held),
         { kind, slot, postId },
       ];
+      if (kind === "dish_type") _mockFoodRanking.putFirst(_profile.id, slot, postId);
       return resolve({
         kind,
         slot,
@@ -3199,6 +3219,7 @@ export const hungryService: HungryService = {
         (pick) => !(pick.postId === postId && (!kind || pick.kind === kind)),
       );
       _mockPortfolioPicks[_profile.id] = kept;
+      if (kind !== "overall") _mockFoodRanking.remove(_profile.id, postId);
       return resolve(mine.length - kept.length);
     },
 
@@ -3214,6 +3235,7 @@ export const hungryService: HungryService = {
         _mockPortfolioPicks[_profile.id] = (_mockPortfolioPicks[_profile.id] ?? []).filter(
           (pick) => pick.postId !== postId,
         );
+        _mockFoodRanking.remove(_profile.id, postId);
       } else {
         _mockPrivatePostIds.delete(postId);
       }
@@ -3322,6 +3344,8 @@ export const hungryService: HungryService = {
       return resolve(sorted.slice(start, start + (page?.limit ?? 20)).map(withMockViewerReactions));
     },
   },
+
+  foodRanking: _mockFoodRanking.service,
 
   leaderboard: {
     async getLeaderboard(query: LeaderboardQuery) {
