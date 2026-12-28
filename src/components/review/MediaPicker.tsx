@@ -6,7 +6,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useHungryTheme } from "@/theme";
 import { componentRadii } from "@/theme/tokens";
 import { useUIStore } from "@/store/useUIStore";
-import { AccessibleImage, AppSymbol, AppText } from "../ui";
+import { AccessibleImage, AppSymbol, AppText, Badge, Chip } from "../ui";
 import { reportError } from "@/lib/monitoring/reportError";
 import { askMediaSource, captureWithCamera } from "@/lib/permissions/mediaSource";
 
@@ -216,29 +216,20 @@ export function MediaPicker({
               contentFit="cover"
             />
             {showCoverBadge && index === 0 ? (
-              <View style={[styles.coverBadge, { backgroundColor: palette.mediaScrim }]}>
-                <AppText variant="micro" style={{ color: palette.white, fontWeight: "700" }}>
-                  Portfolio cover
-                </AppText>
-              </View>
+              <Badge
+                label="Portfolio cover"
+                tone="photo"
+                numberOfLines={1}
+                style={{ bottom: 8, left: 4, maxWidth: 96, position: "absolute" }}
+              />
             ) : showCoverBadge && onSelectCoverPhoto ? (
-              <Pressable
-                accessibilityRole="button"
+              <Chip
+                label="Set cover"
                 accessibilityLabel={`Set photo ${index + 1} as portfolio cover`}
+                floating
                 onPress={() => onSelectCoverPhoto(uri)}
-                hitSlop={6}
-                style={({ pressed }) => [
-                  styles.coverBadge,
-                  {
-                    backgroundColor: palette.mediaScrim,
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <AppText variant="micro" style={{ color: palette.white, fontWeight: "600" }}>
-                  Set cover
-                </AppText>
-              </Pressable>
+                style={{ bottom: 3, left: 4, position: "absolute" }}
+              />
             ) : null}
             <Pressable
               accessibilityRole="button"
@@ -320,14 +311,6 @@ const styles = StyleSheet.create({
     left: 8,
     padding: 4,
     borderRadius: 4,
-  },
-  coverBadge: {
-    position: "absolute",
-    bottom: 8,
-    left: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
   },
   // 44pt touch targets.
   actionBtn: {

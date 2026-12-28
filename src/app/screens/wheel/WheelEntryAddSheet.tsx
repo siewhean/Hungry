@@ -40,8 +40,10 @@ import {
   AppText,
   Badge,
   Card,
+  Chip,
   EmptyState,
   Input,
+  useChipInk,
 } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { searchPickerStalls } from "@/features/checklistPortfolio/pickerSearch";
@@ -68,6 +70,13 @@ import type {
   UserProfile,
 } from "@/types/domain";
 import { reportError } from "@/lib/monitoring/reportError";
+
+const TAB_SYMBOLS = {
+  search: { name: "magnifyingglass", fallback: Search },
+  random: { name: "safari", fallback: Compass },
+  category: { name: "plus", fallback: Plus },
+  favourites: { name: "heart", fallback: Heart },
+} as const;
 
 const CATEGORIES: SearchCategory[] = [
   "local favourites",
@@ -253,6 +262,7 @@ function SheetLoading({ label }: { label: string }) {
 
 export function WheelEntryAddSheet({ visible, onClose }: Props) {
   const { palette, spacing, radii, shadows } = useHungryTheme();
+  const chipInk = useChipInk();
   const addEntry = useWheelStore((s) => s.addEntry);
   const entries = useWheelStore((s) => s.entries);
   const members = useWheelStore((s) => s.members);
@@ -588,25 +598,12 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                 </View>
               )}
             </View>
-            <Pressable
-              accessibilityRole="button"
+            <Chip
+              label="Done"
               accessibilityLabel="Done adding options"
+              leftIcon={<AppSymbol name="xmark" fallback={X} size={14} color={chipInk(false)} />}
               onPress={onClose}
-              hitSlop={12}
-              style={{
-                backgroundColor: palette.bgSoft,
-                minHeight: 44,
-                paddingHorizontal: spacing[3],
-                borderRadius: radii.pill,
-                alignItems: "center",
-                flexDirection: "row",
-                gap: spacing[1],
-                justifyContent: "center",
-              }}
-            >
-              <AppSymbol name="xmark" fallback={X} size={16} color={palette.text} />
-              <AppText variant="bodySmallBold">Done</AppText>
-            </Pressable>
+            />
           </View>
 
           {/* Tab bar */}
@@ -616,77 +613,22 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{
                 paddingHorizontal: spacing[3],
-                paddingVertical: spacing[4],
+                paddingVertical: spacing[2],
                 gap: spacing[2],
               }}
             >
               {tabs.map((t) => (
-                <Pressable
+                <Chip
                   key={t.id}
                   accessibilityRole="tab"
-                  accessibilityState={{ selected: tab === t.id }}
+                  label={t.label}
                   accessibilityLabel={`${t.label} tab`}
-                  onPress={() => {
-                    setTab(t.id);
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  }}
-                  style={{
-                    minHeight: 44,
-                    paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[2],
-                    borderRadius: radii.md,
-                    backgroundColor: tab === t.id ? palette.orangeLight : palette.bgSoft,
-                    borderWidth: 1,
-                    borderColor: tab === t.id ? palette.orangeControl : palette.border,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing[1.5],
-                  }}
-                >
-                  <View style={{ opacity: tab === t.id ? 1 : 0.6 }}>
-                    {t.id === "search" && (
-                      <AppSymbol
-                        name="magnifyingglass"
-                        fallback={Search}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                    {t.id === "random" && (
-                      <AppSymbol
-                        name="safari"
-                        fallback={Compass}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                    {t.id === "category" && (
-                      <AppSymbol
-                        name="plus"
-                        fallback={Plus}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                    {t.id === "favourites" && (
-                      <AppSymbol
-                        name="heart"
-                        fallback={Heart}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                  </View>
-                  <AppText
-                    variant="bodySmall"
-                    style={{
-                      color: tab === t.id ? palette.orangeText : palette.text,
-                      fontWeight: tab === t.id ? "700" : "500",
-                    }}
-                  >
-                    {t.label}
-                  </AppText>
-                </Pressable>
+                  selected={tab === t.id}
+                  leftIcon={
+                    <AppSymbol {...TAB_SYMBOLS[t.id]} size={14} color={chipInk(tab === t.id)} />
+                  }
+                  onPress={() => setTab(t.id)}
+                />
               ))}
             </ScrollView>
           </View>
@@ -859,35 +801,13 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
                     }}
                   >
                     {CATEGORIES.map((cat) => (
-                      <Pressable
+                      <Chip
                         key={cat}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: selectedCategory === cat }}
+                        label={`${cat.charAt(0).toUpperCase()}${cat.slice(1)}`}
                         accessibilityLabel={`${cat} category`}
-                        onPress={() => {
-                          setSelectedCategory(selectedCategory === cat ? null : cat);
-                          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        }}
-                        style={{
-                          paddingHorizontal: spacing[3],
-                          paddingVertical: spacing[2],
-                          borderRadius: radii.pill,
-                          backgroundColor: selectedCategory === cat ? palette.navy : palette.bgSoft,
-                          borderWidth: 1,
-                          borderColor: selectedCategory === cat ? palette.navy : palette.border,
-                        }}
-                      >
-                        <AppText
-                          variant="bodySmall"
-                          style={{
-                            color: selectedCategory === cat ? palette.textOnDark : palette.text,
-                            textTransform: "capitalize",
-                            fontWeight: selectedCategory === cat ? "700" : "500",
-                          }}
-                        >
-                          {cat}
-                        </AppText>
-                      </Pressable>
+                        selected={selectedCategory === cat}
+                        onPress={() => setSelectedCategory(selectedCategory === cat ? null : cat)}
+                      />
                     ))}
                   </ScrollView>
                 </View>

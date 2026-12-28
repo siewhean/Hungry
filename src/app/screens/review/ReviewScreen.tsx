@@ -30,6 +30,7 @@ import {
   AppSymbol,
   AppText,
   Button,
+  Chip,
   CircularGlassButton,
   Card,
   GlassSurface,
@@ -38,6 +39,7 @@ import {
   ChipGroup,
   FeedErrorBoundary,
   Skeleton,
+  useChipInk,
 } from "@/components/ui";
 import {
   MediaPicker,
@@ -137,6 +139,7 @@ export function ReviewScreen({ navigation, route }: Props) {
   const reduceMotion = useReduceMotion();
   const repository = getDataRepository();
   const { palette, radii, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const insets = useSafeAreaInsets();
   // The editor is mounted under the root stack and under the Profile stack;
   // navigate() bubbles up to whichever navigator owns AuthStack.
@@ -915,24 +918,12 @@ export function ReviewScreen({ navigation, route }: Props) {
                 </AppText>
               </View>
             </View>
-            <Pressable
-              accessibilityRole="button"
+            <Chip
+              label="Change"
               accessibilityLabel="Change dish"
+              tone="action"
               onPress={openPicker}
-              style={({ pressed }) => ({
-                minHeight: 44,
-                paddingHorizontal: spacing[3],
-                borderRadius: radii.pill,
-                backgroundColor: palette.bgSoft,
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: pressed ? 0.78 : 1,
-              })}
-            >
-              <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
-                Change
-              </AppText>
-            </Pressable>
+            />
           </View>
         </GlassSurface>
       ) : (
@@ -1068,57 +1059,24 @@ export function ReviewScreen({ navigation, route }: Props) {
           Up to {REVIEW_MAX_TAGS} · {draft.selectedTags.length}/{REVIEW_MAX_TAGS}
         </AppText>
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
         {REVIEW_EDITOR_TAGS.map((tag) => {
           const selected = draft.selectedTags.includes(tag);
           const meta = REVIEW_TAG_META[tag];
           return (
-            <Pressable
+            <Chip
               key={tag}
               accessibilityRole="checkbox"
-              accessibilityState={{ checked: selected }}
+              label={tag}
               accessibilityLabel={meta ? `${tag}, ${meta.hint}` : tag}
-              hitSlop={4}
-              onPress={() => {
-                selectHaptic();
-                toggleTag(tag);
-              }}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing[2],
-                minHeight: 42,
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1.5],
-                borderRadius: radii.lg,
-                borderWidth: 1,
-                borderColor: selected ? palette.orangeControl : palette.border,
-                backgroundColor: selected ? palette.orangeLight : palette.bgSoft,
-                opacity: pressed ? 0.78 : 1,
-              })}
-            >
-              {meta ? (
-                <AppSymbol
-                  name={meta.icon}
-                  size={16}
-                  color={selected ? palette.orangeText : palette.textSecondary}
-                />
-              ) : null}
-              <View style={{ gap: 1 }}>
-                <AppText
-                  variant="bodySmallBold"
-                  style={{ color: selected ? palette.orangeText : palette.text }}
-                >
-                  {tag}
-                </AppText>
-                {meta ? (
-                  <AppText variant="micro" tone="secondary">
-                    {meta.hint}
-                  </AppText>
-                ) : null}
-              </View>
-              {selected ? <AppSymbol name="selected" size={14} color={palette.orangeText} /> : null}
-            </Pressable>
+              selected={selected}
+              leftIcon={
+                meta ? (
+                  <AppSymbol name={meta.icon} size={14} color={chipInk(selected)} />
+                ) : undefined
+              }
+              onPress={() => toggleTag(tag)}
+            />
           );
         })}
       </View>

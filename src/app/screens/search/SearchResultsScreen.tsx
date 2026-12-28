@@ -26,14 +26,15 @@ import {
   AppText,
   BottomSheet,
   Button,
+  Chip,
   ChipGroup,
   EmptyState,
   IconButton,
-  PressableScale,
   RailScrollView,
   Screen,
   SwipeSections,
   UnderlineTabs,
+  useChipInk,
 } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { appendUniqueById } from "@/lib/services/catalog/paging";
@@ -129,7 +130,6 @@ import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSearchStore } from "@/store/useSearchStore";
 import { useSessionStore } from "@/store/useSessionStore";
-import { SearchFilterPill } from "@/components/search/SearchFilterPill";
 import { PeopleSearchResults } from "@/components/social/PeopleSearchResults";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -328,6 +328,7 @@ function RawCatalogBrowseGrid({
   const navigation = useNavigation<RootNavigation>();
   const insets = useSafeAreaInsets();
   const { palette, radii, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const permission = useLocationStore((state) => state.permission);
   const currentLocation = useLocationStore((state) => state.currentLocation);
   const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
@@ -1732,29 +1733,15 @@ function RawCatalogBrowseGrid({
         />
       ) : null}
       {place ? (
-        <PressableScale
-          accessibilityRole="button"
+        <Chip
+          label={place.name}
           accessibilityLabel={`Showing only ${place.name}. Tap to show everywhere`}
+          leftIcon={<AppSymbol name="nearYou" color={chipInk(true)} size={14} />}
+          selected
+          removable
           onPress={clearPlace}
-          style={{
-            alignItems: "center",
-            alignSelf: "flex-start",
-            backgroundColor: palette.surface,
-            borderColor: palette.orangeControl,
-            borderRadius: radii.pill,
-            borderWidth: 1,
-            flexDirection: "row",
-            gap: spacing[2],
-            minHeight: 44,
-            paddingHorizontal: spacing[3],
-          }}
-        >
-          <AppSymbol name="nearYou" color={palette.orangeText} size={16} />
-          <AppText numberOfLines={1} variant="bodySmall" style={{ flexShrink: 1 }}>
-            {place.name}
-          </AppText>
-          <AppSymbol name="close" color={palette.textMuted} size={14} />
-        </PressableScale>
+          style={{ alignSelf: "flex-start" }}
+        />
       ) : null}
       {offeredPlaces.length > 0 ? (
         <View accessibilityLabel="Places" style={{ gap: spacing[1] }}>
@@ -1827,43 +1814,48 @@ function RawCatalogBrowseGrid({
         {filters
           .filter((filter) => !quickFilters.includes(filter))
           .map((filter) => (
-            <SearchFilterPill
+            <Chip
               key={filter}
               label={filter}
               accessibilityLabel={`Remove ${filter} filter`}
               selected
+              removable
               onPress={() => handleSelectFilter(filter)}
             />
           ))}
         {foodTypes.map((label) => (
-          <SearchFilterPill
+          <Chip
             key={`food:${label}`}
             label={label}
             accessibilityLabel={`Remove ${label} filter`}
             selected
+            removable
             onPress={() => handleSelectFoodType(label)}
           />
         ))}
-        <SearchFilterPill
+        <Chip
           label="Open now"
           accessibilityLabel={openNowOnly ? "Remove Open now filter" : "Open now"}
           selected={openNowOnly}
+          removable
           onPress={handleToggleOpenNow}
         />
         {quickFilters.map((filter) => (
-          <SearchFilterPill
+          <Chip
             key={filter}
             label={filter}
             accessibilityLabel={filters.includes(filter) ? `Remove ${filter} filter` : filter}
             selected={filters.includes(filter)}
+            removable
             onPress={() => handleSelectFilter(filter)}
           />
         ))}
         {isUsingDefaultLocation ? (
-          <SearchFilterPill
+          <Chip
             label="Use my location"
             accessibilityLabel="Use my location. Distances are hidden because location is off"
             tone="action"
+            leftIcon={<AppSymbol name="location" color={chipInk(false, "action")} size={14} />}
             onPress={turnOnLocation}
             testID="search-location-chip"
           />

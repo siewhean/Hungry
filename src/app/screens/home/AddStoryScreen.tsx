@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/appSymbolIcons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AccessibleImage, AppText, Button, IconButton, Screen } from "@/components/ui";
+import { AccessibleImage, AppText, Badge, Button, Chip, IconButton, Screen } from "@/components/ui";
 import { useStoryStore } from "@/store/useStoryStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -20,7 +20,7 @@ import { getHungryService } from "@/lib/services/serviceProvider";
 type GalleryFilter = "all" | StoryContent["type"];
 
 export function AddStoryScreen() {
-  const { componentRadii, palette, spacing, radii } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { addStory } = useStoryStore();
@@ -122,43 +122,26 @@ export function AddStoryScreen() {
               accessibilityLabel={`Selected ${selectedAsset.type} preview`}
             />
             {selectedAsset.type === "video" ? (
-              <View style={[styles.videoPill, { backgroundColor: palette.detailImageOverlay }]}>
-                <Film color={palette.white} size={16} />
-                <AppText variant="micro" style={{ color: palette.white, fontWeight: "900" }}>
-                  Video
-                </AppText>
-              </View>
+              <Badge
+                label="Video"
+                tone="photo"
+                icon={(color) => <Film color={color} size={14} />}
+                style={{ position: "absolute", right: 12, top: 12 }}
+              />
             ) : null}
           </View>
         ) : null}
 
         <View style={{ flexDirection: "row", gap: spacing[2] }}>
-          {(["all", "image", "video"] as GalleryFilter[]).map((value) => {
-            const selected = value === filter;
-            return (
-              <Pressable
-                key={value}
-                accessibilityRole="button"
-                accessibilityLabel={`Show ${value === "all" ? "all media" : `${value}s`}`}
-                onPress={() => setFilter(value)}
-                style={[
-                  styles.filterButton,
-                  {
-                    backgroundColor: selected ? palette.orange : palette.surface,
-                    borderColor: selected ? palette.orange : palette.border,
-                    borderRadius: radii.pill,
-                  },
-                ]}
-              >
-                <AppText
-                  variant="bodySmallBold"
-                  style={{ color: selected ? palette.white : palette.text }}
-                >
-                  {value === "all" ? "All" : value === "image" ? "Photos" : "Videos"}
-                </AppText>
-              </Pressable>
-            );
-          })}
+          {(["all", "image", "video"] as GalleryFilter[]).map((value) => (
+            <Chip
+              key={value}
+              label={value === "all" ? "All" : value === "image" ? "Photos" : "Videos"}
+              accessibilityLabel={`Show ${value === "all" ? "all media" : `${value}s`}`}
+              selected={value === filter}
+              onPress={() => setFilter(value)}
+            />
+          ))}
         </View>
 
         <View style={styles.galleryGrid}>
@@ -243,22 +226,6 @@ const styles = StyleSheet.create({
     aspectRatio: 9 / 14,
     overflow: "hidden",
     width: "100%",
-  },
-  videoPill: {
-    alignItems: "center",
-    borderRadius: 999,
-    flexDirection: "row",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    position: "absolute",
-    right: 12,
-    top: 12,
-  },
-  filterButton: {
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
   },
   galleryGrid: {
     flexDirection: "row",

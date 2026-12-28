@@ -1,10 +1,10 @@
 import React, { useRef, useCallback } from "react";
-import { View, TouchableOpacity, Pressable } from "react-native";
+import { View, Pressable } from "react-native";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { ChevronDown, Store, CheckCircle2 } from "@/components/ui/appSymbolIcons";
 
 import { useHungryTheme } from "@/theme";
-import { AppText, BottomSheet } from "@/components/ui";
+import { AppText, BottomSheet, Chip } from "@/components/ui";
 import { useMerchantStore, getActiveOutlet } from "@/store/useMerchantStore";
 import { formatBusinessType } from "@/features/merchant/merchantReadiness";
 
@@ -24,36 +24,15 @@ export const OutletSwitcher: React.FC = () => {
 
   return (
     <>
-      <TouchableOpacity
-        activeOpacity={0.7}
-        onPress={handlePresentModalPress}
-        accessibilityRole="button"
+      <Chip
+        label={activeOutlet.name}
         accessibilityLabel={`Switch outlet, current outlet ${activeOutlet.name}`}
         accessibilityHint="Opens the outlet switcher"
-        style={[
-          {
-            flexDirection: "row",
-            alignItems: "center",
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[2],
-            gap: spacing[2],
-          },
-          {
-            backgroundColor: palette.surface,
-            borderRadius: componentRadii.button,
-            borderWidth: 1,
-            borderColor: palette.border,
-            maxWidth: "100%",
-            flexShrink: 1,
-          },
-        ]}
-      >
-        <Store size={14} color={palette.orange} />
-        <AppText variant="bodySmallBold" numberOfLines={2} style={{ flexShrink: 1 }}>
-          {activeOutlet.name}
-        </AppText>
-        <ChevronDown size={14} color={palette.textMuted} />
-      </TouchableOpacity>
+        leftIcon={<Store size={14} color={palette.text} />}
+        rightIcon={<ChevronDown size={14} color={palette.text} />}
+        onPress={handlePresentModalPress}
+        style={{ maxWidth: "100%" }}
+      />
 
       <BottomSheet
         ref={bottomSheetRef}

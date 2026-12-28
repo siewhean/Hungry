@@ -9,6 +9,7 @@ import {
   AppText,
   Badge,
   Button,
+  Chip,
   PressableScale,
   SegmentedPillControl,
 } from "@/components/ui";
@@ -128,34 +129,20 @@ export function MascotCustomisationScreen({ navigation }: Props) {
         ]}
       >
         {equippedFlair ? (
-          <View
+          <Badge
             testID="mascot-equipped-flair"
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.orangeLight,
-              borderColor: palette.orange,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              flexDirection: "row",
-              gap: spacing[1.5],
-              paddingHorizontal: spacing[2.5],
-              paddingVertical: spacing[1],
-              position: "absolute",
-              right: spacing[3],
-              top: spacing[3],
-              zIndex: 2,
-            }}
-          >
-            <AchievementBadgeArt
-              icon={equippedFlair.row.icon}
-              level={equippedFlair.row.level}
-              totalLevels={equippedFlair.row.totalLevels}
-              size={24}
-            />
-            <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
-              {equippedFlair.label}
-            </AppText>
-          </View>
+            label={equippedFlair.label}
+            tone="orange"
+            icon={() => (
+              <AchievementBadgeArt
+                icon={equippedFlair.row.icon}
+                level={equippedFlair.row.level}
+                totalLevels={equippedFlair.row.totalLevels}
+                size={18}
+              />
+            )}
+            style={{ position: "absolute", right: spacing[3], top: spacing[3], zIndex: 2 }}
+          />
         ) : null}
 
         {previewMode === "bao" ? (
@@ -213,40 +200,16 @@ export function MascotCustomisationScreen({ navigation }: Props) {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: spacing[1.5] }}
+              contentContainerStyle={{ gap: spacing[2] }}
             >
-              {MOODS.map((mood) => {
-                const active = selectedMood === mood.id;
-                return (
-                  <PressableScale
-                    key={mood.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    haptic
-                    onPress={() => {
-                      setSelectedMood(mood.id);
-                    }}
-                    style={{
-                      backgroundColor: active ? palette.orangeControl : palette.bgSoft,
-                      borderRadius: radii.pill,
-                      minHeight: 44,
-                      justifyContent: "center",
-                      paddingHorizontal: spacing[3],
-                      paddingVertical: spacing[2],
-                    }}
-                  >
-                    <AppText
-                      variant="micro"
-                      style={{
-                        color: active ? palette.textOnPrimary : palette.textSecondary,
-                        fontWeight: "700",
-                      }}
-                    >
-                      {mood.label}
-                    </AppText>
-                  </PressableScale>
-                );
-              })}
+              {MOODS.map((mood) => (
+                <Chip
+                  key={mood.id}
+                  label={mood.label}
+                  selected={selectedMood === mood.id}
+                  onPress={() => setSelectedMood(mood.id)}
+                />
+              ))}
             </ScrollView>
           </>
         )}
@@ -311,66 +274,30 @@ export function MascotCustomisationScreen({ navigation }: Props) {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: spacing[1.5] }}
+              contentContainerStyle={{ gap: spacing[2] }}
             >
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityState={{ selected: equippedFlairAchievementId === null }}
-                haptic
+              <Chip
+                label="None"
+                selected={equippedFlairAchievementId === null}
                 onPress={() => equipAchievementFlair(null)}
-                style={{
-                  backgroundColor:
-                    equippedFlairAchievementId === null ? palette.orangeLight : palette.bgSoft,
-                  borderColor:
-                    equippedFlairAchievementId === null ? palette.orange : palette.border,
-                  borderRadius: radii.pill,
-                  borderWidth: 1,
-                  justifyContent: "center",
-                  minHeight: 36,
-                  paddingHorizontal: spacing[3],
-                }}
-              >
-                <AppText variant="micro" style={{ fontWeight: "700" }}>
-                  None
-                </AppText>
-              </PressableScale>
+              />
               {unlockedFlairs.map(({ row, label }) => {
                 const active = equippedFlairAchievementId === row.id;
                 return (
-                  <PressableScale
+                  <Chip
                     key={row.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    haptic
+                    label={label}
+                    selected={active}
+                    leftIcon={
+                      <AchievementBadgeArt
+                        icon={row.icon}
+                        level={row.level}
+                        totalLevels={row.totalLevels}
+                        size={20}
+                      />
+                    }
                     onPress={() => equipAchievementFlair(active ? null : row.id)}
-                    style={{
-                      alignItems: "center",
-                      backgroundColor: active ? palette.orangeLight : palette.bgSoft,
-                      borderColor: active ? palette.orange : palette.border,
-                      borderRadius: radii.pill,
-                      borderWidth: 1,
-                      flexDirection: "row",
-                      gap: spacing[1.5],
-                      minHeight: 36,
-                      paddingHorizontal: spacing[2.5],
-                    }}
-                  >
-                    <AchievementBadgeArt
-                      icon={row.icon}
-                      level={row.level}
-                      totalLevels={row.totalLevels}
-                      size={20}
-                    />
-                    <AppText
-                      variant="micro"
-                      style={{
-                        color: active ? palette.orangeText : palette.text,
-                        fontWeight: "700",
-                      }}
-                    >
-                      {label}
-                    </AppText>
-                  </PressableScale>
+                  />
                 );
               })}
             </ScrollView>

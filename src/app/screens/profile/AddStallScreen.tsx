@@ -17,6 +17,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  Chip,
   Input,
   SelectField,
 } from "@/components/ui";
@@ -1070,61 +1071,21 @@ export function AddStallScreen({ navigation }: Props) {
                     );
                   })}
                 </View>
-                <View
-                  style={{
-                    backgroundColor: palette.bgSoft,
-                    borderRadius: radii.pill,
-                    borderWidth: 1,
-                    borderColor: palette.border,
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    gap: spacing[1],
-                    padding: spacing[1],
-                  }}
-                >
+                <View style={{ columnGap: spacing[1], flexDirection: "row", flexWrap: "wrap" }}>
                   {WEEKDAYS.map((day) => {
                     const selected = slot.days.includes(day);
                     const isDisabledByOtherSlot = timeSlots.some(
                       (candidate) => candidate.id !== slot.id && candidate.days.includes(day),
                     );
                     return (
-                      <Pressable
+                      <Chip
                         key={day}
+                        label={day}
+                        accessibilityLabel={`${selected ? "Unselect" : "Select"} ${day}`}
+                        selected={selected}
                         disabled={isDisabledByOtherSlot && !selected}
                         onPress={() => updateTimeSlotDays(slot.id, day)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${selected ? "Unselect" : "Select"} ${day}`}
-                        accessibilityState={{ disabled: isDisabledByOtherSlot && !selected }}
-                        style={{
-                          flexBasis: "13.5%",
-                          minWidth: 40,
-                          alignItems: "center",
-                          borderRadius: radii.pill,
-                          borderWidth: 1,
-                          borderColor: selected ? palette.orange : palette.border,
-                          backgroundColor: selected
-                            ? palette.orangeLight
-                            : isDisabledByOtherSlot
-                              ? palette.bgSoft
-                              : palette.surface,
-                          paddingVertical: spacing[1.5],
-                          opacity: isDisabledByOtherSlot && !selected ? 0.65 : 1,
-                        }}
-                      >
-                        <AppText
-                          variant="micro"
-                          style={{
-                            color: selected
-                              ? palette.orange
-                              : isDisabledByOtherSlot
-                                ? palette.textMuted
-                                : palette.text,
-                            fontWeight: selected ? "700" : "500",
-                          }}
-                        >
-                          {day}
-                        </AppText>
-                      </Pressable>
+                      />
                     );
                   })}
                 </View>

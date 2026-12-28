@@ -5,7 +5,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { PeopleSuggestionsSection } from "@/components/social/PeopleSuggestionsSection";
 import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
-import { AppText, Button } from "@/components/ui";
+import { AppText, Badge, Button, Chip } from "@/components/ui";
 import { useReviewDishDetails } from "@/features/profile/useReviewDishDetails";
 import {
   CONFIDENCE_WORDS,
@@ -19,7 +19,6 @@ import {
   hasActivePreferenceSignals,
   summarizePreferenceStateV3,
 } from "@/lib/ai/preferenceEngineV3";
-import * as Haptics from "@/lib/haptics";
 import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
@@ -65,30 +64,35 @@ function FoodTypeChips({
   testID: string;
   onPress?: (row: PaletteFoodType) => void;
 }) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { spacing } = useHungryTheme();
   return (
-    <View testID={testID} style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
-      {rows.map((row) => (
-        <Pressable
-          key={row.foodType}
-          testID={`${testID}-${row.foodType}`}
-          accessibilityRole={onPress ? "button" : "text"}
-          accessibilityHint={onPress ? `Searches for ${row.label}` : undefined}
-          disabled={!onPress}
-          onPress={onPress ? () => onPress(row) : undefined}
-          style={({ pressed }) => ({
-            backgroundColor: pressed ? palette.bgSoft : palette.surface,
-            borderColor: palette.border,
-            borderRadius: radii.pill,
-            borderWidth: 1,
-            justifyContent: "center",
-            minHeight: 44,
-            paddingHorizontal: spacing[3],
-          })}
-        >
-          <AppText variant="bodySmall">{row.label}</AppText>
-        </Pressable>
-      ))}
+    <View
+      testID={testID}
+      style={{
+        columnGap: spacing[2],
+        flexDirection: "row",
+        flexWrap: "wrap",
+        rowGap: onPress ? 0 : spacing[2],
+      }}
+    >
+      {rows.map((row) =>
+        onPress ? (
+          <Chip
+            key={row.foodType}
+            testID={`${testID}-${row.foodType}`}
+            label={row.label}
+            accessibilityHint={`Searches for ${row.label}`}
+            onPress={() => onPress(row)}
+          />
+        ) : (
+          <Badge
+            key={row.foodType}
+            testID={`${testID}-${row.foodType}`}
+            label={row.label}
+            accessibilityLabel={row.label}
+          />
+        ),
+      )}
     </View>
   );
 }
@@ -99,7 +103,7 @@ function FoodTypeChips({
  * it" arrive in one batched read.
  */
 export function TastePaletteScreen({ navigation }: Props) {
-  const { componentRadii, palette: colors, radii, spacing } = useHungryTheme();
+  const { componentRadii, palette: colors, spacing } = useHungryTheme();
   const vector = useProfileStore((state) => state.profile.tasteVector);
   const setTasteVector = useProfileStore((state) => state.setTasteVector);
   const [undoVector, setUndoVector] = useState<typeof vector | null>(null);
@@ -258,102 +262,50 @@ export function TastePaletteScreen({ navigation }: Props) {
             v3Summary.penalizedFamilyEntries.length > 0 ||
             v3Summary.axisCeilingEntries.length > 0 ||
             v3Summary.dislikedDishEntries.length > 0 ? (
-              <View style={{ gap: spacing[1.5] }}>
+              <View>
                 <AppText variant="bodySmallBold" tone="secondary">
                   Avoiding (tap to remove)
                 </AppText>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
+                <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
                   {v3Summary.dislikedDishEntries.map((item) => (
-                    <Pressable
+                    <Chip
                       key={`dish-${item.id}`}
-                      accessibilityRole="button"
+                      label={item.label}
                       accessibilityLabel={`Stop hiding ${item.label}`}
-                      onPress={() => {
-                        void Haptics.selectionAsync();
-                        clearDishDislike(item.id);
-                      }}
-                      style={({ pressed }) => ({
-                        backgroundColor: pressed ? colors.border : colors.bgSoft,
-                        borderColor: colors.border,
-                        borderRadius: radii.pill,
-                        borderWidth: 1,
-                        paddingHorizontal: spacing[3],
-                        paddingVertical: spacing[1.5],
-                      })}
-                    >
-                      <AppText variant="micro" style={{ fontWeight: "700" }}>
-                        × {item.label}
-                      </AppText>
-                    </Pressable>
+                      selected
+                      removable
+                      onPress={() => clearDishDislike(item.id)}
+                    />
                   ))}
                   {v3Summary.avoidedTokenEntries.map((item) => (
-                    <Pressable
+                    <Chip
                       key={`tok-${item.key}`}
-                      accessibilityRole="button"
+                      label={item.label}
                       accessibilityLabel={`Stop avoiding ${item.label}`}
-                      onPress={() => {
-                        void Haptics.selectionAsync();
-                        removeAvoidToken(item.key);
-                      }}
-                      style={({ pressed }) => ({
-                        backgroundColor: pressed ? colors.border : colors.bgSoft,
-                        borderColor: colors.border,
-                        borderRadius: radii.pill,
-                        borderWidth: 1,
-                        paddingHorizontal: spacing[3],
-                        paddingVertical: spacing[1.5],
-                      })}
-                    >
-                      <AppText variant="micro" style={{ fontWeight: "700" }}>
-                        × {item.label}
-                      </AppText>
-                    </Pressable>
+                      selected
+                      removable
+                      onPress={() => removeAvoidToken(item.key)}
+                    />
                   ))}
                   {v3Summary.penalizedFamilyEntries.map((item) => (
-                    <Pressable
+                    <Chip
                       key={`fam-${item.key}`}
-                      accessibilityRole="button"
+                      label={item.label}
                       accessibilityLabel={`Stop avoiding ${item.label}`}
-                      onPress={() => {
-                        void Haptics.selectionAsync();
-                        removeAvoidFamily(item.key);
-                      }}
-                      style={({ pressed }) => ({
-                        backgroundColor: pressed ? colors.border : colors.bgSoft,
-                        borderColor: colors.border,
-                        borderRadius: radii.pill,
-                        borderWidth: 1,
-                        paddingHorizontal: spacing[3],
-                        paddingVertical: spacing[1.5],
-                      })}
-                    >
-                      <AppText variant="micro" style={{ fontWeight: "700" }}>
-                        × {item.label}
-                      </AppText>
-                    </Pressable>
+                      selected
+                      removable
+                      onPress={() => removeAvoidFamily(item.key)}
+                    />
                   ))}
                   {v3Summary.axisCeilingEntries.map((item) => (
-                    <Pressable
+                    <Chip
                       key={`ax-${item.key}`}
-                      accessibilityRole="button"
+                      label={item.label}
                       accessibilityLabel={`Remove limit ${item.label}`}
-                      onPress={() => {
-                        void Haptics.selectionAsync();
-                        removeAxisLimit(item.key);
-                      }}
-                      style={({ pressed }) => ({
-                        backgroundColor: pressed ? colors.border : colors.bgSoft,
-                        borderColor: colors.border,
-                        borderRadius: radii.pill,
-                        borderWidth: 1,
-                        paddingHorizontal: spacing[3],
-                        paddingVertical: spacing[1.5],
-                      })}
-                    >
-                      <AppText variant="micro" style={{ fontWeight: "700" }}>
-                        × {item.label}
-                      </AppText>
-                    </Pressable>
+                      selected
+                      removable
+                      onPress={() => removeAxisLimit(item.key)}
+                    />
                   ))}
                 </View>
               </View>
@@ -365,32 +317,16 @@ export function TastePaletteScreen({ navigation }: Props) {
                   What you&apos;re enjoying
                 </AppText>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
-                  {v3Summary.topLikes.slice(0, 6).map((item) => {
-                    const label = item.feature
-                      .replace(/^(family|tok|cuisine|type):/, "")
-                      .replace(/^axis:([^:]+):(.*)$/, "$1 ($2)")
-                      .replace(/_/g, " ");
-                    return (
-                      <View
-                        key={item.feature}
-                        style={{
-                          backgroundColor: colors.orangeLight,
-                          borderColor: colors.orange,
-                          borderRadius: radii.pill,
-                          borderWidth: 1,
-                          paddingHorizontal: spacing[3],
-                          paddingVertical: spacing[1.5],
-                        }}
-                      >
-                        <AppText
-                          variant="micro"
-                          style={{ color: colors.orangeText, fontWeight: "700" }}
-                        >
-                          {label}
-                        </AppText>
-                      </View>
-                    );
-                  })}
+                  {v3Summary.topLikes.slice(0, 6).map((item) => (
+                    <Badge
+                      key={item.feature}
+                      tone="orange"
+                      label={item.feature
+                        .replace(/^(family|tok|cuisine|type):/, "")
+                        .replace(/^axis:([^:]+):(.*)$/, "$1 ($2)")
+                        .replace(/_/g, " ")}
+                    />
+                  ))}
                 </View>
               </View>
             ) : null}

@@ -1,6 +1,6 @@
 import { View } from "react-native";
 
-import { SearchFilterPill } from "@/components/search/SearchFilterPill";
+import { Chip } from "@/components/ui";
 import type { ParsedQueryPart } from "@/features/search/queryParser";
 import { useHungryTheme } from "@/theme";
 
@@ -25,11 +25,12 @@ export function ParsedQueryChips({
       testID="search-parsed-chips"
     >
       {parts.map((part) => (
-        <SearchFilterPill
+        <Chip
           key={part.key}
           label={part.label}
           accessibilityLabel={`${part.label}, from your search. Remove it to search for "${part.source}" as text`}
           selected
+          removable
           onPress={() => onRemove(part)}
         />
       ))}

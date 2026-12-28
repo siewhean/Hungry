@@ -26,6 +26,7 @@ import {
   AppSymbol,
   AppText,
   Button,
+  Chip,
   PressableScale,
   Skeleton,
   EmptyState,
@@ -629,12 +630,6 @@ export function MerchantDashboardScreen() {
       : outletStatus === "closed"
         ? palette.warningText
         : palette.textMuted;
-  const statusBg =
-    outletStatus === "open" || outletStatus === "live"
-      ? palette.successSoft
-      : outletStatus === "closed"
-        ? palette.warningSoft
-        : palette.bgSoft;
   const profileGaps =
     activeOutlet && summary ? getMerchantProfileGaps(activeOutlet, summary, { contactKnown }) : [];
   const hasActionCards = profileGaps.length > 0 || unrepliedCount > 0;
@@ -673,33 +668,29 @@ export function MerchantDashboardScreen() {
           </View>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: isClosurePanelOpen }}
+        <Chip
+          label={statusText}
           accessibilityLabel={`Stall status: ${statusText}. ${isClosurePanelOpen ? "Hide" : "Change"} status`}
+          leftIcon={
+            <View
+              style={{
+                backgroundColor: statusColor,
+                borderRadius: radii.pill,
+                height: 8,
+                width: 8,
+              }}
+            />
+          }
+          rightIcon={
+            <ChevronRight
+              color={palette.text}
+              size={14}
+              style={{ transform: [{ rotate: isClosurePanelOpen ? "-90deg" : "90deg" }] }}
+            />
+          }
           onPress={() => setIsClosurePanelOpen((open) => !open)}
-          style={{
-            alignSelf: "flex-start",
-            backgroundColor: statusBg,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1.5],
-            borderRadius: radii.pill,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing[1.5],
-            minHeight: 44,
-          }}
-        >
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusColor }} />
-          <AppText variant="bodySmallBold" style={{ color: statusColor }}>
-            {statusText}
-          </AppText>
-          <ChevronRight
-            color={statusColor}
-            size={16}
-            style={{ transform: [{ rotate: isClosurePanelOpen ? "-90deg" : "90deg" }] }}
-          />
-        </Pressable>
+          style={{ alignSelf: "flex-start" }}
+        />
         {isClosurePanelOpen && activeOutlet ? (
           <ClosurePanel outlet={activeOutlet} isSaving={isSavingClosure} onChoose={saveClosure} />
         ) : null}

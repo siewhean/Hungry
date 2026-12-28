@@ -1,10 +1,9 @@
 import { useRef, useState } from "react";
 import { LayoutAnimation, Pressable, View } from "react-native";
-import { Check, Search } from "@/components/ui/appSymbolIcons";
+import { Search } from "@/components/ui/appSymbolIcons";
 
-import { AppText, Chip, EmptyState, Input, PressableScale } from "@/components/ui";
+import { AppText, Chip, EmptyState, Input } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import type { DietaryFlag } from "@/types/domain";
 import {
@@ -87,12 +86,13 @@ export function DietaryStep({
           }
         />
       ) : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
         {searching ? null : (
-          <DietChip
+          <Chip
+            accessibilityRole="checkbox"
             label="No restrictions"
             accessibilityLabel="Dietary preference None"
-            hint="Double tap to clear your dietary preferences"
+            accessibilityHint="Double tap to clear your dietary preferences"
             selected={selected.length === 0}
             onPress={onClear}
           />
@@ -100,11 +100,12 @@ export function DietaryStep({
         {visible.map((option) => {
           const isSelected = selected.includes(option.value);
           return (
-            <DietChip
+            <Chip
               key={option.value}
+              accessibilityRole="checkbox"
               label={option.label}
               accessibilityLabel={`Dietary preference ${option.label}`}
-              hint={
+              accessibilityHint={
                 isSelected
                   ? "Double tap to remove this dietary preference"
                   : "Double tap to add this dietary preference"
@@ -144,7 +145,7 @@ export function DietaryStep({
           <AppText variant="h3" style={{ marginTop: spacing[1] }}>
             Usual budget per dish
           </AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+          <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
             {BUDGET_OPTIONS.map((option) => (
               <Chip
                 key={option.label}
@@ -158,60 +159,5 @@ export function DietaryStep({
         </View>
       ) : null}
     </View>
-  );
-}
-
-function DietChip({
-  label,
-  accessibilityLabel,
-  hint,
-  selected,
-  onPress,
-}: {
-  label: string;
-  accessibilityLabel: string;
-  hint: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const { componentRadii, componentSizes, palette, spacing } = useHungryTheme();
-  return (
-    <PressableScale
-      onPress={() => {
-        selectHaptic();
-        onPress();
-      }}
-      accessibilityRole="checkbox"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityHint={hint}
-      accessibilityState={{ checked: selected }}
-      aria-checked={selected}
-      style={{
-        alignItems: "center",
-        backgroundColor: selected ? palette.orangeLight : palette.surface,
-        borderColor: selected ? palette.orange : palette.border,
-        borderRadius: componentRadii.button,
-        borderWidth: 1,
-        flexDirection: "row",
-        gap: spacing[1],
-        justifyContent: "center",
-        minHeight: componentSizes.touchTarget,
-        paddingHorizontal: spacing[3],
-        paddingVertical: spacing[2],
-      }}
-    >
-      {selected ? (
-        <AppSymbol name="checkmark" fallback={Check} size={14} color={palette.orangeText} />
-      ) : null}
-      <AppText
-        style={{
-          color: selected ? palette.orangeText : palette.textSecondary,
-          fontWeight: selected ? "700" : "500",
-        }}
-        numberOfLines={1}
-      >
-        {label}
-      </AppText>
-    </PressableScale>
   );
 }

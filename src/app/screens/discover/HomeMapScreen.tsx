@@ -49,7 +49,9 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Badge,
   Button,
+  Chip,
   CircularGlassButton,
   FilterChipRail,
   FeedErrorBoundary,
@@ -57,6 +59,7 @@ import {
   PressableScale,
   SegmentedControl,
   Skeleton,
+  useChipInk,
 } from "@/components/ui";
 import { TOP_RATED_MIN_RATING, TOP_RATED_MIN_REVIEWS } from "@/features/discover/bites";
 import { getNearestBuildings, singaporeBuildings } from "@/lib/geo/singaporeBuildings";
@@ -309,6 +312,7 @@ export function HomeMapScreen() {
   const insets = useSafeAreaInsets();
   const { componentRadii, componentSizes, palette, radii, shadows, spacing, typography, zIndex } =
     useHungryTheme();
+  const chipInk = useChipInk();
   const { height: screenHeight } = useWindowDimensions();
   // Raw text stays local so spaces survive typing; it is sanitised only on submit.
   const [searchText, setSearchText] = useState("");
@@ -1276,23 +1280,17 @@ export function HomeMapScreen() {
               .map((option) => option.id)}
             onSelect={handleFilterSelect}
             gap={spacing[2]}
-            solidSelected
-            solidTone="ink"
+            floating
             renderLeftIcon={(option, selected) =>
               option.id === "nearMe" ? (
                 <AppSymbol
                   name="location"
                   fallback={LocateFixed}
                   size={14}
-                  color={selected ? palette.bg : palette.textMuted}
+                  color={chipInk(selected)}
                 />
               ) : option.id === "places" ? (
-                <AppSymbol
-                  name="storefront"
-                  fallback={Store}
-                  size={14}
-                  color={selected ? palette.bg : palette.textMuted}
-                />
+                <AppSymbol name="storefront" fallback={Store} size={14} color={chipInk(selected)} />
               ) : null
             }
             renderRightIcon={(option, selected) =>
@@ -1301,7 +1299,7 @@ export function HomeMapScreen() {
                   name={placesOpen ? "chevron.up" : "chevron.down"}
                   fallback={placesOpen ? ChevronUp : ChevronDown}
                   size={12}
-                  color={selected ? palette.bg : palette.textMuted}
+                  color={chipInk(selected)}
                 />
               ) : null
             }
@@ -1315,29 +1313,15 @@ export function HomeMapScreen() {
           ) : null}
           {mapQuery ? (
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-              <Pressable
-                accessibilityRole="button"
+              <Chip
+                label={`"${mapQuery}"`}
                 accessibilityLabel={`Clear search ${mapQuery}`}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                selected
+                removable
+                floating
                 onPress={clearMapSearch}
-                style={{
-                  alignItems: "center",
-                  backgroundColor: palette.surface,
-                  borderColor: palette.orange,
-                  borderRadius: radii.pill,
-                  borderWidth: 1,
-                  flexDirection: "row",
-                  gap: spacing[1],
-                  minHeight: 32,
-                  paddingHorizontal: spacing[3],
-                  ...shadows.floating,
-                }}
-              >
-                <AppText variant="micro" numberOfLines={1} style={{ maxWidth: 200 }}>
-                  {`"${mapQuery}"`}
-                </AppText>
-                <AppSymbol name="xmark" fallback={X} color={palette.textMuted} size={14} />
-              </Pressable>
+                style={{ maxWidth: 240 }}
+              />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`See all results for ${mapQuery}`}
@@ -1358,33 +1342,18 @@ export function HomeMapScreen() {
           isFirstLoad ||
           (mapLoadState === "error" && hasMessage) ||
           (mapLoadState === "loading" && !showLoadingPill) ? null : (
-            <Pressable
-              accessibilityRole={mapLoadState === "error" ? "button" : "text"}
-              accessibilityLabel={
-                mapLoadState === "error" ? "Couldn't load places. Tap to retry." : "Loading places"
-              }
-              accessibilityLiveRegion="polite"
-              disabled={mapLoadState !== "error"}
-              hitSlop={6}
-              onPress={() => setMapReloadKey((key) => key + 1)}
-              style={{
-                alignSelf: "flex-start",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                minHeight: 32,
-                justifyContent: "center",
-                paddingHorizontal: spacing[3],
-                ...shadows.floating,
-              }}
-            >
-              <AppText variant="micro" tone={mapLoadState === "error" ? "accent" : "secondary"}>
-                {mapLoadState === "error"
-                  ? "Couldn't load places. Tap to retry."
-                  : "Loading places…"}
-              </AppText>
-            </Pressable>
+            <View accessibilityLiveRegion="polite" style={{ alignSelf: "flex-start" }}>
+              {mapLoadState === "error" ? (
+                <Chip
+                  label="Couldn't load places. Tap to retry."
+                  tone="action"
+                  floating
+                  onPress={() => setMapReloadKey((key) => key + 1)}
+                />
+              ) : (
+                <Badge label="Loading places…" accessibilityLabel="Loading places" />
+              )}
+            </View>
           )}
           {pinsAreCapped ? (
             <AppText

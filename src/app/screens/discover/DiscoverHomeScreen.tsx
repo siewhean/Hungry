@@ -26,7 +26,9 @@ import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navi
 import {
   AppSymbol,
   AppText,
+  Badge,
   Button,
+  Chip,
   EmptyState,
   FilterChipRail,
   GlassSurface,
@@ -36,6 +38,7 @@ import {
   Skeleton,
   NumericText,
   SlideText,
+  useChipInk,
 } from "@/components/ui";
 import { ActivityBellButton } from "@/components/foodPortfolio/ActivityBellButton";
 import { SavedViewSwitch } from "@/components/saved/SavedViewSwitch";
@@ -476,6 +479,7 @@ export function DiscoverHomeScreen({
     colorScheme,
     typography,
   } = useHungryTheme();
+  const chipInk = useChipInk();
   const discoverCardChrome = useDiscoverCardChrome();
   const insets = useSafeAreaInsets();
   const [locationHydrated, setLocationHydrated] = useState(() =>
@@ -2391,24 +2395,12 @@ export function DiscoverHomeScreen({
             {venue.name}
           </AppText>
           {topDish && topDish.reviewCount > 0 ? (
-            <View
+            <Badge
+              label={topDish.rating.toFixed(1)}
               accessibilityLabel={`Rated ${topDish.rating.toFixed(1)}`}
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.bgSoft,
-                borderRadius: radii.pill,
-                flexDirection: "row",
-                flexShrink: 0,
-                gap: 2,
-                paddingHorizontal: spacing[2],
-                paddingVertical: 2,
-              }}
-            >
-              <AppSymbol name="rating" size={11} color={palette.ratingStar} />
-              <AppText variant="micro" style={{ color: themeTints.text }}>
-                {topDish.rating.toFixed(1)}
-              </AppText>
-            </View>
+              icon={() => <AppSymbol name="rating" size={11} color={palette.ratingStar} />}
+              style={{ flexShrink: 0 }}
+            />
           ) : null}
         </View>
         <AppText variant="micro" style={{ color: themeTints.secondaryText }} numberOfLines={1}>
@@ -3419,51 +3411,39 @@ export function DiscoverHomeScreen({
                     </AppText>
                   </View>
                 ) : null}
-                {hasManualAreaPick || (needsDiscoverAreaChoice && locationHydrated) ? (
+                {hasManualAreaPick ? (
                   <PressableScale
                     accessibilityRole="button"
-                    accessibilityLabel={
-                      hasManualAreaPick ? "Use current location" : "Turn on location"
-                    }
-                    accessibilityHint={
-                      hasManualAreaPick ? "Returns to your current GPS location" : undefined
-                    }
+                    accessibilityLabel="Use current location"
+                    accessibilityHint="Returns to your current GPS location"
                     haptic
                     hitSlop={8}
                     onPress={() => void handleUseCurrentLocation()}
                   >
-                    {hasManualAreaPick ? (
-                      <GlassSurface
-                        variant="regular"
-                        borderRadius={radii.pill}
-                        style={{
-                          alignItems: "center",
-                          height: 32,
-                          justifyContent: "center",
-                          width: 32,
-                        }}
-                      >
-                        <AppSymbol name="nearMe" size={15} color={palette.orangeText} />
-                      </GlassSurface>
-                    ) : (
-                      <GlassSurface
-                        variant="regular"
-                        borderRadius={radii.pill}
-                        style={{
-                          alignItems: "center",
-                          flexDirection: "row",
-                          gap: spacing[1],
-                          minHeight: 28,
-                          paddingHorizontal: spacing[2.5],
-                        }}
-                      >
-                        <AppSymbol name="nearMe" size={13} color={palette.orangeText} />
-                        <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                          Turn on location
-                        </AppText>
-                      </GlassSurface>
-                    )}
+                    <GlassSurface
+                      variant="regular"
+                      borderRadius={radii.pill}
+                      style={{
+                        alignItems: "center",
+                        height: 32,
+                        justifyContent: "center",
+                        width: 32,
+                      }}
+                    >
+                      <AppSymbol name="nearMe" size={15} color={palette.orangeText} />
+                    </GlassSurface>
                   </PressableScale>
+                ) : needsDiscoverAreaChoice && locationHydrated ? (
+                  <Chip
+                    label="Turn on location"
+                    tone="action"
+                    leftIcon={
+                      <AppSymbol name="nearMe" size={14} color={chipInk(false, "action")} />
+                    }
+                    onPress={() => void handleUseCurrentLocation()}
+                    // The touch area reaches past the header's line instead of pushing it down.
+                    style={{ marginVertical: -8 }}
+                  />
                 ) : null}
               </View>
             </View>
@@ -3573,13 +3553,8 @@ export function DiscoverHomeScreen({
           options={sortedChips}
           selectedIds={activeDiscoverChipIds}
           onSelect={toggleDiscoverChip}
-          solidSelected
-          solidTone="ink"
           renderLeftIcon={(chip, isActive) => (
-            <DiscoverChipIcon
-              chipId={chip.id}
-              color={isActive ? palette.bg : themeTints.secondaryText}
-            />
+            <DiscoverChipIcon chipId={chip.id} color={chipInk(isActive)} />
           )}
         />
 

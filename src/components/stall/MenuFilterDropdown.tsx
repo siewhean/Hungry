@@ -5,6 +5,7 @@ import { BottomSheetModal, BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { AppText } from "@/components/ui/AppText";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
+import { Chip, useChipInk } from "@/components/ui/Chip";
 import {
   ChevronDownSymbol,
   MenuFilterSymbol,
@@ -55,7 +56,8 @@ export function MenuFilterDropdown({
   resultCount,
 }: Props) {
   const sheetRef = useRef<BottomSheetModal>(null);
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const activeLabels = dietaryOptions
     .filter((option) => activeDietaryFlags.includes(option.flag))
     .map((option) => option.label);
@@ -73,29 +75,16 @@ export function MenuFilterDropdown({
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
+      <Chip
+        label={summary}
         accessibilityLabel={`Filter menu, ${summary}`}
         accessibilityHint="Opens category and dietary filters"
+        selected={filtered}
+        leftIcon={<MenuFilterSymbol color={chipInk(filtered)} size={14} />}
+        rightIcon={<ChevronDownSymbol color={chipInk(filtered)} size={14} />}
         onPress={() => sheetRef.current?.present()}
-        style={({ pressed }) => ({
-          alignItems: "center",
-          alignSelf: "flex-start",
-          backgroundColor: filtered ? palette.orangeLight : palette.surface,
-          borderColor: filtered ? palette.orange : palette.border,
-          borderRadius: radii.pill,
-          borderWidth: 1,
-          flexDirection: "row",
-          gap: spacing[2],
-          minHeight: 44,
-          paddingHorizontal: spacing[4],
-          transform: [{ scale: pressed ? 0.97 : 1 }],
-        })}
-      >
-        <MenuFilterSymbol color={filtered ? palette.orange : palette.text} size={16} />
-        <AppText variant="bodySmallBold">{summary}</AppText>
-        <ChevronDownSymbol color={palette.textMuted} size={16} />
-      </Pressable>
+        style={{ alignSelf: "flex-start" }}
+      />
 
       <BottomSheet ref={sheetRef} accessibilityLabel="Filter menu" snapPoints={["70%"]}>
         {/* The sheet's own scroll view, so scrolling the list never fights dragging the sheet. */}

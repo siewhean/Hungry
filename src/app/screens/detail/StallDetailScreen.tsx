@@ -31,6 +31,8 @@ import {
   AppSymbol,
   AppText,
   Avatar,
+  Badge,
+  Chip,
   EmptyState,
   FeedErrorBoundary,
   Button,
@@ -1965,26 +1967,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 {unitLabel || priceBand || savedCountLabel || isHalalStall ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
                     {merchantProfile?.isVerified ? (
-                      <View
+                      <Badge
+                        label="Verified owner"
+                        tone="success"
                         testID="stall-verified-owner-badge"
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: palette.successSoft,
-                          borderRadius: radii.pill,
-                          flexDirection: "row",
-                          gap: spacing[1],
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppSymbol name="done" size={12} color={palette.successText} />
-                        <AppText
-                          variant="micro"
-                          style={{ color: palette.successText, fontWeight: "700" }}
-                        >
-                          Verified owner
-                        </AppText>
-                      </View>
+                        icon={(color) => <AppSymbol name="done" size={12} color={color} />}
+                      />
                     ) : null}
                     {isHalalStall ? (
                       <View testID="stall-halal-tag">
@@ -1992,57 +1980,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
                       </View>
                     ) : null}
                     {unitLabel ? (
-                      <View
-                        style={{
-                          backgroundColor: palette.orangeLight,
-                          borderRadius: radii.pill,
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppText
-                          variant="micro"
-                          tone="accent"
-                          style={{ fontWeight: "700" }}
-                          testID="stall-prominent-unit"
-                        >
-                          {unitLabel}
-                        </AppText>
-                      </View>
+                      <Badge label={unitLabel} tone="orange" testID="stall-prominent-unit" />
                     ) : null}
-                    {priceBand ? (
-                      <View
-                        style={{
-                          backgroundColor: palette.bgSoft,
-                          borderRadius: radii.pill,
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                          {priceBand}
-                        </AppText>
-                      </View>
-                    ) : null}
+                    {priceBand ? <Badge label={priceBand} /> : null}
                     {savedCountLabel ? (
-                      <View
-                        accessible
+                      <Badge
+                        label={savedCountLabel}
                         accessibilityLabel={savedCountLabel}
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: palette.bgSoft,
-                          borderRadius: radii.pill,
-                          flexDirection: "row",
-                          gap: spacing[1],
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <SavedCountSymbol color={palette.textSecondary} size={13} />
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          {savedCountLabel}
-                        </AppText>
-                      </View>
+                        icon={(color) => <SavedCountSymbol color={color} size={13} />}
+                      />
                     ) : null}
                   </View>
                 ) : null}
@@ -2193,7 +2139,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         contentContainerStyle={{
                           gap: spacing[2],
                           paddingHorizontal: spacing[4],
-                          paddingTop: spacing[1],
                         }}
                         testID="stall-menu-section-pills"
                       >
@@ -2201,37 +2146,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           const selected = section === activeMenuCategory;
                           const label = section === ALL_MENU_CATEGORY ? "All" : section;
                           return (
-                            <PressableScale
+                            <Chip
                               key={section}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected }}
+                              label={label}
                               accessibilityLabel={`Menu section ${label}`}
-                              haptic
+                              selected={selected}
                               onPress={() => setActiveMenuCategory(section)}
-                            >
-                              <View
-                                style={{
-                                  minHeight: 34,
-                                  paddingHorizontal: spacing[3],
-                                  borderRadius: radii.pill,
-                                  borderWidth: 1,
-                                  borderColor: selected ? palette.orangeControl : palette.border,
-                                  backgroundColor: selected ? palette.orangeLight : palette.bgSoft,
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                }}
-                              >
-                                <AppText
-                                  variant="micro"
-                                  style={{
-                                    color: selected ? palette.orangeText : palette.textSecondary,
-                                    fontWeight: selected ? "700" : "600",
-                                  }}
-                                >
-                                  {label}
-                                </AppText>
-                              </View>
-                            </PressableScale>
+                            />
                           );
                         })}
                       </ScrollView>

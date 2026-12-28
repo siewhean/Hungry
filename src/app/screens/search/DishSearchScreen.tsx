@@ -16,6 +16,7 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Chip,
   ChipGroup,
   IconButton,
   Input,
@@ -25,6 +26,7 @@ import {
   Screen,
   Skeleton,
   type AppSymbolName,
+  useChipInk,
 } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -116,6 +118,7 @@ export function DishSearchScreen() {
   const navigation = useNavigation<RootNavigation>();
   const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
     useHungryTheme();
+  const chipInk = useChipInk();
   const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
   const reduceMotion = useReduceMotion();
   const recentSearches = useSearchStore((state) => state.recentSearches);
@@ -539,48 +542,25 @@ export function DishSearchScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={railContentStyle}
           >
-            {[
-              {
-                label: "Near me",
-                filter: undefined,
-                icon: <AppSymbol name="nearMe" color={palette.textOnPrimary} size={16} />,
-                primary: true,
-              },
-              {
-                label: quickBudget.label,
-                filter: quickBudget.filterId,
-                icon: <AppSymbol name="price" color={palette.orangeText} size={16} />,
-              },
-              {
-                label: "Halal",
-                filter: "Halal",
-                icon: <AppSymbol name="halal" color={palette.orangeText} size={16} />,
-              },
-            ].map((item) => (
-              <PressableScale
-                key={item.label}
-                accessibilityRole="button"
-                accessibilityLabel={`Search ${item.label.toLowerCase()} dishes`}
-                onPress={() => quickFilter(item.filter)}
-                style={[
-                  shadows.card,
-                  {
-                    alignItems: "center",
-                    backgroundColor: item.primary ? palette.orangeControl : palette.surface,
-                    borderRadius: radii.pill,
-                    flexDirection: "row",
-                    gap: spacing[2],
-                    minHeight: 44,
-                    paddingHorizontal: spacing[4],
-                  },
-                ]}
-              >
-                {item.icon}
-                <AppText style={{ color: item.primary ? palette.textOnPrimary : palette.text }}>
-                  {item.label}
-                </AppText>
-              </PressableScale>
-            ))}
+            <Chip
+              label="Near me"
+              accessibilityLabel="Search near me dishes"
+              tone="action"
+              leftIcon={<AppSymbol name="nearMe" color={chipInk(false, "action")} size={14} />}
+              onPress={() => quickFilter(undefined)}
+            />
+            <Chip
+              label={quickBudget.label}
+              accessibilityLabel={`Search ${quickBudget.label.toLowerCase()} dishes`}
+              leftIcon={<AppSymbol name="price" color={chipInk(false)} size={14} />}
+              onPress={() => quickFilter(quickBudget.filterId)}
+            />
+            <Chip
+              label="Halal"
+              accessibilityLabel="Search halal dishes"
+              leftIcon={<AppSymbol name="halal" color={chipInk(false)} size={14} />}
+              onPress={() => quickFilter("Halal")}
+            />
           </RailScrollView>
         ) : null}
         {showTypeahead ? (
@@ -814,52 +794,21 @@ export function DishSearchScreen() {
                   testID="recent-searches-row"
                 >
                   {queries.map((query) => (
-                    <View
+                    <Chip
                       key={query}
-                      style={[
-                        shadows.card,
-                        {
-                          alignItems: "center",
-                          backgroundColor: palette.surface,
-                          borderRadius: radii.pill,
-                          flexDirection: "row",
-                          paddingLeft: spacing[3],
-                        },
-                      ]}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Search ${query} again`}
-                        onPress={() => {
-                          setSearchText(query);
-                          openResults(query, "search_recent");
-                        }}
-                        onPressIn={() => prefetchResultsFor(query)}
-                        style={{
-                          alignItems: "center",
-                          flexDirection: "row",
-                          gap: spacing[2],
-                          minHeight: 44,
-                        }}
-                      >
-                        <AppSymbol name="recent" color={palette.textMuted} size={18} />
-                        <AppText numberOfLines={1}>{query}</AppText>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${query} from recent searches`}
-                        hitSlop={4}
-                        onPress={() => removeRecentSearch(query)}
-                        style={{
-                          alignItems: "center",
-                          height: 44,
-                          justifyContent: "center",
-                          width: 44,
-                        }}
-                      >
-                        <AppSymbol name="close" color={palette.textMuted} size={16} />
-                      </Pressable>
-                    </View>
+                      label={query}
+                      accessibilityLabel={`Search ${query} again`}
+                      leftIcon={<AppSymbol name="recent" color={palette.textMuted} size={14} />}
+                      onPress={() => {
+                        setSearchText(query);
+                        openResults(query, "search_recent");
+                      }}
+                      onPressIn={() => prefetchResultsFor(query)}
+                      onRemove={{
+                        accessibilityLabel: `Remove ${query} from recent searches`,
+                        onPress: () => removeRecentSearch(query),
+                      }}
+                    />
                   ))}
                 </LoopingRow>
               ))}

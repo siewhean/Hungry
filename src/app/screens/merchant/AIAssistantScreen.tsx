@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { View, StyleSheet, Pressable } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import {
@@ -13,7 +13,7 @@ import {
   Sparkles,
 } from "@/components/ui/appSymbolIcons";
 
-import { AppText, IconButton, Screen, EmptyState, Skeleton } from "@/components/ui";
+import { AppText, Chip, IconButton, Screen, EmptyState, Skeleton } from "@/components/ui";
 import type { MerchantTabParamList } from "@/app/navigation/navigationTypes";
 import { useHungryTheme } from "@/theme";
 import { useMerchantStore, getActiveOutlet } from "@/store/useMerchantStore";
@@ -37,7 +37,7 @@ async function readDismissedInsightIds(outletId: string): Promise<string[]> {
 type MerchantNavigation = BottomTabNavigationProp<MerchantTabParamList>;
 
 export function AIAssistantScreen() {
-  const { componentRadii, palette, spacing, radii } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const navigation = useNavigation<MerchantNavigation>();
   const activeOutlet = useMerchantStore(getActiveOutlet);
 
@@ -291,24 +291,13 @@ export function AIAssistantScreen() {
                   </AppText>
 
                   {insight.actionLabel && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={insight.actionLabel}
+                    <Chip
+                      label={insight.actionLabel}
+                      tone="action"
+                      rightIcon={<ChevronRight size={14} color={palette.orangeText} />}
                       onPress={() => handleInsightAction(insight.actionTarget)}
-                      style={[
-                        styles.actionButton,
-                        {
-                          borderColor: palette.border,
-                          marginLeft: 48,
-                          borderRadius: radii.pill,
-                          paddingVertical: spacing[2],
-                          paddingHorizontal: spacing[3],
-                        },
-                      ]}
-                    >
-                      <AppText variant="bodySmallBold">{insight.actionLabel}</AppText>
-                      <ChevronRight size={16} color={palette.text} />
-                    </Pressable>
+                      style={{ alignSelf: "flex-start", marginLeft: 48 }}
+                    />
                   )}
                 </View>
               ))}
@@ -354,13 +343,5 @@ const styles = StyleSheet.create({
   },
   insightCard: {
     borderWidth: 1,
-  },
-  actionButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    alignSelf: "flex-start",
-    gap: 4,
   },
 });

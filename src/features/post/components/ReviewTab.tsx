@@ -1,8 +1,8 @@
 import React from "react";
-import { View, StyleSheet, Switch, Pressable } from "react-native";
+import { View, StyleSheet, Switch } from "react-native";
 import { Star, Sparkles, MessageSquare } from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
-import { AppText, Input, Badge } from "@/components/ui";
+import { AppText, Chip, Input } from "@/components/ui";
 import { StarRating } from "@/components/review";
 import { useHungryTheme } from "@/theme";
 import { useComposerStore } from "../useComposerStore";
@@ -156,15 +156,11 @@ export function ReviewTab() {
             <Sparkles size={16} color={palette.orange} />
             <AppText variant="bodySmallBold">AI Hashtag Suggestions</AppText>
           </View>
-          <View style={[styles.chipRow, { gap: semanticSpacing.inlineGaps }]}>
+          <View style={[styles.chipRow, { columnGap: semanticSpacing.inlineGaps }]}>
             {hashtagSuggestions.map((tag) => (
-              <Pressable key={tag} onPress={() => handleAddHashtag(tag)}>
-                <Badge label={tag} tone="neutral" />
-              </Pressable>
+              <Chip key={tag} label={tag} onPress={() => handleAddHashtag(tag)} />
             ))}
-            <Pressable onPress={handleRefreshHashtags}>
-              <Badge label="Refresh" tone="orange" />
-            </Pressable>
+            <Chip label="Refresh" tone="action" onPress={handleRefreshHashtags} />
           </View>
         </View>
       )}

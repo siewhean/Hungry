@@ -23,6 +23,7 @@ import {
   AppText,
   Avatar,
   Button,
+  Chip,
   EmptyState,
   PressableScale,
   SegmentedPillControl,
@@ -750,40 +751,26 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
 
   const pinnedMedalsStrip =
     pinnedAchievements.length > 0 ? (
-      <View style={{ gap: spacing[2] }} testID="profile-pinned-medals">
+      <View testID="profile-pinned-medals">
         <AppText variant="bodySmallBold" tone="secondary">
           Pinned medals
         </AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
           {pinnedAchievements.map((medal) => (
-            <Pressable
+            <Chip
               key={medal.id}
-              accessibilityRole="button"
+              label={`${medal.title} · Lv ${medal.level}`}
               accessibilityLabel={`${medal.title}, Level ${medal.level}`}
+              leftIcon={
+                <AchievementBadgeArt
+                  icon={medal.icon}
+                  level={medal.level}
+                  totalLevels={medal.totalLevels}
+                  size={20}
+                />
+              }
               onPress={() => rootNavigation.navigate("PassportScreen")}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: spacing[1.5],
-                opacity: pressed ? 0.85 : 1,
-                paddingHorizontal: spacing[2.5],
-                paddingVertical: spacing[1.5],
-              })}
-            >
-              <AchievementBadgeArt
-                icon={medal.icon}
-                level={medal.level}
-                totalLevels={medal.totalLevels}
-                size={26}
-              />
-              <AppText variant="micro" style={{ fontWeight: "700" }}>
-                {medal.title} · Lv {medal.level}
-              </AppText>
-            </Pressable>
+            />
           ))}
         </View>
       </View>
@@ -1102,34 +1089,14 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
             >
               {gamificationEnabled ? <FoodCredBadge size="sm" /> : null}
               {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
-                <PressableScale
-                  accessibilityRole="button"
+                <Chip
+                  label={isHungryPlusMember ? "Hungry+" : "Try Hungry+"}
                   accessibilityLabel={
                     isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
                   }
-                  haptic
-                  hitSlop={6}
+                  tone="action"
                   onPress={() => setQuickPlusVisible(true)}
-                  style={{
-                    backgroundColor: isHungryPlusMember
-                      ? palette.orangeControl
-                      : palette.orangeLight,
-                    borderRadius: radii.pill,
-                    justifyContent: "center",
-                    minHeight: 32,
-                    paddingHorizontal: spacing[3],
-                  }}
-                >
-                  <AppText
-                    variant="micro"
-                    style={{
-                      color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
-                      fontWeight: "700",
-                    }}
-                  >
-                    {isHungryPlusMember ? "Hungry+" : "Try Hungry+"}
-                  </AppText>
-                </PressableScale>
+                />
               ) : null}
             </View>
           ) : null}

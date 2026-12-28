@@ -3,7 +3,7 @@ import { View, StyleSheet, Pressable, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 import { ChevronUp, Send, Save, Check, Calendar, Clock } from "@/components/ui/appSymbolIcons";
-import { AppText, Button, Card } from "@/components/ui";
+import { AppText, Button, Card, Chip } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { useComposerStore } from "../useComposerStore";
 import { publishComposerPost } from "../publishing";
@@ -357,55 +357,26 @@ export function ComposerBottomBar({ routeDishId, routeVenueId }: ComposerBottomB
             <AppText variant="bodySmallBold" style={{ marginTop: 8 }}>
               Choose time
             </AppText>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <View style={{ columnGap: 8, flexDirection: "row", flexWrap: "wrap" }}>
               {hourOptions.map((hour) => (
-                <Pressable
+                <Chip
                   key={hour}
-                  accessibilityRole="button"
+                  label={String(hour).padStart(2, "0")}
                   accessibilityLabel={`Choose ${String(hour).padStart(2, "0")} hour`}
+                  selected={draftHour === hour}
                   onPress={() => setDraftHour(hour)}
-                  style={{
-                    width: 56,
-                    alignItems: "center",
-                    paddingVertical: 8,
-                    borderRadius: componentRadii.card,
-                    backgroundColor: draftHour === hour ? palette.orangeLight : palette.bgSoft,
-                    borderWidth: 1,
-                    borderColor: draftHour === hour ? palette.orange : palette.border,
-                  }}
-                >
-                  <AppText
-                    variant="micro"
-                    style={{ color: draftHour === hour ? palette.orange : palette.text }}
-                  >
-                    {String(hour).padStart(2, "0")}
-                  </AppText>
-                </Pressable>
+                />
               ))}
             </View>
             <View style={{ flexDirection: "row", gap: 8 }}>
               {minuteOptions.map((minute) => (
-                <Pressable
+                <Chip
                   key={minute}
-                  accessibilityRole="button"
+                  label={`:${String(minute).padStart(2, "0")}`}
                   accessibilityLabel={`Choose ${String(minute).padStart(2, "0")} minutes`}
+                  selected={draftMinute === minute}
                   onPress={() => setDraftMinute(minute)}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: componentRadii.card,
-                    backgroundColor: draftMinute === minute ? palette.orangeLight : palette.bgSoft,
-                    borderWidth: 1,
-                    borderColor: draftMinute === minute ? palette.orange : palette.border,
-                  }}
-                >
-                  <AppText
-                    variant="micro"
-                    style={{ color: draftMinute === minute ? palette.orange : palette.text }}
-                  >
-                    :{String(minute).padStart(2, "0")}
-                  </AppText>
-                </Pressable>
+                />
               ))}
             </View>
           </View>
