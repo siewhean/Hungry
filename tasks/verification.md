@@ -2073,7 +2073,7 @@ Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwor
 
 ## 2026-12-28 · SAVED-REVIEWS-WHEEL-202612 (`claude/saved-reviews-wheel-draft`)
 
-- Unit suite 3,839 tests and render suite 1,869 tests, 0 failures. Typecheck clean, eslint 0 errors, n-plus-one, rate limits and races pass.
+- Unit suite 3,841 tests (2 skipped) and render suite 1,870 tests, 0 failures. Typecheck clean, eslint 0 errors, n-plus-one, rate limits and races pass.
 - `test:coverage` still reads low for `validation.ts`, `menuCategory.ts` and `pendingQuizResponse.ts`, which this branch does not touch.
 - Migration 20261229090000 run up, down and up on a local Postgres with every migration replayed; its smoke file passes with five made up people. `audit:supabase:migration-safety` fails only for the missing staging rehearsal.
-- About 90 screens looked at in the browser build at 390 light and dark and 320 light. `tests/e2e/reviews.spec.ts` is updated for the new form and was not run. Nothing was checked on a phone.
+- About 90 screens looked at in the browser build at 390 light and dark and 320 light. The browser suite (87 tests) passes, 2 skipped, after `reviews.spec.ts` and `checklist-portfolio.spec.ts` were updated for the new pages; outside photo hosts were answered with a local picture. Nothing was checked on a phone.

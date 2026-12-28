@@ -90,7 +90,7 @@ test.describe("Reviews editor", () => {
     await expect(page.getByText("Add a photo of the dish to publish.")).toHaveCount(0);
 
     await page.getByTestId("star-4").first().click();
-    await page.getByRole("button", { name: "Shiok", exact: true }).click();
+    await page.getByRole("checkbox", { name: /^Shiok/ }).click();
 
     // A photo can still be added.
     const chooser = page.waitForEvent("filechooser");
