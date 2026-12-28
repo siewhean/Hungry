@@ -261,7 +261,8 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
     return postId ? createStateOverHome("ActivityPostDetail", { postId }) : undefined;
   }
   // Shared profiles: https://usehungry.com/user/:id (the screen loads the public name).
-  // /user/:id/people opens their People screen; /user/:id/portfolio is their food ranking.
+  // /user/:id/people opens their People screen; /user/:id/portfolio is their food ranking, with
+  // ?food=laksa for one food.
   if (parts[0] === "user") {
     const authorId = decodePathSegment(parts[1]);
     if (!authorId) return undefined;
@@ -269,7 +270,7 @@ function buildStateFromPath(rawPath: string): LinkingState | undefined {
       return createStateOverHome("UserFollowers", { userId: authorId });
     }
     if (parts[2] === "portfolio" && FEATURE_FLAGS.foodPortfolioEnabled) {
-      return createStateOverHome("FoodRanking", { userId: authorId });
+      return createStateOverHome("FoodRanking", { userId: authorId, ...parseFoodQuery(rawPath) });
     }
     return createStateOverHome("UserProfile", { authorId });
   }
@@ -598,6 +599,14 @@ export function parsePlacePeopleQuery(
   if (stall !== null && dish === null && isSafeDeepLinkId(stall)) return { venueId: stall };
   if (dish !== null && stall === null && isSafeDeepLinkId(dish)) return { dishId: dish };
   return undefined;
+}
+
+function parseFoodQuery(rawPath: string): { foodType?: string } {
+  const queryIndex = rawPath.indexOf("?");
+  if (queryIndex < 0) return {};
+  const params = new URLSearchParams(rawPath.slice(queryIndex + 1).split("#")[0]);
+  const foodType = sanitizeSearchQuery(params.get("food") ?? "", 80);
+  return foodType ? { foodType } : {};
 }
 
 export function parseSearchDeepLinkQuery(rawPath: string): Record<string, unknown> {

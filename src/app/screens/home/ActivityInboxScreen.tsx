@@ -295,7 +295,7 @@ function UpdatesTab({
             />
           ) : update.kind === "catalog_correction" ? (
             <AppSymbol name="done" size={isSystemUpdate ? 20 : 11} color={kindColor} />
-          ) : update.kind === "board" ? (
+          ) : update.kind === "board" || update.kind === "top_picks" ? (
             <AppSymbol name="leaderboard" size={isSystemUpdate ? 20 : 11} color={kindColor} />
           ) : update.kind === "follow_request" || update.kind === "follow" ? (
             <AppSymbol
@@ -326,6 +326,14 @@ function UpdatesTab({
               }
               if (update.kind === "board") {
                 navigation.navigate("Leaderboard");
+                return;
+              }
+              if (update.kind === "top_picks" && update.actorId) {
+                navigation.navigate("FoodRanking", {
+                  userId: update.actorId,
+                  userName: update.actorName,
+                  foodType: update.foodType,
+                });
                 return;
               }
               if (update.kind === "follow") {

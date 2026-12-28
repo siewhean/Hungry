@@ -77,6 +77,22 @@ test("/user/:id/people opens their People screen with the Food Portfolio on; /po
       name: "FoodRanking",
       params: { userId: "user-1" },
     });
+    // A push about one food opens that food.
+    const foodLink = (query: string) =>
+      linking.getStateFromPath(`user/user-1/portfolio${query}`)?.routes?.[1]?.params;
+    assert.deepEqual(foodLink("?food=Chicken%20Rice"), {
+      userId: "user-1",
+      foodType: "Chicken Rice",
+    });
+    assert.deepEqual(foodLink("?food=Rojak%20%26%20%E9%9D%A2#x"), {
+      userId: "user-1",
+      foodType: "Rojak & 面",
+    });
+    assert.deepEqual(foodLink("?food=%20"), { userId: "user-1" });
+    assert.deepEqual(foodLink(`?food=${"a".repeat(200)}`), {
+      userId: "user-1",
+      foodType: "a".repeat(80),
+    });
     assert.equal(linking.getStateFromPath("user/%3Cscript%3E/people"), undefined);
     assert.equal(linking.getStateFromPath("user/%3Cscript%3E/portfolio"), undefined);
   } finally {
