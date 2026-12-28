@@ -54,6 +54,7 @@ Social    ████░░░░░░  light social mechanics — not a creat
 | `bg` | `#FFF7EE` | Paper Warm | Primary app background, screen canvas |
 | `bgMuted` | `#FFFFFF` | White | Secondary section backgrounds |
 | `bgSoft` | `#F8EFE4` | Warm Ivory | Soft tinted section containers |
+| `pillFill` | `#F2F4F7` | Pill Grey | Chips and neutral labels at rest |
 | `surface` | `#FFFFFF` | White | Card surfaces, modal interiors |
 | `surfaceRaised` | `#FFF9F3` | Cream | Elevated cards, bottom sheets |
 | `text` | `#1A2E44` | Deep Navy | Primary body and heading text |
@@ -62,7 +63,7 @@ Social    ████░░░░░░  light social mechanics — not a creat
 | `border` | `#E7DED4` | Line | Dividers, card borders, input strokes |
 | `orange` | `#E8531E` | Hungry Orange | CTAs, active states, brand accent |
 | `orangeDark` | `#CD0302` | Russian Red | Pressed orange, urgency, alert badges |
-| `orangeLight` | `#FFF1E6` | Orange Blush | Orange soft backgrounds, tinted chips |
+| `orangeLight` | `#FFF1E6` | Orange Blush | Orange soft backgrounds, one time action chips |
 | `navy` | `#1A2E44` | Deep Navy | Headings, high-contrast text, icons |
 | `amber` | `#F5A623` | Hawker Amber | Star ratings, must-order highlights |
 | `amberLight` | `#FFF3DB` | Amber Blush | Soft amber backgrounds |
@@ -87,6 +88,7 @@ Social    ████░░░░░░  light social mechanics — not a creat
 | `bg` | `#0D0F14` |
 | `bgMuted` | `#121722` |
 | `bgSoft` | `#1D2430` |
+| `pillFill` | `#2E3B50` |
 | `surface` | `#161C27` |
 | `surfaceRaised` | `#1B2433` |
 | `text` | `#F9FAFB` |
@@ -125,7 +127,7 @@ Social    ████░░░░░░  light social mechanics — not a creat
 |---------|--------|-------|
 | Primary CTA button | Hungry Orange | `palette.orange` |
 | Active tab indicator | Hungry Orange | `palette.orange` |
-| Selected chip / filter | Hungry Orange fill | `palette.orange` / `palette.orangeLight` |
+| Selected chip / filter | Text colour fill | `palette.text` with `palette.bg` ink (see Chips and labels, 7.3) |
 | Star ratings | Hawker Amber | `palette.amber` |
 | Must-order badge | Hawker Amber | `palette.amber` |
 | Open-now status | Autumn Green | `palette.success` |
@@ -169,7 +171,7 @@ Social    ████░░░░░░  light social mechanics — not a creat
 | `bodyLarge` | Nunito | 400 Regular | 17 | 24 | — | Lead body, intro text |
 | `body` | Nunito | 400 Regular | 15 | 22 | — | Default body copy |
 | `bodySmall` | Nunito | 400 Regular | 13 | 18 | — | Captions, metadata |
-| `micro` | Nunito | 500 Medium | 11 | 14 | +0.6 | Chips, badges, dietary flags |
+| `micro` | Nunito | 500 Medium | 11 | 14 | +0.6 | Labels nobody can tap (`Badge`), at weight 700 |
 | `price` | DM Mono | 400 Regular | 15 | 22 | — | All prices, numeric values |
 | `code` | DM Mono | 400 Regular | 13 | 18 | — | Debug/code display |
 
@@ -185,7 +187,7 @@ Social    ████░░░░░░  light social mechanics — not a creat
 - Screen/route title → `h1` or `h2` (never `display`)
 - Card title → `h3`
 - Card metadata, distance, unit number → `bodySmall`
-- Chip labels, dietary flags, status badges → `micro`
+- Chips you can tap → `bodySmall` bold; labels nobody can tap (dietary flags, status) → `micro` at weight 700
 - Body copy in list cards → max 3 lines, `body` or `bodySmall`
 - Never mix Nunito weights arbitrarily — only use weights in the scale above
 
@@ -233,10 +235,10 @@ Social    ████░░░░░░  light social mechanics — not a creat
 
 | Token | px | Use |
 |-------|----|-----|
-| `radii.sm` | 8 | Chips, small badges, utility pills |
+| `radii.sm` | 8 | Small inner corners, thumbnails |
 | `radii.md` | 12 | Cards, input fields, tag containers |
 | `radii.lg` | 18 | Main content cards, large card surfaces |
-| `radii.pill` | 999 | Full-pill buttons, round icons, avatar circles |
+| `radii.pill` | 999 | Chips, labels, full-pill buttons, round icons, avatar circles |
 
 > No new radius value may be introduced without explicit design decision. `borderRadius: 999` in StyleSheets must be replaced with `radii.pill`.
 
@@ -255,10 +257,9 @@ Social    ████░░░░░░  light social mechanics — not a creat
 |-------------|-------------|
 | Primary buttons | 52 px height |
 | Icon buttons | 44 × 44 |
-| Chip filters | 32 px height |
+| Chips | 34 px pill inside a 44 px touch area |
 | Star rating taps | 44 × 44 per star |
 | List row items | 48 px minimum height |
-| Badge / tag tap (if interactive) | 32 × 32 minimum |
 
 ---
 
@@ -329,8 +330,8 @@ Social    ████░░░░░░  light social mechanics — not a creat
 | `Button` | `src/components/ui/Button` | All tappable primary/secondary/ghost actions |
 | `Card` | `src/components/ui/Card` | List items, content containers |
 | `Input` | `src/components/ui/Input` | All text inputs; React Hook Form compatible |
-| `Badge` | `src/components/ui/Badge` | Status indicators |
-| `Chip` | `src/components/ui/Chip` | Filter pills, taste tags |
+| `Badge` | `src/components/ui/Badge` | Every small label nobody can tap |
+| `Chip` | `src/components/ui/Chip` | Every pill a person can tap |
 | `Screen` | `src/components/ui/Screen` | Screen wrapper — safe area handling |
 | `EmptyState` | `src/components/ui/EmptyState` | Empty list/section states |
 | `InlineBanner` | `src/components/ui/InlineBanner` | Inline info/warning/error messages |
@@ -380,11 +381,29 @@ Social    ████░░░░░░  light social mechanics — not a creat
 - Never mix more than 2 shadow depths on one screen
 - Image placeholder must use `palette.border` or `palette.bgSoft` — never `#E5E7EB`
 
-**Chips:**
-- Max height: 32
-- Use only for: filters, taste tags, floor levels, dietary flags, status labels
-- Selected state: `orangeLight` background, `orange` border and text
-- Must include `accessibilityState={{ selected }}` when used as a toggle
+**Chips and labels:**
+
+One rule: if a person can tap it, it is a `Chip`; if nobody can tap it, it is a `Badge`. Never draw either by hand.
+
+| | `Chip` (tap) | `Badge` (read only) |
+|---|---|---|
+| Shape | `radii.pill`, no border | `radii.pill`, no border |
+| Height | `componentSizes.chip` (34) in a 44 touch area | `componentSizes.label` (24) |
+| Text | `bodySmall` bold | `micro`, weight 700 |
+| At rest | `pillFill` with `text` ink | soft fill by meaning, `pillFill` when neutral |
+| Chosen | `text` fill with `bg` ink | never |
+
+- Groups: `ChipGroup` for a short set of choices, `FilterChipRail` for a row that scrolls sideways.
+- `tone="action"`: something that happens once (a suggestion, "Directions"), on `orangeLight`. Never for a choice that stays on.
+- `floating`: over a map or a photo. The pill turns `surface` with a shadow so it does not sink into the picture.
+- `removable`: adds a cross for a filter that is already on. `leftIcon` / `rightIcon` take their colour from `useChipInk`.
+- Roles: `button` by default, `tab` for a row of views, `radio` for one of many, `checkbox` for several of many.
+- Badge tones say what the label means: `neutral`, `orange`, `amber`, `success`, `warning`, `error`, `info`, and `photo` (dark scrim, white text) on top of a picture.
+- `unconfirmed` adds a dashed outline to a `Badge`, for example "Halal not confirmed", so unknown never looks like yes or no.
+- `style` on either one only places it (margin, alignment). It never changes its shape, size or colour.
+- When chips wrap, use `columnGap` only: the touch area already gives the space between lines.
+
+`src/components/ui/chip-standard-contracts.test.ts` checks this.
 
 **Search inputs:**
 - Height: 48
@@ -550,7 +569,7 @@ Before implementing any custom shape from Figma, check whether a component alrea
 | A card with image + title + metadata | `DishCard` or `StallCard` |
 | A circular rating display with stars | `StarRating` |
 | A hexagonal or radar polygon shape | `TasteRadarChart` |
-| A coloured pill with short text | `Chip` or `Badge` |
+| A pill with short text | `Chip` if it can be tapped, `Badge` if not |
 | A bottom drawer with grip handle | `MapBottomSheet` or general `BottomSheet` |
 | An inline colour block with icon + message | `InlineBanner` |
 | A centred icon + headline + body + button | `EmptyState` |
@@ -695,7 +714,7 @@ Every component and screen must meet these minimums.
 
 ### Touch Targets
 - All interactive elements ≥ 44 × 44 (primary actions ≥ 52 height)
-- Badge or chip as tap target: minimum 32 × 32
+- A chip draws 34 high and answers taps over 44; a `Badge` is never a tap target
 
 ### Text and Colour
 - Body text: ≥ 4.5:1 contrast ratio against its background
@@ -707,7 +726,7 @@ Every component and screen must meet these minimums.
 | Element | Required props |
 |---------|---------------|
 | Every `Pressable` / `TouchableOpacity` | `accessibilityRole="button"` + `accessibilityLabel` |
-| Every `Chip` (toggle/filter) | `accessibilityRole="button"` + `accessibilityState={{ selected }}` |
+| Every `Chip` | Built in: pass `selected`, plus `accessibilityRole` `radio`, `checkbox` or `tab` when the group needs it |
 | Every `StarRating` | `accessibilityRole="radiogroup"` on container; each star `accessibilityRole="radio"` + `accessibilityState={{ selected, checked }}` |
 | `FloatingToast` | `accessibilityRole="alert"` + `accessibilityLiveRegion="polite"` |
 | `TasteRadarChart` | `accessibilityRole="image"` + `accessibilityLabel` describing all 6 values |
