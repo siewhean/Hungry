@@ -9,7 +9,7 @@ function read(relativePath: string): string {
   return readFileSync(path.join(root, relativePath), "utf8");
 }
 
-test("UI radius contract: shared cards, buttons, inputs, chips, and search use componentRadii", () => {
+test("UI radius contract: shared cards, buttons, inputs, and search use componentRadii; chips and labels are round", () => {
   const tokens = read("src/theme/tokens.ts");
   const theme = read("src/theme/index.tsx");
   const button = read("src/components/ui/Button.tsx");
@@ -17,6 +17,7 @@ test("UI radius contract: shared cards, buttons, inputs, chips, and search use c
   const input = read("src/components/ui/Input.tsx");
   const iconButton = read("src/components/ui/IconButton.tsx");
   const chip = read("src/components/ui/Chip.tsx");
+  const badge = read("src/components/ui/Badge.tsx");
   const expandableSearch = read("src/components/ui/ExpandableSearchLauncher.tsx");
 
   assert.match(tokens, /export const componentRadii = \{/);
@@ -40,13 +41,13 @@ test("UI radius contract: shared cards, buttons, inputs, chips, and search use c
   assert.match(input, /borderCurve: componentCornerCurve\.borderCurve/);
   assert.match(iconButton, /borderRadius: componentRadii\.iconButton/);
   assert.match(iconButton, /borderCurve: componentCornerCurve\.borderCurve/);
-  assert.match(chip, /borderRadius: componentRadii\.button/);
-  assert.match(chip, /borderCurve: componentCornerCurve\.borderCurve/);
+  assert.match(chip, /borderRadius: radii\.pill/);
+  assert.match(badge, /borderRadius: radii\.pill/);
   assert.match(expandableSearch, /borderRadius: componentRadii\.iconButton/);
   assert.match(expandableSearch, /borderRadius: componentRadii\.search/);
   assert.match(expandableSearch, /borderCurve: componentCornerCurve\.borderCurve/);
 
-  for (const source of [button, card, input, iconButton, chip, expandableSearch]) {
+  for (const source of [button, card, input, iconButton, expandableSearch]) {
     assert.doesNotMatch(source, /borderRadius: radii\.(lg|xl|pill)/);
     assert.doesNotMatch(source, /resolvedBarHeight \/ 2/);
     assert.doesNotMatch(source, /Math\.min\(radii\.pill/);

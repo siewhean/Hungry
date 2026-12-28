@@ -5,6 +5,8 @@ export const colors = {
     bgSoft: "#F2F4F7",
     surface: "#FFFFFF",
     surfaceRaised: "#F9FAFB",
+    /** Chips and small labels at rest: grey on white, one step above a card in dark mode. */
+    pillFill: "#F2F4F7",
     text: "#1A2E44",
     textSecondary: "#41566F",
     textMuted: "#5F6B7A",
@@ -110,6 +112,7 @@ export const colors = {
     bgSoft: "#1D2430",
     surface: "#242F40",
     surfaceRaised: "#2E3B50",
+    pillFill: "#2E3B50",
     text: "#F7FAFC",
     textSecondary: "#A0AEC0",
     textMuted: "#94A3B8",
@@ -229,7 +232,7 @@ export const contrastRatios = {
     badgeWarningTextOnBg: 6.44,
     badgeErrorTextOnBg: 5.32,
     badgeInfoTextOnBg: 12.63,
-    badgeNeutralTextOnBg: 7.54,
+    badgeNeutralTextOnBg: 6.84,
   },
   dark: {
     textOnBg: 16.48,
@@ -253,7 +256,7 @@ export const contrastRatios = {
     badgeWarningTextOnSurface: 7.91,
     badgeErrorTextOnSurface: 6.19,
     badgeInfoTextOnSurface: 6.3,
-    badgeNeutralTextOnSurface: 5.98,
+    badgeNeutralTextOnSurface: 5.01,
   },
 } as const;
 
@@ -295,7 +298,7 @@ export const componentSizes = {
   touchTarget: 44,
   /** Every chip you can tap (Chip). The area around it keeps the full touch target. */
   chip: 34,
-  /** Every small label you cannot tap (Badge, StatusChip, dietary flags). */
+  /** Every small label you cannot tap (Badge). */
   label: 24,
   iconButton: 44,
   headerMinHeight: 56,

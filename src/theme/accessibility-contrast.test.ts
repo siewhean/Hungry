@@ -132,6 +132,28 @@ test("documented Hungry theme text pairs meet WCAG AA contrast", () => {
   }
 });
 
+test("chips and photo labels keep readable text in both modes", () => {
+  for (const mode of ["light", "dark"] as const) {
+    const palette = colors[mode];
+    const pairs = {
+      off: [palette.text, palette.pillFill],
+      chosen: [palette.bg, palette.text],
+      "action over a map": [palette.orangeText, palette.surface],
+      // The worst case for a label on a photo: a white plate behind the scrim.
+      photo: [
+        getBadgeToneStyles(palette, "photo").text,
+        compositeRgbaOverBackground(
+          getBadgeToneStyles(palette, "photo").bg as RgbaColor,
+          "#FFFFFF" as HexColor,
+        ),
+      ],
+    };
+    for (const [name, [ink, fill]] of Object.entries(pairs)) {
+      assert.ok(contrast(ink as HexColor, fill as HexColor) >= 4.5, `${mode} ${name}`);
+    }
+  }
+});
+
 test("theme exposes computed contrast ratios for audit traceability", () => {
   assert.deepEqual(contrastRatios, computedContrastRatios);
 });

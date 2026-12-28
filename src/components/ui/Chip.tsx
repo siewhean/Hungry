@@ -1,11 +1,14 @@
 import { type ReactNode } from "react";
-import { type StyleProp, View, type ViewStyle } from "react-native";
+import { Pressable, type StyleProp, View, type ViewStyle } from "react-native";
 import { selectHaptic } from "@/lib/haptics";
 
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "./AppSymbol";
 import { AppText } from "./AppText";
 import { PressableScale } from "./PressableScale";
+
+/** Room for a chip's own remove button; its hitSlop brings the target to 44pt. */
+const REMOVE_WIDTH = 36;
 
 type ChipRole = "button" | "tab" | "checkbox" | "radio";
 
@@ -19,12 +22,15 @@ export interface ChipProps {
   /** "action" does something once (turn on location, add a tag) and is tinted, never filled. */
   tone?: "filter" | "action";
   onPress?: () => void;
+  onPressIn?: () => void;
   disabled?: boolean;
   leftIcon?: ReactNode;
   /** After the label, e.g. a chevron on a chip that opens a menu. */
   rightIcon?: ReactNode;
   /** A cross while chosen, on a chip whose next tap takes it off. */
   removable?: boolean;
+  /** A cross that is a button of its own, on a chip that also does something (a recent search). */
+  onRemove?: { accessibilityLabel: string; onPress: () => void };
   /** Lifts the chip off a map or a photo. */
   floating?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -51,31 +57,31 @@ export function Chip({
   selected = false,
   tone = "filter",
   onPress,
+  onPressIn,
   disabled = false,
   leftIcon,
   rightIcon,
   removable = false,
+  onRemove,
   floating = false,
   style,
   testID,
 }: ChipProps) {
-  const { colorScheme, componentSizes, opacity, palette, radii, shadows, spacing } =
-    useHungryTheme();
+  const { componentSizes, opacity, palette, radii, shadows, spacing } = useHungryTheme();
   const ink = useChipInk()(selected, tone);
-  const fill = selected
-    ? palette.text
+  // Over a map the page colour stands out where the grey, or a see-through tint, would sink in.
+  const restingFill = floating
+    ? palette.surface
     : tone === "action"
       ? palette.orangeLight
-      : colorScheme === "dark"
-        ? palette.surface
-        : palette.bgSoft;
+      : palette.pillFill;
   const showCross = removable && selected;
 
   const pill = (
     <View
       style={{
         alignItems: "center",
-        backgroundColor: fill,
+        backgroundColor: selected ? palette.text : restingFill,
         borderRadius: radii.pill,
         flexDirection: "row",
         gap: spacing[1],
@@ -83,7 +89,7 @@ export function Chip({
         minHeight: componentSizes.chip,
         opacity: disabled ? opacity.disabled : 1,
         paddingLeft: spacing[3],
-        paddingRight: showCross ? spacing[2] : spacing[3],
+        paddingRight: onRemove ? REMOVE_WIDTH : showCross ? spacing[2] : spacing[3],
         ...(floating ? shadows.floating : null),
       }}
     >
@@ -119,7 +125,7 @@ export function Chip({
   }
 
   const isChecked = accessibilityRole === "checkbox" || accessibilityRole === "radio";
-  return (
+  const button = (
     <PressableScale
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
@@ -132,10 +138,36 @@ export function Chip({
         selectHaptic();
         onPress();
       }}
+      onPressIn={onPressIn}
       testID={testID}
-      style={[{ justifyContent: "center", minHeight: componentSizes.touchTarget }, style]}
+      style={[
+        { justifyContent: "center", minHeight: componentSizes.touchTarget },
+        onRemove ? null : style,
+      ]}
     >
       {pill}
     </PressableScale>
+  );
+  if (!onRemove) return button;
+  return (
+    <View style={style}>
+      {button}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={onRemove.accessibilityLabel}
+        onPress={onRemove.onPress}
+        style={{
+          alignItems: "center",
+          height: componentSizes.touchTarget,
+          justifyContent: "center",
+          position: "absolute",
+          // Centres the cross in REMOVE_WIDTH while the touch area stays full size.
+          right: (REMOVE_WIDTH - componentSizes.touchTarget) / 2,
+          width: componentSizes.touchTarget,
+        }}
+      >
+        <AppSymbol name="close" color={palette.textMuted} size={14} />
+      </Pressable>
+    </View>
   );
 }
