@@ -1,4 +1,5 @@
 -- smoke: supabase/smoke/food_rankings.sql
+-- no-rehearsal: staging rehearsal compares with the hosted copy, which stopped being production at the Oracle cutover; owner (sh) approved skipping it on 2026-12-28. Run up, down and up again on a separate test copy, with the smoke file and a ten person test.
 -- Food rankings per dish type: a diner puts their dishes of one food (laksa, chicken rice) in
 -- order. The first three are gold, silver and bronze.
 --
