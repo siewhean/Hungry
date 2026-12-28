@@ -293,6 +293,10 @@ export const semanticSpacing = {
 
 export const componentSizes = {
   touchTarget: 44,
+  /** Every chip you can tap (Chip). The area around it keeps the full touch target. */
+  chip: 34,
+  /** Every small label you cannot tap (Badge, StatusChip, dietary flags). */
+  label: 24,
   iconButton: 44,
   headerMinHeight: 56,
   headerBackButton: 44,

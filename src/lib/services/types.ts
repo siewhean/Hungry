@@ -925,6 +925,79 @@ export interface PortfolioPicks {
   bests: { foodType: string; post: Bite }[];
 }
 
+/** What the ranking's owner would tell a friend about a dish. */
+export type FoodRankingAdvice = "must_try" | "worth_a_trip" | "if_nearby";
+
+/** The three views every food has; anything else is the id of a style the owner made. */
+export type FoodRankingBuiltInView = "ranking" | "recommended" | "location";
+
+/** How an owner's own style works: placed by hand, scored on `labels`, or sorted into `labels`. */
+export type FoodRankingMethod = "order" | "score" | "groups";
+
+export interface FoodRankingStyle {
+  id: string;
+  name: string;
+  method: FoodRankingMethod;
+  /** What is scored ("Heat", "Value") or the group names; empty for "order". 1 to 5. */
+  labels: string[];
+}
+
+/** One dish's value in one style. */
+export interface FoodRankingStyleValue {
+  styleId: string;
+  /** "order": 1 is first. */
+  position?: number;
+  /** "score": 1 to 5 for each label, in label order. */
+  scores?: number[];
+  /** "groups": index into labels. */
+  group?: number;
+}
+
+/** One dish in someone's ranking of a food. Places 1 to 3 are gold, silver and bronze. */
+export interface RankedDish {
+  place: number;
+  post: Bite;
+  advice?: FoodRankingAdvice;
+  /** What to order or know, in the owner's words (up to 80 characters). */
+  tip?: string;
+  /** The planning area, for the view by location ("Marine Parade"). */
+  area?: string;
+  latitude?: number;
+  longitude?: number;
+  styleValues: FoodRankingStyleValue[];
+}
+
+/** One food card on a Food Portfolio. */
+export interface RankedFood {
+  foodType: string;
+  /** The first three dishes, best first. */
+  top: { place: number; post: Bite }[];
+  dishCount: number;
+  likeCount: number;
+  viewerHasLiked: boolean;
+}
+
+export interface FoodPortfolioRankings {
+  foods: RankedFood[];
+  styles: FoodRankingStyle[];
+  /** The view visitors see first: a built in view or a style id. */
+  defaultView: string;
+}
+
+export interface FoodRanking {
+  foodType: string;
+  dishes: RankedDish[];
+  likeCount: number;
+  viewerHasLiked: boolean;
+}
+
+/** One dish as the owner saves it; the order of the list is the order of the ranking. */
+export interface FoodRankingItemInput {
+  postId: string;
+  advice?: FoodRankingAdvice;
+  tip?: string;
+}
+
 /** What set_portfolio_pick changed: the slot taken and the post it replaced, if any. */
 export interface PortfolioPickResult {
   kind: PortfolioPickKind;
@@ -1611,6 +1684,46 @@ export interface HungryService {
     getFollowingFeed(page?: BitesFeedPage): Promise<Bite[]>;
   };
 
+  /** Rankings per food (laksa, chicken rice): medals, advice, own styles and likes. */
+  foodRanking: {
+    /** Every food this person has ranked, their styles and default view. Hidden dishes are left out. */
+    listFoods(userId: string): Promise<FoodPortfolioRankings>;
+    /** One food's whole ranking, best first (at most 50 dishes). Empty when nothing is ranked. */
+    getRanking(userId: string, foodType: string): Promise<FoodRanking>;
+    /**
+     * Replaces your ranking of one food in one step; an empty list takes the food off. Every post
+     * must be your own, public, live and of this food. `announced` is true when your followers were
+     * told (a new or changed top three, with at least 5 dishes of the food posted).
+     */
+    saveRanking(
+      foodType: string,
+      items: FoodRankingItemInput[],
+    ): Promise<{ announced: boolean }>;
+    /** Likes someone's ranking of a food, or takes it back. Safe to repeat. */
+    setLike(
+      ownerId: string,
+      foodType: string,
+      liked: boolean,
+    ): Promise<{ likeCount: number; liked: boolean }>;
+    /** Adds a style, or changes one when `id` is given (its method cannot change). At most 5. */
+    saveStyle(style: {
+      id?: string;
+      name: string;
+      method: FoodRankingMethod;
+      labels: string[];
+    }): Promise<FoodRankingStyle>;
+    /** Deletes a style and its values. If it was the default, Ranking is the default again. */
+    deleteStyle(styleId: string): Promise<void>;
+    /** Saves this food's values in one style, replacing the ones there. */
+    saveStyleValues(
+      styleId: string,
+      foodType: string,
+      values: ({ postId: string } & Omit<FoodRankingStyleValue, "styleId">)[],
+    ): Promise<void>;
+    /** What visitors see first on your foods. */
+    setDefaultView(view: string): Promise<void>;
+  };
+
   leaderboard: {
     getVisibility?(): Promise<boolean>;
     setVisibility?(visible: boolean): Promise<boolean>;
@@ -2013,6 +2126,7 @@ export interface HungryService {
           | "new_follower"
           | "follow_request"
           | "board_top_ten"
+          | "top_picks"
           | "catalog_correction_resolved";
         targetType: "post" | "comment" | "profile" | "catalog_correction";
         targetId: string;

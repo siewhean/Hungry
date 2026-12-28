@@ -25,10 +25,8 @@ interface FilterChipRailProps<T extends string = string> {
   onSelect: (id: T) => void;
   renderLeftIcon?: (option: FilterChipRailOption<T>, selected: boolean) => ReactNode;
   renderRightIcon?: (option: FilterChipRailOption<T>, selected: boolean) => ReactNode;
-  /** The chosen chips are solid orange, so they read clearly over a map. */
-  solidSelected?: boolean;
-  /** The fill of a solid chosen chip; see Chip. */
-  solidTone?: "accent" | "ink";
+  /** Lifts the chips off a map or a photo; see Chip. */
+  floating?: boolean;
   onSwipeLockChange?: (locked: boolean) => void;
   unlockDelayMs?: number;
   gap?: number;
@@ -47,8 +45,7 @@ export function FilterChipRail<T extends string = string>({
   onSelect,
   renderLeftIcon,
   renderRightIcon,
-  solidSelected = false,
-  solidTone,
+  floating = false,
   onSwipeLockChange,
   unlockDelayMs = DEFAULT_UNLOCK_DELAY_MS,
   gap,
@@ -61,7 +58,7 @@ export function FilterChipRail<T extends string = string>({
   const { width: screenWidth } = useWindowDimensions();
   const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockStateRef = useRef(false);
-  const resolvedGap = gap ?? spacing[3];
+  const resolvedGap = gap ?? spacing[2];
   const resolvedEdgePadding = edgePadding ?? spacing[4];
 
   const clearUnlockTimer = useCallback(() => {
@@ -139,8 +136,7 @@ export function FilterChipRail<T extends string = string>({
             label={option.label}
             accessibilityLabel={option.accessibilityLabel}
             selected={selected}
-            solid={solidSelected}
-            solidTone={solidTone}
+            floating={floating}
             onPress={() => onSelect(option.id)}
             leftIcon={renderLeftIcon ? renderLeftIcon(option, selected) : option.leftIcon}
             rightIcon={renderRightIcon ? renderRightIcon(option, selected) : option.rightIcon}

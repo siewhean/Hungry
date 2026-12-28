@@ -25,7 +25,7 @@ export function ChipGroup<T extends string = string>({
   const { spacing } = useHungryTheme();
 
   return (
-    <View style={[{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }, style]}>
+    <View style={[{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }, style]}>
       {options.map((option) => {
         const selected =
           selectedId === option.id || Boolean(selectedIds?.some((id) => id === option.id));
