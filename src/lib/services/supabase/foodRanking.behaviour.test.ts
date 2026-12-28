@@ -261,11 +261,12 @@ test("likes, styles, values and the default view send what the server expects", 
   );
 
   fake.rpc.save_food_ranking_style_values = () => ({ data: 1 });
-  await foodRanking.saveStyleValues(STYLE, "Laksa", [{ postId: POST_A, group: 1 }]);
+  await foodRanking.saveStyleValues(STYLE, "Laksa", [{ postId: POST_A, group: 1 }], ["Hot"]);
   assert.deepEqual(JSON.parse(JSON.stringify(fake.rpcCalls[3].args)), {
     p_style_id: STYLE,
     p_food_type: "Laksa",
     p_values: [{ post_id: POST_A, group: 1 }],
+    p_labels: ["Hot"],
   });
   fake.rpc.delete_food_ranking_style = () => ({ data: true });
   await foodRanking.deleteStyle(STYLE);

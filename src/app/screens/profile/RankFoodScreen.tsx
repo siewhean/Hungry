@@ -76,6 +76,8 @@ export function RankFoodScreen({ navigation, route }: Props) {
     scores: {},
     groups: {},
   });
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
   const words = foodWords(foodType);
@@ -143,7 +145,12 @@ export function RankFoodScreen({ navigation, route }: Props) {
       const { foodRanking } = getHungryService();
       let message = "Saved.";
       if (style) {
-        await foodRanking.saveStyleValues(style.id, foodType, styleItems(draft, style));
+        await foodRanking.saveStyleValues(
+          style.id,
+          foodType,
+          styleItems(draft, style),
+          style.labels,
+        );
       } else {
         const { announced } = await foodRanking.saveRanking(foodType, rankingItems(draft));
         message =
@@ -160,7 +167,9 @@ export function RankFoodScreen({ navigation, route }: Props) {
       successHaptic();
       showToast({ message, tone: "success" });
       refreshFoodRankings();
-      close();
+      // Something changed while this was saving stays on screen, to be saved as well.
+      if (payload(draftRef.current) === payload(draft)) close();
+      else setLoaded((current) => current && { ...current, saved: draft });
     } catch (error) {
       reportError(error, { screen: "RankFood", action: "save" });
       showToast({

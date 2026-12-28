@@ -84,7 +84,7 @@ test("still to rank: public dishes of foods with no ranking, most posted first",
   const entry = (
     id: string,
     dishFoodType?: string,
-    visibility: "public" | "private" = "public",
+    visibility: PortfolioDiaryEntry["visibility"] = "public",
   ): PortfolioDiaryEntry => ({ post: post(id), visibility, dishFoodType, pickKinds: [] });
   const left = unrankedFoods(
     [
@@ -93,6 +93,7 @@ test("still to rank: public dishes of foods with no ranking, most posted first",
       entry("c", "Rojak"),
       entry("d", "rojak"),
       entry("e", "Popiah", "private"),
+      entry("g", "Popiah", "followers"),
       entry("f"),
     ],
     [food("laksa")],
@@ -223,4 +224,29 @@ test("tapping adds a dish last or takes it out, and moving stops at either end",
   assert.deepEqual(moveInOrder(["a", "b", "c"], "c", -1), ["a", "c", "b"]);
   assert.deepEqual(moveInOrder(["a", "b"], "a", -1), ["a", "b"]);
   assert.deepEqual(moveInOrder(["a", "b"], "z", 1), ["a", "b"]);
+});
+
+test("a dish hidden from the viewer leaves its place empty in a style placed by hand", () => {
+  const style = { id: "s", name: "Mine", method: "order" as const, labels: [] };
+  const groups = styleGroups(
+    [
+      dish("b", 1, { styleValues: [{ styleId: "s", position: 3 }] }),
+      dish("c", 2, { styleValues: [{ styleId: "s", position: 2 }] }),
+    ],
+    style,
+  );
+  assert.deepEqual(
+    groups[0].dishes.map(({ dish: { post }, rank }) => [post.id, rank]),
+    [
+      ["c", 2],
+      ["b", 3],
+    ],
+  );
+});
+
+test("a dish in a group its style no longer has shows as not sorted", () => {
+  const style = { id: "s", name: "When", method: "groups" as const, labels: ["Cold"] };
+  const [left] = styleGroups([dish("a", 1, { styleValues: [{ styleId: "s", group: 1 }] })], style);
+  assert.equal(left.id, "left");
+  assert.equal(left.dishes.length, 1);
 });

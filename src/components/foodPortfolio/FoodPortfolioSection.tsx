@@ -7,6 +7,7 @@ import {
   AppText,
   Button,
   EmptyState,
+  medalName,
   SegmentedControl,
   Skeleton,
 } from "@/components/ui";
@@ -96,11 +97,13 @@ export function FoodPortfolioSection({
 
   const { entries } = portfolio;
   const foods = rankings.data?.foods ?? [];
-  const medalPosts = foods.flatMap((food) => food.top.map((dish) => dish.post));
+  // For the picture: an older read can still hold a dish that is Only me by now, so it is left out.
+  const medalPosts =
+    rankings.state === "loaded" ? foods.flatMap((food) => food.top.map((dish) => dish.post)) : [];
   const placeByPost = new Map(
     foods.flatMap((food) => food.top.map(({ place, post }) => [post.id, place] as const)),
   );
-  const publicPosts = entries.filter((entry) => entry.visibility !== "private").map((e) => e.post);
+  const publicPosts = entries.filter((entry) => entry.visibility === "public").map((e) => e.post);
   /** The number after a tab's name; left out while it loads or after a failed read. */
   const diaryCount =
     portfolio.entriesState === "loaded" && entries.length > 0
@@ -176,6 +179,9 @@ export function FoodPortfolioSection({
         const { post } = entry;
         const dishName = post.dishName || "dish";
         const onlyMe = entry.visibility === "private";
+        // An Only me dish is in no ranking; an older read can still give it a place.
+        const place = onlyMe ? undefined : placeByPost.get(post.id);
+        const medal = place ? medalName(place) : undefined;
         const ownActions = isSelf ? () => void openEntryActions(entry) : undefined;
         return (
           <View
@@ -198,10 +204,10 @@ export function FoodPortfolioSection({
                 label={
                   isEditing
                     ? `Choose for ${dishName}`
-                    : `Open ${dishName} at ${post.venueName || "this stall"}${onlyMe ? ", Only me" : ""}`
+                    : `Open ${dishName} at ${post.venueName || "this stall"}${medal ? `, ${medal}` : ""}${onlyMe ? ", Only me" : ""}`
                 }
                 onlyMe={onlyMe}
-                place={placeByPost.get(post.id)}
+                place={place}
                 badgeSize={34}
                 onPress={isEditing && ownActions ? ownActions : () => openPost(post)}
                 onLongPress={ownActions}

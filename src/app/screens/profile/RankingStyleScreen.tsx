@@ -71,13 +71,16 @@ const NEW_STYLE: StyleDraft = { name: "", method: "score", labels: [], isDefault
 
 /** Make or change one of your own ranking styles; it then shows as a view on all your foods. */
 export function RankingStyleScreen({ navigation, route }: Props) {
-  const { styleId } = route.params ?? {};
+  // Kept once a new style is made, so trying the rest again never makes it twice.
+  const [styleId, setStyleId] = useState(route.params?.styleId);
   const { componentRadii, palette, radii, spacing } = useHungryTheme();
   const viewerId = useProfileStore((state) => state.profile.id);
   const showToast = useUIStore((state) => state.showToast);
   const portfolio = useFoodRankings(viewerId);
   const [saved, setSaved] = useState<StyleDraft | undefined>(styleId ? undefined : NEW_STYLE);
   const [draft, setDraft] = useState<StyleDraft>(NEW_STYLE);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [busy, setBusy] = useState<"save" | "delete">();
   const busyRef = useRef(false);
   const style = portfolio.data?.styles.find((option) => option.id === styleId);
@@ -113,7 +116,8 @@ export function RankingStyleScreen({ navigation, route }: Props) {
       successHaptic();
       showToast({ message, tone: "success" });
       refreshFoodRankings();
-      close();
+      // Something changed while this was saving stays on screen, to be saved as well.
+      if (kind === "delete" || JSON.stringify(draftRef.current) === JSON.stringify(draft)) close();
     } catch (error) {
       reportError(error, { screen: "RankingStyle", action: kind });
       showToast({
@@ -140,8 +144,21 @@ export function RankingStyleScreen({ navigation, route }: Props) {
         method: draft.method,
         labels: draft.method === "order" ? [] : draft.labels,
       });
-      if (draft.isDefault !== (saved?.isDefault ?? false)) {
-        await foodRanking.setDefaultView(draft.isDefault ? result.id : "ranking");
+      const wasDefault = saved?.isDefault ?? false;
+      setStyleId(result.id);
+      setSaved({ ...draft, isDefault: wasDefault });
+      if (draft.isDefault !== wasDefault) {
+        try {
+          await foodRanking.setDefaultView(draft.isDefault ? result.id : "ranking");
+        } catch (error) {
+          refreshFoodRankings();
+          reportError(error, { screen: "RankingStyle", action: "set_default" });
+          throw Object.assign(
+            new Error("Your style is saved, but not what visitors see first. Try again."),
+            { code: "22023" },
+          );
+        }
+        setSaved(draft);
       }
       trackAnalyticsEvent("food_ranking_changed", { view: "style", method: draft.method });
       return styleId ? "Your style is saved." : `${result.name} is ready to use.`;
@@ -195,9 +212,9 @@ export function RankingStyleScreen({ navigation, route }: Props) {
                 accessibilityRole="radio"
                 accessibilityLabel={method.title}
                 accessibilityHint={method.body}
-                accessibilityState={{ checked: selected, disabled: Boolean(styleId) }}
+                accessibilityState={{ checked: selected, disabled: Boolean(styleId || busy) }}
                 aria-checked={selected}
-                disabled={Boolean(styleId)}
+                disabled={Boolean(styleId || busy)}
                 onPress={() => {
                   if (selected) return;
                   selectHaptic();

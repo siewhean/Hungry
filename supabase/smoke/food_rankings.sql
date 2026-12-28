@@ -5,7 +5,7 @@
 --    set_portfolio_pick moves its dish to first place, remove_portfolio_pick takes it out.
 -- 3. Followers are told once a day about a new top three, only with 5 dishes posted: an activity
 --    row for approved followers, a push job for those with a device and social activity on.
---    Never the requested, blocked or deactivated ones.
+--    Never the requested, blocked or deactivated ones, and a block takes back what is not sent.
 -- 4. Reads: places survive hiding a post, blocked people see nothing, guests can read. Likes count
 --    each person once and refuse your own ranking.
 -- 5. Styles: at most 5, values follow their label, deleting the default puts Ranking back.
@@ -132,6 +132,8 @@ declare
 begin
   perform public.save_food_ranking_style_values((v_style ->> 'id')::uuid, 'Smoke Laksa',
     jsonb_build_array(pg_temp.items(1) -> 0 || '{"scores": [5, 2, 1]}'));
+  perform pg_temp.refused('values given for other labels', format(
+    $q$select public.save_food_ranking_style_values(%L, 'Smoke Laksa', '[]', array['Soup'])$q$, v_style ->> 'id'), '22023');
   perform public.set_food_ranking_default_view(v_style ->> 'id');
   perform public.save_food_ranking_style('Broth', 'score', array['Soup', 'Value'], (v_style ->> 'id')::uuid);
   select d #>> '{style_values,0,scores}' into v_scores
@@ -158,6 +160,12 @@ begin
     select string_agg(right(user_id::text, 1) || ' ' || deep_link, ',') from notification_jobs
     where category = 'social_top_picks' and dedupe_key like '%00000000-0000-1228-b000-000000000001%'),
     '2 https://usehungry.com/user/00000000-0000-1228-b000-000000000001/portfolio?food=Smoke%20Laksa');
+  insert into user_blocks (blocker_id, blocked_user_key)
+  values ('00000000-0000-1228-b000-000000000002', '00000000-0000-1228-b000-000000000001');
+  perform pg_temp.expect('push jobs after a block', (
+    select count(*) from notification_jobs where category = 'social_top_picks'
+      and dedupe_key like '%00000000-0000-1228-b000-000000000001%')::text, '0');
+  delete from user_blocks where blocker_id = '00000000-0000-1228-b000-000000000002';
 end $$;
 
 -- 4. The follower hides the gold: silver stays silver. A like counts once.

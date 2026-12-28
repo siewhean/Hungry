@@ -52,6 +52,10 @@ export function useFoodPortfolio(
   const [stalls, setStalls] = useState<FoodPortfolioStall[]>([]);
   const [stallsState, setStallsState] = useState<LoadState>("loading");
   const [retryKey, setRetryKey] = useState(0);
+  /** Goes up with every first page asked for, so an answer from before it is dropped. */
+  const readRef = useRef(0);
+  /** Goes up with every visibility saved here, so a read that started before it is asked again. */
+  const writesRef = useRef(0);
   const activeUserRef = useRef(userId);
   activeUserRef.current = userId;
   const mountedRef = useRef({
@@ -73,11 +77,17 @@ export function useFoodPortfolio(
   useEffect(() => {
     if (!userId || !enabled) return;
     let isActive = true;
+    readRef.current += 1;
     setEntriesState("loading");
     setStallsState("loading");
 
+    const writes = writesRef.current;
     void loadPortfolioDiaryPage(userId).then((rows) => {
       if (!isActive) return;
+      if (writesRef.current !== writes) {
+        setRetryKey((key) => key + 1);
+        return;
+      }
       if (!rows) {
         setEntriesState("failed");
         return;
@@ -100,9 +110,10 @@ export function useFoodPortfolio(
   const loadMore = useCallback(() => {
     if (!userId || isLoadingMore || !hasMoreEntries) return;
     setIsLoadingMore(true);
+    const read = readRef.current;
     void loadPortfolioDiaryPage(userId, entries.at(-1))
       .then((rows) => {
-        if (!rows || activeUserRef.current !== userId) return;
+        if (!rows || activeUserRef.current !== userId || readRef.current !== read) return;
         setEntries((current) => mergeDiaryEntries(current, rows));
         setHasMoreEntries(rows.length === FOOD_PORTFOLIO_DIARY_PAGE_SIZE);
       })
@@ -123,6 +134,7 @@ export function useFoodPortfolio(
               : item,
           ),
         );
+        writesRef.current += 1;
         for (const other of mountedPortfolios) {
           if (other !== mountedRef.current && other.userId === activeUserRef.current) {
             other.refresh();

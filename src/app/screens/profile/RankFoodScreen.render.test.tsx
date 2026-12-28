@@ -267,8 +267,8 @@ test("scores and groups save only the dishes given one", async () => {
   await view.press(view.findByTestId("rank-food-save"));
   await view.settle();
   assert.deepEqual(calls, [
-    ["saveStyleValues", "s1", "Laksa", [{ postId: "a", scores: [4, 2] }]],
-    ["saveStyleValues", "s2", "Laksa", [{ postId: "a", group: 1 }]],
+    ["saveStyleValues", "s1", "Laksa", [{ postId: "a", scores: [4, 2] }], ["Heat", "Value"]],
+    ["saveStyleValues", "s2", "Laksa", [{ postId: "a", group: 1 }], ["Lunch", "Supper"]],
   ]);
 });
 
@@ -359,4 +359,71 @@ test("switching how a new style works clears its labels, and a refused save give
   await view.settle();
   assert.equal(toast(), "You can have up to 5 styles.");
   assert.equal(wentBack(view), 0);
+});
+
+test("what is changed while a save is on its way stays open, to be saved as well", async () => {
+  const calls = serve({ posted: ["a", "b"] });
+  let answer: () => void = () => undefined;
+  stub(getHungryService().foodRanking, "saveRanking", async (...args) => {
+    calls.push(["saveRanking", ...args]);
+    await new Promise<void>((resolve) => (answer = resolve));
+    return { announced: false };
+  });
+  let view = await rank({ foodType: "Laksa" });
+  await view.press(view.findByTestId("pick-a"));
+  await view.press(view.findByTestId("rank-food-save"));
+  await view.press(view.findByTestId("pick-b"));
+  answer();
+  await view.settle();
+  assert.equal(wentBack(view), 0);
+  assert.equal(view.navigation.isRemovePrevented(), true, "b is not saved yet");
+  await view.press(view.findByTestId("rank-food-save"));
+  answer();
+  await view.settle();
+  assert.equal(calls.length, 2);
+  assert.equal(wentBack(view), 1);
+  await view.unmount();
+
+  stub(getHungryService().foodRanking, "saveStyle", async (style) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return { ...style, id: "style-new" };
+  });
+  view = await styleForm();
+  await view.type(view.findByTestId("style-name"), "Mine");
+  await view.press(view.findByTestId("style-method-order"));
+  await view.press(view.findByTestId("style-save"));
+  await view.type(view.findByTestId("style-name"), "Mine too");
+  answer();
+  await view.settle();
+  assert.equal(wentBack(view), 0);
+  assert.equal(view.navigation.isRemovePrevented(), true);
+});
+
+test("a new style that could not become the default is not made twice", async () => {
+  const calls = serve({});
+  const { foodRanking } = getHungryService();
+  const { setDefaultView } = foodRanking;
+  stub(foodRanking, "setDefaultView", async () => {
+    throw new Error("offline");
+  });
+  const view = await styleForm();
+  await view.type(view.findByTestId("style-name"), "Mine");
+  await view.press(view.findByTestId("style-method-order"));
+  await view.press(view.findByLabel("Use as my default"));
+  await view.press(view.findByTestId("style-save"));
+  await view.settle();
+  assert.match(toast(), /Your style is saved, but not what visitors see first/);
+  assert.equal(wentBack(view), 0);
+  foodRanking.setDefaultView = setDefaultView;
+  await view.press(view.findByTestId("style-save"));
+  await view.settle();
+  assert.deepEqual(
+    calls.map(([name, value]) => [name, (value as { id?: string }).id ?? value]),
+    [
+      ["saveStyle", { id: undefined, name: "Mine", method: "order", labels: [] }],
+      ["saveStyle", "style-new"],
+      ["setDefaultView", "style-new"],
+    ],
+  );
+  assert.equal(wentBack(view), 1);
 });

@@ -6650,7 +6650,7 @@ export const supabaseService: HungryService = {
       if (error) throw foodRankingWriteError(error);
     },
 
-    async saveStyleValues(styleId, foodType, values) {
+    async saveStyleValues(styleId, foodType, values, labels) {
       if (!UUID_PATTERN.test(styleId)) throw new Error(NOT_YOUR_STYLE);
       const { error } = await requireSupabaseClient().rpc("save_food_ranking_style_values", {
         p_style_id: styleId,
@@ -6661,6 +6661,7 @@ export const supabaseService: HungryService = {
           scores,
           group,
         })),
+        p_labels: labels ?? null,
       });
       if (error) throw foodRankingWriteError(error);
     },

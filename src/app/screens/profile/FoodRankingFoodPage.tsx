@@ -311,7 +311,7 @@ export function FoodRankingFoodPage({ navigation, route, foodType }: Props) {
                 testID={`food-view-${option.id}`}
               />
             ))}
-            {isSelf && styles.length < MAX_STYLES ? (
+            {isSelf && portfolio.data && styles.length < MAX_STYLES ? (
               <Chip
                 label="New style"
                 accessibilityLabel="Make your own ranking style"
@@ -322,6 +322,23 @@ export function FoodRankingFoodPage({ navigation, route, foodType }: Props) {
               />
             ) : null}
           </RailScrollView>
+          {portfolio.state === "failed" && !portfolio.data ? (
+            <View
+              style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}
+              testID="food-page-views-failed"
+            >
+              <AppText variant="bodySmall" tone="secondary" style={{ flex: 1 }}>
+                {isSelf ? "Couldn't load your styles." : "Couldn't load the other views."}
+              </AppText>
+              <Button
+                label="Try again"
+                variant="ghost"
+                size="sm"
+                fullWidth={false}
+                onPress={portfolio.refresh}
+              />
+            </View>
+          ) : null}
           {style || isSelf ? (
             <View
               style={{

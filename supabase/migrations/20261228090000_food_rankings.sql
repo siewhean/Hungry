@@ -276,7 +276,19 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  v_user uuid;
 begin
+  -- Each owner's lock first, in one order, as a ranking being saved takes it before the rows.
+  for v_user in
+    select distinct fr.user_id from food_rankings fr
+    join posts p on p.id = fr.post_id
+    where p.dish_id = new.id
+    order by fr.user_id
+  loop
+    -- race:portfolio-picks
+    perform pg_advisory_xact_lock(hashtextextended('portfolio_picks:' || v_user::text, 0));
+  end loop;
   delete from food_rankings fr
   using posts p
   where p.dish_id = new.id
@@ -669,6 +681,32 @@ end;
 $$;
 
 -- 4. Writing.
+-- A block also stops the alerts about each other's rankings that are not sent yet.
+create or replace function app_private.drop_ranking_alerts_for_block()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  delete from notification_jobs j
+  where j.category = 'social_top_picks'
+    and j.status = 'pending'
+    and (
+      (j.user_id = new.blocker_id
+        and starts_with(j.dedupe_key, new.blocker_id || ':social_top_picks:' || new.blocked_user_key || ':'))
+      or (j.user_id::text = new.blocked_user_key
+        and starts_with(j.dedupe_key, new.blocked_user_key || ':social_top_picks:' || new.blocker_id || ':'))
+    );
+  return null;
+end;
+$$;
+
+drop trigger if exists trg_user_blocks_ranking_alerts on public.user_blocks;
+create trigger trg_user_blocks_ranking_alerts
+after insert on public.user_blocks
+for each row execute function app_private.drop_ranking_alerts_for_block();
+
 create or replace function app_private.save_food_ranking(p_food_type text, p_items jsonb)
 returns jsonb
 language plpgsql
@@ -949,7 +987,8 @@ $$;
 create or replace function app_private.save_food_ranking_style_values(
   p_style_id uuid,
   p_food_type text,
-  p_values jsonb
+  p_values jsonb,
+  p_labels text[]
 )
 returns integer
 language plpgsql
@@ -980,6 +1019,10 @@ begin
   select * into v_style from food_ranking_styles s where s.id = p_style_id and s.user_id = v_user;
   if not found then
     raise exception 'Only your own styles can be changed.' using errcode = '42501';
+  end if;
+  -- The values are kept by place, so they only fit the labels they were given for.
+  if p_labels is not null and p_labels <> v_style.labels then
+    raise exception 'This style was changed on another device. Open it again.' using errcode = '22023';
   end if;
   v_labels := cardinality(v_style.labels);
 
@@ -1195,11 +1238,12 @@ revoke all on function app_private.food_ranking_alert_text(text, text, text, int
 revoke all on function app_private.announce_food_ranking(uuid, text, uuid[], uuid[]) from public, anon, authenticated;
 revoke all on function app_private.mirror_food_ranking_best() from public, anon, authenticated;
 revoke all on function app_private.food_rankings_follow_dish() from public, anon, authenticated;
+revoke all on function app_private.drop_ranking_alerts_for_block() from public, anon, authenticated;
 revoke all on function app_private.save_food_ranking(text, jsonb) from public, anon, authenticated;
 revoke all on function app_private.set_food_ranking_like(uuid, text, boolean) from public, anon, authenticated;
 revoke all on function app_private.save_food_ranking_style(uuid, text, text, text[]) from public, anon, authenticated;
 revoke all on function app_private.delete_food_ranking_style(uuid) from public, anon, authenticated;
-revoke all on function app_private.save_food_ranking_style_values(uuid, text, jsonb) from public, anon, authenticated;
+revoke all on function app_private.save_food_ranking_style_values(uuid, text, jsonb, text[]) from public, anon, authenticated;
 revoke all on function app_private.set_food_ranking_default_view(text) from public, anon, authenticated;
 revoke all on function app_private.get_food_portfolio_rankings(uuid) from public, anon, authenticated;
 revoke all on function app_private.get_food_ranking(uuid, text) from public, anon, authenticated;
@@ -1207,7 +1251,7 @@ grant execute on function app_private.save_food_ranking(text, jsonb) to authenti
 grant execute on function app_private.set_food_ranking_like(uuid, text, boolean) to authenticated, service_role;
 grant execute on function app_private.save_food_ranking_style(uuid, text, text, text[]) to authenticated, service_role;
 grant execute on function app_private.delete_food_ranking_style(uuid) to authenticated, service_role;
-grant execute on function app_private.save_food_ranking_style_values(uuid, text, jsonb) to authenticated, service_role;
+grant execute on function app_private.save_food_ranking_style_values(uuid, text, jsonb, text[]) to authenticated, service_role;
 grant execute on function app_private.set_food_ranking_default_view(text) to authenticated, service_role;
 -- Guests read public profiles, as they do with get_portfolio_picks.
 grant execute on function app_private.get_food_portfolio_rankings(uuid) to anon, authenticated, service_role;
@@ -1258,14 +1302,19 @@ as $$
   select app_private.delete_food_ranking_style(p_id);
 $$;
 
-create or replace function public.save_food_ranking_style_values(p_style_id uuid, p_food_type text, p_values jsonb)
+create or replace function public.save_food_ranking_style_values(
+  p_style_id uuid,
+  p_food_type text,
+  p_values jsonb,
+  p_labels text[] default null
+)
 returns integer
 language sql
 volatile
 security invoker
 set search_path = public, pg_temp
 as $$
-  select app_private.save_food_ranking_style_values(p_style_id, p_food_type, p_values);
+  select app_private.save_food_ranking_style_values(p_style_id, p_food_type, p_values, p_labels);
 $$;
 
 create or replace function public.set_food_ranking_default_view(p_view text)
@@ -1302,7 +1351,7 @@ revoke all on function public.save_food_ranking(text, jsonb) from public, anon;
 revoke all on function public.set_food_ranking_like(uuid, text, boolean) from public, anon;
 revoke all on function public.save_food_ranking_style(text, text, text[], uuid) from public, anon;
 revoke all on function public.delete_food_ranking_style(uuid) from public, anon;
-revoke all on function public.save_food_ranking_style_values(uuid, text, jsonb) from public, anon;
+revoke all on function public.save_food_ranking_style_values(uuid, text, jsonb, text[]) from public, anon;
 revoke all on function public.set_food_ranking_default_view(text) from public, anon;
 revoke all on function public.get_food_portfolio_rankings(uuid) from public;
 revoke all on function public.get_food_ranking(uuid, text) from public;
@@ -1310,7 +1359,7 @@ grant execute on function public.save_food_ranking(text, jsonb) to authenticated
 grant execute on function public.set_food_ranking_like(uuid, text, boolean) to authenticated, service_role;
 grant execute on function public.save_food_ranking_style(text, text, text[], uuid) to authenticated, service_role;
 grant execute on function public.delete_food_ranking_style(uuid) to authenticated, service_role;
-grant execute on function public.save_food_ranking_style_values(uuid, text, jsonb) to authenticated, service_role;
+grant execute on function public.save_food_ranking_style_values(uuid, text, jsonb, text[]) to authenticated, service_role;
 grant execute on function public.set_food_ranking_default_view(text) to authenticated, service_role;
 grant execute on function public.get_food_portfolio_rankings(uuid) to anon, authenticated, service_role;
 grant execute on function public.get_food_ranking(uuid, text) to anon, authenticated, service_role;

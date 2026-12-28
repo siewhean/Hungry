@@ -11,7 +11,7 @@ type PageProps = {
 /** "laksa" from ?food=laksa. Anyone can write a link, so only short, plain food names are shown. */
 function readFood(value: string | string[] | undefined): string | undefined {
   const food = (Array.isArray(value) ? value[0] : value)?.trim();
-  return food && food.length <= 40 && /^[\p{L}\p{M}\d '&()-]+$/u.test(food) ? food : undefined;
+  return food && food.length <= 80 && /^[\p{L}\p{M}\d '&()-]+$/u.test(food) ? food : undefined;
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps) {

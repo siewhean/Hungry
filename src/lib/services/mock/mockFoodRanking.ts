@@ -26,6 +26,8 @@ interface MockRankingPerson {
   defaultView: string;
 }
 
+const STYLE_CHANGED = "This style was changed on another device. Open it again.";
+
 const keyOf = (foodType: string) => foodType.trim().toLowerCase();
 
 export function createMockFoodRanking(source: {
@@ -221,8 +223,11 @@ export function createMockFoodRanking(source: {
       return source.resolve(undefined);
     },
 
-    async saveStyleValues(styleId, foodType, items) {
-      ownStyle(styleId);
+    async saveStyleValues(styleId, foodType, items, labels) {
+      const style = ownStyle(styleId);
+      if (labels && JSON.stringify(labels) !== JSON.stringify(style.labels)) {
+        throw Object.assign(new Error(STYLE_CHANGED), { code: "22023" });
+      }
       const { rankings, values } = personOf(source.viewerId());
       const ranked = (rankings.get(keyOf(foodType))?.items ?? []).map((item) => item.postId);
       if (items.some((item) => !ranked.includes(item.postId))) {
@@ -271,7 +276,9 @@ export function createMockFoodRanking(source: {
       write(userId, foodType, [own, ...items.filter((item) => item.postId !== postId)]);
     },
     remove(userId, postId) {
-      for (const { foodType, items } of [...personOf(userId).rankings.values()]) {
+      const { rankings, values } = personOf(userId);
+      for (const key of [...values.keys()]) if (key.endsWith(`:${postId}`)) values.delete(key);
+      for (const { foodType, items } of [...rankings.values()]) {
         const kept = items.filter((item) => item.postId !== postId);
         if (kept.length === items.length) continue;
         write(userId, foodType, kept);

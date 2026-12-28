@@ -1716,6 +1716,8 @@ export interface HungryService {
       styleId: string,
       foodType: string,
       values: ({ postId: string } & Omit<FoodRankingStyleValue, "styleId">)[],
+      /** The labels the values were given for; refused when the style has others by now. */
+      labels?: string[],
     ): Promise<void>;
     /** What visitors see first on your foods. */
     setDefaultView(view: string): Promise<void>;

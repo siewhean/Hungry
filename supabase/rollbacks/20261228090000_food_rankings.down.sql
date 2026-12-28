@@ -1,7 +1,7 @@
 -- Undo 20261228090000_food_rankings: drops the rankings, styles, likes and their RPCs, puts
 -- set_portfolio_pick, remove_portfolio_pick and the drop triggers back to 20261111090000 and
 -- export_my_data back to 20261218193000, and deletes the top picks alerts.
--- expect-row-loss: public.food_rankings, public.food_ranking_styles, public.food_ranking_style_values, public.food_ranking_settings, public.food_ranking_likes, public.activity_events, public.notification_jobs, app_private.request_rate_rules
+-- expect-row-loss: public.food_rankings, public.food_ranking_styles, public.food_ranking_style_values, public.food_ranking_settings, public.food_ranking_likes, public.activity_events, public.notification_jobs, public.notification_receipts, app_private.request_rate_rules
 -- down-loses-data: rankings below first place, tips, styles and likes. The best of each food stays in portfolio_picks.
 
 delete from app_private.request_rate_rules where route in (
@@ -19,7 +19,7 @@ drop function if exists public.save_food_ranking(text, jsonb);
 drop function if exists public.set_food_ranking_like(uuid, text, boolean);
 drop function if exists public.save_food_ranking_style(text, text, text[], uuid);
 drop function if exists public.delete_food_ranking_style(uuid);
-drop function if exists public.save_food_ranking_style_values(uuid, text, jsonb);
+drop function if exists public.save_food_ranking_style_values(uuid, text, jsonb, text[]);
 drop function if exists public.set_food_ranking_default_view(text);
 drop function if exists public.get_food_portfolio_rankings(uuid);
 drop function if exists public.get_food_ranking(uuid, text);
@@ -358,6 +358,7 @@ end;
 $$;
 
 drop trigger if exists trg_dishes_food_rankings on public.dishes;
+drop trigger if exists trg_user_blocks_ranking_alerts on public.user_blocks;
 drop table if exists public.food_ranking_likes;
 drop table if exists public.food_ranking_settings;
 drop table if exists public.food_ranking_style_values;
@@ -368,7 +369,7 @@ drop function if exists app_private.save_food_ranking(text, jsonb);
 drop function if exists app_private.set_food_ranking_like(uuid, text, boolean);
 drop function if exists app_private.save_food_ranking_style(uuid, text, text, text[]);
 drop function if exists app_private.delete_food_ranking_style(uuid);
-drop function if exists app_private.save_food_ranking_style_values(uuid, text, jsonb);
+drop function if exists app_private.save_food_ranking_style_values(uuid, text, jsonb, text[]);
 drop function if exists app_private.set_food_ranking_default_view(text);
 drop function if exists app_private.get_food_portfolio_rankings(uuid);
 drop function if exists app_private.get_food_ranking(uuid, text);
@@ -376,6 +377,7 @@ drop function if exists app_private.announce_food_ranking(uuid, text, uuid[], uu
 drop function if exists app_private.food_ranking_alert_text(text, text, text, integer, text, text);
 drop function if exists app_private.url_encode(text);
 drop function if exists app_private.food_rankings_follow_dish();
+drop function if exists app_private.drop_ranking_alerts_for_block();
 drop function if exists app_private.mirror_food_ranking_best();
 drop function if exists app_private.food_ranking_text(text, integer, text);
 drop function if exists app_private.food_key(text);

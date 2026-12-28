@@ -101,7 +101,7 @@ export function unrankedFoods(
   const byType = new Map<string, UnrankedFood>();
   for (const entry of entries) {
     const foodType = entry.dishFoodType?.trim();
-    if (!foodType || entry.visibility === "private" || ranked.has(foodWords(foodType))) continue;
+    if (!foodType || entry.visibility !== "public" || ranked.has(foodWords(foodType))) continue;
     const group = byType.get(foodWords(foodType));
     if (group) group.entries.push(entry);
     else byType.set(foodWords(foodType), { foodType, entries: [entry] });
@@ -195,7 +195,10 @@ export function styleGroups(
     groups.push({
       id: "left",
       title: "Not sorted yet",
-      dishes: dishes.filter((dish) => valueOf(dish)?.group === undefined).map((dish) => ({ dish })),
+      // Also a group its style no longer has, read before the style was changed.
+      dishes: dishes
+        .filter((dish) => style.labels[valueOf(dish)?.group ?? -1] === undefined)
+        .map((dish) => ({ dish })),
     });
     return groups.filter((group) => group.dishes.length > 0);
   }
@@ -209,7 +212,14 @@ export function styleGroups(
     .sort((a, b) => (keyOf(a) ?? 0) - (keyOf(b) ?? 0) || a.place - b.place);
   const left = dishes.filter((dish) => keyOf(dish) === undefined);
   return [
-    { id: "placed", dishes: placed.map((dish, index) => ({ dish, rank: index + 1 })) },
+    {
+      id: "placed",
+      // Places come from the server, so a dish hidden from this viewer keeps its place.
+      dishes: placed.map((dish, index) => ({
+        dish,
+        rank: style.method === "order" ? valueOf(dish)?.position : index + 1,
+      })),
+    },
     {
       id: "left",
       title: style.method === "score" ? "Not scored yet" : "Not placed yet",

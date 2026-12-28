@@ -276,6 +276,45 @@ test("Edit: Only me and back to public; an Only me entry cannot be ranked", asyn
   assert.ok(view.findByLabel("Open Dish d at Hill Street"));
 });
 
+test("an older diary answer never undoes Only me", async () => {
+  stubPortfolio();
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  let reads = 0;
+  let answerOld: (rows: PortfolioDiaryEntry[]) => void = () => undefined;
+  const now = DIARY.map((row) =>
+    row.post.id === "a" ? { ...row, visibility: "private" as const } : row,
+  );
+  stub(getHungryService().foodPortfolio, "getDiary", async () => {
+    reads += 1;
+    return reads === 1 ? new Promise((resolve) => (answerOld = resolve)) : now;
+  });
+  await view.rerender(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+      reloadKey: 1,
+    }),
+  );
+  await view.press(view.findByLabel("Edit your dishes"));
+  await view.press(view.findByLabel("Choose for Dish a"));
+  await answerChoice(view, "private");
+  answerOld(DIARY);
+  await view.settle();
+  await view.settle();
+  assert.equal(reads, 2, "the older answer is asked for again");
+  await view.press(view.findByLabel("Done choosing"));
+  assert.ok(view.findByLabel("Open Dish a at Hill Street, Only me"));
+});
+
 test("Only me on an entry with a review says the review stays public, before and after", async () => {
   const calls = stubPortfolio();
   stub(getHungryService().foodPortfolio, "getReviewForEntry", async () => "review-c");
@@ -339,7 +378,7 @@ test("a refused change shows an error and leaves the entry as it was", async () 
   await answerChoice(view, "private");
   assert.equal(useUIStore.getState().toast?.message, "Couldn't save that. Try again.");
   await view.press(view.findByLabel("Done choosing"));
-  assert.ok(view.findByLabel("Open Dish c at Hill Street"));
+  assert.ok(view.findByLabel("Open Dish c at Hill Street, Silver"));
 });
 
 test("an empty own portfolio invites the first post; an empty other one says so", async () => {

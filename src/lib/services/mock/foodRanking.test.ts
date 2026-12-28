@@ -150,11 +150,28 @@ test("own styles: up to five, one name each, and values that follow their labels
 });
 
 test("a dish taken out of a ranking loses its values in every style", async () => {
-  const { service } = setUp();
+  const { service, remove } = setUp();
   await service.saveRanking("Laksa", items("ab"));
   const mine = await service.saveStyle({ name: "Mine", method: "order", labels: [] });
   await service.saveStyleValues(mine.id, "Laksa", [{ postId: "b", position: 1 }]);
   await service.saveRanking("Laksa", items("a"));
   await service.saveRanking("Laksa", items("ab"));
   assert.deepEqual((await service.getRanking("mei", "Laksa")).dishes[1].styleValues, []);
+
+  await service.saveStyleValues(mine.id, "Laksa", [{ postId: "b", position: 1 }]);
+  remove("mei", "b");
+  await service.saveRanking("Laksa", items("ab"));
+  assert.deepEqual((await service.getRanking("mei", "Laksa")).dishes[1].styleValues, []);
+});
+
+test("values given for labels a style no longer has are refused", async () => {
+  const { service } = setUp();
+  await service.saveRanking("Laksa", items("a"));
+  const style = await service.saveStyle({ name: "When", method: "groups", labels: ["Lunch"] });
+  const value = [{ postId: "a", group: 0 }];
+  await assert.rejects(
+    service.saveStyleValues(style.id, "Laksa", value, ["Supper"]),
+    /changed on another device/,
+  );
+  await service.saveStyleValues(style.id, "Laksa", value, ["Lunch"]);
 });

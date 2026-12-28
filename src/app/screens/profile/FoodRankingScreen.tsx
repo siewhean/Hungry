@@ -128,7 +128,7 @@ function PersonFoodPortfolio({ navigation, route }: Props) {
   }, [state]);
 
   const { entries } = portfolio;
-  const publicEntries = entries.filter((entry) => entry.visibility !== "private");
+  const publicEntries = entries.filter((entry) => entry.visibility === "public");
   const toRank = isSelf && rankings.data ? unrankedFoods(entries, foods) : [];
   const summary = rankingSummary(foods);
 
@@ -199,7 +199,7 @@ function PersonFoodPortfolio({ navigation, route }: Props) {
         }
         icon={<PortfolioEmptyIllustration testID="food-ranking-empty-art" />}
       />
-    ) : foods.length === 0 && publicEntries.length === 0 ? (
+    ) : foods.length === 0 && publicEntries.length === 0 && !portfolio.hasMoreEntries ? (
       <EmptyState
         title="Start your Food Portfolio"
         body="Post a dish you love, then give it a medal. Your friends can see your best laksa, chicken rice and more."
@@ -400,8 +400,8 @@ function PersonFoodPortfolio({ navigation, route }: Props) {
             kind: "portfolio",
             ownerId: userId,
             ownerName: viewerName,
-            // Ranked dishes only: they are always public.
-            photos: portfolioCardPhotos(rankedPosts, []),
+            // Ranked dishes only, as they are now: an older read can hold one that is Only me by now.
+            photos: portfolioCardPhotos(state === "loaded" ? rankedPosts : [], []),
             statLine:
               summary ?? portfolioCardStatLine(publicEntries.length, portfolio.stalls.length),
           }}

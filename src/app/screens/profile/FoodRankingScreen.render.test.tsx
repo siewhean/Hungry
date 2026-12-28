@@ -380,3 +380,46 @@ test("a food you have not ranked yet opens the page to rank it", async () => {
   await view.press(view.findByText("Rank my rojak"));
   assert.deepEqual(navigated(view), [["navigate", "RankFood", { foodType: "Rojak" }]]);
 });
+
+test("views that could not be read say so and are read again", async () => {
+  serve({ Laksa: ranked([bite("a", "Laksa", OTHER)]) }, { styles: [SPICE] });
+  const { foodRanking } = getHungryService();
+  const { listFoods } = foodRanking;
+  stub(foodRanking, "listFoods", async () => {
+    throw new Error("offline");
+  });
+  const view = await open({ userId: OTHER, userName: "Mei", foodType: "Laksa" });
+  assert.ok(view.findByTestId("ranked-dish-a"), "the ranking itself is there");
+  assert.match(view.text(), /Couldn't load the other views/);
+  foodRanking.listFoods = listFoods;
+  await view.press(view.findByText("Try again"));
+  await view.settle();
+  assert.equal(view.findByTestId("food-page-views-failed"), null);
+  assert.ok(view.findByTestId("food-view-style-1"));
+});
+
+test("newest dishes all Only me: older ones can still be reached", async () => {
+  const me = useProfileStore.getState().profile.id;
+  serve({});
+  stub(getHungryService().foodPortfolio, "getDiary", async (_userId, page) =>
+    page?.before
+      ? [
+          {
+            post: bite("old", "Satay", me),
+            visibility: "public" as const,
+            dishFoodType: "Satay",
+            pickKinds: [],
+          },
+        ]
+      : Array.from({ length: 30 }, (_, index) => ({
+          post: bite(`p${index}`, "Laksa", me),
+          visibility: "private" as const,
+          dishFoodType: "Laksa",
+          pickKinds: [],
+        })),
+  );
+  const view = await open({ userId: me });
+  await view.press(view.findByTestId("food-ranking-older"));
+  await view.settle();
+  assert.ok(view.findByTestId("ranking-rank-satay"));
+});
