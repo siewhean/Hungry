@@ -2,7 +2,7 @@ import { useLayoutEffect } from "react";
 import { Pressable, View } from "react-native";
 import { Bookmark, Star, Store } from "@/components/ui/appSymbolIcons";
 
-import { AccessibleImage, AppText, NumericText } from "@/components/ui";
+import { AccessibleImage, AppText, Badge, NumericText } from "@/components/ui";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
 import type { ForYouPick } from "@/features/discover/mallMode";
 import { useHungryTheme } from "@/theme";
@@ -31,7 +31,7 @@ export function ForYouCard({
   width,
   measureCatalogPaint,
 }: ForYouCardProps) {
-  const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, shadows, spacing } = useHungryTheme();
   const railPress = useRailPress({ onPress });
   const { dish } = pick;
   const paint = useCatalogHomeCardVisibility(Boolean(measureCatalogPaint) && dish.price > 0);
@@ -94,21 +94,11 @@ export function ForYouCard({
           <AppSymbol name="noPhoto" size={width ? 28 : 36} color={palette.textMuted} />
         )}
         {pick.matchPercent !== undefined ? (
-          <View
-            style={{
-              backgroundColor: palette.orangeControl,
-              borderRadius: radii.pill,
-              left: spacing[3],
-              paddingHorizontal: spacing[3],
-              paddingVertical: spacing[1],
-              position: "absolute",
-              top: spacing[3],
-            }}
-          >
-            <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
-              {pick.matchPercent}% match
-            </AppText>
-          </View>
+          <Badge
+            label={`${pick.matchPercent}% match`}
+            tone="photo"
+            style={{ left: spacing[3], position: "absolute", top: spacing[3] }}
+          />
         ) : null}
       </View>
       <View
@@ -177,19 +167,7 @@ export function ForYouCard({
             ) : null}
           </View>
         ) : null}
-        <View
-          style={{
-            alignSelf: "flex-start",
-            backgroundColor: palette.orangeLight,
-            borderRadius: radii.pill,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1],
-          }}
-        >
-          <AppText variant="micro" style={{ color: palette.accentText }}>
-            {pick.reason}
-          </AppText>
-        </View>
+        <Badge label={pick.reason} tone="orange" />
         {snippet ? (
           <View
             style={{

@@ -1581,48 +1581,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   testID="dish-price-halal-labels"
                   style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
                 >
-                  {dish.mustOrder ? (
-                    <View
-                      style={{
-                        alignSelf: "flex-start",
-                        backgroundColor: palette.amberLight,
-                        borderRadius: radii.pill,
-                        paddingHorizontal: spacing[2],
-                        paddingVertical: spacing[0.5],
-                      }}
-                    >
-                      <AppText
-                        variant="bodySmall"
-                        style={{ color: palette.warningText, fontWeight: "800" }}
-                      >
-                        Must order
-                      </AppText>
-                    </View>
-                  ) : null}
+                  {dish.mustOrder ? <Badge label="Must order" tone="amber" /> : null}
                   {isDishStallsPick ? (
-                    <View testID="dish-detail-stalls-pick">
-                      <Badge label="Stall's pick" tone="orange" />
-                    </View>
+                    <Badge label="Stall's pick" tone="orange" testID="dish-detail-stalls-pick" />
                   ) : null}
                   {isDishSoldOut ? (
-                    <View
-                      accessible
-                      accessibilityRole="text"
-                      accessibilityLabel="Sold out today"
-                      style={{
-                        alignSelf: "flex-start",
-                        backgroundColor: palette.bgSoft,
-                        borderColor: palette.border,
-                        borderRadius: radii.pill,
-                        borderWidth: StyleSheet.hairlineWidth,
-                        paddingHorizontal: spacing[3],
-                        paddingVertical: spacing[1],
-                      }}
-                    >
-                      <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                        Sold out today
-                      </AppText>
-                    </View>
+                    <Badge label="Sold out today" accessibilityLabel="Sold out today" />
                   ) : null}
                   <HalalStatusTag status={halalStatus} />
                 </View>
@@ -1949,20 +1913,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   >
                     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                       <AppText variant="bodySmallBold">Dietary & allergen info</AppText>
-                      <View
-                        style={{
-                          backgroundColor: palette.surface,
-                          borderColor: palette.border,
-                          borderRadius: radii.pill,
-                          borderWidth: StyleSheet.hairlineWidth,
-                          paddingHorizontal: spacing[2],
-                          paddingVertical: 1,
-                        }}
-                      >
-                        <AppText variant="micro" tone="secondary">
-                          {dietaryChipFlags.length}
-                        </AppText>
-                      </View>
+                      <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
+                        {dietaryChipFlags.length}
+                      </AppText>
                     </View>
                     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
                       <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
@@ -2408,21 +2361,15 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                               />
                             ) : null}
                             {away && similarHasPhotos ? (
-                              <View
+                              <Badge
+                                label={away}
+                                tone="photo"
                                 style={{
-                                  backgroundColor: palette.surface,
-                                  borderRadius: radii.pill,
                                   bottom: spacing[2],
                                   left: spacing[2],
-                                  paddingHorizontal: spacing[2],
-                                  paddingVertical: 2,
                                   position: "absolute",
                                 }}
-                              >
-                                <AppText variant="micro" style={{ fontWeight: "700" }}>
-                                  {away}
-                                </AppText>
-                              </View>
+                              />
                             ) : null}
                           </View>
                           <View style={{ gap: spacing[0.5], padding: spacing[3] }}>

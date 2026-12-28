@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AccessibleImage, AppText } from "@/components/ui";
+import { AccessibleImage, AppText, Badge } from "@/components/ui";
 import type { DishDetail } from "@/types/domain";
 import { useHungryTheme } from "@/theme";
 
@@ -81,24 +81,6 @@ export function DecideNoPhotoBand({
   );
 }
 
-function PlainTag({ label }: { label: string }) {
-  const { palette, radii, spacing } = useHungryTheme();
-  return (
-    <View
-      style={{
-        backgroundColor: palette.bgSoft,
-        borderRadius: radii.pill,
-        paddingHorizontal: spacing[3],
-        paddingVertical: spacing[1],
-      }}
-    >
-      <AppText variant="bodySmallBold" numberOfLines={1}>
-        {label}
-      </AppText>
-    </View>
-  );
-}
-
 /** A card with no photo is about the words: why, the dish, the stall, then the facts. */
 function DecideTextCard({
   card,
@@ -157,40 +139,16 @@ function DecideTextCard({
           style={{ alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
         >
           <AppText variant="price">{tags.price}</AppText>
-          {tags.walk ? <PlainTag label={tags.walk} /> : null}
-          {tags.third && !isShort ? <PlainTag label={tags.third} /> : null}
+          {tags.walk ? <Badge label={tags.walk} /> : null}
+          {tags.third && !isShort ? <Badge label={tags.third} /> : null}
         </View>
       </View>
     </View>
   );
 }
 
-function Tag({ label, price = false }: { label: string; price?: boolean }) {
-  const { palette, radii, spacing } = useHungryTheme();
-  return (
-    <View
-      style={{
-        backgroundColor: palette.mediaScrim,
-        borderColor: palette.inverseSurfaceSoft,
-        borderRadius: radii.pill,
-        borderWidth: 1,
-        paddingHorizontal: spacing[3],
-        paddingVertical: spacing[1],
-      }}
-    >
-      <AppText
-        variant={price ? "price" : "bodySmallBold"}
-        numberOfLines={1}
-        style={{ color: palette.textOnDark }}
-      >
-        {label}
-      </AppText>
-    </View>
-  );
-}
-
 /**
- * One card of the deck: the photo fills it, a scrim at the bottom carries the orange "why" chip,
+ * One card of the deck: the photo fills it, a scrim at the bottom carries the "why" label,
  * the dish name, the stall and three tags (price, walking time, open state or Halal). A dish with
  * no photo, or one that fails to load, gets the text card instead. The stack around it
  * owns the gesture and the screen-reader label; the card is drawing only.
@@ -240,23 +198,7 @@ export function DecideCard({
           right: 0,
         }}
       >
-        <View
-          style={{
-            alignSelf: "flex-start",
-            backgroundColor: palette.orange,
-            borderRadius: radii.pill,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1],
-          }}
-        >
-          <AppText
-            variant="bodySmallBold"
-            numberOfLines={1}
-            style={{ color: palette.textOnOrange }}
-          >
-            {reason}
-          </AppText>
-        </View>
+        <Badge label={reason} tone="photo" numberOfLines={1} />
         <AppText variant="h1" numberOfLines={2} style={{ color: palette.textOnDark }}>
           {dish.name}
         </AppText>
@@ -264,9 +206,9 @@ export function DecideCard({
           {stallName}
         </AppText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
-          <Tag label={tags.price} price />
-          {tags.walk ? <Tag label={tags.walk} /> : null}
-          {tags.third ? <Tag label={tags.third} /> : null}
+          <Badge label={tags.price} tone="photo" />
+          {tags.walk ? <Badge label={tags.walk} tone="photo" /> : null}
+          {tags.third ? <Badge label={tags.third} tone="photo" /> : null}
         </View>
       </View>
     </View>

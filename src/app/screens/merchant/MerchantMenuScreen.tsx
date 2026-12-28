@@ -17,6 +17,7 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Badge,
   PressableScale,
   Button,
   Dialog,
@@ -597,14 +598,6 @@ export function MerchantMenuScreen() {
             const isSoldOut = hasAvailabilityFlag(dish.availabilityFlags, "sold_out");
             const isLocked = isLockedLiveDish(dish, isVerified);
             const imageUrl = dish.imageUrl || dish.gallery?.[0];
-            const pillStyle = {
-              backgroundColor: palette.surfaceRaised,
-              borderColor: palette.border,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              paddingHorizontal: spacing[2],
-              paddingVertical: spacing[0.5],
-            };
             const imageFallback = (
               <View
                 style={[
@@ -711,26 +704,10 @@ export function MerchantMenuScreen() {
                   >
                     <AppText variant="bodyBold">{dish.priceRange}</AppText>
                   </Pressable>
-                  {isSoldOut ? (
-                    <View style={[pillStyle, { backgroundColor: palette.errorSoft }]}>
-                      <AppText variant="micro" tone="muted">
-                        Sold out
-                      </AppText>
-                    </View>
-                  ) : null}
-                  {dish.isMerchantDraft ? (
-                    <View style={pillStyle}>
-                      <AppText variant="micro" tone="muted">
-                        Draft
-                      </AppText>
-                    </View>
-                  ) : null}
+                  {isSoldOut ? <Badge label="Sold out" tone="error" /> : null}
+                  {dish.isMerchantDraft ? <Badge label="Draft" /> : null}
                   {dish.dietaryFlags.slice(0, 2).map((flag) => (
-                    <View key={flag} style={pillStyle}>
-                      <AppText variant="micro" tone="muted">
-                        {formatDietaryFlag(flag)}
-                      </AppText>
-                    </View>
+                    <Badge key={flag} label={formatDietaryFlag(flag)} />
                   ))}
                   {isLocked ? (
                     <AppText variant="micro" tone="muted">

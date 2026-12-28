@@ -41,7 +41,6 @@ export * from "./InfoPopup";
 export * from "./NumericText";
 export * from "./SlideText";
 export * from "./SwipeAwayView";
-export * from "./StatusChip";
 export * from "./StickyBottomBar";
 export * from "./UnderlineTabs";
 export * from "./EdgeSwipeZones";

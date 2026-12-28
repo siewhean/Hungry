@@ -10,6 +10,7 @@ import {
   AppSymbol,
   AppText,
   Avatar,
+  Badge,
   Button,
   EmptyState,
   SegmentedControl,
@@ -664,22 +665,7 @@ export function UserProfileContent({
                 {authorBio}
               </AppText>
             ) : null}
-            {followsYou ? (
-              <View
-                testID="user-profile-follows-you"
-                style={{
-                  alignSelf: "flex-start",
-                  backgroundColor: palette.bgSoft,
-                  borderRadius: radii.pill,
-                  paddingHorizontal: spacing[2],
-                  paddingVertical: 2,
-                }}
-              >
-                <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                  Follows you
-                </AppText>
-              </View>
-            ) : null}
+            {followsYou ? <Badge label="Follows you" testID="user-profile-follows-you" /> : null}
             {tasteMatch !== null ? (
               <Pressable
                 accessibilityRole="button"

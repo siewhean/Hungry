@@ -195,7 +195,7 @@ test("H31: dietary labels render on the dish and as a stall summary, halal first
   assert.match(dishDetail, /<DietaryFlagChips flags=\{dietaryChipFlags\} \/>/);
   assert.match(stallDetail, /summarizeStallDietaryFlags\(dishes\)/);
   const chips = read("src/components/dish/DietaryFlagChips.tsx");
-  assert.match(chips, /const isHalal = flag === "halal"/);
+  assert.match(chips, /tone=\{flag === "halal" \? "success" : "neutral"\}/);
 });
 
 test("H32: post authors come from public_profiles, never from generated_content", () => {

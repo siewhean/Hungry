@@ -24,7 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import type { ProfileStackParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AppText, Avatar, Screen } from "@/components/ui";
+import { AppText, Avatar, Badge, Screen } from "@/components/ui";
 import {
   ReviewCommentsSheet,
   type ActiveReviewCommentTarget,
@@ -227,13 +227,11 @@ export function SocialPostDetailScreen({ navigation, route }: Props) {
           </Pressable>
 
           {isCarousel ? (
-            <View
-              pointerEvents="none"
-              style={[styles.carouselBadge, { backgroundColor: palette.mediaScrimSoft }]}
-            >
-              <AppText variant="micro" style={{ color: palette.white, fontWeight: "800" }}>
-                {(mediaIndexByPost[feedPost.id] ?? 0) + 1} / {mediaUrls.length}
-              </AppText>
+            <View pointerEvents="none" style={{ position: "absolute", right: 12, top: 12 }}>
+              <Badge
+                label={`${(mediaIndexByPost[feedPost.id] ?? 0) + 1} / ${mediaUrls.length}`}
+                tone="photo"
+              />
             </View>
           ) : null}
 
@@ -498,14 +496,6 @@ const styles = StyleSheet.create({
   heroImage: {
     width: "100%",
     height: "100%",
-  },
-  carouselBadge: {
-    position: "absolute",
-    right: 12,
-    top: 12,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
   },
   gradientScrim: {
     position: "absolute",

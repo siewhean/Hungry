@@ -22,6 +22,7 @@ import {
   ListRow,
   SegmentedControl,
   Skeleton,
+  useChipInk,
 } from "@/components/ui";
 import { useFollowPress } from "@/features/profile/useFollowPress";
 import { rankCardModel } from "@/features/foodPortfolio/shareCards";
@@ -315,6 +316,7 @@ function PointsSheet({
 /** Most active (Portfolio points) and Trending (last 7 days of engagement), plus your points. */
 export function LeaderboardScreen({ navigation }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   // The board it opens on is an A/B test (leaderboard_default_board_v1); a pick wins after that.
   const openingBoard: LeaderboardBoard =
     useExperimentVariant("leaderboard_default_board_v1") === "trending_first"
@@ -539,7 +541,7 @@ export function LeaderboardScreen({ navigation }: Props) {
           />
         ) : null}
 
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
           {BOARD_OPTIONS.map((option) => (
             <Chip
               key={option.value}
@@ -552,7 +554,9 @@ export function LeaderboardScreen({ navigation }: Props) {
             label="Friends"
             accessibilityLabel="Friends, only people you follow"
             selected={scope === "following"}
-            leftIcon={<AppSymbol name="following" size={14} color={palette.text} />}
+            leftIcon={
+              <AppSymbol name="following" size={14} color={chipInk(scope === "following")} />
+            }
             onPress={() =>
               setScope((current) => (current === "following" ? "everyone" : "following"))
             }

@@ -28,6 +28,7 @@ import {
   AppSymbol,
   AppText,
   Avatar,
+  Badge,
   Button,
   EmptyState,
   IconButton,
@@ -456,19 +457,7 @@ export function ReviewDetailScreen({ navigation, route }: Props) {
         {review.tags.length > 0 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
             {review.tags.map((tag) => (
-              <View
-                key={tag}
-                style={{
-                  backgroundColor: palette.bgSoft,
-                  borderRadius: radii.sm,
-                  paddingHorizontal: spacing[2],
-                  paddingVertical: 4,
-                }}
-              >
-                <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                  {tag}
-                </AppText>
-              </View>
+              <Badge key={tag} label={tag} />
             ))}
           </View>
         ) : null}

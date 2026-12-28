@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { AppSymbol, AppText, PressableScale } from "@/components/ui";
+import { AppSymbol, AppText, Badge, PressableScale } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 
 /** Every browse grid cell is this much taller than it is wide. */
@@ -93,28 +93,20 @@ export function PhotoGridCard({
       ) : null}
       <View pointerEvents="none" style={styles.content}>
         {chipLabel ? (
-          <View
-            style={[
-              styles.chip,
-              { backgroundColor: palette.mediaScrimStrong, maxWidth: width - 16 - reserveRight },
-            ]}
-          >
-            <AppSymbol name={chipSymbol} size={12} color={palette.white} />
-            <AppText
-              variant="micro"
-              numberOfLines={1}
-              style={{ color: palette.white, flexShrink: 1, fontWeight: "700" }}
-            >
-              {chipLabel}
-            </AppText>
-          </View>
+          <Badge
+            label={chipLabel}
+            tone="photo"
+            numberOfLines={1}
+            icon={(color) => <AppSymbol name={chipSymbol} size={12} color={color} />}
+            style={{ left: 8, maxWidth: width - 16 - reserveRight, position: "absolute", top: 8 }}
+          />
         ) : null}
         {badgeLabel ? (
-          <View style={[styles.badge, { backgroundColor: palette.surface }]}>
-            <AppText variant="micro" style={{ color: palette.textSecondary }}>
-              {badgeLabel}
-            </AppText>
-          </View>
+          <Badge
+            label={badgeLabel}
+            tone="photo"
+            style={{ left: 8, position: "absolute", top: 38 }}
+          />
         ) : null}
         <View style={{ flex: 1 }} />
         <AppText
@@ -161,25 +153,6 @@ export function PhotoGridCard({
 
 const styles = StyleSheet.create({
   content: { ...StyleSheet.absoluteFill, justifyContent: "flex-end", padding: 10 },
-  chip: {
-    alignItems: "center",
-    borderRadius: 12,
-    flexDirection: "row",
-    gap: 6,
-    left: 8,
-    padding: 4,
-    paddingRight: 8,
-    position: "absolute",
-    top: 8,
-  },
-  badge: {
-    borderRadius: 10,
-    left: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    position: "absolute",
-    top: 42,
-  },
   metaRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   inline: { alignItems: "center", flexDirection: "row", gap: 2 },
 });

@@ -118,7 +118,7 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
         autoCorrect={false}
         returnKeyType="search"
       />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
         {[...picked, ...shown].map((area) => (
           <Chip
             key={area.id}

@@ -45,7 +45,7 @@ test("profile social post detail shows a continuous feed of the selected collect
   assert.match(source, /<ScrollView\s+horizontal\s+pagingEnabled/);
   assert.match(
     source,
-    /\(mediaIndexByPost\[feedPost\.id\] \?\? 0\) \+ 1\} \/ \{mediaUrls\.length\}/,
+    /\(mediaIndexByPost\[feedPost\.id\] \?\? 0\) \+ 1\} \/ \$\{mediaUrls\.length\}/,
   );
   assert.doesNotMatch(source, /styles\.bottomPost/);
 });

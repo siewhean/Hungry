@@ -107,9 +107,9 @@ test("L13: pressing the Map toggle does not preload the Mapbox screen", () => {
   );
 });
 
-test("M18: Decide prices use the Nunito price type, white on the dark deck", () => {
+test("M18: Decide prices are white on the dark deck: a photo label on the card, price type on the match", () => {
   const card = readRepoFile("src/components/decide/DecideCard.tsx");
-  assert.match(card, /variant=\{price \? "price" : "bodySmallBold"\}/);
+  assert.match(card, /<Badge label=\{tags\.price\} tone="photo" \/>/);
   assert.match(card, /style=\{\{ color: palette\.textOnDark \}\}/);
   const match = readRepoFile("src/components/decide/DecideMatchView.tsx");
   assert.match(match, /<AppText variant="price" style=\{\{ color: palette\.textOnDark \}\}>/);

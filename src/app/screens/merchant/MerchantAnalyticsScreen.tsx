@@ -13,7 +13,15 @@ import {
   X,
 } from "@/components/ui/appSymbolIcons";
 
-import { AppSymbol, AppText, Screen, FilterChipRail, Skeleton, EmptyState } from "@/components/ui";
+import {
+  AppSymbol,
+  AppText,
+  Badge,
+  Screen,
+  FilterChipRail,
+  Skeleton,
+  EmptyState,
+} from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { useMerchantStore, getActiveOutlet } from "@/store/useMerchantStore";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -186,9 +194,9 @@ export function MerchantAnalyticsScreen() {
       <Screen title={SCREEN_TITLE} showBack={false}>
         <View style={{ gap: spacing[4] }}>
           <View style={{ flexDirection: "row", gap: spacing[2] }}>
-            <Skeleton height={32} width={80} borderRadius={radii.pill} />
-            <Skeleton height={32} width={80} borderRadius={radii.pill} />
-            <Skeleton height={32} width={80} borderRadius={radii.pill} />
+            <Skeleton height={34} width={80} borderRadius={radii.pill} />
+            <Skeleton height={34} width={80} borderRadius={radii.pill} />
+            <Skeleton height={34} width={80} borderRadius={radii.pill} />
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[3] }}>
             <Skeleton height={100} width="47%" borderRadius={componentRadii.card} />
@@ -462,32 +470,7 @@ export function MerchantAnalyticsScreen() {
                 </AppText>
               ) : null}
               {analytics.customerTasteTags.map((tagObj) => (
-                <View
-                  key={tagObj.tag}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    backgroundColor: palette.bgSoft,
-                    paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[2],
-                    borderRadius: radii.pill,
-                    gap: spacing[2],
-                  }}
-                >
-                  <AppText variant="bodySmallBold">{tagObj.tag}</AppText>
-                  <View
-                    style={{
-                      backgroundColor: palette.surface,
-                      paddingHorizontal: 6,
-                      paddingVertical: 2,
-                      borderRadius: radii.pill,
-                    }}
-                  >
-                    <AppText variant="micro" tone="muted">
-                      {tagObj.count}
-                    </AppText>
-                  </View>
-                </View>
+                <Badge key={tagObj.tag} label={`${tagObj.tag} · ${tagObj.count}`} />
               ))}
             </View>
           </View>

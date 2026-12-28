@@ -109,6 +109,6 @@ const styles = StyleSheet.create({
   reasons: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    columnGap: 8,
   },
 });

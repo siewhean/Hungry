@@ -1,12 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  View,
-  StyleSheet,
-  TouchableOpacity,
-  type LayoutChangeEvent,
-  type ScrollView,
-} from "react-native";
+import { ActivityIndicator, View, type LayoutChangeEvent, type ScrollView } from "react-native";
 import { BadgeCheck, Camera, Image as ImageIcon } from "@/components/ui/appSymbolIcons";
 import { useForm, Controller, type FieldErrors } from "react-hook-form";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
@@ -21,6 +14,7 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Badge,
   Button,
   ChipGroup,
   EmptyState,
@@ -173,7 +167,7 @@ function BusinessTypeDropdown({
 }
 
 export function BusinessProfileEditorScreen() {
-  const { componentRadii, palette, spacing, radii } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const navigation = useNavigation<NavigationProp>();
   const openSection =
     useRoute<RouteProp<MerchantTabParamList, "BusinessProfileEditor">>().params?.section;
@@ -463,31 +457,18 @@ export function BusinessProfileEditorScreen() {
         />
       }
       headerRight={
-        <TouchableOpacity
-          onPress={handlePreviewAsCustomer}
-          disabled={!activeOutlet.venueId}
-          accessibilityRole="button"
+        <Button
+          label="Preview"
           accessibilityLabel="Preview as customer"
           accessibilityHint={
             activeOutlet.venueId ? undefined : "Available once your stall is linked to a listing"
           }
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          style={[
-            styles.previewButton,
-            {
-              minHeight: 44,
-              justifyContent: "center",
-              paddingHorizontal: spacing[3],
-              borderRadius: radii.pill,
-              opacity: activeOutlet.venueId ? 1 : 0.5,
-            },
-            { backgroundColor: palette.bgSoft, borderColor: palette.border },
-          ]}
-        >
-          <AppText variant="bodySmallBold" tone="muted">
-            Preview
-          </AppText>
-        </TouchableOpacity>
+          variant="secondary"
+          size="sm"
+          fullWidth={false}
+          disabled={!activeOutlet.venueId}
+          onPress={handlePreviewAsCustomer}
+        />
       }
     >
       <View
@@ -501,29 +482,13 @@ export function BusinessProfileEditorScreen() {
         }}
       >
         {isOutletVerified && (
-          <View
-            style={[
-              styles.verifiedBadge,
-              {
-                paddingVertical: spacing[2],
-                paddingHorizontal: spacing[3],
-                borderRadius: componentRadii.card,
-              },
-              { backgroundColor: palette.successSoft, borderColor: palette.success },
-            ]}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1.5] }}>
-              <AppSymbol
-                name="checkmark.seal.fill"
-                fallback={BadgeCheck}
-                size={16}
-                color={palette.success}
-              />
-              <AppText variant="bodySmallBold" style={{ color: palette.success }}>
-                Verified by Hungry
-              </AppText>
-            </View>
-          </View>
+          <Badge
+            label="Verified by Hungry"
+            tone="success"
+            icon={(color) => (
+              <AppSymbol name="checkmark.seal.fill" fallback={BadgeCheck} size={14} color={color} />
+            )}
+          />
         )}
 
         <View style={{ gap: spacing[4] }} {...trackSection("basic")}>
@@ -911,13 +876,3 @@ export function BusinessProfileEditorScreen() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  previewButton: {
-    borderWidth: 1,
-  },
-  verifiedBadge: {
-    borderWidth: 1,
-    alignSelf: "flex-start",
-  },
-});

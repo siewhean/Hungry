@@ -482,11 +482,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /\/\* Intent Chips with Icons \*\/[\s\S]*<FilterChipRail[\s\S]*options=\{sortedChips\}[\s\S]*selectedIds=\{activeDiscoverChipIds\}[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*renderLeftIcon=\{\(chip, isActive\) =>/,
   );
-  // The chosen Home chip is a solid ink fill, never the see-through tint that blended into the
-  // content scrolling behind it, and never orange, which belongs to the main button.
+  // The chosen Home chip is the shared chip's solid ink fill, never a see-through tint that blends
+  // into the content scrolling behind it, and never orange, which belongs to the main button.
   assert.match(
     discover,
-    /<FilterChipRail[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*solidSelected[\s\S]*solidTone="ink"[\s\S]*color=\{isActive \? palette\.bg : themeTints\.secondaryText\}/,
+    /<FilterChipRail[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*color=\{chipInk\(isActive\)\}/,
   );
   assert.doesNotMatch(discover, /swipeEnabled/);
   // Every rail card is the one memoised card, in the themed surface (no dark-only styling).

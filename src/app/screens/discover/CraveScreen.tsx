@@ -14,7 +14,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Haptics from "@/lib/haptics";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { AccessibleImage, AppText, Button, HungryLogo } from "@/components/ui";
+import { AccessibleImage, AppText, Badge, Button, HungryLogo } from "@/components/ui";
 import { filterSafeDishes } from "@/lib/ai/dietaryGate";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -419,22 +419,7 @@ export function CraveScreen() {
                 }}
               >
                 {currentDish.tasteTags.slice(0, 3).map((tag) => (
-                  <View
-                    key={tag}
-                    style={{
-                      backgroundColor: palette.inverseSurfaceSubtle,
-                      paddingHorizontal: spacing[2.5],
-                      paddingVertical: spacing[1],
-                      borderRadius: radii.sm,
-                    }}
-                  >
-                    <AppText
-                      variant="micro"
-                      style={{ color: palette.textOnDark, fontWeight: "700" }}
-                    >
-                      {tag}
-                    </AppText>
-                  </View>
+                  <Badge key={tag} label={tag} tone="photo" />
                 ))}
               </View>
             </View>

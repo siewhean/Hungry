@@ -33,6 +33,7 @@ import {
   Avatar,
   Skeleton,
   EmptyState,
+  useChipInk,
 } from "@/components/ui";
 import { confirmHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
@@ -111,6 +112,7 @@ function inboxSignature(items: readonly CustomerInteraction[]): string {
 
 export function CustomerInboxScreen() {
   const { palette, radii, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const insets = useSafeAreaInsets();
   const activeOutlet = useMerchantStore(getActiveOutlet);
   const activeOutletId = activeOutlet?.id;
@@ -388,7 +390,7 @@ export function CustomerInboxScreen() {
                 fallback={Star}
                 filled
                 size={12}
-                color={selected ? palette.orange : palette.textSecondary}
+                color={chipInk(selected)}
               />
             ) : undefined
           }

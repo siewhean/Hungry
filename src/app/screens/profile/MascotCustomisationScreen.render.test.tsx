@@ -56,8 +56,14 @@ test("MascotCustomisationScreen shows progress for locked costumes and Wear butt
 });
 
 test("mood and flair buttons tell a screen reader which one is picked", () => {
-  // react-native-web drops accessibilityState, so check the source the buttons are built from.
+  // react-native-web drops accessibilityState, so check the source: Chip turns `selected` into it.
   const source = readFileSync("src/app/screens/profile/MascotCustomisationScreen.tsx", "utf8");
-  assert.equal(source.match(/accessibilityState=\{\{ selected: active \}\}/g)?.length, 2);
-  assert.match(source, /selected: equippedFlairAchievementId === null/);
+  const chip = readFileSync("src/components/ui/Chip.tsx", "utf8");
+  assert.match(
+    chip,
+    /accessibilityState=\{isChecked \? \{ checked: selected, disabled \} : \{ selected, disabled \}\}/,
+  );
+  assert.match(source, /<Chip[^>]*selected=\{selectedMood === mood\.id\}/);
+  assert.match(source, /<Chip[^>]*selected=\{active\}/);
+  assert.match(source, /<Chip[^>]*selected=\{equippedFlairAchievementId === null\}/);
 });

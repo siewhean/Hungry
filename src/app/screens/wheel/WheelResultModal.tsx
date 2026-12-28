@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/appSymbolIcons";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { AccessibleImage, AppSymbol, AppText, Button } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText, Badge, Button } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
@@ -60,7 +60,7 @@ const WINNER_CARD_ENTER_MS = 250;
 const WINNER_CARD_EASING = Easing.bezier(0.23, 1, 0.32, 1);
 
 export function WheelResultModal({ navigation, route }: Props) {
-  const { componentRadii, palette, spacing, radii, shadows } = useHungryTheme();
+  const { componentRadii, palette, spacing, shadows } = useHungryTheme();
   const reduceMotion = useReduceMotion();
   const { winnerEntryId } = route.params;
   const repository = getDataRepository();
@@ -307,24 +307,14 @@ export function WheelResultModal({ navigation, route }: Props) {
         <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
           {/* Winner Header Badge */}
           <View style={{ position: "absolute", top: spacing[4], left: spacing[4], zIndex: 10 }}>
-            <LinearGradient
-              colors={[palette.amber, palette.amber]}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing[1.5],
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1.5],
-                borderRadius: radii.pill,
-                ...shadows.card,
-              }}
-            >
-              {/* Dark text on amber: white on #F5A623 is 2.0:1. */}
-              <AppSymbol name="trophy.fill" fallback={Trophy} size={14} color={palette.navy} />
-              <AppText variant="micro" style={{ color: palette.navy, fontWeight: "900" }}>
-                Winner
-              </AppText>
-            </LinearGradient>
+            {/* On the photo, so it takes the photo label's dark fill. */}
+            <Badge
+              label="Winner"
+              tone="photo"
+              icon={(color) => (
+                <AppSymbol name="trophy.fill" fallback={Trophy} size={14} color={color} />
+              )}
+            />
           </View>
 
           {/* Hero image */}

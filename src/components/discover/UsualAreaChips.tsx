@@ -17,11 +17,11 @@ export function UsualAreaChips({ areas, onPick }: Props) {
   const { spacing } = useHungryTheme();
   if (areas.length === 0) return null;
   return (
-    <View style={{ gap: spacing[1], paddingBottom: spacing[1] }} testID="usual-area-chips">
+    <View style={{ paddingBottom: spacing[1] }} testID="usual-area-chips">
       <AppText variant="micro" tone="secondary">
         Your usual areas
       </AppText>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
         {areas.map((area) => (
           <Chip
             key={area.id}

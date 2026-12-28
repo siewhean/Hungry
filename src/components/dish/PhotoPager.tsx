@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
-import { AccessibleImage, AppText } from "../ui";
+import { AccessibleImage, AppText, Badge } from "../ui";
 import { CloseSymbol } from "./dishSymbols";
 
 interface PhotoPagerProps {
@@ -163,44 +163,33 @@ export function PhotoPager({
       </View>
       {activeAttribution ? (
         <View
-          accessible
-          accessibilityLabel={activeAttribution}
           pointerEvents="none"
-          testID="dish-hero-photo-attribution"
           style={{
-            backgroundColor: palette.detailImageBadgeSurface,
-            borderRadius: radii.pill,
             bottom: spacing[3],
             left: spacing[3],
             maxWidth: width * 0.65,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1],
             position: "absolute",
           }}
         >
-          <AppText variant="micro" numberOfLines={1} style={{ color: palette.white }}>
-            {activeAttribution}
-          </AppText>
+          <Badge
+            label={activeAttribution}
+            accessibilityLabel={activeAttribution}
+            tone="photo"
+            numberOfLines={1}
+            testID="dish-hero-photo-attribution"
+          />
         </View>
       ) : null}
       {count > 1 ? (
         <View
-          accessible
-          accessibilityLabel={`Photo ${index + 1} of ${count}`}
           pointerEvents="none"
-          style={{
-            backgroundColor: palette.detailImageBadgeSurface,
-            borderRadius: radii.pill,
-            bottom: spacing[3],
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1],
-            position: "absolute",
-            right: spacing[3],
-          }}
+          style={{ bottom: spacing[3], position: "absolute", right: spacing[3] }}
         >
-          <AppText variant="micro" style={{ color: palette.white }}>
-            {index + 1} / {count}
-          </AppText>
+          <Badge
+            label={`${index + 1} / ${count}`}
+            accessibilityLabel={`Photo ${index + 1} of ${count}`}
+            tone="photo"
+          />
         </View>
       ) : null}
 

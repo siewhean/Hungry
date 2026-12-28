@@ -1,6 +1,6 @@
 import { View } from "react-native";
 
-import { AppText, Chip } from "@/components/ui";
+import { AppText, Badge, Chip } from "@/components/ui";
 import { RatingStarSymbol } from "./dishSymbols";
 import {
   MIN_REVIEWS_FOR_SUMMARY,
@@ -130,14 +130,14 @@ export function DishReviewSummary({
           <AppText variant="bodySmallBold">People mention</AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
             {summary.mentioned.map((entry) => (
-              <Chip key={entry.tag} label={`${entry.tag} · ${entry.count}`} />
+              <Badge key={entry.tag} label={`${entry.tag} · ${entry.count}`} />
             ))}
           </View>
         </View>
       ) : null}
 
       {showTools && summary.total > 1 ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
           {REVIEW_SORT_OPTIONS.map((option) => (
             <Chip
               key={option.id}

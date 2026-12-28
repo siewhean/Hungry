@@ -171,14 +171,14 @@ test("R4-2: a Featured dish that is sold out loses its place at the top and its 
   await cleanup();
 
   const { view, pick } = await openStallWithFeatured(["featured", "sold_out"]);
-  assert.doesNotMatch(view.text(), /STALL'S PICK/);
+  assert.doesNotMatch(view.text(), /Stall's pick/);
   const at = menuLabels().findIndex((label) => label.startsWith(`${pick.name},`));
   assert.ok(at >= 0 && at === baselineAt, "it sorts exactly where an ordinary dish would");
 });
 
 test("R4-2: a Featured dish leads the diner menu with a Stall's pick badge", async () => {
   const { view, pick, rest } = await openStallWithFeatured(["featured"]);
-  assert.match(view.text(), /STALL'S PICK/);
+  assert.match(view.text(), /Stall's pick/);
   // Menu cards are buttons labelled "<name>, ..." in page order.
   const labels = (Array.from(document.body.querySelectorAll("[aria-label]")) as HTMLElement[])
     .map((el) => el.getAttribute("aria-label") ?? "")

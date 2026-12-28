@@ -242,10 +242,4 @@ const styles = StyleSheet.create({
     minWidth: 44,
     justifyContent: "center",
   },
-  tab: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
 });

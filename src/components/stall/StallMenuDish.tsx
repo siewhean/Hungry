@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { PriceWithBasis } from "@/components/dish/PriceLabels";
 import { useEffect, useMemo, useState } from "react";
 
-import { AccessibleImage, AppSymbol, AppText } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText, Badge } from "@/components/ui";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
@@ -95,52 +95,13 @@ function LikelyMatchLabel() {
   );
 }
 
-/** Same amber chip as the dish page, so "Must order" looks the same everywhere (one treatment per meaning). */
-function MustOrderChip() {
-  const { palette, radii, spacing } = useHungryTheme();
-  return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        backgroundColor: palette.amberLight,
-        borderRadius: radii.pill,
-        paddingHorizontal: spacing[2],
-        paddingVertical: 2,
-      }}
-    >
-      <AppText variant="micro" style={{ color: palette.warningText, fontWeight: "800" }}>
-        Must order
-      </AppText>
-    </View>
-  );
+/** The dish page's words and colours, so "Must order" looks the same everywhere. */
+function MustOrderLabel({ onPhoto = false }: { onPhoto?: boolean }) {
+  return <Badge label="Must order" tone={onPhoto ? "photo" : "amber"} />;
 }
 
 function StallPickLabel({ onPhoto = false }: { onPhoto?: boolean }) {
-  const { palette, radii, spacing } = useHungryTheme();
-  if (!onPhoto) {
-    return (
-      <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "800" }}>
-        {"STALL'S PICK"}
-      </AppText>
-    );
-  }
-  return (
-    <View
-      style={{
-        backgroundColor: palette.mediaScrim,
-        borderRadius: radii.pill,
-        paddingHorizontal: spacing[2],
-        paddingVertical: 2,
-      }}
-    >
-      <AppText
-        variant="micro"
-        style={{ color: palette.white, fontWeight: "800", letterSpacing: 0.5 }}
-      >
-        {"STALL'S PICK"}
-      </AppText>
-    </View>
-  );
+  return <Badge label="Stall's pick" tone={onPhoto ? "photo" : "orange"} />;
 }
 
 export function StallMenuDishCard({
@@ -206,24 +167,15 @@ export function StallMenuDishCard({
           <NoDishPhoto dishName={dish.name} style={imageStyle} />
         )}
         {showPhotoArea && (dish.mustOrder || featured) ? (
-          <View
-            style={{
-              // The amber chip is see-through in dark mode, so it needs its own ground on a photo.
-              backgroundColor: featured ? undefined : palette.surface,
-              borderRadius: radii.pill,
-              left: spacing[2],
-              position: "absolute",
-              top: spacing[2],
-            }}
-          >
-            {featured ? <StallPickLabel onPhoto /> : <MustOrderChip />}
+          <View style={{ left: spacing[2], position: "absolute", top: spacing[2] }}>
+            {featured ? <StallPickLabel onPhoto /> : <MustOrderLabel onPhoto />}
           </View>
         ) : null}
         <View style={{ gap: spacing[1], padding: spacing[3] }}>
           {showPhotoArea ? null : featured ? (
             <StallPickLabel />
           ) : dish.mustOrder ? (
-            <MustOrderChip />
+            <MustOrderLabel />
           ) : null}
           {likelyMatch ? <LikelyMatchLabel /> : null}
           <AppText variant="bodySmallBold" numberOfLines={2}>
@@ -332,7 +284,7 @@ export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDis
           <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
             {likelyMatch ? <LikelyMatchLabel /> : null}
             {featured ? <StallPickLabel /> : null}
-            {dish.mustOrder ? <MustOrderChip /> : null}
+            {dish.mustOrder ? <MustOrderLabel /> : null}
             {dish.reviewCount > 0 ? <MenuDishRating rating={dish.rating} /> : null}
           </View>
         ) : null}

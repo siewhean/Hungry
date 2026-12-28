@@ -203,7 +203,7 @@ export function FollowingFeedList({
           label={venueName || "This stall"}
           selected
           accessibilityLabel={`Showing dishes at ${venueName || "this stall"}. Show all dishes`}
-          rightIcon={<AppSymbol name="close" size={12} color={palette.text} />}
+          removable
           onPress={onClearVenue}
         />
       </View>

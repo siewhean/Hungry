@@ -20,7 +20,7 @@ import {
   Send,
 } from "@/components/ui/appSymbolIcons";
 
-import { AppSymbol, AppText, Avatar } from "@/components/ui";
+import { AppSymbol, AppText, Avatar, Badge } from "@/components/ui";
 import { ReviewStars } from "@/components/review/ReviewStars";
 import { ZoomableMedia } from "@/components/social/ZoomableMedia";
 import { formatTimeAgo } from "@/lib/date/formatTimeAgo";
@@ -750,17 +750,7 @@ function FeedPostCardImpl({
         {postTags.length ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
             {postTags.map((tag) => (
-              <View
-                key={`${item.id}-${tag}`}
-                style={[
-                  styles.postTag,
-                  { backgroundColor: palette.bgSoft, borderColor: palette.border },
-                ]}
-              >
-                <AppText variant="micro" tone="secondary" style={{ fontWeight: "800" }}>
-                  {tag}
-                </AppText>
-              </View>
+              <Badge key={`${item.id}-${tag}`} label={tag} />
             ))}
           </View>
         ) : null}
@@ -771,7 +761,12 @@ function FeedPostCardImpl({
 
 export const FeedPostCard = memo(FeedPostCardImpl);
 
-const createStyles = ({ palette, spacing, radii }: ReturnType<typeof useHungryTheme>) =>
+const createStyles = ({
+  componentSizes,
+  palette,
+  spacing,
+  radii,
+}: ReturnType<typeof useHungryTheme>) =>
   StyleSheet.create({
     feedItemWrap: {
       marginBottom: spacing[6],
@@ -783,7 +778,7 @@ const createStyles = ({ palette, spacing, radii }: ReturnType<typeof useHungryTh
       borderRadius: radii.pill,
       borderWidth: 1,
       justifyContent: "center",
-      minHeight: 44,
+      minHeight: componentSizes.chip,
       minWidth: 78,
       paddingHorizontal: spacing[3],
     },
@@ -822,12 +817,6 @@ const createStyles = ({ palette, spacing, radii }: ReturnType<typeof useHungryTh
     carouselDotActive: {
       backgroundColor: palette.white,
       width: 18,
-    },
-    postTag: {
-      borderRadius: radii.pill,
-      borderWidth: 1,
-      paddingHorizontal: spacing[2],
-      paddingVertical: spacing[1],
     },
     imageContainer: {
       width: "100%",

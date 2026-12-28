@@ -15,9 +15,9 @@ import {
   Screen,
   Skeleton,
   EmptyState,
-  StatusChip,
-  type StatusChipTone,
+  Badge,
 } from "@/components/ui";
+import type { BadgeTone } from "@/components/ui/badgeTones";
 import { useHungryTheme } from "@/theme";
 import { useMerchantStore, getActiveOutlet } from "@/store/useMerchantStore";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -40,7 +40,7 @@ const PROMOTION_FILTER_OPTIONS: { id: PromotionStatus; label: string }[] = [
   { id: "ended", label: "Ended" },
 ];
 
-function getPromotionStatusTone(status: PromotionStatus): StatusChipTone {
+function getPromotionStatusTone(status: PromotionStatus): BadgeTone {
   switch (status) {
     case "active":
       return "success";
@@ -257,7 +257,7 @@ export function PromotionListScreen() {
                         {promo.description}
                       </AppText>
                     </View>
-                    <StatusChip
+                    <Badge
                       label={promo.status.charAt(0).toUpperCase() + promo.status.slice(1)}
                       tone={getPromotionStatusTone(promo.status)}
                     />

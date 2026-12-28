@@ -22,7 +22,7 @@ import { PassportStampCard } from "@/components/gamification/PassportStampCard";
 import { StampDetailPanel } from "@/components/gamification/StampDetailPanel";
 import { WeeklyGoalCard } from "@/components/gamification/WeeklyGoalCard";
 import { MissionBanner } from "@/components/gamification/MissionBanner";
-import { AppText, Button, EmptyState, InfoPopup, NumericText } from "@/components/ui";
+import { AppText, Badge, Button, EmptyState, InfoPopup, NumericText } from "@/components/ui";
 import {
   ALL_PASSPORT_CATEGORIES,
   PASSPORT_STAMP_DEFINITIONS,
@@ -578,18 +578,7 @@ export function PassportScreen({ navigation }: Props) {
                     HUNGRY PASSPORT
                   </AppText>
                 </View>
-                <View
-                  style={{
-                    backgroundColor: palette.inverseSurfaceSubtle,
-                    borderRadius: radii.pill,
-                    paddingHorizontal: spacing[2.5],
-                    paddingVertical: spacing[0.5],
-                  }}
-                >
-                  <AppText variant="micro" style={{ color: palette.textOnDark, fontWeight: "700" }}>
-                    {passportLevelLabel(totalStamps)}
-                  </AppText>
-                </View>
+                <Badge label={passportLevelLabel(totalStamps)} tone="photo" />
               </View>
               <View style={{ gap: spacing[1] }}>
                 <AppText variant="h2" style={{ color: palette.textOnDark }}>

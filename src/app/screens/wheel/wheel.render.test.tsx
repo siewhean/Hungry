@@ -564,7 +564,8 @@ test("R5-5 the remove button and Done reach 44 pt", () => {
   const sheet = readFileSync("src/app/screens/wheel/WheelEntryAddSheet.tsx", "utf8");
   assert.match(lobby, /Remove \$\{item\.label\}[\s\S]*minHeight: 44,\s+minWidth: 44/);
   assert.match(lobby, /onPress=\{handleLeave\}\s+style=\{\{[^}]*minHeight: 44/);
-  assert.match(sheet, /accessibilityLabel="Done adding options"[\s\S]*minHeight: 44/);
+  // Chip draws its own 44 pt touch area (Chip.render.test.tsx).
+  assert.match(sheet, /<Chip\s+label="Done"\s+accessibilityLabel="Done adding options"/);
 });
 
 test("R5-6 the winner card has a Reduce Motion branch, starts at 95% and uses a symbol, not an emoji", async () => {

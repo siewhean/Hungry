@@ -61,7 +61,7 @@ export function FeedbackThumbs({ promptId }: { promptId: FeedbackPromptId }) {
         <AppText variant="bodySmall" tone="secondary">
           What was off? (optional)
         </AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
           {THUMB_DOWN_REASONS.map((reason) => (
             <Chip
               key={reason.id}

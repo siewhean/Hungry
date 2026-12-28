@@ -11,7 +11,7 @@ test("shared standardization primitives are exported from the UI barrel", () => 
   [
     "src/components/ui/FilterChipRail.tsx",
     "src/components/ui/ChipGroup.tsx",
-    "src/components/ui/StatusChip.tsx",
+    "src/components/ui/Badge.tsx",
     "src/components/ui/InlineSearchField.tsx",
     "src/components/ui/FormSwitchRow.tsx",
     "src/components/ui/AppBottomTabItem.tsx",
@@ -24,7 +24,7 @@ test("shared standardization primitives are exported from the UI barrel", () => 
     [
       /export \* from "\.\/FilterChipRail"/,
       /export \* from "\.\/ChipGroup"/,
-      /export \* from "\.\/StatusChip"/,
+      /export \* from "\.\/Badge"/,
       /export \* from "\.\/InlineSearchField"/,
       /export \* from "\.\/FormSwitchRow"/,
       /export \* from "\.\/AppBottomTabItem"/,
@@ -106,16 +106,20 @@ test("merchant filter and status surfaces use shared primitives", () => {
     promotions,
     [
       /<FilterChipRail[\s\S]*options=\{PROMOTION_FILTER_OPTIONS\}/,
-      /<StatusChip[\s\S]*tone=\{getPromotionStatusTone\(promo\.status\)\}/,
+      /<Badge[\s\S]*tone=\{getPromotionStatusTone\(promo\.status\)\}/,
     ],
     "Promotion list filters and status",
   );
   assertSourceIncludes(
     ocrDrafts,
-    [/<StatusChip[\s\S]*label=\{`\$\{Math\.round\(draft\.confidence \* 100\)\}% match`\}/],
+    [/<Badge[\s\S]*label=\{`\$\{Math\.round\(draft\.confidence \* 100\)\}% match`\}/],
     "OCR draft confidence status",
   );
-  assertSourceIncludes(ocrDrafts, [/<ChipGroup[\s\S]*suggestedTasteTags/], "OCR draft tags");
+  assertSourceIncludes(
+    ocrDrafts,
+    [/suggestedTasteTags[\s\S]*<Badge key=\{tag\} label=\{tag\} \/>/],
+    "OCR draft tags",
+  );
 });
 
 test("merchant forms use shared user-mode input, select, chip, and toggle primitives", () => {

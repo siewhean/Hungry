@@ -5,7 +5,7 @@ import { Heart, X } from "@/components/ui/appSymbolIcons";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button, Card, PressableScale } from "@/components/ui";
+import { AppText, Badge, Button, Card, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { dishFitChips } from "@/features/onboarding/dishFit";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
@@ -204,17 +204,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
                 {chips.length > 0 ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
                     {chips.map((chip) => (
-                      <View
-                        key={chip}
-                        style={{
-                          backgroundColor: palette.orangeLight,
-                          borderRadius: radii.pill,
-                          paddingHorizontal: spacing[2],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppText variant="micro">{chip}</AppText>
-                      </View>
+                      <Badge key={chip} label={chip} tone="orange" />
                     ))}
                   </View>
                 ) : null}

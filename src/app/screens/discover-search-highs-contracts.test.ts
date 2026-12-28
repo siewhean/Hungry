@@ -46,7 +46,10 @@ test("Discover follows the phone's location and offers to turn it on when it is 
     screen,
     /hasManualAreaPick \|\| needsDiscoverAreaChoice \? "Showing food in" : "You are at"/,
   );
-  assert.match(screen, /hasManualAreaPick \? "Use current location" : "Turn on location"/);
+  assert.match(
+    screen,
+    /\{hasManualAreaPick \? \([\s\S]*?accessibilityLabel="Use current location"[\s\S]*?\) : needsDiscoverAreaChoice && locationHydrated \? \(\s*<Chip\s*label="Turn on location"/,
+  );
   // Round five: the place name in the header opens the area picker so the diner can browse another area.
   assert.match(screen, /Change location\./);
   assert.match(screen, /ManualLocationPicker/);

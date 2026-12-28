@@ -1,7 +1,7 @@
 import { View } from "react-native";
 
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText, Badge, PressableScale } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 
 /** Height of the picture band at the top of a stall card. */
@@ -126,7 +126,7 @@ export function StallRailCard({
   onPressIn,
   onOptions,
 }: StallRailCardProps) {
-  const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, shadows, spacing } = useHungryTheme();
   const resolvedImageHeight = imageHeight ?? width;
   return (
     <PressableScale
@@ -210,22 +210,12 @@ export function StallRailCard({
             {name}
           </AppText>
           {rating !== undefined ? (
-            <View
+            <Badge
+              label={rating.toFixed(1)}
               accessibilityLabel={`Rated ${rating.toFixed(1)}`}
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.bgSoft,
-                borderRadius: radii.pill,
-                flexDirection: "row",
-                flexShrink: 0,
-                gap: 2,
-                paddingHorizontal: spacing[2],
-                paddingVertical: 2,
-              }}
-            >
-              <AppSymbol name="rating" size={11} color={palette.ratingStar} />
-              <AppText variant="micro">{rating.toFixed(1)}</AppText>
-            </View>
+              icon={() => <AppSymbol name="rating" size={11} color={palette.ratingStar} />}
+              style={{ flexShrink: 0 }}
+            />
           ) : null}
         </View>
         {openLabel ? (

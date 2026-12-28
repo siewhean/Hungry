@@ -203,12 +203,12 @@ test("L6/L7: recents come from submitted queries, and a Discover chip logs only 
   // (SEARCH-X4: tapping it would run a name search). Each recent has a remove button.
   assert.equal(home.match(/rememberSearch\(/g), null);
   assert.match(home, /removeRecentSearch\(query\)/);
-  assert.match(home, /accessibilityLabel=\{`Remove \$\{query\} from recent searches`\}/);
+  assert.match(home, /accessibilityLabel: `Remove \$\{query\} from recent searches`/);
 });
 
 test("L9/SR4-22: Search home has one browse-near-me action, the Near me chip", () => {
   const home = read("src/app/screens/search/DishSearchScreen.tsx");
-  assert.match(home, /label: "Near me"/);
+  assert.equal(home.match(/label="Near me"/g)?.length, 1);
   assert.doesNotMatch(home, /Browse dishes near you|View search results/);
 });
 

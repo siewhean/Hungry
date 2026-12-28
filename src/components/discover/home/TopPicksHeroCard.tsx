@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import * as Haptics from "@/lib/haptics";
 
-import { HOME_PRICE_STYLE } from "@/components/discover/home/homeLayout";
 import {
   AccessibleImage,
   AppSymbol,
@@ -209,39 +208,17 @@ export function TopPicksHeroCard({
               </AppText>
             </View>
           )}
-          <View
-            style={{
-              position: "absolute",
-              top: spacing[2.5],
-              left: spacing[2.5],
-              backgroundColor: palette.orangeControl,
-              borderRadius: radii.pill,
-              paddingHorizontal: spacing[2.5],
-              paddingVertical: spacing[1],
-            }}
-          >
-            <AppText variant="micro" style={{ color: palette.textOnPrimary, fontWeight: "800" }}>
-              #1 Pick
-            </AppText>
-          </View>
+          <Badge
+            label="#1 Pick"
+            tone="photo"
+            style={{ left: spacing[2.5], position: "absolute", top: spacing[2.5] }}
+          />
           {hero.price > 0 ? (
-            <View
-              style={{
-                position: "absolute",
-                top: spacing[2.5],
-                right: spacing[2.5],
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderWidth: 1,
-                borderRadius: radii.pill,
-                paddingHorizontal: spacing[2.5],
-                paddingVertical: spacing[1],
-              }}
-            >
-              <AppText style={[HOME_PRICE_STYLE, { color: palette.text }]} variant="micro">
-                S${hero.price.toFixed(2)}
-              </AppText>
-            </View>
+            <Badge
+              label={`S$${hero.price.toFixed(2)}`}
+              tone="photo"
+              style={{ position: "absolute", right: spacing[2.5], top: spacing[2.5] }}
+            />
           ) : null}
         </View>
         <View style={{ gap: spacing[1.5], padding: spacing[3] }}>

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { AccessibleImage, AppSymbol, AppText, Card } from "@/components/ui";
+import { AccessibleImage, AppSymbol, AppText, Badge, Card } from "@/components/ui";
 import { ReviewModerationNotice } from "@/components/review";
 import { formatRelativeDate } from "@/features/profile/relativeDate";
 import type { ReviewDishInfo } from "@/features/profile/useReviewDishDetails";
@@ -166,19 +166,7 @@ export function ProfileReviewCard({
       {showTags && review.tags.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
           {review.tags.map((tag) => (
-            <View
-              key={tag}
-              style={{
-                backgroundColor: palette.orangeLight,
-                borderRadius: radii.pill,
-                paddingHorizontal: spacing[2],
-                paddingVertical: 2,
-              }}
-            >
-              <AppText variant="micro" style={{ color: palette.orangeDark }}>
-                {tag}
-              </AppText>
-            </View>
+            <Badge key={tag} label={tag} />
           ))}
         </View>
       ) : null}

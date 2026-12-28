@@ -126,7 +126,7 @@ function scheduleMainTabRouteWarmup(routeName?: string) {
 }
 
 function TabScreenLoadingPlaceholder() {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { componentSizes, palette, radii, spacing } = useHungryTheme();
 
   return (
     <View
@@ -141,8 +141,8 @@ function TabScreenLoadingPlaceholder() {
           <Skeleton width="100%" height={52} borderRadius={radii.lg} />
         </View>
         <View style={{ flexDirection: "row", gap: spacing[3], paddingHorizontal: spacing[4] }}>
-          <Skeleton width={108} height={44} borderRadius={radii.pill} />
-          <Skeleton width={136} height={44} borderRadius={radii.pill} />
+          <Skeleton width={108} height={componentSizes.chip} borderRadius={radii.pill} />
+          <Skeleton width={136} height={componentSizes.chip} borderRadius={radii.pill} />
         </View>
         <View style={{ gap: spacing[3], paddingHorizontal: spacing[4] }}>
           <Skeleton width="56%" height={24} borderRadius={radii.sm} />
