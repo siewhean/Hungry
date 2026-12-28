@@ -32,7 +32,9 @@ test("only the five written orders reach the query text; every value is a parame
 });
 
 test("Following means approved follows of the caller", () => {
-  assert.match(code, /f\.follower_id = \$1 and f\.status = 'approved'/);
+  assert.match(code, /f\.follower_id = v_viewer and f\.status = 'approved'/);
+  // Read first and compared by id, so only the followed people's reviews are looked at.
+  assert.match(code, /r\.user_id = any \(\$2\)/);
 });
 
 test("the runner wraps the file, and there is a smoke and a down file", () => {
