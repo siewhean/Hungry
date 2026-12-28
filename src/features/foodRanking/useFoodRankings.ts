@@ -93,6 +93,7 @@ export async function loadDishesOfFood(
   const found = new Map<string, PortfolioDiaryEntry>();
   let last: PortfolioDiaryEntry | undefined;
   for (let page = 0; page < MAX_DIARY_PAGES; page += 1) {
+    // n-plus-one-ok: one call for each page of 60 dishes; each page starts after the last one.
     const rows: PortfolioDiaryEntry[] = await getHungryService().foodPortfolio.getDiary(userId, {
       limit: DIARY_PAGE,
       before: last ? { publishedAt: last.post.createdAt, id: last.post.id } : undefined,
