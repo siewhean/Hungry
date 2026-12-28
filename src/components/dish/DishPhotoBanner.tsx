@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
 
-import { AccessibleImage } from "@/components/ui/AccessibleImage";
+import { AccessibleImage, type AccessibleImageProps } from "@/components/ui/AccessibleImage";
 import { useHungryTheme } from "@/theme";
 
 /** Wide enough to recognise the food at a glance, short enough that the next card shows. */
@@ -14,12 +14,15 @@ export const DISH_PHOTO_ASPECT = 16 / 10;
 export function DishPhotoBanner({
   uri,
   onError,
+  priority,
   children,
   style,
   testID,
 }: {
   uri: string;
   onError: () => void;
+  /** "high" for a list's drawn rows, so they load before the rows warmed below them. */
+  priority?: AccessibleImageProps["priority"];
   /** Drawn over the photo, e.g. a badge. */
   children?: ReactNode;
   /** The card's own corners. */
@@ -44,6 +47,7 @@ export function DishPhotoBanner({
         source={{ uri }}
         recyclingKey={uri}
         contentFit="cover"
+        priority={priority}
         decorative
         transition={0}
         onError={onError}

@@ -2,7 +2,8 @@
  * SplashScreen — animated brand intro and mandatory-auth entry router.
  *
  * The splash only stays up until auth/bootstrap is ready, with a short
- * minimum (motion.splashTotal) so the logo animation does not flash.
+ * minimum (motion.splashTotal) so the logo animation does not flash. When Home can open on
+ * its saved results, the logo never starts and there is no minimum.
  * New users go to onboarding (which ends at sign-up/sign-in); signed-out
  * returning users go to Login. Main app screens never mount without a session.
  * A signed-in merchant who left the app in Merchant mode reopens in the Merchant Centre.
@@ -15,7 +16,7 @@ import Constants from "expo-constants";
 
 import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
 import { onboardingEntryRoute } from "@/app/navigation/onboardingEntry";
-import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
+import { hasSavedHomeFeed, warmHomeFeed } from "@/features/discover/warmHomeFeed";
 import { warmReviewFeed as warmLocalReviewFeed } from "@/features/review/warmReviewFeed";
 import { warmReviewFeed } from "@/features/review/reviewFeedCache";
 import { getServiceProvider } from "@/lib/services/serviceProvider";
@@ -69,6 +70,8 @@ type Props = NativeStackScreenProps<RootStackParamList, "Splash">;
 
 /** If session hydration never reports back (e.g. corrupt storage), stop waiting. */
 const HYDRATION_FALLBACK_MS = 5000;
+/** How long the logo waits to hear whether Home has saved results on this phone. */
+const SAVED_HOME_CHECK_MS = 150;
 
 export function SplashScreen({ navigation }: Props) {
   const hasCompletedOnboarding = useSessionStore((state) => state.hasCompletedOnboarding);
@@ -97,8 +100,32 @@ export function SplashScreen({ navigation }: Props) {
   // Only a signed-in diner who has finished onboarding lands on Home, so only they warm its feed.
   const opensHome =
     isAuthReady && isAuthenticated && hasCompletedOnboarding && merchantModeRestore !== "restore";
+  // Decided once, as the splash opens: a logo that has started to show always gets its minimum.
+  const mayOpenSavedHome = opensHome && merchantModeRestore === "none" && !returnRoute;
+  const [savedHome, setSavedHome] = useState<"checking" | "ready" | "none">(
+    mayOpenSavedHome ? "checking" : "none",
+  );
+  const opensSavedHome = mayOpenSavedHome && savedHome === "ready";
+  const holdsLogo = mayOpenSavedHome && savedHome !== "none";
+  const leftForSavedHome = useRef(false);
 
   useEffect(() => {
+    if (savedHome !== "checking") return;
+    let active = true;
+    const settle = (ready: boolean) => {
+      if (active) setSavedHome(ready ? "ready" : "none");
+      active = false;
+    };
+    const timer = setTimeout(() => settle(false), SAVED_HOME_CHECK_MS);
+    void hasSavedHomeFeed().then(settle, () => settle(false));
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [savedHome]);
+
+  useEffect(() => {
+    if (holdsLogo) return;
     if (reduceMotion) {
       // Reduce Motion: show the final frame without scaling or springs.
       logoScale.setValue(1);
@@ -149,6 +176,7 @@ export function SplashScreen({ navigation }: Props) {
   }, [
     dotOpacity,
     dotScale,
+    holdsLogo,
     logoOpacity,
     logoScale,
     motion.splashDot,
@@ -171,7 +199,9 @@ export function SplashScreen({ navigation }: Props) {
     if (!opensHome) return;
     let active = true;
     void warmHomeFeed().finally(() => {
-      if (!active) return;
+      if (!active && !(leftForSavedHome.current && useSessionStore.getState().isAuthenticated)) {
+        return;
+      }
       // The Reviews tab opens on the same first page: start it once Home's first page settles
       // so cold-start RPCs do not contend for database connections.
       // A restored session whose profile has not loaded yet has no account id to key it by.
@@ -200,8 +230,11 @@ export function SplashScreen({ navigation }: Props) {
       return;
     }
 
-    const remaining = Math.max(0, motion.splashTotal - (Date.now() - mountedAt));
+    const remaining = opensSavedHome
+      ? 0
+      : Math.max(0, motion.splashTotal - (Date.now() - mountedAt));
     const timer = setTimeout(() => {
+      leftForSavedHome.current = opensSavedHome;
       if (!isAuthenticated && useSessionStore.getState().isGuestBrowsing) {
         dismissMerchantModeRestore();
         navigation.reset({ index: 0, routes: [{ name: "MainTabs", params: { screen: "Home" } }] });
@@ -325,6 +358,7 @@ export function SplashScreen({ navigation }: Props) {
     motion.splashTotal,
     mountedAt,
     navigation,
+    opensSavedHome,
     returnRoute,
     setReturnRoute,
   ]);

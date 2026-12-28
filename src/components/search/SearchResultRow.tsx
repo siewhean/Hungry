@@ -94,6 +94,7 @@ export function SearchResultRow({
       >
         {photo ? (
           <DishPhotoBanner
+            priority="high"
             uri={photo}
             onError={() => setFailedUrl(photo)}
             style={{

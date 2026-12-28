@@ -146,6 +146,7 @@ export function PhotoPager({
             <AccessibleImage
               source={{ uri: url }}
               contentFit="cover"
+              priority={position === 0 ? "high" : "normal"}
               style={{ height, width }}
               placeholder={position === 0 ? blurhash : undefined}
               accessibilityLabel={`${subject} photo ${position + 1}`}

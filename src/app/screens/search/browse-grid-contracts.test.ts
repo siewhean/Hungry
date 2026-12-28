@@ -31,7 +31,10 @@ test("Browse grid cards open the matching dish or stall page", () => {
   const source = read("src/app/screens/search/SearchResultsScreen.tsx");
 
   assert.match(source, /navigation\.navigate\("DishDetail", \{\s*dishId: item\.id,/);
-  assert.match(source, /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/);
+  assert.match(
+    source,
+    /navigation\.navigate\("StallDetail", \{\s*venueId: item\.id,\s*prefill: stallPrefillFrom\(/,
+  );
   // A stall card shows its best cleared dish photo (stallCardImage); a dish card shows its own.
   assert.match(source, /stallCardImage\(stall\) : item\.imageUrl/);
 });

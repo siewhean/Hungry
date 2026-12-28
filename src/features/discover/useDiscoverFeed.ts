@@ -140,6 +140,13 @@ export function useDiscoverFeed() {
 
   const supabaseDiscoveryFeed = live?.feed ?? null;
   const loadedDiscoverFeedKey = live?.feed ? live.key : null;
+  // This area's first results (live or saved) are in, or the read ended without any. Home's other
+  // catalogue reads wait for it, so they never compete with it and are never held back for good:
+  // the read itself has a time limit, and offline counts as ended.
+  const isFirstPageSettled =
+    !isSupabaseDataSource ||
+    Boolean(live?.feed) ||
+    (live !== undefined && live.phase !== "partial");
   const isDiscoverFeedPartial = Boolean(live?.feed && live.phase !== "complete");
   // The first page is on show but the full read failed (a timeout, say): nothing more is coming.
   const isDiscoverFeedFirstPageOnly = Boolean(
@@ -319,6 +326,7 @@ export function useDiscoverFeed() {
     areaDishPool,
     supabaseDiscoveryFeed,
     isSupabaseDiscoveryFeedLoading,
+    isFirstPageSettled,
     isDiscoverFeedPartial,
     isDiscoverFeedFirstPageOnly,
     discoverLoadError,

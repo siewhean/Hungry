@@ -2,6 +2,7 @@ import type { WheelFill } from "@/features/wheel/fill";
 import type { NavigatorScreenParams } from "@react-navigation/native";
 import type { DecideAnswers } from "@/features/discovery/decideQuiz";
 import type { DishPrefill } from "@/features/detail/dishPrefill";
+import type { StallPrefill } from "@/features/detail/stallPrefill";
 import type { DishDetailSource } from "@/features/detail/dishSources";
 
 export type AuthStackParamList = {
@@ -183,7 +184,12 @@ export type RootStackParamList = {
   OnboardingStack: NavigatorScreenParams<OnboardingStackParamList>;
   MainTabs: NavigatorScreenParams<MainTabParamList>;
   MerchantTabs: NavigatorScreenParams<MerchantTabParamList>;
-  StallDetail: { venueId?: string; id?: string };
+  StallDetail: {
+    venueId?: string;
+    id?: string;
+    /** What the card already knows: the page paints it while the stall loads. */
+    prefill?: StallPrefill;
+  };
   MerchantClaimExplainer: undefined;
   /** "What did you have?" after a stall is marked visited; a system form sheet. */
   StallVisited: { venueId: string };

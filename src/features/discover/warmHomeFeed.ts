@@ -1,7 +1,10 @@
 import { DISCOVER_FIRST_PAGE_LIMIT } from "@/features/discover/bites";
 import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import {
+  discoverSnapshotGeneration,
+  discoverSnapshotKey,
   hydrateDiscoverSnapshot,
+  peekHydratedDiscoverSnapshot,
   prefetchFeedDishImages,
   saveDiscoverSnapshot,
 } from "@/features/discover/discoverSnapshotCache";
@@ -9,6 +12,7 @@ import { readDiscoverFirstPage } from "@/features/discover/feedCache";
 import { getHungryService, getServiceProvider } from "@/lib/services/serviceProvider";
 import { catalogRequestScope, requireCurrentCatalogScope } from "@/lib/services/catalogReads";
 import { useLocationStore } from "@/store/useLocationStore";
+import { useUIStore } from "@/store/useUIStore";
 
 type ReadArgs = ReturnType<typeof getDiscoverReadArgs>;
 
@@ -54,17 +58,27 @@ export function loadDiscoverFirstPage(scope: string, args: ReadArgs, fresh = fal
   );
 }
 
+/** Whether Home would open on this account's saved results for its area. Reads the phone only. */
+export async function hasSavedHomeFeed(): Promise<boolean> {
+  if (getServiceProvider().mode !== "supabase") return false;
+  await hydrateDiscoverSnapshot();
+  if (useUIStore.getState().isOffline) return false;
+  const key = discoverSnapshotKey(getDiscoverReadArgs(useLocationStore.getState()));
+  return peekHydratedDiscoverSnapshot(key) !== undefined;
+}
+
 export async function warmHomeFeed(): Promise<void> {
   if (getServiceProvider().mode !== "supabase") return;
   void hydrateDiscoverSnapshot();
   const scope = catalogRequestScope();
   const args = getDiscoverReadArgs(useLocationStore.getState());
-  const key = discoverFirstPageKey(scope, args);
+  const snapshotKey = discoverSnapshotKey(args);
+  const generation = discoverSnapshotGeneration();
   // Home owns the user-visible error or retry. Splash never delays navigation for this promise.
   await loadDiscoverFirstPage(scope, args)
     .then((feed) => {
       if (feed && !feed.isFallback && feed.venues.length > 0) {
-        saveDiscoverSnapshot(key, feed);
+        saveDiscoverSnapshot(snapshotKey, feed, generation);
         prefetchFeedDishImages(feed);
       }
     })

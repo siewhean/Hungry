@@ -208,6 +208,12 @@ export const NON_PRELOADABLE_ROUTES: ReadonlySet<string> = new Set([
   "DiscoverMap",
   "MapZoomedIn",
   "QuickBites",
+  // The results grid counts its opening query as a committed search on mount (event, taste signal,
+  // recent search) and downloads the page's photos. Warm its first request instead, with
+  // prefetchOpeningResults, which mounts nothing. The browse pages are the same grid.
+  "SearchResults",
+  "BrowseDishes",
+  "BrowseStalls",
 ]);
 
 export function preloadRoute(navigation: unknown, routeName: string, params?: object) {
@@ -235,22 +241,6 @@ export function preloadRoute(navigation: unknown, routeName: string, params?: ob
       scheduledRoutePreloads.delete(preloadKey);
     }
   });
-}
-
-export function prefetchBrowseResults(
-  query: string,
-  navigation?: unknown,
-  options?: { browseMode?: "dishes" | "stalls" },
-) {
-  const normalizedQuery = query.trim();
-  // The catalog is server-paged, so there is no local index to warm: preload
-  // only the results route that will request the first page.
-  if (navigation && normalizedQuery) {
-    preloadRoute(navigation, "SearchResults", {
-      browseMode: options?.browseMode ?? "stalls",
-      initialQuery: normalizedQuery,
-    });
-  }
 }
 
 /**

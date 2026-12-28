@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { discoverSnapshotGeneration } from "@/features/discover/discoverSnapshotCache";
 import {
   selectTopPhotoRichStalls,
   STALL_SPOTLIGHT_COUNT,
@@ -30,10 +31,17 @@ export function usePhotoRichStallSpotlight({
   omitDistance?: boolean;
   limit?: number;
 }): StallSpotlightItem[] {
+  // Moves on when the catalogue changes or the account signs out.
+  const generation = discoverSnapshotGeneration();
+  // Menus are kept while the feed and the catalogue stay the same. A new object, compared during
+  // render before effects run, drops them at once: returning to an earlier feed after a failed
+  // request must not revive its old menu, even with identical venue IDs.
+  const scope = useMemo(() => ({ feedKey, generation }), [feedKey, generation]);
   const [remote, setRemote] = useState<{
-    batch: { feedKey: string; ids: string[] };
+    scope: typeof scope;
     byVenueId: Record<string, DishDetail[]>;
   }>();
+  const requested = useRef({ scope, ids: new Set<string>() });
 
   const candidateVenueIds = useMemo(() => {
     const prioritized = [...venues].sort((a, b) => {
@@ -48,37 +56,39 @@ export function usePhotoRichStallSpotlight({
     return Array.from(new Set(prioritized.map((v) => v.id))).slice(0, CANDIDATE_VENUE_BATCH_LIMIT);
   }, [venues]);
 
-  // Compare by batch identity during render, before effects run. Returning to an earlier
-  // feed after a failed request must not revive its old menu, even with identical venue IDs.
   const candidateSignature =
     enabled && isSupabaseDataSource && candidateVenueIds.length
       ? JSON.stringify(candidateVenueIds)
       : null;
-  const batch = useMemo(
-    () =>
-      candidateSignature ? { feedKey, ids: JSON.parse(candidateSignature) as string[] } : null,
-    [candidateSignature, feedKey],
-  );
-  const remoteByVenueId = remote && remote.batch === batch ? remote.byVenueId : undefined;
+  const remoteByVenueId = remote?.scope === scope ? remote.byVenueId : undefined;
 
   useEffect(() => {
-    if (!batch) return;
+    if (!candidateSignature) return;
     const listDishesForVenues = getHungryService().discovery.listDishesForVenues;
     if (!listDishesForVenues) return;
 
-    let active = true;
-    void listDishesForVenues(batch.ids)
-      .then((grouped) => {
-        if (active && grouped) setRemote({ batch, byVenueId: grouped });
-      })
-      .catch(() => {
-        // Spotlight degrades gracefully to already-loaded dishes on error.
-      });
+    // The stall list grows as Home's pages land: ask only for the stalls not asked for yet, and
+    // let a read already under way finish.
+    if (requested.current.scope !== scope) requested.current = { scope, ids: new Set() };
+    const asked = requested.current.ids;
+    const ids = (JSON.parse(candidateSignature) as string[]).filter((id) => !asked.has(id));
+    if (ids.length === 0) return;
+    for (const id of ids) asked.add(id);
+    // Asked again when the list next changes, never in a loop.
+    const forget = () => ids.forEach((id) => asked.delete(id));
 
-    return () => {
-      active = false;
-    };
-  }, [batch]);
+    void listDishesForVenues(ids)
+      .then((grouped) => {
+        if (requested.current.scope !== scope) return;
+        // The service answers a failed read with nothing at all.
+        if (!grouped || Object.keys(grouped).length === 0) return forget();
+        setRemote((current) => ({
+          scope,
+          byVenueId: { ...(current?.scope === scope ? current.byVenueId : {}), ...grouped },
+        }));
+      })
+      .catch(forget); // Spotlight degrades gracefully to already-loaded dishes on error.
+  }, [candidateSignature, scope]);
 
   const mergedDishesByVenueId = useMemo(() => {
     const map = new Map<string, DishDetail[]>();
