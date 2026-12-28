@@ -1,4 +1,5 @@
 -- smoke: supabase/smoke/review_feed_sort_and_following.sql
+-- no-rehearsal: staging rehearsal compares with the hosted copy, which stopped being production at the Oracle cutover; owner (sh) approved skipping it on 2026-12-28. Run up, down and up again on a separate test copy, with the smoke file and five made up people.
 -- The Reviews page and a dish's reviews, sorted and filtered on the server, so "Most liked",
 -- "Nearest", "Following", a food or an area look through every review and not only the ones the
 -- phone has loaded.
@@ -17,9 +18,12 @@
 -- Both functions are SECURITY INVOKER: row-level security (moderation hiding, blocks, deactivated
 -- accounts) decides what the caller sees, exactly as in get_review_feed_page. VOLATILE on purpose,
 -- so the per-route request limiter can count them. The distance is worked out from plain numbers,
--- so nothing here depends on where PostGIS is installed. "Nearest" and a food look at every review
--- the caller may see: about 4 and 0.5 seconds with 20,000 reviews on a test copy, the rest under
--- 0.2. Give them a stored distance or food before the app has that many.
+-- so nothing here depends on where PostGIS is installed.
+--
+-- Speed for a signed-in person with 20,000 reviews on a test copy: "newest", "liked" and
+-- Following under 0.3 seconds, a food 1.3, and "nearest", "highest" and "liked" with a photo about
+-- 4, because the rules on who may see a review run on each one looked at. Fine for a few thousand;
+-- give the slow ones a stored distance or an index before the app has more.
 --
 -- The app works without this migration: it sorts and filters the reviews it has loaded, as before,
 -- and Following asks for the newest reviews of the people you follow.
@@ -58,6 +62,7 @@ declare
   v_place text := lower(left(nullif(btrim(p_place), ''), 120));
   v_has_point boolean := p_latitude is not null and p_longitude is not null;
   v_venue_ids text[];
+  v_followed uuid[];
   v_order text;
   v_result jsonb;
 begin
@@ -84,6 +89,15 @@ begin
       select v.id from public.venues v
       join public.buildings b on b.id = v.building_id
       where lower(b.name) = v_place
+    );
+  end if;
+
+  -- The people followed first too, for the same reason: a guest or someone who follows nobody gets
+  -- an empty list, so nothing is looked at.
+  if p_scope = 'following' then
+    v_followed := array(
+      select f.followee_id from public.follows f
+      where f.follower_id = v_viewer and f.status = 'approved'
     );
   end if;
 
@@ -116,10 +130,7 @@ begin
           case when v.latitude is not null and v.longitude is not null then v.longitude else b.longitude end as lng
       ) p
     ) place on $8 is not null
-    where ($2 = 'everyone' or r.user_id in (
-        select f.followee_id from public.follows f
-        where f.follower_id = $1 and f.status = 'approved'
-      ))
+    where ($2 is null or r.user_id = any ($2))
       and ($3 is null or r.dish_id = $3)
       and ($4 is null or lower(d.food_type) = $4 or lower(d.name) = $4)
       and ($5 is null or r.venue_id = any ($5) or (r.venue_id is null and d.venue_id = any ($5)))
@@ -193,7 +204,7 @@ begin
   where not public.catalog_entity_has_whole_hold_r32('dish', p.dish_id)
   $query$, v_order)
   into v_result
-  using v_viewer, p_scope, p_dish_id, v_food, v_venue_ids, p_stars, coalesce(p_with_photos, false),
+  using v_viewer, v_followed, p_dish_id, v_food, v_venue_ids, p_stars, coalesce(p_with_photos, false),
     p_latitude, p_longitude, p_within_meters, v_limit, v_offset, coalesce(p_written_only, false);
 
   return v_result;

@@ -2075,5 +2075,5 @@ Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwor
 
 - Unit suite 3,841 tests (2 skipped) and render suite 1,870 tests, 0 failures. Typecheck clean, eslint 0 errors, n-plus-one, rate limits and races pass.
 - `test:coverage` still reads low for `validation.ts`, `menuCategory.ts` and `pendingQuizResponse.ts`, which this branch does not touch.
-- Migration 20261229090000 run up, down and up on a local Postgres with every migration replayed; its smoke file passes with five made up people. `audit:supabase:migration-safety` fails only for the missing staging rehearsal.
+- Migration 20261229090000 run up, down and up on a local Postgres with every migration replayed; its smoke file passes with five made up people. The staging rehearsal is waived in the file, as sh approved on Dec 28 for this migration only, so `audit:supabase:migration-safety` passes.
 - About 90 screens looked at in the browser build at 390 light and dark and 320 light. The browser suite (87 tests) passes, 2 skipped, after `reviews.spec.ts` and `checklist-portfolio.spec.ts` were updated for the new pages; outside photo hosts were answered with a local picture. Nothing was checked on a phone.
