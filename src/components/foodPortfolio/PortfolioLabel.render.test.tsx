@@ -65,14 +65,8 @@ const card = (portfolioLabel?: ReviewPortfolioLabel | null) =>
     portfolioLabel,
   });
 
-test("the label names the dish type, the place and the author", () => {
+test("the label names the dish type and the author, and nothing without a dish type", () => {
   assert.equal(portfolioLabelText({ foodType: "Laksa" }, "Emma"), "Emma's best laksa");
-  assert.equal(portfolioLabelText({ overallPlace: 2 }, "Emma"), "#2 in Emma's Food Portfolio");
-  assert.equal(
-    portfolioLabelText({ foodType: "Chicken Rice", overallPlace: 1 }, "Emma"),
-    "Emma's best chicken rice, #1 overall",
-  );
-  assert.equal(portfolioLabelText({ overallPlace: 1 }, "  "), "#1 in their Food Portfolio");
   assert.equal(portfolioLabelText({ foodType: "Laksa" }, ""), "Their best laksa");
   assert.equal(portfolioLabelText({}, "Emma"), null);
 });
@@ -82,7 +76,7 @@ test("a dish review card shows its portfolio label, and nothing without one", as
   assert.ok(best.findByText("Emma's best laksa"));
   await cleanup();
   const ranked = await render(card({ reviewId: review.id, overallPlace: 2, dishCount: 6 }));
-  assert.ok(ranked.findByText("#2 in Emma's Food Portfolio"));
+  assert.doesNotMatch(ranked.text(), /Food Portfolio/, "a place across all foods shows nothing");
   await cleanup();
   const plain = await render(card(null));
   assert.doesNotMatch(plain.text(), /Food Portfolio/);
@@ -98,7 +92,7 @@ function reviewEntry() {
   };
 }
 
-test("the review page asks once for its review and shows the place it gets back", async () => {
+test("the review page asks once for its review and shows the label it gets back", async () => {
   const asked: string[][] = [];
   stub(getHungryService().reviews, "getReviewById", async () => reviewEntry() as never);
   stub(getHungryService().foodPortfolio, "getReviewPortfolioLabels", async (ids) => {
@@ -110,7 +104,7 @@ test("the review page asks once for its review and shows the place it gets back"
     params: { reviewId: review.id },
   });
   await view.settle();
-  assert.ok(view.findByText("Emma's best laksa, #3 overall"));
+  assert.ok(view.findByText("Emma's best laksa"));
   assert.deepEqual(asked, [[review.id]]);
 });
 

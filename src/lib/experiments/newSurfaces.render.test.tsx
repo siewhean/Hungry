@@ -52,7 +52,11 @@ function stubProfile() {
   const service = getHungryService();
   stub(service.social, "getFollowCounts", async () => ({ followersCount: 0, followingCount: 0 }));
   stub(service.social, "listUserPosts", async () => []);
-  stub(service.foodPortfolio, "getPicks", async () => ({ topThree: [], bests: [] }));
+  stub(service.foodRanking, "listFoods", async () => ({
+    foods: [],
+    styles: [],
+    defaultView: "ranking",
+  }));
   stub(service.foodPortfolio, "getDiary", async () => []);
   stub(service.foodPortfolio, "listStalls", async () => []);
   stubLeaderboard();

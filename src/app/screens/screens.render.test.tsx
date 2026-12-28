@@ -65,6 +65,7 @@ before(async () => {
     tasteCompare: { userId: "user-emma", userDisplayName: "Emma" },
     weeklyRecap: { week: 2967 },
     foodRanking: { userId: "user-sarah", userName: "Sarah L" },
+    rankFood: { foodType: "Laksa" },
     placePeople: { venueId: dish.venueId, placeName: "Render test stall" },
   };
 });

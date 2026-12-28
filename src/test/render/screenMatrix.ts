@@ -41,6 +41,7 @@ export type ParamKey =
   | "tasteCompare"
   | "placePeople"
   | "foodRanking"
+  | "rankFood"
   | "weeklyRecap";
 
 export interface ScreenRow {
@@ -649,7 +650,20 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     file: "src/app/screens/profile/FoodRankingScreen.tsx",
     scenario: "user",
     params: "foodRanking",
-    expect: /Sarah L's food ranking/,
+    expect: /Food Portfolio/,
+  },
+  {
+    name: "RankFoodScreen",
+    file: "src/app/screens/profile/RankFoodScreen.tsx",
+    scenario: "user",
+    params: "rankFood",
+    expect: /Rank your laksa/,
+  },
+  {
+    name: "RankingStyleScreen",
+    file: "src/app/screens/profile/RankingStyleScreen.tsx",
+    scenario: "user",
+    expect: /New ranking style/,
   },
   {
     name: "ListsHomeScreen",

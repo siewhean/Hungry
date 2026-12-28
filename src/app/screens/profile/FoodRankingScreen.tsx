@@ -31,7 +31,7 @@ import {
 } from "@/features/foodRanking/foodRanking";
 import { useFoodRankings } from "@/features/foodRanking/useFoodRankings";
 import { useRankingOwner } from "@/features/foodRanking/useRankingOwner";
-import { profileShareUrl } from "@/features/share/profileShare";
+import { foodRankingShareUrl } from "@/features/share/profileShare";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { biteToStallPost } from "@/lib/services/postTransforms";
@@ -151,7 +151,7 @@ function PersonFoodPortfolio({ navigation, route }: Props) {
       return;
     }
     try {
-      const url = profileShareUrl(userId, "system_share");
+      const url = foodRankingShareUrl(userId, undefined, "system_share");
       await Share.share({ message: `${rankingTitle(ownerName, false)} on Hungry: ${url}` });
       trackAnalyticsEvent("food_ranking_link_shared", { self: false });
     } catch (error) {
@@ -327,7 +327,8 @@ function PersonFoodPortfolio({ navigation, route }: Props) {
           leading={<Avatar name={ownerName ?? "You"} uri={owner.avatarUrl} size={44} />}
           trailing={
             <Button
-              label="Post a dish"
+              label="Post"
+              accessibilityLabel="Post a dish"
               variant="secondary"
               size="sm"
               fullWidth={false}

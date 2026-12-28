@@ -40,9 +40,9 @@ export function foodWords(foodType: string): string {
   return foodType.trim().toLowerCase();
 }
 
-/** The whole name while it is short, else the first word: a header has one line. */
+/** The whole name while it is short, else the first word: a header has one line. "Sarah L" is Sarah. */
 export function shortName(name: string | undefined): string | undefined {
-  const full = name?.trim();
+  const full = name?.trim().replace(/(\S)\s+\p{L}\.?$/u, "$1");
   if (!full) return undefined;
   return full.length <= 12 ? full : full.split(/\s+/)[0];
 }

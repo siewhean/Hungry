@@ -176,7 +176,7 @@ export function RankFoodScreen({ navigation, route }: Props) {
   const title = ranks
     ? `Rank your ${words}`
     : view === "recommended"
-      ? "Your recommendations"
+      ? "Recommended"
       : (style?.name ?? "Your style");
 
   const orders = ranks || style?.method === "order";

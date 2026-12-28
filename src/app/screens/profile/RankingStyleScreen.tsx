@@ -180,6 +180,7 @@ export function RankingStyleScreen({ navigation, route }: Props) {
           maxLength={MAX_STYLE_NAME_LENGTH}
           value={draft.name}
           onChangeText={(name) => change({ name })}
+          error={isNameTaken}
           errorText={isNameTaken ? "You already have a style with this name." : undefined}
           testID="style-name"
         />

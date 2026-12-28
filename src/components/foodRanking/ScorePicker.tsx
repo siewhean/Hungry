@@ -45,7 +45,7 @@ export function ScorePicker({
                     selectHaptic();
                     onScore(index, score);
                   }}
-                  style={{ alignItems: "center", height: 44, justifyContent: "center", width: 40 }}
+                  style={{ alignItems: "center", height: 44, justifyContent: "center", width: 36 }}
                   testID={testID ? `${testID}-${index}-${score}` : undefined}
                 >
                   <View

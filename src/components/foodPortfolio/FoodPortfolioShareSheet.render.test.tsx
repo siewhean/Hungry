@@ -93,7 +93,11 @@ const events = (name: string) =>
 function stubPortfolio() {
   const service = getHungryService();
   stub(service.social, "listUserPosts", async () => [bite("a"), bite("b"), bite("c")]);
-  stub(service.foodPortfolio, "getPicks", async () => ({ topThree: [], bests: [] }));
+  stub(service.foodRanking, "listFoods", async () => ({
+    foods: [],
+    styles: [],
+    defaultView: "ranking",
+  }));
   stub(service.foodPortfolio, "getDiary", async () =>
     [bite("a"), bite("b"), bite("c")].map((post) => ({
       post,

@@ -30,7 +30,7 @@ export function RankPodium({ posts, foodType }: { posts: readonly Bite[]; foodTy
       {STEPS.map(({ place, height, medal, flex }) => {
         const post = posts[place - 1];
         const name = medalName(place) ?? "";
-        const label = post ? rankedDishName(post, foodType).title : `Pick ${name.toLowerCase()}`;
+        const label = post ? rankedDishName(post, foodType).title : name;
         return (
           <View
             key={place}
@@ -50,17 +50,17 @@ export function RankPodium({ posts, foodType }: { posts: readonly Bite[]; foodTy
                 width: "100%",
               }}
             >
-              {post ? <PostTile post={post} label="" showCaption={false} /> : null}
+              {post ? (
+                <PostTile post={post} label="" showCaption={false} />
+              ) : (
+                <View style={{ alignItems: "center", flex: 1, justifyContent: "center" }}>
+                  <Medal place={place} size={medal} empty />
+                </View>
+              )}
             </View>
-            {/* A won medal hangs over the photo's edge; an empty one waits inside its space. */}
-            <View
-              style={
-                post
-                  ? { marginTop: -medal * 0.62 }
-                  : { height: medal * 0.38, marginTop: -height * 0.8, marginBottom: height * 0.8 }
-              }
-            >
-              <Medal place={place} size={medal} empty={!post} />
+            {/* A won medal hangs over the photo's edge. */}
+            <View style={post ? { marginTop: -medal * 0.62 } : { height: medal * 0.38 }}>
+              {post ? <Medal place={place} size={medal} /> : null}
             </View>
             <AppText
               variant="micro"
