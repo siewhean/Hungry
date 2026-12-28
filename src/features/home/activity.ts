@@ -6,6 +6,7 @@ export type ActivityUpdateKind =
   | "follow"
   | "follow_request"
   | "board"
+  | "top_picks"
   | "catalog_correction";
 export type ActivityItemType = "update";
 
@@ -36,6 +37,8 @@ export type ActivityUpdate = {
   target: string;
   time: string;
   unread?: boolean;
+  /** The food a "top_picks" row opens. */
+  foodType?: string;
   correctionDetail?: ActivityCorrectionDetail;
 };
 
@@ -96,9 +99,11 @@ export type ActivityEventRecord = {
     | "new_follower"
     | "follow_request"
     | "board_top_ten"
+    | "top_picks"
     | "catalog_correction_resolved";
-  targetType: "post" | "comment" | "profile" | "catalog_correction";
+  targetType: "post" | "comment" | "profile" | "catalog_correction" | "food_ranking";
   targetId: string;
+  foodType?: string;
   /** The post a comment/reply target belongs to, resolved by the service. */
   postId?: string;
   readAt?: string;
@@ -113,8 +118,23 @@ const ACTIVITY_EVENT_TEXT: Record<ActivityEventRecord["eventType"], string> = {
   new_follower: "started following you",
   follow_request: "requested to follow you",
   board_top_ten: "You made this week's top ten",
+  top_picks: "shared their top picks",
   catalog_correction_resolved: "Thanks for your report. We’ve finished checking it.",
 };
+
+const TOP_PICKS_WORDS: { text: (food: string) => string; target: string }[] = [
+  { text: (food) => `shared their top picks for ${food}`, target: "See what they picked" },
+  { text: (food) => `gave out medals for ${food}`, target: "See who took gold" },
+  { text: (food) => `ranked their top 3 for ${food}`, target: "See if you agree" },
+  { text: (food) => `picked their best ${food}`, target: "See the ranking" },
+];
+
+/** Picked by the row's id, so one row always reads the same. */
+function topPicksWords(id: string) {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return TOP_PICKS_WORDS[hash % TOP_PICKS_WORDS.length];
+}
 
 /**
  * Server activity event -> inbox row. `time` stays the ISO timestamp (for
@@ -131,11 +151,14 @@ export function mapActivityEventToUpdate(event: ActivityEventRecord): ActivityUp
           ? "follow_request"
           : event.eventType === "board_top_ten"
             ? "board"
-            : event.eventType === "catalog_correction_resolved"
-              ? "catalog_correction"
-              : "comment";
+            : event.eventType === "top_picks"
+              ? "top_picks"
+              : event.eventType === "catalog_correction_resolved"
+                ? "catalog_correction"
+                : "comment";
   const isCorrection = event.eventType === "catalog_correction_resolved";
   const detail = event.correctionDetail;
+  const picks = event.eventType === "top_picks" ? topPicksWords(event.id) : undefined;
   const correctionTarget = detail
     ? [detail.dishName, detail.venueName].filter(Boolean).join(" · ")
     : isCorrection
@@ -157,15 +180,18 @@ export function mapActivityEventToUpdate(event: ActivityEventRecord): ActivityUp
     text:
       isCorrection && detail
         ? detail.changeSummary
-        : (ACTIVITY_EVENT_TEXT[event.eventType] ?? "interacted with you"),
+        : picks && event.foodType
+          ? picks.text(event.foodType.toLowerCase())
+          : (ACTIVITY_EVENT_TEXT[event.eventType] ?? "interacted with you"),
     target:
       event.eventType === "follow_request"
         ? "Review follow requests"
         : event.eventType === "board_top_ten"
           ? "See the Leaderboard"
-          : correctionTarget,
+          : (picks?.target ?? correctionTarget),
     time: event.createdAt,
     unread: !event.readAt,
+    ...(picks && event.foodType ? { foodType: event.foodType } : {}),
     ...(detail ? { correctionDetail: detail } : {}),
   };
 }

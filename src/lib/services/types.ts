@@ -947,7 +947,7 @@ export interface FoodRankingStyleValue {
   styleId: string;
   /** "order": 1 is first. */
   position?: number;
-  /** "score": 1 to 5 for each label, in label order. */
+  /** "score": 1 to 5 for each label, in label order; 0 where a label was added after scoring. */
   scores?: number[];
   /** "groups": index into labels. */
   group?: number;
@@ -1695,10 +1695,7 @@ export interface HungryService {
      * must be your own, public, live and of this food. `announced` is true when your followers were
      * told (a new or changed top three, with at least 5 dishes of the food posted).
      */
-    saveRanking(
-      foodType: string,
-      items: FoodRankingItemInput[],
-    ): Promise<{ announced: boolean }>;
+    saveRanking(foodType: string, items: FoodRankingItemInput[]): Promise<{ announced: boolean }>;
     /** Likes someone's ranking of a food, or takes it back. Safe to repeat. */
     setLike(
       ownerId: string,
@@ -2128,8 +2125,10 @@ export interface HungryService {
           | "board_top_ten"
           | "top_picks"
           | "catalog_correction_resolved";
-        targetType: "post" | "comment" | "profile" | "catalog_correction";
+        targetType: "post" | "comment" | "profile" | "catalog_correction" | "food_ranking";
         targetId: string;
+        /** "top_picks" only: the food whose ranking changed. */
+        foodType?: string;
         /** The post a comment target belongs to, so a reply update can open it. */
         postId?: string;
         readAt?: string;
