@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Pressable, View } from "react-native";
-import { FolderHeart, Plus } from "@/components/ui/appSymbolIcons";
+import { FolderHeart } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { AppText } from "@/components/ui/AppText";
@@ -10,9 +11,13 @@ import { AppSymbol } from "@/components/ui/AppSymbol";
 type AlbumProps = {
   name: string;
   itemCount: number;
-  /** Up to four dish photos for the cover mosaic. */
+  /** Photos of its dishes: four or more show as a grid of four, fewer show the first one. */
   coverPhotos: readonly string[];
   width: number;
+  /** Who made it, on a list that is not yours. */
+  owner?: string;
+  /** How many of its dishes and stalls you have tried, on a list with progress. */
+  progress?: { tried: number; total: number };
   onPress: () => void;
 };
 
@@ -20,15 +25,33 @@ export function collectionCountLabel(count: number): string {
   return count === 1 ? "1 saved" : `${count} saved`;
 }
 
-/** A collection (album) tile on the Saved page: a photo mosaic cover, its name and count. */
-export function CollectionAlbumCard({ name, itemCount, coverPhotos, width, onPress }: AlbumProps) {
+/**
+ * A list as a tile, two across on the Saved page: a photo mosaic cover, its name, who made it when
+ * that is not you, and its size or how far through it you are.
+ */
+export function CollectionAlbumCard({
+  name,
+  itemCount,
+  coverPhotos,
+  width,
+  owner,
+  progress,
+  onPress,
+}: AlbumProps) {
   const { componentRadii, palette, spacing } = useHungryTheme();
-  const photos = coverPhotos.slice(0, 4);
+  // A photo that cannot load makes way, so the cover never has a blank quarter.
+  const [failed, setFailed] = useState<readonly string[]>([]);
+  const photos = coverPhotos.filter((uri) => !failed.includes(uri)).slice(0, 4);
   const cell = photos.length >= 4 ? width / 2 : width;
+  const size = progress
+    ? `${progress.tried} of ${progress.total} tried`
+    : owner === undefined
+      ? collectionCountLabel(itemCount)
+      : `${itemCount} ${itemCount === 1 ? "place" : "places"}`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open collection ${name}, ${collectionCountLabel(itemCount)}`}
+      accessibilityLabel={`Open list ${name}${owner ? ` by ${owner}` : ""}, ${size}`}
       onPress={() => {
         tapHaptic();
         onPress();
@@ -55,12 +78,14 @@ export function CollectionAlbumCard({ name, itemCount, coverPhotos, width, onPre
             <AppSymbol name="folder" fallback={FolderHeart} size={36} color={palette.orange} />
           </View>
         ) : (
-          (photos.length >= 4 ? photos : photos.slice(0, 1)).map((uri) => (
+          (photos.length >= 4 ? photos : photos.slice(0, 1)).map((uri, index) => (
             <AccessibleImage
-              key={uri}
+              // Two dishes can share a photo.
+              key={`${index}:${uri}`}
               source={{ uri }}
               decorative
               contentFit="cover"
+              onError={() => setFailed((current) => [...current, uri])}
               style={{ height: cell, width: cell }}
             />
           ))
@@ -69,20 +94,62 @@ export function CollectionAlbumCard({ name, itemCount, coverPhotos, width, onPre
       <AppText variant="bodyBold" numberOfLines={1}>
         {name}
       </AppText>
-      <AppText variant="micro" tone="muted">
-        {collectionCountLabel(itemCount)}
-      </AppText>
+      {/* A long name shortens; the size is always whole. */}
+      <View style={{ flexDirection: "row" }}>
+        {owner ? (
+          <AppText variant="micro" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {owner}
+          </AppText>
+        ) : null}
+        <AppText variant="micro" tone="muted" numberOfLines={1} style={{ flexShrink: 0 }}>
+          {owner ? `\u00a0· ${size}` : size}
+        </AppText>
+      </View>
+      {progress ? (
+        <View
+          style={{
+            backgroundColor: palette.pillFill,
+            borderRadius: 2,
+            height: 4,
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: palette.success,
+              height: 4,
+              width: `${progress.total > 0 ? (100 * progress.tried) / progress.total : 0}%`,
+            }}
+          />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
 
-/** The first tile in the collections grid: starts a new collection. */
-export function NewCollectionTile({ width, onPress }: { width: number; onPress: () => void }) {
+/** The dashed tile that opens the grid: starts a new list, or finds one to follow. */
+export function NewCollectionTile({
+  width,
+  label = "New list",
+  hint = "Group dishes your way",
+  icon = "add",
+  disabled = false,
+  onPress,
+}: {
+  width: number;
+  label?: string;
+  hint?: string;
+  icon?: "add" | "search";
+  disabled?: boolean;
+  onPress: () => void;
+}) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="New list"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={() => {
         tapHaptic();
         onPress();
@@ -116,12 +183,14 @@ export function NewCollectionTile({ width, onPress }: { width: number; onPress: 
             width: 44,
           }}
         >
-          <AppSymbol name="plus" fallback={Plus} size={22} color={palette.textOnOrange} />
+          <AppSymbol name={icon} size={22} color={palette.textOnOrange} />
         </View>
       </View>
-      <AppText variant="bodyBold">New list</AppText>
+      <AppText variant="bodyBold" numberOfLines={1}>
+        {label}
+      </AppText>
       <AppText variant="micro" tone="muted">
-        Group dishes your way
+        {hint}
       </AppText>
     </Pressable>
   );

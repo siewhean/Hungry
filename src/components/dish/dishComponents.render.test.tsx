@@ -6,6 +6,7 @@ import test, { afterEach, beforeEach } from "node:test";
 
 import { DishLoadingPreview } from "@/components/dish/DishLoadingPreview";
 import { DishReviewCard } from "@/components/dish/DishReviewCard";
+import { DishRatingBars } from "@/components/dish/DishRatingBars";
 import { DishReviewSummary } from "@/components/dish/DishReviewSummary";
 import { DishTasteCard } from "@/components/dish/DishTasteCard";
 import { ReviewMoreButton } from "@/components/review/ReviewMoreButton";
@@ -79,12 +80,6 @@ function summaryProps(reviews: Review[], over: Record<string, unknown> = {}) {
     ratingCount: 118,
     summary: buildReviewSummary(reviews),
     hasMore: false,
-    sort: "newest" as const,
-    onSort: () => undefined,
-    withPhotos: false,
-    onToggleWithPhotos: () => undefined,
-    anyPhotos: true,
-    showTools: true,
     ...over,
   };
 }
@@ -113,29 +108,25 @@ test("DishReviewSummary shows no histogram for two reviews, or when the breakdow
   assert.match(view.text(), /118 ratings/);
 });
 
-test("DishReviewSummary sort and photo chips call back, and hide on the short preview", async () => {
-  const sorts: string[] = [];
-  let photoToggles = 0;
-  const reviews = [review("a"), review("b"), review("c")];
-  const view = await render(
-    createElement(
-      DishReviewSummary,
-      summaryProps(reviews, {
-        onSort: (sort: string) => sorts.push(sort),
-        onToggleWithPhotos: () => {
-          photoToggles += 1;
-        },
-      }),
-    ),
-  );
-  await view.press(view.findByLabel("Only reviews with photos"));
-  assert.equal(photoToggles, 1);
-  await view.press(view.findByLabel("Sort by highest"));
-  assert.equal(sorts.length, 1);
-  await view.rerender(
-    createElement(DishReviewSummary, summaryProps(reviews, { showTools: false })),
-  );
-  assert.equal(view.findByLabel("Only reviews with photos"), null);
+test("DishRatingBars shows the score, a bar for each star, and calls back with the star tapped", async () => {
+  const picked: (number | null)[] = [];
+  const props = {
+    average: 4.2,
+    ratingCount: 118,
+    bars: [1, 0, 7, 50, 60] as [number, number, number, number, number],
+    selectedStar: null,
+    onSelectStar: (star: number | null) => void picked.push(star),
+  };
+  const view = await render(createElement(DishRatingBars, props));
+  assert.ok(view.findByLabel("Rated 4.2 out of 5 from 118 ratings"));
+  await view.press(view.findByLabel("3 stars, 7 ratings"));
+  // Nothing to read behind an empty bar.
+  assert.equal(view.findByLabel("2 stars, 0 ratings")?.getAttribute("aria-disabled"), "true");
+  await view.rerender(createElement(DishRatingBars, { ...props, selectedStar: 3 }));
+  await view.press(view.findByLabel("3 stars, 7 ratings"));
+  assert.deepEqual(picked, [3, null], "a second tap shows every review again");
+  await view.rerender(createElement(DishRatingBars, { ...props, bars: undefined }));
+  assert.ok(!view.findByLabel("3 stars, 7 ratings"), "no bars without the counts");
 });
 
 // ─── DishTasteCard ────────────────────────────────────────────────────────────────────

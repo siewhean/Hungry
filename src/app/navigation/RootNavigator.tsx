@@ -498,9 +498,11 @@ const loadAdminPortfolioFlagsScreen = () =>
 function ReviewSuccessModalHost({
   onOpenHistory,
   onOpenReview,
+  onRankFood,
 }: {
   onOpenHistory: () => void;
   onOpenReview: (reviewId: string) => void;
+  onRankFood: (foodType: string) => void;
 }) {
   const payload = useUIStore((state) => state.reviewSuccess);
   if (!payload) {
@@ -509,7 +511,13 @@ function ReviewSuccessModalHost({
 
   const { ReviewSuccessModal } =
     require("@/app/screens/review/ReviewSuccessModal") as typeof import("@/app/screens/review/ReviewSuccessModal");
-  return <ReviewSuccessModal onOpenHistory={onOpenHistory} onOpenReview={onOpenReview} />;
+  return (
+    <ReviewSuccessModal
+      onOpenHistory={onOpenHistory}
+      onOpenReview={onOpenReview}
+      onRankFood={onRankFood}
+    />
+  );
 }
 
 /** Root routes the system presents as a modal: anything drawn at the root sits underneath them. */
@@ -1056,6 +1064,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
         <ReviewSuccessModalHost
           onOpenHistory={() => navigationRef.navigate("ReviewHistory")}
           onOpenReview={(reviewId) => navigationRef.navigate("ReviewDetail", { reviewId })}
+          onRankFood={(foodType) => navigationRef.navigate("RankFood", { foodType })}
         />
       ) : null}
       <FloatingToast />

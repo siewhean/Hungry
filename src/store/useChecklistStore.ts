@@ -16,6 +16,8 @@ interface ChecklistState {
   loadChecklists: () => Promise<boolean>;
   /** False when the read failed and the items saved on this phone were kept. */
   loadChecklistItems: (checklistId: string) => Promise<boolean>;
+  /** Items of several checklists in one read, for the progress on their cards. */
+  loadItemsForChecklists: (checklistIds: string[]) => Promise<void>;
 
   createChecklist: (name: string) => Promise<Checklist>;
   updateChecklist: (id: string, name: string) => Promise<void>;
@@ -112,6 +114,20 @@ export const useChecklistStore = create<ChecklistState>()(
           }
           throw error;
         }
+      },
+
+      loadItemsForChecklists: async (checklistIds: string[]) => {
+        if (checklistIds.length === 0) return;
+        const editsAtStart = itemEditCount;
+        const byList =
+          await getHungryService().checklist.getChecklistItemsForChecklists(checklistIds);
+        set((state) => ({
+          // Something was ticked or added here meanwhile: what this phone has is newer.
+          items:
+            itemEditCount === editsAtStart
+              ? { ...state.items, ...byList }
+              : { ...byList, ...state.items },
+        }));
       },
 
       createChecklist: async (name: string) => {

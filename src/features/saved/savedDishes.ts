@@ -1,7 +1,7 @@
 import { buildStallMapsUrl, formatDistanceFromUser } from "@/features/detail/stallLocation";
 import { getDistanceMetersFromCoordinates } from "@/lib/geo/distance";
 import type { SavedDishCard } from "@/lib/services/types";
-import type { Coordinate } from "@/types/domain";
+import type { Coordinate, VenueSummary } from "@/types/domain";
 
 export type SavedSort = "recent" | "nearest" | "top_rated";
 
@@ -12,6 +12,9 @@ export const SAVED_SORT_LABELS: Record<SavedSort, string> = {
 };
 
 export const SAVED_SORTS = Object.keys(SAVED_SORT_LABELS) as SavedSort[];
+
+/** Stalls carry no Hungry rating, so they sort by save date or distance only. */
+export const SAVED_STALL_SORTS: readonly SavedSort[] = ["recent", "nearest"];
 
 /** Case-insensitive match on the dish or its stall, for the saved-dishes search box. */
 export function matchesSavedDishQuery(
@@ -87,6 +90,22 @@ export function sortSavedDishes(
     );
   });
   return keyed.map((entry) => entry.dish);
+}
+
+/** Saved stalls, nearest first (the ones with no point last), or as they came. */
+export function sortSavedStalls(
+  stalls: readonly VenueSummary[],
+  sort: SavedSort,
+  origin: Coordinate | undefined,
+): VenueSummary[] {
+  if (sort !== "nearest" || !origin) return [...stalls];
+  const distance = ({ latitude, longitude }: VenueSummary) =>
+    (latitude !== undefined && longitude !== undefined
+      ? getDistanceMetersFromCoordinates(origin, { latitude, longitude })
+      : undefined) ?? Number.POSITIVE_INFINITY;
+  const metres = new Map(stalls.map((stall) => [stall.id, distance(stall)]));
+  // Two unknown distances: Infinity - Infinity is NaN, which sort reads as equal.
+  return [...stalls].sort((a, b) => metres.get(a.id)! - metres.get(b.id)! || 0);
 }
 
 /** "#01-23 · Maxwell Food Centre", or whichever half is known. */

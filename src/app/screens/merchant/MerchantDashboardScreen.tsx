@@ -65,6 +65,7 @@ import {
   getMerchantOutletStatusLabel,
   getMerchantProfileGaps,
 } from "@/features/merchant/merchantReadiness";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 // ─── Date range ──────────────────────────────────────────────────────────────
 
@@ -346,14 +347,7 @@ export function MerchantInlineReplyCard({
             style={{ flexDirection: "row", gap: 2 }}
           >
             {[1, 2, 3, 4, 5].map((star) => (
-              <AppSymbol
-                key={star}
-                name={star <= rating ? "star.fill" : "star"}
-                fallback={Star}
-                filled={star <= rating}
-                size={14}
-                color={star <= rating ? palette.starStroke : palette.border}
-              />
+              <RatingStar key={star} size={14} lit={star <= rating} />
             ))}
           </View>
         ) : null}

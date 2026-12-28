@@ -5,11 +5,11 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
-import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { AppText, Avatar, BottomSheet, Button } from "@/components/ui";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useHungryTheme } from "@/theme";
 import type { PopularVisitorPin } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 type Navigation = NativeStackNavigationProp<RootStackParamList>;
 
@@ -172,11 +172,7 @@ export function PopularVisitorsSection({
             </View>
             <View style={{ flexDirection: "row", gap: spacing[1] }}>
               {Array.from({ length: 5 }).map((_, index) => (
-                <RatingStarSymbol
-                  key={index}
-                  size={16}
-                  color={index < Math.round(selectedPin.rating) ? palette.starFill : palette.border}
-                />
+                <RatingStar key={index} size={16} lit={index < Math.round(selectedPin.rating)} />
               ))}
             </View>
             <AppText variant="body" tone="secondary">

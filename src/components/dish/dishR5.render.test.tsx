@@ -22,6 +22,7 @@ import { ReviewPhotoStrip } from "@/components/review/ReviewPhotoStrip";
 import { ReviewStars } from "@/components/review/ReviewStars";
 import { TasteRatingInput } from "@/components/review/TasteRatingInput";
 import { Badge } from "@/components/ui/Badge";
+import { RatingStar } from "@/components/ui/RatingStar";
 import { strongestTasteKeys } from "@/features/detail/TriedFollowUp";
 import { useUIStore } from "@/store/useUIStore";
 import { cleanup, render } from "@/test/render";
@@ -187,7 +188,17 @@ test("the dish symbols draw an icon, hidden from screen readers, for every state
 test("ReviewStars draws five symbols and keeps its one spoken label", async () => {
   const view = await render(createElement(ReviewStars, { rating: 3 }));
   assert.ok(view.findByLabel("Rated 3 out of 5"));
-  assert.equal(view.container.querySelectorAll('[aria-hidden="true"]').length, 5);
+  const row = view.findByLabel("Rated 3 out of 5");
+  assert.equal(row?.children.length, 5);
+  // A lit star is a yellow one with its darker edge on top; an unlit one is a single outline.
+  assert.equal(row?.querySelectorAll('[aria-hidden="true"]').length, 3 * 2 + 2);
+});
+
+test("RatingStar is a yellow star, or a quiet outline when it was not given", async () => {
+  const view = await render(createElement(RatingStar, { testID: "star" }));
+  assert.equal(view.findByTestId("star")?.querySelectorAll('[aria-hidden="true"]').length, 2);
+  await view.rerender(createElement(RatingStar, { lit: false, testID: "star" }));
+  assert.equal(view.container.querySelectorAll('[aria-hidden="true"]').length, 1);
 });
 
 test("Badge draws an optional icon in its own text colour", async () => {

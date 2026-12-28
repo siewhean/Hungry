@@ -45,10 +45,10 @@ test("primary user filter surfaces use shared chip primitives", () => {
   const floorSelector = readRepoFile("src/components/map/FloorSelector.tsx");
 
   assertSourceIncludes(discover, [/<FilterChipRail[\s\S]*options=\{sortedChips\}/], "Discover");
-  assertSourceIncludes(review, [/<FilterChipRail[\s\S]*options=\{filterChips\.map\(/], "Review");
+  assertSourceIncludes(review, [/<FilterChipRail[\s\S]*options=\{chipOptions\}/], "Review");
   assertSourceIncludes(
     reviewComposer,
-    [/REVIEW_EDITOR_TAGS\.map/, /REVIEW_TAG_META\[tag\]/],
+    [/<Chip\b/, /REVIEW_QUICK_TAGS/, /REVIEW_TAG_META\[tag\]/],
     "Review composer taste tags",
   );
   // The see more page has no chip rail: its search field and Dishes/Stalls tabs do the narrowing.

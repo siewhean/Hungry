@@ -10,6 +10,7 @@ import {
   type ChoiceRequest,
 } from "@/store/useChoiceSheetStore";
 import { useHungryTheme } from "@/theme";
+import { AppSymbol } from "./AppSymbol";
 import { AppText } from "./AppText";
 import { DismissibleSheet } from "./DismissibleSheet";
 
@@ -72,11 +73,16 @@ function ActiveChoiceSheet() {
             key={option.id}
             accessibilityRole="button"
             accessibilityLabel={option.label}
+            accessibilityState={
+              option.selected === undefined ? undefined : { selected: option.selected }
+            }
             onPress={() => settle(option.id)}
             style={({ pressed }) => ({
               alignItems: "center",
               backgroundColor: pressed ? palette.surfaceRaised : palette.bgSoft,
               borderRadius: radii.md,
+              flexDirection: "row",
+              gap: spacing[2],
               justifyContent: "center",
               minHeight: 52,
               paddingHorizontal: spacing[4],
@@ -90,6 +96,9 @@ function ActiveChoiceSheet() {
             >
               {option.label}
             </AppText>
+            {option.selected ? (
+              <AppSymbol name="selected" color={palette.orangeText} size={16} />
+            ) : null}
           </Pressable>
         ))}
         <Pressable

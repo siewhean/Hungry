@@ -46,7 +46,7 @@ function venue(id: string, operatingHours: string): VenueSummary {
   };
 }
 
-test("MD-W2 a new wheel gets the nearest open stalls, one per stall", () => {
+test("MD-W2 a new wheel gets the six nearest open stalls, one per stall", () => {
   const dishes = [
     dish("a1", "a", 300),
     dish("a2", "a", 120),
@@ -54,14 +54,16 @@ test("MD-W2 a new wheel gets the nearest open stalls, one per stall", () => {
     dish("c1", "c", 150),
     dish("d1", "d", 400),
     dish("e1", "e", 500),
+    dish("f1", "f", 600),
+    dish("g1", "g", 700),
   ];
   const venues = new Map(
-    ["a", "b", "c", "d", "e"].map((id) => [id, venue(id, "Daily 8am-10pm")] as const),
+    ["a", "b", "c", "d", "e", "f", "g"].map((id) => [id, venue(id, "Daily 8am-10pm")] as const),
   );
   const picks = pickPrefillStalls(dishes, venues, NOON);
   assert.deepEqual(
     picks.map((pick) => pick.venueId),
-    ["a", "c", "b", "d"],
+    ["a", "c", "b", "d", "e", "f"],
   );
   assert.equal(picks[0].label, "Venue a");
   assert.equal(picks[0].imageUrl, "https://img/a2.jpg", "the nearest dish of the stall");
@@ -82,7 +84,7 @@ test("MD-W2 open stalls lead, stalls with no readable hours follow, and closed o
   ]);
   const picks = pickPrefillStalls(dishes, venues, NOON);
   // b is open; c and d have no hours, so they come after b, nearest first; a opens at 8pm and
-  // fills the fourth place, marked with when it opens.
+  // comes last, marked with when it opens.
   assert.deepEqual(
     picks.map((pick) => pick.venueId),
     ["b", "d", "c", "a"],
@@ -107,15 +109,15 @@ test("R5-3 at night the wheel is filled with the stalls that open soonest, not l
   ]);
   const picks = pickPrefillStalls(dishes, venues, night);
   // a is open; the others open at 11pm (e), 5am (c), 7am (b): soonest first. d reopened at 6pm
-  // and closed at 8pm, so it opens tomorrow evening and is last, past the four places.
+  // and closed at 8pm, so it opens tomorrow evening and is last.
   assert.deepEqual(
     picks.map((pick) => pick.venueId),
-    ["a", "e", "c", "b"],
+    ["a", "e", "c", "b", "d"],
   );
   assert.equal(picks[0].opensAt, undefined, "the open stall is not marked");
   assert.deepEqual(
     picks.slice(1).map((pick) => pick.opensAt),
-    ["Opens 11pm", "Opens 5am tomorrow", "Opens 7am tomorrow"],
+    ["Opens 11pm", "Opens 5am tomorrow", "Opens 7am tomorrow", "Opens 6pm tomorrow"],
   );
 });
 

@@ -12,6 +12,9 @@ type Props = {
   onChange: (sort: SavedSort) => void;
   /** Shows the current sort as text beside the icon. */
   labelled?: boolean;
+  /** What is sorted, for the spoken label, and the choices it has. */
+  noun?: "dishes" | "stalls";
+  sorts?: readonly SavedSort[];
 };
 
 /**
@@ -20,7 +23,14 @@ type Props = {
  * the page under the button (absolute, so opening it never reflows the row) as three radio
  * rows with a check on the current one. The current choice is in the button's label.
  */
-export function SavedSortMenu({ value, hasLocation, onChange, labelled = false }: Props) {
+export function SavedSortMenu({
+  value,
+  hasLocation,
+  onChange,
+  labelled = false,
+  noun = "dishes",
+  sorts = SAVED_SORTS,
+}: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   const [open, setOpen] = useState(false);
   const [anchorX, setAnchorX] = useState(200);
@@ -71,7 +81,7 @@ export function SavedSortMenu({ value, hasLocation, onChange, labelled = false }
           />
           <View
             accessibilityRole="radiogroup"
-            accessibilityLabel="Sort saved dishes"
+            accessibilityLabel={`Sort saved ${noun}`}
             style={{
               backgroundColor: palette.surface,
               borderColor: palette.border,
@@ -90,7 +100,7 @@ export function SavedSortMenu({ value, hasLocation, onChange, labelled = false }
               zIndex: 20,
             }}
           >
-            {SAVED_SORTS.map((key) => {
+            {sorts.map((key) => {
               const selected = key === value;
               return (
                 <Pressable

@@ -60,6 +60,7 @@ import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { trackMerchantEvent } from "@/features/merchant/merchantTracking";
 import { useMerchantDialog, type ShowMerchantAlert } from "@/features/merchant/useMerchantDialog";
 import type { CustomerInteraction, InteractionType } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 type InboxFilter = InteractionType | RatingFilter | "all" | "unreplied";
 
@@ -609,12 +610,7 @@ function InteractionCard({
           style={{ flexDirection: "row", marginBottom: spacing[2], gap: 2 }}
         >
           {[1, 2, 3, 4, 5].map((s) => (
-            <Star
-              key={s}
-              size={14}
-              color={s <= interaction.rating! ? palette.starStroke : palette.border}
-              fill={s <= interaction.rating! ? palette.starFill : "transparent"}
-            />
+            <RatingStar key={s} size={14} lit={s <= interaction.rating!} />
           ))}
         </View>
       ) : null}
@@ -810,12 +806,7 @@ function ReplyComposer({
             {typeof interaction.rating === "number" && interaction.rating > 0 ? (
               <View style={{ flexDirection: "row", gap: 2 }}>
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <Star
-                    key={star}
-                    size={12}
-                    color={star <= interaction.rating! ? palette.starStroke : palette.border}
-                    fill={star <= interaction.rating! ? palette.starFill : "transparent"}
-                  />
+                  <RatingStar key={star} size={12} lit={star <= interaction.rating!} />
                 ))}
               </View>
             ) : null}

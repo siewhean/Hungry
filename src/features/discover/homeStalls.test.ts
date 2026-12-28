@@ -4,6 +4,7 @@ import test, { mock } from "node:test";
 import type { DishDetail, VenueSummary } from "@/types/domain";
 import {
   compareHomeStalls,
+  getShortOpenLabel,
   getStallRowOpenLabel,
   isStallClosed,
   isUnprovenStall,
@@ -196,4 +197,18 @@ test("stalls with the same score sort by distance, then by rating, and keep a st
   const second = { venue: venue({ id: "second", distanceMeters: 200 }) };
   assert.equal(compareHomeStalls(first, second), 0);
   assert.equal(compareHomeStalls(second, first), 0);
+});
+
+test("the short label says open, when it opens, or nothing when the hours cannot be read", () => {
+  // Tuesday 1 Dec 2026, 10:00 in Singapore.
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T02:00:00Z") });
+  try {
+    assert.deepEqual(getShortOpenLabel(venue()), { text: "Open now", open: true });
+    const later = getShortOpenLabel(venue({ operatingHours: "Mon-Sun 17:00-22:00" }));
+    assert.equal(later?.open, false);
+    assert.match(later?.text ?? "", /^Opens 5\s?pm/i);
+    assert.equal(getShortOpenLabel(venue({ operatingHours: "" })), undefined);
+  } finally {
+    mock.timers.reset();
+  }
 });

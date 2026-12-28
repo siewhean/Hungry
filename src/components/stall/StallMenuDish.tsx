@@ -4,13 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AccessibleImage, AppSymbol, AppText, Badge } from "@/components/ui";
 import { PressableScale } from "@/components/ui/PressableScale";
-import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { formatPriceWithBasis } from "@/features/detail/priceBasis";
 import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
 import { resolveThumbnailImageUrl } from "@/lib/services/catalog/media";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 /** The dish's own photos, deduplicated and sanitised: a menu tile never shows the stall's. */
 export function getStallDishPhotos(dish: DishDetail) {
@@ -64,14 +64,14 @@ export function menuDishAccessibilityLabel(dish: DishDetail, likelyMatch = false
 
 /** The dish's rating: a filled star symbol and the number, never a typed glyph. */
 function MenuDishRating({ rating }: { rating: number }) {
-  const { palette, spacing } = useHungryTheme();
+  const { spacing } = useHungryTheme();
   return (
     <View
       accessible
       accessibilityLabel={`${rating.toFixed(1)} stars`}
       style={{ alignItems: "center", flexDirection: "row", gap: spacing[0.5] }}
     >
-      <RatingStarSymbol size={11} color={palette.starFill} />
+      <RatingStar size={11} />
       <AppText variant="micro" tone="secondary">
         {rating.toFixed(1)}
       </AppText>

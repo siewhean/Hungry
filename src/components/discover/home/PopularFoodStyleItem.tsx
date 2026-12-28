@@ -11,6 +11,7 @@ import type { PopularFoodStyle } from "@/features/discover/popularFoodStyles";
 import { confirmHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 export type PopularFoodStyleItemData = PopularFoodStyle & {
   dish: DishDetail | undefined;
@@ -134,7 +135,7 @@ function FoodStyleButton({
               borderColor: palette.border,
             }}
           >
-            <AppSymbol name="rating" size={14} color={palette.starStroke} />
+            <RatingStar size={14} />
           </View>
         ) : showPinHint ? (
           // Edit mode: a greyed-out star on every dish that is not a favourite yet.

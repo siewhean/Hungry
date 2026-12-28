@@ -44,12 +44,12 @@ async function actions(props: { isOwn?: boolean; review?: object } = {}) {
   return { changes, id, view };
 }
 
-test("share is on the left and like on the right", async () => {
+test("share, save the dish, then like at the right end", async () => {
   const { view } = await actions();
   const labels = Array.from(view.container.querySelectorAll("[aria-label]")).map((node) =>
     node.getAttribute("aria-label"),
   );
-  assert.deepEqual(labels, ["Share Emma's review", "Like Emma's review"]);
+  assert.deepEqual(labels, ["Share Emma's review", "Save Katong Laksa", "Like Emma's review"]);
 });
 
 test("a like is saved, counted and told to the list", async () => {

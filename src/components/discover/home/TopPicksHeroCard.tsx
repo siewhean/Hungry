@@ -19,6 +19,7 @@ import type { Bite } from "@/lib/services/types";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 interface TopPicksHeroCardProps {
   mealLabel: string;
@@ -251,7 +252,7 @@ export function TopPicksHeroCard({
             </AppText>
             {hero.rating > 0 ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: 3 }}>
-                <AppSymbol name="rating" size={14} color={palette.ratingStar} />
+                <RatingStar size={14} />
                 <AppText variant="bodySmallBold">{` ${hero.rating.toFixed(1)}`}</AppText>
               </View>
             ) : null}

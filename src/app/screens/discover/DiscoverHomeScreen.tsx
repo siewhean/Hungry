@@ -224,6 +224,7 @@ import {
 import { putFavouritesFirst } from "@/features/discover/favouriteOrder";
 import { POPULAR_FOOD_STYLES } from "@/features/discover/popularFoodStyles";
 import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 /** Home suggests people until you follow this many. */
 const HOME_PEOPLE_FOLLOW_THRESHOLD = 5;
@@ -2398,7 +2399,7 @@ export function DiscoverHomeScreen({
             <Badge
               label={topDish.rating.toFixed(1)}
               accessibilityLabel={`Rated ${topDish.rating.toFixed(1)}`}
-              icon={() => <AppSymbol name="rating" size={11} color={palette.ratingStar} />}
+              icon={() => <RatingStar size={11} />}
               style={{ flexShrink: 0 }}
             />
           ) : null}

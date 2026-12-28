@@ -9,7 +9,7 @@ import { DishReviewsScreen } from "@/app/screens/detail/DishReviewsScreen";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { noteReviewWritten } from "@/features/review/reviewWrites";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
-import type { RecentReviewFeedEntry } from "@/lib/services/types";
+import type { RecentReviewFeedEntry, SortedReviewsOptions } from "@/lib/services/types";
 import { cleanup, createFakeNavigation, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 import type { DishDetail, Review } from "@/types/domain";
@@ -52,6 +52,13 @@ function stubPage(reviews: Review[], hasMore = false) {
   stub(getHungryService().reviews, "listRecentReviewsPage", async () => ({
     entries: reviews.map((entry) => ({ review: entry }) as RecentReviewFeedEntry),
     hasMore,
+  }));
+  // As a server without the sorting function answers: the newest ones, unsorted.
+  stub(getHungryService().reviews, "listSortedReviewsPage", async () => ({
+    entries: reviews.map((entry) => ({ review: entry }) as RecentReviewFeedEntry),
+    hasMore,
+    nextOffset: reviews.length,
+    complete: false,
   }));
 }
 
@@ -127,7 +134,7 @@ test("a sort or photo filter over part of the reviews says how far it reaches", 
   const view = await open();
   const partial = /From the newest 2 reviews\. Show more to add older ones\./;
   assert.doesNotMatch(view.text(), partial, "newest first is right as it is");
-  await view.press(view.findByLabel("Sort by lowest"));
+  await view.press(view.findByLabel("Sort by most helpful"));
   assert.match(view.text(), partial);
   await view.press(view.findByLabel("Sort by newest"));
   await view.press(view.findByLabel("Only reviews with photos"));
@@ -138,8 +145,62 @@ test("a sort or photo filter over part of the reviews says how far it reaches", 
 test("with every review loaded the sort needs no note", async () => {
   stubPage([review("a"), review("b", { rating: 2 })]);
   const view = await open();
-  await view.press(view.findByLabel("Sort by lowest"));
+  await view.press(view.findByLabel("Sort by most helpful"));
   assert.doesNotMatch(view.text(), /From the newest/);
+});
+
+test("a server that sorts is asked over every review, and its order stands", async () => {
+  stubPage([review("a"), review("b")], true);
+  const asked: SortedReviewsOptions[] = [];
+  stub(getHungryService().reviews, "listSortedReviewsPage", async (options) => {
+    asked.push(options);
+    return {
+      entries: [review("old", { helpfulCount: 9 }), review("a")].map(
+        (entry) => ({ review: entry }) as RecentReviewFeedEntry,
+      ),
+      hasMore: false,
+      nextOffset: 2,
+      complete: true,
+    };
+  });
+  const view = await open();
+  await view.press(view.findByLabel("Sort by most helpful"));
+  assert.equal(asked[0].sort, "liked");
+  assert.equal(asked[0].dishId, dish.id);
+  assert.equal(asked[0].writtenOnly, true);
+  assert.match(view.text(), /Review old.*Review a/);
+  assert.doesNotMatch(view.text(), /From the newest/);
+});
+
+test("from six ratings each star has a bar, and a tap reads only those reviews", async () => {
+  stubPage([review("a"), review("b", { rating: 1 })], true);
+  stub(getHungryService().reviews, "getDishRatingBars", async () => [1, 0, 0, 90, 29]);
+  const asked: (number | undefined)[] = [];
+  stub(getHungryService().reviews, "listSortedReviewsPage", async ({ stars }) => {
+    asked.push(stars);
+    return {
+      entries: [{ review: review("b", { rating: 1 }) } as RecentReviewFeedEntry],
+      hasMore: false,
+      nextOffset: 1,
+      complete: true,
+    };
+  });
+  const view = await open();
+  assert.ok(view.findByLabel("4 stars, 90 ratings"));
+  assert.equal(view.findByLabel("2 stars, 0 ratings")?.getAttribute("aria-disabled"), "true");
+  await view.press(view.findByLabel("1 star, 1 rating"));
+  assert.deepEqual(asked, [1]);
+  assert.ok(!view.findByText("Review a"));
+  assert.ok(view.findByText("Review b"));
+  await view.press(view.findByLabel("Only 1 star reviews"));
+  assert.ok(view.findByText("Review a"), "every review again");
+});
+
+test("with a handful of ratings the score stands without bars", async () => {
+  stubPage([review("a"), review("b")]);
+  stub(getHungryService().reviews, "getDishRatingBars", async () => [0, 0, 0, 2, 0]);
+  const view = await open();
+  assert.ok(!view.findByTestId("dish-rating-bars"));
 });
 
 test("a failed dish read never shows the loaded reviews as the rating total", async () => {

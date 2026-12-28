@@ -7,6 +7,7 @@ import { formatRelativeDate } from "@/features/profile/relativeDate";
 import type { ReviewDishInfo } from "@/features/profile/useReviewDishDetails";
 import { useHungryTheme } from "@/theme";
 import type { Review } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 type ProfileReviewCardProps = {
   review: Review;
@@ -100,7 +101,7 @@ export function ProfileReviewCard({
             {rating ? (
               <>
                 {/* A drawn star in the darker amber: the yellow glyph was 1.6:1 on white. */}
-                <AppSymbol name="rating" size={13} color={palette.starStroke} />
+                <RatingStar size={13} />
                 <AppText variant="bodySmall" tone="secondary">
                   {rating}
                 </AppText>

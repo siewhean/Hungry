@@ -1,13 +1,15 @@
 import type { Review } from "@/types/domain";
 
-export type ReviewSort = "newest" | "helpful" | "highest" | "lowest";
+export type ReviewSort = "newest" | "helpful";
 
+/** Lowest and highest are the star bars: a tap on 1 star reads the 1 star reviews. */
 export const REVIEW_SORT_OPTIONS: readonly { id: ReviewSort; label: string }[] = [
   { id: "newest", label: "Newest" },
   { id: "helpful", label: "Most helpful" },
-  { id: "highest", label: "Highest" },
-  { id: "lowest", label: "Lowest" },
 ];
+
+/** Fewer ratings than this and bars say less than the score does. */
+export const MIN_RATINGS_FOR_BARS = 6;
 
 /** Fewer written reviews than this and a bar chart or a "most mentioned" list says nothing. */
 export const MIN_REVIEWS_FOR_SUMMARY = 3;
@@ -36,24 +38,19 @@ export function sortReviews(reviews: readonly Review[], sort: ReviewSort): Revie
   const compare: Record<ReviewSort, (a: Review, b: Review) => number> = {
     newest: byNewest,
     helpful: (a, b) => (b.helpfulCount ?? 0) - (a.helpfulCount ?? 0) || byNewest(a, b),
-    highest: (a, b) => b.rating - a.rating || byNewest(a, b),
-    lowest: (a, b) => {
-      const aUnrated = a.rating <= 0;
-      const bUnrated = b.rating <= 0;
-      if (aUnrated !== bUnrated) return aUnrated ? 1 : -1;
-      return a.rating - b.rating || byNewest(a, b);
-    },
   };
   return [...reviews].sort(compare[sort]);
 }
 
 export function filterReviews(
   reviews: readonly Review[],
-  filter: { withPhotos: boolean },
+  filter: { withPhotos: boolean; stars?: number | null },
 ): Review[] {
-  return filter.withPhotos
-    ? reviews.filter((review) => (review.photos?.length ?? 0) > 0)
-    : [...reviews];
+  return reviews.filter(
+    (review) =>
+      (!filter.withPhotos || (review.photos?.length ?? 0) > 0) &&
+      (!filter.stars || Math.round(review.rating) === filter.stars),
+  );
 }
 
 /** The star histogram and the most used tags of the written reviews on screen. */

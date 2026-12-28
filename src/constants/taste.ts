@@ -213,6 +213,9 @@ export const REVIEW_EDITOR_TAGS = [
   ...REVIEW_VALUE_TAGS,
 ];
 
+/** The tags the editor shows before "More": the ones people reach for first. */
+export const REVIEW_QUICK_TAGS = ["Shiok", "Wok Hei", "Lemak", "Crispy", "QQ", "Spicy", "Rich"];
+
 export type ReviewTagIconKey =
   | "tasteSpicy"
   | "tasteSavoury"

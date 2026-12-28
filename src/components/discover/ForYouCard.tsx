@@ -1,6 +1,6 @@
 import { useLayoutEffect } from "react";
 import { Pressable, View } from "react-native";
-import { Bookmark, Star, Store } from "@/components/ui/appSymbolIcons";
+import { Bookmark, Store } from "@/components/ui/appSymbolIcons";
 
 import { AccessibleImage, AppText, Badge, NumericText } from "@/components/ui";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
@@ -8,6 +8,7 @@ import type { ForYouPick } from "@/features/discover/mallMode";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { useRailPress } from "@/components/ui/railPress";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 interface ForYouCardProps {
   pick: ForYouPick;
@@ -139,13 +140,7 @@ export function ForYouCard({
             ) : null}
             {dish.reviewCount > 0 ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol
-                  name="star.fill"
-                  fallback={Star}
-                  filled
-                  size={15}
-                  color={palette.starStroke}
-                />
+                <RatingStar size={15} />
                 <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
                 <AppText variant="bodySmall" tone="secondary">
                   ({dish.reviewCount})

@@ -135,6 +135,9 @@ import type {
   ListRecentReviewsOptions,
   RecentReviewFeedEntry,
   RecentReviewFeedPage,
+  DishRatingBars,
+  SortedReviewsOptions,
+  SortedReviewsPage,
   MerchantClaimStatus,
 } from "@/lib/services/types";
 import type {
@@ -1694,6 +1697,83 @@ async function fetchRecentReviewsPage(
     requireCurrentCatalogScope(scope);
     return page;
   });
+}
+
+/**
+ * Reviews sorted and filtered by the server. A backend without the function gets the newest
+ * reviews of the same people and dish instead, marked incomplete: the screen sorts those.
+ */
+async function fetchSortedReviewsPage(options: SortedReviewsOptions): Promise<SortedReviewsPage> {
+  const client = requireSupabaseClient();
+  const limit = Math.min(Math.max(Math.floor(options.limit ?? 30), 1), 100);
+  const offset = Math.max(Math.floor(options.offset ?? 0), 0);
+  const scope = catalogRequestScope();
+  const { data, error } = await client.rpc("get_review_feed_sorted", {
+    p_scope: options.scope ?? "everyone",
+    p_sort: options.sort ?? "newest",
+    p_food: options.food,
+    p_place: options.place,
+    p_dish_id: options.dishId,
+    p_stars: options.stars,
+    p_with_photos: options.withPhotos ?? false,
+    p_written_only: options.writtenOnly ?? false,
+    p_latitude: options.near?.latitude,
+    p_longitude: options.near?.longitude,
+    p_within_meters: options.withinMeters,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  requireCurrentCatalogScope(scope);
+  if (error && !isMissingBackendObjectError(error)) throw error;
+  if (!error) {
+    const page = await mapReviewFeedRpcPage(client, data, { withPhotos: options.withPhotos });
+    requireCurrentCatalogScope(scope);
+    const rawCount = asNumber((data as Row | null)?.raw_count) ?? page.entries.length;
+    return {
+      entries: page.entries,
+      hasMore: page.hasMore,
+      nextOffset: offset + rawCount,
+      complete: true,
+    };
+  }
+
+  let query = client
+    .from("reviews")
+    .select(REVIEW_FEED_COLUMNS)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (options.dishId) query = query.eq("dish_id", options.dishId);
+  if (options.scope === "following") {
+    const viewerId = await getCurrentSupabaseUserId();
+    const { data: follows, error: followsError } = viewerId
+      ? await client
+          .from("follows")
+          .select("followee_id")
+          .eq("follower_id", viewerId)
+          .eq("status", "approved")
+          // The ids go in the address of the next request, which has a length limit.
+          .order("approved_at", { ascending: false })
+          .limit(100)
+      : { data: [], error: null };
+    if (followsError) throw followsError;
+    const ids = ((follows ?? []) as Row[]).flatMap((row) => asString(row.followee_id) ?? []);
+    if (ids.length === 0) {
+      return { entries: [], hasMore: false, nextOffset: offset, complete: true };
+    }
+    query = query.in("user_id", ids);
+  }
+  const { data: rows, error: rowsError } = await query;
+  if (rowsError) throw rowsError;
+  const reviewRows = (rows ?? []) as unknown as Row[];
+  const entries = await buildRecentReviewEntries(client, reviewRows);
+  requireCurrentCatalogScope(scope);
+  return {
+    entries,
+    hasMore: reviewRows.length >= limit,
+    nextOffset: offset + reviewRows.length,
+    complete: false,
+  };
 }
 
 async function fetchRecentReviewsPageWithoutRpc(
@@ -4652,6 +4732,26 @@ export const supabaseService: HungryService = {
       return mapSupabaseReviewRows(client, data as Row[]);
     },
 
+    async getMyRatings() {
+      const userId = await getCurrentSupabaseUserId();
+      if (!userId) return {};
+      const { data, error } = await requireSupabaseClient()
+        .from("reviews")
+        .select("dish_id,rating")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      const ratings: Record<string, number> = {};
+      for (const row of (data ?? []) as Row[]) {
+        const dishId = asString(row.dish_id);
+        const rating = Number(row.rating);
+        // Newest first, so the first one seen is the one that counts.
+        if (dishId && rating > 0 && !(dishId in ratings)) ratings[dishId] = rating;
+      }
+      return ratings;
+    },
+
     async getUserReviews(userId, page) {
       const client = requireSupabaseClient();
       const viewerId = await getCurrentSupabaseUserId();
@@ -4937,6 +5037,20 @@ export const supabaseService: HungryService = {
       }
       if (error) throw error;
       return mapReviewFeedRpcPage(client, data, { withPhotos });
+    },
+
+    async listSortedReviewsPage(options) {
+      return fetchSortedReviewsPage(options);
+    },
+
+    async getDishRatingBars(dishId) {
+      const { data, error } = await requireSupabaseClient().rpc("get_dish_rating_bars", {
+        p_dish_id: dishId,
+      });
+      if (isMissingBackendObjectError(error)) return undefined;
+      if (error) throw error;
+      const bars = Array.isArray(data) ? data.map((count) => asNumber(count) ?? 0) : [];
+      return bars.length === 5 ? (bars as DishRatingBars) : undefined;
     },
 
     async getReviewById(reviewId) {
@@ -9322,6 +9436,24 @@ export const supabaseService: HungryService = {
       return (data || []).map((row) => mapChecklistItem(row as Row));
     },
 
+    async getChecklistItemsForChecklists(checklistIds: string[]) {
+      const ids = [...new Set(checklistIds)];
+      if (ids.length === 0) return {};
+      const client = requireSupabaseClient();
+      const { data, error } = await client
+        .from("checklist_items")
+        .select("*")
+        .in("checklist_id", ids)
+        .order("position", { ascending: true });
+      if (error) throw error;
+      const byList: Record<string, ChecklistItem[]> = Object.fromEntries(ids.map((id) => [id, []]));
+      for (const row of data || []) {
+        const item = mapChecklistItem(row as Row);
+        byList[item.checklistId]?.push(item);
+      }
+      return byList;
+    },
+
     async updateChecklistItem(id: string, updates: any) {
       const client = getSupabaseClient();
       if (!client) throw new Error("Supabase client not initialized");
@@ -9560,6 +9692,23 @@ export const supabaseService: HungryService = {
       if (error) throw error;
       const items = (data || []).map((row) => mapPortfolioItem(row as unknown as Row));
       return attachPortfolioPrivateNotes(client, portfolioId, items);
+    },
+
+    async getPortfolioOwnerNames(ownerIds: string[]) {
+      const ids = [...new Set(ownerIds)];
+      if (ids.length === 0) return {};
+      const { data, error } = await requireSupabaseClient()
+        .from("public_profiles")
+        .select("id,display_name")
+        .in("id", ids);
+      if (error) throw error;
+      return Object.fromEntries(
+        ((data ?? []) as Row[]).flatMap((row) => {
+          const id = asString(row.id);
+          const name = asString(row.display_name)?.trim();
+          return id && name ? [[id, name]] : [];
+        }),
+      );
     },
 
     async getPortfolioItemsForPortfolios(portfolioIds: string[]) {

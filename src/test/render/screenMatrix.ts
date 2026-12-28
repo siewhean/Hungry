@@ -860,12 +860,6 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     expect: /Hungry Wheel/,
   },
   {
-    name: "WheelSpinScreen",
-    file: "src/app/screens/wheel/WheelSpinScreen.tsx",
-    scenario: "user",
-    expect: /This wheel has ended/,
-  },
-  {
     name: "TasteEvalLabScreen",
     file: "src/app/screens/dev/TasteEvalLabScreen.tsx",
     scenario: "user",

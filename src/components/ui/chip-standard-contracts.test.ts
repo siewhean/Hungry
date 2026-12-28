@@ -22,6 +22,7 @@ const NOT_CHIPS: Record<string, string> = {
   "components/map/MapSurface.tsx": "map pin",
   "components/map/MapSurface.web.tsx": "map pin",
   "components/review/ReviewFeedCard.tsx": "round icon mark",
+  "components/saved/SpinSavedPill.tsx": "floating button",
   "components/share/ReviewShareCard.tsx": "picture made for sharing, drawn to its own scale",
   "components/social/FeedPostCard.tsx": "follow button",
   "components/social/FollowPillButton.tsx": "follow button",

@@ -36,7 +36,8 @@ import {
   type RankingDraft,
 } from "@/features/foodRanking/rankingDraft";
 import { useDraftGuard } from "@/features/foodRanking/useDraftGuard";
-import { loadDishesOfFood, refreshFoodRankings } from "@/features/foodRanking/useFoodRankings";
+import { loadDishesOfFood } from "@/features/foodRanking/dishesOfFood";
+import { refreshFoodRankings } from "@/features/foodRanking/useFoodRankings";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { successHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";

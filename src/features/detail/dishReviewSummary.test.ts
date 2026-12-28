@@ -44,14 +44,6 @@ test("each sort orders the same reviews differently and never mutates the input"
     sortReviews(reviews, "helpful").map((entry) => entry.id),
     ["b", "a", "c", "d"],
   );
-  assert.deepEqual(
-    sortReviews(reviews, "highest").map((entry) => entry.id),
-    ["d", "a", "c", "b"],
-  );
-  assert.deepEqual(
-    sortReviews(reviews, "lowest").map((entry) => entry.id),
-    ["b", "c", "d", "a"],
-  );
   assert.equal(reviews.map((entry) => entry.id).join(), before);
 });
 
@@ -61,6 +53,15 @@ test("With photos keeps only reviews that have photos", () => {
     ["b"],
   );
   assert.equal(filterReviews(reviews, { withPhotos: false }).length, 4);
+});
+
+test("a tapped star keeps only the reviews with that many stars", () => {
+  assert.deepEqual(
+    filterReviews(reviews, { withPhotos: false, stars: 5 }).map((entry) => entry.id),
+    ["a", "d"],
+  );
+  assert.deepEqual(filterReviews(reviews, { withPhotos: true, stars: 5 }), []);
+  assert.equal(filterReviews(reviews, { withPhotos: false, stars: null }).length, 4);
 });
 
 test("the summary counts stars and lists tags several diners used", () => {

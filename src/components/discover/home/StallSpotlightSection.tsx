@@ -18,6 +18,7 @@ import {
 } from "@/features/discover/stallSpotlight";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail, VenueSummary } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 const CARD_HEIGHT_RATIO = 1.23;
 const VISIBLE_DISHES = 3;
@@ -245,7 +246,7 @@ export function StallSpotlightCard({
             </AppText>
             {rating ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
-                <AppSymbol name="rating" size={12} color={palette.starFill} />
+                <RatingStar size={12} />
                 <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
                   {rating}
                 </AppText>

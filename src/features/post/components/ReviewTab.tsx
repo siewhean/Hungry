@@ -1,6 +1,6 @@
 import React from "react";
 import { View, StyleSheet, Switch } from "react-native";
-import { Star, Sparkles, MessageSquare } from "@/components/ui/appSymbolIcons";
+import { Sparkles, MessageSquare } from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
 import { AppText, Chip, Input } from "@/components/ui";
 import { StarRating } from "@/components/review";
@@ -8,6 +8,7 @@ import { useHungryTheme } from "@/theme";
 import { useComposerStore } from "../useComposerStore";
 import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore";
 import { spacing, semanticSpacing } from "@/theme/tokens";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 const HASHTAG_SUGGESTIONS = [
   "#singaporefood",
@@ -72,7 +73,7 @@ export function ReviewTab() {
             marginBottom: semanticSpacing.componentGap,
           }}
         >
-          <Star size={18} color={palette.starStroke} fill={palette.starFill} />
+          <RatingStar size={18} />
           <AppText variant="bodyBold">Overall rating</AppText>
         </View>
         <StarRating value={rating} onChange={setRating} editable fullWidth />

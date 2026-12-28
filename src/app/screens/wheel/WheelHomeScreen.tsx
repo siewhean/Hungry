@@ -51,7 +51,7 @@ export function WheelHomeScreen({ navigation, route }: Props) {
         undefined,
         useProfileStore.getState().profile.dietaryPreferences,
       );
-      navigation.replace("WheelLobby", { partyId: party.id });
+      navigation.replace("WheelLobby", { partyId: party.id, fill: route.params?.fill });
     } catch (error) {
       reportError(error, { screen: "WheelHome", action: "create_party" });
       setCreateError(

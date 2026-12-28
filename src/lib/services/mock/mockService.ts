@@ -7,7 +7,9 @@
  * Swap: replace `hungryService` export with a Supabase adapter when ready.
  */
 
+import { getDistanceMetersFromCoordinates } from "@/lib/geo/distance";
 import { getFloorPlan } from "@/lib/geo/floorPlans";
+import { sortReviewItems } from "@/features/review/reviewSort";
 import {
   MOCK_WRONG_EMAIL_CODE,
   getMockCodeSendFailure,
@@ -84,6 +86,7 @@ import type {
   SubmitReviewInput,
   ListRecentReviewsOptions,
   RecentReviewFeedEntry,
+  DishRatingBars,
 } from "@/lib/services/types";
 import { ACCOUNT_DELETION_GRACE_DAYS } from "@/lib/services/types";
 import type {
@@ -2176,6 +2179,11 @@ export const hungryService: HungryService = {
       );
     },
 
+    async getMyRatings() {
+      // Mock reviews live on the phone (useProfileStore.reviewEntries), so there is nothing to read.
+      return resolve({});
+    },
+
     async getUserReviews(_userId, page) {
       // Another user's profile: only reviews written by that account, like the Supabase read.
       const own = _userId === _profile.id;
@@ -2328,6 +2336,62 @@ export const hungryService: HungryService = {
         hasMore: matching.length > limit,
         nextCursor: last ? { before: last.review.createdAt, beforeId: last.review.id } : undefined,
       });
+    },
+
+    async listSortedReviewsPage(options) {
+      const limit = Math.min(Math.max(Math.floor(options.limit ?? 30), 1), 100);
+      const offset = Math.max(options.offset ?? 0, 0);
+      const same = (left: string | undefined, right: string | undefined) =>
+        left?.trim().toLowerCase() === right?.trim().toLowerCase();
+      const dishById = new Map(dishes.map((dish) => [dish.id, dish]));
+      const buildingOf = (entry: RecentReviewFeedEntry) =>
+        buildings.find((building) => building.id === dishById.get(entry.dishId)?.buildingId);
+      const metersOf = (entry: RecentReviewFeedEntry) =>
+        options.near
+          ? getDistanceMetersFromCoordinates(options.near, buildingOf(entry)?.coordinate)
+          : undefined;
+      const matching = listMockRecentReviews({
+        dishIds: options.dishId ? [options.dishId] : undefined,
+        withPhotos: options.withPhotos,
+      }).filter((entry) => {
+        const { review } = entry;
+        if (options.scope === "following" && !_userFollows.has(review.authorId ?? "")) return false;
+        if (options.stars && Math.round(review.rating) !== options.stars) return false;
+        if (options.writtenOnly && !review.text.trim() && review.photos.length === 0) return false;
+        if (
+          options.food &&
+          !same(dishById.get(entry.dishId)?.foodTypeTag, options.food) &&
+          !same(entry.dishName, options.food)
+        ) {
+          return false;
+        }
+        if (options.place && !same(buildingOf(entry)?.name, options.place)) return false;
+        const meters = metersOf(entry);
+        return !options.withinMeters || (meters !== undefined && meters <= options.withinMeters);
+      });
+      const entries = sortReviewItems(matching, options.sort ?? "newest", metersOf).slice(
+        offset,
+        offset + limit,
+      );
+      return resolve({
+        entries,
+        hasMore: matching.length > offset + entries.length,
+        nextOffset: offset + entries.length,
+        complete: true,
+      });
+    },
+
+    async getDishRatingBars(dishId) {
+      const bars: DishRatingBars = [0, 0, 0, 0, 0];
+      const counted = new Set<string>();
+      for (const { review } of listMockRecentReviews({ dishIds: [dishId] })) {
+        const author = review.authorId ?? review.id;
+        const star = Math.round(review.rating);
+        if (star < 1 || star > 5 || counted.has(author)) continue;
+        counted.add(author);
+        bars[star - 1] += 1;
+      }
+      return resolve(bars);
     },
 
     async getReviewById(reviewId) {
@@ -4690,6 +4754,26 @@ export const hungryService: HungryService = {
       );
     },
 
+    async getChecklistItemsForChecklists(checklistIds: string[]) {
+      const own = new Set(
+        _checklists.filter((entry) => entry.userId === _profile.id).map((entry) => entry.id),
+      );
+      return resolve(
+        Object.fromEntries(
+          [...new Set(checklistIds)]
+            .filter((id) => own.has(id))
+            .map((id) => [
+              id,
+              clone(
+                _checklistItems
+                  .filter((item) => item.checklistId === id)
+                  .sort((left, right) => left.position - right.position),
+              ),
+            ]),
+        ),
+      );
+    },
+
     async updateChecklistItem(id: string, updates: Partial<ChecklistItemCreateInput>) {
       const updatedAt = new Date().toISOString();
       let updatedChecklistId: string | undefined;
@@ -5076,6 +5160,17 @@ export const hungryService: HungryService = {
             .filter((item) => item.portfolioId === portfolioId)
             .sort((left, right) => left.position - right.position)
             .map((item) => (canReadPrivateNotes ? item : { ...item, privateNotes: undefined })),
+        ),
+      );
+    },
+
+    async getPortfolioOwnerNames(ownerIds: string[]) {
+      return resolve(
+        Object.fromEntries(
+          [...new Set(ownerIds)].flatMap((id) => {
+            const name = id === _profile.id ? _profile.displayName : findMockPerson(id).displayName;
+            return name ? [[id, name]] : [];
+          }),
         ),
       );
     },

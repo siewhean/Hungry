@@ -30,6 +30,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import type { Bite } from "@/lib/services/types";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 export function DiscoverRailBadge({
   label,
@@ -203,7 +204,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
             ) : null}
             {(variant !== "price" || compact) && hasRating ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol name="rating" size={12} color={palette.ratingStar} />
+                <RatingStar size={12} />
                 <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
                   {bite.rating.toFixed(1)}
                 </AppText>

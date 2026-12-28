@@ -6,7 +6,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  StyleSheet,
   View,
   type LayoutChangeEvent,
   type ScrollView,
@@ -17,13 +16,6 @@ import type {
 } from "@react-navigation/native-stack";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, {
-  Easing,
-  FadeIn,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
 
 import {
   AccessibleImage,
@@ -36,10 +28,8 @@ import {
   GlassSurface,
   Input,
   Screen,
-  ChipGroup,
   FeedErrorBoundary,
   Skeleton,
-  useChipInk,
 } from "@/components/ui";
 import {
   MediaPicker,
@@ -47,9 +37,7 @@ import {
   TasteRatingInput,
   nearestTasteRatingLevel,
 } from "@/components/review";
-import { ReviewPortfolioSection } from "@/components/foodPortfolio/ReviewPortfolioSection";
-import { loadPortfolioPicks } from "@/features/foodPortfolio/foodPortfolioLoaders";
-import { refreshFoodRankings } from "@/features/foodRanking/useFoodRankings";
+import { ReviewSettingsCard } from "@/components/review/ReviewSettingsCard";
 import { loadPostPoints } from "@/features/foodPortfolio/postAnnouncement";
 import { usePointsScoreBar } from "@/features/leaderboard/pointsScoreBar";
 import { TRENDING_MUSIC } from "@/features/review/musicData";
@@ -57,16 +45,15 @@ import {
   NEUTRAL_TASTE_VECTOR,
   REVIEW_EDITOR_TAGS,
   REVIEW_MAX_TAGS,
+  REVIEW_QUICK_TAGS,
   REVIEW_TAG_META,
   TASTE_DIMENSIONS,
 } from "@/constants/taste";
 import { perceivedTasteLevel, standardTasteRating } from "@/features/detail/perceivedTaste";
 import { reportError } from "@/lib/monitoring/reportError";
-import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic, tapHaptic } from "@/lib/haptics";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
-import type { Bite } from "@/lib/services/types";
 import { useChoiceSheetStore } from "@/store/useChoiceSheetStore";
 import { useReviewDraftHydrated, useReviewDraftStore } from "@/store/useReviewDraftStore";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
@@ -102,29 +89,9 @@ import type { ReviewStackParamList, RootStackParamList } from "@/app/navigation/
 import type { DishDetail, TasteKey } from "@/types/domain";
 import { noteReviewWritten } from "@/features/review/reviewWrites";
 
-/** The optional fold opens and closes in 200ms: the chevron turns and the content fades in. */
-
 /** One composer: with the Food Portfolio on, writing a review is adding a dish. */
 function editorTitle(): string {
   return "Review";
-}
-const FOLD_MS = 200;
-function FoldChevron({ open, color }: { open: boolean; color: string }) {
-  const reduceMotion = useReduceMotion();
-  const turn = useSharedValue(open ? 1 : 0);
-  useEffect(() => {
-    turn.value = reduceMotion
-      ? open
-        ? 1
-        : 0
-      : withTiming(open ? 1 : 0, { duration: FOLD_MS, easing: Easing.bezier(0.23, 1, 0.32, 1) });
-  }, [open, reduceMotion, turn]);
-  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 180}deg` }] }));
-  return (
-    <Animated.View style={style}>
-      <AppSymbol name="chevronDown" size={20} color={color} />
-    </Animated.View>
-  );
 }
 
 type Props = NativeStackScreenProps<ReviewStackParamList, "ReviewMain">;
@@ -137,10 +104,8 @@ const reviewMusicEnabled = false;
 const reviewVideoEnabled = false;
 
 export function ReviewScreen({ navigation, route }: Props) {
-  const reduceMotion = useReduceMotion();
   const repository = getDataRepository();
   const { palette, radii, spacing } = useHungryTheme();
-  const chipInk = useChipInk();
   const insets = useSafeAreaInsets();
   // The editor is mounted under the root stack and under the Profile stack;
   // navigate() bubbles up to whichever navigator owns AuthStack.
@@ -187,7 +152,7 @@ export function ReviewScreen({ navigation, route }: Props) {
   // Server results for the query that has stopped changing; null = use the cached catalog.
   const [serverRows, setServerRows] = useState<{ query: string; rows: PickerRow[] } | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [tasteOpen, setTasteOpen] = useState(false);
+  const [allTagsShown, setAllTagsShown] = useState(false);
   const [zoneDishes, setZoneDishes] = useState<DishDetail[]>([]);
   const recentDishIds = useProfileStore((state) => state.profile.reviewedDishIds);
   const savedDishIds = useProfileStore((state) => state.profile.favouriteDishIds);
@@ -254,33 +219,15 @@ export function ReviewScreen({ navigation, route }: Props) {
     ) as Partial<Record<TasteKey, number>>;
   }, [selectedDish?.tasteVector, userTasteVector]);
   // "Add a dish": the dish also goes in your Food Portfolio diary (on by default), Public or
-  // Only me, and can be made your best of its dish type.
+  // Only me. From the third dish of a food the confirmation then offers it a medal.
   const [addToPortfolio, setAddToPortfolio] = useState(FEATURE_FLAGS.foodPortfolioEnabled);
   // Kept with the draft: reopening a saved "Only me" review must not make it public.
   const entryVisibility = useReviewDraftStore((state) => state.entryVisibility);
   const setEntryVisibility = useReviewDraftStore((state) => state.setEntryVisibility);
-  const [makeBest, setMakeBest] = useState(false);
-  const portfolioOn = FEATURE_FLAGS.foodPortfolioEnabled && addToPortfolio;
-  const profileId = useProfileStore((state) => state.profile.id);
+  // Only me is kept in the Food Portfolio alone, so it never goes out as a public review.
+  const portfolioOn =
+    FEATURE_FLAGS.foodPortfolioEnabled && (addToPortfolio || entryVisibility === "private");
   const dishFoodType = selectedDish?.foodTypeTag?.trim() || undefined;
-  // Your current best of this dish type, so the switch can say what it replaces.
-  const [currentBest, setCurrentBest] = useState<{
-    foodType: string;
-    post: Pick<Bite, "dishName" | "venueName"> | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!portfolioOn || !dishFoodType || !profileId) return undefined;
-    let cancelled = false;
-    void loadPortfolioPicks(profileId).then((picks) => {
-      if (cancelled) return;
-      const best = picks.bests.find((pick) => pick.foodType === dishFoodType)?.post ?? null;
-      setCurrentBest({ foodType: dishFoodType, post: best });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [dishFoodType, portfolioOn, profileId]);
-  const bestOnOffer = portfolioOn && entryVisibility === "public" && Boolean(dishFoodType);
   const selectedVenue = useMemo(
     () => repository.getVenueById(draft.selectedVenueId || selectedDish?.venueId || ""),
     [repository, draft.selectedVenueId, selectedDish?.venueId],
@@ -727,26 +674,10 @@ export function ReviewScreen({ navigation, route }: Props) {
         void loadPostPoints(submitted.portfolioPostId).then((points) => {
           if (points) void usePointsScoreBar.getState().celebrate(points);
         });
-        const madeBest = bestOnOffer && makeBest;
         trackAnalyticsEvent("review_added_to_portfolio", {
           dish_id: selectedDish.id,
           visibility: entryVisibility,
-          made_best: madeBest,
         });
-        if (madeBest) {
-          // The review and entry are saved; a refused pick is reported and can be redone from
-          // the profile, so it never fails the publish.
-          try {
-            await getHungryService().foodPortfolio.setPick(submitted.portfolioPostId, "dish_type");
-            refreshFoodRankings();
-          } catch (error) {
-            reportError(error, { screen: "ReviewScreen", action: "set_best_pick" });
-            useUIStore.getState().showToast({
-              message: "Posted, but we couldn't make it your best. Try again from your profile.",
-              tone: "warning",
-            });
-          }
-        }
       }
 
       // The felt levels go in as the dish's standard levels, undoing this reviewer's palate.
@@ -792,6 +723,13 @@ export function ReviewScreen({ navigation, route }: Props) {
         tags: reviewTags,
         photoUrl: draft.photos[0],
         authorName: useProfileStore.getState().profile.displayName,
+        // Only a public entry of a known food can be ranked.
+        portfolioPostId:
+          withPortfolioEntry && !isPrivateDiaryOnly
+            ? (submitted?.portfolioPostId ?? undefined)
+            : undefined,
+        foodType: dishFoodType,
+        dishImageUrl: selectedDish.imageUrl,
       });
       // Left alone when the person already moved on to another review.
       if (useReviewDraftStore.getState().pendingReviewId === reviewId) resetDraft();
@@ -818,7 +756,7 @@ export function ReviewScreen({ navigation, route }: Props) {
       }
       useUIStore.getState().showToast({
         message: photosOnly
-          ? "Your review is posted, but the photos didn't upload. Tap Publish again to add them."
+          ? "Your review is posted, but the photos didn't upload. Tap Post again to add them."
           : describePublishError(error, "review"),
         tone: "warning",
       });
@@ -853,14 +791,12 @@ export function ReviewScreen({ navigation, route }: Props) {
     );
   }
 
-  const hasWordsOrPhotos = draft.photos.length > 0 || draft.text.trim().length > 0;
-  const isPrivateDiaryPending = portfolioOn && entryVisibility === "private";
   const missingField = firstMissingReviewField(Boolean(selectedDish));
   const publishBlockedReason = missingField?.message;
   const tasteRatedCount = TASTE_DIMENSIONS.filter(
     ({ key }) => typeof feltTaste[key] === "number",
   ).length;
-  const detailCount = draft.selectedTags.length + (typeof draft.recommend === "boolean" ? 1 : 0);
+  const detailCount = tasteRatedCount + (typeof draft.recommend === "boolean" ? 1 : 0);
 
   // Leaves the editor stack (the draft is kept), as Publish does after a success.
   const cancelEditor = () => {
@@ -910,15 +846,12 @@ export function ReviewScreen({ navigation, route }: Props) {
               </View>
             )}
             <View style={{ flex: 1, gap: 2 }}>
-              <AppText variant="bodyBold" numberOfLines={2}>
+              <AppText variant="bodyBold" numberOfLines={1}>
                 {selectedDish.name}
               </AppText>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
-                <AppSymbol name="stall" size={13} color={palette.textSecondary} />
-                <AppText variant="bodySmall" tone="secondary" numberOfLines={1} style={{ flex: 1 }}>
-                  {selectedVenue?.name ?? selectedDish.venueName}
-                </AppText>
-              </View>
+              <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+                {selectedVenue?.name ?? selectedDish.venueName}
+              </AppText>
             </View>
             <Chip
               label="Change"
@@ -958,7 +891,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     <View>
       <MediaPicker
         embedded
-        title="Photo (optional)"
+        title="Photos"
         showCoverBadge={portfolioOn}
         onSelectCoverPhoto={(uri) => {
           selectHaptic();
@@ -977,17 +910,21 @@ export function ReviewScreen({ navigation, route }: Props) {
   );
 
   const ratingSection = (
-    <View style={{ gap: spacing[1.5], alignItems: "center" }} onLayout={rememberSectionY("rating")}>
-      <StarRating value={draft.rating} onChange={setRating} editable showDescriptor centered />
-    </View>
+    <GlassSurface
+      variant="elevated"
+      borderRadius={radii.xl}
+      contentStyle={{ alignItems: "center", padding: spacing[3] }}
+    >
+      <View onLayout={rememberSectionY("rating")}>
+        <StarRating value={draft.rating} onChange={setRating} editable showDescriptor centered />
+      </View>
+    </GlassSurface>
   );
 
   const textSection = (
     <View style={{ gap: spacing[2.5] }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <AppText variant="bodySmallBold" tone="secondary">
-          Your review
-        </AppText>
+        <AppText variant="bodyBold">Your review</AppText>
         <AppText variant="micro" tone="muted">
           {draft.text.length}/{REVIEW_TEXT_MAX_LENGTH}
         </AppText>
@@ -996,12 +933,12 @@ export function ReviewScreen({ navigation, route }: Props) {
         placeholder="Texture, broth, portion, value..."
         accessibilityLabel="Your review"
         multiline
-        numberOfLines={4}
+        numberOfLines={3}
         maxLength={REVIEW_TEXT_MAX_LENGTH}
         value={draft.text}
         onChangeText={setText}
         editable={!isSubmitting}
-        style={{ minHeight: 96 }}
+        style={{ minHeight: 60 }}
       />
     </View>
   );
@@ -1052,35 +989,45 @@ export function ReviewScreen({ navigation, route }: Props) {
     </View>
   ) : null;
 
-  // Every reviewer can tag taste; the tags feed dish taste profiles.
+  // Every reviewer can tag taste; the tags feed dish taste profiles. A few show at first, and a
+  // tag already picked always shows.
+  const shownTags = allTagsShown
+    ? REVIEW_EDITOR_TAGS
+    : REVIEW_EDITOR_TAGS.filter(
+        (tag) => REVIEW_QUICK_TAGS.includes(tag) || draft.selectedTags.includes(tag),
+      );
   const tagsSection = (
-    <View style={{ gap: spacing[3] }}>
+    <View style={{ gap: spacing[1] }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <AppText variant="h3">Taste tags</AppText>
-        <AppText variant="micro" tone="muted">
-          Up to {REVIEW_MAX_TAGS} · {draft.selectedTags.length}/{REVIEW_MAX_TAGS}
-        </AppText>
+        <AppText variant="bodyBold">What stood out?</AppText>
+        {draft.selectedTags.length > 0 ? (
+          <AppText variant="micro" tone="muted">
+            {draft.selectedTags.length}/{REVIEW_MAX_TAGS}
+          </AppText>
+        ) : null}
       </View>
       <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
-        {REVIEW_EDITOR_TAGS.map((tag) => {
-          const selected = draft.selectedTags.includes(tag);
-          const meta = REVIEW_TAG_META[tag];
+        {shownTags.map((tag) => {
+          const hint = REVIEW_TAG_META[tag]?.hint;
           return (
             <Chip
               key={tag}
               accessibilityRole="checkbox"
               label={tag}
-              accessibilityLabel={meta ? `${tag}, ${meta.hint}` : tag}
-              selected={selected}
-              leftIcon={
-                meta ? (
-                  <AppSymbol name={meta.icon} size={14} color={chipInk(selected)} />
-                ) : undefined
-              }
+              accessibilityLabel={hint ? `${tag}, ${hint}` : tag}
+              selected={draft.selectedTags.includes(tag)}
               onPress={() => toggleTag(tag)}
             />
           );
         })}
+        {shownTags.length < REVIEW_EDITOR_TAGS.length ? (
+          <Chip
+            label="More"
+            accessibilityLabel="More tags"
+            onPress={() => setAllTagsShown(true)}
+            rightIcon={<AppSymbol name="chevronDown" size={14} color={palette.text} />}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -1098,83 +1045,37 @@ export function ReviewScreen({ navigation, route }: Props) {
 
   // Optional: how strong each taste felt. Saved as the dish's standard levels.
   const tasteSection = selectedDish ? (
-    <GlassSurface
-      variant="regular"
-      borderRadius={radii.xl}
-      contentStyle={{ padding: spacing[4], gap: spacing[3] }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: tasteOpen }}
-        accessibilityLabel="How did it taste?"
-        onPress={() => setTasteOpen((open) => !open)}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          minHeight: 44,
-          gap: spacing[3],
+    <View style={{ gap: spacing[3] }}>
+      <View style={{ gap: spacing[0.5] }}>
+        <AppText variant="bodyBold">How did it taste?</AppText>
+        <AppText variant="bodySmall" tone="secondary">
+          Dashed rings are our guess for your palate; tap what you tasted.
+        </AppText>
+      </View>
+      <TasteRatingInput
+        values={feltTaste}
+        suggestions={tasteSuggestions}
+        onChange={(key, value) => {
+          if (!selectedDishId) return;
+          selectHaptic();
+          setFeltTaste(selectedDishId, key, value);
         }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3], flex: 1 }}>
-          <View
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: radii.md,
-              backgroundColor: palette.bgSoft,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <AppSymbol name="yourTaste" size={18} color={palette.accentText} />
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <AppText variant="bodyBold">How did it taste?</AppText>
-            <AppText variant="micro" tone="secondary">
-              {tasteRatedCount > 0
-                ? `${tasteRatedCount} of 6 rated`
-                : "Optional · tap to rate flavours"}
-            </AppText>
-          </View>
-        </View>
-        <FoldChevron open={tasteOpen} color={palette.textMuted} />
-      </Pressable>
-      {tasteOpen ? (
-        <Animated.View
-          entering={reduceMotion ? undefined : FadeIn.duration(FOLD_MS)}
-          style={{ gap: spacing[3] }}
-        >
-          <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }} />
-          <AppText variant="bodySmall" tone="secondary">
-            Dashed rings are our guess for your palate; tap what you tasted.
-          </AppText>
-          <TasteRatingInput
-            values={feltTaste}
-            suggestions={tasteSuggestions}
-            onChange={(key, value) => {
-              if (!selectedDishId) return;
-              selectHaptic();
-              setFeltTaste(selectedDishId, key, value);
-            }}
-          />
-          {tasteRatedCount < TASTE_DIMENSIONS.length && tasteSuggestions ? (
-            <Button
-              label="Use our guess for the rest"
-              variant="secondary"
-              size="sm"
-              onPress={handleUseTasteGuess}
-            />
-          ) : null}
-        </Animated.View>
+      />
+      {tasteRatedCount < TASTE_DIMENSIONS.length && tasteSuggestions ? (
+        <Button
+          label="Use our guess for the rest"
+          variant="secondary"
+          size="sm"
+          onPress={handleUseTasteGuess}
+        />
       ) : null}
-    </GlassSurface>
+    </View>
   ) : null;
 
   // Recommend: unanswered until the reviewer picks one.
   const recommendSection = (
     <View style={{ gap: spacing[3] }}>
-      <AppText variant="h3">Would you recommend it?</AppText>
+      <AppText variant="bodyBold">Would you recommend it?</AppText>
       <View style={{ flexDirection: "row", gap: spacing[3] }}>
         <Button
           label="Yes"
@@ -1194,7 +1095,7 @@ export function ReviewScreen({ navigation, route }: Props) {
     </View>
   );
 
-  // The header Publish is the only one; the footer says why it is off and scrolls to the gap.
+  // The header Post is the only one; the footer says why it is off and scrolls to the gap.
   const publishBlockedHint = missingField ? (
     <Pressable
       accessibilityRole="button"
@@ -1220,6 +1121,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         keyboardAvoiding
         title={editorTitle()}
         scroll
+        headerGap={spacing[3]}
         scrollRef={scrollRef}
         headerLeft={
           <CircularGlassButton
@@ -1231,13 +1133,7 @@ export function ReviewScreen({ navigation, route }: Props) {
         }
         headerRight={
           <Button
-            label={
-              hasWordsOrPhotos || isPrivateDiaryPending
-                ? "Publish"
-                : draft.rating > 0
-                  ? "Save rating"
-                  : "I ate this"
-            }
+            label="Post"
             size="sm"
             fullWidth={false}
             onPress={handleSubmit}
@@ -1256,100 +1152,35 @@ export function ReviewScreen({ navigation, route }: Props) {
           <View
             testID="review-editor-fields"
             pointerEvents={isSubmitting ? "none" : "auto"}
-            style={{ gap: spacing[4] }}
+            style={{ gap: spacing[3] }}
           >
             {dishSection}
 
-            <GlassSurface
-              variant="elevated"
-              borderRadius={radii.xl}
-              contentStyle={{ padding: spacing[4], gap: spacing[4] }}
-            >
-              {/* Stars first: the quickest answer. The photo is optional, so it comes last. */}
-              {ratingSection}
-              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }} />
-              {textSection}
-              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }} />
-              {photoSection}
-            </GlassSurface>
-
+            {/* Stars, then what stood out: the quickest answers first. The photo is optional. */}
+            {ratingSection}
+            {tagsSection}
+            {textSection}
+            {photoSection}
             {musicSection}
 
-            {FEATURE_FLAGS.foodPortfolioEnabled && selectedDish ? (
-              <ReviewPortfolioSection
-                enabled={addToPortfolio}
-                onToggle={setAddToPortfolio}
-                visibility={entryVisibility}
-                onVisibilityChange={setEntryVisibility}
-                foodType={dishFoodType}
-                makeBest={makeBest}
-                onMakeBestChange={setMakeBest}
-                currentBest={currentBest?.foodType === dishFoodType ? currentBest?.post : undefined}
-              />
-            ) : null}
-
-            {tasteSection}
-
-            <GlassSurface
-              variant="regular"
-              borderRadius={radii.xl}
-              contentStyle={{ padding: spacing[4], gap: spacing[3] }}
+            <ReviewSettingsCard
+              portfolio={
+                FEATURE_FLAGS.foodPortfolioEnabled && selectedDish
+                  ? {
+                      enabled: addToPortfolio,
+                      onToggle: setAddToPortfolio,
+                      visibility: entryVisibility,
+                      onVisibilityChange: setEntryVisibility,
+                    }
+                  : undefined
+              }
+              detailOpen={detailOpen}
+              onToggleDetail={() => setDetailOpen((open) => !open)}
+              detailCount={detailCount}
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: detailOpen }}
-                accessibilityLabel="Add more detail (optional)"
-                onPress={() => setDetailOpen((open) => !open)}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  minHeight: 44,
-                  gap: spacing[3],
-                }}
-              >
-                <View
-                  style={{ flexDirection: "row", alignItems: "center", gap: spacing[3], flex: 1 }}
-                >
-                  <View
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: radii.md,
-                      backgroundColor: palette.bgSoft,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <AppSymbol name="thumbsUp" size={18} color={palette.textSecondary} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <AppText variant="bodyBold">Tags & verdict</AppText>
-                    <AppText variant="micro" tone="secondary">
-                      {detailCount > 0
-                        ? `${detailCount} selected`
-                        : "Optional · taste tags & recommend"}
-                    </AppText>
-                  </View>
-                </View>
-                <FoldChevron open={detailOpen} color={palette.textMuted} />
-              </Pressable>
-              {detailOpen ? (
-                <Animated.View
-                  entering={reduceMotion ? undefined : FadeIn.duration(FOLD_MS)}
-                  style={{ gap: spacing[4] }}
-                >
-                  <View
-                    style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }}
-                  />
-                  {tagsSection}
-                  <View
-                    style={{ height: StyleSheet.hairlineWidth, backgroundColor: palette.border }}
-                  />
-                  {recommendSection}
-                </Animated.View>
-              ) : null}
-            </GlassSurface>
+              {tasteSection}
+              {recommendSection}
+            </ReviewSettingsCard>
           </View>
         </FeedErrorBoundary>
 

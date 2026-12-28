@@ -111,6 +111,15 @@ function findOption(
   );
 }
 
+/** The quiz's words for noodles, rice and the rest, for the Hungry Wheel's food chips. */
+export const DECIDE_STAPLE_KEYWORDS: Readonly<Record<string, string[] | undefined>> =
+  Object.fromEntries(
+    DECIDE_QUESTIONS.find((question) => question.id === "staple")?.options.map((option) => [
+      option.id,
+      option.keywords,
+    ]) ?? [],
+  );
+
 /** The fields the server search matches keywords on (search_dishes), so both agree. */
 function dishText(dish: DishDetail): string {
   return [
@@ -132,7 +141,7 @@ function matchesKeyword(text: string, keyword: string): boolean {
   return new RegExp(`(^|[^a-z])${keyword}(s|es)?([^a-z]|$)`).test(text);
 }
 
-function matchesKeywords(dish: DishDetail, keywords: string[] | undefined): boolean {
+export function dishMatchesKeywords(dish: DishDetail, keywords: string[] | undefined): boolean {
   if (!keywords?.length) return true;
   const text = dishText(dish);
   return keywords.some((keyword) => matchesKeyword(text, keyword));
@@ -212,9 +221,9 @@ export function applyDecideAnswers(
     else relaxed.push(questionId);
   };
   const cuisine = findOption("cuisine", answers);
-  if (cuisine) apply("cuisine", (dish) => matchesKeywords(dish, cuisine.keywords));
+  if (cuisine) apply("cuisine", (dish) => dishMatchesKeywords(dish, cuisine.keywords));
   const staple = findOption("staple", answers);
-  if (staple) apply("staple", (dish) => matchesKeywords(dish, staple.keywords));
+  if (staple) apply("staple", (dish) => dishMatchesKeywords(dish, staple.keywords));
   const price = findOption("price", answers);
   if (price?.maxPrice !== undefined) {
     const ceiling = price.maxPrice;

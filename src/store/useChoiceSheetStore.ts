@@ -5,6 +5,8 @@ export type ChoiceOption = {
   label: string;
   /** Shown in red, for an action that cannot be undone. */
   destructive?: boolean;
+  /** The one in use now, marked with a tick (a sort). */
+  selected?: boolean;
 };
 
 export type ChoiceRequest = {

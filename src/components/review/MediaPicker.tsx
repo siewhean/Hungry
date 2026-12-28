@@ -130,14 +130,11 @@ export function MediaPicker({
   return (
     <View style={{ gap: embedded ? spacing[3] : spacing[4] }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <AppText
-          variant={embedded ? "bodySmallBold" : "h3"}
-          tone={embedded ? "secondary" : "default"}
-        >
+        <AppText variant={embedded ? "bodyBold" : "h3"}>
           {title ?? (onSetVideo ? "Photos & Reels" : "Photos")}
         </AppText>
         <AppText variant="micro" tone="muted">
-          {photos.length}/{maxPhotos} photos
+          {photos.length}/{maxPhotos}
         </AppText>
       </View>
 
@@ -217,10 +214,11 @@ export function MediaPicker({
             />
             {showCoverBadge && index === 0 ? (
               <Badge
-                label="Portfolio cover"
+                label="Cover"
+                accessibilityLabel="Portfolio cover"
                 tone="photo"
                 numberOfLines={1}
-                style={{ bottom: 8, left: 4, maxWidth: 96, position: "absolute" }}
+                style={{ bottom: 6, left: 4, maxWidth: 80, position: "absolute" }}
               />
             ) : showCoverBadge && onSelectCoverPhoto ? (
               <Chip
@@ -262,17 +260,7 @@ export function MediaPicker({
               },
             ]}
           >
-            <View
-              style={[
-                styles.cameraBadge,
-                { backgroundColor: palette.surface, borderRadius: radii.pill },
-              ]}
-            >
-              <AppSymbol name="camera" size={20} color={palette.accentText} />
-            </View>
-            <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-              Add photo
-            </AppText>
+            <AppSymbol name="camera" size={24} color={palette.accentText} />
           </Pressable>
         )}
       </ScrollView>
@@ -282,8 +270,8 @@ export function MediaPicker({
 
 const styles = StyleSheet.create({
   mediaContainer: {
-    width: 104,
-    height: 124,
+    width: 88,
+    height: 88,
     position: "relative",
   },
   media: {
@@ -291,19 +279,13 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   pickerBtn: {
-    width: 104,
-    height: 124,
+    width: 88,
+    height: 88,
     borderRadius: componentRadii.card,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-  },
-  cameraBadge: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
   },
   badge: {
     position: "absolute",

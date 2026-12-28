@@ -748,6 +748,47 @@ export interface SearchReviewsOptions {
   withPhotos?: boolean;
 }
 
+export type ReviewFeedScope = "everyone" | "following";
+export type ReviewFeedSort = "newest" | "liked" | "nearest" | "highest" | "lowest";
+
+/** One page of reviews, sorted and filtered over every review and not only the loaded ones. */
+export interface SortedReviewsOptions {
+  /** "following": only people the signed-in diner follows. Defaults to everyone. */
+  scope?: ReviewFeedScope;
+  /** Defaults to newest. "nearest" needs `near`. */
+  sort?: ReviewFeedSort;
+  /** A dish's food type or its name, e.g. "Laksa". */
+  food?: string;
+  /** The name of a hawker centre, mall or building. */
+  place?: string;
+  dishId?: string;
+  /** Only reviews with this many stars, 1 to 5. */
+  stars?: number;
+  withPhotos?: boolean;
+  /** Leave out quick star ratings that have neither words nor a photo. */
+  writtenOnly?: boolean;
+  near?: { latitude: number; longitude: number };
+  /** Only dishes this close to `near`. */
+  withinMeters?: number;
+  /** Page size (defaults to 30). */
+  limit?: number;
+  /** How many reviews to skip: the last page's `nextOffset`. */
+  offset?: number;
+}
+
+export type DishRatingBars = [number, number, number, number, number];
+
+export interface SortedReviewsPage {
+  entries: RecentReviewFeedEntry[];
+  hasMore: boolean;
+  nextOffset: number;
+  /**
+   * False on a backend without the sorted read: these are the newest reviews (of the scope and
+   * the dish), and the screen sorts and filters what it has loaded.
+   */
+  complete: boolean;
+}
+
 export interface SubmitMenuPhotoInput {
   venueId: string;
   photoUri: string;
@@ -1404,6 +1445,8 @@ export interface HungryService {
       userId: string,
       page?: { limit?: number; offset?: number },
     ): Promise<DishDetail["reviews"]>;
+    /** The stars you gave each dish (your newest review of it), keyed by dish id, in one read. */
+    getMyRatings(): Promise<Record<string, number>>;
     /** Totals and the 1-5 histogram over all of your reviews; undefined on a backend without it. */
     getMyReviewStats(): Promise<ReviewStats | undefined>;
     getProfileEntrySummary?(
@@ -1416,6 +1459,13 @@ export interface HungryService {
     listRecentReviewsPage(options?: ListRecentReviewsOptions): Promise<RecentReviewFeedPage>;
     /** The same page shape for a text search over all reviews, newest first. */
     searchReviewsPage(options: SearchReviewsOptions): Promise<RecentReviewFeedPage>;
+    /** Reviews by likes, distance or stars, or only from people you follow, a page at a time. */
+    listSortedReviewsPage(options: SortedReviewsOptions): Promise<SortedReviewsPage>;
+    /**
+     * How many ratings of each star a dish has, index 0 = 1 star, over every rating (written or
+     * not); undefined on a backend without it.
+     */
+    getDishRatingBars(dishId: string): Promise<DishRatingBars | undefined>;
     /** One review with its dish and stall names (the shared review page); null when not visible. */
     getReviewById(reviewId: string): Promise<RecentReviewFeedEntry | null>;
     /** Marks (helpful=true) or un-marks a review as helpful for the signed-in user. Idempotent. */
@@ -1997,6 +2047,10 @@ export interface HungryService {
 
     addChecklistItem(input: ChecklistItemCreateInput): Promise<ChecklistItem>;
     getChecklistItems(checklistId: string): Promise<ChecklistItem[]>;
+    /** Items of several checklists in one read, keyed by checklist id. */
+    getChecklistItemsForChecklists(
+      checklistIds: string[],
+    ): Promise<Record<string, ChecklistItem[]>>;
     updateChecklistItem(id: string, updates: Partial<ChecklistItemCreateInput>): Promise<void>;
     /** `tried` false undoes a mistaken tap (clears the tried date). */
     markChecklistItemTried(id: string, tried?: boolean): Promise<void>;
@@ -2031,6 +2085,8 @@ export interface HungryService {
     ): Promise<PortfolioItem>;
     getPortfolioItems(portfolioId: string): Promise<PortfolioItem[]>;
     /** Items of several lists in one read, keyed by list id. */
+    /** Display names of list owners, keyed by user id, in one read. Unknown ids are left out. */
+    getPortfolioOwnerNames(ownerIds: string[]): Promise<Record<string, string>>;
     getPortfolioItemsForPortfolios(
       portfolioIds: string[],
     ): Promise<Record<string, PortfolioItem[]>>;

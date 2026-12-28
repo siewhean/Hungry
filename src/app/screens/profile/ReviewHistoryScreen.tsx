@@ -26,6 +26,7 @@ import { ProfileReviewsSkeleton } from "./ProfileGridSkeleton";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { ProfileScreenShell } from "./ProfileScreenShell";
 import type { ProfileStackParamList } from "./ProfileStack";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 type Props = NativeStackScreenProps<ProfileStackParamList, "ReviewHistory">;
 
@@ -263,7 +264,7 @@ export function ReviewHistoryScreen({ navigation }: Props) {
                 <View style={{ width: 1, height: spacing[8], backgroundColor: palette.border }} />
                 <View style={{ alignItems: "center", gap: spacing[1] }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
-                    <AppSymbol name="rating" size={18} color={palette.starStroke} />
+                    <RatingStar size={18} />
                     <AppText variant="displaySm">{averageRating}</AppText>
                   </View>
                   <AppText variant="micro" tone="secondary">
@@ -299,7 +300,7 @@ export function ReviewHistoryScreen({ navigation }: Props) {
                   <AppText variant="micro" tone="secondary">
                     {star}
                   </AppText>
-                  <AppSymbol name="rating" size={10} color={palette.starStroke} />
+                  <RatingStar size={10} />
                 </View>
                 <View
                   style={{

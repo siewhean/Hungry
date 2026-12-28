@@ -89,11 +89,10 @@ test("Dialog and BottomSheet expose native modal semantics and labelled dismiss 
   assert.match(bottomSheet, /accessibilityViewIsModal/);
 
   assert.match(reviewSuccess, /<Modal[\s\S]*accessibilityViewIsModal/);
-  assert.match(reviewSuccess, /accessibilityLabel="Done"/);
+  assert.match(reviewSuccess, /label=\{medal === "offered" \? "Not now" : "Done"\}/);
   assert.match(reviewSuccess, /accessibilityHint="Dismisses the review confirmation"/);
   assert.match(wheelEntry, /<Modal[\s\S]*accessibilityViewIsModal/);
-  assert.match(wheelEntry, /accessibilityLabel="Close add option sheet"/);
-  assert.match(wheelEntry, /accessibilityHint="Dismisses the option picker"/);
+  assert.match(wheelEntry, /accessibilityLabel="Close add stalls"/);
 });
 
 test("production bottom sheet surfaces expose contextual modal labels", () => {

@@ -6,11 +6,6 @@ import { listItemScoreError, parseListItemScore } from "./listItemScore";
 import { isPortfolioLive } from "./listLabels";
 import { isListNotFoundError, listErrorMessage, listLoadStateForError } from "./listLoadState";
 import { leaveWheelStack } from "@/features/wheel/leaveWheel";
-import {
-  BEST_MATCH_PERCENT,
-  bestDishMatchPercent,
-  joinVenueSubtitle,
-} from "@/features/wheel/venueRow";
 import { getHungryService, setMockServiceProvider } from "@/lib/services/serviceProvider";
 import { useChecklistStore } from "@/store/useChecklistStore";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
@@ -44,33 +39,6 @@ test("a list is live when it is public, whatever its draft history", () => {
   assert.equal(
     isPortfolioLive({ publishedAt: "2026-01-01T00:00:00Z", visibility: "private" }),
     false,
-  );
-});
-
-test("wheel venue rows join only the parts that exist and rate the best dish", () => {
-  assert.equal(joinVenueSubtitle(["B1", "#01-02", "spicy, sour"]), "B1 • #01-02 • spicy, sour");
-  assert.equal(joinVenueSubtitle(["B1", undefined, ""]), "B1");
-  assert.equal(joinVenueSubtitle([undefined, null]), "");
-
-  const dishes = [
-    { id: "untagged", match: 99, tagged: false },
-    { id: "ok", match: 40, tagged: true },
-    { id: "best", match: 85, tagged: true },
-  ];
-  const best = bestDishMatchPercent(
-    dishes,
-    (dish) => dish.match,
-    (dish) => dish.tagged,
-  );
-  assert.equal(best, 85);
-  assert.ok(best >= BEST_MATCH_PERCENT);
-  assert.equal(
-    bestDishMatchPercent(
-      [] as typeof dishes,
-      () => 100,
-      () => true,
-    ),
-    0,
   );
 });
 
@@ -182,7 +150,7 @@ test("dead blog and party-tuning code is gone; wheel and lists screens use the n
     /navigate\("Favourites", undefined, \{ pop: true \}\)/,
   );
   assert.match(
-    read("src/app/screens/checklist/ChecklistsHomeScreen.tsx"),
+    read("src/features/checklistPortfolio/useCreateChecklist.ts"),
     /Couldn't create the checklist/,
   );
 });

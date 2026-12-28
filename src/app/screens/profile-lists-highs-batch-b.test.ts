@@ -283,10 +283,7 @@ test("H59: stalls save to Lists once and count toward the add-to-list mission", 
   assert.match(stallDetail, /onAddToList=\{/);
 });
 
-test("H37: wheel Browse tab matches the catalog's dish names and tags", () => {
-  const sheet = read("src/app/screens/wheel/WheelEntryAddSheet.tsx");
-  assert.match(sheet, /label: "Browse"/);
-  assert.doesNotMatch(sheet, /label: "Crave"/);
+test("H37: a food category matches the catalog's dish names and tags", () => {
   assert.ok(
     dishMatchesSearchCategory({ name: "Beef Noodle Soup", tasteTags: ["Savoury"] }, "noodles"),
   );
@@ -313,7 +310,7 @@ test("H38: wheel sheet looks up each venue's dishes once and repositories index 
   const sheet = read("src/app/screens/wheel/WheelEntryAddSheet.tsx");
   const repository = read("src/lib/services/supabase/supabaseRepository.ts");
   assert.match(sheet, /useDeferredValue\(query\)/);
-  assert.match(sheet, /if \(!visible\) return \[\];/);
+  assert.match(sheet, /if \(!visible\) return;/);
   assert.doesNotMatch(sheet, /function VenueRow[\s\S]*getDataRepository\(\)[\s\S]*export function/);
   assert.match(repository, /getDishesByVenueIndex\(\)\.get\(venueId\)/);
 });

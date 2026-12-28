@@ -52,12 +52,15 @@ test("radar: reviews in grey, how it tastes to the diner in orange on top", () =
 test("rating stars are yellow", () => {
   const tokens = read("src/theme/tokens.ts");
   assert.match(tokens, /starFill: "#FFC21A"/);
+  // One star for the whole app (RatingStar): the form, a review and a dish's score all draw it.
+  assert.match(read("src/components/ui/RatingStar.tsx"), /palette\.starFill/);
   for (const path of [
     "src/components/review/StarRating.tsx",
-    "src/components/review/ReviewReaderActions.tsx",
+    "src/components/review/ReviewStars.tsx",
+    "src/components/dish/DishReviewSummary.tsx",
   ]) {
-    assert.match(read(path), /palette\.starFill/);
-    assert.doesNotMatch(read(path), /fill=\{[^}]*palette\.(amber|ratingStar)/);
+    assert.match(read(path), /<RatingStar /);
+    assert.doesNotMatch(read(path), /palette\.(amber|ratingStar)/);
   }
 });
 

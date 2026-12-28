@@ -179,6 +179,7 @@ import {
 } from "@/features/detail/stallLocation";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { getReviewWriteCount, noteReviewWritten } from "@/features/review/reviewWrites";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 /** Reviews shown on the page; "See all" opens the full list. */
 const DISH_REVIEW_PREVIEW_COUNT = 3;
@@ -1677,7 +1678,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                           >
                             {ratingSummary.average.toFixed(1)}
                           </AppText>
-                          <RatingStarSymbol color={palette.starStroke} size={17} />
+                          <RatingStar size={17} />
                         </View>
                         <AppText variant="bodySmall" tone="secondary">
                           {`${dish.reviewCount} ratings`}
@@ -2062,12 +2063,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       ratingCount={dish.reviewCount}
                       summary={reviewSummary}
                       hasMore={hasMoreReviews}
-                      sort="newest"
-                      onSort={() => undefined}
-                      withPhotos={false}
-                      onToggleWithPhotos={() => undefined}
-                      anyPhotos={false}
-                      showTools={false}
                       showBreakdown={summaryVariant === "summary"}
                     />
                     {reviewPhotos.length > 0 ? (
@@ -2402,7 +2397,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                                 } ${item.reviewCount === 1 ? "review" : "reviews"}`}
                                 style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
                               >
-                                <RatingStarSymbol color={palette.starStroke} size={11} />
+                                <RatingStar size={11} />
                                 <AppText variant="micro" tone="secondary">
                                   {`${item.rating.toFixed(1)} (${item.reviewCount})`}
                                 </AppText>

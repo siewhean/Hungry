@@ -1,3 +1,4 @@
+import { dishMatchesKeywords } from "@/features/discovery/decideQuiz";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { Coordinate, DietaryFlag, TasteVector } from "@/types/domain";
 import {
@@ -16,6 +17,9 @@ export async function loadWheelPrefill(options: {
   origin: Coordinate;
   dietaryFlags: DietaryFlag[];
   tasteVector: TasteVector;
+  /** Only stalls with a dish that matches one of these words ("noodle"). */
+  keywords?: string[];
+  count?: number;
 }): Promise<WheelPrefillStall[]> {
   const service = getHungryService();
   const results = await service.discovery.searchDishes(
@@ -28,13 +32,23 @@ export async function loadWheelPrefill(options: {
       latitude: options.origin.latitude,
       longitude: options.origin.longitude,
       limit: WHEEL_PREFILL_POOL_SIZE,
+      ...(options.keywords ? { stapleKeywords: options.keywords } : {}),
     },
     options.tasteVector,
   );
   const dishes = results
     .map((result) => result.dish)
-    .filter((dish) => dish.distanceMeters <= WHEEL_PREFILL_RADIUS_METERS);
+    .filter(
+      (dish) =>
+        dish.distanceMeters <= WHEEL_PREFILL_RADIUS_METERS &&
+        dishMatchesKeywords(dish, options.keywords),
+    );
   const venueIds = [...new Set(dishes.map((dish) => dish.venueId))].slice(0, 50);
   const venues = await service.discovery.getVenuesByIds(venueIds);
-  return pickPrefillStalls(dishes, new Map(venues.map((venue) => [venue.id, venue])));
+  return pickPrefillStalls(
+    dishes,
+    new Map(venues.map((venue) => [venue.id, venue])),
+    new Date(),
+    options.count,
+  );
 }

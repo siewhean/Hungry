@@ -1,4 +1,4 @@
-// Reviews: searching, refreshing, resuming a draft, Only me after a Publish that seemed to fail,
+// Reviews: searching, refreshing, resuming a draft, Only me after a Post that seemed to fail,
 // menus that can't load, broken photos and shares that never opened. Run with
 // `node scripts/test-render.mjs src/app/screens/review/reviewFixes.render.test.tsx`.
 
@@ -386,7 +386,7 @@ test("the review can't change while it is being sent, and a newer draft is left 
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   const box = view.findByLabel("Your review") as HTMLTextAreaElement;
   assert.equal(box.readOnly, false);
-  await view.press(view.findByText("Publish"));
+  await view.press(view.findByText("Post"));
   assert.equal(box.readOnly, true);
   assert.equal(propAround(view.findByTestId("review-editor-fields"), "pointerEvents"), "none");
 
@@ -400,7 +400,7 @@ test("the review can't change while it is being sent, and a newer draft is left 
   assert.equal(useReviewDraftStore.getState().draft.text, "The next review");
 });
 
-/** Publishes in public (the answer is lost), then again as Only me; returns the calls in order. */
+/** Posts in public (the answer is lost), then again as Only me; returns the calls in order. */
 async function retryAsOnlyMe(posted: RecentReviewFeedEntry | null, failDelete = false) {
   const { first } = twoDishes();
   const calls: string[] = [];
@@ -427,15 +427,20 @@ async function retryAsOnlyMe(posted: RecentReviewFeedEntry | null, failDelete = 
   draft.selectDish(first.venueId, first.id);
   draft.setText("Good broth");
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
-  await view.press(view.findByText("Publish"));
+  await view.press(view.findByText("Post"));
   await view.settle();
-  await view.press(view.findByLabel("Only me"));
-  await view.press(view.findByText("Publish"));
+  await view.press(view.findByLabel("Who can see it: Everyone"));
+  await act(async () => {
+    useChoiceSheetStore.getState().settle("private");
+    notifyChoiceSheetClosed();
+  });
+  await wait(150);
+  await view.press(view.findByText("Post"));
   await view.settle();
   return calls;
 }
 
-test("Only me after a Publish that did post takes that review back first", async () => {
+test("Only me after a Post that did post takes that review back first", async () => {
   assert.deepEqual(await retryAsOnlyMe(entry("posted")), [
     "submit public",
     "delete true",
@@ -444,7 +449,7 @@ test("Only me after a Publish that did post takes that review back first", async
   assert.equal(useReviewDraftStore.getState().draft.text, "", "saved");
 });
 
-test("Only me after a Publish that never posted deletes nothing", async () => {
+test("Only me after a Post that never posted deletes nothing", async () => {
   assert.deepEqual(await retryAsOnlyMe(null), ["submit public", "submit private"]);
 });
 

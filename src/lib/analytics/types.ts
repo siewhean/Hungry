@@ -123,6 +123,7 @@ export type AnalyticsEventName =
   | "saved_undo_used"
   | "saved_map_opened"
   | "saved_section_changed"
+  | "saved_spin_opened"
   | "dish_unfavourited"
   | "checklist_created"
   | "checklist_item_added"

@@ -7,7 +7,6 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { AppText } from "@/components/ui";
 import {
   ChevronDownSymbol,
@@ -17,6 +16,7 @@ import {
 import { dishRatingSummary } from "@/features/review/dishRatingSummary";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 type HoursRow = { label: string; text: string };
 
@@ -117,7 +117,7 @@ export function StallFactCard({
             },
           ]}
         >
-          <RatingStarSymbol color={palette.starFill} size={18} />
+          <RatingStar size={18} />
           <View
             style={{
               alignItems: "baseline",

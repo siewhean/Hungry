@@ -81,19 +81,15 @@ test("elimination solo spin drops the landed entry until one remains", async () 
   useWheelStore.getState().reset();
 });
 
-test("spin screen resolves via completeSpin and offers a close control", () => {
-  const spinScreen = read("src/app/screens/wheel/WheelSpinScreen.tsx");
+test("the wheel settles its own spin, and Not this one starts the next from the sheet", () => {
+  const wheel = read("src/components/wheel/SpinningWheel.tsx");
   const resultModal = read("src/app/screens/wheel/WheelResultModal.tsx");
-
-  assert.match(spinScreen, /getSpinWinnerIndex\(seed, activeEntries\.length\)/);
-  assert.match(spinScreen, /completeSpin\(winnerEntry\.id\)/);
-  assert.match(spinScreen, /accessibilityLabel="Close wheel"/);
-  // Spin again closes the pop-up (back to the spin screen it opened over) instead of replacing it.
+  assert.match(wheel, /getSpinWinnerIndex\(party\.spinSeed, spinEntries\.length\)/);
+  assert.match(wheel, /completeSpin\(winnerEntry\.id\)/);
   assert.match(
     resultModal,
-    /resetSpin\(\);\s*triggerSpin\(\);[\s\S]*navigation\.goBack\(\)[\s\S]*navigation\.replace\("WheelSpin"/,
+    /removeEntry\(winnerEntryId\);[\s\S]*resetSpin\(\);\s*triggerSpin\(\);[\s\S]*navigation\.goBack\(\)/,
   );
-  assert.match(spinScreen, /navigationRef\.current\.navigate\("WheelResult"/);
 });
 
 test("the store itself refuses a repeated stall and a thirteenth option, and says which", async () => {
@@ -119,4 +115,13 @@ test("a spinning wheel takes no changes until it has landed", async () => {
   assert.equal(useWheelStore.getState().party?.winnerEntryId, winner);
   assert.equal(wheel.addEntry("venue-late", "building-1", "Late", ""), "added");
   wheel.reset();
+});
+
+test("a stall taken off right after it was added stays off when its own echo arrives", async () => {
+  await startSoloWheel("classic", 1);
+  useWheelStore.getState().removeEntry(useWheelStore.getState().entries[0].id);
+  // The channel sends every event back after a moment.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.deepEqual(useWheelStore.getState().entries, []);
+  useWheelStore.getState().reset();
 });

@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 
 import { DishPhotoBanner } from "@/components/dish/DishPhotoBanner";
 import { AppSymbol } from "@/components/ui/AppSymbol";
@@ -10,12 +10,10 @@ import { Images } from "@/components/ui/appSymbolIcons";
 import type { ReviewFeedItem } from "@/features/review/reviewFeed";
 import { useHungryTheme } from "@/theme";
 import type { ReviewHelpfulState } from "@/features/review/reviewHelpful";
-import { ReviewCardActions } from "./ReviewCardActions";
+import { ReviewCardActions, reviewCardActionsWidth } from "./ReviewCardActions";
 import { ReviewStars } from "./ReviewStars";
 
 const AVATAR_SIZE = 40;
-/** Room beside the reviewer's name for share and like. */
-const ACTIONS_WIDTH = 112;
 const MAX_TAGS = 3;
 
 type Props = {
@@ -33,7 +31,7 @@ type Props = {
 
 /**
  * One review on the Reviews page: which dish and where, the words, then who wrote it and their
- * stars, with share and like at the bottom right.
+ * stars, with share, save and like at the bottom right.
  * A photo leads, full width, when there is one. Without one (or when it fails to load) the words
  * get the room instead, so a review is never a grey box.
  */
@@ -48,6 +46,7 @@ export const ReviewFeedCard = memo(function ReviewFeedCard({
   onLikeChange,
 }: Props) {
   const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { width } = useWindowDimensions();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const { review } = item;
   const photo = (review.photos[0] || review.photoThumbnails?.[0])?.trim();
@@ -162,7 +161,7 @@ export const ReviewFeedCard = memo(function ReviewFeedCard({
               gap: spacing[2],
               marginTop: spacing[2],
               minHeight: 44,
-              paddingRight: ACTIONS_WIDTH,
+              paddingRight: reviewCardActionsWidth(width, isOwn) - spacing[1],
             }}
           >
             <Avatar uri={review.authorAvatarUrl} name={review.authorName} size={AVATAR_SIZE} />
@@ -176,7 +175,7 @@ export const ReviewFeedCard = memo(function ReviewFeedCard({
         </View>
       </PressableScale>
       {/* Beside the card's button, not inside it, so a tap here never opens the review. */}
-      <View style={{ bottom: spacing[3], position: "absolute", right: spacing[1] }}>
+      <View style={{ bottom: spacing[3], position: "absolute", right: spacing[2] }}>
         <ReviewCardActions key={review.id} item={item} isOwn={isOwn} onLikeChange={onLikeChange} />
       </View>
     </View>

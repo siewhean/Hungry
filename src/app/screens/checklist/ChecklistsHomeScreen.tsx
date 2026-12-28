@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChecklistCard } from "@/components/checklist";
 import { useShallow } from "zustand/react/shallow";
 import { resolveListItemCount } from "@/features/checklistPortfolio/listLabels";
-import { runListMutation } from "@/features/checklistPortfolio/runListMutation";
+import { useCreateChecklist } from "@/features/checklistPortfolio/useCreateChecklist";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { useChecklistStore } from "@/store/useChecklistStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -14,7 +14,6 @@ import { useUIStore } from "@/store/useUIStore";
 import { AppText, Button } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import type { ProfileStackParamList } from "@/app/navigation/navigationTypes";
-import type { Checklist } from "@/types/domain";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
 type NavigationProp = NativeStackNavigationProp<ProfileStackParamList, "ChecklistsHome">;
@@ -22,17 +21,15 @@ type NavigationProp = NativeStackNavigationProp<ProfileStackParamList, "Checklis
 export function ChecklistsHomeScreen() {
   const navigation = useNavigation<NavigationProp>();
   const theme = useHungryTheme();
-  const { checklists, items, isLoaded, loadChecklists, createChecklist } = useChecklistStore(
+  const { checklists, items, isLoaded, loadChecklists } = useChecklistStore(
     useShallow((state) => ({
       checklists: state.checklists,
       items: state.items,
       isLoaded: state.isLoaded,
       loadChecklists: state.loadChecklists,
-      createChecklist: state.createChecklist,
     })),
   );
   const { isAuthenticated } = useSessionStore();
-  const [isCreating, setIsCreating] = useState(false);
   // A failed first load shows an error with Retry instead of "Loading..." forever.
   const [loadFailed, setLoadFailed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -69,19 +66,9 @@ export function ChecklistsHomeScreen() {
     }
   }, [isAuthenticated, isLoaded, load]);
 
-  const handleCreateChecklist = async () => {
-    setIsCreating(true);
-    // Opens the new checklist right away so it can be named there; a failure is shown.
-    let created: Checklist | undefined;
-    const ok = await runListMutation(
-      async () => {
-        created = await createChecklist("New Checklist");
-      },
-      { failure: "Couldn't create the checklist." },
-    );
-    setIsCreating(false);
-    if (ok && created) navigation.navigate("ChecklistDetail", { checklistId: created.id });
-  };
+  const { create: handleCreateChecklist, isCreating } = useCreateChecklist((checklistId) =>
+    navigation.navigate("ChecklistDetail", { checklistId }),
+  );
 
   // Back stays on screen while the lists load or fail to: the stack has no header of its own.
   const renderHeader = (canCreate: boolean) => (

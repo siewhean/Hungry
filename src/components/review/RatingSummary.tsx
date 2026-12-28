@@ -1,8 +1,8 @@
 import { View } from "react-native";
 
-import { AppSymbol } from "@/components/ui/AppSymbol";
 import { AppText } from "@/components/ui/AppText";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 const STAR_COUNT = 5;
 /** The star glyph sits a little inside its box; the fill edge follows the glyph, not the box. */
@@ -37,7 +37,7 @@ type Props = {
  * number carries the meaning; the stars are the picture. One accessible element.
  */
 export function RatingSummary({ rating, count, noun = "rating", size = "md", testID }: Props) {
-  const { palette, spacing } = useHungryTheme();
+  const { spacing } = useHungryTheme();
   if (count <= 0) {
     return (
       <AppText variant="bodySmall" tone="secondary" testID={testID}>
@@ -60,7 +60,7 @@ export function RatingSummary({ rating, count, noun = "rating", size = "md", tes
           const share = litShare(starFill(rating, index));
           return (
             <View key={index} style={{ height: starSize, width: starSize }}>
-              <AppSymbol name="rating" size={starSize} color={palette.border} />
+              <RatingStar size={starSize} lit={false} />
               {share > 0 ? (
                 <View
                   testID={testID ? `${testID}-star-${index}` : undefined}
@@ -73,7 +73,7 @@ export function RatingSummary({ rating, count, noun = "rating", size = "md", tes
                     width: starSize * share,
                   }}
                 >
-                  <AppSymbol name="rating" size={starSize} color={palette.starStroke} />
+                  <RatingStar size={starSize} />
                 </View>
               ) : null}
             </View>

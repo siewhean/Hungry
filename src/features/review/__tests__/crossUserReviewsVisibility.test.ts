@@ -202,14 +202,6 @@ test("multi-user review summary, photo filter, and sorting stay consistent and p
     ["r1", "r3"],
   );
   assert.deepEqual(
-    sortReviews(reviews, "highest").map((r) => r.id),
-    ["r1", "r3", "r2"],
-  );
-  assert.deepEqual(
-    sortReviews(reviews, "lowest").map((r) => r.id),
-    ["r2", "r3", "r1"],
-  );
-  assert.deepEqual(
     sortReviews(reviews, "helpful").map((r) => r.id),
     ["r2", "r3", "r1"],
   );
@@ -220,7 +212,7 @@ test("multi-user review summary, photo filter, and sorting stay consistent and p
   );
 });
 
-test("optional-star reviews (rating: 0) do not inflate zero histograms and sort last on lowest", () => {
+test("optional-star reviews (rating: 0) do not inflate the star bars or show under a star", () => {
   const reviews: Review[] = [
     makeReview({ id: "rated-4", rating: 4 }),
     makeReview({ id: "unrated", rating: 0 }),
@@ -229,10 +221,10 @@ test("optional-star reviews (rating: 0) do not inflate zero histograms and sort 
   const summary = buildReviewSummary(reviews);
   assert.equal(summary.total, 2);
   assert.deepEqual(summary.counts, [0, 1, 0, 1, 0]);
-  assert.deepEqual(
-    sortReviews(reviews, "lowest").map((r) => r.id),
-    ["rated-2", "rated-4", "unrated"],
+  const starred = [1, 2, 3, 4, 5].flatMap((stars) =>
+    filterReviews(reviews, { withPhotos: false, stars }).map((r) => r.id),
   );
+  assert.deepEqual(starred, ["rated-2", "rated-4"]);
 });
 
 test("portfolio and post share links are guest-accessible without auth redirect", () => {

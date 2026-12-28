@@ -135,16 +135,16 @@ test("formatSavedSearchCount", () => {
   assert.equal(formatSavedSearchCount(4), "4 results");
 });
 
-test("list covers: first four dishes per list, one id set for one read", () => {
+test("list covers: every dish of a list, one id set for one read", () => {
   const itemsByList = {
     a: ["d1", "d2", "d3", "d4", "d5"].map((id, index) => item("a", "dish", id, index)),
     b: [item("b", "stall", "s1"), item("b", "dish", "d2")],
   };
   const { perList, dishIds } = pickCoverDishIds(["a", "b", "c"], itemsByList);
-  assert.deepEqual(perList.get("a"), ["d1", "d2", "d3", "d4"]);
+  assert.deepEqual(perList.get("a"), ["d1", "d2", "d3", "d4", "d5"]);
   assert.deepEqual(perList.get("b"), ["d2"]);
   assert.deepEqual(perList.get("c"), []);
-  assert.deepEqual(dishIds, ["d1", "d2", "d3", "d4"]);
+  assert.deepEqual(dishIds, ["d1", "d2", "d3", "d4", "d5"]);
   const covers = buildCoverPhotos(
     perList,
     new Map([
@@ -155,4 +155,19 @@ test("list covers: first four dishes per list, one id set for one read", () => {
   );
   assert.deepEqual(covers.get("a"), ["u1", "u2", "u3"]);
   assert.deepEqual(covers.get("b"), ["u2"]);
+});
+
+test("list covers: dishes without a photo are passed over, and a shared photo waits its turn", () => {
+  const perList = new Map([["a", ["d1", "d2", "d3", "d4", "d5", "d6"]]]);
+  const covers = buildCoverPhotos(
+    perList,
+    new Map([
+      ["d2", "same"],
+      ["d3", "same"],
+      ["d4", "u4"],
+      ["d5", "u5"],
+      ["d6", "u6"],
+    ]),
+  );
+  assert.deepEqual(covers.get("a"), ["same", "u4", "u5", "u6", "same"]);
 });

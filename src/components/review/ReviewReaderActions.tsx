@@ -18,7 +18,8 @@ import type { PendingRoute } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { Review } from "@/types/domain";
-import { AppSymbol, AppText } from "../ui";
+import { AppText } from "../ui";
+import { ReviewStars } from "./ReviewStars";
 
 /**
  * One queue for every like button: a review's votes go to the server one at a time, so a
@@ -125,25 +126,7 @@ export function ReviewReaderActions({
 
   return (
     <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-      {rating !== undefined && rating > 0 ? (
-        <View
-          accessible
-          accessibilityRole="text"
-          accessibilityLabel={`Rated ${rating} out of 5`}
-          style={{ alignItems: "center", flexDirection: "row", gap: 2 }}
-        >
-          {Array.from({ length: 5 }).map((_, index) => (
-            <AppSymbol
-              key={index}
-              name={index < rating ? "rating" : "ratingEmpty"}
-              size={14}
-              color={index < rating ? palette.starFill : palette.border}
-            />
-          ))}
-        </View>
-      ) : (
-        <View />
-      )}
+      {rating !== undefined && rating > 0 ? <ReviewStars rating={rating} /> : <View />}
       {isOwn ? null : (
         <Pressable
           accessibilityRole="button"

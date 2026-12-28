@@ -468,6 +468,9 @@ const wheelState: StateCreator<WheelState> = (set, get) => ({
   _onEvent(event) {
     switch (event.type) {
       case "entry_added":
+        // Your own stall is on the wheel already. Its echo comes a moment later, and would put
+        // back one that was taken off in between.
+        if (event.entry.addedByMemberId === get().myMemberId) break;
         set((state) => ({
           entries: appendEntryUnique(state.entries, event.entry),
         }));

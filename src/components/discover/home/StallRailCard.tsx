@@ -1,8 +1,9 @@
 import { View } from "react-native";
 
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AccessibleImage, AppSymbol, AppText, Badge, PressableScale } from "@/components/ui";
+import { AccessibleImage, AppText, Badge, PressableScale } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 /** Height of the picture band at the top of a stall card. */
 export const STALL_RAIL_IMAGE_HEIGHT = 180;
@@ -213,7 +214,7 @@ export function StallRailCard({
             <Badge
               label={rating.toFixed(1)}
               accessibilityLabel={`Rated ${rating.toFixed(1)}`}
-              icon={() => <AppSymbol name="rating" size={11} color={palette.ratingStar} />}
+              icon={() => <RatingStar size={11} />}
               style={{ flexShrink: 0 }}
             />
           ) : null}

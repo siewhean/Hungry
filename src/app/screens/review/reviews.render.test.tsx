@@ -266,19 +266,20 @@ function useReviewCount(count: number) {
   });
 }
 
-test("with few reviews the filters are hidden and the list ends with what to review next", async () => {
+test("with few reviews the chips are hidden and the list ends with what to review next", async () => {
   useReviewCount(4);
   const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
   assert.ok(view.findByTestId("review-tile-r0"));
-  assert.equal(view.findByLabel("Review sections"), null);
+  assert.ok(view.findByLabel("Review sections"), "Following is there from the first review");
+  assert.ok(!view.findByLabel("Sort: Newest"));
   assert.ok(view.findByText("What did you eat lately?"));
 });
 
-test("with eight reviews the filters show and the list just ends", async () => {
+test("with eight reviews the chips show and the list just ends", async () => {
   useReviewCount(8);
   const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews" });
-  assert.ok(view.findByLabel("Review sections"));
-  assert.equal(view.findByText("What did you eat lately?"), null);
+  assert.ok(view.findByLabel("Sort: Newest"));
+  assert.ok(!view.findByText("What did you eat lately?"));
 });
 
 test("with no reviews the page invites the first one, without the short-list ending", async () => {
@@ -531,7 +532,7 @@ test("For your taste with no match shows its own empty state and Show all review
   assert.ok(view.findByTestId("review-tile-r1"));
 });
 
-test("the empty Reviews page invites the first review with the floating Post icon (RA-2)", async () => {
+test("the empty Reviews page invites the first review from the Post button (RA-2)", async () => {
   useLiveReviews({ listRecentReviewsPage: async () => ({ entries: [], hasMore: false }) });
   const navigation = createFakeNavigation();
   const view = await renderScreen(ReviewFeedScreen as never, { name: "Reviews", navigation });
@@ -545,8 +546,8 @@ test("the empty Reviews page invites the first review with the floating Post ico
   });
 });
 
-test("the Reviews Post button is larger and clears the native tab bar", async () => {
-  useLiveReviews({ listRecentReviewsPage: async () => ({ entries: [], hasMore: false }) });
+test("the Post button sits in the header, so it never covers a like", async () => {
+  useReviewCount(4);
   const view = await render(
     createElement<{ isTab?: boolean; nativeTab?: boolean }>(ReviewFeedScreen, {
       isTab: true,
@@ -555,10 +556,13 @@ test("the Reviews Post button is larger and clears the native tab bar", async ()
   );
   const post = view.findByLabel("Post a review");
   assert.ok(post);
-  const style = window.getComputedStyle(post);
-  assert.equal(style.width, "56px");
-  assert.equal(style.height, "56px");
-  assert.ok(parseFloat(style.bottom) > 62, "clears the native tab height");
+  assert.notEqual(window.getComputedStyle(post).position, "absolute");
+  const first = view.findByTestId("review-tile-r0");
+  assert.ok(first);
+  assert.ok(
+    post.compareDocumentPosition(first) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+    "it comes before the list",
+  );
 });
 
 test("each taste is one labelled radio group with five radios (REV-16)", async () => {
@@ -770,28 +774,36 @@ test("a failed picker search falls back to the cached catalog and is reported (R
   );
 });
 
-test("the editor opens with photo and words immediately visible while keeping quick-log and optional cards (RA-1)", async () => {
+test("the editor asks for stars, what stood out, words and photos, with the rest folded (RA-1)", async () => {
   const { first } = twoDishes();
   useReviewDraftStore.getState().selectDish(first.venueId, first.id);
   const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
   assert.ok(view.findByLabel("Cancel"), "Cancel sits in the header");
-  const quickLog = view.findByText("I ate this")?.closest("[role=button], button");
-  assert.ok(quickLog, "quick log is available in the header");
-  assert.notEqual(quickLog.getAttribute("aria-disabled"), "true");
-  assert.ok(view.findByText("Photo (optional)"), "photo strip is visible immediately");
-  assert.ok(view.findByText("Your review"), "review box is visible immediately");
-  assert.equal(view.findByText("Add words or a photo"), null, "no hidden fold");
-  assert.equal(view.findByText("Taste tags"), null, "tags are folded away");
-  assert.equal(
-    view.findByText("Use our guess for the rest"),
-    null,
-    "taste profile card starts collapsed",
-  );
-  await view.press(view.findByLabel("How did it taste?"));
+  const post = view.findByText("Post")?.closest("[role=button], button");
+  assert.ok(post, "Post is in the header, with nothing filled in yet");
+  assert.notEqual(post.getAttribute("aria-disabled"), "true");
+  assert.match(view.text(), /What stood out\?.*Your review.*Photos.*More detail/);
+  assert.ok(!view.findByText("How did it taste?"), "the optional questions start folded");
+  assert.ok(!view.findByText("Jelak"), "a few tags show at first");
+  await view.press(view.findByLabel("More tags"));
+  assert.ok(view.findByText("Jelak"));
+  assert.ok(!view.findByLabel("More tags"));
+  await view.press(view.findByText("Shiok"));
+  assert.match(view.text(), /1\/8/);
+  await view.press(view.findByLabel("More detail, optional"));
   assert.match(view.text(), /Dashed rings are our guess for your palate/);
-  await view.press(view.findByLabel("Add more detail (optional)"));
-  assert.ok(view.findByText("Taste tags"));
   assert.ok(view.findByText("Would you recommend it?"));
+  await view.press(view.findByText("Yes"));
+  assert.match(view.text(), /1 answered/);
+  assert.ok(view.findByText("Post"), "the button never changes its words");
+});
+
+test("a tag picked earlier shows even when it is not one of the first few", async () => {
+  const { first } = twoDishes();
+  useReviewDraftStore.getState().selectDish(first.venueId, first.id);
+  useReviewDraftStore.getState().toggleTag("Jelak");
+  const view = await renderScreen(ReviewScreen as never, { name: "ReviewMain" });
+  assert.ok(view.findByText("Jelak"));
 });
 
 test("the editor reports the compact variant on every field event (RA-1)", async () => {

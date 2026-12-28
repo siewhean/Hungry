@@ -3,8 +3,8 @@ import { Pressable, StyleSheet, View, type AccessibilityActionEvent } from "reac
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { runOnJS, useSharedValue } from "react-native-reanimated";
 import { selectHaptic } from "@/lib/haptics";
-import { useHungryTheme } from "@/theme";
-import { AppSymbol, AppText } from "../ui";
+import { AppText } from "../ui";
+import { RatingStar } from "../ui/RatingStar";
 
 /** What each star count means, shown under the stars in the review editor. */
 export const STAR_DESCRIPTORS = ["Not good", "Could be better", "Okay", "Good", "Amazing"] as const;
@@ -33,7 +33,6 @@ export function StarRating({
   centered = false,
   allowClear = true,
 }: StarRatingProps) {
-  const { palette } = useHungryTheme();
   const rowWidthRef = useRef(0);
   const lastScrubRef = useRef(value);
   const scrubStartValue = useSharedValue(value);
@@ -120,11 +119,7 @@ export function StarRating({
               importantForAccessibility="no-hide-descendants"
               accessibilityElementsHidden
             >
-              <ReviewStar
-                size={24}
-                active={active}
-                color={active ? palette.starFill : palette.textMuted}
-              />
+              <RatingStar size={24} lit={active} />
             </View>
           );
         }
@@ -143,11 +138,7 @@ export function StarRating({
             hitSlop={8}
             style={styles.hitArea}
           >
-            <ReviewStar
-              size={STAR_ICON_SIZE}
-              active={active}
-              color={active ? palette.starFill : palette.textMuted}
-            />
+            <RatingStar size={STAR_ICON_SIZE} lit={active} />
           </Pressable>
         );
       })}
@@ -175,11 +166,6 @@ export function StarRating({
       </AppText>
     </View>
   );
-}
-
-/** One star: the filled SF Symbol when chosen, the outline when not. */
-function ReviewStar({ size, active, color }: { size: number; active: boolean; color: string }) {
-  return <AppSymbol name={active ? "rating" : "ratingEmpty"} size={size} color={color} />;
 }
 
 /** Star icon size; each star's tap area is at least 44pt wide and tall, plus 8pt of slop. */

@@ -652,7 +652,7 @@ test("decide_quiz_v1: two_questions asks cuisine and price only; control asks al
   setExperimentOverride("decide_quiz_v1", null);
 });
 
-test("WheelResultModal shows the winner with the dark-on-amber Winner badge", async () => {
+test("WheelResultModal names the stall you are going to", async () => {
   const repository = getDataRepository();
   const venue = repository.getVenueById(repository.listPopularNearby()[0].venueId)!;
   useWheelStore.setState({
@@ -675,7 +675,7 @@ test("WheelResultModal shows the winner with the dark-on-amber Winner badge", as
     name: "WheelResult",
     params: { winnerEntryId: "entry-1" },
   });
-  assert.match(view.text(), /Winner/);
+  assert.match(view.text(), /Your next stop/);
   assert.match(view.text(), new RegExp(venue.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
 

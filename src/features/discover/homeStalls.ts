@@ -45,6 +45,17 @@ export function isOpenFromHours(venue: OpenStateVenue): boolean | undefined {
   return status === "unknown" ? undefined : status === "open";
 }
 
+/**
+ * The shortest honest words for a row: "Open now", "Opens 5pm" or "Closed"; nothing when the
+ * hours cannot be read.
+ */
+export function getShortOpenLabel(venue: OpenStateVenue) {
+  const { status, detail } = openStateOf(venue);
+  if (status === "unknown") return undefined;
+  if (status === "open") return { text: "Open now", open: true };
+  return { text: detail && /^opens/i.test(detail) ? detail : "Closed", open: false };
+}
+
 export type HomeStallCard = { venue: VenueSummary; topDish?: DishDetail };
 
 /** "Open · Closes 9pm" / "Closed · Opens 5pm" for stall rows; nothing when hours are unknown. */

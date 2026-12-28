@@ -698,7 +698,7 @@ test("list covers come from one batched read of the server, not the local cache"
   assert.deepEqual(loaded, [["l1", "l2"]], "the items of every list in one call");
   assert.deepEqual(detailReads, [["d1", "d2"]], "the cover photos in one call");
   assert.equal(view.findByText("Search all saved"), null);
-  assert.ok(view.findByText("Shared and followed lists"));
+  assert.ok(view.findByText("Following"), "followed lists are a chip away, not behind a button");
 });
 
 test("removing a saved stall shows Undo, and Undo saves it again", async () => {

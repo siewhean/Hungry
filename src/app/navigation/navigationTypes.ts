@@ -1,3 +1,4 @@
+import type { WheelFill } from "@/features/wheel/fill";
 import type { NavigatorScreenParams } from "@react-navigation/native";
 import type { DecideAnswers } from "@/features/discovery/decideQuiz";
 import type { DishPrefill } from "@/features/detail/dishPrefill";
@@ -138,9 +139,9 @@ export type ReviewStackParamList = {
 };
 
 export type WheelStackParamList = {
-  WheelHome: { code?: string } | undefined;
-  WheelLobby: { partyId: string };
-  WheelSpin: { partyId: string };
+  /** `fill` opens the wheel with those stalls on it ("saved" from the Saved page). */
+  WheelHome: { code?: string; fill?: WheelFill } | undefined;
+  WheelLobby: { partyId: string; fill?: WheelFill };
   WheelResult: { partyId: string; winnerEntryId: string };
 };
 

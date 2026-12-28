@@ -201,7 +201,8 @@ test("Saved > Stalls shows all 60 saved stalls, in 50-id batches (SAVED-V2)", as
   savedStalls(60);
   const asked: string[][] = [];
   stub(getHungryService().discovery, "getVenuesByIds", async (ids: string[]) => {
-    asked.push(ids);
+    // The page also reads the hours of the saved dishes' stalls.
+    if (ids.some((id) => id.startsWith("saved-stall-"))) asked.push(ids);
     return ids.map(venueFor);
   });
   const view = await openSavedStalls();
