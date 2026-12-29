@@ -67,9 +67,7 @@ export function FreshHomeReviews({
         <AppText variant="bodyBold" style={{ flex: 1 }}>
           Fresh reviews near you
         </AppText>
-        <AppText variant="bodySmall" tone="accent">
-          See all
-        </AppText>
+        <AppSymbol name="chevronRight" size={18} color={palette.textMuted} />
       </Pressable>
     );
   }
@@ -84,9 +82,7 @@ export function FreshHomeReviews({
         <AppText variant="h2" style={{ flex: 1 }}>
           Fresh reviews near you
         </AppText>
-        <AppText variant="bodySmall" tone="accent">
-          See all
-        </AppText>
+        <AppSymbol name="chevronRight" size={18} color={palette.textMuted} />
       </Pressable>
       {rows.map(({ dishId, dishName, review }) => (
         <Pressable

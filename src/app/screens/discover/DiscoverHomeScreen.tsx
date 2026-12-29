@@ -3591,7 +3591,6 @@ export function DiscoverHomeScreen({
               {
                 borderRadius: componentRadii.button,
                 minHeight: 56,
-                overflow: "hidden",
                 width: decisionCardWidth,
               },
             ]}
@@ -3605,6 +3604,7 @@ export function DiscoverHomeScreen({
                 gap: decisionCardInnerGap,
                 minHeight: 56,
                 justifyContent: "center",
+                overflow: "hidden",
                 padding: decisionCardPadding,
               }}
             >

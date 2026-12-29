@@ -182,7 +182,7 @@ function FoodPortfolioShareStudio({
   card: FoodPortfolioCardData;
   onClose: () => void;
 }) {
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const captureRef = useRef<View>(null);
@@ -267,7 +267,7 @@ function FoodPortfolioShareStudio({
               ? `Rank card: ${card.rank?.headline ?? ""} ${card.rank?.periodLabel ?? ""}`
               : `Food Portfolio card for ${card.ownerName}`
           }
-          style={{ borderRadius: 16, overflow: "hidden" }}
+          style={{ borderRadius: radii.lg, overflow: "hidden" }}
         >
           <FoodPortfolioShareCard card={card} width={previewWidth} testID="food-portfolio-card" />
         </View>

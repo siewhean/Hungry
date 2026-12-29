@@ -744,8 +744,8 @@ export function SettingsScreen() {
           <SettingsRow
             {...neutralRow}
             label="Hungry+ Membership"
-            description="Widgets, adaptive taste decks, and daily Tingkat crates."
-            icon={<AppSymbol name="aiSearch" size={20} color={iconColor} />}
+            description="Custom taste insights, unlimited lists, and home screen widgets."
+            icon={<AppSymbol name="passport" size={20} color={iconColor} />}
             type="navigation"
             onPress={() => setQuickPlusVisible(true)}
             isLast

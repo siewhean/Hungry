@@ -1563,27 +1563,33 @@ export function HomeMapScreen() {
                   style={[
                     {
                       backgroundColor: palette.surface,
-                      borderColor: venue.id === selectedVenueId ? palette.orange : "transparent",
                       borderRadius: componentRadii.card,
-                      borderWidth: 2,
-                      overflow: "hidden",
                       width: CARD_WIDTH,
                     },
                     shadows.floating,
                   ]}
                 >
-                  <View style={{ height: cardImageHeight }}>
-                    <MapVenueImage venue={venue} logoSize={56} />
-                  </View>
-                  <View style={{ padding: CARD_TEXT_PADDING }}>
-                    <MapCardLines
-                      name={venue.name}
-                      rating={cardText(venue).rating}
-                      hours={cardText(venue).hours}
-                      distance={cardText(venue).distance}
-                      location={cardText(venue).location}
-                      fillWhenEmpty
-                    />
+                  <View
+                    style={{
+                      borderColor: venue.id === selectedVenueId ? palette.orange : "transparent",
+                      borderRadius: componentRadii.card,
+                      borderWidth: 2,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <View style={{ height: cardImageHeight }}>
+                      <MapVenueImage venue={venue} logoSize={56} />
+                    </View>
+                    <View style={{ padding: CARD_TEXT_PADDING }}>
+                      <MapCardLines
+                        name={venue.name}
+                        rating={cardText(venue).rating}
+                        hours={cardText(venue).hours}
+                        distance={cardText(venue).distance}
+                        location={cardText(venue).location}
+                        fillWhenEmpty
+                      />
+                    </View>
                   </View>
                 </PressableScale>
               ))}

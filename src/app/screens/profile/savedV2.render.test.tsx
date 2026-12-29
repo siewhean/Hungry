@@ -186,6 +186,15 @@ test("SavedSortMenu opens as radio rows, checks the current sort and closes on a
   assert.equal(view.findByLabel("Top rated"), null, "closes after a choice");
 });
 
+test("SavedSortMenu defaults to right-aligned and separates shadow from overflow clipping", () => {
+  const source = readFileSync("src/components/saved/SavedSortMenu.tsx", "utf8");
+  assert.match(source, /align = "right"/);
+  assert.match(source, /align === "left" \? \{ left: 0 \} : \{ right: 0 \}/);
+  assert.match(source, /shadows\.floating/);
+  assert.doesNotMatch(source, /onLayout=/);
+  assert.doesNotMatch(source, /shadowColor:/);
+});
+
 // ─── SwipeToRemove ───────────────────────────────────────────────────────────────────────────
 
 test("SwipeToRemove offers Remove behind the row, and not at all when disabled", async () => {

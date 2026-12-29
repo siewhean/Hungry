@@ -1087,7 +1087,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 gap: spacing[2],
               }}
             >
-              {gamificationEnabled ? <FoodCredBadge size="sm" /> : null}
+              {gamificationEnabled ? (
+                <FoodCredBadge
+                  size="sm"
+                  pillStyle={{ minHeight: componentSizes.chip, paddingHorizontal: spacing[3] }}
+                />
+              ) : null}
               {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
                 <Chip
                   label={isHungryPlusMember ? "Hungry+" : "Try Hungry+"}
