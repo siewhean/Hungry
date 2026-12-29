@@ -251,9 +251,9 @@ export function TopPicksHeroCard({
               {hero.dishName}
             </AppText>
             {hero.rating > 0 ? (
-              <View style={{ alignItems: "center", flexDirection: "row", gap: 3 }}>
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
                 <RatingStar size={14} />
-                <AppText variant="bodySmallBold">{` ${hero.rating.toFixed(1)}`}</AppText>
+                <AppText variant="bodySmallBold">{hero.rating.toFixed(1)}</AppText>
               </View>
             ) : null}
           </View>

@@ -19,7 +19,7 @@ type Props = {
 
 /** The stall's logo in a round tile, or the storefront mark when it has none. */
 function StallLogo({ uri }: { uri?: string }) {
-  const { palette } = useHungryTheme();
+  const { palette, radii } = useHungryTheme();
   const [failed, setFailed] = useState(false);
   return (
     <View
@@ -27,7 +27,7 @@ function StallLogo({ uri }: { uri?: string }) {
       style={{
         alignItems: "center",
         backgroundColor: palette.bgSoft,
-        borderRadius: 28,
+        borderRadius: radii.pill,
         height: 56,
         justifyContent: "center",
         overflow: "hidden",

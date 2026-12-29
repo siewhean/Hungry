@@ -2,6 +2,7 @@
 // Spin", sorting stalls, and lists of every kind as one grid of photo tiles (SavedListsSection).
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
@@ -292,4 +293,12 @@ test("lists with progress show how many you have tried, from one read of their i
   assert.deepEqual(reads, [["c1", "c2"]]);
   await view.press(view.findByLabel("Open list Laksa trail, 2 of 3 tried"));
   assert.deepEqual(view.navigation.calls.at(-1)?.args, ["ChecklistDetail", { checklistId: "c1" }]);
+});
+
+test("SavedDishRow keeps actions horizontal when a dish has no photo", () => {
+  const source = readFileSync("src/components/saved/SavedDishRow.tsx", "utf8");
+  assert.match(
+    source,
+    /photo\s*\?\s*\{[^}]*flexDirection:\s*"row-reverse"[^}]*\}\s*:\s*\{[^}]*flexDirection:\s*"row-reverse"[^}]*\}/,
+  );
 });

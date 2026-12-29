@@ -268,7 +268,7 @@ export function SavedDishRow({
           style={
             photo
               ? { bottom: 0, flexDirection: "row-reverse", position: "absolute", right: 0 }
-              : undefined
+              : { alignItems: "center", flexDirection: "row-reverse" }
           }
         >
           <OverflowMenu

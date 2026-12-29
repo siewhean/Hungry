@@ -3,6 +3,7 @@
 // `node scripts/test-render.mjs src/app/screens/review/reviewFixes.render.test.tsx`.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { act, createElement, createRef } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import { Alert, Linking } from "react-native";
@@ -529,4 +530,9 @@ test("a share counts only when WhatsApp or Telegram really opened", async () => 
   await shareLink(target, "whatsapp");
   assert.deepEqual(completed, ["whatsapp", "telegram"]);
   assert.equal(shares(), 3);
+});
+
+test("ReviewScreen dish picker passes a fallback placeholder to AccessibleImage", () => {
+  const source = readFileSync("src/app/screens/review/ReviewScreen.tsx", "utf8");
+  assert.match(source, /<AccessibleImage[\s\S]*?fallback=\{placeholder\}/);
 });

@@ -51,53 +51,53 @@ Social    ████░░░░░░  light social mechanics — not a creat
 
 | Token | Hex | Named colour | Primary use |
 |-------|-----|-------------|-------------|
-| `bg` | `#FFF7EE` | Paper Warm | Primary app background, screen canvas |
+| `bg` | `#FFFFFF` | White | Primary app background, screen canvas |
 | `bgMuted` | `#FFFFFF` | White | Secondary section backgrounds |
-| `bgSoft` | `#F8EFE4` | Warm Ivory | Soft tinted section containers |
+| `bgSoft` | `#F2F4F7` | Soft Grey | Soft tinted section containers |
 | `pillFill` | `#F2F4F7` | Pill Grey | Chips and neutral labels at rest |
 | `surface` | `#FFFFFF` | White | Card surfaces, modal interiors |
-| `surfaceRaised` | `#FFF9F3` | Cream | Elevated cards, bottom sheets |
+| `surfaceRaised` | `#F9FAFB` | Off White | Elevated cards, bottom sheets |
 | `text` | `#1A2E44` | Deep Navy | Primary body and heading text |
 | `textSecondary` | `#41566F` | Slate | Secondary labels, sub-headings |
-| `textMuted` | `#6F7D8D` | Ash | Metadata, captions, timestamps |
-| `border` | `#E7DED4` | Line | Dividers, card borders, input strokes |
+| `textMuted` | `#5F6B7A` | Ash | Metadata, captions, timestamps |
+| `border` | `#E2E8F0` | Line | Dividers, card borders, input strokes |
 | `orange` | `#E8531E` | Hungry Orange | CTAs, active states, brand accent |
 | `orangeDark` | `#CD0302` | Russian Red | Pressed orange, urgency, alert badges |
-| `orangeLight` | `#FFF1E6` | Orange Blush | Orange soft backgrounds, one time action chips |
+| `orangeLight` | `#FFF5F2` | Orange Blush | Orange soft backgrounds, one time action chips |
 | `navy` | `#1A2E44` | Deep Navy | Headings, high-contrast text, icons |
 | `amber` | `#F5A623` | Hawker Amber | Star ratings, must-order highlights |
 | `amberLight` | `#FFF3DB` | Amber Blush | Soft amber backgrounds |
 | `teal` | `#14B8A6` | Teal | Food court map pins, dietary tags |
 | `success` | `#4F7E17` | Autumn Green | Open status, halal/vegetarian cues |
 | `successSoft` | `#EEF5E5` | Mint Soft | Success backgrounds |
-| `warning` | `#C78712` | Warm Ochre | Price alerts, hygiene B warnings |
-| `warningSoft` | `#FFF3DB` | Ochre Soft | Warning backgrounds |
+| `warning` | `#8A4D00` | Dark Ochre | Price alerts, hygiene B warnings |
+| `warningSoft` | `#FFFBEB` | Ochre Soft | Warning backgrounds |
 | `error` | `#CD0302` | Russian Red | Errors, closed status, hygiene D |
-| `errorSoft` | `#FDE3E2` | Red Soft | Error backgrounds |
+| `errorSoft` | `#FEF2F2` | Red Soft | Error backgrounds |
 | `info` | `#1A2E44` | Deep Navy | Informational banners |
-| `infoSoft` | `#EAF0F6` | Sky Soft | Info backgrounds |
-| `mapBg` | `#FFF7EE` | Paper Warm | Map canvas base colour |
+| `infoSoft` | `#F1F5F9` | Sky Soft | Info backgrounds |
+| `mapBg` | `#FFFFFF` | White | Map canvas base colour |
 | `mapRoadPrimary` | `#FFFFFF` | White | Primary road lines |
-| `mapRoadSecondary` | `#E7DED4` | Line | Secondary road/path lines |
+| `mapRoadSecondary` | `#E2E8F0` | Line | Secondary road/path lines |
 | `overlay` | `rgba(17,24,39,0.45)` | Scrim | Map overlays, modal scrims |
 
 ### 2.2 Dark Mode Palette
 
 | Token | Hex |
 |-------|-----|
-| `bg` | `#0D0F14` |
+| `bg` | `#151B25` |
 | `bgMuted` | `#121722` |
 | `bgSoft` | `#1D2430` |
 | `pillFill` | `#2E3B50` |
-| `surface` | `#161C27` |
-| `surfaceRaised` | `#1B2433` |
-| `text` | `#F9FAFB` |
-| `textSecondary` | `#D1D5DB` |
-| `textMuted` | `#9CA3AF` |
-| `border` | `#374151` |
-| `orange` | `#E8531E` (unchanged) |
-| `orangeDark` | `#F06A34` |
-| `orangeLight` | `#3A1E17` |
+| `surface` | `#242F40` |
+| `surfaceRaised` | `#2E3B50` |
+| `text` | `#F7FAFC` |
+| `textSecondary` | `#A0AEC0` |
+| `textMuted` | `#94A3B8` |
+| `border` | `#2D3748` |
+| `orange` | `#F97316` |
+| `orangeDark` | `#EA580C` |
+| `orangeLight` | `rgba(249, 115, 22, 0.1)` |
 | `navy` | `#E4EBF4` |
 | `amber` | `#F5A623` (unchanged) |
 | `amberLight` | `#342A14` |
@@ -172,14 +172,14 @@ Social    ████░░░░░░  light social mechanics — not a creat
 | `body` | Nunito | 400 Regular | 15 | 22 | — | Default body copy |
 | `bodySmall` | Nunito | 400 Regular | 13 | 18 | — | Captions, metadata |
 | `micro` | Nunito | 500 Medium | 11 | 14 | +0.6 | Labels nobody can tap (`Badge`), at weight 700 |
-| `price` | DM Mono | 400 Regular | 15 | 22 | — | All prices, numeric values |
+| `price` | Nunito | 600 SemiBold (`tabular-nums`) | 15 | 22 | — | All prices, numeric values |
 | `code` | DM Mono | 400 Regular | 13 | 18 | — | Debug/code display |
 
 ### 3.2 Typography Rules
 
 **Font assignment:**
 - All UI text → `Nunito_*` (imported via `@expo-google-fonts/nunito`)
-- All prices and monetary values → `DMMono_400Regular` — no exceptions
+- All prices and monetary values → `Nunito` SemiBold with tabular digits (`fontVariant: ["tabular-nums"]`) — enforced by `SR5-7` contract tests
 - All code or debug output → `DMMono_400Regular`
 - Never reference a font family string directly in a StyleSheet — use `typography.*` token
 
@@ -506,13 +506,12 @@ Follow these rules every time you extract specs from a Figma frame, prototype, o
 | `#CD0302` | `palette.orangeDark` (or `palette.error`) |
 | `#FFF1E6` / `#FDF0EB` | `palette.orangeLight` |
 | `#1A2E44` | `palette.navy` (or `palette.text`) |
-| `#FFF7EE` | `palette.bg` |
-| `#FFFFFF` | `palette.surface` |
-| `#E7DED4` | `palette.border` |
+| `#FFFFFF` | `palette.bg` / `palette.surface` |
+| `#E2E8F0` | `palette.border` |
 | `#4F7E17` | `palette.success` |
 | `#F5A623` | `palette.amber` |
 | `#14B8A6` | `palette.teal` |
-| `#C78712` | `palette.warning` |
+| `#8A4D00` | `palette.warning` |
 | `rgba(17,24,39,0.45)` | `palette.overlay` |
 | Any other hex | Stop — check if it maps to a token; if not, flag before implementing |
 

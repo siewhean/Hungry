@@ -101,7 +101,7 @@ export function FavouritesScreen({
   const authenticatedUserId = useSessionStore((state) => state.authenticatedUserId);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const profileId = useProfileStore((state) => state.profile.id);
-  const { palette, spacing } = useHungryTheme();
+  const { palette, semanticSpacing, spacing } = useHungryTheme();
   const section = useSavedViewStore((state) => state.section);
   const setSection = useSavedViewStore((state) => state.setSection);
   const tab = useSavedViewStore((state) => state.tab);
@@ -317,7 +317,8 @@ export function FavouritesScreen({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: spacing[2] }}
+        style={{ flexGrow: 0, marginHorizontal: -semanticSpacing.screenEdge }}
+        contentContainerStyle={{ gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge }}
       >
         <View
           accessibilityRole="tablist"
@@ -453,6 +454,7 @@ export function FavouritesScreen({
               kindControl={kindControl}
               openOnly={openOnly}
               onShowAll={showAll}
+              onDiscover={() => rootNavigation.navigate("MainTabs", { screen: "Discover" })}
               onOpenStall={(venueId) => rootNavigation.navigate("StallDetail", { venueId })}
               preload={(venueId) => {
                 prefetchStallDetail(venueId);
@@ -612,17 +614,19 @@ function SavedStallsSection({
   kindControl,
   openOnly,
   onShowAll,
+  onDiscover,
   onOpenStall,
   preload,
 }: {
   state: SavedStallsState;
   visited: SavedStallsState;
   fixedTab?: "saved" | "visited";
-  /** The Dishes / Stalls chips, drawn on the same row as Sort. */
+  /** The Dishes / Stalls chips, drawn on their own row above Sort. */
   kindControl?: ReactNode;
   /** Only stalls that are open now. */
   openOnly: boolean;
   onShowAll: () => void;
+  onDiscover: () => void;
   onOpenStall: (venueId: string) => void;
   preload: (venueId: string) => void;
 }) {
@@ -662,9 +666,24 @@ function SavedStallsSection({
   return (
     <View style={{ gap: spacing[3] }}>
       {kindControl || canSort ? (
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], zIndex: 20 }}>
-          <View style={{ flex: 1 }}>{kindControl}</View>
-          {canSort ? (
+        kindControl ? (
+          <View style={{ gap: spacing[1], zIndex: 20 }}>
+            {kindControl}
+            {canSort ? (
+              <View style={{ alignItems: "flex-end", zIndex: 20 }}>
+                <SavedSortMenu
+                  noun="stalls"
+                  sorts={SAVED_STALL_SORTS}
+                  value={sort}
+                  hasLocation={origin !== undefined}
+                  onChange={chooseSort}
+                  labelled
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : (
+          <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "flex-end", zIndex: 20 }}>
             <SavedSortMenu
               noun="stalls"
               sorts={SAVED_STALL_SORTS}
@@ -673,8 +692,8 @@ function SavedStallsSection({
               onChange={chooseSort}
               labelled
             />
-          ) : null}
-        </View>
+          </View>
+        )
       ) : null}
       {fixedTab === undefined ? (
         <SegmentedControl
@@ -701,7 +720,12 @@ function SavedStallsSection({
       ) : stallTab === "visited" ? (
         <VisitedStallsList state={shown} onOpenStall={onOpenStall} preload={preload} />
       ) : (
-        <SavedStallsList state={shown} onOpenStall={onOpenStall} preload={preload} />
+        <SavedStallsList
+          state={shown}
+          onDiscover={onDiscover}
+          onOpenStall={onOpenStall}
+          preload={preload}
+        />
       )}
     </View>
   );
@@ -749,7 +773,7 @@ function VisitedStallsList({
     ) : (
       <EmptyState
         title="No visited stalls yet"
-        body="Tap Mark visited on a stall page, or review a dish, to see the stall here."
+        body="Tap Visited on a stall page, or review a dish, to see the stall here."
         icon={<MapPinBowlIllustration testID="saved-visited-empty-art" />}
       />
     );
@@ -792,10 +816,12 @@ function VisitedStallsList({
  */
 function SavedStallsList({
   state,
+  onDiscover,
   onOpenStall,
   preload,
 }: {
   state: SavedStallsState;
+  onDiscover: () => void;
   onOpenStall: (venueId: string) => void;
   preload: (venueId: string) => void;
 }) {
@@ -928,6 +954,8 @@ function SavedStallsList({
         title="No saved stalls yet"
         body="Tap Save on a stall page to keep it here."
         icon={<MapPinBowlIllustration testID="saved-stalls-empty-art" />}
+        ctaLabel="Discover stalls"
+        onPress={onDiscover}
       />
     );
   }

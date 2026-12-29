@@ -68,15 +68,21 @@ export function StallSpotlightCard({
         shadows.card,
         {
           backgroundColor: palette.surface,
-          borderColor: palette.border,
           borderRadius: radii.xl,
-          borderWidth: CARD_BORDER,
-          overflow: "hidden",
           width: cardWidth,
           minHeight: Math.round(cardWidth * CARD_HEIGHT_RATIO),
         },
       ]}
     >
+      <View
+        style={{
+          borderColor: palette.border,
+          borderRadius: radii.xl,
+          borderWidth: CARD_BORDER,
+          flex: 1,
+          overflow: "hidden",
+        }}
+      >
       <PressableScale
         testID={`stall-spotlight-hero-${item.id}`}
         accessibilityRole="button"
@@ -264,6 +270,7 @@ export function StallSpotlightCard({
         </View>
         <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
       </PressableScale>
+      </View>
     </View>
   );
 }

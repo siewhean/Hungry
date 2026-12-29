@@ -287,7 +287,7 @@ export function WheelResultModal({ navigation, route }: Props) {
         accessibilityRole="button"
         accessibilityLabel="Back to the wheel"
         onPress={handleClose}
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { backgroundColor: palette.overlay }]}
       />
       <Animated.View
         accessibilityViewIsModal
@@ -297,12 +297,18 @@ export function WheelResultModal({ navigation, route }: Props) {
             borderTopLeftRadius: radii.xxl,
             borderTopRightRadius: radii.xxl,
             maxHeight: "86%",
-            overflow: "hidden",
             ...shadows.floating,
           },
           sheetMotion,
         ]}
       >
+        <View
+          style={{
+            borderTopLeftRadius: radii.xxl,
+            borderTopRightRadius: radii.xxl,
+            overflow: "hidden",
+          }}
+        >
         <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
           {/* A short screen gives the room to the wheel when there is no photo to show. */}
           {photoUrl || !isShort ? (
@@ -407,6 +413,7 @@ export function WheelResultModal({ navigation, route }: Props) {
           icon={<AppSymbol name="close" size={18} color={palette.text} />}
           style={{ position: "absolute", right: spacing[3], top: spacing[3] }}
         />
+        </View>
       </Animated.View>
     </View>
   );

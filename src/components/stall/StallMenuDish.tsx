@@ -146,13 +146,12 @@ export function StallMenuDishCard({
           borderColor: palette.border,
           borderRadius: radii.lg,
           borderWidth: StyleSheet.hairlineWidth,
-          overflow: "hidden",
         },
         componentCornerCurve,
         shadows.card,
       ]}
     >
-      <View>
+      <View style={{ borderRadius: radii.lg, overflow: "hidden" }}>
         {!showPhotoArea ? null : photo && !imageFailed ? (
           <AccessibleImage
             source={{ uri: photo }}

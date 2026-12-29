@@ -15,6 +15,8 @@ type Props = {
   /** What is sorted, for the spoken label, and the choices it has. */
   noun?: "dishes" | "stalls";
   sorts?: readonly SavedSort[];
+  /** Which edge of the trigger the menu aligns with. Defaults to "right" so right-hand buttons stay on screen. */
+  align?: "left" | "right";
 };
 
 /**
@@ -30,18 +32,12 @@ export function SavedSortMenu({
   labelled = false,
   noun = "dishes",
   sorts = SAVED_SORTS,
+  align = "right",
 }: Props) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
+  const { componentRadii, palette, shadows, spacing } = useHungryTheme();
   const [open, setOpen] = useState(false);
-  const [anchorX, setAnchorX] = useState(200);
-  const alignLeft = anchorX < 180;
   return (
-    <View
-      style={{ zIndex: 20 }}
-      onLayout={(event) => {
-        setAnchorX(event.nativeEvent.layout.x);
-      }}
-    >
+    <View style={{ zIndex: 20 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Sort: ${SAVED_SORT_LABELS[value]}`}
@@ -72,68 +68,72 @@ export function SavedSortMenu({
             onPress={() => setOpen(false)}
             style={{
               position: "absolute",
-              top: -1000,
-              right: -1000,
-              bottom: -1000,
-              left: -1000,
+              top: -4000,
+              right: -4000,
+              bottom: -4000,
+              left: -4000,
               zIndex: 19,
             }}
           />
           <View
             accessibilityRole="radiogroup"
             accessibilityLabel={`Sort saved ${noun}`}
-            style={{
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              borderRadius: componentRadii.card,
-              borderWidth: 1,
-              elevation: 6,
-              minWidth: 200,
-              overflow: "hidden",
-              position: "absolute",
-              ...(alignLeft ? { left: 0 } : { right: 0 }),
-              shadowColor: palette.navy,
-              shadowOffset: { height: 4, width: 0 },
-              shadowOpacity: 0.12,
-              shadowRadius: 12,
-              top: 48,
-              zIndex: 20,
-            }}
+            style={[
+              shadows.floating,
+              {
+                backgroundColor: palette.surface,
+                borderRadius: componentRadii.card,
+                minWidth: 200,
+                position: "absolute",
+                ...(align === "left" ? { left: 0 } : { right: 0 }),
+                top: 48,
+                zIndex: 20,
+              },
+            ]}
           >
-            {sorts.map((key) => {
-              const selected = key === value;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="radio"
-                  accessibilityLabel={
-                    key === "nearest" && !hasLocation
-                      ? "Nearest. Turn on location to use this."
-                      : SAVED_SORT_LABELS[key]
-                  }
-                  accessibilityState={{ checked: selected }}
-                  aria-checked={selected}
-                  onPress={() => {
-                    setOpen(false);
-                    onChange(key);
-                  }}
-                  style={{
-                    alignItems: "center",
-                    flexDirection: "row",
-                    gap: spacing[2],
-                    minHeight: 44,
-                    paddingHorizontal: spacing[3],
-                  }}
-                >
-                  <View style={{ width: 18 }}>
-                    {selected ? (
-                      <AppSymbol name="selected" color={palette.orangeText} size={16} />
-                    ) : null}
-                  </View>
-                  <AppText variant="body">{SAVED_SORT_LABELS[key]}</AppText>
-                </Pressable>
-              );
-            })}
+            <View
+              style={{
+                borderColor: palette.border,
+                borderRadius: componentRadii.card,
+                borderWidth: 1,
+                overflow: "hidden",
+              }}
+            >
+              {sorts.map((key) => {
+                const selected = key === value;
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="radio"
+                    accessibilityLabel={
+                      key === "nearest" && !hasLocation
+                        ? "Nearest. Turn on location to use this."
+                        : SAVED_SORT_LABELS[key]
+                    }
+                    accessibilityState={{ checked: selected }}
+                    aria-checked={selected}
+                    onPress={() => {
+                      setOpen(false);
+                      onChange(key);
+                    }}
+                    style={{
+                      alignItems: "center",
+                      flexDirection: "row",
+                      gap: spacing[2],
+                      minHeight: 44,
+                      paddingHorizontal: spacing[3],
+                    }}
+                  >
+                    <View style={{ width: 18 }}>
+                      {selected ? (
+                        <AppSymbol name="selected" color={palette.orangeText} size={16} />
+                      ) : null}
+                    </View>
+                    <AppText variant="body">{SAVED_SORT_LABELS[key]}</AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         </>
       ) : null}

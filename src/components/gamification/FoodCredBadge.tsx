@@ -24,9 +24,15 @@ interface FoodCredBadgeProps {
   size?: "sm" | "md" | "lg";
   showPoints?: boolean;
   style?: ViewStyle;
+  pillStyle?: ViewStyle;
 }
 
-export function FoodCredBadge({ size = "md", showPoints = false, style }: FoodCredBadgeProps) {
+export function FoodCredBadge({
+  size = "md",
+  showPoints = false,
+  style,
+  pillStyle,
+}: FoodCredBadgeProps) {
   const { palette, radii, spacing } = useHungryTheme();
   const totalPoints = useFoodCredStore((s) => s.totalPoints);
   const reduceMotion = useReduceMotion();
@@ -48,7 +54,7 @@ export function FoodCredBadge({ size = "md", showPoints = false, style }: FoodCr
   }));
 
   if (size === "sm") {
-    return <Badge label={currentLevel.name} tone="orange" style={style} />;
+    return <Badge label={currentLevel.name} tone="orange" style={style} pillStyle={pillStyle} />;
   }
 
   if (size === "md") {
