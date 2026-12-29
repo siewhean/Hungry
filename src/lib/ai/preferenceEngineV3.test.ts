@@ -393,7 +393,9 @@ test("Coke Zero offers Not sweet enough + Zero sugar, never Too spicy or Too swe
   });
 
   const axisOptions = getSelectableAxisDislikeOptions(cokeZero);
-  assert.ok(axisOptions.some((o) => o.key === "not_sweet_enough" && o.label === "Not sweet enough"));
+  assert.ok(
+    axisOptions.some((o) => o.key === "not_sweet_enough" && o.label === "Not sweet enough"),
+  );
   assert.ok(!axisOptions.some((o) => o.key === "too_spicy"));
   assert.ok(!axisOptions.some((o) => o.key === "too_sweet"));
 

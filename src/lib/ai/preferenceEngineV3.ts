@@ -675,7 +675,8 @@ const DRINK_HINT_RE =
 
 const SOUR_DISH_RE = /\b(tom\s*yum|assam|asam|vinegar|tamarind|lime|lemon|hot\s*&\s*sour)\b/i;
 
-const LIQUID_SAVOURY_RE = /\b(soup|broth|curry|gravy|stew|laksa|mee\s*siam|soto|bak\s*kut\s*teh)\b/i;
+const LIQUID_SAVOURY_RE =
+  /\b(soup|broth|curry|gravy|stew|laksa|mee\s*siam|soto|bak\s*kut\s*teh)\b/i;
 
 function isNeutralVectorLocal(vec?: TasteVector): boolean {
   if (!vec) return true;
@@ -691,16 +692,16 @@ function resolveDishCourseKind(
   );
   if (course === "drink") return "drink";
   if (course === "dessert") return "dessert";
-  if (DRINK_HINT_RE.test(dish.name) && !/\b(chicken|pork|beef|fish|rice|noodle|pasta)\b/i.test(dish.name)) {
+  if (
+    DRINK_HINT_RE.test(dish.name) &&
+    !/\b(chicken|pork|beef|fish|rice|noodle|pasta)\b/i.test(dish.name)
+  ) {
     return "drink";
   }
   return "savoury";
 }
 
-function matchesAxisPenalty(
-  axisPenKey: AxisPenaltyKey,
-  dish: PreferenceDishInput,
-): boolean {
+function matchesAxisPenalty(axisPenKey: AxisPenaltyKey, dish: PreferenceDishInput): boolean {
   const meta = AXIS_PENALTY_META[axisPenKey];
   if (!meta) return false;
   const courseKind = resolveDishCourseKind(dish);
@@ -828,7 +829,11 @@ export function extractCulinaryTokens(
       tokens.push(rule.key);
     }
   }
-  if (!tokens.includes("tomato_sauce") && /\btomato\b/i.test(haystack) && TOMATO_DISH_CONTEXT_RE.test(haystack)) {
+  if (
+    !tokens.includes("tomato_sauce") &&
+    /\btomato\b/i.test(haystack) &&
+    TOMATO_DISH_CONTEXT_RE.test(haystack)
+  ) {
     tokens.unshift("tomato_sauce");
   }
   return tokens;
@@ -1796,16 +1801,10 @@ export function getSelectableAxisDislikeOptions(
     if ((vec?.spicy ?? 5) <= 3) {
       push("not_spicy_enough");
     }
-    if (
-      (vec?.rich ?? 5) <= 3 &&
-      LIQUID_SAVOURY_RE.test(`${dish.name} ${dish.description ?? ""}`)
-    ) {
+    if ((vec?.rich ?? 5) <= 3 && LIQUID_SAVOURY_RE.test(`${dish.name} ${dish.description ?? ""}`)) {
       push("not_rich_enough");
     }
-    if (
-      (vec?.sour ?? 5) <= 4 &&
-      SOUR_DISH_RE.test(`${dish.name} ${dish.description ?? ""}`)
-    ) {
+    if ((vec?.sour ?? 5) <= 4 && SOUR_DISH_RE.test(`${dish.name} ${dish.description ?? ""}`)) {
       push("not_sour_enough");
     }
   }
@@ -1914,7 +1913,10 @@ export function isDishSuppressedByPreferenceV3(
     if (!meta) continue;
     // Upper-bound limits and not_sweet_enough (drinks/desserts) hard-suppress;
     // savoury lower-bound nudges (too_bland, not_spicy_enough, etc.) rank lower without wiping menus.
-    if ((meta.direction === "high" || axisPenKey === "not_sweet_enough") && matchesAxisPenalty(axisPenKey, dish)) {
+    if (
+      (meta.direction === "high" || axisPenKey === "not_sweet_enough") &&
+      matchesAxisPenalty(axisPenKey, dish)
+    ) {
       return true;
     }
   }

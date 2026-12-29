@@ -8,7 +8,9 @@ import { cleanup, render } from "@/test/render";
 
 afterEach(cleanup);
 
-function makeInput(overrides: Partial<PreferenceDishInput> & { id: string; name: string }): PreferenceDishInput {
+function makeInput(
+  overrides: Partial<PreferenceDishInput> & { id: string; name: string },
+): PreferenceDishInput {
   return {
     price: 6,
     priceRange: "$$",
@@ -45,7 +47,10 @@ test("DishDislikeSheet for Coke Zero shows Not sweet enough and Zero sugar, neve
   assert.equal(view.findByTestId("dislike-axis-too_sweet"), null);
   assert.ok(view.findByTestId("dislike-token-zero_sugar"));
   assert.ok(view.findByTestId("dislike-token-carbonated"));
-  assert.match(view.findByTestId("dislike-dish-style")?.textContent ?? "", /Not Drinks dishes in general/);
+  assert.match(
+    view.findByTestId("dislike-dish-style")?.textContent ?? "",
+    /Not Drinks dishes in general/,
+  );
 
   await view.press(view.findByTestId("dislike-axis-not_sweet_enough"));
   assert.deepEqual(received, [{ action: "dislike", reason: "not_sweet_enough" }]);
@@ -70,7 +75,10 @@ test("DishDislikeSheet for Seafood Marinara isolates Tomato sauce and names Past
   assert.ok(view.findByTestId("dislike-token-seafood"));
   assert.equal(view.findByTestId("dislike-token-noodles"), null);
   assert.equal(view.findByTestId("dislike-token-western"), null);
-  assert.match(view.findByTestId("dislike-dish-style")?.textContent ?? "", /Not Pasta dishes in general/);
+  assert.match(
+    view.findByTestId("dislike-dish-style")?.textContent ?? "",
+    /Not Pasta dishes in general/,
+  );
 
   await view.press(view.findByTestId("dislike-token-tomato_sauce"));
   const confirmBtn = view.findByTestId("dislike-confirm-ingredients");
