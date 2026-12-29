@@ -510,3 +510,71 @@ test("savoury bidirectional axis options offer Too bland / Not spicy enough for 
   assert.ok(malaOpts.some((o) => o.key === "too_spicy"));
   assert.ok(!malaOpts.some((o) => o.key === "not_spicy_enough"));
 });
+
+test("CodeRabbit regressions: Coke Zero without course, repeated soft too_bland, pesto burger family, and course-scoped not_sweet_enough weights", () => {
+  // 1. Exact DishDetailScreenV2 shape (no `course` property)
+  const cokeZeroNoCourse = makeDish({
+    id: "drink-coke-zero-screen",
+    name: "Coke Zero",
+    foodTypeTag: "soft drinks",
+    tasteVector: { sweet: 1, spicy: 0, sour: 1, salty: 0, rich: 0, aromatic: 2 },
+  });
+  const screenAxisOpts = getSelectableAxisDislikeOptions(cokeZeroNoCourse);
+  assert.ok(screenAxisOpts.some((o) => o.key === "not_sweet_enough"));
+  assert.ok(!screenAxisOpts.some((o) => o.key === "too_spicy"));
+  assert.ok(!screenAxisOpts.some((o) => o.key === "too_sweet"));
+
+  // 2. Repeated soft too_bland feedback lowers score without hard-suppressing a third dish
+  const bland1 = makeDish({
+    id: "b1",
+    name: "Plain Soup A",
+    tasteVector: { sweet: 1, spicy: 0, sour: 1, salty: 2, rich: 2, aromatic: 2 },
+  });
+  const bland2 = makeDish({
+    id: "b2",
+    name: "Plain Soup B",
+    tasteVector: { sweet: 1, spicy: 0, sour: 1, salty: 2, rich: 2, aromatic: 2 },
+  });
+  const bland3 = makeDish({
+    id: "b3",
+    name: "Plain Soup C",
+    tasteVector: { sweet: 1, spicy: 1, sour: 1, salty: 3, rich: 3, aromatic: 3 },
+  });
+  let blandState = createInitialPreferenceStateV3();
+  blandState = applyPreferenceFeedback(blandState, bland1, {
+    action: "dislike",
+    reason: "too_bland",
+  });
+  blandState = applyPreferenceFeedback(blandState, bland2, {
+    action: "dislike",
+    reason: "too_bland",
+  });
+  const bland3Score = scoreDishV3(blandState, bland3);
+  assert.ok(bland3Score.penaltyReasons.length > 0);
+  assert.notEqual(bland3Score.verdict, "Avoided");
+  assert.equal(isDishSuppressedByPreferenceV3(blandState, bland3), false);
+
+  // 3. Explicit non-pasta format wins over pasta sauce keywords
+  const pestoBurger = makeDish({ id: "burger-pesto", name: "Grilled Pesto Burger" });
+  const marinaraPizza = makeDish({ id: "pizza-marinara", name: "Marinara Pizza" });
+  assert.equal(getDishFamilyLabel(pestoBurger), "Burgers");
+  assert.notEqual(getDishFamilyLabel(marinaraPizza), "Pasta");
+
+  // 4. Seeding not_sweet_enough does not lower a savoury dish's matchPercent via global axis weight
+  const savouryZeroSweet = makeDish({
+    id: "sav-zero",
+    name: "Steamed Chicken Rice",
+    tasteVector: { sweet: 0, spicy: 0, sour: 0, salty: 6, rich: 5, aromatic: 7 },
+    tasteConfidence: 1.0,
+  });
+  const baseState = createInitialPreferenceStateV3();
+  const seededState = seedPreferencesFromInput(baseState, {
+    axisPenalties: ["not_sweet_enough"],
+  });
+  assert.equal(
+    scoreDishV3(seededState, savouryZeroSweet).matchPercent,
+    scoreDishV3(baseState, savouryZeroSweet).matchPercent,
+  );
+  const removedState = removeAxisPenalty(seededState, "not_sweet_enough");
+  assert.equal(Object.keys(removedState.weights).length, 0);
+});

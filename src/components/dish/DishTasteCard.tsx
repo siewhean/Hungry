@@ -11,6 +11,7 @@ import {
   perceivedTasteRows,
   perceivedTasteSentence,
 } from "@/features/detail/perceivedTaste";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
 import type { TasteVector } from "@/types/domain";
 
@@ -59,6 +60,7 @@ export function DishTasteCard({
   const { colorScheme, componentCornerCurve, componentRadii, palette, radii, spacing } =
     useHungryTheme();
   const { width } = useWindowDimensions();
+  const reduceMotion = useReduceMotion();
   const [radarExpanded, setRadarExpanded] = useState(false);
 
   // Where diners rated, their average is the dish's standard level; the estimate fills the rest.
@@ -168,7 +170,9 @@ export function DishTasteCard({
   ] as const;
 
   const toggleRadar = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    if (!reduceMotion) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    }
     setRadarExpanded((open) => !open);
   };
 

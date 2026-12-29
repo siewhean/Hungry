@@ -701,6 +701,17 @@ function resolveDishCourseKind(
   return "savoury";
 }
 
+function axisPenaltyFeatureKey(meta: AxisPenaltyMeta): string {
+  return meta.courseScope === "all"
+    ? `axis:${meta.axis}:${meta.direction}`
+    : `axis:${meta.axis}:${meta.direction}:${meta.courseScope}`;
+}
+
+function isHardAxisPenalty(axisPenKey: AxisPenaltyKey): boolean {
+  const meta = AXIS_PENALTY_META[axisPenKey];
+  return Boolean(meta && (meta.direction === "high" || axisPenKey === "not_sweet_enough"));
+}
+
 function matchesAxisPenalty(axisPenKey: AxisPenaltyKey, dish: PreferenceDishInput): boolean {
   const meta = AXIS_PENALTY_META[axisPenKey];
   if (!meta) return false;
@@ -902,13 +913,14 @@ function inferFoodFamily(dish: PreferenceDishInput): string {
   if (/\bprata\b/.test(text)) return "prata";
   if (/\bmixed\s*rice\b|\beconomy\s*rice\b|\bcai\s*fan\b/.test(text)) return "mixed_rice";
   if (/\bporridge\b|\bcongee\b/.test(text)) return "porridge";
+  if (/\bburger\b/.test(text)) return "burger";
+  if (/\bpizza\b/.test(text)) return "pizza";
   if (
     /\b(pasta|spaghetti|liguine|linguine|penne|fettuccine|carbonara|aglio|lasagna|marinara|pomodoro|bolognese|alfredo|arrabbiata|pesto)\b/.test(
       text,
     )
   )
     return "pasta";
-  if (/\bburger\b/.test(text)) return "burger";
   if (
     /\b(chicken\s*chop|chicken\s*cutlet|lamb\s*chop|beef\s*steak|fish\s*&\s*chips|fish\s*steak|spring\s*chicken|western)\b/.test(
       text,
@@ -946,11 +958,18 @@ export function extractPreferenceFeatures(dish: PreferenceDishInput): ExtractedP
   const conf = clamp(dish.tasteConfidence ?? 0.6, 0.25, 1.0);
 
   // 1. 6-axis triangular splines (captures non-monotonic "sweet spot" taste preferences)
+  // Emit course-scoped low-band features so drink/dessert feedback (e.g. not_sweet_enough)
+  // never leaks onto savoury dishes, and savoury feedback never leaks onto drinks/desserts.
+  const courseScope: AxisCourseScope =
+    resolveDishCourseKind(dish) === "savoury" ? "savoury" : "sweet_or_drink";
   for (const axis of TASTE_AXES) {
     const splines = encodeAxisSplines(axis, dish.tasteVector?.[axis] ?? 5);
     for (const [k, val] of Object.entries(splines)) {
       if (val > 0.001) {
         features[k] = val * conf * 0.55;
+        if (k.endsWith(":low")) {
+          features[`${k}:${courseScope}`] = val * conf * 0.55;
+        }
       }
     }
   }
@@ -1176,8 +1195,8 @@ export function applyPreferenceFeedback(
       1.0,
       2.0,
     );
-    // Scoped to the matching band of that axis (high for too_*, low for not_*_enough/too_bland).
-    const bandKey = `axis:${meta.axis}:${meta.direction}`;
+    // Scoped to the matching axis band AND course scope so not_sweet_enough never affects savoury meals.
+    const bandKey = axisPenaltyFeatureKey(meta);
     applyBayesianStep(
       nextWeights,
       nextPrecisions,
@@ -1318,7 +1337,7 @@ export function seedPreferencesFromInput(
   for (const axisPen of input.axisPenalties ?? []) {
     nextPenalties.axisPenalties[axisPen] = 1.0;
     const meta = AXIS_PENALTY_META[axisPen];
-    const bandKey = `axis:${meta.axis}:${meta.direction}`;
+    const bandKey = axisPenaltyFeatureKey(meta);
     nextWeights[bandKey] = clamp(
       (nextWeights[bandKey] ?? 0) - 2.0,
       -MAX_ABS_WEIGHT,
@@ -1392,7 +1411,7 @@ export function scoreDishV3(
     const w = state.weights[key] ?? 0;
     const contrib = w * x;
     if (contrib > 0.18) {
-      const isLowAxis = key.endsWith(":low");
+      const isLowAxis = key.startsWith("axis:") && key.split(":")[2] === "low";
       const priority = isLowAxis ? 0 : key.startsWith("axis:") ? 1 : 2;
       positiveContributors.push({ key, contrib, priority });
     }
@@ -1425,10 +1444,12 @@ export function scoreDishV3(
 
   // Structured Penalties (#2 Guardrails)
   let totalPenalty = 0;
+  let hardPenalty = 0;
   let hardAvoided = false;
 
   if (state.penalties.dislikedDishIds[dish.id]) {
     totalPenalty += 75;
+    hardPenalty += 75;
     hardAvoided = true;
     penaltyReasons.push("You marked this dish as Not for me");
   }
@@ -1453,11 +1474,14 @@ export function scoreDishV3(
       penaltyReasons.push(`Contains ${record.label} (avoided)`);
     }
   }
-  totalPenalty += Math.min(70, tokenPenaltySum);
+  const tokenPenalty = Math.min(70, tokenPenaltySum);
+  totalPenalty += tokenPenalty;
+  hardPenalty += tokenPenalty;
 
   const familyPen = foodFamily ? state.penalties.penalizedFamilies[foodFamily] : undefined;
   if (familyPen) {
     totalPenalty += 32 * familyPen.strength;
+    hardPenalty += 32 * familyPen.strength;
     hardAvoided = true;
     penaltyReasons.push(`${familyPen.label} is marked Not your style`);
   }
@@ -1469,7 +1493,11 @@ export function scoreDishV3(
     if (!strength) continue;
     if (matchesAxisPenalty(axisPenKey, dish)) {
       const weight = axisPenKey === "not_spicy_enough" ? 16 : 28;
-      totalPenalty += weight * strength;
+      const pen = weight * strength;
+      totalPenalty += pen;
+      if (isHardAxisPenalty(axisPenKey)) {
+        hardPenalty += pen;
+      }
       penaltyReasons.push(AXIS_PENALTY_LABELS[axisPenKey]);
     }
   }
@@ -1477,6 +1505,7 @@ export function scoreDishV3(
   const snoozeUntil = state.penalties.snoozedDishIds[dish.id];
   if (typeof snoozeUntil === "number" && snoozeUntil > now) {
     totalPenalty += 35;
+    hardPenalty += 35;
     penaltyReasons.push("Snoozed for today");
   }
 
@@ -1512,7 +1541,7 @@ export function scoreDishV3(
   const matchPercent = Math.round(clamp(score - totalPenalty, 0, 100));
 
   let verdict: MatchVerdict;
-  if (hardAvoided || totalPenalty >= 40) verdict = "Avoided";
+  if (hardAvoided || hardPenalty >= 40) verdict = "Avoided";
   else if (matchPercent >= 74) verdict = "Great match";
   else if (matchPercent >= 58) verdict = "Good match";
   else if (matchPercent >= 42) verdict = "Worth trying";
@@ -1855,7 +1884,7 @@ export function removeAxisPenalty(
   const nextWeights = { ...state.weights };
   const meta = AXIS_PENALTY_META[axisKey];
   if (meta) {
-    delete nextWeights[`axis:${meta.axis}:${meta.direction}`];
+    delete nextWeights[axisPenaltyFeatureKey(meta)];
   }
   return {
     ...state,
@@ -1913,10 +1942,7 @@ export function isDishSuppressedByPreferenceV3(
     if (!meta) continue;
     // Upper-bound limits and not_sweet_enough (drinks/desserts) hard-suppress;
     // savoury lower-bound nudges (too_bland, not_spicy_enough, etc.) rank lower without wiping menus.
-    if (
-      (meta.direction === "high" || axisPenKey === "not_sweet_enough") &&
-      matchesAxisPenalty(axisPenKey, dish)
-    ) {
+    if (isHardAxisPenalty(axisPenKey) && matchesAxisPenalty(axisPenKey, dish)) {
       return true;
     }
   }
