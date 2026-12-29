@@ -241,6 +241,10 @@ test("diner ratings are drawn over the verified taste and the legend names both"
     rich: { average: 8, raters: 3 },
   })) as never);
   const { view } = await open();
+  assert.doesNotMatch(view.text(), /From 5 diners/, "radar starts collapsed");
+  const toggle = view.findByTestId("dish-taste-radar-toggle");
+  assert.ok(toggle, "collapsible radar toggle renders");
+  await view.press(toggle);
   assert.match(view.text(), /From 5 diners/);
   assert.match(view.text(), /Verified taste/);
 });

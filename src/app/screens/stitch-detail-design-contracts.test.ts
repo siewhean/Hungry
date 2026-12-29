@@ -29,7 +29,11 @@ test("Stitch dish layout keeps taste, rating, price, and menu data dynamic", () 
   assert.match(readRepoFile("src/components/dish/DishTasteCard.tsx"), /How it tastes to you/);
   assert.match(dish, /<AppText variant="h2">Reviews<\/AppText>/);
   assert.match(dish, /dish\.mustOrder\s*\?/);
-  assert.match(dish, /verifiedTaste \|\| eligibleDinerTaste \? \(\s*<DishTasteCard/);
+  assert.match(dish, /showTasteChart=\{Boolean\(verifiedTaste \|\| eligibleDinerTaste\)\}/);
+  assert.match(
+    readRepoFile("src/components/dish/DishTasteCard.tsx"),
+    /showTasteChart \? renderRadar\(\) : null|showRadarContent/,
+  );
   assert.match(dish, /hasEstimate=\{verifiedTaste\}/);
   assert.match(dish, /: tasteEstimate,/);
   assert.match(readRepoFile("src/components/dish/DishTasteCard.tsx"), /perceivedTasteRows\(/);

@@ -157,6 +157,72 @@ test("DishTasteCard names the diners behind an average", async () => {
   assert.match(view.text(), /7 diners/);
 });
 
+test("unified DishTasteCard starts collapsed, swaps mini-bars for radar on expand, and keeps feedback buttons", async () => {
+  const taps: string[] = [];
+  const view = await render(
+    createElement(DishTasteCard, {
+      dishVector: vector,
+      hasEstimate: true,
+      palate: { sweet: 2, spicy: 9, sour: 2, salty: 5, rich: 7, aromatic: 3 },
+      diners: { levels: { spicy: 8, sweet: 1, sour: 2 }, raters: 5 },
+      showTasteChart: true,
+      collapsibleRadar: true,
+      reason: {
+        kind: "personal",
+        title: "Why it suits you",
+        body: "Spicy kick you love",
+        matchPercent: 88,
+        tastes: [{ label: "Spicy", fill: 0.8 }],
+        note: "Checked taste profile.",
+      },
+      liked: false,
+      disliked: false,
+      onLike: () => taps.push("like"),
+      onDislike: () => taps.push("dislike"),
+      onTakeQuiz: () => taps.push("quiz"),
+    }),
+  );
+
+  assert.ok(view.findByTestId("dish-palate-recommendation"));
+  assert.match(view.text(), /Why it suits you/);
+  assert.match(view.text(), /88% match/);
+  assert.match(view.text(), /Flavour radar/);
+  assert.doesNotMatch(view.text(), /From 5 diners/);
+
+  await view.press(view.findByTestId("dish-taste-radar-toggle"));
+  assert.match(view.text(), /Hide radar/);
+  assert.match(view.text(), /From 5 diners/);
+  assert.match(view.text(), /Will taste less spicy to you than most people/);
+
+  await view.press(view.findByTestId("dish-feedback-like"));
+  await view.press(view.findByTestId("dish-feedback-dislike"));
+  assert.deepEqual(taps, ["like", "dislike"]);
+
+  await view.press(view.findByTestId("dish-taste-radar-toggle"));
+  assert.doesNotMatch(view.text(), /From 5 diners/);
+});
+
+test("unified DishTasteCard with showTasteChart=false hides the radar toggle cleanly", async () => {
+  const view = await render(
+    createElement(DishTasteCard, {
+      dishVector: vector,
+      hasEstimate: false,
+      showTasteChart: false,
+      collapsibleRadar: true,
+      reason: null,
+      liked: false,
+      disliked: false,
+      onLike: () => undefined,
+      onDislike: () => undefined,
+      onTakeQuiz: () => undefined,
+    }),
+  );
+  assert.ok(view.findByTestId("dish-preference-question"));
+  assert.equal(view.findByTestId("dish-taste-radar-toggle"), null);
+  assert.ok(view.findByTestId("dish-feedback-like"));
+  assert.ok(view.findByTestId("dish-feedback-dislike"));
+});
+
 // ─── DishReviewCard + ReviewMoreButton ────────────────────────────────────────────────
 
 const cardProps = (over: Record<string, unknown> = {}) => ({
