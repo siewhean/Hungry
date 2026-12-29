@@ -199,3 +199,37 @@ test("a menu with no photos drops the photo area but keeps the Must order chip",
   const mixed = await render(createElement(StallMenuDishCard, props));
   assert.ok(mixed.container.querySelector('[aria-label="Laksa, no photo yet"]'));
 });
+
+test("menu cards and rows strip HTML <p><p> tags and bare price numbers from descriptions", async () => {
+  const htmlDish = dishOf({
+    id: "dish-html",
+    name: "Any 6 Granola Bars",
+    description: "<p><p>14.00</p>",
+    price: 14,
+  });
+  const card = await render(
+    createElement(StallMenuDishCard, {
+      dish: htmlDish,
+      width: 160,
+      isLeftColumn: true,
+      onPress: () => undefined,
+    }),
+  );
+  assert.doesNotMatch(card.text(), /<p>/);
+  assert.doesNotMatch(card.text(), /^Any 6 Granola Bars14\.00S\$14\.00$/);
+  await cleanup();
+
+  const row = await render(
+    createElement(StallMenuDishRow, {
+      dish: dishOf({
+        id: "dish-row-html",
+        name: "Black Sesame Soy Milk",
+        description: "<p>Warm black sesame &amp; soy</p>",
+        price: 4.7,
+      }),
+      onPress: () => undefined,
+    }),
+  );
+  assert.doesNotMatch(row.text(), /<p>/);
+  assert.match(row.text(), /Warm black sesame & soy/);
+});

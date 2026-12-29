@@ -86,6 +86,12 @@ import { prefetchImages } from "@/features/navigation/prefetch";
 import { MenuFilterDropdown } from "@/components/stall/MenuFilterDropdown";
 import { isPromotablePublicReview } from "@/features/detail/dishPage";
 import {
+  INITIAL_PINNED_MENU_BROWSE_STATE,
+  chunkMenuGridRows,
+  groupVisibleMenuSections,
+  mergeStableMenuOrder,
+} from "@/features/detail/menuOrder";
+import {
   deriveStallCommunityReviews,
   STALL_COMMUNITY_REVIEW_LIMIT,
 } from "@/features/detail/detailTransforms";
@@ -1178,8 +1184,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
     ],
   );
   const likelyMatchIds = useMemo(() => likelyMatchDishIds(dishes, palate), [dishes, palate]);
-  const orderedMenuDishes = useMemo(() => {
-    return [...dishes].sort(
+  const trimmedMenuQuery = menuQuery.trim().toLowerCase();
+  const menuOrderKey = `${venue?.id ?? ""}|${activeMenuCategory}|${activeDietaryFlags.join(",")}|${trimmedMenuQuery}|${menuReloadKey}`;
+  const pinnedMenuBrowseRef = useRef(INITIAL_PINNED_MENU_BROWSE_STATE);
+  const stableMenu = useMemo(() => {
+    const sorted = [...dishes].sort(
       (left, right) =>
         Number(isStallsPick(right.availabilityFlags)) -
           Number(isStallsPick(left.availabilityFlags)) ||
@@ -1191,8 +1200,26 @@ export function StallDetailScreen({ navigation, route }: Props) {
         Number(likelyMatchIds.has(right.id)) - Number(likelyMatchIds.has(left.id)) ||
         left.name.localeCompare(right.name),
     );
-  }, [dishes, likelyMatchIds, menuCategoryByDishId, menuSections.sections]);
-  const trimmedMenuQuery = menuQuery.trim().toLowerCase();
+    return mergeStableMenuOrder(
+      dishes,
+      sorted,
+      pinnedMenuBrowseRef.current,
+      menuOrderKey,
+      menuHasPhotos(dishes),
+      menuSections.hasSections,
+    );
+  }, [
+    dishes,
+    likelyMatchIds,
+    menuCategoryByDishId,
+    menuOrderKey,
+    menuSections.hasSections,
+    menuSections.sections,
+  ]);
+  useEffect(() => {
+    pinnedMenuBrowseRef.current = stableMenu.nextPinned;
+  }, [stableMenu.nextPinned]);
+  const orderedMenuDishes = stableMenu.ordered;
   const filteredMenuDishes = useMemo(() => {
     const inCategory =
       activeMenuCategory === ALL_MENU_CATEGORY
@@ -1216,32 +1243,24 @@ export function StallDetailScreen({ navigation, route }: Props) {
     orderedMenuDishes,
     trimmedMenuQuery,
   ]);
-  const showMenuPhotos = useMemo(() => menuHasPhotos(dishes), [dishes]);
+  const showMenuPhotos = stableMenu.showMenuPhotos;
   const visibleMenuDishes = useMemo(
     () => filteredMenuDishes.slice(0, visibleMenuItemCount),
     [filteredMenuDishes, visibleMenuItemCount],
   );
   const groupedVisibleMenuSections = useMemo(() => {
-    if (!menuSections.hasSections || activeMenuCategory !== ALL_MENU_CATEGORY || trimmedMenuQuery) {
+    if (
+      !stableMenu.showMenuSections ||
+      activeMenuCategory !== ALL_MENU_CATEGORY ||
+      trimmedMenuQuery
+    ) {
       return null;
     }
-    const groups: { title: string; items: DishDetail[] }[] = [];
-    const byTitle = new Map<string, DishDetail[]>();
-    for (const dish of visibleMenuDishes) {
-      const title = menuCategoryByDishId[dish.id] ?? "Other";
-      let bucket = byTitle.get(title);
-      if (!bucket) {
-        bucket = [];
-        byTitle.set(title, bucket);
-        groups.push({ title, items: bucket });
-      }
-      bucket.push(dish);
-    }
-    return groups.length > 0 ? groups : null;
+    return groupVisibleMenuSections(visibleMenuDishes, menuCategoryByDishId);
   }, [
     activeMenuCategory,
     menuCategoryByDishId,
-    menuSections.hasSections,
+    stableMenu.showMenuSections,
     trimmedMenuQuery,
     visibleMenuDishes,
   ]);
@@ -2254,8 +2273,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         >
                           {groupedVisibleMenuSections ? (
                             <View style={{ gap: spacing[4] }}>
-                              {groupedVisibleMenuSections.map((group) => (
-                                <View key={group.title} style={{ gap: spacing[2.5] }}>
+                              {groupedVisibleMenuSections.map((group, groupIndex) => (
+                                <View
+                                  key={`${group.title}-${groupIndex}`}
+                                  style={{ gap: spacing[2.5] }}
+                                >
                                   <View
                                     style={{
                                       flexDirection: "row",
@@ -2270,15 +2292,51 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                       {group.items.length}
                                     </AppText>
                                   </View>
+                                  <View testID="stall-menu-grid" style={{ gap: spacing[3] }}>
+                                    {chunkMenuGridRows(group.items, MENU_GRID_COLUMNS).map(
+                                      (row, rowIndex) => (
+                                        <View
+                                          key={`${group.title}-${rowIndex}-${row[0]?.id ?? rowIndex}`}
+                                          style={{
+                                            alignItems: "stretch",
+                                            flexDirection: "row",
+                                            gap: spacing[3],
+                                          }}
+                                        >
+                                          {row.map((dish, columnIndex) => (
+                                            <StallMenuDishCard
+                                              key={dish.id}
+                                              dish={dish}
+                                              width={
+                                                (screenWidth - spacing[4] * 2 - spacing[3]) /
+                                                MENU_GRID_COLUMNS
+                                              }
+                                              isLeftColumn={columnIndex === 0}
+                                              onPress={openMenuDish}
+                                              likelyMatch={likelyMatchIds.has(dish.id)}
+                                              showPhotoArea={showMenuPhotos}
+                                            />
+                                          ))}
+                                        </View>
+                                      ),
+                                    )}
+                                  </View>
+                                </View>
+                              ))}
+                            </View>
+                          ) : (
+                            <View testID="stall-menu-grid" style={{ gap: spacing[3] }}>
+                              {chunkMenuGridRows(visibleMenuDishes, MENU_GRID_COLUMNS).map(
+                                (row, rowIndex) => (
                                   <View
-                                    testID="stall-menu-grid"
+                                    key={`row-${rowIndex}-${row[0]?.id ?? rowIndex}`}
                                     style={{
+                                      alignItems: "stretch",
                                       flexDirection: "row",
-                                      flexWrap: "wrap",
                                       gap: spacing[3],
                                     }}
                                   >
-                                    {group.items.map((dish, index) => (
+                                    {row.map((dish, columnIndex) => (
                                       <StallMenuDishCard
                                         key={dish.id}
                                         dish={dish}
@@ -2286,38 +2344,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                           (screenWidth - spacing[4] * 2 - spacing[3]) /
                                           MENU_GRID_COLUMNS
                                         }
-                                        isLeftColumn={index % MENU_GRID_COLUMNS === 0}
+                                        isLeftColumn={columnIndex === 0}
                                         onPress={openMenuDish}
                                         likelyMatch={likelyMatchIds.has(dish.id)}
                                         showPhotoArea={showMenuPhotos}
                                       />
                                     ))}
                                   </View>
-                                </View>
-                              ))}
-                            </View>
-                          ) : (
-                            <View
-                              testID="stall-menu-grid"
-                              style={{
-                                flexDirection: "row",
-                                flexWrap: "wrap",
-                                gap: spacing[3],
-                              }}
-                            >
-                              {visibleMenuDishes.map((dish, index) => (
-                                <StallMenuDishCard
-                                  key={dish.id}
-                                  dish={dish}
-                                  width={
-                                    (screenWidth - spacing[4] * 2 - spacing[3]) / MENU_GRID_COLUMNS
-                                  }
-                                  isLeftColumn={index % MENU_GRID_COLUMNS === 0}
-                                  onPress={openMenuDish}
-                                  likelyMatch={likelyMatchIds.has(dish.id)}
-                                  showPhotoArea={showMenuPhotos}
-                                />
-                              ))}
+                                ),
+                              )}
                             </View>
                           )}
                         </Animated.View>

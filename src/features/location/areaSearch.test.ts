@@ -215,3 +215,72 @@ test("a building OneMap finds by name is offered as a place, once", () => {
   assert.equal(places[0].placeName, "Gek Poh Shopping Centre");
   assert.equal(places[0].subtitle, "Place · Bedok");
 });
+
+test("MRT stations and landmarks resolve offline searches like Kent Ridge and NUS without duplicating areas", () => {
+  const queenstownAreas: SingaporeArea[] = [
+    ...AREAS,
+    {
+      id: "queenstown",
+      name: "Queenstown",
+      keywords: ["kent ridge", "nus"],
+      coordinate: { latitude: 1.2942, longitude: 103.7861 },
+    },
+  ];
+  const mrtStations = {
+    bedok: [1.32407, 103.9294] as const,
+    "bedok north": [1.3344, 103.91856] as const,
+    "kent ridge": [1.2936, 103.78451] as const,
+  };
+  const landmarks = [
+    {
+      id: "landmark:nus-kent-ridge",
+      name: "NUS (Kent Ridge)",
+      subtitlePrefix: "Campus",
+      keywords: ["nus", "kent ridge"],
+      coordinate: { latitude: 1.2966, longitude: 103.7764 },
+    },
+  ];
+  const areaForQ = (coordinate: { latitude: number; longitude: number }) =>
+    nearestAreaName(coordinate, queenstownAreas);
+
+  const kentRidge = buildAreaSearchResults({
+    query: "Kent Ridge",
+    areas: queenstownAreas,
+    places: [],
+    addresses: [],
+    areaForCoordinate: areaForQ,
+    landmarks,
+    mrtStations,
+  });
+  assert.equal(kentRidge[0]?.title, "Kent Ridge");
+  assert.equal(kentRidge[0]?.kind, "place");
+  assert.equal(kentRidge[0]?.areaName, "Queenstown");
+  assert.deepEqual(kentRidge[0]?.coordinate, { latitude: 1.2936, longitude: 103.78451 });
+  assert.equal(kentRidge[0]?.subtitle, "MRT station · Queenstown");
+  assert.ok(kentRidge.some((item) => item.title === "NUS (Kent Ridge)"));
+  assert.ok(kentRidge.some((item) => item.title === "Queenstown" && item.kind === "area"));
+
+  const nus = buildAreaSearchResults({
+    query: "nus",
+    areas: queenstownAreas,
+    places: [],
+    addresses: [],
+    areaForCoordinate: areaForQ,
+    landmarks,
+    mrtStations,
+  });
+  assert.equal(nus[0]?.title, "NUS (Kent Ridge)");
+
+  // Exact area match "Bedok" suppresses duplicate "Bedok" MRT while keeping "Bedok North".
+  const bedok = buildAreaSearchResults({
+    query: "bedok",
+    areas: queenstownAreas,
+    places: [],
+    addresses: [],
+    areaForCoordinate: areaForQ,
+    landmarks,
+    mrtStations,
+  });
+  assert.equal(bedok.filter((item) => item.title === "Bedok").length, 1);
+  assert.ok(bedok.some((item) => item.title === "Bedok North"));
+});

@@ -6,6 +6,7 @@ import { AccessibleImage, AppSymbol, AppText } from "@/components/ui";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { RatingStarSymbol } from "@/components/dish/dishSymbols";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
+import { cleanDishDescription } from "@/features/detail/dishDescription";
 import { formatPriceWithBasis } from "@/features/detail/priceBasis";
 import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
 import { resolveThumbnailImageUrl } from "@/lib/services/catalog/media";
@@ -157,9 +158,11 @@ export function StallMenuDishCard({
   /** Kept for compatibility; modern cards use clean spacing gutters instead of shared hairlines. */
   isLeftColumn: boolean;
 }) {
-  const { componentCornerCurve, palette, radii, shadows, spacing } = useHungryTheme();
+  const { componentCornerCurve, componentSizes, palette, radii, shadows, spacing, typography } =
+    useHungryTheme();
   // One still photo per tile: no per-tile timers or measuring, and a swipe never fights the tap.
   const photo = useMemo(() => getStallDishPhotos(dish)[0], [dish]);
+  const description = useMemo(() => cleanDishDescription(dish.description), [dish.description]);
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => {
     setImageFailed(false);
@@ -171,6 +174,14 @@ export function StallMenuDishCard({
     width: "100%" as const,
     height: photoHeight,
   };
+  const bodyMinHeight =
+    spacing[3] * 2 +
+    (showPhotoArea ? 0 : spacing[6] + spacing[1]) +
+    typography.bodySmallBold.lineHeight * 2 +
+    spacing[1] +
+    typography.micro.lineHeight +
+    spacing[2] +
+    Math.max(typography.price.lineHeight, spacing[6]);
 
   return (
     <PressableScale
@@ -191,7 +202,7 @@ export function StallMenuDishCard({
         shadows.card,
       ]}
     >
-      <View>
+      <View style={{ borderRadius: radii.lg, flex: 1, overflow: "hidden" }}>
         {!showPhotoArea ? null : photo && !imageFailed ? (
           <AccessibleImage
             source={{ uri: photo }}
@@ -219,37 +230,49 @@ export function StallMenuDishCard({
             {featured ? <StallPickLabel onPhoto /> : <MustOrderChip />}
           </View>
         ) : null}
-        <View style={{ gap: spacing[1], padding: spacing[3] }}>
-          {showPhotoArea ? null : featured ? (
-            <StallPickLabel />
-          ) : dish.mustOrder ? (
-            <MustOrderChip />
-          ) : null}
-          {likelyMatch ? <LikelyMatchLabel /> : null}
-          <AppText variant="bodySmallBold" numberOfLines={2}>
-            {dish.name}
-          </AppText>
-          {dish.description?.trim() ? (
-            <AppText variant="micro" tone="secondary" numberOfLines={1}>
-              {dish.description}
+        <View
+          style={{
+            flex: 1,
+            justifyContent: "space-between",
+            minHeight: bodyMinHeight,
+            padding: spacing[3],
+          }}
+        >
+          <View style={{ gap: spacing[1] }}>
+            {showPhotoArea ? null : featured ? (
+              <StallPickLabel />
+            ) : dish.mustOrder ? (
+              <MustOrderChip />
+            ) : null}
+            {likelyMatch ? <LikelyMatchLabel /> : null}
+            <AppText variant="bodySmallBold" numberOfLines={2}>
+              {dish.name}
             </AppText>
-          ) : null}
-          {/* Price on the left, rating on the right of the same row. */}
+            {description ? (
+              <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                {description}
+              </AppText>
+            ) : null}
+          </View>
+          {/* Price anchored to the bottom left, rating on the bottom right across both columns. */}
           <View
             style={{
               alignItems: "center",
               flexDirection: "row",
+              gap: spacing[1],
               justifyContent: "space-between",
-              marginTop: spacing[0.5],
+              marginTop: spacing[2],
             }}
           >
-            {isSoldOut(dish.availabilityFlags) ? (
-              <AppText variant="bodySmallBold" style={{ color: palette.error }}>
-                Sold out today
-              </AppText>
-            ) : (
-              <PriceWithBasis dish={dish} color={palette.text} />
-            )}
+            <View style={{ flex: 1, flexShrink: 1 }}>
+              {isSoldOut(dish.availabilityFlags) ? (
+                <AppText variant="bodySmallBold" style={{ color: palette.error }}>
+                  Sold out today
+                </AppText>
+              ) : (
+                <PriceWithBasis dish={dish} color={palette.text} />
+              )}
+            </View>
             {dish.reviewCount > 0 ? <MenuDishRating rating={dish.rating} /> : null}
           </View>
         </View>
@@ -268,6 +291,7 @@ const ROW_THUMBNAIL = 56;
 export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDishProps) {
   const { palette, radii, spacing } = useHungryTheme();
   const photo = useMemo(() => getStallDishPhotos(dish)[0], [dish]);
+  const description = useMemo(() => cleanDishDescription(dish.description), [dish.description]);
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => {
     setImageFailed(false);
@@ -323,9 +347,9 @@ export function StallMenuDishRow({ dish, onPress, likelyMatch = false }: MenuDis
         <AppText variant="bodyBold" numberOfLines={2}>
           {dish.name}
         </AppText>
-        {dish.description?.trim() ? (
+        {description ? (
           <AppText variant="bodySmall" tone="secondary" numberOfLines={2}>
-            {dish.description}
+            {description}
           </AppText>
         ) : null}
         {dish.mustOrder || featured || likelyMatch || dish.reviewCount > 0 ? (
