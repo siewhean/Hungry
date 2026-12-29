@@ -1,3 +1,4 @@
+import type { AreaLandmark } from "@/features/location/areaSearch";
 import type { Coordinate } from "@/types/domain";
 
 export function sortAreasByName<T extends { name: string }>(areas: readonly T[]): T[] {
@@ -18,7 +19,12 @@ const SINGAPORE_AREAS: readonly SingaporeArea[] = [
   { id: "bishan", name: "Bishan", coordinate: { latitude: 1.3509, longitude: 103.835 } },
   { id: "boon-lay", name: "Boon Lay", coordinate: { latitude: 1.3387, longitude: 103.7055 } },
   { id: "bukit-batok", name: "Bukit Batok", coordinate: { latitude: 1.349, longitude: 103.7495 } },
-  { id: "bukit-merah", name: "Bukit Merah", coordinate: { latitude: 1.2823, longitude: 103.8229 } },
+  {
+    id: "bukit-merah",
+    name: "Bukit Merah",
+    keywords: ["tiong bahru", "harbourfront", "vivocity", "telok blangah", "redhill"],
+    coordinate: { latitude: 1.2823, longitude: 103.8229 },
+  },
   {
     id: "bukit-panjang",
     name: "Bukit Panjang",
@@ -28,6 +34,17 @@ const SINGAPORE_AREAS: readonly SingaporeArea[] = [
   {
     id: "central-area",
     name: "Central Area",
+    keywords: [
+      "bugis",
+      "marina bay",
+      "clarke quay",
+      "raffles place",
+      "city hall",
+      "suntec",
+      "somerset",
+      "dhoby ghaut",
+      "smu",
+    ],
     coordinate: { latitude: 1.2808, longitude: 103.8515 },
   },
   {
@@ -47,7 +64,12 @@ const SINGAPORE_AREAS: readonly SingaporeArea[] = [
   { id: "hougang", name: "Hougang", coordinate: { latitude: 1.3712, longitude: 103.8922 } },
   { id: "jalan-besar", name: "Jalan Besar", coordinate: { latitude: 1.3078, longitude: 103.8559 } },
   { id: "jurong-east", name: "Jurong East", coordinate: { latitude: 1.3331, longitude: 103.7437 } },
-  { id: "jurong-west", name: "Jurong West", coordinate: { latitude: 1.3404, longitude: 103.7066 } },
+  {
+    id: "jurong-west",
+    name: "Jurong West",
+    keywords: ["pioneer", "lakeside", "ntu", "gek poh"],
+    coordinate: { latitude: 1.3404, longitude: 103.7066 },
+  },
   { id: "kallang", name: "Kallang", coordinate: { latitude: 1.3114, longitude: 103.871 } },
   {
     id: "lim-chu-kang",
@@ -58,6 +80,7 @@ const SINGAPORE_AREAS: readonly SingaporeArea[] = [
   {
     id: "marine-parade",
     name: "Marine Parade",
+    keywords: ["katong", "joo chiat", "east coast"],
     coordinate: { latitude: 1.3023, longitude: 103.9019 },
   },
   { id: "novena", name: "Novena", coordinate: { latitude: 1.3194, longitude: 103.8431 } },
@@ -72,7 +95,22 @@ const SINGAPORE_AREAS: readonly SingaporeArea[] = [
     coordinate: { latitude: 1.3344, longitude: 103.8591 },
   },
   { id: "punggol", name: "Punggol", coordinate: { latitude: 1.3984, longitude: 103.9072 } },
-  { id: "queenstown", name: "Queenstown", coordinate: { latitude: 1.2942, longitude: 103.7861 } },
+  {
+    id: "queenstown",
+    name: "Queenstown",
+    keywords: [
+      "kent ridge",
+      "nus",
+      "buona vista",
+      "one-north",
+      "holland village",
+      "dover",
+      "commonwealth",
+      "alexandra",
+      "pasir panjang",
+    ],
+    coordinate: { latitude: 1.2942, longitude: 103.7861 },
+  },
   { id: "rochor", name: "Rochor", coordinate: { latitude: 1.3047, longitude: 103.8519 } },
   { id: "seletar", name: "Seletar", coordinate: { latitude: 1.4149, longitude: 103.8778 } },
   { id: "serangoon", name: "Serangoon", coordinate: { latitude: 1.3508, longitude: 103.8723 } },
@@ -94,3 +132,63 @@ const SINGAPORE_AREAS: readonly SingaporeArea[] = [
 ];
 
 export const SORTED_SINGAPORE_AREAS = sortAreasByName(SINGAPORE_AREAS);
+
+/** Popular Singapore universities, precincts, and non-MRT neighbourhoods for instant offline search. */
+export const SINGAPORE_LANDMARKS: readonly AreaLandmark[] = [
+  {
+    id: "landmark:nus-kent-ridge",
+    name: "NUS (Kent Ridge)",
+    subtitlePrefix: "Campus",
+    keywords: ["nus", "national university of singapore", "utown", "university town", "kent ridge"],
+    coordinate: { latitude: 1.2966, longitude: 103.7764 },
+  },
+  {
+    id: "landmark:ntu",
+    name: "NTU (Yunnan)",
+    subtitlePrefix: "Campus",
+    keywords: ["ntu", "nanyang technological university"],
+    coordinate: { latitude: 1.3483, longitude: 103.6831 },
+  },
+  {
+    id: "landmark:smu",
+    name: "SMU (Bras Basah)",
+    subtitlePrefix: "Campus",
+    keywords: ["smu", "singapore management university"],
+    coordinate: { latitude: 1.2963, longitude: 103.8502 },
+  },
+  {
+    id: "landmark:katong",
+    name: "Katong",
+    subtitlePrefix: "Neighbourhood",
+    keywords: ["katong", "east coast road"],
+    coordinate: { latitude: 1.3054, longitude: 103.9052 },
+  },
+  {
+    id: "landmark:joo-chiat",
+    name: "Joo Chiat",
+    subtitlePrefix: "Neighbourhood",
+    keywords: ["joo chiat"],
+    coordinate: { latitude: 1.3105, longitude: 103.9008 },
+  },
+  {
+    id: "landmark:dempsey-hill",
+    name: "Dempsey Hill",
+    subtitlePrefix: "Neighbourhood",
+    keywords: ["dempsey"],
+    coordinate: { latitude: 1.3042, longitude: 103.8096 },
+  },
+  {
+    id: "landmark:vivocity",
+    name: "VivoCity",
+    subtitlePrefix: "Mall",
+    keywords: ["vivocity", "vivo"],
+    coordinate: { latitude: 1.2644, longitude: 103.8222 },
+  },
+  {
+    id: "landmark:jewel-changi",
+    name: "Jewel Changi Airport",
+    subtitlePrefix: "Mall",
+    keywords: ["jewel", "changi airport"],
+    coordinate: { latitude: 1.3602, longitude: 103.9898 },
+  },
+];

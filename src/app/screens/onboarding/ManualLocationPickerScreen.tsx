@@ -31,6 +31,7 @@ import {
   searchOneMapAddresses,
   type OneMapAddress,
 } from "@/lib/geo/oneMap";
+import { SINGAPORE_MRT_STATIONS } from "@/lib/geo/singaporeMrtStations.generated";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -39,7 +40,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { OnboardingProgress, trackOnboardingAreaPickerViewed } from "./OnboardingProgress";
 import type { OnboardingStackParamList } from "./OnboardingStack";
-import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
+import { SINGAPORE_LANDMARKS, SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "ManualLocationPicker">;
@@ -168,6 +169,8 @@ export function ManualLocationPickerScreen({ navigation, route }: Props) {
             places: places.query === trimmedQuery ? places.items : [],
             addresses: addresses.query === trimmedQuery ? addresses.items : [],
             areaForCoordinate: (coordinate) => nearestAreaName(coordinate, SORTED_SINGAPORE_AREAS),
+            landmarks: SINGAPORE_LANDMARKS,
+            mrtStations: SINGAPORE_MRT_STATIONS,
           }),
     [addresses, places, trimmedQuery],
   );

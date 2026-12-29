@@ -30,8 +30,17 @@ export type AreaSearchResult = {
   placeName?: string;
 };
 
+export type AreaLandmark = {
+  id: string;
+  name: string;
+  subtitlePrefix?: string;
+  keywords?: readonly string[];
+  coordinate: Coordinate;
+};
+
 export const AREA_SEARCH_MIN_CHARS = 2;
 const MAX_AREAS = 5;
+const MAX_LOCAL_PLACES = 6;
 
 const PLACE_TYPE_LABELS: Record<string, string> = {
   hawker_centre: "Hawker centre",
@@ -43,6 +52,16 @@ const PLACE_TYPE_LABELS: Record<string, string> = {
 
 export function placeTypeLabel(buildingType?: string): string {
   return (buildingType && PLACE_TYPE_LABELS[buildingType]) ?? "Food place";
+}
+
+/** Title-cases lower-case station names ("kent ridge" -> "Kent Ridge", "one-north" -> "One-North"). */
+export function formatStationName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(
+      /(^|[\s-])([a-z])/g,
+      (_, sep: string, letter: string) => `${sep}${letter.toUpperCase()}`,
+    );
 }
 
 export function matchAreas(query: string, areas: readonly SingaporeArea[]): SingaporeArea[] {
@@ -58,6 +77,43 @@ export function matchAreas(query: string, areas: readonly SingaporeArea[]): Sing
     }
   }
   return [...starts, ...contains].slice(0, MAX_AREAS);
+}
+
+function matchLocalCoordinatePlaces(
+  query: string,
+  landmarks: readonly AreaLandmark[] = [],
+  mrtStations?: Readonly<Record<string, readonly [number, number]>>,
+): AreaLandmark[] {
+  const needle = query.trim().toLowerCase();
+  if (needle.length < AREA_SEARCH_MIN_CHARS) return [];
+  const starts: AreaLandmark[] = [];
+  const contains: AreaLandmark[] = [];
+  const keywordHits: AreaLandmark[] = [];
+
+  for (const landmark of landmarks) {
+    const lower = landmark.name.toLowerCase();
+    if (lower.startsWith(needle)) starts.push(landmark);
+    else if (lower.includes(needle)) contains.push(landmark);
+    else if (landmark.keywords?.some((keyword) => keyword.includes(needle))) {
+      keywordHits.push(landmark);
+    }
+  }
+
+  if (mrtStations) {
+    for (const [stationKey, coords] of Object.entries(mrtStations)) {
+      const lower = stationKey.toLowerCase();
+      const landmark: AreaLandmark = {
+        id: `mrt:${lower}`,
+        name: formatStationName(stationKey),
+        subtitlePrefix: "MRT station",
+        coordinate: { latitude: coords[0], longitude: coords[1] },
+      };
+      if (lower.startsWith(needle)) starts.push(landmark);
+      else if (lower.includes(needle)) contains.push(landmark);
+    }
+  }
+
+  return [...starts, ...contains, ...keywordHits].slice(0, MAX_LOCAL_PLACES);
 }
 
 /** Title-cases OneMap's upper-case addresses ("1 KADAYANALLUR ST" -> "1 Kadayanallur St"). */
@@ -115,6 +171,8 @@ export function buildAreaSearchResults(input: {
   places: readonly AreaSearchPlace[];
   addresses: readonly OneMapAddress[];
   areaForCoordinate: (coordinate: Coordinate) => string;
+  landmarks?: readonly AreaLandmark[];
+  mrtStations?: Readonly<Record<string, readonly [number, number]>>;
 }): AreaSearchResult[] {
   const results: AreaSearchResult[] = [];
   for (const place of input.places) {
@@ -141,7 +199,49 @@ export function buildAreaSearchResults(input: {
       placeName: building,
     });
   }
-  for (const area of matchAreas(input.query, input.areas)) {
+  const matchedAreas = matchAreas(input.query, input.areas);
+  const directMatchedAreas = matchedAreas.filter((area) =>
+    area.name.toLowerCase().includes(needle),
+  );
+  const keywordMatchedAreas = matchedAreas.filter(
+    (area) => !area.name.toLowerCase().includes(needle),
+  );
+  const matchedAreaTitles = new Set(matchedAreas.map((area) => area.name.toLowerCase()));
+
+  for (const area of directMatchedAreas) {
+    results.push({
+      key: `area:${area.id}`,
+      kind: "area",
+      title: area.name,
+      subtitle: "Area",
+      areaName: area.name,
+      coordinate: area.coordinate,
+    });
+  }
+
+  // Local MRT stations and Singapore landmarks (Kent Ridge, One-North, NUS, etc.) keep
+  // location search working offline or when OneMap returns 401.
+  for (const landmark of matchLocalCoordinatePlaces(
+    input.query,
+    input.landmarks,
+    input.mrtStations,
+  )) {
+    const lowerTitle = landmark.name.toLowerCase();
+    if (seenPlaces.has(lowerTitle) || matchedAreaTitles.has(lowerTitle)) continue;
+    seenPlaces.add(lowerTitle);
+    const areaName = input.areaForCoordinate(landmark.coordinate);
+    results.push({
+      key: landmark.id,
+      kind: "place",
+      title: landmark.name,
+      subtitle: `${landmark.subtitlePrefix ?? "Neighbourhood"} · ${areaName}`,
+      areaName,
+      coordinate: landmark.coordinate,
+      placeName: landmark.name,
+    });
+  }
+
+  for (const area of keywordMatchedAreas) {
     results.push({
       key: `area:${area.id}`,
       kind: "area",

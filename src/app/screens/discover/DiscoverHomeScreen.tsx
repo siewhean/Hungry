@@ -4,12 +4,14 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 import {
@@ -227,6 +229,25 @@ import { putFavouritesFirst } from "@/features/discover/favouriteOrder";
 import { POPULAR_FOOD_STYLES } from "@/features/discover/popularFoodStyles";
 import { tabBarBottomPadding } from "@/app/navigation/tabBarMetrics";
 import { RatingStar } from "@/components/ui/RatingStar";
+
+const OptionalBlurView = (() => {
+  if (Platform.OS !== "ios") return undefined;
+  try {
+    return (require("expo-blur") as typeof import("expo-blur")).BlurView;
+  } catch {
+    return undefined;
+  }
+})();
+
+function hexColorWithAlpha(hex: string, alpha: number): string {
+  const normalized = hex.replace("#", "");
+  if (normalized.length !== 6) return hex;
+  const r = Number.parseInt(normalized.slice(0, 2), 16);
+  const g = Number.parseInt(normalized.slice(2, 4), 16);
+  const b = Number.parseInt(normalized.slice(4, 6), 16);
+  if ([r, g, b].some(Number.isNaN)) return hex;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 /** Home suggests people until you follow this many. */
 const HOME_PEOPLE_FOLLOW_THRESHOLD = 5;
@@ -477,6 +498,7 @@ export function DiscoverHomeScreen({
     componentRadii,
     palette,
     radii,
+    reducedTransparency,
     spacing,
     semanticSpacing,
     shadows,
@@ -2055,6 +2077,9 @@ export function DiscoverHomeScreen({
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const manualRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollOffsetYRef = useRef(0);
+  const stickySearchThresholdRef = useRef(64);
+  const isSearchBarStickyRef = useRef(false);
+  const [isSearchBarSticky, setIsSearchBarSticky] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -3363,14 +3388,21 @@ export function DiscoverHomeScreen({
     <Screen scroll={false} fullWidth style={{ backgroundColor: themeTints.bg }}>
       <ScrollView
         ref={scrollRef}
+        stickyHeaderIndices={[1]}
         contentInsetAdjustmentBehavior="never"
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         {...({ allowTapsWhileScrolling: true } as object)}
         onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
-          scrollOffsetYRef.current = event.nativeEvent.contentOffset.y;
+          const offsetY = event.nativeEvent.contentOffset.y;
+          scrollOffsetYRef.current = offsetY;
+          const nextSticky = offsetY > stickySearchThresholdRef.current;
+          if (nextSticky !== isSearchBarStickyRef.current) {
+            isSearchBarStickyRef.current = nextSticky;
+            setIsSearchBarSticky(nextSticky);
+          }
         }}
-        scrollEventThrottle={100}
+        scrollEventThrottle={16}
         onScrollEndDrag={catalogVisibility.inspect}
         onMomentumScrollEnd={catalogVisibility.inspect}
         contentContainerStyle={{
@@ -3387,8 +3419,16 @@ export function DiscoverHomeScreen({
           />
         }
       >
-        {/* Where the diner is + search bar grouped tightly at the top of Home. */}
-        <View style={{ gap: spacing[2], paddingTop: spacing[1] }}>
+        {/* Where the diner is: scrolls away above the pinned search bar. */}
+        <View
+          onLayout={(event: LayoutChangeEvent) => {
+            const height = event.nativeEvent.layout.height;
+            if (height > 0) {
+              stickySearchThresholdRef.current = Math.max(24, height - spacing[1]);
+            }
+          }}
+          style={{ paddingTop: spacing[1] }}
+        >
           <View
             style={{
               flexDirection: "row",
@@ -3494,8 +3534,83 @@ export function DiscoverHomeScreen({
               ) : null}
             </View>
           </View>
+        </View>
 
-          {/* Search bar. Pull down (or tap Home again) for a fresh set of dishes. */}
+        {/* Pinned search bar: stays at top when scrolling down, with a blurred fade along its bottom edge. */}
+        <View
+          collapsable={false}
+          style={{
+            marginTop: -discoverSectionGap + spacing[1],
+            marginHorizontal: -semanticSpacing.screenEdge,
+            paddingHorizontal: semanticSpacing.screenEdge,
+            paddingTop: spacing[1],
+            paddingBottom: spacing[2],
+            zIndex: 10,
+            overflow: "visible",
+          }}
+        >
+          {isSearchBarSticky ? (
+            <View
+              pointerEvents="none"
+              testID="discover-sticky-search-backdrop"
+              style={StyleSheet.absoluteFill}
+            >
+              {!reducedTransparency && OptionalBlurView ? (
+                <>
+                  <OptionalBlurView
+                    intensity={themeTints.isDark ? 48 : 56}
+                    tint={themeTints.isDark ? "dark" : "light"}
+                    style={StyleSheet.absoluteFill}
+                  />
+                  <View
+                    style={[
+                      StyleSheet.absoluteFill,
+                      {
+                        backgroundColor: hexColorWithAlpha(
+                          themeTints.bg,
+                          themeTints.isDark ? 0.52 : 0.62,
+                        ),
+                      },
+                    ]}
+                  />
+                </>
+              ) : (
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { backgroundColor: hexColorWithAlpha(themeTints.bg, 0.94) },
+                  ]}
+                />
+              )}
+              <View
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: -20,
+                  height: 20,
+                }}
+              >
+                {!reducedTransparency && OptionalBlurView ? (
+                  <OptionalBlurView
+                    intensity={themeTints.isDark ? 16 : 20}
+                    tint={themeTints.isDark ? "dark" : "light"}
+                    style={{ height: 10, width: "100%" }}
+                  />
+                ) : null}
+                <LinearGradient
+                  colors={[
+                    hexColorWithAlpha(themeTints.bg, 0.9),
+                    hexColorWithAlpha(themeTints.bg, 0.4),
+                    hexColorWithAlpha(themeTints.bg, 0),
+                  ]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              </View>
+            </View>
+          ) : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
             <PressableScale
               accessibilityRole="button"
