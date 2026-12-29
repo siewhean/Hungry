@@ -683,7 +683,14 @@ function SavedStallsSection({
             ) : null}
           </View>
         ) : (
-          <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "flex-end", zIndex: 20 }}>
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "flex-end",
+              zIndex: 20,
+            }}
+          >
             <SavedSortMenu
               noun="stalls"
               sorts={SAVED_STALL_SORTS}

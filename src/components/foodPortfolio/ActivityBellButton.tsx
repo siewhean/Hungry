@@ -135,10 +135,7 @@ export function ActivityBellButton({
             zIndex: 2,
           }}
         >
-          <AppText
-            variant="micro"
-            style={{ color: palette.textOnOrange, fontWeight: "700" }}
-          >
+          <AppText variant="micro" style={{ color: palette.textOnOrange, fontWeight: "700" }}>
             {unread > 9 ? "9+" : unread}
           </AppText>
         </View>

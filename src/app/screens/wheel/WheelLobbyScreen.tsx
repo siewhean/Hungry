@@ -40,8 +40,16 @@ const HEADING_HEIGHT = 32;
  * It turns here, and the winner opens over it.
  */
 export function WheelLobbyScreen({ navigation, route }: Props) {
-  const { colorScheme, componentRadii, componentSizes, palette, spacing, radii, semanticSpacing, shadows } =
-    useHungryTheme();
+  const {
+    colorScheme,
+    componentRadii,
+    componentSizes,
+    palette,
+    spacing,
+    radii,
+    semanticSpacing,
+    shadows,
+  } = useHungryTheme();
   const chipInk = useChipInk();
   const { width } = useWindowDimensions();
   const party = useWheelStore((s) => s.party);

@@ -391,11 +391,7 @@ export function SavedDishesSection({
             />
           ) : null}
           {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
-            <SavedSortMenu
-              value={sort}
-              hasLocation={origin !== undefined}
-              onChange={chooseSort}
-            />
+            <SavedSortMenu value={sort} hasLocation={origin !== undefined} onChange={chooseSort} />
           ) : null}
         </View>
       )}

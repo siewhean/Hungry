@@ -22,10 +22,7 @@ test("dish page: stall, reviews, taste, then delivery; inline stars, and an evid
   assert.match(followUp, /How did it taste\?[\s\S]*?<TasteRatingInput/);
   assert.match(followUp, /label="Not now"/);
   // Not tried: circle outline, no tick. Tried: orange tick. Same ink as Save/Photo (no mutedWhenInactive).
-  assert.match(
-    dish,
-    /icon: isDishTried \? TriedOnSymbol : TriedOffSymbol,\s+active: isDishTried,/,
-  );
+  assert.match(dish, /icon: isDishTried \? TriedOnSymbol : TriedOffSymbol,\s+active: isDishTried,/);
   assert.match(dish, /Taste estimate:/);
   assert.match(dish, /verifiedTaste \|\| eligibleDinerTaste/);
   assert.match(dish, /<DietaryFlagChips flags=\{dietaryChipFlags\}/);
