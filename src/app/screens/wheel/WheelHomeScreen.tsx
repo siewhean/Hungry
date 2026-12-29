@@ -228,7 +228,7 @@ export function WheelHomeScreen({ navigation, route }: Props) {
                 style={{
                   width: 44,
                   height: 44,
-                  borderRadius: 22,
+                  borderRadius: radii.pill,
                   backgroundColor: palette.inverseSurfaceSubtle,
                   alignItems: "center",
                   justifyContent: "center",

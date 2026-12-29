@@ -11,7 +11,6 @@ import {
   Globe,
   ListPlus,
   Mail,
-  MapPin,
   MessageCircle,
   PenLine,
   Phone,
@@ -80,14 +79,7 @@ export function WriteReviewSymbol({ size = 18, color = "#000" }: StallSymbolProp
 }
 
 export function DirectionsSymbol({ size = 18, color = "#000" }: StallSymbolProps) {
-  return (
-    <AppSymbol
-      name="arrow.triangle.turn.up.right.diamond.fill"
-      fallback={MapPin}
-      size={size}
-      color={color}
-    />
-  );
+  return <AppSymbol name="directions" size={size} color={color} />;
 }
 
 export function AddToListSymbol({ size = 18, color = "#000" }: StallSymbolProps) {

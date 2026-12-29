@@ -11,6 +11,7 @@ import {
 } from "@/components/saved";
 import { isLiveMapAvailable } from "@/components/map/mapAvailability";
 import { AppText, EmptyState, SegmentedControl, Skeleton } from "@/components/ui";
+import { MapPinBowlIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { prefetchDishDetail, preloadRoute } from "@/features/navigation/prefetch";
 import {
   buildSavedDirectionsUrl,
@@ -359,31 +360,41 @@ export function SavedDishesSection({
   const hasDishes = tabDishes.length > 0;
   return (
     <View style={{ gap: spacing[3] }}>
-      {/* One row of controls: the tab's choice, then Sort. List / Map sits in the page header. */}
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], zIndex: 20 }}>
-        {onTabChange ? (
-          <SegmentedControl
-            compact
-            accessibilityLabel="Show dishes you want to try or have tried"
-            style={{ flex: 1 }}
-            value={tab}
-            onChange={onTabChange}
-            options={[
-              { value: "want", label: `Want to try (${wantCount})` },
-              { value: "tried", label: `Tried (${triedCount})` },
-            ]}
-          />
-        ) : null}
-        {kindControl ? <View style={{ flex: 1 }}>{kindControl}</View> : null}
-        {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
-          <SavedSortMenu
-            value={sort}
-            hasLocation={origin !== undefined}
-            onChange={chooseSort}
-            labelled={kindControl !== undefined}
-          />
-        ) : null}
-      </View>
+      {/* Controls: when kindControl is present, give chips the full width and place Sort neatly underneath so no chip clips. */}
+      {kindControl ? (
+        <View style={{ gap: spacing[1], zIndex: 20 }}>
+          {kindControl}
+          {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
+            <View style={{ alignItems: "flex-end", zIndex: 20 }}>
+              <SavedSortMenu
+                value={sort}
+                hasLocation={origin !== undefined}
+                onChange={chooseSort}
+                labelled
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], zIndex: 20 }}>
+          {onTabChange ? (
+            <SegmentedControl
+              compact
+              accessibilityLabel="Show dishes you want to try or have tried"
+              style={{ flex: 1 }}
+              value={tab}
+              onChange={onTabChange}
+              options={[
+                { value: "want", label: `Want to try (${wantCount})` },
+                { value: "tried", label: `Tried (${triedCount})` },
+              ]}
+            />
+          ) : null}
+          {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
+            <SavedSortMenu value={sort} hasLocation={origin !== undefined} onChange={chooseSort} />
+          ) : null}
+        </View>
+      )}
       {hasDishes && openOnly && visible.length === 0 ? (
         <EmptyState
           title="Nothing open right now"
@@ -441,6 +452,7 @@ export function SavedDishesSection({
               ? "Save dishes you want to try and they'll show up here."
               : "Mark a dish as tried to keep a record here."
           }
+          icon={<MapPinBowlIllustration testID="saved-dishes-empty-art" />}
           ctaLabel="Discover dishes"
           onPress={discoverDishes}
         />

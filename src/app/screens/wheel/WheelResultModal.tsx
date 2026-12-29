@@ -287,7 +287,7 @@ export function WheelResultModal({ navigation, route }: Props) {
         accessibilityRole="button"
         accessibilityLabel="Back to the wheel"
         onPress={handleClose}
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { backgroundColor: palette.overlay }]}
       />
       <Animated.View
         accessibilityViewIsModal
@@ -297,116 +297,125 @@ export function WheelResultModal({ navigation, route }: Props) {
             borderTopLeftRadius: radii.xxl,
             borderTopRightRadius: radii.xxl,
             maxHeight: "86%",
-            overflow: "hidden",
             ...shadows.floating,
           },
           sheetMotion,
         ]}
       >
-        <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-          {/* A short screen gives the room to the wheel when there is no photo to show. */}
-          {photoUrl || !isShort ? (
-            <View style={{ height: photoUrl && !isShort ? 176 : 110 }}>
-              {photoUrl ? (
-                <AccessibleImage
-                  source={{ uri: photoUrl }}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  accessibilityLabel={`Food at ${winnerEntry?.label ?? "the winning stall"}`}
-                  fallback={heroPlaceholder}
-                />
-              ) : (
-                heroPlaceholder
-              )}
-            </View>
-          ) : null}
-
-          <View
-            style={{
-              gap: spacing[4],
-              padding: spacing[4],
-              paddingBottom: Math.max(insets.bottom, spacing[4]),
-            }}
-          >
-            <View style={{ alignItems: "center", gap: spacing[1] }}>
-              <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
-                {isElimination ? "The last one standing" : "Your next stop"}
-              </AppText>
-              <AppText variant="h1" style={{ textAlign: "center" }}>
-                {winnerEntry?.label ?? "—"}
-              </AppText>
-              {openState ? (
-                <AppText
-                  variant="bodySmallBold"
-                  style={{
-                    color: openState.status === "open" ? palette.success : palette.textMuted,
-                    textAlign: "center",
-                  }}
-                >
-                  {formatOpenLabel(openState)}
-                </AppText>
-              ) : null}
-              {placeLine || distanceLabel ? (
-                <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
-                  {[placeLine, distanceLabel?.replace(/ /g, "\u00a0")].filter(Boolean).join(" · ")}
-                </AppText>
-              ) : null}
-            </View>
-
-            <View style={{ gap: spacing[3] }}>
-              <Button
-                label="Directions"
-                onPress={handleDirections}
-                leftIcon={<AppSymbol name="directions" size={18} color={palette.textOnPrimary} />}
-              />
-              <View style={{ flexDirection: "row", gap: spacing[2] }}>
-                {isElimination && remainingActive <= 2 ? (
-                  <View style={{ flex: 1 }} />
-                ) : (
-                  <Button
-                    label={spinAgainLabel}
-                    accessibilityHint={
-                      canDropWinner ? "Takes this stall off the wheel and spins again" : undefined
-                    }
-                    onPress={handleSpinAgain}
-                    variant="secondary"
-                    style={{ flex: 1 }}
-                    leftIcon={<AppSymbol name="retry" size={18} color={palette.text} />}
+        <View
+          style={{
+            borderTopLeftRadius: radii.xxl,
+            borderTopRightRadius: radii.xxl,
+            overflow: "hidden",
+          }}
+        >
+          <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+            {/* A short screen gives the room to the wheel when there is no photo to show. */}
+            {photoUrl || !isShort ? (
+              <View style={{ height: photoUrl && !isShort ? 176 : 110 }}>
+                {photoUrl ? (
+                  <AccessibleImage
+                    source={{ uri: photoUrl }}
+                    style={StyleSheet.absoluteFill}
+                    contentFit="cover"
+                    accessibilityLabel={`Food at ${winnerEntry?.label ?? "the winning stall"}`}
+                    fallback={heroPlaceholder}
                   />
+                ) : (
+                  heroPlaceholder
                 )}
-                <IconButton
-                  accessibilityLabel={isStallSaved ? "Saved" : "Save stall"}
-                  accessibilityHint={
-                    isStallSaved ? "Removes this stall from your saved stalls" : undefined
-                  }
-                  disabled={savingStall}
-                  onPress={() => void handleSaveStall()}
-                  size={smallButton}
-                  icon={
-                    <AppSymbol
-                      name={isStallSaved ? "savedMark" : "saveMark"}
-                      size={20}
-                      color={isStallSaved ? palette.orange : palette.text}
+              </View>
+            ) : null}
+
+            <View
+              style={{
+                gap: spacing[4],
+                padding: spacing[4],
+                paddingBottom: Math.max(insets.bottom, spacing[4]),
+              }}
+            >
+              <View style={{ alignItems: "center", gap: spacing[1] }}>
+                <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
+                  {isElimination ? "The last one standing" : "Your next stop"}
+                </AppText>
+                <AppText variant="h1" style={{ textAlign: "center" }}>
+                  {winnerEntry?.label ?? "—"}
+                </AppText>
+                {openState ? (
+                  <AppText
+                    variant="bodySmallBold"
+                    style={{
+                      color: openState.status === "open" ? palette.success : palette.textMuted,
+                      textAlign: "center",
+                    }}
+                  >
+                    {formatOpenLabel(openState)}
+                  </AppText>
+                ) : null}
+                {placeLine || distanceLabel ? (
+                  <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
+                    {[placeLine, distanceLabel?.replace(/ /g, "\u00a0")]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </AppText>
+                ) : null}
+              </View>
+
+              <View style={{ gap: spacing[3] }}>
+                <Button
+                  label="Directions"
+                  onPress={handleDirections}
+                  leftIcon={<AppSymbol name="directions" size={18} color={palette.textOnPrimary} />}
+                />
+                <View style={{ flexDirection: "row", gap: spacing[2] }}>
+                  {isElimination && remainingActive <= 2 ? (
+                    <View style={{ flex: 1 }} />
+                  ) : (
+                    <Button
+                      label={spinAgainLabel}
+                      accessibilityHint={
+                        canDropWinner ? "Takes this stall off the wheel and spins again" : undefined
+                      }
+                      onPress={handleSpinAgain}
+                      variant="secondary"
+                      style={{ flex: 1 }}
+                      leftIcon={<AppSymbol name="retry" size={18} color={palette.text} />}
                     />
-                  }
-                />
-                <IconButton
-                  accessibilityLabel="View stall details"
-                  onPress={handleStallDetail}
-                  size={smallButton}
-                  icon={<AppSymbol name="stall" size={20} color={palette.text} />}
-                />
+                  )}
+                  <IconButton
+                    accessibilityLabel={isStallSaved ? "Saved" : "Save stall"}
+                    accessibilityHint={
+                      isStallSaved ? "Removes this stall from your saved stalls" : undefined
+                    }
+                    disabled={savingStall}
+                    onPress={() => void handleSaveStall()}
+                    size={smallButton}
+                    icon={
+                      <AppSymbol
+                        name={isStallSaved ? "savedMark" : "saveMark"}
+                        size={20}
+                        color={isStallSaved ? palette.orange : palette.text}
+                      />
+                    }
+                  />
+                  <IconButton
+                    accessibilityLabel="View stall details"
+                    onPress={handleStallDetail}
+                    size={smallButton}
+                    icon={<AppSymbol name="stall" size={20} color={palette.text} />}
+                  />
+                </View>
               </View>
             </View>
-          </View>
-        </ScrollView>
-        <IconButton
-          accessibilityLabel="Close"
-          onPress={handleClose}
-          variant="floating"
-          icon={<AppSymbol name="close" size={18} color={palette.text} />}
-          style={{ position: "absolute", right: spacing[3], top: spacing[3] }}
-        />
+          </ScrollView>
+          <IconButton
+            accessibilityLabel="Close"
+            onPress={handleClose}
+            variant="floating"
+            icon={<AppSymbol name="close" size={18} color={palette.text} />}
+            style={{ position: "absolute", right: spacing[3], top: spacing[3] }}
+          />
+        </View>
       </Animated.View>
     </View>
   );

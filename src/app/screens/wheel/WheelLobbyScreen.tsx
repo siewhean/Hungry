@@ -40,8 +40,16 @@ const HEADING_HEIGHT = 32;
  * It turns here, and the winner opens over it.
  */
 export function WheelLobbyScreen({ navigation, route }: Props) {
-  const { componentRadii, componentSizes, palette, spacing, radii, semanticSpacing, shadows } =
-    useHungryTheme();
+  const {
+    colorScheme,
+    componentRadii,
+    componentSizes,
+    palette,
+    spacing,
+    radii,
+    semanticSpacing,
+    shadows,
+  } = useHungryTheme();
   const chipInk = useChipInk();
   const { width } = useWindowDimensions();
   const party = useWheelStore((s) => s.party);
@@ -126,9 +134,12 @@ export function WheelLobbyScreen({ navigation, route }: Props) {
   const spinning = partyStatus === "spinning";
   const landed = partyStatus === "resolved";
   const canSpin = isHost && !spinning && activeEntries.length >= 2;
+  const { autoVenueIds, fill, filling, foundNone, hasLocation, opensAtByVenue } = wheelFill;
   const maxWheelSize = Math.min(MAX_WHEEL_SIZE, width - 2 * semanticSpacing.screenEdge - 16);
   const wheelSize = PARTY_ENABLED
-    ? maxWheelSize
+    ? activeEntries.length === 0 && !filling
+      ? Math.min(136, maxWheelSize)
+      : Math.min(220, maxWheelSize)
     : Math.max(
         MIN_WHEEL_SIZE,
         Math.min(
@@ -137,8 +148,6 @@ export function WheelLobbyScreen({ navigation, route }: Props) {
             (spinningWheelHeight(0) + HEADING_HEIGHT + MIN_OPTIONS_HEIGHT + 3 * spacing[3]),
         ),
       );
-
-  const { autoVenueIds, fill, filling, foundNone, hasLocation, opensAtByVenue } = wheelFill;
   const winnerLabel = entries.find((entry) => entry.id === winnerEntryId)?.label;
   const heading = filling
     ? "Finding open stalls…"
@@ -296,7 +305,7 @@ export function WheelLobbyScreen({ navigation, route }: Props) {
             {/* Animated Ticket-style Code Card */}
             <View style={{ marginBottom: spacing[3] }}>
               <LinearGradient
-                colors={[palette.orange, palette.orangeDark]}
+                colors={[palette.orangeControl, palette.orangeDark]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={{
@@ -307,11 +316,25 @@ export function WheelLobbyScreen({ navigation, route }: Props) {
                   ...shadows.floating,
                 }}
               >
+                {colorScheme === "dark" ? (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      backgroundColor: palette.mediaScrimSubtle,
+                      borderRadius: componentRadii.card,
+                      bottom: 0,
+                      left: 0,
+                      position: "absolute",
+                      right: 0,
+                      top: 0,
+                    }}
+                  />
+                ) : null}
                 <View style={{ flex: 1 }}>
                   <AppText
                     variant="micro"
                     style={{
-                      color: palette.inverseTextSecondary,
+                      color: palette.white,
                       fontWeight: "800",
                     }}
                   >
@@ -322,7 +345,7 @@ export function WheelLobbyScreen({ navigation, route }: Props) {
                     style={{
                       color: palette.white,
                       letterSpacing: 6,
-                      marginTop: -spacing[1],
+                      marginTop: spacing[0.5],
                     }}
                   >
                     {party.code}
@@ -394,16 +417,18 @@ export function WheelLobbyScreen({ navigation, route }: Props) {
           }}
         >
           <View style={{ height: HEADING_HEIGHT, justifyContent: "center" }}>
-            <AppText
-              variant={spinning || landed ? "h2" : "h3"}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              // The passing names are not read out; the landing is announced once.
-              accessibilityLiveRegion={spinning ? "none" : "polite"}
-              style={{ textAlign: "center" }}
-            >
-              {heading}
-            </AppText>
+            {landed ? null : (
+              <AppText
+                variant={spinning ? "h2" : "h3"}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                // The passing names are not read out; the landing is announced once.
+                accessibilityLiveRegion={spinning ? "none" : "polite"}
+                style={{ textAlign: "center" }}
+              >
+                {heading}
+              </AppText>
+            )}
           </View>
           {filling && activeEntries.length === 0 ? (
             <View

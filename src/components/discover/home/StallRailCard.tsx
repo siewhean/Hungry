@@ -155,7 +155,6 @@ export function StallRailCard({
           borderRadius: componentRadii.card,
           borderWidth: colorScheme === "dark" ? 0 : 1,
           opacity: dimmed ? 0.7 : 1,
-          overflow: "hidden",
           width,
         },
       ]}
@@ -164,8 +163,11 @@ export function StallRailCard({
         style={{
           alignItems: "center",
           backgroundColor: palette.bgSoft,
+          borderTopLeftRadius: componentRadii.card,
+          borderTopRightRadius: componentRadii.card,
           height: resolvedImageHeight,
           justifyContent: "center",
+          overflow: "hidden",
         }}
       >
         {imageUrl ? (

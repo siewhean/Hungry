@@ -91,32 +91,40 @@ function FoodStyleButton({
               borderWidth: 1,
               borderColor: palette.border,
               backgroundColor: palette.surfaceRaised,
-              overflow: "hidden",
             },
           ]}
         >
-          {imageFailed ? (
-            <View
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.bgSoft,
-                flex: 1,
-                justifyContent: "center",
-              }}
-            >
-              <AppSymbol name="dish" size={28} color={palette.textMuted} />
-            </View>
-          ) : (
-            <AccessibleImage
-              source={imageSource}
-              style={{ width: "100%", height: "100%", borderRadius: radii.pill }}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={120}
-              onError={() => setImageFailed(true)}
-              decorative
-            />
-          )}
+          <View
+            style={{
+              width: "100%",
+              height: "100%",
+              borderRadius: radii.pill,
+              overflow: "hidden",
+            }}
+          >
+            {imageFailed ? (
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: palette.bgSoft,
+                  flex: 1,
+                  justifyContent: "center",
+                }}
+              >
+                <AppSymbol name="dish" size={28} color={palette.textMuted} />
+              </View>
+            ) : (
+              <AccessibleImage
+                source={imageSource}
+                style={{ width: "100%", height: "100%", borderRadius: radii.pill }}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={120}
+                onError={() => setImageFailed(true)}
+                decorative
+              />
+            )}
+          </View>
         </View>
         {isFavourite ? (
           <View

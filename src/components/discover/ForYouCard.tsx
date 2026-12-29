@@ -66,7 +66,6 @@ export function ForYouCard({
           borderColor: palette.border,
           borderRadius: componentRadii.card,
           borderWidth: colorScheme === "dark" ? 0 : 1,
-          overflow: "hidden",
           ...(width ? { width } : {}),
         },
       ]}
@@ -76,6 +75,8 @@ export function ForYouCard({
         style={{
           alignItems: "center",
           backgroundColor: palette.bgSoft,
+          borderTopLeftRadius: componentRadii.card,
+          borderTopRightRadius: componentRadii.card,
           height: width ? width : 220,
           justifyContent: "center",
           overflow: "hidden",

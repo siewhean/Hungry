@@ -17,6 +17,8 @@ interface BadgeProps {
   numberOfLines?: number;
   /** Where the badge sits, e.g. over a photo. Its shape, size and colour come from the tone. */
   style?: StyleProp<ViewStyle>;
+  /** Optional style overrides for the inner tinted pill (e.g. matching a sibling Chip height). */
+  pillStyle?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
@@ -32,6 +34,7 @@ export function Badge({
   accessibilityLabel,
   numberOfLines,
   style,
+  pillStyle,
   testID,
 }: BadgeProps) {
   const { componentSizes, palette, radii, spacing } = useHungryTheme();
@@ -59,6 +62,7 @@ export function Badge({
             paddingVertical: spacing[0.5],
           },
           unconfirmed ? { borderColor: text, borderStyle: "dashed", borderWidth: 1 } : null,
+          pillStyle,
         ]}
       >
         {icon?.(text)}

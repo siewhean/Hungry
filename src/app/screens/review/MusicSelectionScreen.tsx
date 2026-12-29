@@ -135,7 +135,7 @@ function WaveformIndicator({
   isPaused: boolean;
   position: number;
 }) {
-  const { palette } = useHungryTheme();
+  const { palette, radii } = useHungryTheme();
 
   // Create 5 animated bars (normalized 0..1 scaleY for GPU native driver)
   const bars = useRef([
@@ -205,6 +205,7 @@ function WaveformIndicator({
             styles.waveformBar,
             {
               height: 22,
+              borderRadius: radii.pill,
               transform: [{ scaleY: anim }],
               backgroundColor: isPaused ? palette.textMuted : palette.orangeControl,
               opacity: isPaused ? 0.6 : 1,
@@ -220,7 +221,7 @@ function WaveformIndicator({
 
 export function MusicSelectionScreen() {
   const navigation = useNavigation();
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
 
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
@@ -303,7 +304,7 @@ export function MusicSelectionScreen() {
           ]}
         >
           <View style={styles.trackInfo}>
-            <View style={styles.thumbnailContainer}>
+            <View style={[styles.thumbnailContainer, { borderRadius: radii.sm }]}>
               <AccessibleImage
                 source={{ uri: item.thumbnail }}
                 style={[StyleSheet.absoluteFill, { borderRadius: radii.sm }]}
@@ -443,15 +444,11 @@ export function MusicSelectionScreen() {
         <View
           style={[
             styles.playerContainer,
+            shadows.floating,
             {
               backgroundColor: palette.surface,
               borderColor: palette.inverseSurfaceBarely,
               borderRadius: componentRadii.card,
-              shadowColor: palette.navy,
-              shadowOpacity: 0.15,
-              shadowRadius: 20,
-              shadowOffset: { width: 0, height: 10 },
-              elevation: 10,
             },
           ]}
         >
@@ -551,7 +548,6 @@ const styles = StyleSheet.create({
   thumbnailContainer: {
     width: 44,
     height: 44,
-    borderRadius: 8,
     overflow: "hidden",
     position: "relative",
   },
@@ -565,7 +561,6 @@ const styles = StyleSheet.create({
   },
   waveformBar: {
     width: 3,
-    borderRadius: 2,
   },
   actions: {
     flexDirection: "row",

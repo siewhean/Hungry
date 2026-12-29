@@ -1355,6 +1355,20 @@ export function ReviewScreen({ navigation, route }: Props) {
                   const title = isDish ? item.dish.name : item.venue.name;
                   const subtitle = pickerRowSubtitle(item);
                   const thumbnail = isDish ? item.dish.imageUrl : item.venue.imageUrl;
+                  const placeholder = (
+                    <View
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: radii.md,
+                        backgroundColor: palette.bgSoft,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <AppSymbol name="dish" size={18} color={palette.textMuted} />
+                    </View>
+                  );
                   return (
                     <Pressable
                       accessibilityRole="button"
@@ -1386,20 +1400,10 @@ export function ReviewScreen({ navigation, route }: Props) {
                             decorative
                             source={{ uri: thumbnail }}
                             style={{ width: 40, height: 40, borderRadius: radii.md }}
+                            fallback={placeholder}
                           />
                         ) : (
-                          <View
-                            style={{
-                              width: 40,
-                              height: 40,
-                              borderRadius: radii.md,
-                              backgroundColor: palette.bgSoft,
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <AppSymbol name="dish" size={18} color={palette.textMuted} />
-                          </View>
+                          placeholder
                         )}
                         <View style={{ flex: 1 }}>
                           <AppText style={{ fontWeight: "600" }}>{title}</AppText>

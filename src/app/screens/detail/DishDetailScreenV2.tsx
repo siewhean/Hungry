@@ -1386,7 +1386,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           // Not tried: a plain grey circle. Tried: an orange tick.
           icon: isDishTried ? TriedOnSymbol : TriedOffSymbol,
           active: isDishTried,
-          mutedWhenInactive: true,
           role: "checkbox" as const,
           onPress: () => void handleTryFood(),
           accessibilityLabel: "Tried",

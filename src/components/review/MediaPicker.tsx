@@ -4,7 +4,7 @@ import { Video } from "@/components/ui/appSymbolIcons";
 import * as ImagePicker from "expo-image-picker";
 
 import { useHungryTheme } from "@/theme";
-import { componentRadii } from "@/theme/tokens";
+import { componentRadii, radii } from "@/theme/tokens";
 import { useUIStore } from "@/store/useUIStore";
 import { AccessibleImage, AppSymbol, AppText, Badge, Chip } from "../ui";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -292,14 +292,14 @@ const styles = StyleSheet.create({
     top: 8,
     left: 8,
     padding: 4,
-    borderRadius: 4,
+    borderRadius: radii.sm,
   },
   // 44pt touch targets.
   actionBtn: {
     position: "absolute",
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radii.pill,
     alignItems: "center",
     justifyContent: "center",
   },

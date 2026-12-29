@@ -54,7 +54,7 @@ export function SaveHeartButton({
     >
       <Animated.View style={animatedStyle}>
         <AppSymbol
-          name={saved ? "saved" : "save"}
+          name={saved ? "savedMark" : "saveMark"}
           color={saved ? palette.saved : palette.textMuted}
           size={20}
           weight="medium"
