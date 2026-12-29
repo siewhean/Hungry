@@ -5,8 +5,9 @@ import * as Haptics from "@/lib/haptics";
 
 import { AppSymbol, AppText, Button } from "@/components/ui";
 import {
+  getDishFamilyLabel,
+  getSelectableAxisDislikeOptions,
   getSelectableDishAvoidTokens,
-  type AxisPenaltyKey,
   type DislikeReason,
   type PreferenceDishInput,
 } from "@/lib/ai/preferenceEngineV3";
@@ -22,25 +23,16 @@ interface DishDislikeSheetProps {
   onClose: () => void;
 }
 
-const AXIS_LIMIT_OPTIONS: readonly {
-  key: AxisPenaltyKey;
-  label: string;
-  axis: "spicy" | "sweet" | "rich" | "salty" | "sour";
-}[] = [
-  { key: "too_spicy", label: "Too spicy", axis: "spicy" },
-  { key: "too_sweet", label: "Too sweet", axis: "sweet" },
-  { key: "too_rich", label: "Too rich / oily", axis: "rich" },
-  { key: "too_salty", label: "Too salty", axis: "salty" },
-];
-
 /**
  * Reason-scoped negative feedback sheet for Dish Detail:
- * lets diners avoid a specific ingredient, dish style, or flavour intensity
- * without distorting unrelated taste preferences.
+ * lets diners avoid a specific sauce, ingredient, drink trait, dish style, or flavour intensity
+ * (both too strong and too mild/not sweet enough) without distorting unrelated taste preferences.
  */
 export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislikeSheetProps) {
   const { componentRadii, palette, radii, spacing } = useHungryTheme();
   const selectableTokens = getSelectableDishAvoidTokens(dish);
+  const axisChoices = getSelectableAxisDislikeOptions(dish);
+  const familyLabel = getDishFamilyLabel(dish);
   const [selectedTokens, setSelectedTokens] = useState<string[]>([]);
 
   const toggleToken = (key: string) => {
@@ -50,11 +42,10 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
     );
   };
 
-  const relevantAxisLimits = AXIS_LIMIT_OPTIONS.filter(
-    (opt) => (dish.tasteVector?.[opt.axis] ?? 0) >= 6,
-  );
-  const axisChoices =
-    relevantAxisLimits.length > 0 ? relevantAxisLimits : AXIS_LIMIT_OPTIONS.slice(0, 3);
+  const singleSelectedLabel =
+    selectedTokens.length === 1
+      ? (selectableTokens.find((tok) => tok.key === selectedTokens[0])?.label ?? "this item")
+      : null;
 
   return (
     <View
@@ -69,7 +60,14 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
         width: "100%",
       }}
     >
-      <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
+      <View
+        style={{
+          alignItems: "center",
+          flexDirection: "row",
+          gap: spacing[2],
+          justifyContent: "space-between",
+        }}
+      >
         <View style={{ flex: 1, gap: 2 }}>
           <AppText variant="h3">Not for you?</AppText>
           <AppText variant="micro" tone="muted">
@@ -96,7 +94,7 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
 
       {selectableTokens.length > 0 ? (
         <View style={{ gap: spacing[2] }}>
-          <AppText variant="bodySmallBold">Avoid an ingredient or flavour</AppText>
+          <AppText variant="bodySmallBold">Avoid a sauce, ingredient, or trait</AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
             {selectableTokens.map((tok) => {
               const active = selectedTokens.includes(tok.key);
@@ -132,7 +130,11 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
           </View>
           {selectedTokens.length > 0 ? (
             <Button
-              label={`Avoid ${selectedTokens.length === 1 ? "this ingredient" : `${selectedTokens.length} ingredients`}`}
+              label={
+                singleSelectedLabel
+                  ? `Avoid ${singleSelectedLabel}`
+                  : `Avoid ${selectedTokens.length} items`
+              }
               size="sm"
               variant="primary"
               onPress={() =>
@@ -181,7 +183,7 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
 
       <View style={{ gap: spacing[2] }}>
         <Button
-          label="Not this style of dish"
+          label={familyLabel ? `Not ${familyLabel} dishes in general` : "Not this style of dish"}
           size="sm"
           variant="secondary"
           onPress={() => onSelectFeedback({ action: "dislike", reason: "dish_style" })}

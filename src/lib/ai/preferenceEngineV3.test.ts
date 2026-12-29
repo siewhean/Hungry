@@ -7,13 +7,16 @@ import {
   canonicalVenueBrand,
   clearDislikedDish,
   createInitialPreferenceStateV3,
+  getDishFamilyLabel,
   getDishFeedbackStatus,
+  getSelectableAxisDislikeOptions,
   getSelectableDishAvoidTokens,
   hasActivePreferenceSignals,
   isDishSuppressedByPreferenceV3,
   isStandaloneSideDish,
   rankDishesV3,
   removeAvoidedToken,
+  removeAxisPenalty,
   removePenalizedFamily,
   scoreDishV3,
   seedPreferencesFromInput,
@@ -347,4 +350,161 @@ test("ingredient-avoided and too_spicy dishes are suppressed from recommendation
   state = applyPreferenceFeedback(state, mala, { action: "dislike", reason: "too_spicy" });
   assert.equal(isDishSuppressedByPreferenceV3(state, otherSpicy), true);
   assert.equal(isDishSuppressedByPreferenceV3(state, mildChicken), false);
+});
+
+test("Coke Zero offers Not sweet enough + Zero sugar, never Too spicy or Too sweet, and scopes penalty to drinks/desserts", () => {
+  const cokeZero = makeDish({
+    id: "drink-coke-zero",
+    name: "Coke Zero",
+    foodTypeTag: "soft drinks",
+    course: "drink",
+    tasteVector: { sweet: 1, spicy: 0, sour: 1, salty: 0, rich: 0, aromatic: 2 },
+  });
+  const pepsiBlack = makeDish({
+    id: "drink-pepsi-black",
+    name: "Pepsi Black",
+    foodTypeTag: "soft drinks",
+    course: "drink",
+    tasteVector: { sweet: 2, spicy: 0, sour: 1, salty: 0, rich: 0, aromatic: 2 },
+  });
+  const kopiKosong = makeDish({
+    id: "drink-kopi-kosong",
+    name: "Kopi O Kosong",
+    foodTypeTag: "kopi & teh",
+    course: "drink",
+    tasteVector: { sweet: 0.5, spicy: 0, sour: 1, salty: 0, rich: 2, aromatic: 7 },
+  });
+  const milkTea = makeDish({
+    id: "drink-milk-tea",
+    name: "Brown Sugar Milk Tea",
+    foodTypeTag: "bubble tea",
+    course: "drink",
+    tasteVector: { sweet: 8.5, spicy: 0, sour: 0, salty: 0, rich: 7, aromatic: 5 },
+  });
+  const chickenRice = makeDish({
+    id: "food-cr",
+    name: "Hainanese Chicken Rice",
+    tasteVector: { sweet: 1.5, spicy: 1, sour: 0.5, salty: 6, rich: 5, aromatic: 7 },
+  });
+  const fishSoup = makeDish({
+    id: "food-fs",
+    name: "Sliced Fish Soup",
+    tasteVector: { sweet: 1, spicy: 0, sour: 0.5, salty: 5, rich: 3, aromatic: 6 },
+  });
+
+  const axisOptions = getSelectableAxisDislikeOptions(cokeZero);
+  assert.ok(axisOptions.some((o) => o.key === "not_sweet_enough" && o.label === "Not sweet enough"));
+  assert.ok(!axisOptions.some((o) => o.key === "too_spicy"));
+  assert.ok(!axisOptions.some((o) => o.key === "too_sweet"));
+
+  const tokens = getSelectableDishAvoidTokens(cokeZero);
+  assert.ok(tokens.some((t) => t.key === "zero_sugar"));
+  assert.ok(tokens.some((t) => t.key === "carbonated"));
+
+  let state = createInitialPreferenceStateV3();
+  state = applyPreferenceFeedback(state, cokeZero, {
+    action: "dislike",
+    reason: "not_sweet_enough",
+  });
+
+  assert.equal(isDishSuppressedByPreferenceV3(state, pepsiBlack), true);
+  assert.equal(isDishSuppressedByPreferenceV3(state, kopiKosong), true);
+  assert.equal(isDishSuppressedByPreferenceV3(state, milkTea), false);
+  // Course-scoped: savoury mains with low sweet scores are never penalised!
+  assert.equal(isDishSuppressedByPreferenceV3(state, chickenRice), false);
+  assert.equal(isDishSuppressedByPreferenceV3(state, fishSoup), false);
+  assert.equal(scoreDishV3(state, chickenRice).penaltyReasons.length, 0);
+  assert.equal(scoreDishV3(state, fishSoup).penaltyReasons.length, 0);
+
+  state = removeAxisPenalty(state, "not_sweet_enough");
+  assert.equal(isDishSuppressedByPreferenceV3(state, pepsiBlack), false);
+});
+
+test("Seafood Marinara isolates Tomato sauce from Pasta so Aglio Olio, Carbonara, and Pesto are unpenalised", () => {
+  const marinara = makeDish({
+    id: "p-marinara",
+    name: "Seafood Marinara Pasta",
+    tasteVector: { sweet: 4, spicy: 2, sour: 5, salty: 6, rich: 5, aromatic: 6 },
+  });
+  const bolognese = makeDish({
+    id: "p-bolognese",
+    name: "Chicken Bolognese",
+    tasteVector: { sweet: 4, spicy: 1, sour: 5, salty: 6, rich: 6, aromatic: 6 },
+  });
+  const aglioOlio = makeDish({
+    id: "p-aglio",
+    name: "Seafood Aglio Olio",
+    tasteVector: { sweet: 1, spicy: 5, sour: 1, salty: 6, rich: 4, aromatic: 8 },
+  });
+  const carbonara = makeDish({
+    id: "p-carbonara",
+    name: "Chicken Carbonara",
+    tasteVector: { sweet: 2, spicy: 0, sour: 0, salty: 7, rich: 8, aromatic: 5 },
+  });
+  const pesto = makeDish({
+    id: "p-pesto",
+    name: "Basil Pesto Pasta",
+    tasteVector: { sweet: 1, spicy: 0, sour: 1, salty: 6, rich: 6, aromatic: 9 },
+  });
+
+  const tokens = getSelectableDishAvoidTokens(marinara);
+  assert.ok(tokens.some((t) => t.key === "tomato_sauce" && t.label === "Tomato sauce"));
+  assert.ok(tokens.some((t) => t.key === "seafood" && t.label === "Seafood"));
+  assert.ok(!tokens.some((t) => t.key === "noodles" || t.key === "western"));
+  assert.equal(getDishFamilyLabel(marinara), "Pasta");
+
+  let state = createInitialPreferenceStateV3();
+  state = applyPreferenceFeedback(state, marinara, {
+    action: "dislike",
+    reason: "ingredient",
+    avoidTokens: ["tomato_sauce"],
+  });
+
+  const marinaraScore = scoreDishV3(state, marinara);
+  const bologneseScore = scoreDishV3(state, bolognese);
+  assert.equal(marinaraScore.verdict, "Avoided");
+  assert.equal(bologneseScore.verdict, "Avoided");
+  assert.ok(bologneseScore.penaltyReasons.some((r) => r.toLowerCase().includes("tomato sauce")));
+
+  for (const otherPasta of [aglioOlio, carbonara, pesto]) {
+    const res = scoreDishV3(state, otherPasta);
+    assert.notEqual(res.verdict, "Avoided", `${otherPasta.name} should not be avoided`);
+    assert.equal(res.penaltyReasons.length, 0, `${otherPasta.name} should have no penalty reasons`);
+    assert.equal(isDishSuppressedByPreferenceV3(state, otherPasta), false);
+  }
+});
+
+test("structured ingredients array extracts sauces and herbs even when dish name is generic", () => {
+  const dish = makeDish({
+    id: "p-generic",
+    name: "Chef Special Pasta",
+    ingredients: ["tomato sauce", "coriander", "garlic"],
+  });
+  const tokens = getSelectableDishAvoidTokens(dish);
+  assert.ok(tokens.some((t) => t.key === "tomato_sauce"));
+  assert.ok(tokens.some((t) => t.key === "coriander"));
+  assert.ok(!tokens.some((t) => t.key === "noodles" || t.key === "western"));
+});
+
+test("savoury bidirectional axis options offer Too bland / Not spicy enough for mild dishes and Too spicy for hot dishes", () => {
+  const blandSoup = makeDish({
+    id: "d-bland",
+    name: "Clear Tofu Soup",
+    tasteVector: { sweet: 1, spicy: 0, sour: 1, salty: 2, rich: 2, aromatic: 2 },
+  });
+  const hotMala = makeDish({
+    id: "d-mala",
+    name: "Fiery Mala Xiang Guo",
+    tasteVector: { sweet: 1, spicy: 9, sour: 1, salty: 8, rich: 7, aromatic: 8 },
+  });
+
+  const blandOpts = getSelectableAxisDislikeOptions(blandSoup);
+  assert.ok(blandOpts.some((o) => o.key === "too_bland"));
+  assert.ok(blandOpts.some((o) => o.key === "not_spicy_enough"));
+  assert.ok(blandOpts.some((o) => o.key === "not_rich_enough"));
+  assert.ok(!blandOpts.some((o) => o.key === "too_spicy"));
+
+  const malaOpts = getSelectableAxisDislikeOptions(hotMala);
+  assert.ok(malaOpts.some((o) => o.key === "too_spicy"));
+  assert.ok(!malaOpts.some((o) => o.key === "not_spicy_enough"));
 });
