@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { LayoutAnimation, Platform, Pressable, StyleSheet, UIManager, View } from "react-native";
 import Animated, {
   FadeIn,
+  FadeOut,
+  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -51,8 +54,40 @@ export function StallFactCard({
   const [expanded, setExpanded] = useState(false);
   const turn = useSharedValue(0);
   useEffect(() => {
-    turn.set(withTiming(expanded ? 1 : 0, { duration: reduceMotion ? 0 : 220 }));
+    if (
+      Platform.OS === "android" &&
+      typeof UIManager?.setLayoutAnimationEnabledExperimental === "function"
+    ) {
+      UIManager.setLayoutAnimationEnabledExperimental(true);
+    }
+  }, []);
+  useEffect(() => {
+    turn.set(
+      reduceMotion
+        ? withTiming(expanded ? 1 : 0, { duration: 0 })
+        : withSpring(expanded ? 1 : 0, { duration: 260, dampingRatio: 0.9 }),
+    );
   }, [expanded, reduceMotion, turn]);
+  const toggleExpanded = () => {
+    if (!reduceMotion && typeof LayoutAnimation?.configureNext === "function") {
+      LayoutAnimation.configureNext({
+        duration: 240,
+        create: {
+          type: LayoutAnimation.Types.easeInEaseOut,
+          property: LayoutAnimation.Properties.opacity,
+        },
+        update: {
+          type: LayoutAnimation.Types.spring,
+          springDamping: 0.85,
+        },
+        delete: {
+          type: LayoutAnimation.Types.easeInEaseOut,
+          property: LayoutAnimation.Properties.opacity,
+        },
+      });
+    }
+    setExpanded((open) => !open);
+  };
   const chevronStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${turn.get() * 180}deg` }],
   }));
@@ -83,7 +118,8 @@ export function StallFactCard({
   );
 
   return (
-    <View
+    <Animated.View
+      layout={reduceMotion ? undefined : LinearTransition.duration(240)}
       testID="stall-fact-card"
       style={[
         {
@@ -91,6 +127,7 @@ export function StallFactCard({
           borderColor: palette.border,
           borderRadius: radii.xl,
           borderWidth: StyleSheet.hairlineWidth,
+          overflow: "hidden",
           paddingHorizontal: spacing[4],
           paddingVertical: spacing[1],
         },
@@ -145,7 +182,7 @@ export function StallFactCard({
           accessibilityLabel={`Opening hours, ${hoursLabel}`}
           accessibilityHint={expanded ? "Hides the week" : "Shows every day's hours"}
           accessibilityState={{ expanded }}
-          onPress={() => setExpanded((open) => !open)}
+          onPress={toggleExpanded}
           style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
         >
           {hours}
@@ -157,21 +194,27 @@ export function StallFactCard({
       )}
       {/* Outside the toggle, so its spoken label does not swallow today's hours. */}
       {today[0] && !expanded ? (
-        <AppText
-          variant="bodySmall"
-          tone="secondary"
-          style={{
-            marginTop: -spacing[2],
-            paddingBottom: spacing[3],
-            paddingLeft: 18 + spacing[2],
-          }}
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeIn.duration(180)}
+          exiting={reduceMotion ? undefined : FadeOut.duration(120)}
         >
-          {today[0].label}: {today[0].text}
-        </AppText>
+          <AppText
+            variant="bodySmall"
+            tone="secondary"
+            style={{
+              marginTop: -spacing[2],
+              paddingBottom: spacing[3],
+              paddingLeft: 18 + spacing[2],
+            }}
+          >
+            {today[0].label}: {today[0].text}
+          </AppText>
+        </Animated.View>
       ) : null}
       {expanded ? (
         <Animated.View
           entering={reduceMotion ? undefined : FadeIn.duration(200)}
+          exiting={reduceMotion ? undefined : FadeOut.duration(160)}
           style={{ gap: spacing[2], paddingBottom: spacing[3] }}
         >
           {week.map((row) => {
@@ -200,6 +243,6 @@ export function StallFactCard({
           })}
         </Animated.View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }

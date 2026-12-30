@@ -2108,224 +2108,238 @@ function RawCatalogBrowseGrid({
             style={{ marginHorizontal: spacing[4] }}
           />
         ) : null}
-        {supplementalSearch ? (
-          <SearchSupplementalResults
-            key={`${segment}:${typedQuery}`}
-            segment={segment}
-            query={typedQuery}
-            onOpenReview={(reviewId) => navigation.navigate("ReviewDetail", { reviewId })}
-            onOpenPerson={(person) =>
-              navigation.navigate("UserProfile", {
-                authorId: person.id,
-                authorName: person.displayName,
-                authorAvatarUrl: person.avatarUrl ?? undefined,
-              })
-            }
-            onSuccessfulQuery={rememberSuccessfulQuery}
-          />
-        ) : (
-          /* A swipe sideways over the results switches Dishes / Stalls. The left screen edge stays
-            the system's back swipe: SwipeSections ignores a swipe that starts there. */
-          <SwipeSections
-            style={{ opacity: isRefreshing ? 0.45 : 1 }}
-            onSwipeLeft={
-              allowModeSwitch && mode === "dishes" ? () => switchMode("stalls") : undefined
-            }
-            onSwipeRight={
-              allowModeSwitch && mode === "stalls" ? () => switchMode("dishes") : undefined
-            }
-          >
-            <FlashList
-              ref={listRef}
-              data={rows}
-              keyExtractor={(item) => item.id}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              ItemSeparatorComponent={ResultGap}
-              scrollEventThrottle={250}
-              onScroll={(event) => {
-                if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
-                if (nothingOpenYet) return;
-                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-                if (
-                  layoutMeasurement.height > 0 &&
-                  contentSize.height - (contentOffset.y + layoutMeasurement.height) <
-                    layoutMeasurement.height * 3
-                ) {
-                  void loadPage(nextCursor, true);
-                }
-              }}
-              onEndReached={() => {
-                if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
-                  // With nothing open yet the look ahead above decides, so its limit holds.
-                  if (!nothingOpenYet) void loadPage(nextCursor, true);
-                }
-              }}
-              onEndReachedThreshold={1.5}
-              renderItem={renderItem}
-              onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
-              viewabilityConfig={prefetchAhead.viewabilityConfig}
-              ListHeaderComponent={listHeader}
-              ListEmptyComponent={
-                <View style={{ paddingHorizontal: spacing[4] }}>
-                  {!isAuthenticated ? (
-                    // A signed-out grid (after a session expiry and a back swipe) loads nothing.
-                    <EmptyState
-                      title="Sign in to search"
-                      body="Sign in again to search dishes and stalls."
-                      ctaLabel="Sign in"
-                      onPress={() => navigation.navigate("AuthStack", { screen: "Login" })}
-                    />
-                  ) : showLoadingGrid ? (
-                    <BrowseListLoadingState mode={mode} />
-                  ) : /* Nothing was searched, so there is no result to report: the hint above says why. */
-                  showTooShortHint ? null : error && retryAvailableAt !== null ? (
-                    // The limiter said slow down: a connection check would not help, and Retry waits.
-                    <View style={{ gap: spacing[2] }}>
+        {/* A swipe sideways over the content switches Dishes / Stalls / Reviews. The left screen
+            edge stays the system's back swipe: SwipeSections ignores a swipe that starts there. */}
+        <SwipeSections
+          style={{ opacity: !supplementalSearch && isRefreshing ? 0.45 : 1 }}
+          onSwipeLeft={
+            allowModeSwitch && segment === "dishes"
+              ? () => switchMode("stalls")
+              : allowModeSwitch && !handleQuery && segment === "stalls"
+                ? () => switchMode("reviews")
+                : undefined
+          }
+          onSwipeRight={
+            allowModeSwitch && !handleQuery && segment === "reviews"
+              ? () => switchMode("stalls")
+              : allowModeSwitch && segment === "stalls"
+                ? () => switchMode("dishes")
+                : undefined
+          }
+        >
+          {supplementalSearch ? (
+            <SearchSupplementalResults
+              key={`${segment}:${typedQuery}`}
+              segment={segment}
+              query={typedQuery}
+              onOpenReview={(reviewId) => navigation.navigate("ReviewDetail", { reviewId })}
+              onOpenPerson={(person) =>
+                navigation.navigate("UserProfile", {
+                  authorId: person.id,
+                  authorName: person.displayName,
+                  authorAvatarUrl: person.avatarUrl ?? undefined,
+                })
+              }
+              onSuccessfulQuery={rememberSuccessfulQuery}
+            />
+          ) : (
+            <>
+              <FlashList
+                ref={listRef}
+                data={rows}
+                keyExtractor={(item) => item.id}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                ItemSeparatorComponent={ResultGap}
+                scrollEventThrottle={250}
+                onScroll={(event) => {
+                  if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
+                  if (nothingOpenYet) return;
+                  const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                  if (
+                    layoutMeasurement.height > 0 &&
+                    contentSize.height - (contentOffset.y + layoutMeasurement.height) <
+                      layoutMeasurement.height * 3
+                  ) {
+                    void loadPage(nextCursor, true);
+                  }
+                }}
+                onEndReached={() => {
+                  if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
+                    // With nothing open yet the look ahead above decides, so its limit holds.
+                    if (!nothingOpenYet) void loadPage(nextCursor, true);
+                  }
+                }}
+                onEndReachedThreshold={1.5}
+                renderItem={renderItem}
+                onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
+                viewabilityConfig={prefetchAhead.viewabilityConfig}
+                ListHeaderComponent={listHeader}
+                ListEmptyComponent={
+                  <View style={{ paddingHorizontal: spacing[4] }}>
+                    {!isAuthenticated ? (
+                      // A signed-out grid (after a session expiry and a back swipe) loads nothing.
                       <EmptyState
-                        kind="error"
-                        title="Too many searches"
-                        body="You're searching faster than we can keep up. Wait a few seconds, then try again."
+                        title="Sign in to search"
+                        body="Sign in again to search dishes and stalls."
+                        ctaLabel="Sign in"
+                        onPress={() => navigation.navigate("AuthStack", { screen: "Login" })}
                       />
-                      <View style={{ alignItems: "center" }}>
-                        <Button
-                          label={
-                            now >= retryAvailableAt
-                              ? "Try again"
-                              : `Try again in ${Math.ceil((retryAvailableAt - now) / 1_000)}s`
-                          }
-                          disabled={now < retryAvailableAt}
-                          onPress={() => void loadPage()}
+                    ) : showLoadingGrid ? (
+                      <BrowseListLoadingState mode={mode} />
+                    ) : /* Nothing was searched, so there is no result to report: the hint above says why. */
+                    showTooShortHint ? null : error && retryAvailableAt !== null ? (
+                      // The limiter said slow down: a connection check would not help, and Retry waits.
+                      <View style={{ gap: spacing[2] }}>
+                        <EmptyState
+                          kind="error"
+                          title="Too many searches"
+                          body="You're searching faster than we can keep up. Wait a few seconds, then try again."
                         />
+                        <View style={{ alignItems: "center" }}>
+                          <Button
+                            label={
+                              now >= retryAvailableAt
+                                ? "Try again"
+                                : `Try again in ${Math.ceil((retryAvailableAt - now) / 1_000)}s`
+                            }
+                            disabled={now < retryAvailableAt}
+                            onPress={() => void loadPage()}
+                          />
+                        </View>
                       </View>
-                    </View>
-                  ) : isCheckingOpenNow ? (
-                    <View
-                      accessibilityLiveRegion="polite"
-                      style={{ alignItems: "center", padding: spacing[4] }}
-                    >
-                      <AppText tone="secondary">Checking which stalls are open</AppText>
-                    </View>
-                  ) : nothingOpenYet && nextCursor ? (
-                    // A few pages in and all closed: stop, say so, and let the diner go on.
-                    <View style={{ gap: spacing[2] }}>
+                    ) : isCheckingOpenNow ? (
+                      <View
+                        accessibilityLiveRegion="polite"
+                        style={{ alignItems: "center", padding: spacing[4] }}
+                      >
+                        <AppText tone="secondary">Checking which stalls are open</AppText>
+                      </View>
+                    ) : nothingOpenYet && nextCursor ? (
+                      // A few pages in and all closed: stop, say so, and let the diner go on.
+                      <View style={{ gap: spacing[2] }}>
+                        <EmptyState
+                          title="Nothing open so far"
+                          body="The closest matches are closed or have no confirmed hours."
+                          ctaLabel="Show closed stalls too"
+                          onPress={handleToggleOpenNow}
+                        />
+                        {loadMoreFailed ? null : (
+                          <View style={{ alignItems: "center" }}>
+                            <Button
+                              label="Check more stalls"
+                              variant="secondary"
+                              fullWidth={false}
+                              onPress={() => setOpenNowLookahead({ key: requestKey, pages: 0 })}
+                            />
+                          </View>
+                        )}
+                      </View>
+                    ) : nothingOpenYet ? (
+                      // Every stall found is closed (hours read), which is not "no matches".
                       <EmptyState
-                        title="Nothing open so far"
-                        body="The closest matches are closed or have no confirmed hours."
+                        title="Nothing open right now"
+                        body="The stalls matching this search are closed or have no confirmed hours."
                         ctaLabel="Show closed stalls too"
                         onPress={handleToggleOpenNow}
                       />
-                      {loadMoreFailed ? null : (
-                        <View style={{ alignItems: "center" }}>
-                          <Button
-                            label="Check more stalls"
-                            variant="secondary"
-                            fullWidth={false}
-                            onPress={() => setOpenNowLookahead({ key: requestKey, pages: 0 })}
-                          />
-                        </View>
-                      )}
-                    </View>
-                  ) : nothingOpenYet ? (
-                    // Every stall found is closed (hours read), which is not "no matches".
-                    <EmptyState
-                      title="Nothing open right now"
-                      body="The stalls matching this search are closed or have no confirmed hours."
-                      ctaLabel="Show closed stalls too"
-                      onPress={handleToggleOpenNow}
-                    />
-                  ) : error ? (
-                    <EmptyState
-                      kind="error"
-                      title="Catalog unavailable"
-                      body="We couldn't load the catalog. Check your connection and try again."
-                      errorMessage={error}
-                      ctaLabel="Retry"
-                      onPress={() => void loadPage()}
-                    />
-                  ) : (
-                    <SearchEmptyState
-                      body={
-                        filterCount || parsed.parts.length
-                          ? "Try removing a filter or searching for something else."
-                          : "Try another search."
-                      }
-                      query={typedQuery}
-                      onNearest={
-                        typedQuery
-                          ? () => {
-                              setSort("nearby");
-                              updateSearchText(singaporeScope.location?.name ?? "");
-                            }
-                          : undefined
-                      }
-                      onAddDish={
-                        typedQuery
-                          ? () => navigation.navigate("ReviewStack", { screen: "ReviewMain" })
-                          : undefined
-                      }
-                      suggestedQuery={suggestedQuery}
-                      otherMode={
-                        otherModeCount &&
-                        otherModeCount.mode === otherMode &&
-                        otherModeCount.key === requestKey &&
-                        otherModeCount.count > 0
-                          ? { mode: otherMode, count: otherModeCount.count }
-                          : undefined
-                      }
-                      onSwitchMode={() => switchMode(otherMode)}
-                      onClearFilters={shownFilterCount ? clearFilters : undefined}
-                      onWiden={radiusInPlay ? () => setWidenedScope(widenScope) : undefined}
-                      popular={foodTypeOptions.filter(
-                        (label) => label.toLowerCase() !== query.toLowerCase(),
-                      )}
-                      onSearch={(text) => {
-                        updateSearchText(text);
-                        recordCommittedQuery(text, {
-                          recordTaste: true,
-                          remember: true,
-                          source: "results",
-                        });
-                      }}
-                    />
-                  )}
-                </View>
-              }
-              ListFooterComponent={
-                <View style={{ paddingBottom: insets.bottom + spacing[6] }}>
-                  {isLoadingMore ? (
-                    <View style={{ paddingVertical: spacing[4] }}>
-                      <ActivityIndicator color={palette.orange} />
-                    </View>
-                  ) : loadMoreFailed && nextCursor ? (
-                    <View
-                      style={{ alignItems: "center", gap: spacing[2], paddingVertical: spacing[4] }}
-                    >
-                      <AppText tone="secondary">{"Couldn't load more."}</AppText>
-                      <Button
-                        label="Retry"
-                        variant="secondary"
-                        onPress={() => void loadPage(nextCursor, true)}
+                    ) : error ? (
+                      <EmptyState
+                        kind="error"
+                        title="Catalog unavailable"
+                        body="We couldn't load the catalog. Check your connection and try again."
+                        errorMessage={error}
+                        ctaLabel="Retry"
+                        onPress={() => void loadPage()}
                       />
-                    </View>
-                  ) : !nextCursor && !isLoading && rows.length > 0 && !showFirstLetter ? (
-                    <FeedbackThumbs promptId="search_results" />
-                  ) : null}
+                    ) : (
+                      <SearchEmptyState
+                        body={
+                          filterCount || parsed.parts.length
+                            ? "Try removing a filter or searching for something else."
+                            : "Try another search."
+                        }
+                        query={typedQuery}
+                        onNearest={
+                          typedQuery
+                            ? () => {
+                                setSort("nearby");
+                                updateSearchText(singaporeScope.location?.name ?? "");
+                              }
+                            : undefined
+                        }
+                        onAddDish={
+                          typedQuery
+                            ? () => navigation.navigate("ReviewStack", { screen: "ReviewMain" })
+                            : undefined
+                        }
+                        suggestedQuery={suggestedQuery}
+                        otherMode={
+                          otherModeCount &&
+                          otherModeCount.mode === otherMode &&
+                          otherModeCount.key === requestKey &&
+                          otherModeCount.count > 0
+                            ? { mode: otherMode, count: otherModeCount.count }
+                            : undefined
+                        }
+                        onSwitchMode={() => switchMode(otherMode)}
+                        onClearFilters={shownFilterCount ? clearFilters : undefined}
+                        onWiden={radiusInPlay ? () => setWidenedScope(widenScope) : undefined}
+                        popular={foodTypeOptions.filter(
+                          (label) => label.toLowerCase() !== query.toLowerCase(),
+                        )}
+                        onSearch={(text) => {
+                          updateSearchText(text);
+                          recordCommittedQuery(text, {
+                            recordTaste: true,
+                            remember: true,
+                            source: "results",
+                          });
+                        }}
+                      />
+                    )}
+                  </View>
+                }
+                ListFooterComponent={
+                  <View style={{ paddingBottom: insets.bottom + spacing[6] }}>
+                    {isLoadingMore ? (
+                      <View style={{ paddingVertical: spacing[4] }}>
+                        <ActivityIndicator color={palette.orange} />
+                      </View>
+                    ) : loadMoreFailed && nextCursor ? (
+                      <View
+                        style={{
+                          alignItems: "center",
+                          gap: spacing[2],
+                          paddingVertical: spacing[4],
+                        }}
+                      >
+                        <AppText tone="secondary">{"Couldn't load more."}</AppText>
+                        <Button
+                          label="Retry"
+                          variant="secondary"
+                          onPress={() => void loadPage(nextCursor, true)}
+                        />
+                      </View>
+                    ) : !nextCursor && !isLoading && rows.length > 0 && !showFirstLetter ? (
+                      <FeedbackThumbs promptId="search_results" />
+                    ) : null}
+                  </View>
+                }
+              />
+              {isRefreshing ? (
+                <View
+                  accessibilityLabel="Updating results"
+                  accessibilityRole="progressbar"
+                  pointerEvents="none"
+                  style={browseStyles.refreshIndicator}
+                >
+                  <ActivityIndicator color={palette.orange} />
                 </View>
-              }
-            />
-            {isRefreshing ? (
-              <View
-                accessibilityLabel="Updating results"
-                accessibilityRole="progressbar"
-                pointerEvents="none"
-                style={browseStyles.refreshIndicator}
-              >
-                <ActivityIndicator color={palette.orange} />
-              </View>
-            ) : null}
-          </SwipeSections>
-        )}
+              ) : null}
+            </>
+          )}
+        </SwipeSections>
       </View>
       <BottomSheet ref={filterSheetRef} accessibilityLabel="Filters and sort" snapPoints={["85%"]}>
         <BottomSheetScrollView

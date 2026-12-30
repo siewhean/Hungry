@@ -679,6 +679,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const menuSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const reviewsSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const aboutSectionLayoutRef = useRef<{ y: number; height: number } | null>(null);
+  const contentBodyRef = useRef<View | null>(null);
+  const menuSectionRef = useRef<View | null>(null);
+  const reviewsSectionRef = useRef<View | null>(null);
+  const aboutSectionRef = useRef<View | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
   const trackedStallViewId = useRef<string | null>(null);
   const trackedPromotionEvents = useRef<Set<string>>(new Set());
@@ -1897,32 +1901,54 @@ export function StallDetailScreen({ navigation, route }: Props) {
     reviewsSectionLayoutRef.current = { y, height };
   };
 
-  const scrollToAbout = () => {
-    const offset = sectionScrollOffset(
-      contentBodyLayoutRef.current,
-      aboutSectionLayoutRef.current,
-      insets.top + 60,
-    );
-    if (offset !== undefined) scrollRef.current?.scrollTo({ y: offset, animated: true });
+  const scrollToOffset = (y: number) => {
+    const target = scrollRef.current as {
+      scrollTo?: (options: { y: number; animated?: boolean }) => void;
+      getScrollResponder?: () => {
+        scrollTo?: (options: { y: number; animated?: boolean }) => void;
+      };
+    } | null;
+    if (!target) return;
+    if (typeof target.scrollTo === "function") {
+      target.scrollTo({ y, animated: true });
+      return;
+    }
+    target.getScrollResponder?.()?.scrollTo?.({ y, animated: true });
   };
 
-  const scrollToMenu = () => {
-    const offset = sectionScrollOffset(
+  const scrollToSection = (
+    sectionRef: React.RefObject<View | null>,
+    layoutRef: React.RefObject<{ y: number; height: number } | null>,
+  ) => {
+    const topInset = insets.top + 60;
+    const cachedOffset = sectionScrollOffset(
       contentBodyLayoutRef.current,
-      menuSectionLayoutRef.current,
-      insets.top + 60,
+      layoutRef.current,
+      topInset,
     );
-    if (offset !== undefined) scrollRef.current?.scrollTo({ y: offset, animated: true });
+    const sectionNode = sectionRef.current;
+    const bodyNode = contentBodyRef.current;
+    if (sectionNode && bodyNode && typeof sectionNode.measureLayout === "function") {
+      sectionNode.measureLayout(
+        bodyNode,
+        (_x, y) => {
+          const bodyY = contentBodyLayoutRef.current?.y ?? 0;
+          scrollToOffset(Math.max(0, bodyY + y - topInset));
+        },
+        () => {
+          if (cachedOffset !== undefined) scrollToOffset(cachedOffset);
+        },
+      );
+      return;
+    }
+    if (cachedOffset !== undefined) scrollToOffset(cachedOffset);
   };
 
-  const scrollToReviews = () => {
-    const offset = sectionScrollOffset(
-      contentBodyLayoutRef.current,
-      reviewsSectionLayoutRef.current,
-      insets.top + 60,
-    );
-    if (offset !== undefined) scrollRef.current?.scrollTo({ y: offset, animated: true });
-  };
+  const scrollToAbout = () => scrollToSection(aboutSectionRef, aboutSectionLayoutRef);
+
+  const scrollToMenu = () => scrollToSection(menuSectionRef, menuSectionLayoutRef);
+
+  const scrollToReviews = () => scrollToSection(reviewsSectionRef, reviewsSectionLayoutRef);
 
   const handleMenuSectionLayout = (event: LayoutChangeEvent) => {
     const { y, height } = event.nativeEvent.layout;
@@ -2168,6 +2194,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
             </DetailHeroFade>
 
             <View
+              ref={contentBodyRef}
               onLayout={handleContentBodyLayout}
               style={{
                 gap: spacing[5],
@@ -2326,7 +2353,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   />
                 </View>
               ) : isFoodDirectory ? (
-                <View onLayout={handleMenuSectionLayout}>
+                <View ref={menuSectionRef} onLayout={handleMenuSectionLayout}>
                   <FoodDirectorySection
                     directoryName={venue.name}
                     stalls={directoryStalls}
@@ -2343,7 +2370,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   />
                 </View>
               ) : (
-                <View onLayout={handleMenuSectionLayout} style={{ gap: spacing[4] }}>
+                <View
+                  ref={menuSectionRef}
+                  onLayout={handleMenuSectionLayout}
+                  style={{ gap: spacing[4] }}
+                >
                   <View style={{ gap: spacing[1] }}>
                     <View
                       style={{
@@ -2653,7 +2684,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 communityReviews.length > 0 ||
                 hasMoreReviews ||
                 reviewsStatus === "error") ? (
-                <View onLayout={handleReviewsSectionLayout} style={{ gap: spacing[4] }}>
+                <View
+                  ref={reviewsSectionRef}
+                  onLayout={handleReviewsSectionLayout}
+                  style={{ gap: spacing[4] }}
+                >
                   <AppText variant="h2">Reviews</AppText>
                   {FEATURE_FLAGS.reviewCreationEnabled && !stallIsEmpty ? (
                     <Button
@@ -2762,6 +2797,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
               ) : null}
               {/* Street, contacts and the merchant's own words: looked up once, so below the food. */}
               <View
+                ref={aboutSectionRef}
                 onLayout={(event) => {
                   const { y, height } = event.nativeEvent.layout;
                   aboutSectionLayoutRef.current = { y, height };

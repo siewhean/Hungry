@@ -3947,37 +3947,37 @@ export function DiscoverHomeScreen({
         {inMallMode && currentPlace ? (
           <>
             {/* In a mall, "For you" and "What's here" are two sections of the page, not two buttons. */}
-            <View style={{ gap: discoverContentGap }} testID="for-you-list">
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`See all dishes at ${currentPlace.name}`}
-                hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
-                onPress={() =>
-                  navigation.navigate("SearchResults", {
-                    browseMode: "dishes",
-                    ...buildActiveSearchFilterParams(),
-                    placeId: currentPlace.id,
-                    placeName: currentPlace.name,
-                  })
-                }
-                style={{
-                  alignItems: "center",
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  gap: spacing[2],
-                  minHeight: 44,
-                }}
-              >
-                <AppText variant="h2" style={{ color: themeTints.text, flexShrink: 1 }}>
-                  {forYouTitle}
-                </AppText>
-                <AppSymbol
-                  name="chevronRight"
-                  color={themeTints.isDark ? palette.white : palette.textMuted}
-                  size={20}
-                />
-              </Pressable>
-              {forYouPicks.length ? (
+            {forYouPicks.length > 0 ? (
+              <View style={{ gap: discoverContentGap }} testID="for-you-list">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`See all dishes at ${currentPlace.name}`}
+                  hitSlop={DISCOVER_TEXT_LINK_HIT_SLOP}
+                  onPress={() =>
+                    navigation.navigate("SearchResults", {
+                      browseMode: "dishes",
+                      ...buildActiveSearchFilterParams(),
+                      placeId: currentPlace.id,
+                      placeName: currentPlace.name,
+                    })
+                  }
+                  style={{
+                    alignItems: "center",
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    gap: spacing[2],
+                    minHeight: 44,
+                  }}
+                >
+                  <AppText variant="h2" style={{ color: themeTints.text, flexShrink: 1 }}>
+                    {forYouTitle}
+                  </AppText>
+                  <AppSymbol
+                    name="chevronRight"
+                    color={themeTints.isDark ? palette.white : palette.textMuted}
+                    size={20}
+                  />
+                </Pressable>
                 <PagedRailScrollView
                   items={forYouPicks}
                   initialCount={8}
@@ -4007,21 +4007,8 @@ export function DiscoverHomeScreen({
                     />
                   )}
                 />
-              ) : !isSupabaseDiscoveryFeedLoading &&
-                !discoverLoadError &&
-                dietaryNearbyCards.length === 0 ? (
-                isDiscoverFiltering ? (
-                  <EmptyState
-                    title="Nothing to suggest yet"
-                    body="No dishes here match your filters."
-                    ctaLabel="Clear filters"
-                    onPress={clearDiscoverFilters}
-                  />
-                ) : (
-                  <EmptyState title="Nothing to suggest yet" body="No menus here yet." />
-                )
-              ) : null}
-            </View>
+              </View>
+            ) : null}
             {dietaryNearbyRail}
           </>
         ) : (

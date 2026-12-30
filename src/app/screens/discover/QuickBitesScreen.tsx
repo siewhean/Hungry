@@ -24,6 +24,7 @@ import {
   PressableScale,
   Screen,
   Skeleton,
+  SwipeSections,
   UnderlineTabs,
 } from "@/components/ui";
 import {
@@ -831,95 +832,104 @@ export function QuickBitesScreen() {
       >
         {summary}
       </AppText>
-      <View style={{ flex: 1, width: "100%" }}>
-        <FlashList
-          key={mode}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          data={
-            (mode === "dishes" ? filteredBites : stallRows) as (
-              | QuickBiteGridItem
-              | QuickBiteStallItem
-            )[]
-          }
-          renderItem={renderGridItem}
-          extraData={fullyVisibleBiteIds}
-          keyExtractor={(item) => item.id}
-          onViewableItemsChanged={handleFullyVisibleBitesChanged}
-          viewabilityConfig={fullTileViewabilityConfig}
-          // @ts-ignore
-          estimatedItemSize={220}
-          numColumns={numColumns}
-          onScroll={handleListScroll}
-          scrollEventThrottle={250}
-          onEndReached={
-            hasMorePages
-              ? () => {
-                  if (endlessRail.hasMore) endlessRail.loadMore();
-                  if (hawkerEndlessRail.hasMore) hawkerEndlessRail.loadMore();
-                }
-              : undefined
-          }
-          onEndReachedThreshold={1.8}
-          contentContainerStyle={{ paddingBottom: insets.bottom + spacing[6] }}
-          showsVerticalScrollIndicator={false}
-          ListFooterComponent={
-            // An empty list shows the skeleton while a page loads; this note is for a list with rows.
-            isLoadingPage && shownCount > 0 ? (
-              <View style={{ paddingVertical: spacing[4], alignItems: "center" }}>
-                <AppText tone="muted" variant="bodySmall">
-                  Loading more {many}...
-                </AppText>
-              </View>
-            ) : hasFailedPage && !loadFailed ? (
-              <View style={{ paddingVertical: spacing[4], alignItems: "center", gap: spacing[2] }}>
-                <AppText tone="muted" variant="bodySmall">
-                  {`Couldn't load more ${many}`}
-                </AppText>
-                <Button
-                  label="Try again"
-                  variant="secondary"
-                  onPress={() => {
-                    endlessRail.retry();
-                    hawkerEndlessRail.retry();
-                  }}
-                />
-              </View>
-            ) : null
-          }
-          ListEmptyComponent={
-            isLoading || (isLoadingPage && !loadFailed) ? (
-              <QuickBitesLoadingGrid itemWidth={itemWidth} />
-            ) : (
-              <View
-                style={{
-                  marginTop: spacing[12],
-                  alignItems: "center",
-                  gap: spacing[4],
-                  width: "100%",
-                }}
-              >
-                <View style={styles.emptyStateIcon}>
-                  <AppSymbol name="dish" size={40} color={palette.textMuted} />
+      <SwipeSections
+        onSwipeLeft={mode === "dishes" ? () => setMode("stalls") : undefined}
+        onSwipeRight={mode === "stalls" ? () => setMode("dishes") : undefined}
+      >
+        <View style={{ flex: 1, width: "100%" }}>
+          <FlashList
+            key={mode}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            data={
+              (mode === "dishes" ? filteredBites : stallRows) as (
+                | QuickBiteGridItem
+                | QuickBiteStallItem
+              )[]
+            }
+            renderItem={renderGridItem}
+            extraData={fullyVisibleBiteIds}
+            keyExtractor={(item) => item.id}
+            onViewableItemsChanged={handleFullyVisibleBitesChanged}
+            viewabilityConfig={fullTileViewabilityConfig}
+            // @ts-ignore
+            estimatedItemSize={220}
+            numColumns={numColumns}
+            onScroll={handleListScroll}
+            scrollEventThrottle={250}
+            onEndReached={
+              hasMorePages
+                ? () => {
+                    if (endlessRail.hasMore) endlessRail.loadMore();
+                    if (hawkerEndlessRail.hasMore) hawkerEndlessRail.loadMore();
+                  }
+                : undefined
+            }
+            onEndReachedThreshold={1.8}
+            contentContainerStyle={{ paddingBottom: insets.bottom + spacing[6] }}
+            showsVerticalScrollIndicator={false}
+            ListFooterComponent={
+              // An empty list shows the skeleton while a page loads; this note is for a list with rows.
+              isLoadingPage && shownCount > 0 ? (
+                <View style={{ paddingVertical: spacing[4], alignItems: "center" }}>
+                  <AppText tone="muted" variant="bodySmall">
+                    Loading more {many}...
+                  </AppText>
                 </View>
+              ) : hasFailedPage && !loadFailed ? (
                 <View
-                  style={{ alignItems: "center", gap: spacing[1], paddingHorizontal: spacing[8] }}
+                  style={{ paddingVertical: spacing[4], alignItems: "center", gap: spacing[2] }}
                 >
-                  <AppText variant="h3" style={{ textAlign: "center" }}>
-                    {loadFailed ? "Couldn't load dishes" : collectionCopy.emptyTitle}
+                  <AppText tone="muted" variant="bodySmall">
+                    {`Couldn't load more ${many}`}
                   </AppText>
-                  <AppText tone="muted" style={{ textAlign: "center" }}>
-                    {loadFailed ? "Check your connection and try again." : collectionCopy.emptyBody}
-                  </AppText>
+                  <Button
+                    label="Try again"
+                    variant="secondary"
+                    onPress={() => {
+                      endlessRail.retry();
+                      hawkerEndlessRail.retry();
+                    }}
+                  />
                 </View>
-                {loadFailed ? (
-                  <Button label="Try again" onPress={() => setReloadKey((key) => key + 1)} />
-                ) : null}
-              </View>
-            )
-          }
-        />
-      </View>
+              ) : null
+            }
+            ListEmptyComponent={
+              isLoading || (isLoadingPage && !loadFailed) ? (
+                <QuickBitesLoadingGrid itemWidth={itemWidth} />
+              ) : (
+                <View
+                  style={{
+                    marginTop: spacing[12],
+                    alignItems: "center",
+                    gap: spacing[4],
+                    width: "100%",
+                  }}
+                >
+                  <View style={styles.emptyStateIcon}>
+                    <AppSymbol name="dish" size={40} color={palette.textMuted} />
+                  </View>
+                  <View
+                    style={{ alignItems: "center", gap: spacing[1], paddingHorizontal: spacing[8] }}
+                  >
+                    <AppText variant="h3" style={{ textAlign: "center" }}>
+                      {loadFailed ? "Couldn't load dishes" : collectionCopy.emptyTitle}
+                    </AppText>
+                    <AppText tone="muted" style={{ textAlign: "center" }}>
+                      {loadFailed
+                        ? "Check your connection and try again."
+                        : collectionCopy.emptyBody}
+                    </AppText>
+                  </View>
+                  {loadFailed ? (
+                    <Button label="Try again" onPress={() => setReloadKey((key) => key + 1)} />
+                  ) : null}
+                </View>
+              )
+            }
+          />
+        </View>
+      </SwipeSections>
     </Screen>
   );
 }
