@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
+import { CRAVING_ARCHETYPES } from "@/features/onboarding/cravingArchetypes";
 import { getPendingDishSaveIds, clearPendingDishSave } from "@/features/auth/pendingDishSave";
 import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import { MIN_GRID_LIKES, SWIPE_SIZE } from "@/features/onboarding/onboardingDeck";
@@ -61,7 +62,7 @@ test("every new screen reports that it opened", async () => {
 
 test("the name screen greets as Bao, keeps Continue off until a name is typed, and saves it to onboarding + profile", async () => {
   const view = await renderScreen(OnboardingNameScreen, { name: "OnboardingName" });
-  assert.match(view.text(), /Hi, I'm Bao/);
+  assert.ok(view.findByLabel(/Hi, I'm Bao/));
   assert.equal(isDisabled(view, "Continue"), true);
   await view.type(view.findByLabel("Your name"), "  Mei   Ling ");
   assert.equal(isDisabled(view, "Continue"), false);
@@ -138,12 +139,11 @@ test("the price screen saves the budget and moves to the openness step", async (
 });
 
 test("the dish grid needs three hearts, and Skip for now works at once", async () => {
-  const pool = await loadOnboardingDishPool();
-  assert.ok(pool.length >= MIN_GRID_LIKES, "the mock catalog has dishes to show");
+  assert.ok(CRAVING_ARCHETYPES.length >= MIN_GRID_LIKES, "bundled studio dishes exist to show");
   const view = await renderScreen(OnboardingDishGridScreen, { name: "OnboardingDishGrid" });
   await view.settle();
   assert.equal(isDisabled(view, "Continue"), true);
-  for (const dish of pool.slice(0, MIN_GRID_LIKES)) {
+  for (const dish of CRAVING_ARCHETYPES.slice(0, MIN_GRID_LIKES)) {
     await view.press(view.findByLabel(new RegExp(`^${dish.name.replace(/[()]/g, ".")}`)));
   }
   assert.equal(useOnboardingAnswersStore.getState().likedDishIds.length, MIN_GRID_LIKES);
@@ -199,10 +199,8 @@ test("the results show up to three dishes, never a passed one, and allow saving 
   const view = await renderScreen(OnboardingResultsScreen, { name: "OnboardingResults" });
   await view.settle();
   assert.doesNotMatch(view.text(), new RegExp(`^${pool[0]!.name}$`));
-  assert.match(
-    view.text(),
-    /Here is what I would eat first\..*From Jurong West, where Hungry starts\./,
-  );
+  assert.ok(view.findByLabel(/Here is what I would eat first\./));
+  assert.match(view.text(), /From Jurong West, where Hungry starts\./);
   assert.doesNotMatch(view.text(), /launch area|What I.d try in/);
   assert.ok(view.container.querySelectorAll("h2, [role=heading]").length >= 1);
   const saveButton = view.findByLabel(/^Save /);
@@ -253,4 +251,24 @@ test("the dish pool is fetched once per set of answers and again when an answer 
   assert.notEqual(loadOnboardingDishPool(), first, "a new budget asks again");
   useProfileStore.getState().setMaxDishBudget(before, { surface: "onboarding" });
   await first;
+});
+
+test("OnboardingDishGrid keeps bundled food styles visible under strict diets", async () => {
+  useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["halal", "vegetarian"] },
+  }));
+  const view = await renderScreen(OnboardingDishGridScreen, { name: "OnboardingDishGrid" });
+  assert.doesNotMatch(view.text(), /No matching food styles/);
+  assert.ok(view.findByLabel("Roti Prata & Curry"));
+  assert.ok(view.findByLabel("Kueh Tutu"));
+  await view.unmount();
+});
+
+test("OnboardingMealPicks clears onboardingReplayActive when a signed-in user finishes replay", async () => {
+  await enterScenario("user");
+  useSessionStore.setState({ hasCompletedOnboarding: true, onboardingReplayActive: true });
+  const view = await renderScreen(OnboardingMealPicksScreen, { name: "OnboardingMealPicks" });
+  await view.press(view.findByText("Not now"));
+  assert.equal(useSessionStore.getState().onboardingReplayActive, false);
+  await view.unmount();
 });

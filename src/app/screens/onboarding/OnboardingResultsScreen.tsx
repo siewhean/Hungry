@@ -188,14 +188,14 @@ export function OnboardingResultsScreen({ navigation }: Props) {
           <StaggeredEntrance key={dish.id} index={index}>
             <Card
               style={{
-                borderRadius: radii.lg,
+                borderRadius: radii.xl,
                 flexDirection: lead ? "column" : "row",
                 overflow: "hidden",
                 padding: 0,
               }}
             >
-              <View style={lead ? undefined : { width: 104 }}>
-                <ResultDishPhoto dish={dish} height={lead ? 180 : 104} />
+              <View style={lead ? undefined : { width: 108 }}>
+                <ResultDishPhoto dish={dish} height={lead ? 200 : 108} />
               </View>
               <View
                 style={{

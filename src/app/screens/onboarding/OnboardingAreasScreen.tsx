@@ -4,7 +4,8 @@ import { View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button, Chip, Input } from "@/components/ui";
+import { OnboardingOptionRow } from "@/components/onboarding/OnboardingOptionRow";
+import { AppText, Button, Input } from "@/components/ui";
 import { matchAreas } from "@/features/location/areaSearch";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
@@ -38,7 +39,7 @@ const POPULAR_AREA_IDS = [
 /** Screen 4: up to three areas the person eats around most. Optional; Continue is always on. */
 export function OnboardingAreasScreen({ navigation, route }: Props) {
   useOnboardingScreenViewed("areas");
-  const { spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const isSettings = route.params?.mode === "settings";
   const savedAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
   // From Settings the screen has a Save button, so nothing changes until it is pressed.
@@ -81,7 +82,6 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
       }
     }
     if (isSettings) {
-      // Removed areas go first, so there is room for the new ones.
       savedAreaIds.filter((id) => !draftAreaIds.includes(id)).forEach(toggleUsualArea);
       draftAreaIds.filter((id) => !savedAreaIds.includes(id)).forEach(toggleUsualArea);
       const userId = useSessionStore.getState().authenticatedUserId;
@@ -108,7 +108,7 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
         Pick up to {MAX_USUAL_AREAS}. This helps when location is off, or you are at work.
       </AppText>
       <Input
-        label="Search an area"
+        accessibilityLabel="Search an area"
         value={query}
         onChangeText={(value) => {
           setQuery(value);
@@ -117,11 +117,27 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
         placeholder="Tampines, Jurong East..."
         autoCorrect={false}
         returnKeyType="search"
+        fieldStyle={{
+          backgroundColor: palette.bgSoft,
+          borderColor: "transparent",
+          borderRadius: radii.lg,
+          minHeight: 52,
+        }}
       />
-      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
+      {notice ? (
+        <AppText
+          variant="bodySmall"
+          style={{ color: palette.orangeText }}
+          accessibilityLiveRegion="polite"
+        >
+          {notice}
+        </AppText>
+      ) : null}
+      <View style={{ gap: spacing[2] }}>
         {[...picked, ...shown].map((area) => (
-          <Chip
+          <OnboardingOptionRow
             key={area.id}
+            role="checkbox"
             label={area.name}
             accessibilityLabel={`Area ${area.name}`}
             selected={selected.includes(area.id)}
@@ -132,11 +148,6 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
       {searching && shown.length === 0 ? (
         <AppText variant="bodySmall" tone="secondary">
           No area matches that. Try another word.
-        </AppText>
-      ) : null}
-      {notice ? (
-        <AppText variant="bodySmall" accessibilityLiveRegion="polite">
-          {notice}
         </AppText>
       ) : null}
     </OnboardingFrame>

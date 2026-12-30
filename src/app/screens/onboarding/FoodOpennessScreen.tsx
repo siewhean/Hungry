@@ -4,18 +4,11 @@ import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
-import {
-  AppSymbol,
-  type AppSymbolName,
-  AppText,
-  Button,
-  CircularGlassButton,
-  PressableScale,
-} from "@/components/ui";
+import { OnboardingOptionRow } from "@/components/onboarding/OnboardingOptionRow";
+import { type AppSymbolName, AppText, Button, CircularGlassButton } from "@/components/ui";
 import { FOOD_OPENNESS_OPTIONS } from "@/constants/taste";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { DEFAULT_FOOD_OPENNESS, resolveFoodOpenness } from "@/lib/ai/exploration";
-import { selectHaptic } from "@/lib/haptics";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -39,12 +32,11 @@ const OPTION_ICONS: Record<FoodOpenness, AppSymbolName> = {
 
 /** "How open are you to trying new food?" Sets the familiar-versus-new mix of recommendations. */
 export function FoodOpennessScreen({ navigation, route }: Props) {
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const isSettings = route.params?.mode === "settings";
   const tasteProfile = useProfileStore((state) => state.profile.tasteProfile);
   const setFoodOpenness = useProfileStore((state) => state.setFoodOpenness);
   const showToast = useUIStore((state) => state.showToast);
-  // The preselected answer; Continue without a tap keeps it, which is not a real choice.
   const [initialSelection] = useState<FoodOpenness>(() =>
     tasteProfile?.foodOpenness ? resolveFoodOpenness(tasteProfile) : DEFAULT_FOOD_OPENNESS,
   );
@@ -77,8 +69,8 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
           flexDirection: "row",
           gap: spacing[2],
           minHeight: spacing[16],
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
+          paddingHorizontal: spacing[4],
+          paddingVertical: spacing[2],
         }}
       >
         <CircularGlassButton
@@ -96,8 +88,8 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          gap: spacing[3],
-          paddingHorizontal: spacing[3],
+          gap: spacing[4],
+          paddingHorizontal: spacing[5],
           paddingBottom: spacing[8],
         }}
       >
@@ -120,48 +112,20 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
           </View>
         )}
 
-        <View accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
-          {FOOD_OPENNESS_OPTIONS.map((option) => {
-            const isSelected = option.value === selected;
-            const iconName = OPTION_ICONS[option.value];
-            return (
-              <PressableScale
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: isSelected }}
-                aria-checked={isSelected}
-                accessibilityLabel={option.label}
-                accessibilityHint={option.description}
-                onPress={() => {
-                  selectHaptic();
-                  setSelected(option.value);
-                }}
-                style={{
-                  alignItems: "center",
-                  backgroundColor: isSelected ? palette.orangeLight : palette.surface,
-                  borderColor: isSelected ? palette.orange : palette.border,
-                  borderRadius: componentRadii.card,
-                  borderWidth: isSelected ? 2 : 1,
-                  flexDirection: "row",
-                  gap: spacing[3],
-                  minHeight: spacing[20] - spacing[0.5],
-                  padding: spacing[3],
-                }}
-              >
-                <AppSymbol
-                  name={iconName}
-                  color={isSelected ? palette.orangeText : palette.textSecondary}
-                  size={22}
-                />
-                <View style={{ flex: 1, gap: spacing[1] }}>
-                  <AppText variant="bodyBold">{option.label}</AppText>
-                  <AppText variant="micro" tone="secondary">
-                    {option.description}
-                  </AppText>
-                </View>
-              </PressableScale>
-            );
-          })}
+        <View accessibilityRole="radiogroup" style={{ gap: spacing[2.5] }}>
+          {FOOD_OPENNESS_OPTIONS.map((option) => (
+            <OnboardingOptionRow
+              key={option.value}
+              role="radio"
+              label={option.label}
+              description={option.description}
+              leadingIcon={OPTION_ICONS[option.value]}
+              selected={option.value === selected}
+              accessibilityLabel={option.label}
+              accessibilityHint={option.description}
+              onPress={() => setSelected(option.value)}
+            />
+          ))}
         </View>
       </ScrollView>
 

@@ -15,12 +15,14 @@ import {
 } from "@/store/useOnboardingAnswersStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
+import { useHungryTheme } from "@/theme";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingName">;
 
 /** Screen 2: what should the mascot call you. The name is carried into the account step. */
 export function OnboardingNameScreen({ navigation }: Props) {
+  const { palette, radii } = useHungryTheme();
   const [name, setName] = useState(() => useOnboardingAnswersStore.getState().displayName);
   const trimmed = cleanOnboardingName(name);
 
@@ -50,10 +52,10 @@ export function OnboardingNameScreen({ navigation }: Props) {
         text={`Hi, I'm ${MASCOT_NAME}. What should I call you?`}
       />
       <Input
-        label="Your name"
+        accessibilityLabel="Your name"
         value={name}
         onChangeText={setName}
-        placeholder="First name"
+        placeholder="Your name"
         autoComplete="name"
         textContentType="givenName"
         autoCapitalize="words"
@@ -62,6 +64,12 @@ export function OnboardingNameScreen({ navigation }: Props) {
         returnKeyType="done"
         onSubmitEditing={next}
         accessibilityHint="Used to greet you and to fill in your account"
+        fieldStyle={{
+          backgroundColor: palette.bgSoft,
+          borderColor: "transparent",
+          borderRadius: radii.lg,
+          minHeight: 56,
+        }}
       />
     </OnboardingFrame>
   );

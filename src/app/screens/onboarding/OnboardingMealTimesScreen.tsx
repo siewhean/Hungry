@@ -4,6 +4,7 @@ import { View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
+import { OnboardingOptionRow } from "@/components/onboarding/OnboardingOptionRow";
 import { AppText, Button, Chip } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
@@ -15,6 +16,7 @@ import {
   formatMealTime,
   setMealTime,
   toggleMeal,
+  type MealKey,
   type MealTimes,
 } from "@/features/onboarding/mealTimes";
 import { tapHaptic } from "@/lib/haptics";
@@ -26,6 +28,13 @@ import { useHungryTheme } from "@/theme";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingMealTimes">;
+
+const MEAL_SUBTITLES: Record<MealKey, string> = {
+  breakfast: "Morning kopi, toast & hawker starts",
+  lunch: "Midday hawker & office picks",
+  dinner: "Evening meals & supper spots",
+  supper: "Late-night cravings",
+};
 
 /**
  * Screen 5: which meals the person usually eats out, and when. The lunch and dinner times set when
@@ -70,33 +79,41 @@ export function OnboardingMealTimesScreen({ navigation, route }: Props) {
         Pick any. I can send lunch and dinner picks about 45 minutes before, if you turn them on
         later.
       </AppText>
-      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
-        {MEAL_KEYS.map((meal) => (
-          <Chip
-            key={meal}
-            label={MEAL_LABELS[meal]}
-            accessibilityLabel={`Meal ${MEAL_LABELS[meal]}`}
-            selected={Boolean(times[meal])}
-            onPress={() => setTimes((current) => toggleMeal(current, meal))}
-          />
-        ))}
-      </View>
-      {MEAL_KEYS.filter((meal) => times[meal]).map((meal) => (
-        <View key={meal}>
-          <AppText variant="bodyBold">{MEAL_LABELS[meal]} usually starts at</AppText>
-          <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
-            {MEAL_TIME_OPTIONS[meal].map((time) => (
-              <Chip
-                key={time}
-                label={formatMealTime(time)}
-                accessibilityLabel={`${MEAL_LABELS[meal]} at ${formatMealTime(time)}`}
-                selected={times[meal] === time}
-                onPress={() => setTimes((current) => setMealTime(current, meal, time))}
+      <View style={{ gap: spacing[2.5] }}>
+        {MEAL_KEYS.map((meal) => {
+          const active = Boolean(times[meal]);
+          return (
+            <View key={meal} style={{ gap: spacing[2] }}>
+              <OnboardingOptionRow
+                role="checkbox"
+                label={MEAL_LABELS[meal]}
+                description={MEAL_SUBTITLES[meal]}
+                accessibilityLabel={`Meal ${MEAL_LABELS[meal]}`}
+                selected={active}
+                onPress={() => setTimes((current) => toggleMeal(current, meal))}
               />
-            ))}
-          </View>
-        </View>
-      ))}
+              {active ? (
+                <View style={{ gap: spacing[1.5], paddingLeft: spacing[2] }}>
+                  <AppText variant="micro" tone="secondary">
+                    {MEAL_LABELS[meal]} usually starts at
+                  </AppText>
+                  <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
+                    {MEAL_TIME_OPTIONS[meal].map((time) => (
+                      <Chip
+                        key={time}
+                        label={formatMealTime(time)}
+                        accessibilityLabel={`${MEAL_LABELS[meal]} at ${formatMealTime(time)}`}
+                        selected={times[meal] === time}
+                        onPress={() => setTimes((current) => setMealTime(current, meal, time))}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
+      </View>
     </OnboardingFrame>
   );
 }

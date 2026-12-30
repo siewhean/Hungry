@@ -521,7 +521,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
               width: 44,
             }}
           >
-            <AppSymbol name="back" size={22} weight="medium" color={palette.text} />
+            <AppSymbol name="back" size={24} weight="medium" color={palette.text} />
           </Pressable>
         </View>
         {inDietaryStep ? (

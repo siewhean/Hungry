@@ -182,3 +182,23 @@ test("useOnboardingScreenViewed reports the numbered screen once when it mounts"
   assert.equal(viewed[0]?.properties?.screen, "loading");
   await view.unmount();
 });
+
+test("FoodSwapStage gives its dish image explicit width and height so iOS never collapses it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const source = readFileSync(
+    resolve(process.cwd(), "src/components/onboarding/FoodSwapStage.tsx"),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /<AccessibleImage[\s\S]*style=\{\{\s*height:\s*size,\s*width:\s*size\s*\}\}/,
+  );
+  const { stops } = TASTE_SLIDER_AXES.spicy;
+  const view = await render(
+    createElement(FoodSwapStage, { stops, stopIndex: 2, reduceMotion: true, size: 220 }),
+  );
+  const img = view.container.querySelector('[data-stub="expo-image.Image"]');
+  assert.ok(img, "FoodSwapStage renders an expo-image Image");
+  await view.unmount();
+});

@@ -1,11 +1,11 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Animated, PanResponder, Pressable, View } from "react-native";
+import { ActivityIndicator, Animated, PanResponder, View } from "react-native";
 import { Heart, X } from "@/components/ui/appSymbolIcons";
 
-import { MascotLine } from "@/components/onboarding/MascotLine";
+import { Mascot } from "@/components/onboarding/Mascot";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Badge, Button, Card, PressableScale } from "@/components/ui";
+import { AppSymbol, AppText, Badge, Button, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { dishFitChips } from "@/features/onboarding/dishFit";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
@@ -21,7 +21,6 @@ import type { DishDetail } from "@/types/domain";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 import { ResultDishPhoto } from "./ResultDishCard";
 import { loadOnboardingDishPool } from "./tastePicks";
-import { AppSymbol } from "@/components/ui/AppSymbol";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingSwipe">;
 type LoadState =
@@ -34,7 +33,10 @@ const SWIPE_DISTANCE = 100;
 const FLY_OFF_DISTANCE = 420;
 const FLY_OFF_MS = 180;
 
-/** Screen 18: five dishes, heart or pass. Right is a like, left is a pass; buttons do the same. */
+/**
+ * Screen 11: five live Singapore dishes on a dark stacked deck. Swipe right to like, left to
+ * pass; buttons do the same.
+ */
 export function OnboardingSwipeScreen({ navigation }: Props) {
   useOnboardingScreenViewed("swipe");
   const { palette, radii, spacing } = useHungryTheme();
@@ -53,7 +55,6 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
     loadOnboardingDishPool()
       .then((pool) => {
         if (!active) return;
-        // The deck is fixed when it loads, so a like does not reshuffle the cards still to come.
         const liked = useOnboardingAnswersStore.getState().likedDishIds;
         setState({ status: "ready", deck: swipeDishes(pool, liked) });
         setIndex(0);
@@ -69,6 +70,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
 
   const deck = state.status === "ready" ? state.deck : [];
   const dish = deck[index];
+  const nextDish = deck[index + 1];
   const next = () => navigation.navigate(nextOnboardingRoute("OnboardingSwipe", true));
 
   const decide = (liked: boolean) => {
@@ -95,7 +97,6 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
     }).start(finish);
   };
 
-  // The pan handlers are created once, so they call the latest decide through a ref.
   const decideRef = useRef(decide);
   decideRef.current = decide;
   const pan = useMemo(
@@ -103,8 +104,6 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
-        // A plain function: PanResponder calls this itself, and Animated.event with the native
-        // driver returns an object that cannot be called.
         onPanResponderMove: (_event, gesture) => x.setValue(gesture.dx),
         onPanResponderRelease: (_event, gesture) => {
           if (gesture.dx > SWIPE_DISTANCE || gesture.vx > 0.6) decideRef.current(true);
@@ -133,35 +132,78 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
   const priceLabel = dish ? formatDishPrice(dish) : "";
   const rotate = x.interpolate({
     inputRange: [-200, 0, 200],
-    outputRange: ["-8deg", "0deg", "8deg"],
+    outputRange: ["-9deg", "0deg", "9deg"],
+  });
+  const likeOpacity = x.interpolate({
+    inputRange: [20, 110],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
+  const passOpacity = x.interpolate({
+    inputRange: [-110, -20],
+    outputRange: [1, 0],
+    extrapolate: "clamp",
+  });
+  const nextScale = x.interpolate({
+    inputRange: [-180, 0, 180],
+    outputRange: [1, 0.94, 1],
+    extrapolate: "clamp",
+  });
+  const nextTranslateY = x.interpolate({
+    inputRange: [-180, 0, 180],
+    outputRange: [0, 12, 0],
+    extrapolate: "clamp",
   });
 
   return (
     <OnboardingFrame
       screen="swipe"
+      variant="dark"
+      scroll={false}
+      headerTitle="Dishes near you"
+      headerRight={
+        dish ? (
+          <AppText
+            variant="micro"
+            accessibilityLiveRegion="polite"
+            style={{ color: palette.inverseTextSecondary, fontVariant: ["tabular-nums"] }}
+          >
+            {`Dish ${index + 1} of ${deck.length}`}
+          </AppText>
+        ) : undefined
+      }
       onBack={() => navigation.goBack()}
-      footer={<Button label="Skip for now" variant="ghost" onPress={next} />}
+      footer={
+        <Button
+          label="Skip for now"
+          variant="ghost"
+          onPress={next}
+          style={{ backgroundColor: "transparent" }}
+        />
+      }
     >
-      <MascotLine
-        small
-        pose="thinking"
-        lineId="swipe"
-        reactionKey={heartCount}
-        text="Would you eat this? Swipe right for yes, left for no."
-      />
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2.5] }}>
+        <Mascot pose="thinking" reactionKey={heartCount} size={42} />
+        <AppText variant="body" style={{ color: palette.white, flex: 1 }}>
+          Would you eat this?
+        </AppText>
+      </View>
 
       {state.status === "loading" ? (
         <View
           accessible
           accessibilityLabel="Loading dishes for you"
-          style={{ alignItems: "center", padding: spacing[6] }}
+          style={{ alignItems: "center", flex: 1, justifyContent: "center" }}
         >
-          <ActivityIndicator color={palette.orange} />
+          <ActivityIndicator color={palette.orange} size="large" />
         </View>
       ) : null}
+
       {state.status === "error" ? (
-        <View style={{ alignItems: "flex-start", gap: spacing[2] }}>
-          <AppText variant="bodySmall" tone="secondary">
+        <View
+          style={{ alignItems: "flex-start", flex: 1, gap: spacing[3], justifyContent: "center" }}
+        >
+          <AppText variant="bodySmall" style={{ color: palette.inverseTextSecondary }}>
             {"We couldn't load dishes right now. You can skip this and still get picks later."}
           </AppText>
           <Button
@@ -172,9 +214,10 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
           />
         </View>
       ) : null}
+
       {state.status === "ready" && !dish ? (
-        <View style={{ gap: spacing[2] }}>
-          <AppText variant="bodySmall" tone="secondary">
+        <View style={{ flex: 1, gap: spacing[3], justifyContent: "center" }}>
+          <AppText variant="bodySmall" style={{ color: palette.inverseTextSecondary }}>
             No more dishes to rate yet. More appear on Home as stalls add them.
           </AppText>
           <Button label="Continue" onPress={next} />
@@ -182,17 +225,92 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
       ) : null}
 
       {dish ? (
-        <>
-          <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
-            {`Dish ${index + 1} of ${deck.length}`}
-          </AppText>
-          <Animated.View
-            {...pan.panHandlers}
-            style={{ transform: [{ translateX: x }, { rotate }] }}
-          >
-            <Card style={{ borderRadius: radii.lg, overflow: "hidden", padding: 0 }}>
-              <ResultDishPhoto dish={dish} height={220} />
-              <View style={{ gap: spacing[1], padding: spacing[3] }}>
+        <View style={{ flex: 1, justifyContent: "space-between", paddingVertical: spacing[1] }}>
+          {/* Stacked 2-card deck */}
+          <View style={{ flex: 1, justifyContent: "center", position: "relative" }}>
+            {nextDish ? (
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  backgroundColor: palette.surface,
+                  borderRadius: radii.xl + 4,
+                  overflow: "hidden",
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  opacity: 0.9,
+                  transform: [
+                    { scale: nextScale },
+                    { translateY: nextTranslateY },
+                    { rotate: "-2deg" },
+                  ],
+                }}
+              >
+                <ResultDishPhoto dish={nextDish} height={260} />
+                <View style={{ gap: spacing[1], padding: spacing[4] }}>
+                  <AppText variant="h2" numberOfLines={2}>
+                    {nextDish.name}
+                  </AppText>
+                  <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+                    {nextDish.venueName}
+                  </AppText>
+                </View>
+              </Animated.View>
+            ) : null}
+
+            <Animated.View
+              {...pan.panHandlers}
+              style={{
+                backgroundColor: palette.surface,
+                borderRadius: radii.xl + 4,
+                overflow: "hidden",
+                boxShadow: "0px 16px 36px rgba(0, 0, 0, 0.36)",
+                transform: [{ translateX: x }, { rotate }],
+              }}
+            >
+              <View style={{ position: "relative" }}>
+                <ResultDishPhoto dish={dish} height={260} />
+                <Animated.View
+                  pointerEvents="none"
+                  style={{
+                    borderColor: palette.success,
+                    borderRadius: radii.md,
+                    borderWidth: 3,
+                    left: spacing[4],
+                    opacity: likeOpacity,
+                    paddingHorizontal: spacing[3],
+                    paddingVertical: spacing[1],
+                    position: "absolute",
+                    top: spacing[4],
+                    transform: [{ rotate: "-12deg" }],
+                  }}
+                >
+                  <AppText variant="h2" style={{ color: palette.success }}>
+                    YUM
+                  </AppText>
+                </Animated.View>
+                <Animated.View
+                  pointerEvents="none"
+                  style={{
+                    borderColor: palette.error,
+                    borderRadius: radii.md,
+                    borderWidth: 3,
+                    opacity: passOpacity,
+                    paddingHorizontal: spacing[3],
+                    paddingVertical: spacing[1],
+                    position: "absolute",
+                    right: spacing[4],
+                    top: spacing[4],
+                    transform: [{ rotate: "12deg" }],
+                  }}
+                >
+                  <AppText variant="h2" style={{ color: palette.error }}>
+                    PASS
+                  </AppText>
+                </Animated.View>
+              </View>
+
+              <View style={{ gap: spacing[1.5], padding: spacing[4] }}>
                 <AppText variant="h2" numberOfLines={2}>
                   {dish.name}
                 </AppText>
@@ -209,49 +327,55 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
                   </View>
                 ) : null}
               </View>
-            </Card>
-          </Animated.View>
-          <View style={{ flexDirection: "row", justifyContent: "center", gap: spacing[6] }}>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={`Not for me, ${dish.name}`}
-              onPress={() => decide(false)}
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                height: 64,
-                justifyContent: "center",
-                width: 64,
-              }}
-            >
-              <AppSymbol name="xmark" fallback={X} size={28} color={palette.textMuted} />
-            </PressableScale>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={`Love it, ${dish.name}`}
-              onPress={() => decide(true)}
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.orangeControl,
-                borderRadius: radii.pill,
-                height: 64,
-                justifyContent: "center",
-                width: 64,
-              }}
-            >
-              <AppSymbol
-                name="heart.fill"
-                fallback={Heart}
-                filled
-                size={28}
-                color={palette.textOnPrimary}
-              />
-            </PressableScale>
+            </Animated.View>
           </View>
-        </>
+
+          <View style={{ alignItems: "center", gap: spacing[3], paddingTop: spacing[2] }}>
+            <AppText variant="micro" style={{ color: palette.inverseTextMuted }}>
+              Swipe right to like it, left to pass
+            </AppText>
+            <View style={{ flexDirection: "row", justifyContent: "center", gap: spacing[6] }}>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={`Not for me, ${dish.name}`}
+                onPress={() => decide(false)}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: palette.inverseSurfaceSoft,
+                  borderColor: palette.inverseIndicator,
+                  borderRadius: radii.pill,
+                  borderWidth: 1.5,
+                  height: 64,
+                  justifyContent: "center",
+                  width: 64,
+                }}
+              >
+                <AppSymbol name="xmark" fallback={X} size={28} color={palette.white} />
+              </PressableScale>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={`Love it, ${dish.name}`}
+                onPress={() => decide(true)}
+                style={{
+                  alignItems: "center",
+                  backgroundColor: palette.white,
+                  borderRadius: radii.pill,
+                  height: 64,
+                  justifyContent: "center",
+                  width: 64,
+                }}
+              >
+                <AppSymbol
+                  name="heart.fill"
+                  fallback={Heart}
+                  filled
+                  size={28}
+                  color={palette.orange}
+                />
+              </PressableScale>
+            </View>
+          </View>
+        </View>
       ) : null}
     </OnboardingFrame>
   );

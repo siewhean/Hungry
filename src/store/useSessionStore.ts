@@ -60,8 +60,10 @@ interface SessionState {
   authDataSource?: HungryDataSource | null;
   returnRoute?: string | PendingRoute;
   sessionExpired: boolean;
-  /**
-   * True while a password-recovery code exchange + password update is running.
+  /** True while a signed-in user is replaying onboarding from Developer Tools. Never persisted. */
+  onboardingReplayActive: boolean;
+  setOnboardingReplayActive: (active: boolean) => void;
+  /** True while a password-recovery code exchange + password update is running.
    * The exchange emits SIGNED_IN/PASSWORD_RECOVERY; AppBody holds the current
    * navigator while this is set so the reset form is not unmounted mid-flow.
    * Never persisted.
@@ -129,6 +131,7 @@ const initialState = {
   authDataSource: null,
   returnRoute: undefined,
   sessionExpired: false,
+  onboardingReplayActive: false,
   passwordRecoveryInProgress: false,
   authNotice: null,
   signOutPending: false,
@@ -612,6 +615,7 @@ export const useSessionStore = create<SessionState>()(
         return notice;
       },
       setSkippedTasteQuiz: (hasSkippedTasteQuiz) => set({ hasSkippedTasteQuiz }),
+      setOnboardingReplayActive: (onboardingReplayActive) => set({ onboardingReplayActive }),
       setPasswordRecoveryInProgress: (passwordRecoveryInProgress) =>
         set({ passwordRecoveryInProgress }),
       signOut: () => {

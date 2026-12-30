@@ -7,8 +7,25 @@ export const RESULT_SIZE = 3;
 /** How many hearts the grid needs before Continue turns on. */
 export const MIN_GRID_LIKES = 3;
 
-type WithId = { id: string };
+type WithId = { id: string; venueId?: string };
 type WithName = WithId & { name: string };
+
+/** Pick up to `limit` items, preferring distinct venues first before repeating a stall. */
+function pickDiverseVenues<T extends WithId>(items: readonly T[], limit: number): T[] {
+  const uniqueVenue: T[] = [];
+  const repeatVenue: T[] = [];
+  const seenVenues = new Set<string>();
+  for (const item of items) {
+    const venue = item.venueId;
+    if (venue && !seenVenues.has(venue)) {
+      seenVenues.add(venue);
+      uniqueVenue.push(item);
+    } else {
+      repeatVenue.push(item);
+    }
+  }
+  return [...uniqueVenue, ...repeatVenue].slice(0, limit);
+}
 
 /** The grid: the best-ranked dishes first. */
 export function gridDishes<T extends WithId>(pool: readonly T[]): T[] {
@@ -16,8 +33,9 @@ export function gridDishes<T extends WithId>(pool: readonly T[]): T[] {
 }
 
 /**
- * The swipe cards: dishes the grid did not show come first; if the pool is short, grid dishes the
- * person did not heart fill the rest, so the screen is never empty while a pool exists.
+ * The swipe cards: dishes the grid did not show come first (preferring distinct stalls); if the
+ * pool is short, grid dishes the person did not heart fill the rest, so the screen is never empty
+ * while a pool exists.
  */
 export function swipeDishes<T extends WithId>(
   pool: readonly T[],
@@ -26,13 +44,13 @@ export function swipeDishes<T extends WithId>(
   const shownInGrid = new Set(gridDishes(pool).map((dish) => dish.id));
   const fresh = pool.filter((dish) => !shownInGrid.has(dish.id));
   const refills = gridDishes(pool).filter((dish) => !likedIds.includes(dish.id));
-  return [...fresh, ...refills].slice(0, SWIPE_SIZE);
+  return pickDiverseVenues([...fresh, ...refills], SWIPE_SIZE);
 }
 
 /**
  * The top picks: never a dish the person passed on, and dishes they have not hearted yet come
  * before ones they have (they already know those). Ranking order is otherwise kept. Three picks
- * are three different dishes: a second "Chicken Rice" only fills a gap.
+ * are three different dishes from distinct stalls where available.
  */
 export function resultDishes<T extends WithName>(
   pool: readonly T[],
@@ -49,5 +67,5 @@ export function resultDishes<T extends WithName>(
     (names.has(name) ? repeats : first).push(dish);
     names.add(name);
   }
-  return [...first, ...repeats].slice(0, RESULT_SIZE);
+  return pickDiverseVenues([...first, ...repeats], RESULT_SIZE);
 }

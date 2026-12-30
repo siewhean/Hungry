@@ -14,7 +14,7 @@ import { Controller, useForm } from "react-hook-form";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
-import { Mascot } from "@/components/onboarding/Mascot";
+import { MascotLine } from "@/components/onboarding/MascotLine";
 import { AppText, Button, Input, AppSymbol, SegmentedPillControl } from "@/components/ui";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { AUTH_EYE_BUTTON_STYLE } from "@/app/screens/auth/authEyeButton";
@@ -60,7 +60,6 @@ import { AuthTermsNotice } from "../auth/AuthTermsNotice";
 import { AUTH_COPY, getProviderErrorMessage, type AuthProvider } from "../auth/authCopy";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { useKeyboardRevealFocusedInput } from "@/hooks/useKeyboardRevealFocusedInput";
-import { OnboardingHeader } from "./OnboardingHeader";
 import { OnboardingProgress, trackOnboardingStepViewed } from "./OnboardingProgress";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 
@@ -354,51 +353,51 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             entranceStyle,
           ]}
         >
-          {/* Back to the result screen; absent when a relaunch opened this step directly. */}
-          {navigation.canGoBack() ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              onPress={() => navigation.goBack()}
-              style={{
-                alignItems: "center",
-                borderRadius: radii.pill,
-                height: 44,
-                justifyContent: "center",
-                marginLeft: -10,
-                marginBottom: spacing[2],
-                width: 44,
-              }}
-            >
-              <AppSymbol name="back" color={palette.text} size={22} />
-            </Pressable>
-          ) : null}
-
-          {/* The last of the five onboarding steps: setup is not done until the account exists. */}
-          <View style={{ marginBottom: spacing[4] }}>
-            <OnboardingProgress step="account" />
-          </View>
-
-          {/* Header with Bao */}
+          {/* Back + unified progress bar */}
           <View
             style={{
               alignItems: "center",
               flexDirection: "row",
               gap: spacing[3],
-              marginBottom: spacing[6],
+              marginBottom: spacing[4],
+              minHeight: 44,
             }}
           >
-            <Mascot pose="heart" size={64} />
+            {navigation.canGoBack() ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+                onPress={() => navigation.goBack()}
+                style={{
+                  alignItems: "center",
+                  borderRadius: radii.pill,
+                  height: 44,
+                  justifyContent: "center",
+                  marginLeft: -10,
+                  width: 44,
+                }}
+              >
+                <AppSymbol name="back" color={palette.text} size={24} />
+              </Pressable>
+            ) : null}
             <View style={{ flex: 1 }}>
-              <OnboardingHeader
-                title="Save your taste profile"
-                subtitle={
-                  framing === "test"
-                    ? "Create an account to keep your taste profile and the dishes picked for you."
-                    : "Create an account to keep your preferences and discover more."
-                }
-              />
+              <OnboardingProgress step="account" />
             </View>
+          </View>
+
+          {/* Header with Bao */}
+          <View style={{ gap: spacing[2], marginBottom: spacing[5] }}>
+            <MascotLine
+              small
+              pose="heart"
+              lineId="account"
+              text="Make an account so Bao can save your taste."
+            />
+            <AppText variant="bodySmall" tone="secondary">
+              {framing === "test"
+                ? "Create an account to keep your taste profile and the dishes picked for you."
+                : "Create an account to keep your preferences and discover more."}
+            </AppText>
           </View>
 
           {/* Tab switcher */}

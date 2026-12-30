@@ -20,7 +20,7 @@ export function MascotLine({ pose, lineId, text, small = false, reactionKey }: P
   const { spacing } = useHungryTheme();
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
-      <Mascot pose={pose} reactionKey={reactionKey} size={small ? 48 : 84} />
+      <Mascot pose={pose} reactionKey={reactionKey} size={small ? 52 : 76} />
       <View style={{ flex: 1 }}>
         <TypingText variant="displaySm" lineId={lineId} text={text} />
       </View>

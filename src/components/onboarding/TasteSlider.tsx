@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, PanResponder, View, type LayoutChangeEvent } from "react-native";
 
 import { AppText } from "@/components/ui";
-import { crossedStop, valueFromX, xFromValue } from "@/features/onboarding/sliderGeometry";
+import { crossedStop, valueFromX } from "@/features/onboarding/sliderGeometry";
 import {
   MAX_SLIDER_VALUE,
   STOP_VALUES,
@@ -13,7 +13,7 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 
-const THUMB = 32;
+const THUMB = 28;
 const TRACK_HEIGHT = 6;
 const INSET = THUMB / 2;
 const HIT_HEIGHT = 72;
@@ -48,7 +48,7 @@ export function TasteSlider({
   bubbleLabel = formatSliderValue,
   unset = false,
 }: Props) {
-  const { palette, radii } = useHungryTheme();
+  const { colorScheme, palette, radii } = useHungryTheme();
   const reduceMotion = useReduceMotion();
   const [width, setWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -132,11 +132,18 @@ export function TasteSlider({
     callbacks.current.onSettle(next);
   };
 
+  const trackWidth = Math.max(0, width - INSET * 2);
   const thumbLeft = position.interpolate({
     inputRange: [0, MAX_SLIDER_VALUE],
     outputRange: [INSET - THUMB / 2, Math.max(INSET, width - INSET) - THUMB / 2],
     extrapolate: "clamp",
   });
+  const activeFillScale = position.interpolate({
+    inputRange: [0, MAX_SLIDER_VALUE],
+    outputRange: [0.001, 1],
+    extrapolate: "clamp",
+  });
+  const activeColor = colorScheme === "dark" ? palette.orange : palette.navy;
 
   return (
     <View
@@ -156,27 +163,26 @@ export function TasteSlider({
       <View
         pointerEvents="none"
         style={{
-          backgroundColor: palette.border,
+          backgroundColor: palette.bgSoft,
           borderRadius: radii.pill,
           height: TRACK_HEIGHT,
           marginHorizontal: INSET,
+          overflow: "hidden",
         }}
-      />
-      {STOP_VALUES.map((stop) => (
-        <View
-          key={stop}
-          pointerEvents="none"
-          style={{
-            backgroundColor: palette.textMuted,
-            borderRadius: radii.pill,
-            height: 10,
-            left: xFromValue(stop, width, INSET) - 5,
-            position: "absolute",
-            top: HIT_HEIGHT / 2 - 5,
-            width: 10,
-          }}
-        />
-      ))}
+      >
+        {!unset && trackWidth > 0 ? (
+          <Animated.View
+            style={{
+              backgroundColor: activeColor,
+              borderRadius: radii.pill,
+              height: TRACK_HEIGHT,
+              width: trackWidth,
+              transformOrigin: "left",
+              transform: [{ scaleX: activeFillScale }],
+            }}
+          />
+        ) : null}
+      </View>
       <Animated.View
         pointerEvents="none"
         style={{
@@ -185,24 +191,30 @@ export function TasteSlider({
           position: "absolute",
           top: 0,
           transform: [{ translateX: thumbLeft }],
-          width: THUMB,
+          width: THUMB + 16,
+          marginLeft: -8,
         }}
       >
         <AppText
           variant="micro"
-          style={{ color: unset ? palette.textMuted : palette.orangeText, height: 18 }}
+          style={{
+            color: unset ? palette.textMuted : activeColor,
+            fontWeight: "700",
+            height: 18,
+          }}
         >
           {unset ? "–" : bubbleLabel(shown, !dragging)}
         </AppText>
         <View
           style={{
-            backgroundColor: unset ? palette.surface : palette.orange,
-            borderColor: palette.orange,
+            backgroundColor: unset ? palette.surface : activeColor,
+            borderColor: unset ? palette.border : palette.surface,
             borderRadius: radii.pill,
             borderWidth: 3,
             height: THUMB,
             marginTop: HIT_HEIGHT / 2 - 18 - THUMB / 2,
             width: THUMB,
+            boxShadow: "0px 2px 6px rgba(15, 23, 42, 0.22)",
           }}
         />
       </Animated.View>

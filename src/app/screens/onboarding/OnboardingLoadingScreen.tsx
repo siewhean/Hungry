@@ -15,6 +15,10 @@ import {
 import { NEUTRAL_TASTE_PROFILE } from "@/constants/taste";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
 import {
+  CRAVING_ARCHETYPES,
+  cravingArchetypeToDishDetail,
+} from "@/features/onboarding/cravingArchetypes";
+import {
   onboardingSeedBase,
   rememberOnboardingSeed,
   seedTasteVectorFromOnboarding,
@@ -73,7 +77,11 @@ export function OnboardingLoadingScreen({ navigation }: Props) {
         const profileState = useProfileStore.getState();
         // The pool is cut to the budget, which is asked after the hearts: a dish that was hearted
         // or passed still counts when it no longer fits.
-        const seenDishes = [...getSeenOnboardingDishes(), ...poolDishes];
+        const seenDishes = [
+          ...CRAVING_ARCHETYPES.map(cravingArchetypeToDishDetail),
+          ...getSeenOnboardingDishes(),
+          ...poolDishes,
+        ];
         const baseVector = onboardingSeedBase(profileState.profile.tasteVector);
         const hasEarlierSeed = baseVector !== profileState.profile.tasteVector;
         if (likedDishIds.length > 0 || passedDishIds.length > 0 || hasEarlierSeed) {

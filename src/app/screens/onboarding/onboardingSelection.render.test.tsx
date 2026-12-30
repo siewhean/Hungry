@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
+import { CRAVING_ARCHETYPES } from "@/features/onboarding/cravingArchetypes";
 import { clearExperimentOverrides, setExperimentOverride } from "@/lib/experiments/experiments";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useOnboardingDraftStore } from "@/store/useOnboardingDraftStore";
@@ -69,7 +70,7 @@ test("Bao reacts once to a new taste answer and stays still on a repeated tap", 
 });
 
 test("Bao reacts to a new heart, never to loading the grid or removing a heart", async () => {
-  const [first] = await loadOnboardingDishPool();
+  const first = CRAVING_ARCHETYPES[0];
   assert.ok(first);
   const view = await renderScreen(OnboardingDishGridScreen, { name: "OnboardingDishGrid" });
   await view.settle();

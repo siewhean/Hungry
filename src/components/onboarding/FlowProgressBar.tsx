@@ -12,8 +12,14 @@ import { SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 
 /** One bar for the whole first-run flow: animates fill smoothly on every screen. */
-export function FlowProgressBar({ screen }: { screen: OnboardingFlowScreen }) {
-  const { palette, radii } = useHungryTheme();
+export function FlowProgressBar({
+  screen,
+  variant = "light",
+}: {
+  screen: OnboardingFlowScreen;
+  variant?: "light" | "dark";
+}) {
+  const { colorScheme, palette, radii } = useHungryTheme();
   const reduceMotion = useReduceMotion();
   const { current, total } = flowPosition(screen);
   const fraction = flowProgressFraction(screen);
@@ -31,6 +37,10 @@ export function FlowProgressBar({ screen }: { screen: OnboardingFlowScreen }) {
     transform: [{ scaleX: progress.value }],
   }));
 
+  const isDark = variant === "dark" || colorScheme === "dark";
+  const trackColor = isDark ? palette.inverseSurfaceSubtle : palette.bgSoft;
+  const fillColor = variant === "dark" ? palette.white : isDark ? palette.orange : palette.navy;
+
   return (
     <View
       accessible
@@ -38,18 +48,18 @@ export function FlowProgressBar({ screen }: { screen: OnboardingFlowScreen }) {
       accessibilityLabel={`Screen ${current} of ${total}`}
       accessibilityValue={{ min: 1, max: total, now: current }}
       style={{
-        backgroundColor: palette.border,
+        backgroundColor: trackColor,
         borderRadius: radii.pill,
-        height: 4,
+        height: 6,
         overflow: "hidden",
       }}
     >
       <Animated.View
         style={[
           {
-            backgroundColor: palette.orange,
+            backgroundColor: fillColor,
             borderRadius: radii.pill,
-            height: 4,
+            height: 6,
             width: "100%",
             transformOrigin: "left",
           },

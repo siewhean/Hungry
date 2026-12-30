@@ -1,14 +1,14 @@
-import { useEffect } from "react";
-import { View } from "react-native";
-import Animated from "react-native-reanimated";
+import { useEffect, useRef, useState } from "react";
+import { Pressable } from "react-native";
 
 import { AppText } from "@/components/ui";
-import { markTypedLine } from "@/features/onboarding/typedLines";
+import { hasTypedLine, markTypedLine } from "@/features/onboarding/typedLines";
+import { startTypewriter, type Typewriter } from "@/features/onboarding/typewriter";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { useFadeRiseIn } from "@/lib/motion/uiMotion";
+import { selectHaptic } from "@/lib/haptics";
 
 type Props = {
-  /** Names the line so first-visit state stays tracked cleanly. */
+  /** Names the line so it types in only the first time the screen is seen. */
   lineId: string;
   text: string;
   variant?: "displaySm" | "h1" | "h2" | "body";
@@ -16,28 +16,44 @@ type Props = {
 };
 
 /**
- * The mascot's line, revealed with a crisp 200ms fade-and-rise (no per-character
- * typing delay or tick haptics so the flow feels immediate).
+ * The mascot's line: types in character by character on first visit, and finishes at once on tap,
+ * revisit, or Reduce Motion. Never blocks buttons or input while typing.
  */
 export function TypingText({ lineId, text, variant = "h2", tone }: Props) {
   const reduceMotion = useReduceMotion();
-  const animatedStyle = useFadeRiseIn(reduceMotion, {
-    duration: 200,
-    distance: 6,
-    resetKey: `${lineId}:${text}`,
-  });
+  const instant = reduceMotion || hasTypedLine(lineId);
+  const [visible, setVisible] = useState(() => (instant ? text : ""));
+  const writerRef = useRef<Typewriter | null>(null);
 
   useEffect(() => {
+    const shouldSkip = reduceMotion || hasTypedLine(lineId);
+    const writer = startTypewriter({
+      text,
+      instant: shouldSkip,
+      onProgress: (next, done) => {
+        setVisible(next);
+        if (done) markTypedLine(lineId);
+      },
+      onTick: selectHaptic,
+    });
+    writerRef.current = writer;
+    return () => {
+      writer.cancel();
+      if (writerRef.current === writer) writerRef.current = null;
+    };
+  }, [lineId, text, reduceMotion]);
+
+  const finishNow = () => {
+    writerRef.current?.finish();
+    setVisible(text);
     markTypedLine(lineId);
-  }, [lineId]);
+  };
 
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={text}>
-      <Animated.View style={animatedStyle}>
-        <AppText variant={variant} tone={tone}>
-          {text}
-        </AppText>
-      </Animated.View>
-    </View>
+    <Pressable accessibilityRole="header" accessibilityLabel={text} onPress={finishNow} hitSlop={4}>
+      <AppText variant={variant} tone={tone}>
+        {visible}
+      </AppText>
+    </Pressable>
   );
 }

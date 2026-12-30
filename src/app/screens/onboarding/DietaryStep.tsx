@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { LayoutAnimation, Pressable, View } from "react-native";
 import { Search } from "@/components/ui/appSymbolIcons";
 
+import { OnboardingOptionRow } from "@/components/onboarding/OnboardingOptionRow";
 import { AppText, Chip, EmptyState, Input } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
@@ -86,17 +87,17 @@ export function DietaryStep({
           }
         />
       ) : null}
+      {searching ? null : (
+        <OnboardingOptionRow
+          role="checkbox"
+          label="No restrictions"
+          accessibilityLabel="Dietary preference None"
+          accessibilityHint="Double tap to clear your dietary preferences"
+          selected={selected.length === 0}
+          onPress={onClear}
+        />
+      )}
       <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
-        {searching ? null : (
-          <Chip
-            accessibilityRole="checkbox"
-            label="No restrictions"
-            accessibilityLabel="Dietary preference None"
-            accessibilityHint="Double tap to clear your dietary preferences"
-            selected={selected.length === 0}
-            onPress={onClear}
-          />
-        )}
         {visible.map((option) => {
           const isSelected = selected.includes(option.value);
           return (

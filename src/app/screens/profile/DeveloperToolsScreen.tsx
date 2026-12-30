@@ -28,8 +28,13 @@ import {
 import { successHaptic, warnHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getCatalogDiagnosticsSnapshot } from "@/lib/services/catalog/diagnostics";
+import { clearOnboardingDishPool } from "@/app/screens/onboarding/tastePicks";
+import { resetTypedLines } from "@/features/onboarding/typedLines";
 import { useDeveloperToolsStore } from "@/store/useDeveloperToolsStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { useOnboardingDraftStore } from "@/store/useOnboardingDraftStore";
 import { useProfileStore } from "@/store/useProfileStore";
+import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { ProfileScreenShell } from "./ProfileScreenShell";
@@ -262,12 +267,19 @@ export function DeveloperToolsScreen() {
             description={item.description}
             type="navigation"
             isLast={index === onboardingRoutes.length - 1}
-            onPress={() =>
+            onPress={() => {
+              useSessionStore.getState().setOnboardingReplayActive(true);
+              if (item.screen === "OnboardingWelcome") {
+                useOnboardingDraftStore.getState().clearDraft();
+                useOnboardingAnswersStore.getState().reset();
+                clearOnboardingDishPool();
+                resetTypedLines();
+              }
               rootNavigation.navigate("OnboardingStack", {
                 screen: item.screen,
                 params: item.params,
-              } as RootStackParamList["OnboardingStack"])
-            }
+              } as RootStackParamList["OnboardingStack"]);
+            }}
           />
         ))}
       </SettingsSection>

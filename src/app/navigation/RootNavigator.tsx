@@ -584,6 +584,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const isAuthReady = useSessionStore((state) => state.isAuthReady);
   const hasCompletedOnboarding = useSessionStore((state) => state.hasCompletedOnboarding);
+  const onboardingReplayActive = useSessionStore((state) => state.onboardingReplayActive);
   const authDataSource = useSessionStore((state) => state.authDataSource);
   const sessionExpired = useSessionStore((state) => state.sessionExpired);
   const passwordRecoveryInProgress = useSessionStore((state) => state.passwordRecoveryInProgress);
@@ -779,7 +780,11 @@ export function RootNavigator({ theme }: { theme: Theme }) {
       }
     }
 
-    if (currentTopRoute === "OnboardingStack" && hasCompletedOnboarding) {
+    if (
+      currentTopRoute === "OnboardingStack" &&
+      hasCompletedOnboarding &&
+      !onboardingReplayActive
+    ) {
       if (isAuthenticated) {
         navigateHome();
       } else {
@@ -791,6 +796,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
     }
   }, [
     hasCompletedOnboarding,
+    onboardingReplayActive,
     authDataSource,
     isAuthenticated,
     isAuthReady,

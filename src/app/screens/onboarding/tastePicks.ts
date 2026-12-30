@@ -4,6 +4,7 @@ import {
   getOnboardingZoneDishes,
   getServiceProvider,
 } from "@/lib/services/serviceProvider";
+import { getDiscoveryFallbackOnboardingDishes } from "@/lib/services/supabase/onboardingPicks";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import type { DishDetail } from "@/types/domain";
@@ -15,6 +16,44 @@ const SLATE_OVERFETCH = 3;
 const TASTE_PICK_RADII_METERS = [3000, 10000, undefined];
 /** Dishes the new onboarding fetches once and shares between its grid, swipe and results. */
 export const ONBOARDING_POOL_SIZE = 24;
+
+const NON_MEAL_PATTERN =
+  /\b(drinking water|mineral water|coca-?cola|coke|sprite|pepsi|fanta|iced tea|bottled|can drink|family set|party set|bundle for|garlic toast \(each\)|^corn(\s*\(jr\))?$)\b/i;
+
+/**
+ * Filters obvious standalone drinks/sides/family sets (falling back to the original list if
+ * filtering would leave nothing) and interleaves venues round-robin with at most `maxPerVenue`.
+ */
+export function curateOnboardingPool(
+  dishes: readonly DishDetail[],
+  options: { maxPerVenue?: number } = {},
+): DishDetail[] {
+  const maxPerVenue = options.maxPerVenue ?? 2;
+  const meals = dishes.filter((dish) => !NON_MEAL_PATTERN.test(dish.name));
+  const source = meals.length > 0 ? meals : [...dishes];
+
+  const byVenue = new Map<string, DishDetail[]>();
+  const seenIds = new Set<string>();
+  for (const dish of source) {
+    if (seenIds.has(dish.id)) continue;
+    seenIds.add(dish.id);
+    const key = dish.venueId || dish.venueName || dish.id;
+    const bucket = byVenue.get(key) ?? [];
+    if (bucket.length < maxPerVenue) {
+      bucket.push(dish);
+      byVenue.set(key, bucket);
+    }
+  }
+
+  const curated: DishDetail[] = [];
+  for (let round = 0; round < maxPerVenue; round += 1) {
+    for (const bucket of byVenue.values()) {
+      const item = bucket[round];
+      if (item) curated.push(item);
+    }
+  }
+  return curated;
+}
 
 /** Dishes ranked by the quiz taste vector on the server (get_taste_recommendations). */
 export async function loadTastePicks(count: number): Promise<DishDetail[]> {
@@ -97,11 +136,21 @@ export function loadOnboardingDishPool(
     const { dietaryPreferences, maxDishBudget, tasteVector } = useProfileStore.getState().profile;
     if (getServiceProvider().mode !== "mock") {
       const zoneDishes = await getOnboardingZoneDishes();
-      const ranked = [...zoneDishes].sort(
+      const uniqueVenueCount = new Set(zoneDishes.map((d) => d.venueId)).size;
+      let combined = zoneDishes;
+      if (dietaryPreferences.length === 0 && uniqueVenueCount < 6) {
+        const { coordinate, isApproximate } = getEffectiveLocation(useLocationStore.getState());
+        const fallbackDishes = await getDiscoveryFallbackOnboardingDishes(
+          isApproximate ? undefined : coordinate,
+        ).catch(() => []);
+        if (fallbackDishes.length > 0) combined = [...zoneDishes, ...fallbackDishes];
+      }
+      const sorted = [...combined].sort(
         (left, right) =>
           similarityScore(right.tasteVector, tasteVector) -
           similarityScore(left.tasteVector, tasteVector),
       );
+      const ranked = curateOnboardingPool(sorted, { maxPerVenue: 2 });
       return buildResultPicks({
         ranked,
         popular: [],
