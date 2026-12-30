@@ -487,13 +487,13 @@ test("Sprint 9 screen contract: Stitch-inspired dish detail v2 is routed and dat
   assert.match(source, /getMoreFromStall\(dish, venueDishes\)/);
   assert.match(source, /if \(dish\.id !== currentDish\.id\)/);
   assert.doesNotMatch(source, /supplementalDishes/);
-  assert.match(source, /const signatureGridItemWidth = Math\.min\(width \* 0\.56, 220\)/);
+  assert.match(source, /const railCardWidth = discoverRailCardWidth\(width\)/);
+  assert.match(source, /const railImageHeight = discoverRailImageHeight\(railCardWidth\)/);
   assert.match(source, /marginHorizontal: -spacing\[4\]/);
   assert.match(source, /moreFromStall\.map/);
   assert.match(source, /horizontal\s+showsHorizontalScrollIndicator=\{false\}/);
-  assert.match(source, /height: signatureGridItemWidth \* 0\.62/);
-  assert.match(source, /width: signatureGridItemWidth/);
-  assert.match(source, /backgroundColor: palette\.surface/);
+  assert.match(source, /height: railImageHeight/);
+  assert.match(source, /discoverCardChrome\.biteCardShell\(railCardWidth\)/);
   assert.match(source, /formatDishPrice\(item\)/);
   assert.doesNotMatch(source, /\{dish\.priceRange\}/);
   assert.doesNotMatch(source, /\{item\.priceRange\}/);

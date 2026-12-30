@@ -2282,7 +2282,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                           key={item.id}
                           accessibilityRole="button"
                           accessibilityLabel={`Open ${item.name}, ${
-                            soldOut ? "sold out today" : formatDishPrice(item)
+                            isSoldOut(item.availabilityFlags)
+                              ? "sold out today"
+                              : formatDishPrice(item)
                           }`}
                           // push, not navigate: each dish gets its own screen, so Back returns here.
                           onPress={() => {
