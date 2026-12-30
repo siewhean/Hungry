@@ -57,6 +57,7 @@ import { NextStampCard } from "@/components/gamification/NextStampCard";
 import { WeeklyRecapCard } from "@/components/gamification/WeeklyRecapCard";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
 import { useWorthTheTrip } from "@/features/recommendations/tasteSlates";
+import { discoverRailCardWidth as getDiscoverRailCardWidth } from "@/components/discover/home/homeLayout";
 import {
   BUDGET_PRICE_CEILING,
   sortBudgetBitesByDishPriority,
@@ -496,7 +497,7 @@ export function DiscoverHomeScreen({
   const discoverContentGap = spacing[2];
   const decisionCardGap = discoverContentGap;
   const decisionCardInnerGap = spacing[2];
-  const discoverRailCardWidth = Math.round(Math.min(screenWidth * 0.43, 184));
+  const discoverRailCardWidth = getDiscoverRailCardWidth(screenWidth);
   const decisionCardWidth = (screenWidth - semanticSpacing.screenEdge * 2 - decisionCardGap) / 2;
   const decisionCardPadding = spacing[2];
   const decisionCardIconSize = 36;
