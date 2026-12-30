@@ -53,6 +53,7 @@ const ANDROID_CHANNELS: Record<string, string> = {
   social_follow_request: "social",
   social_like_digest: "social",
   social_new_dishes_digest: "social",
+  social_top_picks: "social",
 };
 const MERCHANT_LOW_RATING = "merchant_low_rating";
 const MEALTIME = "mealtime";

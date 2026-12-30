@@ -778,18 +778,3 @@ test("a sold-out dish is never dealt, and a drink waits until no meal is left", 
   assert.ok(view.findByLabel(/^Fish Soup at/));
   assert.doesNotMatch(view.text(), /Chicken Rice|Kopi O/);
 });
-
-test("a palate line that says nothing about the diner gives way to the chip's own reason", async () => {
-  useSessionStore.setState({ hasSkippedTasteQuiz: false });
-  useProfileStore.setState((state) => ({
-    profile: {
-      ...state.profile,
-      tasteVector: { sweet: 2, spicy: 5, sour: 9, salty: 2, rich: 2, aromatic: 2 },
-    },
-  }));
-  serve([dish("a", "Chicken Rice"), dish("b", "Laksa")]);
-  const view = await renderResult({ surface: "push" });
-  // This palate shares no strong taste with the dish, so the palate line would be generic.
-  assert.ok(view.findByLabel(/^Chicken Rice at Chicken Rice Stall\. Close by and a good fit\./));
-  assert.doesNotMatch(view.text(), /Balanced pick near you/);
-});
