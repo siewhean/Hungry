@@ -22,7 +22,10 @@ test("with the slider flow on, each route leads to the next one in the plan", ()
     "OnboardingAuth",
     "the account is last",
   );
-  assert.equal(nextOnboardingRoute("ManualLocationPicker", true), "OnboardingAreas");
+  assert.equal(nextOnboardingRoute("LocationPermission", true), "OnboardingMealTimes");
+  assert.equal(nextOnboardingRoute("ManualLocationPicker", true), "OnboardingMealTimes");
+  assert.equal(nextOnboardingRoute("OnboardingAreas", true), "OnboardingMealTimes");
+  assert.equal((SLIDER_FLOW_ROUTES as readonly string[]).includes("OnboardingAreas"), false);
 });
 
 test("every first-run route has one progress step", () => {

@@ -30,7 +30,7 @@ const Stack = createNativeStackNavigator<OnboardingStackParamList>();
 
 // Every focus on a resumable step is remembered, so a relaunch reopens the step the user was on.
 // Welcome starts a new run, so it forgets the old one.
-const focusListeners = ({ route }: { route: { name: string } }) => ({
+const focusListeners = ({ route }: { route: { name: string; params?: object } }) => ({
   focus: () => {
     const draft = useOnboardingDraftStore.getState();
     if (route.name === "OnboardingWelcome") {
@@ -38,6 +38,9 @@ const focusListeners = ({ route }: { route: { name: string } }) => ({
       useSessionStore.getState().setReturningAccountIntent(false);
       return;
     }
+    const mode =
+      route.params && "mode" in route.params ? (route.params as { mode?: string }).mode : undefined;
+    if (route.name === "OnboardingAreas" || mode === "settings") return;
     if ((ONBOARDING_RESUME_ROUTES as readonly string[]).includes(route.name)) {
       draft.rememberRoute(route.name as OnboardingResumeRoute);
     }
@@ -61,7 +64,7 @@ export function OnboardingStack() {
       <Stack.Screen name="FoodOpenness" component={FoodOpennessScreen} />
       <Stack.Screen name="TasteProfileResult" component={TasteProfileResultScreen} />
       <Stack.Screen name="OnboardingAuth" component={MandatoryOnboardingAuthScreen} />
-      {/* The 15-step first-run screens (sliderOnboardingEnabled); nothing navigates here with the flag off. */}
+      {/* The 14-step first-run screens (sliderOnboardingEnabled); OnboardingAreas stays mounted for Settings. */}
       <Stack.Screen name="OnboardingName" component={OnboardingNameScreen} />
       <Stack.Screen name="OnboardingAreas" component={OnboardingAreasScreen} />
       <Stack.Screen name="OnboardingMealTimes" component={OnboardingMealTimesScreen} />

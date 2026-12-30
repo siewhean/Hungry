@@ -2,13 +2,12 @@ import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import type { OnboardingFlowScreen } from "./onboardingFlow";
 
 /**
- * The 15 routes of the default first-run flow, in progress order.
+ * The 14 routes of the default first-run flow, in progress order.
  */
 export const SLIDER_FLOW_ROUTES = [
   "OnboardingWelcome",
   "OnboardingName",
   "LocationPermission",
-  "OnboardingAreas",
   "OnboardingMealTimes",
   "OnboardingPalateIntro",
   "DietaryPreferences",
@@ -35,7 +34,7 @@ const LEGACY_NEXT = {
 } as const;
 
 type LegacyFrom = keyof typeof LEGACY_NEXT;
-export type FlowFromRoute = LegacyFrom | SliderFlowRoute;
+export type FlowFromRoute = LegacyFrom | SliderFlowRoute | "OnboardingAreas";
 
 type NextRoute<From extends FlowFromRoute> = From extends LegacyFrom
   ? (typeof LEGACY_NEXT)[From] | SliderFlowRoute
@@ -55,7 +54,8 @@ export function nextOnboardingRoute<From extends FlowFromRoute>(
   }
   const position = from === "ManualLocationPicker" ? "LocationPermission" : from;
   const index = SLIDER_FLOW_ROUTES.indexOf(position as SliderFlowRoute);
-  // A stale navigation event from the retired taste step still lands on Dietary.
+  // Stale navigation events from retired steps land on the next active step.
+  if (from === "OnboardingAreas") return "OnboardingMealTimes" as NextRoute<From>;
   if (from === "TasteQuiz") return "DietaryPreferences" as NextRoute<From>;
   const next = SLIDER_FLOW_ROUTES[Math.min(SLIDER_FLOW_ROUTES.length - 1, index + 1)]!;
   return next as NextRoute<From>;
@@ -66,7 +66,6 @@ const SCREEN_OF_ROUTE: Record<SliderFlowRoute, OnboardingFlowScreen> = {
   OnboardingWelcome: "splash",
   OnboardingName: "name",
   LocationPermission: "location",
-  OnboardingAreas: "areas",
   OnboardingMealTimes: "meal-times",
   OnboardingPalateIntro: "palate-intro",
   DietaryPreferences: "dietary",

@@ -36,7 +36,10 @@ const POPULAR_AREA_IDS = [
   "ang-mo-kio",
 ];
 
-/** Screen 4: up to three areas the person eats around most. Optional; Continue is always on. */
+/**
+ * Retired from first-run onboarding; opened from Settings ("Usual areas") to pick up to three
+ * areas the person eats around most.
+ */
 export function OnboardingAreasScreen({ navigation, route }: Props) {
   useOnboardingScreenViewed("areas");
   const { palette, radii, spacing } = useHungryTheme();

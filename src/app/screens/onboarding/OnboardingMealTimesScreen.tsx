@@ -37,7 +37,7 @@ const MEAL_SUBTITLES: Record<MealKey, string> = {
 };
 
 /**
- * Screen 5: which meals the person usually eats out, and when. The lunch and dinner times set when
+ * Screen 4: which meals the person usually eats out, and when. The lunch and dinner times set when
  * the meal-picks push arrives. Optional; Continue is always on.
  */
 export function OnboardingMealTimesScreen({ navigation, route }: Props) {

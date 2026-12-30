@@ -168,7 +168,6 @@ export function DeveloperToolsScreen() {
       screen: "ManualLocationPicker",
       params: { mode: "onboarding" },
     },
-    { label: "Usual areas", screen: "OnboardingAreas", params: { mode: "onboarding" } },
     { label: "Meal times", screen: "OnboardingMealTimes", params: { mode: "onboarding" } },
     { label: "Palate intro", screen: "OnboardingPalateIntro" },
     {

@@ -61,3 +61,13 @@ test("a draft paused on a retired slider or palate reveal resumes on dietary pre
     assert.equal(onboardingEntryRoute().state?.routes.at(-1)?.name, "DietaryPreferences");
   }
 });
+
+test("a stale draft paused on OnboardingAreas resumes on OnboardingMealTimes", () => {
+  useOnboardingDraftStore.getState().rememberRoute("OnboardingAreas");
+  const entry = onboardingEntryRoute();
+  assert.deepEqual(
+    entry.state?.routes.map((route) => route.name),
+    ["OnboardingWelcome", "OnboardingName", "LocationPermission", "OnboardingMealTimes"],
+  );
+  assert.equal(entry.state?.index, 3);
+});

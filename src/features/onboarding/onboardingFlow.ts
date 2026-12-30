@@ -9,7 +9,6 @@ export const ONBOARDING_FLOW = [
   "splash",
   "name",
   "location",
-  "areas",
   "meal-times",
   "palate-intro",
   "dietary",
@@ -23,15 +22,28 @@ export const ONBOARDING_FLOW = [
   "account",
 ] as const;
 
-type RetiredTasteScreen = `taste-${TasteKey}` | "palate-reveal";
+type RetiredOnboardingScreen = `taste-${TasteKey}` | "palate-reveal" | "areas";
 
-export type OnboardingFlowScreen = (typeof ONBOARDING_FLOW)[number] | RetiredTasteScreen;
+export type OnboardingFlowScreen = (typeof ONBOARDING_FLOW)[number] | RetiredOnboardingScreen;
 
-const RETIRED_TASTE_FLOW = [
-  ...ONBOARDING_FLOW.slice(0, 6),
+const RETIRED_TASTE_FLOW: readonly OnboardingFlowScreen[] = [
+  "splash",
+  "name",
+  "location",
+  "areas",
+  "meal-times",
+  "palate-intro",
   ...TASTE_SLIDER_ORDER.map(tasteFlowScreen),
-  "palate-reveal" as const,
-  ...ONBOARDING_FLOW.slice(6),
+  "palate-reveal",
+  "dietary",
+  "dish-grid",
+  "price",
+  "openness",
+  "swipe",
+  "loading",
+  "results",
+  "meal-picks",
+  "account",
 ];
 
 export const ONBOARDING_FLOW_LENGTH = ONBOARDING_FLOW.length;
