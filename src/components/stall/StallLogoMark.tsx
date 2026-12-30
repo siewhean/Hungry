@@ -3,6 +3,7 @@ import { View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AccessibleImage, AppText } from "@/components/ui";
 import { getVenueLogoCandidates, getVenueLogoInitials } from "@/features/search/venueLogo";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
 
 interface StallLogoMarkProps {
@@ -21,6 +22,7 @@ export function StallLogoMark({
   style,
 }: StallLogoMarkProps) {
   const { palette, radii } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const candidates = useMemo(() => getVenueLogoCandidates(logoUrl, name), [logoUrl, name]);
   const [failedUrls, setFailedUrls] = useState<readonly string[]>([]);
   const signature = candidates.join("\u001f");
@@ -59,7 +61,8 @@ export function StallLogoMark({
           accessibilityLabel={`${name} stall logo`}
           contentFit="cover"
           cachePolicy="memory-disk"
-          transition={120}
+          // No fade under Reduce Motion.
+          transition={reduceMotion ? 0 : 120}
           onError={() => {
             setFailedUrls((current) =>
               current.includes(activeLogoUrl) ? current : [...current, activeLogoUrl],

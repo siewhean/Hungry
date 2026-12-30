@@ -35,6 +35,8 @@ interface Options {
   visionText?: string;
   visionStatus?: number;
   gemini?: unknown;
+  localOcrText?: string;
+  localOcrStatus?: number;
   geminiStatus?: number;
   env?: Record<string, string>;
   /** The caller's AI-features consent row: true (default), false, or a lookup failure. */
@@ -68,8 +70,16 @@ async function load(options: Options = {}) {
     options.signed ?? { data: { signedUrl: "https://storage.test/signed.jpg" } };
 
   const fetches: string[] = [];
+  const localOcrRequests: { headers: Headers; body: unknown }[] = [];
   const fetchFake = (async (url: string, init?: RequestInit) => {
     fetches.push(url);
+    if (url.startsWith("http://ocr:8080/")) {
+      localOcrRequests.push({ headers: new Headers(init?.headers), body: init?.body });
+      return new Response(
+        JSON.stringify({ text: options.localOcrText ?? "Laksa $6.50\nChicken Rice 5.00" }),
+        { status: options.localOcrStatus ?? 200 },
+      );
+    }
     if (url.startsWith("https://storage.test/")) {
       const type = options.imageType === undefined ? "image/jpeg" : options.imageType;
       return new Response(new Uint8Array([1, 2, 3]), {
@@ -107,7 +117,7 @@ async function load(options: Options = {}) {
     fetch: fetchFake,
     now: NOW,
   });
-  return { supabase, handler, fetches };
+  return { supabase, handler, fetches, localOcrRequests };
 }
 
 const ORIGIN = { origin: "https://usehungry.com" };
@@ -492,4 +502,110 @@ test("ingest-menu-photo preserves extracted menu section headers as section:<Nam
     unknown
   >[];
   assert.deepEqual(fallbackInserts[0].modifiers, ["section:Soup & Noodles"]);
+});
+
+const LOCAL_OCR = {
+  GOOGLE_CLOUD_VISION_API_KEY: "",
+  GEMINI_API_KEY: "",
+  OCR_URL: "http://ocr:8080",
+  OCR_TOKEN: "ocr-token",
+};
+
+test("ingest-menu-photo uses the open-source reader on the server when no Google Vision key is set", async () => {
+  const { handler, supabase, fetches, localOcrRequests } = await load({ env: LOCAL_OCR });
+  const body = await json(await handler(ingest()));
+  assert.deepEqual(body, { ok: true, submissionId: "sub-1", extracted: 2 });
+  assert.equal(fetches[1], "http://ocr:8080/ocr");
+  assert.ok(
+    !fetches.some((url) => url.includes("googleapis.com")),
+    "nothing is sent to Google when the local reader is used",
+  );
+  assert.equal(localOcrRequests[0].headers.get("content-type"), "image/jpeg");
+  assert.equal(localOcrRequests[0].headers.get("x-ocr-token"), "ocr-token");
+  assert.deepEqual([...(localOcrRequests[0].body as Uint8Array)], [1, 2, 3]);
+  assert.equal(finalUpdate(supabase)!.ocr_status, "succeeded");
+});
+
+test("ingest-menu-photo still uses Google Vision when its key is set, even with a local reader", async () => {
+  const { handler, fetches } = await load({
+    env: { OCR_URL: "http://ocr:8080", OCR_TOKEN: "ocr-token" },
+    gemini: [],
+  });
+  await handler(ingest());
+  assert.ok(fetches[1].startsWith("https://vision.googleapis.com/"));
+  assert.ok(!fetches.some((url) => url.startsWith("http://ocr:8080/")));
+});
+
+test("ingest-menu-photo needs a Vision key or a local reader with its token", async () => {
+  for (const env of [
+    { ...LOCAL_OCR, OCR_URL: "" },
+    { ...LOCAL_OCR, OCR_TOKEN: "" },
+  ]) {
+    const response = await (await load({ env })).handler(ingest());
+    assert.equal(response.status, 500);
+    assert.equal((await json(response)).error, "missing_vision_api_key");
+  }
+});
+
+test("ingest-menu-photo marks the photo failed when the local reader fails", async () => {
+  const { handler, supabase } = await load({ env: LOCAL_OCR, localOcrStatus: 503 });
+  await handler(ingest());
+  assert.equal(finalUpdate(supabase)!.ocr_status, "failed");
+});
+
+test("the simple menu parser finds the price after $, skips counts and lines with no words", async () => {
+  const localOcrText = [
+    "HUAT KEE CHICKEN RICE",
+    "2 pc Wings $4.50",
+    "Laksa 6",
+    "$3.00",
+    "Char Siew Rice ...... 5.00",
+    "叉烧饭 5.00",
+  ].join("\n");
+  const { handler, supabase } = await load({ env: LOCAL_OCR, localOcrText });
+  await handler(ingest());
+  const inserts = supabase
+    .queriesOn("dishes_draft")
+    .flatMap((query) => [query.ops.find(([op]) => op === "insert")?.[1][0] ?? []].flat()) as Record<
+    string,
+    unknown
+  >[];
+  // The unpriced line above the dishes is their heading, not a dish.
+  assert.deepEqual(
+    inserts.map((row) => [row.name, row.price_cents]),
+    [
+      ["2 pc Wings", 450],
+      ["Laksa", 600],
+      ["Char Siew Rice", 500],
+      ["叉烧饭", 500],
+    ],
+  );
+});
+
+test("the parser keeps names and prices from the reader's one-dish-per-line output", async () => {
+  const localOcrText = [
+    "Cheesy Chicken Meatball Pasta (Tomato Sauce) $7.80",
+    "Classic British Fish & Chips $8.80",
+    "Garlic Bread (1 pc) $1.00",
+    "Australian Sirloin Steak (Meltique Beef) - 200g $15.50",
+    "Grilled Salmon $12.50",
+  ].join("\n");
+  const { handler, supabase } = await load({ env: LOCAL_OCR, localOcrText });
+  await handler(ingest());
+  const inserts = supabase
+    .queriesOn("dishes_draft")
+    .flatMap((query) => [query.ops.find(([op]) => op === "insert")?.[1][0] ?? []].flat()) as Record<
+    string,
+    unknown
+  >[];
+  assert.deepEqual(
+    inserts.map((row) => [row.name, row.price_cents]),
+    [
+      ["Cheesy Chicken Meatball Pasta (Tomato Sauce)", 780],
+      ["Classic British Fish & Chips", 880],
+      ["Garlic Bread (1 pc)", 100],
+      ["Australian Sirloin Steak (Meltique Beef) - 200g", 1550],
+      ["Grilled Salmon", 1250],
+    ],
+  );
 });

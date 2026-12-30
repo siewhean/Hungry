@@ -63,9 +63,62 @@ export function startCurrentPlaceLookup(
 
 /**
  * The mall, hawker centre or food court the phone is inside, or undefined. Pass null when the
- * position is not a real fix (no permission, or a manually picked area).
+ * position is not a real fix (no permission, or a manually picked area). A place the diner
+ * picked by name comes as `pinned` and is used as it is: finding it again from its position
+ * can land on a neighbouring building, or on nothing when the lookup is slow.
  */
-export function useCurrentPlace(coordinate: Coordinate | null) {
+export function useCurrentPlace(coordinate: Coordinate | null, pinned?: CatalogPlace) {
+  const lookup = useCurrentPlaceLookup(pinned ? null : coordinate);
+  const pinnedPlace = usePinnedPlace(pinned);
+  return pinnedPlace ? { place: pinnedPlace, isResolving: false } : lookup;
+}
+
+/**
+ * The place a picked id stands for now. When duplicate records of one mall are merged, a pick
+ * saved earlier can name a record that no longer exists: then the place with the same name at
+ * that spot takes over. Until the check answers (or when it fails), the pick is used as it is.
+ */
+export function pickedPlaceSuccessor(
+  pinned: CatalogPlace,
+  nearby: readonly CatalogPlace[],
+): CatalogPlace | undefined {
+  if (nearby.length === 0 || nearby.some((place) => place.id === pinned.id)) return undefined;
+  const name = pinned.name.trim().toLowerCase();
+  return nearby.find((place) => place.name.trim().toLowerCase() === name);
+}
+
+function usePinnedPlace(pinned: CatalogPlace | undefined) {
+  const [successor, setSuccessor] = useState<{ forId: string; place: CatalogPlace }>();
+  const pinnedId = pinned?.id;
+  const pinnedLatitude = pinned?.latitude;
+  const pinnedLongitude = pinned?.longitude;
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+  useEffect(() => {
+    if (!pinnedId || pinnedLatitude === undefined || pinnedLongitude === undefined) return;
+    let active = true;
+    getCatalogRawService()
+      .listPlaces({
+        coordinate: { latitude: pinnedLatitude, longitude: pinnedLongitude },
+        radiusMeters: CATALOG_PLACE_ENTER_RADIUS_METERS,
+        limit: 5,
+      })
+      .then((nearby) => {
+        const current = pinnedRef.current;
+        if (!active || !current) return;
+        const next = pickedPlaceSuccessor(current, nearby);
+        if (next) setSuccessor({ forId: pinnedId, place: next });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pinnedId, pinnedLatitude, pinnedLongitude]);
+  if (!pinned) return undefined;
+  return successor?.forId === pinned.id ? successor.place : pinned;
+}
+
+function useCurrentPlaceLookup(coordinate: Coordinate | null) {
   const latitude = coordinate ? roundCoordinate(coordinate.latitude) : null;
   const longitude = coordinate ? roundCoordinate(coordinate.longitude) : null;
   const [place, setPlace] = useState<CatalogPlace | undefined>();

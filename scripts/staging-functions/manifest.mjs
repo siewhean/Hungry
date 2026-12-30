@@ -36,7 +36,13 @@ export const FUNCTIONS = [
   {
     name: "ingest-menu-photo",
     guard: "origin",
-    required: ["GOOGLE_CLOUD_VISION_API_KEY", "GEMINI_API_KEY", "INGEST_MENU_PHOTO_ALLOWED_ORIGINS"],
+    required: [
+      "GOOGLE_CLOUD_VISION_API_KEY",
+      "GEMINI_API_KEY",
+      "INGEST_MENU_PHOTO_ALLOWED_ORIGINS",
+    ],
+    // The open source reader on the server, used in place of Google Vision when its key is unset.
+    optional: ["OCR_URL", "OCR_TOKEN"],
   },
   { name: "mood-search", guard: "user", required: [] },
   {
@@ -68,14 +74,25 @@ export const FUNCTIONS = [
     name: "send-email",
     guard: "webhook",
     required: [],
-    optional: ["RESEND_API_KEY", "RESEND_FROM", "SEND_EMAIL_HOOK_SECRET", "RESEND_TEMPLATE_SIGNIN_ID"],
+    optional: [
+      "RESEND_API_KEY",
+      "RESEND_FROM",
+      "SEND_EMAIL_HOOK_SECRET",
+      "RESEND_TEMPLATE_SIGNIN_ID",
+    ],
   },
   {
     name: "send-notifications",
     guard: "worker",
     tokenEnv: "NOTIFICATION_WORKER_TOKEN",
     required: ["NOTIFICATION_WORKER_TOKEN"],
-    optional: ["EXPO_ACCESS_TOKEN", "RESEND_API_KEY", "RESEND_FROM", "FEEDBACK_INBOX_TO", "REPORT_DIGEST_TO"],
+    optional: [
+      "EXPO_ACCESS_TOKEN",
+      "RESEND_API_KEY",
+      "RESEND_FROM",
+      "FEEDBACK_INBOX_TO",
+      "REPORT_DIGEST_TO",
+    ],
   },
   {
     // tag-dishes calls the AI provider: GEMINI_API_KEY, or AI_PROVIDER=anthropic + ANTHROPIC_API_KEY.
@@ -114,10 +131,12 @@ export function manifestProblems(repoRoot) {
   const repo = listRepoFunctions(path.join(repoRoot, "supabase", "functions"));
   const listed = FUNCTIONS.map((fn) => fn.name).sort();
   for (const name of repo) {
-    if (!listed.includes(name)) problems.push(`${name} is in supabase/functions but not in the staging manifest`);
+    if (!listed.includes(name))
+      problems.push(`${name} is in supabase/functions but not in the staging manifest`);
   }
   for (const name of listed) {
-    if (!repo.includes(name)) problems.push(`${name} is in the staging manifest but not in supabase/functions`);
+    if (!repo.includes(name))
+      problems.push(`${name} is in the staging manifest but not in supabase/functions`);
   }
 
   // Every Deno.env.get name a function reads must be listed (required/optional) or be a platform name.
@@ -132,11 +151,13 @@ export function manifestProblems(repoRoot) {
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
       const source = fs.readFileSync(path.join(dir, file), "utf8");
       for (const match of source.matchAll(/Deno\.env\.get\(\s*"([A-Z0-9_]+)"/g)) {
-        if (!known.has(match[1]) && !EXTRA_KNOWN.has(match[1])) unlisted.add(`${match[1]} (${path.basename(dir)}/${file})`);
+        if (!known.has(match[1]) && !EXTRA_KNOWN.has(match[1]))
+          unlisted.add(`${match[1]} (${path.basename(dir)}/${file})`);
       }
     }
   }
-  for (const entry of [...unlisted].sort()) problems.push(`secret ${entry} is read by a function but not in the manifest`);
+  for (const entry of [...unlisted].sort())
+    problems.push(`secret ${entry} is read by a function but not in the manifest`);
 
   // verify_jwt in config.toml must match the guard: only worker/guest/webhook functions skip JWT.
   const config = fs.readFileSync(path.join(repoRoot, "supabase", "config.toml"), "utf8");
@@ -154,4 +175,15 @@ export function manifestProblems(repoRoot) {
 // Names read through helpers that take them as arguments (AI provider selection), kept optional.
 // SUPABASE_INTERNAL_URL is set only by the self-hosted VM compose file (_shared/databaseUrl.ts falls
 // back to SUPABASE_URL), so hosted staging never needs it.
-const EXTRA_KNOWN = new Set(["AI_PROVIDER", "AI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_WORKSPACE_ID", "GEMINI_API_KEY", "MERCHANT_ALERTS_ENABLED", "REPORT_DIGEST_TO", "SB_EXECUTION_ID", "SB_REGION", "SUPABASE_INTERNAL_URL"]);
+const EXTRA_KNOWN = new Set([
+  "AI_PROVIDER",
+  "AI_MODEL",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_WORKSPACE_ID",
+  "GEMINI_API_KEY",
+  "MERCHANT_ALERTS_ENABLED",
+  "REPORT_DIGEST_TO",
+  "SB_EXECUTION_ID",
+  "SB_REGION",
+  "SUPABASE_INTERNAL_URL",
+]);

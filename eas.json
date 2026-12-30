@@ -10,7 +10,7 @@
       "channel": "development",
       "environment": "development",
       "ios": {
-        "image": "macos-tahoe-26.4-xcode-26.4"
+        "image": "macos-tahoe-26.5-xcode-26.6"
       },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "development",
@@ -24,7 +24,7 @@
       "channel": "internal-alpha",
       "environment": "preview",
       "ios": {
-        "image": "macos-sequoia-15.6-xcode-26.2"
+        "image": "macos-tahoe-26.5-xcode-26.6"
       },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "staging",
@@ -47,7 +47,7 @@
       "channel": "preview",
       "environment": "preview",
       "ios": {
-        "image": "macos-tahoe-26.4-xcode-26.4"
+        "image": "macos-tahoe-26.5-xcode-26.6"
       },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "staging",
@@ -60,14 +60,14 @@
       "extends": "preview",
       "ios": {
         "simulator": true,
-        "image": "macos-tahoe-26.4-xcode-26.4"
+        "image": "macos-tahoe-26.5-xcode-26.6"
       }
     },
     "production": {
       "channel": "production",
       "environment": "production",
       "ios": {
-        "image": "macos-tahoe-26.4-xcode-26.4"
+        "image": "macos-tahoe-26.5-xcode-26.6"
       },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "production",

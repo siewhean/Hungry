@@ -1,0 +1,10 @@
+# Adds the open-source menu photo reader. Run from /opt/hungry-prod on the VM:
+#   sudo docker compose -f docker-compose.yml -f ocr/docker-compose.ocr.yml up -d --build ocr
+services:
+  ocr:
+    build: ./ocr
+    container_name: hungry-prod-ocr
+    restart: unless-stopped
+    mem_limit: ${OCR_MEMORY_LIMIT:-384m}
+    environment:
+      OCR_TOKEN: ${OCR_TOKEN}

@@ -2,6 +2,7 @@ import { Image, type ImageProps } from "expo-image";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { HUNGRY_LOGO_ICON } from "@/constants/brandAssets";
+import { useImageFadeOff } from "@/hooks/useImageFadeOff";
 import { stableCacheKeyForUri } from "@/lib/images/stableCacheKey";
 
 type SharedAccessibleImageProps = Omit<
@@ -84,7 +85,11 @@ function ImageWithFallback({ fallback, onError, transition, ...props }: Accessib
   );
 }
 
-function PlainAccessibleImage(props: AccessibleImageProps) {
+function PlainAccessibleImage(incomingProps: AccessibleImageProps) {
+  const fadeOff = useImageFadeOff();
+  const props = (
+    fadeOff && incomingProps.transition ? { ...incomingProps, transition: 0 } : incomingProps
+  ) as AccessibleImageProps;
   const resolvedSource = withStableCacheKey(
     props.source &&
       typeof props.source === "object" &&

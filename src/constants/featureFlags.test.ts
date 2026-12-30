@@ -36,6 +36,7 @@ const NON_PRODUCTION_FLAGS = [
   "merchantCentreEnabled",
   "merchantClaimCtaEnabled",
   "prototypeRoutesEnabled",
+  "hungryPlusPaywallEnabled",
 ] as const;
 
 test("production ships main's core surfaces and keeps advanced surfaces closed", () => {
@@ -218,4 +219,33 @@ test("the native tab bar flag also reads the literal process.env value a package
     if (saved === undefined) delete process.env.EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR;
     else process.env.EXPO_PUBLIC_ENABLE_NATIVE_TAB_BAR = saved;
   }
+});
+
+test("a production build never shows Google on iPhone without Apple (App Store rule 4.8)", () => {
+  const optIn = { EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE: "1" };
+  assert.equal(
+    resolveFeatureFlags("production", "production", optIn).googleOnIosWithoutApple,
+    false,
+  );
+  assert.equal(resolveFeatureFlags("staging", "production", optIn).googleOnIosWithoutApple, true);
+  assert.equal(resolveFeatureFlags("staging", "production", {}).googleOnIosWithoutApple, false);
+});
+
+test("Sign in with Apple stays off in production until a build opts in", () => {
+  assert.equal(resolveFeatureFlags("production", "production", {}).oauthProvidersEnabled, false);
+  assert.equal(
+    resolveFeatureFlags("production", "production", { EXPO_PUBLIC_ENABLE_APPLE_SIGN_IN: "1" })
+      .oauthProvidersEnabled,
+    true,
+  );
+});
+
+test("the Hungry+ paywall is off in production because no perk ships yet", () => {
+  assert.equal(resolveFeatureFlags("production", "production", {}).hungryPlusPaywallEnabled, false);
+  assert.equal(resolveFeatureFlags("staging", "production", {}).hungryPlusPaywallEnabled, true);
+  assert.equal(
+    resolveFeatureFlags("staging", "production", { EXPO_PUBLIC_ENABLE_HUNGRY_PLUS: "0" })
+      .hungryPlusPaywallEnabled,
+    false,
+  );
 });

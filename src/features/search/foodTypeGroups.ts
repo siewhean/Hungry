@@ -3,6 +3,12 @@
  * dishes.food_type as labelled on 2026-12-15. A group is sent to the catalog as a food keyword,
  * and the catalog matches it against each dish's group, so picking "Rice" also finds Chicken Rice.
  * Types are listed by how many dishes carry them; types with under 20 dishes are left out.
+ *
+ * This is a hand-kept copy of the catalogue's labels as they stood on 15 December 2026, not read
+ * from the server. When dishes.food_category or dishes.food_type labels change, update it by hand.
+ * A food type missing from this list still works: the Filters sheet offers the release's common
+ * types under "Popular" whether or not they are listed here, and a picked type is sent to the
+ * catalog as a keyword either way (it simply has no group).
  */
 export const FOOD_TYPE_GROUPS: readonly { group: string; types: readonly string[] }[] = [
   {

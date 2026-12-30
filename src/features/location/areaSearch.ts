@@ -28,6 +28,8 @@ export type AreaSearchResult = {
   coordinate: Coordinate;
   /** Set for a mall or food centre, so Discover can say "You are at <place>". */
   placeName?: string;
+  /** The catalogue id of that place; a building only OneMap knows has none. */
+  placeId?: string;
 };
 
 export type AreaLandmark = {
@@ -140,6 +142,7 @@ export function placeSearchResult(
     areaName,
     coordinate,
     placeName: place.name,
+    placeId: place.id,
   };
 }
 
