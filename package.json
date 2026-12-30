@@ -227,9 +227,6 @@
     "expo-device": {
       "ua-parser-js": "0.7.42"
     },
-    "glob": {
-      "minimatch": "11.0.31"
-    },
     "@expo/fingerprint": {
       "minimatch": "11.0.31"
     },
