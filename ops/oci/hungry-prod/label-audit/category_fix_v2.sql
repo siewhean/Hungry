@@ -1,5 +1,7 @@
 -- Hungry food group fix, version 2 (prepared Dec 30 2026, NOT run). Version 1 plus the corrections from its live trial.
 -- Dishes whose food_category is empty or is not one of the app's 11 food groups get a group, in this order:
+-- Version 2 after its live trial: "Steamed Buns" names both Local Favourites and Bakery, and "Soup & Focaccia"
+-- names Soups and Bakery, so the dish name picks between them.
 -- Step 1: the old category's own name names exactly one group ("Sides & Snacks" -> Snacks & Sides, "Beverages" -> Drinks,
 --         "Appetisers" -> Snacks & Sides, "Junior Meals" -> Sets & Bundles, "Bakery" -> Bakery & Desserts).
 -- Step 2: the old category names two or more groups ("Drinks/Desserts", "Humfull Prawn Laksa & Ok Chicken Rice",
@@ -135,7 +137,8 @@ insert into tg select lower(grp), grp from groups on conflict (food_type) do not
 create temp table cw (grp text, re text) on commit drop;
 insert into cw values
  ('Drinks', '\m(beverages?|drinks?|coffees?|teas?|juices?|smoothies?|milk ?teas?|frappes?|frappuccinos?|kopi|lattes?|sodas?|milkshakes?|shakes?)\M'),
- ('Bakery & Desserts', '\m(desserts?|cakes?|cupcakes?|bakery|bakes?|breads?|pastr(y|ies)|tarts?|cookies?|donuts?|doughnuts?|ice ?creams?|sweets?|waffles?|pancakes?|kueh|kuih|puddings?|buns?)\M'),
+ ('Bakery & Desserts', '\m(desserts?|cakes?|cupcakes?|bakery|bakes?|breads?|pastr(y|ies)|tarts?|cookies?|donuts?|doughnuts?|ice ?creams?|sweets?|waffles?|pancakes?|kueh|kuih|puddings?|buns?|focaccia|baguettes?|croissants?|bagels?|loaf|loaves)\M'),
+ ('Local Favourites', '\m(steamed ?buns?|pau|paos?|baos?|dim ?sum|dumplings?|zi ?char|satay|otah|popiah|roti ?prata|prata|murtabak|thosai|kaya ?toast)\M'),
  ('Sets & Bundles', '\m(combos?|sets?|bundles?|meals?|platters?|deals?)\M'),
  ('Snacks & Sides', '\m(sides?|snacks?|add ?ons?|extras?|sauces?|dips?|toppings?|appeti[sz]ers?|starters?|small ?bites?|finger ?food)\M'),
  ('Noodles', '\m(noodles?|ramen|udon|soba|mee|mee ?hoon|bee ?hoon|kway ?teow|kuay ?teow|hor ?fun|laksa|pho|la ?mian|ban ?mian)\M'),

@@ -2,6 +2,7 @@
 -- names are read with Chinese and other non Latin letters taken out, cupcakes, white fungus and red date soups
 -- stay desserts, add on lines such as "WITH RICE / BREAD" are left alone, and sticky or glutinous rice
 -- desserts filed under Drinks go to Dessert & bakery instead of Drink.
+-- A tea, coffee or juice with glutinous or sticky in its name stays a drink.
 -- (Version 2 notes follow.) Works on the dishes as they are now,
 -- without app_private.course_fix_20261227 (that table is gone from live since Dec 30).
 -- Rule A: dishes filed under Bakery & Desserts with course 'Dessert & bakery' whose name has a meal word
@@ -37,6 +38,7 @@ insert into w values
  ('setsweet','\m(cakes?|cheesecakes?|cookies?|muffins?|scones?|donuts?|doughnuts?|tarts?|waffles?|pancakes?|crepes?|croissants?|pastr(y|ies)|mochi|ice ?cream|dessert)\M'),
  ('addon', '^\s*((with|add|extra|add ?on|addon|upgrade|change|top ?up)\M|\+)'),
  ('dessertdrink', '\m(glutinous|sticky|pulut|bubur|chendol|cendol|ais ?kacang|tau ?suan|sago ?gula)\M'),
+ ('teacoffee', '\m(tea|teas|teh|coffee|kopi|latte|lattes|juice|soda|milk ?tea|brewed)\M'),
  ('drink', '\m(milk|tea|teh|latte|lattes|coffee|kopi|cappuccino|mocha|americano|espresso|macchiato|juice|soda|smoothie|shake|frappe|frappuccino|yakult|lemonade|water|cola|coke|milo|horlicks|bandung|chrysanthemum|barley|chocolate drink|lassi|ade|slush|float|kombucha|beer|wine)\M'),
  ('notdrink','(\m(set|combo|meal|bundle|bak ?kut ?teh|noodles?|mee|laksa|soup|nasi|burgers?|pasta|prata|fish|chicken|beef|pork|mutton|lamb|duck|prawns?|curry|fried)\M|\+)');
 
@@ -61,7 +63,8 @@ where d.archived_at is null
 -- Rule C
 insert into app_private.meal_fix_20261230
 select d.id, d.course,
-       case when lower(regexp_replace(d.name, '[^A-Za-z0-9&+ ]+', ' ', 'g')) ~ (select re from w where k='dessertdrink') then 'Dessert & bakery' else 'Drink' end,
+       case when lower(regexp_replace(d.name, '[^A-Za-z0-9&+ ]+', ' ', 'g')) ~ (select re from w where k='dessertdrink')
+                 and lower(regexp_replace(d.name, '[^A-Za-z0-9&+ ]+', ' ', 'g')) !~ (select re from w where k='teacoffee') then 'Dessert & bakery' else 'Drink' end,
        'C drink left as main'
 from dishes d
 where d.archived_at is null

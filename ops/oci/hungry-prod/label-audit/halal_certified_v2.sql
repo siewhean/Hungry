@@ -8,10 +8,10 @@
 -- Not certified stall: halal tag removed; its dishes that were labelled halal become "not_certified"
 --   (the app shows "Halal not confirmed").
 -- Every dish, at any stall: if its name or description mentions pork or alcohol it never keeps or gains a halal
---   label ("no"); if it mentions ham, bacon, sausage, pepperoni, luncheon meat, rum and raisin, wine or cider vinegar,
---   sake (also Japanese for salmon) or mirin
---   without saying chicken, turkey or beef, the label is left off ("not_confirmed"). A dish that says "no pork",
---   ginger beer or root beer is not caught. A dish already marked "no" is never switched to halal.
+--   label ("no"); if it mentions rum and raisin, wine or cider vinegar, sake (also Japanese for salmon) or mirin,
+--   or a meat product such as ham, bacon, salami or chorizo at a stall that is not MUIS certified
+--   without saying chicken, turkey or beef, the label is left off ("not_confirmed"). At a MUIS certified stall such
+--   meat products cannot be pork, so they keep the label. A dish that says "no pork", ginger beer or root beer is not caught. A dish already marked "no" is never switched to halal.
 -- Only rows whose label changes are written. Old values are kept in app_private.halal_fix2_*_20261231.
 -- Trial (changes nothing): psql ... -v mode=trial -f halal_certified_v2.sql
 -- Apply: -v mode=apply, then publish the catalog. Undo: halal_certified_v2_undo.sql, then publish.
@@ -85,15 +85,21 @@ from public.dishes d join stall s on s.id = d.venue_id
 where d.archived_at is null;
 
 alter table dish add column risk text;
+-- pork: the word pork, lard or babi (not "no pork"); always off halal.
+-- meat product: char siew, bak kwa, salami, chorizo, ham, bacon, sausage and the like without "chicken",
+--   "turkey" or "beef" before it. At a MUIS certified stall these cannot be pork, so the label stays;
+--   anywhere else the label is left off ("not_confirmed").
+-- alcohol: always off halal. unclear flavour words: rum and raisin, wine or cider vinegar, sake (also
+--   Japanese for salmon), mirin; the label is left off everywhere.
 update dish set risk = case
-  when txt ~ '\m(no|non|without|zero|free of)\s+(pork|lard)\M|\mpork\s+free\M' then null
-  when txt ~ '\m(pork|lard|babi|char ?siew|char ?siu|cha ?shu|chashu|siew ?yuk|bak ?kwa|lap ?cheong|prosciutto|pancetta|chorizo|salami|jamon|serrano|parma)\M'
-       and txt !~ '\mchicken\s+(char ?siew|char ?siu|chashu|bak ?kwa)\M' then 'pork'
+  when txt ~ '\m(pork|lard|babi)\M'
+       and txt !~ '\m(no|non|without|zero|free of)\s+(pork|lard)\M|\mpork\s+free\M|\mnon\s+pork\M' then 'pork'
   when txt ~ '\mrum\s*(&|and)?\s*raisin\M|\m(wine|cider)\s+vinegar\M|\msake\M|\mmirin\M' then 'unclear'
   when txt ~ '\m(wine|beer|rum|liquor|liqueur|whisky|whiskey|brandy|vodka|gin|soju|cognac|baileys?|kahlua|shaoxing|hua ?tiao|guinness|cider|tequila|alcohol|alcoholic)\M'
        and txt !~ '\m(non|no|zero|free)\s*(alcohol|alcoholic)\M|\malcohol\s+free\M|\m0\s*%\s*alcohol|\mginger\s+beer\M|\mroot\s+beer\M' then 'alcohol'
-  when txt ~ '\m(ham|bacon|pepperoni|sausages?|hot ?dogs?|luncheon ?meat|spam)\M'
-       and txt !~ '\m(chicken|turkey|beef|veal|halal)\s+(ham|bacon|pepperoni|sausages?|hot ?dogs?|luncheon ?meat)\M|\m(ham|bacon)\s*(chicken|turkey|beef)\M' then 'unclear'
+  when txt ~ '\m(char ?siew|char ?siu|cha ?shu|chashu|siew ?yuk|bak ?kwa|lap ?cheong|prosciutto|pancetta|chorizo|salami|jamon|serrano|parma|ham|bacon|pepperoni|sausages?|hot ?dogs?|luncheon ?meat|spam)\M'
+       and txt !~ '\m(chicken|turkey|beef|veal|duck|lamb|halal)\s+(char ?siew|char ?siu|chashu|bak ?kwa|lap ?cheong|prosciutto|pancetta|chorizo|salami|jamon|ham|bacon|pepperoni|sausages?|hot ?dogs?|luncheon ?meat)\M|\m(ham|bacon|salami|chorizo|pepperoni)\s*(chicken|turkey|beef)\M'
+       then case when status = 'certified' then 'meat product, certified stall' else 'unclear' end
 end;
 
 -- what each dish should be labelled now
@@ -101,6 +107,7 @@ alter table dish add column want text;
 update dish set want = case
   when risk in ('pork', 'alcohol') then 'no'
   when risk = 'unclear' then 'not_confirmed'
+  when risk = 'meat product, certified stall' then (case when cur = 'no' then 'no' else 'yes' end)
   when status = 'unclear' then cur
   when cur = 'no' then 'no'
   when status = 'certified' then 'yes'
