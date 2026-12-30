@@ -2,6 +2,7 @@ import { NEUTRAL_TASTE_VECTOR } from "@/constants/taste";
 import type { CatalogRawDishCard } from "@/lib/services/catalog";
 import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
 import type { Bite } from "@/lib/services/types";
+import type { DietaryFlag } from "@/types/domain";
 
 /** A catalogue dish as a Home rail card, so a rail can keep going past the feed's own dishes. */
 export function catalogDishToBite(card: CatalogRawDishCard): Bite {
@@ -37,6 +38,7 @@ export function catalogDishToBite(card: CatalogRawDishCard): Bite {
     ...(card.buildingType ? { buildingType: card.buildingType } : {}),
     ...(card.foodType ? { foodTypeTag: card.foodType } : {}),
     ...(card.foodCategory ? { foodCategory: card.foodCategory } : {}),
+    dietaryFlags: card.dietaryFlags as DietaryFlag[],
     expiresAt: createdAt,
     createdAt,
   };

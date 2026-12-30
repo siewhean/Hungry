@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { X } from "@/components/ui/appSymbolIcons";
-import * as Haptics from "@/lib/haptics";
-
-import { AppSymbol, AppText, Button } from "@/components/ui";
+import { AppSymbol, AppText, Button, Chip } from "@/components/ui";
 import {
   getDishFamilyLabel,
   getSelectableAxisDislikeOptions,
@@ -35,12 +33,10 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
   const familyLabel = getDishFamilyLabel(dish);
   const [selectedTokens, setSelectedTokens] = useState<string[]>([]);
 
-  const toggleToken = (key: string) => {
-    void Haptics.selectionAsync();
+  const toggleToken = (key: string) =>
     setSelectedTokens((prev) =>
       prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
     );
-  };
 
   const singleSelectedLabel =
     selectedTokens.length === 1
@@ -93,40 +89,18 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
       </View>
 
       {selectableTokens.length > 0 ? (
-        <View style={{ gap: spacing[2] }}>
+        <View>
           <AppText variant="bodySmallBold">Avoid a sauce, ingredient, or trait</AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
-            {selectableTokens.map((tok) => {
-              const active = selectedTokens.includes(tok.key);
-              return (
-                <Pressable
-                  key={tok.key}
-                  testID={`dislike-token-${tok.key}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => toggleToken(tok.key)}
-                  style={({ pressed }) => ({
-                    backgroundColor: active ? palette.orangeLight : palette.bgSoft,
-                    borderColor: active ? palette.orange : palette.border,
-                    borderRadius: radii.pill,
-                    borderWidth: 1,
-                    opacity: pressed ? 0.85 : 1,
-                    paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[1.5],
-                  })}
-                >
-                  <AppText
-                    variant="micro"
-                    style={{
-                      color: active ? palette.orangeText : palette.text,
-                      fontWeight: active ? "800" : "600",
-                    }}
-                  >
-                    {tok.label}
-                  </AppText>
-                </Pressable>
-              );
-            })}
+          <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
+            {selectableTokens.map((tok) => (
+              <Chip
+                key={tok.key}
+                testID={`dislike-token-${tok.key}`}
+                label={tok.label}
+                selected={selectedTokens.includes(tok.key)}
+                onPress={() => toggleToken(tok.key)}
+              />
+            ))}
           </View>
           {selectedTokens.length > 0 ? (
             <Button
@@ -150,33 +124,21 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
         </View>
       ) : null}
 
-      <View style={{ gap: spacing[2] }}>
+      <View>
         <AppText variant="bodySmallBold">Flavour intensity</AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
           {axisChoices.map((opt) => (
-            <Pressable
+            <Chip
               key={opt.key}
               testID={`dislike-axis-${opt.key}`}
-              accessibilityRole="button"
+              label={opt.label}
               onPress={() =>
                 onSelectFeedback({
                   action: "dislike",
                   reason: opt.key,
                 })
               }
-              style={({ pressed }) => ({
-                backgroundColor: pressed ? palette.border : palette.bgSoft,
-                borderColor: palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1.5],
-              })}
-            >
-              <AppText variant="micro" style={{ fontWeight: "600" }}>
-                {opt.label}
-              </AppText>
-            </Pressable>
+            />
           ))}
         </View>
       </View>

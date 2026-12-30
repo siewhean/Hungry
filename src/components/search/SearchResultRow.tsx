@@ -5,6 +5,7 @@ import { DISH_PHOTO_ASPECT, DishPhotoBanner } from "@/components/dish/DishPhotoB
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import { AppSymbol, AppText, PressableScale, Skeleton } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 const PICTURE_SIZE = 88;
 const ACTION_SIZE = 44;
@@ -93,6 +94,7 @@ export function SearchResultRow({
       >
         {photo ? (
           <DishPhotoBanner
+            priority="high"
             uri={photo}
             onError={() => setFailedUrl(photo)}
             style={{
@@ -159,7 +161,7 @@ export function SearchResultRow({
               {price}
               {rating ? (
                 <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                  <AppSymbol name="rating" color={palette.ratingStar} size={12} />
+                  <RatingStar size={12} />
                   <AppText variant="micro" tone="secondary">
                     {rating}
                   </AppText>

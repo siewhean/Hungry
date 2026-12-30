@@ -4,9 +4,9 @@ import { Video } from "@/components/ui/appSymbolIcons";
 import * as ImagePicker from "expo-image-picker";
 
 import { useHungryTheme } from "@/theme";
-import { componentRadii } from "@/theme/tokens";
+import { componentRadii, radii } from "@/theme/tokens";
 import { useUIStore } from "@/store/useUIStore";
-import { AccessibleImage, AppSymbol, AppText } from "../ui";
+import { AccessibleImage, AppSymbol, AppText, Badge, Chip } from "../ui";
 import { reportError } from "@/lib/monitoring/reportError";
 import { askMediaSource, captureWithCamera } from "@/lib/permissions/mediaSource";
 
@@ -130,14 +130,11 @@ export function MediaPicker({
   return (
     <View style={{ gap: embedded ? spacing[3] : spacing[4] }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <AppText
-          variant={embedded ? "bodySmallBold" : "h3"}
-          tone={embedded ? "secondary" : "default"}
-        >
+        <AppText variant={embedded ? "bodyBold" : "h3"}>
           {title ?? (onSetVideo ? "Photos & Reels" : "Photos")}
         </AppText>
         <AppText variant="micro" tone="muted">
-          {photos.length}/{maxPhotos} photos
+          {photos.length}/{maxPhotos}
         </AppText>
       </View>
 
@@ -216,29 +213,21 @@ export function MediaPicker({
               contentFit="cover"
             />
             {showCoverBadge && index === 0 ? (
-              <View style={[styles.coverBadge, { backgroundColor: palette.mediaScrim }]}>
-                <AppText variant="micro" style={{ color: palette.white, fontWeight: "700" }}>
-                  Portfolio cover
-                </AppText>
-              </View>
+              <Badge
+                label="Cover"
+                accessibilityLabel="Portfolio cover"
+                tone="photo"
+                numberOfLines={1}
+                style={{ bottom: 6, left: 4, maxWidth: 80, position: "absolute" }}
+              />
             ) : showCoverBadge && onSelectCoverPhoto ? (
-              <Pressable
-                accessibilityRole="button"
+              <Chip
+                label="Set cover"
                 accessibilityLabel={`Set photo ${index + 1} as portfolio cover`}
+                floating
                 onPress={() => onSelectCoverPhoto(uri)}
-                hitSlop={6}
-                style={({ pressed }) => [
-                  styles.coverBadge,
-                  {
-                    backgroundColor: palette.mediaScrim,
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <AppText variant="micro" style={{ color: palette.white, fontWeight: "600" }}>
-                  Set cover
-                </AppText>
-              </Pressable>
+                style={{ bottom: 3, left: 4, position: "absolute" }}
+              />
             ) : null}
             <Pressable
               accessibilityRole="button"
@@ -271,17 +260,7 @@ export function MediaPicker({
               },
             ]}
           >
-            <View
-              style={[
-                styles.cameraBadge,
-                { backgroundColor: palette.surface, borderRadius: radii.pill },
-              ]}
-            >
-              <AppSymbol name="camera" size={20} color={palette.accentText} />
-            </View>
-            <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-              Add photo
-            </AppText>
+            <AppSymbol name="camera" size={24} color={palette.accentText} />
           </Pressable>
         )}
       </ScrollView>
@@ -291,8 +270,8 @@ export function MediaPicker({
 
 const styles = StyleSheet.create({
   mediaContainer: {
-    width: 104,
-    height: 124,
+    width: 88,
+    height: 88,
     position: "relative",
   },
   media: {
@@ -300,41 +279,27 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   pickerBtn: {
-    width: 104,
-    height: 124,
+    width: 88,
+    height: 88,
     borderRadius: componentRadii.card,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
   },
-  cameraBadge: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   badge: {
     position: "absolute",
     top: 8,
     left: 8,
     padding: 4,
-    borderRadius: 4,
-  },
-  coverBadge: {
-    position: "absolute",
-    bottom: 8,
-    left: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
+    borderRadius: radii.sm,
   },
   // 44pt touch targets.
   actionBtn: {
     position: "absolute",
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radii.pill,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -48,7 +48,7 @@ test("D2: Edit Profile reads the name from the profile store, not a mount-time s
   const edit = read("src/app/screens/profile/EditProfileScreen.tsx");
   assert.doesNotMatch(edit, /useState\(profile\.displayName\)/);
   assert.match(edit, /const displayName = displayNameDraft \?\? profile\.displayName;/);
-  assert.match(edit, /useFocusEffect\([\s\S]{0,120}setDisplayNameDraft\(null\)/);
+  assert.match(edit, /const clearDrafts = \(\) => \{\s*setDisplayNameDraft\(null\)/);
 });
 
 test("D2: applyProfile updates the store value Edit Profile renders on reopen", async () => {

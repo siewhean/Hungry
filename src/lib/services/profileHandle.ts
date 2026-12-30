@@ -28,9 +28,14 @@ export function normalizeProfileHandle(value: string): string {
   return value.trim().replace(/^@/, "").toLowerCase();
 }
 
+/** Names kept for Hungry itself; the spelling is fine, so the message must say why. */
+export function isReservedProfileHandle(value: string): boolean {
+  return reservedHandles.has(normalizeProfileHandle(value));
+}
+
 export function isValidProfileHandle(value: string): boolean {
   const handle = normalizeProfileHandle(value);
-  return /^[a-z0-9_]{3,24}$/.test(handle) && !reservedHandles.has(handle);
+  return /^[a-z0-9_]{3,24}$/.test(handle) && !isReservedProfileHandle(handle);
 }
 
 export function suggestProfileHandle(displayName: string): string {

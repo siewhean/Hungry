@@ -2,7 +2,7 @@ import { View } from "react-native";
 import type { ColorValue } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { AppText, PressableScale } from "@/components/ui";
+import { AppText, Chip } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { NoPhotoSymbol, PostDishSymbol } from "./dishSymbols";
 
@@ -68,29 +68,15 @@ export function DishHeroPlaceholder({ dishName, height, onAddPhoto }: Props) {
             right: spacing[4],
           }}
         >
-          <PressableScale
-            accessibilityRole="button"
+          <Chip
+            label="Add photo"
             accessibilityLabel={`Add a photo of ${dishName}`}
+            tone="action"
+            floating
+            leftIcon={<PostDishSymbol color={palette.orangeText} size={14} />}
             onPress={onAddPhoto}
             testID="dish-hero-add-photo"
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              flexDirection: "row",
-              gap: spacing[1],
-              minHeight: 44,
-              paddingHorizontal: spacing[3],
-              paddingVertical: spacing[2],
-            }}
-          >
-            <PostDishSymbol color={palette.orangeText} size={14} />
-            <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
-              Add photo
-            </AppText>
-          </PressableScale>
+          />
         </View>
       ) : null}
     </View>

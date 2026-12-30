@@ -100,7 +100,7 @@ export function SearchEmptyState({
           <AppText accessibilityRole="header" variant="h3">
             Popular searches
           </AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+          <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
             {popularShown.map((label) => (
               <Chip
                 key={`popular:${label}`}
@@ -117,7 +117,7 @@ export function SearchEmptyState({
           <AppText accessibilityRole="header" variant="h3">
             Recent searches
           </AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+          <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
             {recentsShown.map((text) => (
               <Chip
                 key={`recent:${text}`}

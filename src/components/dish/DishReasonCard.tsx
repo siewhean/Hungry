@@ -1,6 +1,6 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { AppSymbol, AppText } from "@/components/ui";
+import { AppSymbol, AppText, Chip, useChipInk } from "@/components/ui";
 import { ThumbsDown, ThumbsUp } from "@/components/ui/appSymbolIcons";
 import type { DishReason } from "@/features/detail/dishReason";
 import { useHungryTheme } from "@/theme";
@@ -19,7 +19,8 @@ type Props = {
  * teach Hungry. With nothing true to say only the buttons show, under a plain question.
  */
 export function DishReasonCard({ reason, liked, disliked, onLike, onDislike }: Props) {
-  const { colorScheme, componentCornerCurve, palette, radii, spacing } = useHungryTheme();
+  const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const warning = reason?.kind === "avoid";
   const personal = reason?.kind === "personal";
   const buttons = [
@@ -29,8 +30,6 @@ export function DishReasonCard({ reason, liked, disliked, onLike, onDislike }: P
       symbol: "hand.thumbsup",
       fallback: ThumbsUp,
       active: liked,
-      background: palette.orangeControl,
-      foreground: palette.textOnOrange,
       onPress: onLike,
     },
     {
@@ -39,8 +38,6 @@ export function DishReasonCard({ reason, liked, disliked, onLike, onDislike }: P
       symbol: "hand.thumbsdown",
       fallback: ThumbsDown,
       active: disliked,
-      background: palette.text,
-      foreground: palette.surface,
       onPress: onDislike,
     },
   ] as const;
@@ -50,11 +47,7 @@ export function DishReasonCard({ reason, liked, disliked, onLike, onDislike }: P
       testID={reason ? "dish-palate-recommendation" : "dish-preference-question"}
       style={[
         {
-          backgroundColor: !personal
-            ? palette.bgSoft
-            : colorScheme === "dark"
-              ? palette.surfaceRaised
-              : palette.orangeLight,
+          backgroundColor: personal ? palette.orangeLight : palette.surface,
           borderColor: personal ? palette.orangeControl : palette.border,
           borderRadius: radii.xl,
           borderWidth: StyleSheet.hairlineWidth,
@@ -125,37 +118,24 @@ export function DishReasonCard({ reason, liked, disliked, onLike, onDislike }: P
       ) : null}
 
       <View style={{ flexDirection: "row", gap: spacing[2] }}>
-        {buttons.map((button) => {
-          const color = button.active ? button.foreground : palette.text;
-          return (
-            <Pressable
-              key={button.id}
-              testID={`dish-feedback-${button.id}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: button.active }}
-              onPress={button.onPress}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                backgroundColor: button.active ? button.background : palette.surface,
-                borderColor: button.active ? button.background : palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                flex: 1,
-                flexDirection: "row",
-                gap: spacing[1],
-                justifyContent: "center",
-                minHeight: 44,
-                opacity: pressed ? 0.85 : 1,
-                paddingHorizontal: spacing[1],
-              })}
-            >
-              <AppSymbol name={button.symbol} fallback={button.fallback} size={14} color={color} />
-              <AppText variant="micro" numberOfLines={1} style={{ color, fontWeight: "700" }}>
-                {button.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
+        {buttons.map((button) => (
+          <Chip
+            key={button.id}
+            testID={`dish-feedback-${button.id}`}
+            label={button.label}
+            selected={button.active}
+            leftIcon={
+              <AppSymbol
+                name={button.symbol}
+                fallback={button.fallback}
+                size={14}
+                color={chipInk(button.active)}
+              />
+            }
+            onPress={button.onPress}
+            style={{ flex: 1 }}
+          />
+        ))}
       </View>
 
       {reason?.note ? (

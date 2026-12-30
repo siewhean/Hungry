@@ -29,7 +29,7 @@ export function FollowPillButton({
   style,
   testID,
 }: FollowPillButtonProps) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
+  const { componentSizes, palette, radii, spacing } = useHungryTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -44,10 +44,10 @@ export function FollowPillButton({
           alignItems: "center",
           backgroundColor: muted ? palette.surface : tinted ? palette.orangeLight : palette.orange,
           borderColor: muted ? palette.border : tinted ? palette.orangeLight : palette.orange,
-          borderRadius: componentRadii.button,
+          borderRadius: radii.pill,
           borderWidth: 1,
           justifyContent: "center",
-          minHeight: 36,
+          minHeight: componentSizes.chip,
           minWidth,
           paddingHorizontal: spacing[3],
         },

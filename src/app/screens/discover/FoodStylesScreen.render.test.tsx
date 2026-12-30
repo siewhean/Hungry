@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import { createElement } from "react";
+import { Dimensions } from "react-native";
 
 import { POPULAR_FOOD_STYLES } from "@/features/discover/popularFoodStyles";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
@@ -16,10 +17,13 @@ afterEach(async () => {
   useFeedFeedbackStore.getState()._reset();
 });
 
-const dishLabels = () =>
-  Array.from(document.body.querySelectorAll("[aria-label^='Search for']")).map(
-    (element) => element.getAttribute("aria-label") ?? "",
-  );
+const labelsStarting = (...starts: string[]) =>
+  Array.from(document.body.querySelectorAll("[aria-label]"))
+    .map((element) => element.getAttribute("aria-label") ?? "")
+    .filter((label) => starts.some((start) => label.startsWith(start)));
+const dishLabels = () => labelsStarting("Search for ");
+/** In edit mode a dish says what a tap does to the favourites, not that it searches. */
+const editLabels = () => labelsStarting("Add ", "Remove ").filter((l) => / favourites$/.test(l));
 
 test("the page has no sub-heading and no longer lists Chilli Chicken Rice", async () => {
   const view = await render(createElement(FoodStylesScreen));
@@ -39,7 +43,7 @@ test("the page has no sub-heading and no longer lists Chilli Chicken Rice", asyn
 test("Edit favourites turns taps into pins, shows the star, and puts pinned dishes first", async () => {
   const view = await render(createElement(FoodStylesScreen));
   assert.equal(document.body.querySelectorAll("[data-testid='favourite-star']").length, 0);
-  const lastLabel = dishLabels().at(-1) ?? "";
+  const lastDish = (dishLabels().at(-1) ?? "").replace("Search for ", "");
 
   assert.equal(document.body.querySelectorAll("[data-testid='favourite-star-empty']").length, 0);
   await view.press(view.findByLabel("Edit favourites"));
@@ -47,22 +51,27 @@ test("Edit favourites turns taps into pins, shows the star, and puts pinned dish
   assert.doesNotMatch(view.text(), /Tap the dishes you want first/);
   assert.equal(
     document.body.querySelectorAll("[data-testid='favourite-star-empty']").length,
-    dishLabels().length,
+    editLabels().length,
     "every dish shows a grey star while editing",
   );
-  await view.press(view.findByLabel(lastLabel));
+  assert.deepEqual(dishLabels(), [], "no dish claims to search while editing");
+  await view.press(view.findByLabel(`Add ${lastDish} to favourites`));
 
   assert.equal(useFeedFeedbackStore.getState().favouriteFoodStyleIds.length, 1);
   assert.equal(document.body.querySelectorAll("[data-testid='favourite-star']").length, 1);
   assert.equal(
     document.body.querySelectorAll("[data-testid='favourite-star-empty']").length,
-    dishLabels().length - 1,
+    editLabels().length - 1,
     "the pinned dish has the gold star, the rest stay grey",
   );
-  assert.equal(dishLabels()[0], `${lastLabel}, favourite`, "the pinned dish moved to the front");
+  assert.equal(
+    editLabels()[0],
+    `Remove ${lastDish} from favourites`,
+    "the pinned dish moved to the front",
+  );
   assert.equal(view.navigation.calls.length, 0, "editing does not search");
 
-  await view.press(view.findByLabel(`${lastLabel}, favourite`));
+  await view.press(view.findByLabel(`Remove ${lastDish} from favourites`));
   assert.equal(useFeedFeedbackStore.getState().favouriteFoodStyleIds.length, 0);
 
   await view.press(view.findByLabel("Done editing favourites"));
@@ -75,4 +84,19 @@ test("outside edit mode a tap searches for the dish and pins nothing", async () 
   assert.equal(useFeedFeedbackStore.getState().favouriteFoodStyleIds.length, 0);
   assert.equal(view.navigation.calls.at(-1)?.method, "navigate");
   assert.equal(view.navigation.calls.at(-1)?.args[0], "SearchResults");
+});
+
+test("on a tablet the columns are counted from the page's own width, not the window's", async () => {
+  const originalGet = Dimensions.get;
+  Dimensions.get = (dimension) => ({ ...originalGet(dimension), width: 1024 });
+  try {
+    await render(createElement(FoodStylesScreen));
+    const widths = Array.from(document.body.querySelectorAll<HTMLElement>("[style*='%']"))
+      .map((element) => parseFloat(element.style.width))
+      .filter((width) => width > 0 && width < 100);
+    assert.ok(widths.length > 0, "the tiles share the row");
+    assert.ok(Math.max(...widths) >= 20, `at most five columns in 440 pt, got ${widths[0]}%`);
+  } finally {
+    Dimensions.get = originalGet;
+  }
 });

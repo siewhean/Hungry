@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures";
 import { clickDevButton, resetAppState, startOnboardedMockSession } from "./helpers/app";
 
 // The Reviews page group on the mock build, at an iPhone-sized viewport: the review editor, its
-// dish picker and Publish, then the success modal. Every control is pressed once.
+// dish picker and Post, then the success modal. Every control is pressed once.
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -84,33 +84,32 @@ test.describe("Reviews editor", () => {
     await openDishPicker(page);
     await pickFirstDish(page);
 
-    // Once a dish is picked, logging is ready ("I ate this"), rating updates to "Save rating",
-    // and adding a photo or review text switches the header button to "Publish".
-    await expect(page.getByRole("button", { name: "I ate this", exact: true })).toBeEnabled();
+    // Once a dish is picked the review can be posted; the button keeps one name throughout.
+    const post = page.getByRole("button", { name: "Post", exact: true });
+    await expect(post).toBeEnabled();
     await expect(page.getByText("Add a photo of the dish to publish.")).toHaveCount(0);
 
     await page.getByTestId("star-4").first().click();
-    await expect(page.getByRole("button", { name: "Save rating", exact: true })).toBeEnabled();
+    await page.getByRole("checkbox", { name: /^Shiok/ }).click();
 
     // A photo can still be added.
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: /^Add a photo, \d/ }).click();
     await (await chooser).setFiles({ name: "dish.png", mimeType: "image/png", buffer: PIXEL_PNG });
 
-    await page.getByRole("button", { name: "Add more detail (optional)" }).click();
+    await page.getByRole("button", { name: "More detail, optional" }).click();
     await page.getByRole("button", { name: "Yes", exact: true }).click();
     await page.getByRole("button", { name: "No", exact: true }).click();
     await page.getByLabel("Your review").fill("Rich broth and silky noodles.");
 
-    const publish = page.getByRole("button", { name: "Publish", exact: true });
-    await expect(publish).toBeEnabled();
-    await publish.click();
-    await expect(page.getByText("Review posted", { exact: true })).toBeVisible({
+    await expect(post).toBeEnabled();
+    await post.click();
+    await expect(page.getByText("Posted", { exact: true })).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByRole("button", { name: "Share" })).toBeVisible();
-    await page.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByText("Review posted", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: /^(Done|Not now)$/ }).click();
+    await expect(page.getByText("Posted", { exact: true })).toHaveCount(0);
   });
 });
 

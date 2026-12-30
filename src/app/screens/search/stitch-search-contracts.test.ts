@@ -16,12 +16,15 @@ test("Stitch Search quick filters use supported result filters", () => {
   assert.match(home, /navigation\.canGoBack\(\)[\s\S]*navigation\.goBack\(\)/);
   assert.match(home, /navigation\.navigate\("MainTabs", \{ screen: "Discover" \}\)/);
   assert.match(home, /if \(isAuthenticated\)[\s\S]*screen: "TasteQuiz",[\s\S]*mode: "profile"/);
-  assert.match(home, /label: "Near me",\s*filter: undefined/);
-  assert.match(home, /label: quickBudget\.label,\s*filter: quickBudget\.filterId/);
-  assert.match(home, /label: "Halal",\s*filter: "Halal"/);
+  assert.match(home, /label="Near me"[\s\S]{0,240}quickFilter\(undefined\)/);
+  assert.match(
+    home,
+    /label=\{quickBudget\.label\}[\s\S]{0,240}quickFilter\(quickBudget\.filterId\)/,
+  );
+  assert.match(home, /label="Halal"[\s\S]{0,240}quickFilter\("Halal"\)/);
   // Owner decision (round 2): no Rice chip.
-  assert.doesNotMatch(home, /label: "Rice"/);
-  assert.doesNotMatch(home, /filter: "Open Now"/);
+  assert.doesNotMatch(home, /label[:=] ?"Rice"/);
+  assert.doesNotMatch(home, /quickFilter\("Open Now"\)/);
   assert.match(filters, /export const BROWSE_FILTER_IDS = \[/);
   assert.match(home, /initialFilter: filter/);
 });

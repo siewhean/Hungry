@@ -190,7 +190,7 @@ test("Share on Review posted opens the card screen when the build can make pictu
     null,
     "closing returns to the confirmation",
   );
-  assert.ok(view.findByText("Review posted"));
+  assert.ok(view.findByText("Posted"));
 });
 
 test("a dish shared without a review gets a picture card with no stars or rating", async () => {

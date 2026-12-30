@@ -4,12 +4,13 @@ import { ChevronRight, Search, Star, Store } from "@/components/ui/appSymbolIcon
 import * as Haptics from "@/lib/haptics";
 
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AppSymbol, AppText, Button, Skeleton } from "@/components/ui";
+import { AppSymbol, AppText, Badge, Button, Chip, Skeleton } from "@/components/ui";
 import {
   extractDirectoryCuisines,
   sortDirectoryStalls,
   type DirectorySortMode,
 } from "@/features/detail/foodDirectory";
+import { isOpenFromHours } from "@/features/discover/homeStalls";
 import { useHungryTheme } from "@/theme";
 import type { VenueSummary } from "@/types/domain";
 
@@ -40,7 +41,17 @@ export function FoodDirectorySection({
   const [activeCuisine, setActiveCuisine] = useState<string>("All");
   const [query, setQuery] = useState("");
 
-  const openCount = useMemo(() => stalls.filter((s) => s.isOpen).length, [stalls]);
+  // From each stall's hours, as on its page: the stored flag goes stale. A stall whose hours
+  // cannot be read has no entry, and shows neither word.
+  const openByStallId = useMemo(() => {
+    const states = new Map<string, boolean>();
+    for (const stall of stalls) {
+      const isOpen = isOpenFromHours(stall);
+      if (isOpen !== undefined) states.set(stall.id, isOpen);
+    }
+    return states;
+  }, [stalls]);
+  const openCount = [...openByStallId.values()].filter(Boolean).length;
   const cuisines = useMemo(() => extractDirectoryCuisines(stalls), [stalls]);
   const popularPicks = useMemo(() => sortDirectoryStalls(stalls, "popular").slice(0, 6), [stalls]);
 
@@ -82,21 +93,12 @@ export function FoodDirectorySection({
           </AppText>
         </View>
         {stalls.length > 0 ? (
-          <View
-            style={{
-              backgroundColor: palette.orangeLight,
-              borderColor: palette.orange,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              paddingHorizontal: spacing[2.5],
-              paddingVertical: spacing[1],
-            }}
-          >
-            <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
-              {stalls.length} {stalls.length === 1 ? "stall" : "stalls"}
-              {openCount > 0 ? ` · ${openCount} open` : ""}
-            </AppText>
-          </View>
+          <Badge
+            tone="orange"
+            label={`${stalls.length} ${stalls.length === 1 ? "stall" : "stalls"}${
+              openCount > 0 ? ` · ${openCount} open` : ""
+            }`}
+          />
         ) : null}
       </View>
 
@@ -203,14 +205,16 @@ export function FoodDirectorySection({
                       <AppText tone="muted" variant="micro" numberOfLines={1}>
                         {stall.unitNumber}
                       </AppText>
-                    ) : (
+                    ) : openByStallId.has(stall.id) ? (
                       <AppText
                         variant="micro"
-                        style={{ color: stall.isOpen ? palette.success : palette.textMuted }}
+                        style={{
+                          color: openByStallId.get(stall.id) ? palette.success : palette.textMuted,
+                        }}
                       >
-                        {stall.isOpen ? "Open now" : "Closed"}
+                        {openByStallId.get(stall.id) ? "Open now" : "Closed"}
                       </AppText>
-                    )}
+                    ) : null}
                   </Pressable>
                 ))}
               </ScrollView>
@@ -224,40 +228,15 @@ export function FoodDirectorySection({
             style={{ marginHorizontal: -spacing[4] }}
             contentContainerStyle={{ gap: spacing[2], paddingHorizontal: spacing[4] }}
           >
-            {SORT_OPTIONS.map((option) => {
-              const active = sortMode === option.id;
-              return (
-                <Pressable
-                  key={option.id}
-                  testID={`directory-sort-${option.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    setSortMode(option.id);
-                  }}
-                  style={({ pressed }) => ({
-                    backgroundColor: active ? palette.orangeLight : palette.surface,
-                    borderColor: active ? palette.orange : palette.border,
-                    borderRadius: radii.pill,
-                    borderWidth: 1,
-                    opacity: pressed ? 0.85 : 1,
-                    paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[1.5],
-                  })}
-                >
-                  <AppText
-                    variant="micro"
-                    style={{
-                      color: active ? palette.orangeText : palette.textSecondary,
-                      fontWeight: active ? "800" : "600",
-                    }}
-                  >
-                    {option.label}
-                  </AppText>
-                </Pressable>
-              );
-            })}
+            {SORT_OPTIONS.map((option) => (
+              <Chip
+                key={option.id}
+                testID={`directory-sort-${option.id}`}
+                label={option.label}
+                selected={sortMode === option.id}
+                onPress={() => setSortMode(option.id)}
+              />
+            ))}
           </ScrollView>
 
           {/* Cuisine filter chips */}
@@ -266,41 +245,16 @@ export function FoodDirectorySection({
               horizontal
               showsHorizontalScrollIndicator={false}
               style={{ marginHorizontal: -spacing[4] }}
-              contentContainerStyle={{ gap: spacing[1.5], paddingHorizontal: spacing[4] }}
+              contentContainerStyle={{ gap: spacing[2], paddingHorizontal: spacing[4] }}
             >
-              {["All", ...cuisines].map((tag) => {
-                const active = activeCuisine === tag;
-                return (
-                  <Pressable
-                    key={tag}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      setActiveCuisine(tag);
-                    }}
-                    style={({ pressed }) => ({
-                      backgroundColor: active ? palette.bgSoft : "transparent",
-                      borderColor: active ? palette.textSecondary : palette.border,
-                      borderRadius: radii.pill,
-                      borderWidth: 1,
-                      opacity: pressed ? 0.8 : 1,
-                      paddingHorizontal: spacing[2.5],
-                      paddingVertical: spacing[1],
-                    })}
-                  >
-                    <AppText
-                      variant="micro"
-                      style={{
-                        color: active ? palette.text : palette.textMuted,
-                        fontWeight: active ? "700" : "500",
-                      }}
-                    >
-                      {tag}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
+              {["All", ...cuisines].map((tag) => (
+                <Chip
+                  key={tag}
+                  label={tag}
+                  selected={activeCuisine === tag}
+                  onPress={() => setActiveCuisine(tag)}
+                />
+              ))}
             </ScrollView>
           ) : null}
 
@@ -409,15 +363,19 @@ export function FoodDirectorySection({
                             </AppText>
                           </View>
                         ) : null}
-                        <AppText
-                          variant="micro"
-                          style={{
-                            color: stall.isOpen ? palette.success : palette.textMuted,
-                            fontWeight: "600",
-                          }}
-                        >
-                          {stall.isOpen ? "Open now" : "Closed"}
-                        </AppText>
+                        {openByStallId.has(stall.id) ? (
+                          <AppText
+                            variant="micro"
+                            style={{
+                              color: openByStallId.get(stall.id)
+                                ? palette.success
+                                : palette.textMuted,
+                              fontWeight: "600",
+                            }}
+                          >
+                            {openByStallId.get(stall.id) ? "Open now" : "Closed"}
+                          </AppText>
+                        ) : null}
                       </View>
                     </View>
                     <AppSymbol

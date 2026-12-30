@@ -2,7 +2,7 @@ import { View } from "react-native";
 
 import { formatDietaryFlag, orderDietaryFlags } from "@/features/detail/dietaryLabels";
 import { useHungryTheme } from "@/theme";
-import { AppText } from "../ui";
+import { Badge } from "../ui";
 
 interface DietaryFlagChipsProps {
   flags: readonly string[];
@@ -10,9 +10,9 @@ interface DietaryFlagChipsProps {
   detailByFlag?: Record<string, string>;
 }
 
-/** Labelled dietary chips; halal is styled apart because it decides who can eat here. */
+/** Labelled dietary needs; halal is green because it decides who can eat here. */
 export function DietaryFlagChips({ flags, detailByFlag }: DietaryFlagChipsProps) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { spacing } = useHungryTheme();
   const ordered = orderDietaryFlags(flags);
   if (ordered.length === 0) return null;
   return (
@@ -22,34 +22,15 @@ export function DietaryFlagChips({ flags, detailByFlag }: DietaryFlagChipsProps)
       style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
     >
       {ordered.map((flag) => {
-        const isHalal = flag === "halal";
         const detail = detailByFlag?.[flag];
         const label = detail ? `${formatDietaryFlag(flag)} · ${detail}` : formatDietaryFlag(flag);
         return (
-          <View
+          <Badge
             key={flag}
-            accessible
-            accessibilityRole="text"
+            label={label}
             accessibilityLabel={label}
-            style={{
-              backgroundColor: isHalal ? palette.successSoft : palette.surface,
-              borderColor: isHalal ? palette.success : palette.border,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              paddingHorizontal: spacing[3],
-              paddingVertical: spacing[1],
-            }}
-          >
-            <AppText
-              variant="micro"
-              style={{
-                color: isHalal ? palette.successText : palette.text,
-                fontWeight: isHalal ? "800" : "600",
-              }}
-            >
-              {label}
-            </AppText>
-          </View>
+            tone={flag === "halal" ? "success" : "neutral"}
+          />
         );
       })}
     </View>

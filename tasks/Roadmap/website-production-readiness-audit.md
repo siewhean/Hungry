@@ -160,6 +160,7 @@ All P0 blockers resolved. All static predeploy gates pass.
 | `/portfolio/[id]` | Public share preview | Public | No | No (noindex) | get_public_portfolio RPC (public lists only) | Medium | Uncached so private lists disappear at once |
 | `/post/[id]` | Public share preview | Public | No | No (noindex) | None (opens the app) | Low | Fallback for shared post links without the app |
 | `/user/[id]` | Public share preview | Public | No | No (noindex) | public_profiles (RLS: public accounts only) | Low | Uncached so a profile made private disappears at once |
+| `/user/[id]/portfolio` | Public share preview of a Food Portfolio | Public | No | No (noindex) | public_profiles (RLS: public accounts only) | Low | Opens the app on the shared food; shows the name and counts only, no rankings |
 | `/u/[handle]` | Public share preview | Public | No | No (noindex) | public_profiles (RLS: public accounts only) | Low | Public handle profile preview |
 | `/privacy` | Public legal | Public | No | Yes | Legal copy | Medium | Keep provider claims accurate |
 | `/singapore` | Public SEO | Public | No | Yes | Static Singapore index | Low | Keep public and cached |

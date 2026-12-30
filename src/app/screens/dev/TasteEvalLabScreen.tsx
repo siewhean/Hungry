@@ -12,7 +12,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { AccessibleImage } from "@/components/ui";
+import { AccessibleImage, Badge, Chip } from "@/components/ui";
 import { StandardText as Text } from "@/components/ui/AppText";
 
 import { TasteRadar } from "@/components/profile/TasteRadar";
@@ -186,20 +186,14 @@ export function TasteEvalLabScreen({
 
           <Text style={styles.label}>Test length</Text>
           <View style={styles.chipRow}>
-            {([30, 50] as const).map((len) => {
-              const active = selectedLength === len;
-              return (
-                <Pressable
-                  key={len}
-                  onPress={() => setSelectedLength(len)}
-                  style={[styles.chip, active && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {len === 30 ? "30 Dishes (~90s · Recommended)" : "50 Dishes (Deep Test)"}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {([30, 50] as const).map((len) => (
+              <Chip
+                key={len}
+                label={len === 30 ? "30 Dishes (~90s · Recommended)" : "50 Dishes (Deep Test)"}
+                selected={selectedLength === len}
+                onPress={() => setSelectedLength(len)}
+              />
+            ))}
           </View>
 
           <Text style={styles.label}>Your name or nickname (optional)</Text>
@@ -213,20 +207,14 @@ export function TasteEvalLabScreen({
 
           <Text style={styles.label}>Hard dietary requirements</Text>
           <View style={styles.chipRow}>
-            {DIETARY_OPTIONS.map((opt) => {
-              const active = selectedFlags.includes(opt.flag);
-              return (
-                <Pressable
-                  key={opt.flag}
-                  onPress={() => toggleFlag(opt.flag)}
-                  style={[styles.chip, active && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {DIETARY_OPTIONS.map((opt) => (
+              <Chip
+                key={opt.flag}
+                label={opt.label}
+                selected={selectedFlags.includes(opt.flag)}
+                onPress={() => toggleFlag(opt.flag)}
+              />
+            ))}
           </View>
 
           {/* Safe-pool status banner */}
@@ -305,7 +293,7 @@ export function TasteEvalLabScreen({
               <Text style={styles.progressText}>
                 Dish {q.questionIndex} of {q.totalQuestions}
               </Text>
-              <Text style={styles.phasePill}>{phaseLabel}</Text>
+              <Badge label={phaseLabel} tone="orange" />
             </View>
 
             <View style={styles.progressTrack}>
@@ -418,15 +406,12 @@ export function TasteEvalLabScreen({
           </Text>
           <View style={styles.chipRow}>
             {[1, 2, 3, 4, 5].map((score) => (
-              <Pressable
+              <Chip
                 key={score}
+                label={String(score)}
+                selected={tailoringRating === score}
                 onPress={() => setTailoringRating(score)}
-                style={[styles.chip, tailoringRating === score && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, tailoringRating === score && styles.chipTextActive]}>
-                  {score}
-                </Text>
-              </Pressable>
+              />
             ))}
           </View>
 
@@ -436,26 +421,20 @@ export function TasteEvalLabScreen({
           <View style={styles.chipRow}>
             {reveal.lateDishes
               .filter((x) => !x.isControl)
-              .map(({ dish }) => {
-                const flagged = offTargetIds.includes(dish.id);
-                return (
-                  <Pressable
-                    key={dish.id}
-                    onPress={() =>
-                      setOffTargetIds((prev) =>
-                        prev.includes(dish.id)
-                          ? prev.filter((id) => id !== dish.id)
-                          : [...prev, dish.id],
-                      )
-                    }
-                    style={[styles.chip, flagged && styles.chipDanger]}
-                  >
-                    <Text style={[styles.chipText, flagged && styles.chipTextActive]}>
-                      {dish.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              .map(({ dish }) => (
+                <Chip
+                  key={dish.id}
+                  label={dish.name}
+                  selected={offTargetIds.includes(dish.id)}
+                  onPress={() =>
+                    setOffTargetIds((prev) =>
+                      prev.includes(dish.id)
+                        ? prev.filter((id) => id !== dish.id)
+                        : [...prev, dish.id],
+                    )
+                  }
+                />
+              ))}
           </View>
 
           <Pressable
@@ -531,19 +510,7 @@ function createStyles({ palette, radii, spacing, opacity }: HungryTheme) {
       color: palette.text,
       backgroundColor: palette.surface,
     },
-    chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing[2], marginTop: spacing[1] },
-    chip: {
-      paddingHorizontal: spacing[3],
-      paddingVertical: spacing[2],
-      borderRadius: radii.pill,
-      borderWidth: 1,
-      borderColor: palette.border,
-      backgroundColor: palette.surface,
-    },
-    chipActive: { backgroundColor: palette.orangeControl, borderColor: palette.orangeControl },
-    chipDanger: { backgroundColor: palette.destructive, borderColor: palette.destructive },
-    chipText: { fontSize: 13, fontWeight: "600", color: palette.text },
-    chipTextActive: { color: palette.textOnPrimary },
+    chipRow: { columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" },
     okBanner: {
       marginTop: spacing[3],
       padding: spacing[3],
@@ -595,15 +562,6 @@ function createStyles({ palette, radii, spacing, opacity }: HungryTheme) {
       alignItems: "center",
     },
     progressText: { fontSize: 14, fontWeight: "700", color: palette.text },
-    phasePill: {
-      fontSize: 12,
-      fontWeight: "700",
-      color: palette.orangeText,
-      backgroundColor: palette.orangeLight,
-      paddingHorizontal: spacing[2.5],
-      paddingVertical: spacing[1],
-      borderRadius: radii.md,
-    },
     progressTrack: {
       height: spacing[1.5],
       backgroundColor: palette.bgSoft,

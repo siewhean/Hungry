@@ -40,6 +40,8 @@ export type ParamKey =
   | "publicHandle"
   | "tasteCompare"
   | "placePeople"
+  | "foodRanking"
+  | "rankFood"
   | "weeklyRecap";
 
 export interface ScreenRow {
@@ -644,6 +646,26 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     expect: /People here/,
   },
   {
+    name: "FoodRankingScreen",
+    file: "src/app/screens/profile/FoodRankingScreen.tsx",
+    scenario: "user",
+    params: "foodRanking",
+    expect: /Food Portfolio/,
+  },
+  {
+    name: "RankFoodScreen",
+    file: "src/app/screens/profile/RankFoodScreen.tsx",
+    scenario: "user",
+    params: "rankFood",
+    expect: /Rank your laksa/,
+  },
+  {
+    name: "RankingStyleScreen",
+    file: "src/app/screens/profile/RankingStyleScreen.tsx",
+    scenario: "user",
+    expect: /New ranking style/,
+  },
+  {
     name: "ListsHomeScreen",
     file: "src/app/screens/profile/ListsHomeScreen.tsx",
     scenario: "user",
@@ -836,12 +858,6 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     file: "src/app/screens/wheel/WheelLobbyScreen.tsx",
     scenario: "user",
     expect: /Hungry Wheel/,
-  },
-  {
-    name: "WheelSpinScreen",
-    file: "src/app/screens/wheel/WheelSpinScreen.tsx",
-    scenario: "user",
-    expect: /This wheel has ended/,
   },
   {
     name: "TasteEvalLabScreen",

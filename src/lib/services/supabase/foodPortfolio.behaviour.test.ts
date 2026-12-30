@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test, { before, beforeEach } from "node:test";
 
+import { biteToStallPost } from "@/lib/services/postTransforms";
 import { installFakeSupabase } from "@/test/supabase/appClient";
 
 const { fake, auth } = installFakeSupabase();
@@ -278,4 +279,13 @@ test("the review behind an entry is null once the review is gone; signed out rea
   fake.queries.length = 0;
   assert.equal(await service.foodPortfolio.getReviewForEntry(POST_B), null);
   assert.equal(fake.queries.length, 0);
+});
+
+test("a post read by id says when it is Only me, so its page can show the lock", async () => {
+  fake.rpc.get_post_by_id = () => ({ data: [postRow(POST_A, { visibility: "private" })] });
+  const onlyMe = await service.social.getPostById(POST_A);
+  assert.equal(onlyMe?.visibility, "private");
+  assert.equal(biteToStallPost(onlyMe!).visibility, "private");
+  fake.rpc.get_post_by_id = () => ({ data: [postRow(POST_A, { visibility: "public" })] });
+  assert.equal(biteToStallPost((await service.social.getPostById(POST_A))!).visibility, "public");
 });

@@ -66,3 +66,16 @@ test("the weekly goal card shows the streak and its rest weeks", async () => {
   assert.ok(view.findByText("4-week streak"));
   assert.ok(view.findByText("1 rest week saved for a busy week"));
 });
+
+test("the first goal milestone reads 1 week, not 1 weeks", async () => {
+  const now = SUNDAY;
+  const view = await render(
+    createElement(WeeklyGoalCard, {
+      progress: computeWeeklyGoal([], now),
+      streak: computeWeeklyStreak([], now),
+      celebrating: false,
+      reduceMotion: true,
+    }),
+  );
+  assert.match(view.text(), /First goal met \(1 week\)/);
+});

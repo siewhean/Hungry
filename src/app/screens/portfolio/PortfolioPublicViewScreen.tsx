@@ -5,7 +5,9 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
+import { ReportListSheet } from "@/components/portfolio";
 import { AccessibleImage, AppText, Button, Card, Skeleton } from "@/components/ui";
+import { Flag } from "@/components/ui/appSymbolIcons";
 import { webShareUrl } from "@/constants/links";
 import { runListMutation } from "@/features/checklistPortfolio/runListMutation";
 import { buildMapsSearchUrl } from "@/features/detail/stallLocation";
@@ -31,6 +33,7 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
   const unfollowPortfolio = usePortfolioStore((state) => state.unfollowPortfolio);
   const checkFollowStatus = usePortfolioStore((state) => state.checkFollowStatus);
   const refreshPortfolio = usePortfolioStore((state) => state.refreshPortfolio);
+  const flagPortfolio = usePortfolioStore((state) => state.flagPortfolio);
   const storeOwnerId = usePortfolioStore(
     (state) => state.portfolios.find((entry) => entry.id === portfolioId)?.ownerId,
   );
@@ -43,6 +46,8 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
   // A network error is not "private now": only a confirmed miss says so, and errors can retry.
   const [loadState, setLoadState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [reloadKey, setReloadKey] = useState(0);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
   const isFollowing = follows[portfolioId] === true;
   const ownerId = portfolio?.ownerId ?? storeOwnerId;
   const isOwner = Boolean(ownerId) && ownerId === profileId;
@@ -50,6 +55,8 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     let mounted = true;
+    // A link to another list can reuse this page: the last list must not stay on screen.
+    setPortfolio(null);
     setLoadState("loading");
     void getHungryService()
       .portfolio.getPublicPortfolio(portfolioId)
@@ -106,6 +113,16 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
       return;
     }
     void saveList();
+  };
+
+  const handleReport = () => {
+    // Reports are tied to an account, so a guest signs in first and comes back to this list.
+    if (!isAuthenticated) {
+      setReturnRoute({ name: "PortfolioPublicView", params: { portfolioId } });
+      navigation.navigate("AuthStack", { screen: "Login" });
+      return;
+    }
+    setReportOpen(true);
   };
 
   return (
@@ -237,11 +254,24 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
                 Your list
               </AppText>
             ) : (
-              <Button
-                label={isFollowing ? "Saved" : "Save this list"}
-                variant={isFollowing ? "secondary" : "primary"}
-                onPress={handleFollow}
-              />
+              <>
+                <Button
+                  label={isFollowing ? "Saved" : "Save this list"}
+                  variant={isFollowing ? "secondary" : "primary"}
+                  onPress={handleFollow}
+                />
+                <Button
+                  label="Report"
+                  size="sm"
+                  fullWidth={false}
+                  variant="ghost"
+                  accessibilityLabel="Report this list"
+                  leftIcon={
+                    <AppSymbol name="flag" fallback={Flag} size={16} color={palette.text} />
+                  }
+                  onPress={handleReport}
+                />
+              </>
             )}
           </Card>
 
@@ -286,16 +316,22 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
                   />
                 )}
                 <View style={{ flex: 1, gap: 2 }}>
-                  <AppText variant="bodyBold" numberOfLines={1}>
-                    {portfolio.type === "ranking" ? `#${index + 1} ` : ""}
-                    {item.name}
-                    {item.score !== undefined ? ` · ${item.score}/10` : ""}
-                  </AppText>
+                  {/* The score sits beside the name, so a long dish name never cuts it off. */}
+                  <View style={{ flexDirection: "row", gap: spacing[2] }}>
+                    <AppText variant="bodyBold" numberOfLines={2} style={{ flex: 1 }}>
+                      {portfolio.type === "ranking" ? `#${index + 1} ` : ""}
+                      {item.name}
+                    </AppText>
+                    {item.score !== undefined ? (
+                      <AppText variant="bodyBold">{`${item.score}/10`}</AppText>
+                    ) : null}
+                  </View>
                   {item.itemType === "dish" ? (
                     <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
                       {[
                         item.stallName,
-                        item.price !== undefined ? `S$${item.price.toFixed(2)}` : null,
+                        // An unknown price comes back as 0: left out, never "S$0.00".
+                        item.price ? `S$${item.price.toFixed(2)}` : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -324,6 +360,23 @@ export function PortfolioPublicViewScreen({ navigation, route }: Props) {
           ))}
         </>
       )}
+
+      <ReportListSheet
+        visible={reportOpen}
+        isSending={isReporting}
+        onClose={() => setReportOpen(false)}
+        onSubmit={(reason, reportDetails) => {
+          setIsReporting(true);
+          void runListMutation(() => flagPortfolio(portfolioId, reason, reportDetails), {
+            success: "Thanks. We'll review this list.",
+            failure: "Couldn't send the report.",
+          })
+            .then((sent) => {
+              if (sent) setReportOpen(false);
+            })
+            .finally(() => setIsReporting(false));
+        }}
+      />
     </ScrollView>
   );
 }

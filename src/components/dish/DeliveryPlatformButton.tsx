@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { OpenExternalSymbol } from "./dishSymbols";
 import { BRAND_COLORS } from "@/constants/brandColors";
@@ -6,7 +6,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { openTrustedDeliveryUrl } from "@/lib/security/safeLinking";
 import type { DeliveryLink } from "@/types/domain";
 import { useHungryTheme } from "@/theme";
-import { AppText } from "../ui";
+import { AppText, Chip } from "../ui";
 import { DeliveryBrandLogo, hasDeliveryBrandLogo } from "./DeliveryBrandLogo";
 
 interface DeliveryPlatformButtonProps {
@@ -22,7 +22,7 @@ const BRANDS: Record<string, { label: string; color: string }> = {
 };
 
 export function DeliveryPlatformButton({ link, dishId, venueId }: DeliveryPlatformButtonProps) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { palette } = useHungryTheme();
   const brand = BRANDS[link.platform];
   const label = brand?.label ?? link.platform;
 
@@ -36,48 +36,28 @@ export function DeliveryPlatformButton({ link, dishId, venueId }: DeliveryPlatfo
     await openTrustedDeliveryUrl(link.platform, link.nativeUrl, link.webUrl);
   };
 
-  // A quiet outlined pill: delivery apps never outshout the page's own actions.
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Chip
+      label={label}
       accessibilityLabel={`Order on ${label}`}
-      onPress={handlePress}
-      style={({ pressed }) => [
-        styles.chip,
-        {
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
-          borderRadius: radii.pill,
-          opacity: pressed ? 0.8 : 1,
-          paddingHorizontal: spacing[3],
-        },
-      ]}
-    >
-      {hasDeliveryBrandLogo(link.platform) ? (
-        <DeliveryBrandLogo
-          platform={link.platform}
-          color={brand?.color ?? palette.text}
-          size={16}
-        />
-      ) : (
-        <View style={[styles.dot, { backgroundColor: brand?.color ?? palette.textMuted }]} />
-      )}
-      <AppText variant="bodySmallBold" numberOfLines={1}>
-        {label}
-      </AppText>
-      <OpenExternalSymbol size={14} color={palette.textSecondary} />
-    </Pressable>
+      leftIcon={
+        hasDeliveryBrandLogo(link.platform) ? (
+          <DeliveryBrandLogo
+            platform={link.platform}
+            color={brand?.color ?? palette.text}
+            size={16}
+          />
+        ) : (
+          <View style={[styles.dot, { backgroundColor: brand?.color ?? palette.textMuted }]} />
+        )
+      }
+      rightIcon={<OpenExternalSymbol size={14} color={palette.textSecondary} />}
+      onPress={() => void handlePress()}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  chip: {
-    alignItems: "center",
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 44,
-  },
   dot: {
     borderRadius: 5,
     height: 10,
@@ -99,7 +79,7 @@ export function DeliveryButtonRow({
   if (links.length === 0) return null;
   return (
     <View style={{ gap: spacing[2] }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
         {links.map((link) => (
           <DeliveryPlatformButton
             key={`${link.platform}:${link.webUrl}`}

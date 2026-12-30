@@ -52,6 +52,7 @@ import {
   LockKeyhole,
   LogOut,
   Mail,
+  LoaderPinwheel,
   MailCheck,
   Map,
   MapPin,
@@ -189,6 +190,10 @@ const APP_SYMBOLS = {
   // Saved page
   /** A saved dish or stall on the Saved page: the filled bookmark (`saved` is the heart). */
   savedMark: { ios: "bookmark.fill", lucide: Bookmark, filled: true },
+  /** The Hungry Wheel. */
+  wheel: { ios: "fanblades", lucide: LoaderPinwheel },
+  /** Not saved yet: the outline. */
+  saveMark: { ios: "bookmark", lucide: Bookmark },
   tried: { ios: "checkmark.circle", lucide: CircleCheck },
   triedFilled: { ios: "checkmark.circle.fill", lucide: CircleCheck },
   emptyCheckbox: { ios: "circle", lucide: Circle },

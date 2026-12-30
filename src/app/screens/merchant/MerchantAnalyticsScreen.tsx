@@ -13,7 +13,15 @@ import {
   X,
 } from "@/components/ui/appSymbolIcons";
 
-import { AppSymbol, AppText, Screen, FilterChipRail, Skeleton, EmptyState } from "@/components/ui";
+import {
+  AppSymbol,
+  AppText,
+  Badge,
+  Screen,
+  FilterChipRail,
+  Skeleton,
+  EmptyState,
+} from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { useMerchantStore, getActiveOutlet } from "@/store/useMerchantStore";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -23,6 +31,7 @@ import {
   formatAverageRating,
   formatRatingChange,
   formatReviewCountLabel,
+  getMetricDelta,
 } from "@/features/merchant/merchantReadiness";
 import { trackMerchantEvent } from "@/features/merchant/merchantTracking";
 import { DailyBarChart } from "@/components/merchant/DailyBarChart";
@@ -40,18 +49,6 @@ const ANALYTICS_RANGE_OPTIONS: { id: AnalyticsRange; label: string }[] = [
   { id: "7d", label: "7 days" },
   { id: "30d", label: "30 days" },
 ];
-
-function formatDelta(current: number, previous: number) {
-  if (previous <= 0) {
-    return current > 0 ? "New" : "0%";
-  }
-
-  const change = ((current - previous) / previous) * 100;
-  const value = Math.abs(change).toFixed(0);
-  if (change > 0) return `+${value}%`;
-  if (change < 0) return `-${value}%`;
-  return "0%";
-}
 
 function formatSaveRate(saves: number, profileVisits: number) {
   if (profileVisits <= 0) return "0% save rate";
@@ -197,9 +194,9 @@ export function MerchantAnalyticsScreen() {
       <Screen title={SCREEN_TITLE} showBack={false}>
         <View style={{ gap: spacing[4] }}>
           <View style={{ flexDirection: "row", gap: spacing[2] }}>
-            <Skeleton height={32} width={80} borderRadius={radii.pill} />
-            <Skeleton height={32} width={80} borderRadius={radii.pill} />
-            <Skeleton height={32} width={80} borderRadius={radii.pill} />
+            <Skeleton height={34} width={80} borderRadius={radii.pill} />
+            <Skeleton height={34} width={80} borderRadius={radii.pill} />
+            <Skeleton height={34} width={80} borderRadius={radii.pill} />
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[3] }}>
             <Skeleton height={100} width="47%" borderRadius={componentRadii.card} />
@@ -265,16 +262,21 @@ export function MerchantAnalyticsScreen() {
             <MetricCard
               label="Profile visits"
               value={formatCount(analytics.profileVisits)}
-              trend={formatDelta(
-                analytics.profileVisits,
-                analytics.previousPeriodComparison.profileVisits,
-              )}
+              trend={
+                getMetricDelta(
+                  analytics.profileVisits,
+                  analytics.previousPeriodComparison.profileVisits,
+                ).label
+              }
               icon={<AppSymbol name="person.2" fallback={Users} size={16} color={palette.orange} />}
             />
             <MetricCard
               label="Menu views"
               value={formatCount(analytics.menuViews)}
-              trend={formatDelta(analytics.menuViews, analytics.previousPeriodComparison.menuViews)}
+              trend={
+                getMetricDelta(analytics.menuViews, analytics.previousPeriodComparison.menuViews)
+                  .label
+              }
               icon={
                 <AppSymbol name="chart.bar" fallback={BarChart3} size={16} color={palette.info} />
               }
@@ -468,32 +470,7 @@ export function MerchantAnalyticsScreen() {
                 </AppText>
               ) : null}
               {analytics.customerTasteTags.map((tagObj) => (
-                <View
-                  key={tagObj.tag}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    backgroundColor: palette.bgSoft,
-                    paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[2],
-                    borderRadius: radii.pill,
-                    gap: spacing[2],
-                  }}
-                >
-                  <AppText variant="bodySmallBold">{tagObj.tag}</AppText>
-                  <View
-                    style={{
-                      backgroundColor: palette.surface,
-                      paddingHorizontal: 6,
-                      paddingVertical: 2,
-                      borderRadius: radii.pill,
-                    }}
-                  >
-                    <AppText variant="micro" tone="muted">
-                      {tagObj.count}
-                    </AppText>
-                  </View>
-                </View>
+                <Badge key={tagObj.tag} label={`${tagObj.tag} · ${tagObj.count}`} />
               ))}
             </View>
           </View>

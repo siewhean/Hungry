@@ -1,9 +1,11 @@
+import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { ContentReportTargetType } from "@/lib/services/types";
 import { useSessionStore } from "@/store/useSessionStore";
+import { useSocialStore } from "@/store/useSocialStore";
 import { useUIStore, type SafetyReportReason } from "@/store/useUIStore";
 
 type ContentSafetyTarget = {
@@ -32,6 +34,31 @@ const hiddenPostIds = new Set<string>();
 /** Auth user ids the viewer has blocked (hydrated from the server, plus new blocks). */
 const blockedAuthorIds = new Set<string>();
 
+/** Counts changes to the two sets above, so a list already on screen can filter itself again. */
+let safetyVersion = 0;
+const safetyListeners = new Set<() => void>();
+
+function safetyChanged(): void {
+  safetyVersion += 1;
+  safetyListeners.forEach((listener) => listener());
+}
+
+function subscribeSafety(listener: () => void): () => void {
+  safetyListeners.add(listener);
+  return () => {
+    safetyListeners.delete(listener);
+  };
+}
+
+/** Re-renders a list when someone is blocked or unblocked, or a post is hidden or shown again. */
+export function useSafetyVersion(): number {
+  return useSyncExternalStore(
+    subscribeSafety,
+    () => safetyVersion,
+    () => safetyVersion,
+  );
+}
+
 export function targetAuthorKey(authorName: string): string {
   return authorName.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 80);
 }
@@ -43,6 +70,7 @@ export function getHiddenPostIdsForSession(): ReadonlySet<string> {
 /** A post the viewer deleted: every surface that honours session hides drops it at once. */
 export function markPostRemovedForSession(postId: string): void {
   hiddenPostIds.add(postId);
+  safetyChanged();
 }
 
 export function getBlockedAuthorIdsForSession(): ReadonlySet<string> {
@@ -53,6 +81,7 @@ export function getBlockedAuthorIdsForSession(): ReadonlySet<string> {
 export function clearCommunitySafetySessionState(): void {
   hiddenPostIds.clear();
   blockedAuthorIds.clear();
+  safetyChanged();
 }
 
 function normalizeAuthorId(authorId?: string | null): string | undefined {
@@ -67,10 +96,12 @@ function normalizeAuthorId(authorId?: string | null): string | undefined {
 export async function loadBlockedAuthorsForSession(): Promise<ReadonlySet<string>> {
   try {
     const blockedUsers = await getHungryService().communitySafety.getBlockedUsers();
+    const knownBefore = blockedAuthorIds.size;
     blockedUsers.forEach((entry) => {
       const blockedUserId = normalizeAuthorId(entry.blockedUserId);
       if (blockedUserId) blockedAuthorIds.add(blockedUserId);
     });
+    if (blockedAuthorIds.size !== knownBefore) safetyChanged();
   } catch {
     // Keep whatever this session already knows.
   }
@@ -81,6 +112,7 @@ export async function loadBlockedAuthorsForSession(): Promise<ReadonlySet<string
 export async function unblockUserForSession(blockedUserId: string): Promise<void> {
   await getHungryService().communitySafety.unblockUser(blockedUserId);
   blockedAuthorIds.delete(blockedUserId);
+  safetyChanged();
   trackAnalyticsEvent("user_unblocked", { targetId: blockedUserId });
 }
 
@@ -88,6 +120,7 @@ export async function unblockUserForSession(blockedUserId: string): Promise<void
 export async function unhidePostForSession(postId: string): Promise<void> {
   await getHungryService().communitySafety.unhidePost(postId);
   hiddenPostIds.delete(postId);
+  safetyChanged();
   trackAnalyticsEvent("post_unhidden", { targetId: postId });
 }
 
@@ -119,6 +152,7 @@ function reportContent(target: ContentSafetyTarget, reason: SafetyReportReason):
       // A reported review disappears for the reporter right away; the server hides it on reload.
       if (target.targetType === "review") {
         hiddenPostIds.add(target.targetId);
+        safetyChanged();
         target.onHidden?.(target.targetId);
       }
       trackAnalyticsEvent("content_report_submitted", {
@@ -133,6 +167,15 @@ function reportContent(target: ContentSafetyTarget, reason: SafetyReportReason):
     });
 }
 
+/** What a block changes on this device: their content is filtered, and the follow it ended is off. */
+function noteAuthorBlocked(blockedAuthorId: string): void {
+  blockedAuthorIds.add(blockedAuthorId);
+  const social = useSocialStore.getState();
+  social.setFollowedUserId(blockedAuthorId, false);
+  social.setFollowRequested(blockedAuthorId, false);
+  safetyChanged();
+}
+
 function blockAuthor(
   target: Pick<ContentSafetyTarget, "targetType" | "targetId" | "onBlocked" | "authorName">,
   blockedAuthorId: string,
@@ -143,7 +186,7 @@ function blockAuthor(
       reason: `user_blocked_${target.targetType}_author`,
     })
     .then(() => {
-      blockedAuthorIds.add(blockedAuthorId);
+      noteAuthorBlocked(blockedAuthorId);
       target.onBlocked?.(blockedAuthorId);
       trackAnalyticsEvent("user_blocked", {
         targetType: `${target.targetType}_author`,
@@ -164,6 +207,7 @@ function hidePost(target: ContentSafetyTarget): void {
     .communitySafety.hidePost(postId, "hidden_from_content_safety_menu")
     .then(() => {
       hiddenPostIds.add(postId);
+      safetyChanged();
       target.onHidden?.(postId);
       trackAnalyticsEvent("post_hidden", {
         targetType: target.targetType,
@@ -260,6 +304,7 @@ export function promptReportReview(target: ReviewSafetyTarget): void {
             .then(() => {
               // The reporter stops seeing the review right away; the server hides it on reload.
               hiddenPostIds.add(target.reviewId);
+              safetyChanged();
               target.onHidden?.(target.reviewId);
               trackAnalyticsEvent("content_report_submitted", {
                 targetType: "review",
@@ -327,7 +372,7 @@ export function promptBlockReviewAuthor(target: ReviewSafetyTarget): void {
               reason: "user_blocked_from_review",
             })
             .then(() => {
-              blockedAuthorIds.add(blockedAuthorId);
+              noteAuthorBlocked(blockedAuthorId);
               target.onBlocked?.(blockedAuthorId);
               trackAnalyticsEvent("user_blocked", {
                 targetType: "review_author",

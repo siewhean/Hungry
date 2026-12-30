@@ -1056,7 +1056,7 @@ function rawLogit(weights: Record<string, number>, features: Record<string, numb
   return z;
 }
 
-function normalizeTokenKey(raw: string): string {
+export function normalizeTokenKey(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
   for (const rule of CULINARY_TOKEN_RULES) {
     if (rule.key === trimmed || rule.pattern.test(trimmed)) {

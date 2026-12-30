@@ -8,7 +8,6 @@ import test from "node:test";
 import { createRootLinking } from "@/app/navigation/linking";
 import { webShareUrl } from "@/constants/links";
 import { PROFILE_BIO_MAX_LENGTH } from "@/features/profile/profileBio";
-import { pickSurpriseCandidate, SURPRISE_NEAREST_POOL } from "@/features/wheel/surprisePick";
 import { hungryService } from "@/lib/services/mock/mockService";
 
 const root = process.cwd();
@@ -115,13 +114,17 @@ test("21: Profile opens the Saved tab, which includes Tried and Lists", () => {
   );
   assert.doesNotMatch(home, /label="Lists"|label="Collections"/);
   const saved = read("src/app/screens/profile/FavouritesScreen.tsx");
-  // The Lists section is part of Saved and offers shared lists, not a second Saved page.
+  // Lists is part of Saved: yours, followed, shared and in progress, not a second Saved page.
   assert.match(
     saved,
     /value: "saved", label: "Saved"[\s\S]*value: "tried", label: "Tried"[\s\S]*value: "lists", label: "Lists"/,
   );
   assert.match(saved, /<ZoneStarterLists/);
-  assert.match(saved, /openListsScreen\("PortfoliosHome"\)/);
+  assert.match(saved, /<SavedListsSection/);
+  assert.match(
+    read("src/app/screens/profile/SavedListsSection.tsx"),
+    /mine: "Yours",\s*following: "Following",\s*shared: "Shared",\s*progress: "Progress"/,
+  );
   assert.doesNotMatch(saved, /label="Search all saved"|label="All lists"/);
   assert.doesNotMatch(saved, /navigate\("Collections"\)/);
   const lists = read("src/app/screens/profile/ListsHomeScreen.tsx");
@@ -135,32 +138,4 @@ test("21: Profile opens the Saved tab, which includes Tried and Lists", () => {
   );
   // Saved > Stalls lists saved stalls (STALL-1), fetched in 50-id batches (SAVED-V2).
   assert.match(read("src/features/saved/useSavedStalls.ts"), /loadVenuesByIds\(ids\)/);
-});
-
-test("22: Surprise me picks among the closest stalls only when location is in use", () => {
-  const near = { latitude: 1.3, longitude: 103.8 };
-  const candidates = Array.from({ length: SURPRISE_NEAREST_POOL + 4 }, (_, index) => ({
-    item: `stall-${index}`,
-    coordinate: { latitude: near.latitude + index * 0.01, longitude: near.longitude },
-  }));
-  const reversed = [...candidates].reverse();
-  // random() just under 1 takes the last of the pool: the 8th closest, not the farthest.
-  assert.equal(
-    pickSurpriseCandidate(reversed, near, () => 0.999),
-    `stall-${SURPRISE_NEAREST_POOL - 1}`,
-  );
-  assert.equal(
-    pickSurpriseCandidate(reversed, near, () => 0),
-    "stall-0",
-  );
-  // No location: uniform over every stall, as before.
-  assert.equal(
-    pickSurpriseCandidate(reversed, undefined, () => 0),
-    `stall-${SURPRISE_NEAREST_POOL + 3}`,
-  );
-  assert.equal(pickSurpriseCandidate([], near), undefined);
-
-  const sheet = read("src/app/screens/wheel/WheelEntryAddSheet.tsx");
-  assert.match(sheet, /const usesLocation = locationPermission === "granted";/);
-  assert.doesNotMatch(sheet, /nearby/i);
 });

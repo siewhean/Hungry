@@ -23,6 +23,7 @@ import {
   AppText,
   Avatar,
   Button,
+  Chip,
   EmptyState,
   PressableScale,
   SegmentedPillControl,
@@ -54,6 +55,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
 import { OwnReviewMenuButton, useOwnReviewEditor } from "@/features/profile/useOwnReviewEditor";
+import { getReviewWriteCount } from "@/features/review/reviewWrites";
 import { profileShareUrl, shareProfileLink } from "@/features/share/profileShare";
 import { biteToStallPost } from "@/lib/services/postTransforms";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
@@ -387,11 +389,12 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
   }, [profilePosts]);
 
   // Own reviews come from the reviews read, not reviewedDishIds (which also holds "tried" taps).
-  // Refetched on focus only when stale, or when a review was added or removed since the last read.
+  // Refetched on focus only when stale, or when a review was added, edited or removed (on any page)
+  // since the last read.
   const reviewedDishKey = profile.reviewedDishIds.join(",");
   useEffect(() => {
     if (!hasAccountProfile || !isFocused) return;
-    const loadKey = `${profile.id}:${reviewedDishKey}:${ownReviewsReloadKey}`;
+    const loadKey = `${profile.id}:${reviewedDishKey}:${ownReviewsReloadKey}:${getReviewWriteCount()}`;
     const loaded = ownReviewsLoadedRef.current;
     if (loaded && loaded.key === loadKey && Date.now() - loaded.at < OWN_REVIEWS_STALE_MS) return;
     let isActive = true;
@@ -642,6 +645,8 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
       setProfileHandle(null);
       return;
     }
+    // Read again on return, so a handle saved in Edit profile shows.
+    if (!isFocused) return;
     let active = true;
     void getOwnProfileHandle(profile.id)
       .then((result) => {
@@ -651,7 +656,7 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
     return () => {
       active = false;
     };
-  }, [hasAccountProfile, profile.id]);
+  }, [hasAccountProfile, isFocused, profile.id]);
 
   const pinnedAchievementIds = usePassportStore((state) => state.pinnedAchievementIds);
   const achievementInput = useAchievementInput();
@@ -746,40 +751,26 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
 
   const pinnedMedalsStrip =
     pinnedAchievements.length > 0 ? (
-      <View style={{ gap: spacing[2] }} testID="profile-pinned-medals">
+      <View testID="profile-pinned-medals">
         <AppText variant="bodySmallBold" tone="secondary">
           Pinned medals
         </AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
           {pinnedAchievements.map((medal) => (
-            <Pressable
+            <Chip
               key={medal.id}
-              accessibilityRole="button"
+              label={`${medal.title} · Lv ${medal.level}`}
               accessibilityLabel={`${medal.title}, Level ${medal.level}`}
+              leftIcon={
+                <AchievementBadgeArt
+                  icon={medal.icon}
+                  level={medal.level}
+                  totalLevels={medal.totalLevels}
+                  size={20}
+                />
+              }
               onPress={() => rootNavigation.navigate("PassportScreen")}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: spacing[1.5],
-                opacity: pressed ? 0.85 : 1,
-                paddingHorizontal: spacing[2.5],
-                paddingVertical: spacing[1.5],
-              })}
-            >
-              <AchievementBadgeArt
-                icon={medal.icon}
-                level={medal.level}
-                totalLevels={medal.totalLevels}
-                size={26}
-              />
-              <AppText variant="micro" style={{ fontWeight: "700" }}>
-                {medal.title} · Lv {medal.level}
-              </AppText>
-            </Pressable>
+            />
           ))}
         </View>
       </View>
@@ -1096,36 +1087,21 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
                 gap: spacing[2],
               }}
             >
-              {gamificationEnabled ? <FoodCredBadge size="sm" /> : null}
+              {gamificationEnabled ? (
+                <FoodCredBadge
+                  size="sm"
+                  pillStyle={{ minHeight: componentSizes.chip, paddingHorizontal: spacing[3] }}
+                />
+              ) : null}
               {FEATURE_FLAGS.hungryPlusPaywallEnabled ? (
-                <PressableScale
-                  accessibilityRole="button"
+                <Chip
+                  label={isHungryPlusMember ? "Hungry+" : "Try Hungry+"}
                   accessibilityLabel={
                     isHungryPlusMember ? "Hungry+ member benefits" : "Explore Hungry+"
                   }
-                  haptic
-                  hitSlop={6}
+                  tone="action"
                   onPress={() => setQuickPlusVisible(true)}
-                  style={{
-                    backgroundColor: isHungryPlusMember
-                      ? palette.orangeControl
-                      : palette.orangeLight,
-                    borderRadius: radii.pill,
-                    justifyContent: "center",
-                    minHeight: 32,
-                    paddingHorizontal: spacing[3],
-                  }}
-                >
-                  <AppText
-                    variant="micro"
-                    style={{
-                      color: isHungryPlusMember ? palette.textOnPrimary : palette.orangeText,
-                      fontWeight: "700",
-                    }}
-                  >
-                    {isHungryPlusMember ? "Hungry+" : "Try Hungry+"}
-                  </AppText>
-                </PressableScale>
+                />
               ) : null}
             </View>
           ) : null}
@@ -1449,16 +1425,17 @@ export function ProfileHomeScreen({ navigation }: ProfileHomeProps) {
           </View>
         ) : null}
 
-        {stallSubmissions.length > 0 ? (
-          <Button
-            label="See my stall submissions"
-            variant="ghost"
-            size="sm"
-            fullWidth={false}
-            onPress={() => navigation.navigate("StallSubmissions")}
-            style={{ alignSelf: "flex-start", minHeight: 44 }}
-          />
-        ) : null}
+        {/* Always here: the submissions page is where a first stall is added too. */}
+        <Button
+          label={
+            stallSubmissions.length > 0 ? "See my stall submissions" : "Suggest a missing stall"
+          }
+          variant="ghost"
+          size="sm"
+          fullWidth={false}
+          onPress={() => navigation.navigate("StallSubmissions")}
+          style={{ alignSelf: "flex-start", minHeight: 44 }}
+        />
 
         <BottomSheetModal
           ref={shareSheetRef}

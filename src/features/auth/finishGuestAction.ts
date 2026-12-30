@@ -3,7 +3,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useAchievementTallyStore, type TriedDishFacts } from "@/store/useAchievementTallyStore";
-import { useProfileStore } from "@/store/useProfileStore";
+import { useProfileStore, type FavouriteDishInput } from "@/store/useProfileStore";
 import { useSocialStore } from "@/store/useSocialStore";
 import { useStallFollowStore } from "@/store/useStallFollowStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
@@ -15,7 +15,7 @@ import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 // toggle deletes an existing save, so check the server's list first. Resolves false
 // when the account's saves could not be read or the save itself failed.
 export async function saveDishAfterSignIn(
-  dish: DishDetail,
+  dish: FavouriteDishInput,
   stillCurrent: () => boolean = () => true,
 ): Promise<boolean> {
   const savedIds = await getHungryService()

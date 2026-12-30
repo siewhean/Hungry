@@ -9,6 +9,7 @@ import { clearExperimentOverrides, setExperimentOverride } from "@/lib/experimen
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
 import { getCatalogRawService, getHungryService } from "@/lib/services/serviceProvider";
 import { useDiscoveryStore } from "@/store/useDiscoveryStore";
+import { useUIStore } from "@/store/useUIStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { cleanup, createFakeNavigation, renderScreen } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
@@ -393,6 +394,10 @@ test("R5-12 a failed hours read leaves Open now showing every stall", async () =
     await settleCatalogRead(view);
     assert.match(view.text(), /Tian Tian Chicken Rice/);
     assert.doesNotMatch(view.text(), /Nothing open here/);
+    assert.equal(
+      useUIStore.getState().toast?.message,
+      "Couldn't check opening hours, so all places are shown.",
+    );
   } finally {
     console.error = originalConsoleError;
   }
@@ -425,4 +430,66 @@ test("R5-2 the sheet is a bottom sheet with detents, not a hand-rolled PanRespon
   assert.doesNotMatch(src, /Animated\.spring|Animated\.Value|useNativeDriver/);
   // No swipe-back handler: a pan to the left side of the map must never close the map.
   assert.doesNotMatch(src, /PanResponder/);
+});
+
+test("Open now never says nothing is open when only the first places were checked", async () => {
+  const cards = Array.from({ length: 24 }, (_, index) => ({ ...card, id: `v${index}` }));
+  catalog.listVenues = (async () => ({ releaseId: "r", items: cards })) as never;
+  discovery.getVenuesByIds = (async () =>
+    cards.map(({ id }) => ({ ...openStall, id, isOpen: false }))) as never;
+  useDiscoveryStore.setState({ mapFilters: { ...noFilters, openNow: true } });
+  const view = await renderMap();
+  await settleCatalogRead(view);
+  assert.doesNotMatch(view.text(), /Nothing open here/);
+  assert.match(view.text(), /The first 24 places are not open now/);
+  assert.match(view.text(), /Zoom in to check a smaller area/);
+});
+
+test("Top rated leaves out cards below 4.4 or with too few reviews when zoomed out", async () => {
+  catalog.listVenues = (async () => ({
+    releaseId: "r",
+    items: [
+      { ...card, id: "good", name: "Rated Stall", qualityRating: 4.6, qualityReviewCount: 23 },
+      { ...card, id: "low", name: "Low Stall", qualityRating: 4.1, qualityReviewCount: 90 },
+      { ...card, id: "one", name: "One Review Stall", qualityRating: 5, qualityReviewCount: 1 },
+    ],
+  })) as never;
+  catalog.getMapViewport = (async () => ({
+    releaseId: "r",
+    items: ["good", "low", "one"].map((id, index) => ({
+      kind: "venue",
+      id,
+      label: id,
+      latitude: 1.35 + index * 0.001,
+      longitude: 103.82,
+    })),
+  })) as never;
+  useDiscoveryStore.setState({ mapFilters: { ...noFilters, topRated: true } });
+  const view = await renderMap();
+  await settleCatalogRead(view);
+  assert.match(view.text(), /Rated Stall/);
+  assert.doesNotMatch(view.text(), /Low Stall|One Review Stall/);
+});
+
+test("a location fix that fails with access on does not send the diner to Settings", async () => {
+  useLocationStore.setState({ permission: "unknown", manualCoordinate: undefined });
+  const tapWith = async (permission: "granted" | "denied") => {
+    useLocationStore.setState({
+      permission: "unknown",
+      grantLocation: async () => {
+        useLocationStore.setState({ permission });
+        return false;
+      },
+    });
+    const view = await renderMap();
+    // The recentre button is the last with this label (the location gate has its own).
+    const buttons = view.container.querySelectorAll<HTMLElement>('[aria-label="Use my location"]');
+    await view.press(buttons[buttons.length - 1]);
+    await view.settle();
+    const message = useUIStore.getState().toast?.message ?? "";
+    await cleanup();
+    return message;
+  };
+  assert.equal(await tapWith("granted"), "Couldn't find your location. Try again.");
+  assert.match(await tapWith("denied"), /Turn it on in Settings/);
 });

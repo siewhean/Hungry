@@ -1,12 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  View,
-  StyleSheet,
-  TouchableOpacity,
-  type LayoutChangeEvent,
-  type ScrollView,
-} from "react-native";
+import { ActivityIndicator, View, type LayoutChangeEvent, type ScrollView } from "react-native";
 import { BadgeCheck, Camera, Image as ImageIcon } from "@/components/ui/appSymbolIcons";
 import { useForm, Controller, type FieldErrors } from "react-hook-form";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
@@ -21,6 +14,7 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Badge,
   Button,
   ChipGroup,
   EmptyState,
@@ -173,7 +167,7 @@ function BusinessTypeDropdown({
 }
 
 export function BusinessProfileEditorScreen() {
-  const { componentRadii, palette, spacing, radii } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const navigation = useNavigation<NavigationProp>();
   const openSection =
     useRoute<RouteProp<MerchantTabParamList, "BusinessProfileEditor">>().params?.section;
@@ -253,10 +247,17 @@ export function BusinessProfileEditorScreen() {
       setPostalStatus("Enter a 6-digit postal code.");
       return;
     }
+    const lookedUpOutletId = seededOutletId.current;
     setIsLookingUpPostal(true);
     setPostalStatus(undefined);
     try {
       const result = await lookupPostalCode(postalCode);
+      // The code was changed, or another outlet opened, while this one was looked up.
+      if (
+        getValues("postalCode").trim() !== postalCode ||
+        seededOutletId.current !== lookedUpOutletId
+      )
+        return;
       if (!result) {
         setPostalStatus("No address found for this postal code.");
         return;
@@ -302,7 +303,11 @@ export function BusinessProfileEditorScreen() {
     };
   }, [isRefreshingAccount, setAccount]);
 
-  const leaveEditor = useCallback(() => navigation.goBack(), [navigation]);
+  // The tab stays mounted, so discarding also puts the saved profile back in the form.
+  const leaveEditor = useCallback(() => {
+    if (activeOutlet) reset(toFormData(activeOutlet));
+    navigation.goBack();
+  }, [activeOutlet, navigation, reset]);
   const confirmLeave = useUnsavedChangesGuard(isDirty && !isSubmitting, leaveEditor, showAlert);
 
   const onSubmit = async (data: FormData) => {
@@ -338,9 +343,15 @@ export function BusinessProfileEditorScreen() {
         ...(data.businessType === "home_based"
           ? { locationPrivacy: toHomeBasedPrivacy(data.locationPrivacy) }
           : {}),
-        openingSchedule: data.openingSchedule,
-        // The readable line older screens and the catalog show; "Open now" uses the schedule.
-        operatingHours: formatScheduleText(data.openingSchedule),
+        // Hours typed as text can be more than the weekly editor could read from them, so they
+        // are only replaced when the merchant changed the hours.
+        ...(dirtyFields.openingSchedule
+          ? {
+              openingSchedule: data.openingSchedule,
+              // The readable line older screens and the catalog show; "Open now" uses the schedule.
+              operatingHours: formatScheduleText(data.openingSchedule),
+            }
+          : {}),
         temporaryClosure: data.temporaryClosure,
         profilePhotoUrl,
         coverPhotoUrl,
@@ -446,31 +457,18 @@ export function BusinessProfileEditorScreen() {
         />
       }
       headerRight={
-        <TouchableOpacity
-          onPress={handlePreviewAsCustomer}
-          disabled={!activeOutlet.venueId}
-          accessibilityRole="button"
+        <Button
+          label="Preview"
           accessibilityLabel="Preview as customer"
           accessibilityHint={
             activeOutlet.venueId ? undefined : "Available once your stall is linked to a listing"
           }
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          style={[
-            styles.previewButton,
-            {
-              minHeight: 44,
-              justifyContent: "center",
-              paddingHorizontal: spacing[3],
-              borderRadius: radii.pill,
-              opacity: activeOutlet.venueId ? 1 : 0.5,
-            },
-            { backgroundColor: palette.bgSoft, borderColor: palette.border },
-          ]}
-        >
-          <AppText variant="bodySmallBold" tone="muted">
-            Preview
-          </AppText>
-        </TouchableOpacity>
+          variant="secondary"
+          size="sm"
+          fullWidth={false}
+          disabled={!activeOutlet.venueId}
+          onPress={handlePreviewAsCustomer}
+        />
       }
     >
       <View
@@ -484,29 +482,13 @@ export function BusinessProfileEditorScreen() {
         }}
       >
         {isOutletVerified && (
-          <View
-            style={[
-              styles.verifiedBadge,
-              {
-                paddingVertical: spacing[2],
-                paddingHorizontal: spacing[3],
-                borderRadius: componentRadii.card,
-              },
-              { backgroundColor: palette.successSoft, borderColor: palette.success },
-            ]}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1.5] }}>
-              <AppSymbol
-                name="checkmark.seal.fill"
-                fallback={BadgeCheck}
-                size={16}
-                color={palette.success}
-              />
-              <AppText variant="bodySmallBold" style={{ color: palette.success }}>
-                Verified by Hungry
-              </AppText>
-            </View>
-          </View>
+          <Badge
+            label="Verified by Hungry"
+            tone="success"
+            icon={(color) => (
+              <AppSymbol name="checkmark.seal.fill" fallback={BadgeCheck} size={14} color={color} />
+            )}
+          />
         )}
 
         <View style={{ gap: spacing[4] }} {...trackSection("basic")}>
@@ -894,13 +876,3 @@ export function BusinessProfileEditorScreen() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  previewButton: {
-    borderWidth: 1,
-  },
-  verifiedBadge: {
-    borderWidth: 1,
-    alignSelf: "flex-start",
-  },
-});

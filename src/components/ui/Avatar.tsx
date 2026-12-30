@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { View, StyleSheet } from "react-native";
 
+import { visibleCharacters } from "@/features/profile/profileName";
 import { useHungryTheme } from "@/theme";
 import { AccessibleImage } from "./AccessibleImage";
 import { AppText } from "./AppText";
@@ -20,9 +21,11 @@ export function avatarInitials(name: string): string {
     name
       .trim()
       .split(/\s+/)
+      // The first visible character, not part[0]: that is half of an emoji.
+      .map((part) => visibleCharacters(part)[0])
       .filter(Boolean)
       .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
+      .map((initial) => initial.toUpperCase())
       .join("") || "HU"
   );
 }

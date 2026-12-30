@@ -1,13 +1,14 @@
 import React from "react";
-import { View, StyleSheet, Switch, Pressable } from "react-native";
-import { Star, Sparkles, MessageSquare } from "@/components/ui/appSymbolIcons";
+import { View, StyleSheet, Switch } from "react-native";
+import { Sparkles, MessageSquare } from "@/components/ui/appSymbolIcons";
 import * as Haptics from "@/lib/haptics";
-import { AppText, Input, Badge } from "@/components/ui";
+import { AppText, Chip, Input } from "@/components/ui";
 import { StarRating } from "@/components/review";
 import { useHungryTheme } from "@/theme";
 import { useComposerStore } from "../useComposerStore";
 import { isMerchantModeActive, useMerchantStore } from "@/store/useMerchantStore";
 import { spacing, semanticSpacing } from "@/theme/tokens";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 const HASHTAG_SUGGESTIONS = [
   "#singaporefood",
@@ -72,7 +73,7 @@ export function ReviewTab() {
             marginBottom: semanticSpacing.componentGap,
           }}
         >
-          <Star size={18} color={palette.starStroke} fill={palette.starFill} />
+          <RatingStar size={18} />
           <AppText variant="bodyBold">Overall rating</AppText>
         </View>
         <StarRating value={rating} onChange={setRating} editable fullWidth />
@@ -156,15 +157,11 @@ export function ReviewTab() {
             <Sparkles size={16} color={palette.orange} />
             <AppText variant="bodySmallBold">AI Hashtag Suggestions</AppText>
           </View>
-          <View style={[styles.chipRow, { gap: semanticSpacing.inlineGaps }]}>
+          <View style={[styles.chipRow, { columnGap: semanticSpacing.inlineGaps }]}>
             {hashtagSuggestions.map((tag) => (
-              <Pressable key={tag} onPress={() => handleAddHashtag(tag)}>
-                <Badge label={tag} tone="neutral" />
-              </Pressable>
+              <Chip key={tag} label={tag} onPress={() => handleAddHashtag(tag)} />
             ))}
-            <Pressable onPress={handleRefreshHashtags}>
-              <Badge label="Refresh" tone="orange" />
-            </Pressable>
+            <Chip label="Refresh" tone="action" onPress={handleRefreshHashtags} />
           </View>
         </View>
       )}

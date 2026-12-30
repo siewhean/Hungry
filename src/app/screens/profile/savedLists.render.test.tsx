@@ -201,7 +201,8 @@ test("Saved > Stalls shows all 60 saved stalls, in 50-id batches (SAVED-V2)", as
   savedStalls(60);
   const asked: string[][] = [];
   stub(getHungryService().discovery, "getVenuesByIds", async (ids: string[]) => {
-    asked.push(ids);
+    // The page also reads the hours of the saved dishes' stalls.
+    if (ids.some((id) => id.startsWith("saved-stall-"))) asked.push(ids);
     return ids.map(venueFor);
   });
   const view = await openSavedStalls();
@@ -266,6 +267,30 @@ test("Saved > Collections shows an error with Retry and reports when lists fail 
   fail = false;
   await view.press(view.findByText("Retry"));
   assert.equal(view.findByText("Couldn't load your lists"), null);
+});
+
+test("Saved > Lists shows it is loading, not the no lists hint, until your lists arrive", async () => {
+  const original = usePortfolioStore.getState().loadPortfolioScope;
+  restores.push(() => usePortfolioStore.setState({ loadPortfolioScope: original }));
+  let arrive: () => void = () => undefined;
+  usePortfolioStore.setState({
+    scopeIds: {},
+    loadPortfolioScope: () =>
+      new Promise<void>((resolve) => {
+        arrive = () => {
+          usePortfolioStore.setState({ scopeIds: { mine: [] } });
+          resolve();
+        };
+      }),
+  });
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  await view.press(view.findByLabel("Saved lists"));
+  assert.ok(view.findByLabel("Loading your lists"));
+  assert.doesNotMatch(view.text(), /Make lists like/);
+  arrive();
+  await view.settle();
+  assert.equal(view.findByLabel("Loading your lists"), null);
+  assert.match(view.text(), /Make lists like/);
 });
 
 /** reportError logs `[reportError]`, error, context in development; this collects the contexts. */

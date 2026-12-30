@@ -342,7 +342,7 @@ export function DeveloperToolsScreen() {
               <AppText variant="bodySmall" tone="secondary">
                 {`${definition.status}, showing ${getExperimentVariant(key)}${forced ? " (forced)" : ""}`}
               </AppText>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+              <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
                 <Chip
                   label="Automatic"
                   accessibilityLabel={`${key}: automatic`}

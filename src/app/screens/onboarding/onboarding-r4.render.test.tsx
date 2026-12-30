@@ -991,3 +991,21 @@ test("R4-ONB-16: openness has Continue only; the pre-selected 'Mix it up' is the
   await view.press(view.findByText("Continue"));
   assert.ok(navigation.calls.some((call) => call.args[0] === "TasteProfileResult"));
 });
+
+test("a relaunch after signing out returns to Login, not to onboarding", async () => {
+  useSessionStore.setState({ isAuthenticated: true, hasCompletedOnboarding: true });
+  useSessionStore.getState().signOut();
+  const reset = await splashEntry();
+  assert.deepEqual(reset.routes, [{ name: "AuthStack", params: { screen: "Login" } }]);
+});
+
+test("Login's Look around first opens Welcome on the area choice, which starts guest browsing", async () => {
+  const view = await renderScreen(WelcomeScreen as never, {
+    name: "OnboardingWelcome",
+    params: { lookAround: true },
+    navigation: createFakeNavigation(),
+  });
+  assert.ok(view.findByText("Where would you like to eat?"));
+  await view.press(view.findByText("Continue"));
+  assert.equal(useSessionStore.getState().isGuestBrowsing, true);
+});

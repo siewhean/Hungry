@@ -191,7 +191,7 @@ test("useSavedSearch shows an error when your reviews can't be read and nothing 
   assert.match(view.text(), /^error:pizza:0/);
 });
 
-test("useListCovers reads the lists' items, then only the first dishes' photos, once", async () => {
+test("useListCovers reads the lists' items, then the photos of their dishes, once", async () => {
   usePortfolioStore.setState({
     items: {
       l1: ["d1", "d2", "d3", "d4", "d5"].map(
@@ -210,7 +210,12 @@ test("useListCovers reads the lists' items, then only the first dishes' photos, 
   const reads: string[][] = [];
   stub(getHungryService().discovery, "getItemDetails", async (input) => {
     reads.push(input.dishIds);
-    return input.dishIds.map((id) => ({ dishId: id, name: id, imageUrl: `https://img/${id}` }));
+    return input.dishIds.map((id) => ({
+      dishId: id,
+      name: id,
+      // The first dish has no photo: the fifth takes its place on the cover.
+      imageUrl: id === "d1" ? undefined : `https://img/${id}`,
+    }));
   });
   const lists = [{ id: "l1" } as Portfolio];
   const Probe = () => {
@@ -219,8 +224,8 @@ test("useListCovers reads the lists' items, then only the first dishes' photos, 
   };
   const view = await render(createElement(Probe));
   await view.settle();
-  assert.deepEqual(reads, [["d1", "d2", "d3", "d4"]]);
-  assert.equal(view.text(), "https://img/d1,https://img/d2,https://img/d3,https://img/d4");
+  assert.deepEqual(reads, [["d1", "d2", "d3", "d4", "d5"]]);
+  assert.equal(view.text(), "https://img/d2,https://img/d3,https://img/d4,https://img/d5");
 });
 
 test("useListCovers leaves covers empty when the photo read fails", async () => {

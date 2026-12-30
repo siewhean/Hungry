@@ -181,21 +181,11 @@ export function LivePreviewSheet() {
                   </View>
                 )}
                 {media.length > 1 && (
-                  <View
-                    style={{
-                      position: "absolute",
-                      bottom: 12,
-                      right: 12,
-                      backgroundColor: palette.mediaScrim,
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
-                      borderRadius: componentRadii.button,
-                    }}
-                  >
-                    <AppText variant="micro" style={{ color: palette.white }}>
-                      1/{media.length}
-                    </AppText>
-                  </View>
+                  <Badge
+                    label={`1/${media.length}`}
+                    tone="photo"
+                    style={{ bottom: 12, position: "absolute", right: 12 }}
+                  />
                 )}
                 {showFoodContextOverlay && (
                   <>
@@ -306,21 +296,11 @@ export function LivePreviewSheet() {
                   <View style={{ flex: 1, backgroundColor: palette.bgSoft }} />
                 )}
                 {media.length > 1 && (
-                  <View
-                    style={{
-                      position: "absolute",
-                      top: 12,
-                      right: 12,
-                      backgroundColor: palette.detailImageOverlay,
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
-                      borderRadius: componentRadii.button,
-                    }}
-                  >
-                    <AppText variant="micro" style={{ color: palette.white, fontSize: 10 }}>
-                      1/{media.length}
-                    </AppText>
-                  </View>
+                  <Badge
+                    label={`1/${media.length}`}
+                    tone="photo"
+                    style={{ position: "absolute", right: 12, top: 12 }}
+                  />
                 )}
               </View>
 

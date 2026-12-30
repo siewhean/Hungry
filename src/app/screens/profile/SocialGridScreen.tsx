@@ -3,7 +3,7 @@ import { View, StyleSheet, Pressable, ActivityIndicator, useWindowDimensions } f
 import { FlashList } from "@shopify/flash-list";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 
-import { AccessibleImage, AppText, EmptyState, Screen } from "@/components/ui";
+import { AccessibleImage, Badge, EmptyState, Screen } from "@/components/ui";
 import {
   prefetchDishDetail,
   prefetchImage,
@@ -212,20 +212,13 @@ export function SocialGridScreen() {
           contentFit="cover"
           decorative
         />
-        {isStory && (
-          <View style={[styles.badge, { backgroundColor: palette.orange }]}>
-            <AppText variant="bodySmallBold" style={{ color: palette.textOnOrange }}>
-              Story
-            </AppText>
-          </View>
-        )}
-        {isDish && (
-          <View style={[styles.badge, { backgroundColor: palette.statusFast }]}>
-            <AppText variant="bodySmallBold" style={{ color: palette.white }}>
-              Dish
-            </AppText>
-          </View>
-        )}
+        {isStory || isDish ? (
+          <Badge
+            label={isStory ? "Story" : "Dish"}
+            tone="photo"
+            style={{ position: "absolute", right: 8, top: 8 }}
+          />
+        ) : null}
       </Pressable>
     );
   };
@@ -280,13 +273,5 @@ const styles = StyleSheet.create({
   },
   image: {
     flex: 1,
-  },
-  badge: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
   },
 });

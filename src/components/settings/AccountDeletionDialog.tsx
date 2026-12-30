@@ -76,7 +76,7 @@ export function AccountDeletionDialog({
             <AppText variant="bodySmall" tone="secondary" style={{ fontWeight: "600" }}>
               Why are you leaving? (optional)
             </AppText>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+            <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
               {DELETION_REASONS.map((option) => (
                 <Chip
                   key={option.value}

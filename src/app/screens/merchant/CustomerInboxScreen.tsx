@@ -33,6 +33,7 @@ import {
   Avatar,
   Skeleton,
   EmptyState,
+  useChipInk,
 } from "@/components/ui";
 import { confirmHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
@@ -59,6 +60,7 @@ import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { trackMerchantEvent } from "@/features/merchant/merchantTracking";
 import { useMerchantDialog, type ShowMerchantAlert } from "@/features/merchant/useMerchantDialog";
 import type { CustomerInteraction, InteractionType } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 type InboxFilter = InteractionType | RatingFilter | "all" | "unreplied";
 
@@ -95,13 +97,23 @@ const REPORT_REASONS = [
   "Not about this stall",
 ];
 
-/** Id plus reply state of each review: equal signatures mean the loaded page is current. */
+/** What a card shows of each review: equal signatures mean the loaded page is current. */
 function inboxSignature(items: readonly CustomerInteraction[]): string {
-  return items.map((item) => `${item.id}:${item.reply?.repliedAt ?? ""}`).join("|");
+  return JSON.stringify(
+    items.map((item) => [
+      item.id,
+      item.authorName,
+      item.rating,
+      item.text,
+      item.reply?.text,
+      item.reply?.repliedAt,
+    ]),
+  );
 }
 
 export function CustomerInboxScreen() {
   const { palette, radii, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const insets = useSafeAreaInsets();
   const activeOutlet = useMerchantStore(getActiveOutlet);
   const activeOutletId = activeOutlet?.id;
@@ -187,10 +199,17 @@ export function CustomerInboxScreen() {
         unrepliedOnly,
       });
       if (loadId !== latestLoadId.current) return;
-      const current = interactionsRef.current;
-      if (inboxSignature(current.slice(0, data.length)) !== inboxSignature(data)) {
+      // A page that is not full is the whole list, so anything loaded after it is gone.
+      const isWholeList = data.length < INBOX_PAGE_SIZE;
+      const current = isWholeList
+        ? interactionsRef.current
+        : interactionsRef.current.slice(0, data.length);
+      if (inboxSignature(current) !== inboxSignature(data)) {
+        // An older page still on its way belongs to the list this one replaces.
+        latestLoadId.current += 1;
         setInteractions(data);
-        setHasMore(data.length >= INBOX_PAGE_SIZE);
+        setHasMore(!isWholeList);
+        setIsLoading(false);
       }
       setError(null);
     } catch (e) {
@@ -372,7 +391,7 @@ export function CustomerInboxScreen() {
                 fallback={Star}
                 filled
                 size={12}
-                color={selected ? palette.orange : palette.textSecondary}
+                color={chipInk(selected)}
               />
             ) : undefined
           }
@@ -591,12 +610,7 @@ function InteractionCard({
           style={{ flexDirection: "row", marginBottom: spacing[2], gap: 2 }}
         >
           {[1, 2, 3, 4, 5].map((s) => (
-            <Star
-              key={s}
-              size={14}
-              color={s <= interaction.rating! ? palette.starStroke : palette.border}
-              fill={s <= interaction.rating! ? palette.starFill : "transparent"}
-            />
+            <RatingStar key={s} size={14} lit={s <= interaction.rating!} />
           ))}
         </View>
       ) : null}
@@ -792,12 +806,7 @@ function ReplyComposer({
             {typeof interaction.rating === "number" && interaction.rating > 0 ? (
               <View style={{ flexDirection: "row", gap: 2 }}>
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <Star
-                    key={star}
-                    size={12}
-                    color={star <= interaction.rating! ? palette.starStroke : palette.border}
-                    fill={star <= interaction.rating! ? palette.starFill : "transparent"}
-                  />
+                  <RatingStar key={star} size={12} lit={star <= interaction.rating!} />
                 ))}
               </View>
             ) : null}
@@ -829,6 +838,7 @@ function ReplyComposer({
                 }))}
                 selectedIds={suggestion ? [suggestion.kind] : []}
                 onSelect={(kind) => {
+                  if (isSending) return;
                   const next = buildReplySuggestion(kind, interaction.authorName);
                   const fill = () => {
                     setText(next);
@@ -854,6 +864,7 @@ function ReplyComposer({
             multiline
             value={text}
             onChangeText={setText}
+            editable={!isSending}
             maxLength={MERCHANT_REPLY_MAX_LENGTH}
             autoFocus
             style={{ minHeight: 120, textAlignVertical: "top" }}

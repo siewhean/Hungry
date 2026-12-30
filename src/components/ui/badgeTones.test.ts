@@ -11,15 +11,20 @@ test("orange tone is distinct from neutral tone", () => {
 
   assert.notDeepEqual(orange, neutral);
   assert.equal(orange.bg, palette.orangeLight);
-  assert.equal(orange.border, palette.orange);
   assert.equal(orange.text, palette.orangeText);
 });
 
-test("neutral tone stays tied to neutral surface tokens", () => {
-  const palette = colors.light;
-  const neutral = getBadgeToneStyles(palette, "neutral");
+test("a neutral label rests on the same grey as a chip that is off", () => {
+  for (const palette of [colors.light, colors.dark]) {
+    const neutral = getBadgeToneStyles(palette, "neutral");
+    assert.equal(neutral.bg, palette.pillFill);
+    assert.equal(neutral.text, palette.textSecondary);
+  }
+});
 
-  assert.equal(neutral.bg, palette.surface);
-  assert.equal(neutral.border, palette.border);
-  assert.equal(neutral.text, palette.textSecondary);
+test("the resting grey shows on a card and on the page in both modes", () => {
+  for (const palette of [colors.light, colors.dark]) {
+    assert.notEqual(palette.pillFill, palette.surface);
+    assert.notEqual(palette.pillFill, palette.bg);
+  }
 });

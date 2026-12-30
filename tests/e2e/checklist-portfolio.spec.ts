@@ -14,18 +14,17 @@ test.describe("checklist and portfolio critical flows", () => {
     await startOnboardedMockSession(page);
     await clickDevButton(page, "Profile", "Profile & Review");
 
-    // Saved is the one entry point (R4); its Lists section reaches Checklists and the lists hub.
+    // Saved is the one entry point (R4); its Lists section holds every kind of list.
     await page.getByRole("button", { name: /^Saved \d+/ }).click();
     await page
       .getByRole("radio", { name: "Lists" })
       .or(page.getByRole("tab", { name: "Saved lists" }))
       .first()
       .click();
-    await page.getByRole("button", { name: /^(Checklists|Lists with progress)$/ }).click();
-    await expect(page.getByText("My checklists", { exact: true }).first()).toBeVisible();
-
+    await page.getByRole("tab", { name: "Progress", exact: true }).click();
     await page
-      .getByRole("button", { name: /Create checklist|Create/i })
+      .getByRole("button", { name: "New list", exact: true })
+      .filter({ visible: true })
       .first()
       .click();
     await expect(page.getByText("Checklist", { exact: true }).first()).toBeVisible();
@@ -46,13 +45,9 @@ test.describe("checklist and portfolio critical flows", () => {
       .or(page.getByRole("tab", { name: "Saved lists" }))
       .first()
       .click();
-    await page.getByRole("button", { name: "Shared and followed lists" }).click();
-    await expect(
-      page.getByText("Your lists", { exact: true }).filter({ visible: true }).first(),
-    ).toBeVisible();
-
+    await expect(page.getByRole("tab", { name: "Yours", exact: true })).toBeVisible();
     await page
-      .getByRole("button", { name: "Create list" })
+      .getByRole("button", { name: "New list", exact: true })
       .filter({ visible: true })
       .first()
       .click();

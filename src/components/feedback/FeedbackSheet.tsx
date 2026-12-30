@@ -94,7 +94,7 @@ export function FeedbackSheet({ visible, onClose }: Props) {
             <>
               <AppText tone="secondary">How can we improve your experience?</AppText>
               {/* Two by two, so every choice is whole and none is cut off or left on its own row. */}
-              <View style={{ gap: spacing[2] }}>
+              <View>
                 {[FEEDBACK_CATEGORIES.slice(0, 2), FEEDBACK_CATEGORIES.slice(2)].map(
                   (row, index) => (
                     <View key={index} style={{ flexDirection: "row", gap: spacing[2] }}>

@@ -367,5 +367,5 @@ export function readShareSource(value: string | string[] | undefined): string | 
 
 export function appDeepLink(path: string, source?: string | null) {
   const base = `hungry://${path.replace(/^\//, "")}`;
-  return source ? `${base}?src=${source}` : base;
+  return source ? `${base}${base.includes("?") ? "&" : "?"}src=${source}` : base;
 }

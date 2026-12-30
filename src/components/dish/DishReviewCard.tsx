@@ -35,6 +35,8 @@ type Props = {
   boardRank?: number | null;
   /** The author's best of this dish type and/or top three place (only for a portfolio of 5+ dishes). */
   portfolioLabel?: ReviewPortfolioLabel | null;
+  /** A core-only build: no Helpful, Edit or Delete. Report and block stay. */
+  readOnly?: boolean;
 };
 
 /** Ranks at or under this show on a review author. */
@@ -53,6 +55,7 @@ export function DishReviewCard({
   followable = false,
   boardRank = null,
   portfolioLabel = null,
+  readOnly = false,
 }: Props) {
   const showRank = boardRank != null && boardRank > 0 && boardRank <= REVIEW_RANK_MAX;
   const { componentCornerCurve, componentRadii, palette, spacing } = useHungryTheme();
@@ -138,7 +141,7 @@ export function DishReviewCard({
         thumbnails={review.photoThumbnails}
         subject={`${dishName}, review by ${review.authorName}`}
       />
-      {isOwn ? (
+      {isOwn && !readOnly ? (
         <OwnReviewActions review={review} onUpdated={onUpdated} onDeleted={onDeleted} />
       ) : null}
       {review.merchantReply ? (
@@ -188,13 +191,15 @@ export function DishReviewCard({
         <AppText variant="micro" tone="muted">
           {`${formatTimeAgo(review.createdAt)}${review.editedAt ? " · edited" : ""}`}
         </AppText>
-        <ReviewReaderActions
-          key={review.id}
-          review={review}
-          isOwn={isOwn}
-          returnRoute={returnRoute}
-          onRemoved={onRemoved}
-        />
+        {readOnly ? null : (
+          <ReviewReaderActions
+            key={review.id}
+            review={review}
+            isOwn={isOwn}
+            returnRoute={returnRoute}
+            onRemoved={onRemoved}
+          />
+        )}
       </View>
     </View>
   );

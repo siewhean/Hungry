@@ -76,6 +76,13 @@ function stubReviews(entries: Review[]) {
     entries: feed,
     hasMore: false,
   })) as never);
+  // As a server without the sorting function answers.
+  stub(getHungryService().reviews, "listSortedReviewsPage", async () => ({
+    entries: feed,
+    hasMore: false,
+    nextOffset: feed.length,
+    complete: false,
+  }));
 }
 
 /** A dish with a usable taste estimate and no review from this diner. */
@@ -332,14 +339,14 @@ const order = (text: string, ids: string[]) =>
 
 test("sort chips reorder the reviews", async () => {
   const { view } = await openReviews([
-    review("low", { rating: 1, createdAt: "2026-10-03T00:00:00Z" }),
-    review("high", { rating: 5, createdAt: "2026-10-01T00:00:00Z" }),
-    review("mid", { rating: 3, createdAt: "2026-10-02T00:00:00Z" }),
+    review("low", { helpfulCount: 0, createdAt: "2026-10-03T00:00:00Z" }),
+    review("high", { helpfulCount: 5, createdAt: "2026-10-01T00:00:00Z" }),
+    review("mid", { helpfulCount: 3, createdAt: "2026-10-02T00:00:00Z" }),
   ]);
   assert.ok(order(view.text(), ["low", "mid", "high"]), "newest first by default");
-  await view.press(view.findByLabel("Sort by highest"));
+  await view.press(view.findByLabel("Sort by most helpful"));
   assert.ok(order(view.text(), ["high", "mid", "low"]));
-  await view.press(view.findByLabel("Sort by lowest"));
+  await view.press(view.findByLabel("Sort by newest"));
   assert.ok(order(view.text(), ["low", "mid", "high"]));
 });
 

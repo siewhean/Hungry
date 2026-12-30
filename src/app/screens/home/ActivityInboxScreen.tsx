@@ -295,7 +295,7 @@ function UpdatesTab({
             />
           ) : update.kind === "catalog_correction" ? (
             <AppSymbol name="done" size={isSystemUpdate ? 20 : 11} color={kindColor} />
-          ) : update.kind === "board" ? (
+          ) : update.kind === "board" || update.kind === "top_picks" ? (
             <AppSymbol name="leaderboard" size={isSystemUpdate ? 20 : 11} color={kindColor} />
           ) : update.kind === "follow_request" || update.kind === "follow" ? (
             <AppSymbol
@@ -328,6 +328,14 @@ function UpdatesTab({
                 navigation.navigate("Leaderboard");
                 return;
               }
+              if (update.kind === "top_picks" && update.actorId) {
+                navigation.navigate("FoodRanking", {
+                  userId: update.actorId,
+                  userName: update.actorName,
+                  foodType: update.foodType,
+                });
+                return;
+              }
               if (update.kind === "follow") {
                 navigation.navigate("UserProfile", {
                   authorName: update.actorName,
@@ -336,7 +344,8 @@ function UpdatesTab({
                 });
                 return;
               }
-              if (update.postId) {
+              // A stall submission keeps its own id in postId: it has no post page to open.
+              if (update.postId && update.kind !== "submission") {
                 navigation.navigate("ActivityPostDetail", {
                   postId: update.postId,
                   updateId: update.id,

@@ -27,6 +27,8 @@ import { AppHeader } from "./AppHeader";
 
 interface ScreenProps {
   title?: string;
+  /** Drawn in place of the title, e.g. one that has to stay on one line. */
+  titleNode?: ReactNode;
   subtitle?: string;
   headerRight?: ReactNode;
   /** Replaces the back button (e.g. a Cancel text button on a modal editor). */
@@ -51,6 +53,7 @@ interface ScreenProps {
 export function Screen({
   children,
   title,
+  titleNode,
   subtitle,
   headerRight,
   headerLeft,
@@ -97,9 +100,10 @@ export function Screen({
     !refreshControl;
 
   const header =
-    title || headerRight || headerLeft ? (
+    title || titleNode || headerRight || headerLeft ? (
       <AppHeader
         title={title}
+        titleNode={titleNode}
         subtitle={subtitle}
         showBack={showBack}
         onBackPress={onBackPress}

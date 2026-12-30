@@ -13,6 +13,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-na
 import { useEffect } from "react";
 
 import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { Badge } from "@/components/ui/Badge";
 import { useHungryTheme } from "@/theme";
 import { AppText } from "@/components/ui/AppText";
 import { useFoodCredStore, FOOD_CRED_LEVELS } from "@/store/useFoodCredStore";
@@ -23,10 +24,16 @@ interface FoodCredBadgeProps {
   size?: "sm" | "md" | "lg";
   showPoints?: boolean;
   style?: ViewStyle;
+  pillStyle?: ViewStyle;
 }
 
-export function FoodCredBadge({ size = "md", showPoints = false, style }: FoodCredBadgeProps) {
-  const { palette, radii, spacing, typography } = useHungryTheme();
+export function FoodCredBadge({
+  size = "md",
+  showPoints = false,
+  style,
+  pillStyle,
+}: FoodCredBadgeProps) {
+  const { palette, radii, spacing } = useHungryTheme();
   const totalPoints = useFoodCredStore((s) => s.totalPoints);
   const reduceMotion = useReduceMotion();
   const currentLevel = resolveFoodCredLevel(totalPoints);
@@ -47,50 +54,13 @@ export function FoodCredBadge({ size = "md", showPoints = false, style }: FoodCr
   }));
 
   if (size === "sm") {
-    return (
-      <View
-        style={[
-          styles.badgePill,
-          {
-            backgroundColor: palette.orangeLight,
-            borderRadius: radii.pill,
-            paddingHorizontal: spacing[2],
-            paddingVertical: spacing[1],
-          },
-          style,
-        ]}
-      >
-        <AppText
-          style={{
-            ...typography.micro,
-            color: palette.orange,
-            fontWeight: "700",
-          }}
-        >
-          {currentLevel.name}
-        </AppText>
-      </View>
-    );
+    return <Badge label={currentLevel.name} tone="orange" style={style} pillStyle={pillStyle} />;
   }
 
   if (size === "md") {
     return (
       <View style={[styles.row, style]}>
-        <View
-          style={[
-            styles.badgePill,
-            {
-              backgroundColor: palette.orangeLight,
-              borderRadius: radii.pill,
-              paddingHorizontal: spacing[2],
-              paddingVertical: spacing["0.5"],
-            },
-          ]}
-        >
-          <AppText style={{ ...typography.micro, color: palette.orange, fontWeight: "700" }}>
-            {currentLevel.name}
-          </AppText>
-        </View>
+        <Badge label={currentLevel.name} tone="orange" />
         {showPoints && (
           <AppText tone="muted" variant="micro" style={{ marginLeft: spacing[2] }}>
             {totalPoints} pts
@@ -110,21 +80,7 @@ export function FoodCredBadge({ size = "md", showPoints = false, style }: FoodCr
       {/* Header row */}
       <View style={[styles.row, { justifyContent: "space-between" }]}>
         <View style={styles.row}>
-          <View
-            style={[
-              styles.badgePill,
-              {
-                backgroundColor: palette.orangeLight,
-                borderRadius: radii.pill,
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1],
-              },
-            ]}
-          >
-            <AppText style={{ ...typography.bodySmall, color: palette.orange, fontWeight: "700" }}>
-              {currentLevel.name}
-            </AppText>
-          </View>
+          <Badge label={currentLevel.name} tone="orange" />
         </View>
         <AppText tone="muted" variant="bodySmall">
           {totalPoints} pts
@@ -174,9 +130,6 @@ export function FoodCredBadge({ size = "md", showPoints = false, style }: FoodCr
 }
 
 const styles = StyleSheet.create({
-  badgePill: {
-    alignSelf: "flex-start",
-  },
   progressFill: {
     position: "absolute",
     left: 0,

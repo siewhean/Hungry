@@ -97,3 +97,11 @@ test("H18/H19: Decide for Me picks from the server and prefers open stalls", () 
   assert.match(decide, /if \(!topDish && \(isLoadingCandidates \|\|/);
   assert.match(decide, /tags: decideCardTags\(dish, openStateRef\.current\.get\(dish\.venueId\)\)/);
 });
+
+test("opening a dish records its place in the order now on screen", () => {
+  const home = readRepoFile("src/app/screens/discover/DiscoverHomeScreen.tsx");
+  assert.match(
+    home,
+    /const openBiteDish = useCallback\([\s\S]*?\[\s*getBiteDish,\s*homeSlateId,\s*navigation,\s*rankedTasteOrdered\.bites,\s*recordTasteInteraction,?\s*\],/,
+  );
+});

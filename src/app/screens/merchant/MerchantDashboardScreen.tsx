@@ -26,6 +26,7 @@ import {
   AppSymbol,
   AppText,
   Button,
+  Chip,
   PressableScale,
   Skeleton,
   EmptyState,
@@ -64,6 +65,7 @@ import {
   getMerchantOutletStatusLabel,
   getMerchantProfileGaps,
 } from "@/features/merchant/merchantReadiness";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 // ─── Date range ──────────────────────────────────────────────────────────────
 
@@ -345,14 +347,7 @@ export function MerchantInlineReplyCard({
             style={{ flexDirection: "row", gap: 2 }}
           >
             {[1, 2, 3, 4, 5].map((star) => (
-              <AppSymbol
-                key={star}
-                name={star <= rating ? "star.fill" : "star"}
-                fallback={Star}
-                filled={star <= rating}
-                size={14}
-                color={star <= rating ? palette.starStroke : palette.border}
-              />
+              <RatingStar key={star} size={14} lit={star <= rating} />
             ))}
           </View>
         ) : null}
@@ -402,8 +397,13 @@ export function MerchantDashboardScreen() {
   const dateRange: DashboardRange =
     pickedRange ?? (defaultRangeVariant === "seven_days" ? "7d" : "today");
   const setDateRange = setAnalyticsRange;
-  const [analytics, setAnalytics] = useState<MerchantAnalytics | null>(null);
-  const [summary, setSummary] = useState<MerchantDashboardSummary | null>(null);
+  // The last numbers that loaded, with the outlet and range they belong to.
+  const [loaded, setLoaded] = useState<{
+    outletId: string;
+    range: DashboardRange;
+    analytics: MerchantAnalytics;
+    summary: MerchantDashboardSummary;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -454,6 +454,12 @@ export function MerchantDashboardScreen() {
   );
 
   const activeOutletId = activeOutlet?.id;
+  // Another outlet's numbers never show under this one's name.
+  const shown = loaded?.outletId === activeOutletId ? loaded : null;
+  const analytics = shown?.analytics ?? null;
+  const summary = shown?.summary ?? null;
+  // After a failed range change the old numbers stay, so they keep their own range's words.
+  const shownRange = shown?.range ?? dateRange;
 
   const loadDashboard = useCallback(async () => {
     const requestId = latestRequestId.current + 1;
@@ -462,7 +468,7 @@ export function MerchantDashboardScreen() {
     setIsLoading(true);
     if (!activeOutletId) {
       setError("No active outlet selected.");
-      setAnalytics(null);
+      setLoaded(null);
       setIsLoading(false);
       return;
     }
@@ -476,8 +482,12 @@ export function MerchantDashboardScreen() {
         service.merchant.getDashboardSummary(activeOutletId),
       ]);
       if (requestId !== latestRequestId.current) return;
-      setAnalytics(data);
-      setSummary(counts);
+      setLoaded({
+        outletId: activeOutletId,
+        range: dateRange,
+        analytics: data,
+        summary: counts,
+      });
     } catch (err) {
       if (requestId !== latestRequestId.current) return;
       reportError(err, { screen: "MerchantDashboard", action: "load_dashboard" });
@@ -585,7 +595,7 @@ export function MerchantDashboardScreen() {
   const viewsDelta = analytics
     ? getMetricDelta(analytics.profileVisits, analytics.previousPeriodComparison.profileVisits)
     : undefined;
-  const viewsComparison = RANGE_COMPARISON_LABELS[dateRange];
+  const viewsComparison = RANGE_COMPARISON_LABELS[shownRange];
   const viewsSubtext = viewsDelta ? (
     `${viewsDelta.label} ${viewsComparison}`
   ) : (
@@ -598,7 +608,9 @@ export function MerchantDashboardScreen() {
     <Skeleton height={24} width={40} borderRadius={radii.sm} />
   );
   const ratingSubtext = analytics ? (
-    formatReviewCountLabel(analytics.reviewCount, RANGE_LABELS[dateRange])
+    formatReviewCountLabel(analytics.reviewCount, RANGE_LABELS[shownRange], {
+      zeroLabel: `No reviews ${RANGE_LABELS[shownRange]}`,
+    })
   ) : (
     <Skeleton height={12} width={80} borderRadius={radii.sm} />
   );
@@ -612,12 +624,6 @@ export function MerchantDashboardScreen() {
       : outletStatus === "closed"
         ? palette.warningText
         : palette.textMuted;
-  const statusBg =
-    outletStatus === "open" || outletStatus === "live"
-      ? palette.successSoft
-      : outletStatus === "closed"
-        ? palette.warningSoft
-        : palette.bgSoft;
   const profileGaps =
     activeOutlet && summary ? getMerchantProfileGaps(activeOutlet, summary, { contactKnown }) : [];
   const hasActionCards = profileGaps.length > 0 || unrepliedCount > 0;
@@ -656,33 +662,29 @@ export function MerchantDashboardScreen() {
           </View>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: isClosurePanelOpen }}
+        <Chip
+          label={statusText}
           accessibilityLabel={`Stall status: ${statusText}. ${isClosurePanelOpen ? "Hide" : "Change"} status`}
+          leftIcon={
+            <View
+              style={{
+                backgroundColor: statusColor,
+                borderRadius: radii.pill,
+                height: 8,
+                width: 8,
+              }}
+            />
+          }
+          rightIcon={
+            <ChevronRight
+              color={palette.text}
+              size={14}
+              style={{ transform: [{ rotate: isClosurePanelOpen ? "-90deg" : "90deg" }] }}
+            />
+          }
           onPress={() => setIsClosurePanelOpen((open) => !open)}
-          style={{
-            alignSelf: "flex-start",
-            backgroundColor: statusBg,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1.5],
-            borderRadius: radii.pill,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing[1.5],
-            minHeight: 44,
-          }}
-        >
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusColor }} />
-          <AppText variant="bodySmallBold" style={{ color: statusColor }}>
-            {statusText}
-          </AppText>
-          <ChevronRight
-            color={statusColor}
-            size={16}
-            style={{ transform: [{ rotate: isClosurePanelOpen ? "-90deg" : "90deg" }] }}
-          />
-        </Pressable>
+          style={{ alignSelf: "flex-start" }}
+        />
         {isClosurePanelOpen && activeOutlet ? (
           <ClosurePanel outlet={activeOutlet} isSaving={isSavingClosure} onChoose={saveClosure} />
         ) : null}

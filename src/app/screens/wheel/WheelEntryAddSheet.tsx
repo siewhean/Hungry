@@ -1,284 +1,197 @@
 /**
  * WheelEntryAddSheet
  *
- * Bottom-sheet with 4 tabs for adding wheel entries:
- *   1. Search — text search → venue results
- *   2. Random — "Surprise me" picks a stall not already on the wheel: among the closest
- *      ones when location permission is granted, otherwise any stall
- *   3. Browse — browse by SearchCategory chips
- *   4. Favourites — from profile favourite dish IDs
+ * One page for filling the wheel by hand: search on top, then the diner's saved stalls and the open
+ * stalls near them, ready to tap. A stall already on the wheel shows a tick, and a tap takes it off.
  */
 
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
-  FlatList,
+  AccessibilityInfo,
+  ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
-  ScrollView,
+  SectionList,
   View,
-  AccessibilityInfo,
-  Alert,
 } from "react-native";
-import {
-  X,
-  Search,
-  Compass,
-  Heart,
-  Plus,
-  ShieldAlert,
-  Sparkles,
-  Check,
-} from "@/components/ui/appSymbolIcons";
-import * as Haptics from "@/lib/haptics";
 
 import {
-  AppSymbol,
   AccessibleImage,
+  AppSymbol,
   AppText,
-  Badge,
-  Card,
+  Button,
   EmptyState,
   Input,
+  PressableScale,
 } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { searchPickerStalls } from "@/features/checklistPortfolio/pickerSearch";
-import {
-  BEST_MATCH_PERCENT,
-  bestDishMatchPercent,
-  joinVenueSubtitle,
-} from "@/features/wheel/venueRow";
-import { hasDishTasteSignal } from "@/lib/ai/tasteEngine";
-import { dishMatchesSearchCategory } from "@/lib/services/searchCategoryMatch";
-import { pickSurpriseCandidate } from "@/features/wheel/surprisePick";
-import { getDataRepository } from "@/lib/services/serviceProvider";
-import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
-import { getTasteSimilarityWithDish, useProfileStore } from "@/store/useProfileStore";
-import { useWheelStore } from "@/store/useWheelStore";
-import { useHungryTheme } from "@/theme";
-import type {
-  SearchCategory,
-  VenueSummary,
-  DishDetail,
-  DietaryFlag,
-  UserProfile,
-} from "@/types/domain";
+import { formatDietaryFlag } from "@/features/detail/dietaryLabels";
+import { formatDistanceFromUser } from "@/features/detail/stallLocation";
+import { getShortOpenLabel } from "@/features/discover/homeStalls";
+import { loadSavedWheelStalls, loadWheelFill } from "@/features/wheel/fill";
+import { readSavedStallIds } from "@/features/wheel/savedStallIds";
+import * as Haptics from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
-
-const CATEGORIES: SearchCategory[] = [
-  "local favourites",
-  "noodles",
-  "rice",
-  "desserts",
-  "late night",
-];
-
-type Tab = "search" | "random" | "category" | "favourites";
-
-/** More slices than this makes labels unreadable on the wheel. */
-const MAX_WHEEL_ENTRIES = 12;
+import { getDataRepository, getHungryService } from "@/lib/services/serviceProvider";
+import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
+import { useProfileStore } from "@/store/useProfileStore";
+import {
+  MAX_WHEEL_ENTRIES,
+  selectActiveWheelEntries,
+  useWheelStore,
+  type WheelAddResult,
+} from "@/store/useWheelStore";
+import { useHungryTheme } from "@/theme";
+import type { DietaryFlag, VenueSummary } from "@/types/domain";
 
 // Without parties (production) the wheel is solo: no "party" or "group" wording.
 const PARTY_ENABLED = FEATURE_FLAGS.wheelPartyEnabled;
 
-/** Sheet height as a share of the screen. */
-const SHEET_HEIGHT = "64%";
-
-/** Stalls the server search returns for the Search tab. */
+/** Leaves the page title in view above the sheet. */
+const SHEET_HEIGHT = "88%";
+/** Stalls the server search returns. */
 const SEARCH_RESULT_LIMIT = 30;
+/** Open stalls near the diner offered before they type. */
+const NEAR_COUNT = 10;
+const SEARCH_DELAY_MS = 250;
+const PHOTO_SIZE = 56;
 
 interface Props {
   visible: boolean;
   onClose: () => void;
 }
 
-/** Taste match (0-100) of a stall's best dish, using the same match as the dish page. */
-function calculateMatchScore(dishes: DishDetail[], profile: UserProfile): number {
-  return bestDishMatchPercent(
-    dishes,
-    (dish) => getTasteSimilarityWithDish(profile, dish),
-    hasDishTasteSignal,
-  );
-}
+type Stall = { venue: VenueSummary; imageUrl: string };
+type Load = { status: "loading" | "error" | "ready"; stalls: Stall[] };
+const LOADING: Load = { status: "loading", stalls: [] };
 
-function VenueRow({
-  venue,
-  hero,
-  onAdd,
-  matchScore = 0,
-  added = false,
+function StallRow({
+  stall: { venue, imageUrl },
+  distance,
+  onWheel,
+  onPress,
 }: {
-  venue: VenueSummary;
-  /** First dish of the venue, looked up once when the venue list is built. */
-  hero?: DishDetail;
-  onAdd: () => void;
-  /** Taste match percentage (0-100) of the stall's best dish. */
-  matchScore?: number;
-  /** Already on the wheel: a second slice would double its odds. */
-  added?: boolean;
+  stall: Stall;
+  distance?: string;
+  onWheel: boolean;
+  onPress: () => void;
 }) {
-  const { palette, spacing, radii } = useHungryTheme();
-  const isHighMatch = matchScore >= BEST_MATCH_PERCENT;
-
+  const { palette, radii, spacing } = useHungryTheme();
+  const photoUrl = imageUrl || venue.imageUrl || venue.logoUrl;
+  const { text, open } = getShortOpenLabel(venue) ?? { text: "Hours not confirmed", open: false };
+  const place = distance ?? venue.buildingName;
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={
-        added ? `${venue.name} is already on the wheel` : `Add ${venue.name} to wheel`
+        onWheel ? `Take ${venue.name} off the wheel` : `Add ${venue.name} to wheel`
       }
-      accessibilityState={{ disabled: added }}
-      disabled={added}
-      onPress={onAdd}
-      style={({ pressed }) => [
-        {
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing[3],
-          padding: spacing[4],
-          borderBottomWidth: 1,
-          borderBottomColor: palette.border,
-          backgroundColor: pressed ? palette.bgSoft : palette.surface,
-          opacity: added ? 0.6 : 1,
-        },
-      ]}
+      accessibilityState={{ selected: onWheel }}
+      onPress={onPress}
+      style={{
+        alignItems: "center",
+        borderBottomColor: palette.border,
+        borderBottomWidth: 1,
+        flexDirection: "row",
+        gap: spacing[3],
+        paddingVertical: spacing[2],
+      }}
     >
-      <View style={{ position: "relative" }}>
-        {hero?.imageUrl ? (
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: palette.bgSoft,
+          borderRadius: radii.md,
+          height: PHOTO_SIZE,
+          justifyContent: "center",
+          overflow: "hidden",
+          width: PHOTO_SIZE,
+        }}
+      >
+        {photoUrl ? (
           <AccessibleImage
-            source={{ uri: hero.imageUrl }}
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: radii.md,
-              borderWidth: isHighMatch ? 2 : 0,
-              borderColor: palette.orange,
-            }}
+            source={{ uri: photoUrl }}
+            decorative
             contentFit="cover"
-            accessibilityLabel={`${hero.name} photo`}
+            style={{ height: PHOTO_SIZE, width: PHOTO_SIZE }}
           />
         ) : (
-          <View
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: radii.md,
-              backgroundColor: palette.bgSoft,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <AppSymbol name="plus" fallback={Plus} size={20} color={palette.textMuted} />
-          </View>
-        )}
-        {isHighMatch && (
-          <View
-            style={{
-              position: "absolute",
-              top: -6,
-              left: -6,
-              backgroundColor: palette.orangeControl,
-              borderRadius: radii.pill,
-              width: 20,
-              height: 20,
-              alignItems: "center",
-              justifyContent: "center",
-              borderWidth: 2,
-              borderColor: palette.surface,
-            }}
-          >
-            <AppSymbol
-              name="sparkles"
-              fallback={Sparkles}
-              size={10}
-              color={palette.textOnPrimary}
-            />
-          </View>
+          <AppSymbol name="stall" size={22} color={palette.textMuted} />
         )}
       </View>
-
-      <View style={{ flex: 1, gap: spacing[1] }}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing[2],
-          }}
-        >
-          <AppText style={{ fontWeight: "700", fontSize: 16 }}>{venue.name}</AppText>
-          {isHighMatch && <Badge label="Best match" tone="orange" />}
-        </View>
-        <AppText variant="micro" tone="secondary">
-          {joinVenueSubtitle([
-            venue.floor,
-            venue.unitNumber,
-            hero?.tasteTags?.slice(0, 2).join(", "),
-          ])}
+      <View style={{ flex: 1, gap: spacing[0.5] }}>
+        <AppText variant="bodyBold" numberOfLines={1}>
+          {venue.name}
+        </AppText>
+        <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+          <AppText
+            variant="bodySmallBold"
+            style={{ color: open ? palette.success : palette.textMuted }}
+          >
+            {text}
+          </AppText>
+          {place ? ` · ${place}` : ""}
         </AppText>
       </View>
       <View
         style={{
-          width: 32,
-          height: 32,
-          borderRadius: radii.pill,
-          backgroundColor: palette.orangeLight,
           alignItems: "center",
+          backgroundColor: onWheel ? palette.success : palette.orangeLight,
+          borderRadius: radii.pill,
+          height: 36,
           justifyContent: "center",
+          width: 36,
         }}
       >
-        {added ? (
-          <AppSymbol name="checkmark" fallback={Check} size={16} color={palette.orangeText} />
-        ) : (
-          <AppSymbol name="plus" fallback={Plus} size={16} color={palette.orangeText} />
-        )}
+        <AppSymbol
+          name={onWheel ? "selected" : "add"}
+          size={18}
+          color={onWheel ? palette.bg : palette.orangeText}
+        />
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 
 export function WheelEntryAddSheet({ visible, onClose }: Props) {
-  const { palette, spacing, radii, shadows } = useHungryTheme();
+  const { palette, radii, semanticSpacing, shadows, spacing } = useHungryTheme();
   const addEntry = useWheelStore((s) => s.addEntry);
+  const removeEntry = useWheelStore((s) => s.removeEntry);
   const entries = useWheelStore((s) => s.entries);
   const members = useWheelStore((s) => s.members);
+  const myMemberId = useWheelStore((s) => s.myMemberId);
   const profile = useProfileStore((s) => s.profile);
-  const repository = getDataRepository();
+  const permission = useLocationStore((s) => s.permission);
+  const currentLocation = useLocationStore((s) => s.currentLocation);
+  const manualCoordinate = useLocationStore((s) => s.manualCoordinate);
+  const { coordinate, isApproximate } = getEffectiveLocation({
+    permission,
+    currentLocation,
+    manualCoordinate,
+  });
+  // A guessed position is not the diner's: no distances and no "Near you" from it.
+  const origin = isApproximate ? undefined : coordinate;
 
-  // Group dietary summary
   const groupDietaryRestrictions = useMemo(() => {
     const all = new Set<DietaryFlag>();
     members.forEach((m) => m.dietaryPreferences?.forEach((p) => all.add(p)));
     return Array.from(all);
   }, [members]);
 
-  const [tab, setTab] = useState<Tab>("search");
-  // Distance is used only once location permission is granted; otherwise the pick is uniform.
-  const locationPermission = useLocationStore((state) => state.permission);
-  const currentLocation = useLocationStore((state) => state.currentLocation);
-  const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
-  const usesLocation = locationPermission === "granted";
-  const surpriseOrigin = usesLocation
-    ? getEffectiveLocation({ permission: locationPermission, currentLocation, manualCoordinate })
-        .coordinate
-    : undefined;
   const [query, setQuery] = useState("");
-  // MD-W6: Browse opens on a category instead of "pick a category above".
-  const [selectedCategory, setSelectedCategory] = useState<SearchCategory | null>(CATEGORIES[0]);
-  // The last stall added, read out by the header so a quiet add is still confirmed.
-  const [lastAdded, setLastAdded] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  const addedVenueIds = new Set(entries.map((e) => e.venueId));
-
-  const activeCount = entries.filter((e) => !e.isEliminated).length;
-  const atEntryCap = activeCount >= MAX_WHEEL_ENTRIES;
-
-  // MD-W2: the sheet stays open after an add, so several stalls take one visit. The row flips to
-  // "already on the wheel" and the header counts them; Done (or the X) closes the sheet.
-  function confirmAdded(name: string) {
+  useEffect(() => {
+    if (visible) return;
+    setQuery("");
     setNotice(null);
-    setLastAdded(name);
-  }
+  }, [visible]);
+
+  const activeEntries = useMemo(() => selectActiveWheelEntries(entries), [entries]);
+  const entryByVenue = new Map(entries.map((entry) => [entry.venueId, entry]));
 
   // Feedback stays in the sheet, not in an alert (HIG, Alerts: "Avoid using an alert merely to
   // provide information"). The header line is a live region; VoiceOver hears it announced.
@@ -287,173 +200,228 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
     AccessibilityInfo.announceForAccessibility(message);
   }
 
-  function addVenue(venue: VenueSummary) {
-    if (addedVenueIds.has(venue.id)) {
-      showNotice(`${venue.name} is already on the wheel`);
-      return;
-    }
-    if (atEntryCap) {
+  function showNotAdded(name: string, reason: Exclude<WheelAddResult, "added">) {
+    if (reason === "duplicate") showNotice(`${name} is already on the wheel`);
+    else if (reason === "full")
       showNotice(`The wheel is full. Remove an option first (up to ${MAX_WHEEL_ENTRIES}).`);
+    else showNotice(`Couldn't add ${name} right now. Try again in a moment.`);
+  }
+
+  // The store checks again: the wheel can change while the diet alert is up or between two taps.
+  function addToWheel({ venue, imageUrl }: Stall) {
+    const result = addEntry(venue.id, venue.buildingId, venue.name, imageUrl);
+    if (result !== "added") {
+      showNotAdded(venue.name, result);
       return;
     }
-    const dishes = repository.listDishesByVenue(venue.id);
-    const venueDish = dishes[0];
-
-    // Conflict detection: a need is a conflict only if no dish at the stall meets it.
-    if (groupDietaryRestrictions.length > 0 && dishes.length > 0) {
-      const conflicts = groupDietaryRestrictions.filter(
-        (pref) => !dishes.some((dish) => dish.dietaryFlags.includes(pref)),
-      );
-
-      if (conflicts.length > 0) {
-        Alert.alert(
-          "May not suit your diet",
-          `This stall may not accommodate: ${conflicts.join(", ")}. ${
-            PARTY_ENABLED ? "Someone in your party has" : "You have"
-          } these restrictions. Add anyway?`,
-          [
-            { text: "Pick something else", style: "cancel" },
-            {
-              text: "Add anyway",
-              onPress: () => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                addEntry(venue.id, venue.buildingId, venue.name, venueDish?.imageUrl ?? "");
-                confirmAdded(venue.name);
-              },
-            },
-          ],
-        );
-        return;
-      }
-    }
-
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    addEntry(venue.id, venue.buildingId, venue.name, venueDish?.imageUrl ?? "");
-    confirmAdded(venue.name);
+    setNotice(null);
   }
 
-  // Stalls the Surprise tab can still add; empty means every stall is already on the wheel.
-  const surpriseCandidates = useMemo(() => {
-    if (!visible || tab !== "random") return [];
-    const onWheel = new Set(entries.map((e) => e.venueId));
-    return repository.listBuildings().flatMap((b) =>
-      repository
-        .listVenuesByBuilding(b.id)
-        .filter((v) => !onWheel.has(v.id))
-        .map((venue) => ({ item: venue, coordinate: b.coordinate })),
-    );
-  }, [entries, repository, tab, visible]);
-  const nothingLeftToAdd = tab === "random" && surpriseCandidates.length === 0;
-
-  function addRandom() {
-    const pick = pickSurpriseCandidate(surpriseCandidates, surpriseOrigin);
-    if (!pick) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    addVenue(pick);
+  function toggleStall(stall: Stall) {
+    const { venue } = stall;
+    const entry = entryByVenue.get(venue.id);
+    if (entry) {
+      const isHost = members.find((m) => m.id === myMemberId)?.isHost ?? false;
+      if (isHost || entry.addedByMemberId === myMemberId) {
+        removeEntry(entry.id);
+        setNotice(null);
+      } else {
+        showNotAdded(venue.name, "duplicate");
+      }
+      return;
+    }
+    if (activeEntries.length >= MAX_WHEEL_ENTRIES) {
+      showNotAdded(venue.name, "full");
+      return;
+    }
+    // Conflict detection: a need is a conflict only if no dish at the stall meets it.
+    const dishes = getDataRepository().listDishesByVenue(venue.id);
+    const conflicts = dishes.length
+      ? groupDietaryRestrictions.filter(
+          (pref) => !dishes.some((dish) => dish.dietaryFlags.includes(pref)),
+        )
+      : [];
+    if (conflicts.length > 0) {
+      Alert.alert(
+        "May not suit your diet",
+        `This stall may not accommodate: ${conflicts.map(formatDietaryFlag).join(", ")}. ${
+          PARTY_ENABLED ? "Someone in your party has" : "You have"
+        } these restrictions. Add anyway?`,
+        [
+          { text: "Pick something else", style: "cancel" },
+          { text: "Add anyway", onPress: () => addToWheel(stall) },
+        ],
+      );
+      return;
+    }
+    addToWheel(stall);
   }
 
-  // ── Venue list for search + category ─────────────────────────────────────
-
-  // Built once while the sheet is open: each venue's dishes are looked up a single time
-  // (repositories index dishes by venue) and reused by search, browse and the rows.
-  const allVenues = useMemo(() => {
-    if (!visible) return [];
-    return repository
-      .listBuildings()
-      .flatMap((b) =>
-        repository.listVenuesByBuilding(b.id).map((v) => {
-          const dishes = repository.listDishesByVenue(v.id);
-          return {
-            ...v,
-            buildingId: b.id,
-            dishes,
-            hero: dishes[0] as DishDetail | undefined,
-            matchScore: calculateMatchScore(dishes, profile),
-          };
+  // Before the diner types: their saved stalls and the open ones near them.
+  const [saved, setSaved] = useState<Load>(LOADING);
+  const [near, setNear] = useState<Load>(LOADING);
+  const [attempt, setAttempt] = useState(0);
+  const favouriteKey = profile.favouriteDishIds.join(",");
+  useEffect(() => {
+    if (!visible) return;
+    let mounted = true;
+    setSaved((current) => ({ ...current, status: "loading" }));
+    readSavedStallIds()
+      .then((stallIds) =>
+        loadSavedWheelStalls({
+          stallIds,
+          dishIds: favouriteKey ? favouriteKey.split(",").reverse() : [],
         }),
       )
-      .sort((a, b) => b.matchScore - a.matchScore);
-  }, [profile, repository, visible]);
+      .then((stalls) => {
+        if (mounted) setSaved({ status: "ready", stalls });
+      })
+      .catch((error: unknown) => {
+        reportError(error, { screen: "WheelEntryAddSheet", action: "load_saved" });
+        if (mounted) setSaved({ status: "error", stalls: [] });
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [attempt, favouriteKey, visible]);
 
-  // Typing stays responsive: filtering runs on the deferred query.
-  const deferredQuery = useDeferredValue(query);
-  // The Search tab asks the server, which sees the whole catalog; the local cache is
-  // capped by the API's row limit. If the server call fails it falls back to the cache.
-  const [remoteVenues, setRemoteVenues] = useState<VenueSummary[] | null>(null);
   useEffect(() => {
-    const normalizedQuery = deferredQuery.trim();
-    if (!visible || tab !== "search" || !normalizedQuery) {
-      setRemoteVenues(null);
+    if (!visible) return;
+    if (!origin) {
+      setNear({ status: "ready", stalls: [] });
+      return;
+    }
+    let mounted = true;
+    setNear((current) => ({ ...current, status: "loading" }));
+    loadWheelFill("near", {
+      origin,
+      dietaryFlags: profile.dietaryPreferences,
+      tasteVector: profile.tasteVector,
+      savedStallIds: [],
+      savedDishIds: [],
+      count: NEAR_COUNT,
+    })
+      .then(async (picks) => {
+        const photos = new Map(picks.map((pick) => [pick.venueId, pick.imageUrl]));
+        const venues = picks.length
+          ? await getHungryService().discovery.getVenuesByIds([...photos.keys()])
+          : [];
+        const byId = new Map(venues.map((venue) => [venue.id, venue]));
+        return picks.flatMap(({ venueId, imageUrl }) => {
+          const venue = byId.get(venueId);
+          return venue ? [{ venue, imageUrl }] : [];
+        });
+      })
+      .then((stalls) => {
+        if (mounted) setNear({ status: "ready", stalls });
+      })
+      .catch((error: unknown) => {
+        reportError(error, { screen: "WheelEntryAddSheet", action: "load_near" });
+        if (mounted) setNear({ status: "error", stalls: [] });
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [
+    attempt,
+    origin?.latitude,
+    origin?.longitude,
+    profile.dietaryPreferences,
+    profile.tasteVector,
+    visible,
+  ]);
+
+  // The search asks the server, which sees the whole catalog. The answer is kept with the text it
+  // is for, so one search's stalls never show under another.
+  const deferredQuery = useDeferredValue(query).trim();
+  const [found, setFound] = useState<{ query: string; venues: VenueSummary[] | null } | null>(null);
+  useEffect(() => {
+    if (!visible || !deferredQuery) {
+      setFound(null);
       return;
     }
     let mounted = true;
     const timer = setTimeout(() => {
-      searchPickerStalls(normalizedQuery, SEARCH_RESULT_LIMIT)
+      searchPickerStalls(deferredQuery, SEARCH_RESULT_LIMIT)
         .then((venues) => {
-          if (mounted) setRemoteVenues(venues);
+          if (mounted) setFound({ query: deferredQuery, venues });
         })
         .catch((error) => {
           reportError(error, { screen: "WheelEntryAddSheet", action: "search_venues" });
-          if (mounted) setRemoteVenues(null);
+          if (mounted) setFound({ query: deferredQuery, venues: null });
         });
-    }, 250);
+    }, SEARCH_DELAY_MS);
     return () => {
       mounted = false;
       clearTimeout(timer);
     };
-  }, [visible, tab, deferredQuery]);
+  }, [attempt, deferredQuery, visible]);
 
-  const searchResults = useMemo(() => {
-    const normalizedQuery = deferredQuery.trim().toLowerCase();
-    if (tab !== "search" || !normalizedQuery) return [];
-    if (remoteVenues) {
-      return remoteVenues.map((venue) => {
-        const dishes = repository.listDishesByVenue(venue.id);
-        return {
-          ...venue,
-          dishes,
-          hero: dishes[0] as DishDetail | undefined,
-          matchScore: calculateMatchScore(dishes, profile),
-        };
-      });
-    }
-    // Offline fallback: a stall matches by its name or by any dish it serves.
-    return allVenues.filter(
-      (v) =>
-        v.name.toLowerCase().includes(normalizedQuery) ||
-        v.dishes.some((dish) => dish.name.toLowerCase().includes(normalizedQuery)),
-    );
-  }, [allVenues, tab, deferredQuery, remoteVenues, repository, profile]);
+  const typed = query.trim();
+  const isSearching = typed !== "" && found?.query !== typed;
+  const savedIds = new Set(saved.stalls.map(({ venue }) => venue.id));
+  const sections = typed
+    ? [
+        {
+          key: "search",
+          title: "",
+          data: (isSearching ? [] : (found?.venues ?? [])).map((venue) => ({
+            venue,
+            imageUrl: "",
+          })),
+        },
+      ]
+    : [
+        { key: "saved", title: "Saved by you", data: saved.stalls },
+        {
+          key: "near",
+          title: "Near you",
+          // A saved stall that is also near is listed once.
+          data: near.stalls.filter(({ venue }) => !savedIds.has(venue.id)),
+        },
+      ].filter((section) => section.data.length > 0);
 
-  const categoryResults = useMemo(
-    () =>
-      tab === "category" && selectedCategory
-        ? allVenues.filter((v) =>
-            v.dishes.some((dish) => dishMatchesSearchCategory(dish, selectedCategory)),
-          )
-        : [],
-    [allVenues, tab, selectedCategory],
+  const isLoading = typed ? isSearching : saved.status === "loading" || near.status === "loading";
+  const failed = typed
+    ? !isSearching && found?.venues === null
+    : saved.status === "error" || near.status === "error";
+  const hasRows = sections.some((section) => section.data.length > 0);
+
+  const loadingLabel = typed ? "Searching stalls…" : "Finding stalls…";
+  const footer = isLoading ? (
+    <View
+      accessible
+      accessibilityLabel={loadingLabel}
+      accessibilityLiveRegion="polite"
+      style={{ alignItems: "center", gap: spacing[3], padding: spacing[6] }}
+    >
+      <ActivityIndicator color={palette.orange} />
+      <AppText tone="secondary">{loadingLabel}</AppText>
+    </View>
+  ) : failed ? (
+    <View style={{ alignItems: "center", gap: spacing[3], padding: spacing[6] }}>
+      <AppText tone="secondary" style={{ textAlign: "center" }}>
+        {typed
+          ? "Couldn't search stalls. Check your connection and try again."
+          : "Couldn't load some of your stalls."}
+      </AppText>
+      <Button
+        label="Try again"
+        variant="secondary"
+        size="sm"
+        fullWidth={false}
+        onPress={() => setAttempt((count) => count + 1)}
+      />
+    </View>
+  ) : hasRows ? null : typed ? (
+    <EmptyState title="No stalls found" body={`No stalls found for "${typed}".`} />
+  ) : (
+    <EmptyState
+      title="Search for a stall"
+      body="Stalls you save, and open stalls near you, show up here."
+    />
   );
-
-  const favouriteVenues = useMemo(
-    () =>
-      tab === "favourites" && profile
-        ? profile.favouriteDishIds
-            .map((dishId) => repository.getDishById(dishId))
-            .filter(Boolean)
-            .map((dish) => allVenues.find((v) => v.id === dish!.venueId))
-            .filter((v): v is (typeof allVenues)[0] & { matchScore: number } => v !== undefined)
-            .filter((v, i, arr) => arr.findIndex((x) => x.id === v.id) === i)
-        : [],
-    [allVenues, tab, profile, repository],
-  );
-
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "search", label: "Search" },
-    { id: "random", label: "Surprise" },
-    { id: "category", label: "Browse" },
-    { id: "favourites", label: "Faves" },
-  ];
 
   return (
     <Modal
@@ -469,8 +437,7 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close add option sheet"
-          accessibilityHint="Dismisses the option picker"
+          accessibilityLabel="Close add stalls"
           style={{ flex: 1, backgroundColor: palette.overlay }}
           onPress={onClose}
         />
@@ -480,429 +447,80 @@ export function WheelEntryAddSheet({ visible, onClose }: Props) {
             backgroundColor: palette.bg,
             borderTopLeftRadius: radii.xxl,
             borderTopRightRadius: radii.xxl,
-            // Opens lower than before (it was 80%): the keyboard stays closed until the diner
-            // taps the search box, and the sheet rises with it then.
+            gap: spacing[3],
             height: SHEET_HEIGHT,
+            paddingHorizontal: semanticSpacing.screenEdge,
+            paddingTop: spacing[4],
             ...shadows.floating,
           }}
         >
-          {/* Header */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: spacing[5],
-              borderBottomWidth: 1,
-              borderBottomColor: palette.border,
-            }}
-          >
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
             <View style={{ flex: 1 }}>
-              <AppText style={{ fontSize: 20, fontWeight: "900" }}>Add an option</AppText>
+              <AppText variant="h2">Add stalls</AppText>
               <AppText
-                variant="micro"
+                variant="bodySmall"
                 tone="secondary"
                 accessibilityLiveRegion="polite"
                 testID="wheel-add-sheet-count"
               >
-                {notice ??
-                  (lastAdded
-                    ? `Added ${lastAdded} · ${activeCount} on the wheel`
-                    : `${activeCount} on the wheel`)}
+                {notice ?? `${activeEntries.length} of ${MAX_WHEEL_ENTRIES} on the wheel`}
               </AppText>
-              {groupDietaryRestrictions.length > 0 && (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 4,
-                    marginTop: 2,
-                  }}
-                >
-                  <AppSymbol
-                    name="exclamationmark.shield.fill"
-                    fallback={ShieldAlert}
-                    size={12}
-                    color={palette.error}
-                  />
-                  <AppText variant="micro" style={{ color: palette.error, fontWeight: "700" }}>
-                    {PARTY_ENABLED ? "Group needs" : "Your needs"}:{" "}
-                    {groupDietaryRestrictions.join(", ").toUpperCase()}
-                  </AppText>
-                </View>
-              )}
+              {groupDietaryRestrictions.length > 0 ? (
+                <AppText variant="bodySmall" tone="secondary">
+                  {PARTY_ENABLED ? "Group needs" : "Your needs"}:{" "}
+                  {groupDietaryRestrictions.map(formatDietaryFlag).join(", ")}
+                </AppText>
+              ) : null}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Done adding options"
+            <Button
+              label="Done"
+              accessibilityLabel="Done adding stalls"
+              size="sm"
+              fullWidth={false}
               onPress={onClose}
-              hitSlop={12}
-              style={{
-                backgroundColor: palette.bgSoft,
-                minHeight: 44,
-                paddingHorizontal: spacing[3],
-                borderRadius: radii.pill,
-                alignItems: "center",
-                flexDirection: "row",
-                gap: spacing[1],
-                justifyContent: "center",
-              }}
-            >
-              <AppSymbol name="xmark" fallback={X} size={16} color={palette.text} />
-              <AppText variant="bodySmallBold">Done</AppText>
-            </Pressable>
+            />
           </View>
 
-          {/* Tab bar */}
-          <View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                paddingHorizontal: spacing[3],
-                paddingVertical: spacing[4],
-                gap: spacing[2],
-              }}
-            >
-              {tabs.map((t) => (
-                <Pressable
-                  key={t.id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: tab === t.id }}
-                  accessibilityLabel={`${t.label} tab`}
-                  onPress={() => {
-                    setTab(t.id);
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  }}
-                  style={{
-                    minHeight: 44,
-                    paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[2],
-                    borderRadius: radii.md,
-                    backgroundColor: tab === t.id ? palette.orangeLight : palette.bgSoft,
-                    borderWidth: 1,
-                    borderColor: tab === t.id ? palette.orangeControl : palette.border,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <View style={{ opacity: tab === t.id ? 1 : 0.6 }}>
-                    {t.id === "search" && (
-                      <AppSymbol
-                        name="magnifyingglass"
-                        fallback={Search}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                    {t.id === "random" && (
-                      <AppSymbol
-                        name="safari"
-                        fallback={Compass}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                    {t.id === "category" && (
-                      <AppSymbol
-                        name="plus"
-                        fallback={Plus}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                    {t.id === "favourites" && (
-                      <AppSymbol
-                        name="heart"
-                        fallback={Heart}
-                        size={14}
-                        color={tab === t.id ? palette.orangeText : palette.text}
-                      />
-                    )}
-                  </View>
-                  <AppText
-                    variant="bodySmall"
-                    style={{
-                      color: tab === t.id ? palette.orangeText : palette.text,
-                      fontWeight: tab === t.id ? "700" : "500",
-                    }}
-                  >
-                    {t.label}
-                  </AppText>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
+          <Input
+            placeholder="Search stalls or dishes"
+            value={query}
+            onChangeText={setQuery}
+            leftIcon={<AppSymbol name="search" size={18} color={palette.textMuted} />}
+          />
 
-          {/* Tab content */}
-          <View style={{ flex: 1 }}>
-            {tab === "search" && (
-              <>
-                <View
-                  style={{
-                    paddingHorizontal: spacing[3],
-                    paddingBottom: spacing[4],
-                  }}
-                >
-                  <Input
-                    placeholder="Search stalls or dishes"
-                    value={query}
-                    onChangeText={setQuery}
-                    leftIcon={
-                      <AppSymbol
-                        name="magnifyingglass"
-                        fallback={Search}
-                        size={18}
-                        color={palette.textMuted}
-                      />
-                    }
-                  />
-                </View>
-                <FlatList
-                  data={searchResults}
-                  keyExtractor={(v) => v.id}
-                  keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-                  keyboardShouldPersistTaps="handled"
-                  renderItem={({ item }) => (
-                    <VenueRow
-                      venue={item}
-                      hero={item.hero}
-                      onAdd={() => addVenue(item)}
-                      matchScore={item.matchScore}
-                      added={addedVenueIds.has(item.id)}
-                    />
-                  )}
-                  contentContainerStyle={{ paddingBottom: 40 }}
-                  ListEmptyComponent={
-                    query.trim() ? (
-                      <EmptyState
-                        title="No stalls found"
-                        body={`No stalls found for "${query}".`}
-                        icon={
-                          <AppSymbol
-                            name="magnifyingglass"
-                            fallback={Search}
-                            size={40}
-                            color={palette.textMuted}
-                          />
-                        }
-                      />
-                    ) : (
-                      <View
-                        style={{
-                          padding: spacing[8],
-                          alignItems: "center",
-                          gap: spacing[3],
-                        }}
-                      >
-                        <AppSymbol
-                          name="magnifyingglass"
-                          fallback={Search}
-                          size={40}
-                          color={palette.border}
-                        />
-                        <AppText tone="secondary" style={{ textAlign: "center" }}>
-                          Type to search for a stall.
-                        </AppText>
-                      </View>
-                    )
-                  }
-                />
-              </>
-            )}
-
-            {tab === "random" && (
-              <View
-                style={{
-                  padding: spacing[8],
-                  gap: spacing[6],
-                  alignItems: "center",
-                }}
-              >
-                <View
-                  style={{
-                    width: 80,
-                    height: 80,
-                    borderRadius: radii.pill,
-                    backgroundColor: palette.bgSoft,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <AppSymbol name="safari" fallback={Compass} color={palette.orange} size={40} />
-                </View>
-                <View style={{ gap: spacing[1], alignItems: "center" }}>
-                  <AppText style={{ fontSize: 20, fontWeight: "800" }}>Surprise me</AppText>
-                  <AppText
-                    style={{ textAlign: "center", paddingHorizontal: spacing[3] }}
-                    tone="secondary"
-                  >
-                    {usesLocation
-                      ? "Can't decide? We'll add a random stall close to you."
-                      : "Can't decide? Let us add a random stall to the wheel."}
-                  </AppText>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    usesLocation ? "Pick a random stall close to me" : "Pick a random stall for me"
-                  }
-                  accessibilityState={{ disabled: nothingLeftToAdd }}
-                  disabled={nothingLeftToAdd}
-                  onPress={addRandom}
-                  style={({ pressed }) => [
-                    {
-                      backgroundColor: palette.surface,
-                      borderColor: palette.orange,
-                      borderWidth: 2,
-                      paddingHorizontal: spacing[8],
-                      paddingVertical: spacing[4],
-                      borderRadius: radii.pill,
-                      opacity: nothingLeftToAdd ? 0.5 : 1,
-                      transform: [{ translateY: pressed ? 1 : 0 }],
-                      ...shadows.card,
-                    },
-                  ]}
-                >
-                  <AppText
-                    style={{
-                      color: palette.orange,
-                      fontWeight: "800",
-                      fontSize: 18,
-                    }}
-                  >
-                    Pick for me
-                  </AppText>
-                </Pressable>
-                {nothingLeftToAdd ? (
-                  <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
-                    Every stall is already on the wheel.
-                  </AppText>
-                ) : null}
-              </View>
-            )}
-
-            {tab === "category" && (
-              <>
-                <View
-                  style={{
-                    borderBottomWidth: 1,
-                    borderBottomColor: palette.border,
-                    paddingBottom: spacing[4],
-                  }}
-                >
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{
-                      paddingHorizontal: spacing[3],
-                      gap: spacing[2],
-                    }}
-                  >
-                    {CATEGORIES.map((cat) => (
-                      <Pressable
-                        key={cat}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: selectedCategory === cat }}
-                        accessibilityLabel={`${cat} category`}
-                        onPress={() => {
-                          setSelectedCategory(selectedCategory === cat ? null : cat);
-                          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        }}
-                        style={{
-                          paddingHorizontal: spacing[3],
-                          paddingVertical: spacing[2],
-                          borderRadius: radii.pill,
-                          backgroundColor: selectedCategory === cat ? palette.navy : palette.bgSoft,
-                          borderWidth: 1,
-                          borderColor: selectedCategory === cat ? palette.navy : palette.border,
-                        }}
-                      >
-                        <AppText
-                          variant="bodySmall"
-                          style={{
-                            color: selectedCategory === cat ? palette.textOnDark : palette.text,
-                            textTransform: "capitalize",
-                            fontWeight: selectedCategory === cat ? "700" : "500",
-                          }}
-                        >
-                          {cat}
-                        </AppText>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </View>
-                <FlatList
-                  data={categoryResults}
-                  keyExtractor={(v) => v.id}
-                  keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-                  keyboardShouldPersistTaps="handled"
-                  renderItem={({ item }) => (
-                    <VenueRow
-                      venue={item}
-                      hero={item.hero}
-                      onAdd={() => addVenue(item)}
-                      matchScore={item.matchScore}
-                      added={addedVenueIds.has(item.id)}
-                    />
-                  )}
-                  contentContainerStyle={{ paddingBottom: 40 }}
-                  ListEmptyComponent={
-                    <EmptyState
-                      title="No stalls found"
-                      body={
-                        selectedCategory
-                          ? "No stalls in this category."
-                          : "Pick a category above to browse options."
-                      }
-                      icon={
-                        <AppSymbol
-                          name="plus"
-                          fallback={Plus}
-                          size={40}
-                          color={palette.textMuted}
-                        />
-                      }
-                    />
-                  }
-                />
-              </>
-            )}
-
-            {tab === "favourites" && (
-              <FlatList
-                data={favouriteVenues}
-                keyExtractor={(v) => v.id}
-                keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-                keyboardShouldPersistTaps="handled"
-                renderItem={({ item }) => (
-                  <VenueRow
-                    venue={item}
-                    hero={item.hero}
-                    onAdd={() => addVenue(item)}
-                    matchScore={item.matchScore}
-                    added={addedVenueIds.has(item.id)}
-                  />
-                )}
-                contentContainerStyle={{ paddingBottom: 40 }}
-                ListEmptyComponent={
-                  <EmptyState
-                    title="No favourites yet"
-                    body="Start liking some dishes to save them for this wheel."
-                    icon={
-                      <AppSymbol
-                        name="heart"
-                        fallback={Heart}
-                        size={40}
-                        color={palette.textMuted}
-                      />
-                    }
-                  />
+          <SectionList
+            sections={sections}
+            keyExtractor={({ venue }) => venue.id}
+            stickySectionHeadersEnabled={false}
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingBottom: spacing[8] }}
+            renderSectionHeader={({ section }) =>
+              section.title ? (
+                <AppText variant="h3" style={{ paddingTop: spacing[3] }}>
+                  {section.title}
+                </AppText>
+              ) : null
+            }
+            renderItem={({ item }) => (
+              <StallRow
+                stall={item}
+                distance={
+                  item.venue.latitude !== undefined && item.venue.longitude !== undefined
+                    ? formatDistanceFromUser(origin, {
+                        latitude: item.venue.latitude,
+                        longitude: item.venue.longitude,
+                      })
+                    : undefined
                 }
+                onWheel={entryByVenue.has(item.venue.id)}
+                onPress={() => toggleStall(item)}
               />
             )}
-          </View>
+            ListFooterComponent={footer}
+          />
         </View>
       </KeyboardAvoidingView>
     </Modal>

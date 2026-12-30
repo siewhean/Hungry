@@ -27,7 +27,8 @@ test("detail-M1/M15/L12: stall interaction bar loads first, rolls back and repor
 
 test("detail-M3/M17/L17/L24: sold-out dishes and prices read the same everywhere", () => {
   assert.match(dish, /Sold out today/);
-  assert.match(dish, /isSoldOut\(item\.availabilityFlags\)\s*\? "sold out today"/);
+  assert.match(dish, /const soldOut = isSoldOut\(item\.availabilityFlags\)/);
+  assert.match(dish, /soldOut \? "sold out today" : formatDishPrice\(item\)/);
   assert.match(
     readRepoFile("src/components/stall/StallMenuDish.tsx"),
     /export function menuDishAccessibilityLabel/,
@@ -59,7 +60,7 @@ test("detail-M8: stall and dish heroes are swipeable photo pagers with a full-sc
 
   assert.match(pager, /pagingEnabled/);
   assert.match(pager, /<Modal/);
-  assert.match(pager, /\{index \+ 1\} \/ \{count\}/);
+  assert.match(pager, /label=\{`\$\{index \+ 1\} \/ \$\{count\}`\}/);
   assert.match(stall, /<PhotoPager/);
   assert.match(dish, /<PhotoPager/);
   // DISH-18: the dish hero holds the dish's own photos; review photos have their own rail.

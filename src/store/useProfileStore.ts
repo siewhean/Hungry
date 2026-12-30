@@ -212,7 +212,8 @@ interface ProfileState {
   updateProfile: (next: Partial<Pick<UserProfile, "displayName" | "email" | "avatarUrl">>) => void;
   /** Resolves false when the server rejected the change and the old value was restored. */
   setProfileVisibility: (profileVisibility: ProfileVisibility) => Promise<boolean>;
-  setTasteVector: (tasteVector: TasteVector) => void;
+  /** Shows the new palate at once; resolves false when the account could not save it. */
+  setTasteVector: (tasteVector: TasteVector) => Promise<boolean>;
   setTasteProfile: (tasteProfile: TasteProfile) => void;
   /** `surface` tags the analytics event: the onboarding quiz or the profile/Settings edit. */
   setDietaryPreferences: (
@@ -1066,15 +1067,16 @@ export const useProfileStore = create<ProfileState>()(
         });
         const optimisticProfile = get().profile;
         if (!shouldSyncAuthenticatedProfile(optimisticProfile)) {
-          return;
+          return Promise.resolve(true);
         }
-        void getHungryService()
+        return getHungryService()
           .profile.updateTasteVector(tasteVector)
-          .catch((error) => {
+          .then(() => true)
+          .catch((error: unknown) => {
             console.error("Failed to sync taste vector", error);
             reportError(error, { screen: "profile_store", action: "sync_taste_vector" });
-            if (get().profile !== optimisticProfile) return;
-            set(previousSnapshot);
+            if (get().profile === optimisticProfile) set(previousSnapshot);
+            return false;
           });
       },
       setTasteProfile: (tasteProfile) => {

@@ -11,6 +11,7 @@ import type { PopularFoodStyle } from "@/features/discover/popularFoodStyles";
 import { confirmHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 export type PopularFoodStyleItemData = PopularFoodStyle & {
   dish: DishDetail | undefined;
@@ -47,7 +48,16 @@ function FoodStyleButton({
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={isFavourite ? `Search for ${label}, favourite` : `Search for ${label}`}
+      accessibilityLabel={
+        // showPinHint is edit mode, where a tap pins or unpins instead of searching.
+        showPinHint
+          ? isFavourite
+            ? `Remove ${label} from favourites`
+            : `Add ${label} to favourites`
+          : isFavourite
+            ? `Search for ${label}, favourite`
+            : `Search for ${label}`
+      }
       accessibilityActions={
         onLongPress
           ? [
@@ -81,32 +91,40 @@ function FoodStyleButton({
               borderWidth: 1,
               borderColor: palette.border,
               backgroundColor: palette.surfaceRaised,
-              overflow: "hidden",
             },
           ]}
         >
-          {imageFailed ? (
-            <View
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.bgSoft,
-                flex: 1,
-                justifyContent: "center",
-              }}
-            >
-              <AppSymbol name="dish" size={28} color={palette.textMuted} />
-            </View>
-          ) : (
-            <AccessibleImage
-              source={imageSource}
-              style={{ width: "100%", height: "100%", borderRadius: radii.pill }}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={120}
-              onError={() => setImageFailed(true)}
-              decorative
-            />
-          )}
+          <View
+            style={{
+              width: "100%",
+              height: "100%",
+              borderRadius: radii.pill,
+              overflow: "hidden",
+            }}
+          >
+            {imageFailed ? (
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: palette.bgSoft,
+                  flex: 1,
+                  justifyContent: "center",
+                }}
+              >
+                <AppSymbol name="dish" size={28} color={palette.textMuted} />
+              </View>
+            ) : (
+              <AccessibleImage
+                source={imageSource}
+                style={{ width: "100%", height: "100%", borderRadius: radii.pill }}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={120}
+                onError={() => setImageFailed(true)}
+                decorative
+              />
+            )}
+          </View>
         </View>
         {isFavourite ? (
           <View
@@ -125,7 +143,7 @@ function FoodStyleButton({
               borderColor: palette.border,
             }}
           >
-            <AppSymbol name="rating" size={14} color={palette.starStroke} />
+            <RatingStar size={14} />
           </View>
         ) : showPinHint ? (
           // Edit mode: a greyed-out star on every dish that is not a favourite yet.

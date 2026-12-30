@@ -23,6 +23,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { useDetailSaveActions } from "@/features/checklistPortfolio/DetailSaveActions";
 import { resolveStallOpenInfo } from "@/features/detail/stallOpenState";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useDetailPaint } from "@/features/detail/useDetailPaint";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
@@ -43,6 +44,12 @@ import {
 } from "@/features/detail/similarDishes";
 import { useMoreLikeThis } from "@/features/recommendations/moreLikeThis";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
+import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome";
+import {
+  discoverRailCardWidth,
+  discoverRailImageHeight,
+  railSnapProps,
+} from "@/components/discover/home/homeLayout";
 import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
 import { CustomerPromotionCard } from "@/components/promotion/CustomerPromotionCard";
 import { DeliveryButtonRow } from "@/components/dish/DeliveryPlatformButton";
@@ -90,7 +97,6 @@ import { DishLoadingPreview } from "@/components/dish/DishLoadingPreview";
 import { DishReviewCard } from "@/components/dish/DishReviewCard";
 import { DishReviewSummary } from "@/components/dish/DishReviewSummary";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
-import { PhotoGridCard } from "@/components/discover/PhotoGridCard";
 import { DishHeroPlaceholder } from "@/components/dish/DishHeroPlaceholder";
 import {
   AddToListSymbol,
@@ -122,6 +128,7 @@ import {
 } from "@/lib/services/serviceProvider";
 import { DISH_OPEN_DWELL_MS, shouldRecordDishOpen } from "@/features/discover/dishOpen";
 import { useProfileStore } from "@/store/useProfileStore";
+import { useLocationStore } from "@/store/useLocationStore";
 import { useAchievementTallyStore, triedDishFacts } from "@/store/useAchievementTallyStore";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -169,9 +176,14 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { firstDishTimingProps } from "@/lib/analytics/firstDishTiming";
 import { getBuildingById } from "@/lib/geo/singaporeBuildings";
-import { formatFullStallAddress, getStallPin } from "@/features/detail/stallLocation";
+import {
+  formatDistanceFromUser,
+  formatFullStallAddress,
+  getStallPin,
+} from "@/features/detail/stallLocation";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { getReviewWriteCount, noteReviewWritten } from "@/features/review/reviewWrites";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 /** Reviews shown on the page; "See all" opens the full list. */
 const DISH_REVIEW_PREVIEW_COUNT = 3;
@@ -227,14 +239,26 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // The card that opened the page already names the stall, so the stall reads start with the
   // dish read instead of waiting for it (speed audit 2026-12-16).
   const readVenueId = dish?.venueId;
-  const { colorScheme, componentCornerCurve, componentRadii, palette, radii, spacing, shadows } =
-    useHungryTheme();
+  const {
+    colorScheme,
+    componentCornerCurve,
+    componentRadii,
+    palette,
+    radii,
+    spacing,
+    shadows,
+    typography,
+  } = useHungryTheme();
+  const discoverCardChrome = useDiscoverCardChrome();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const profile = useProfileStore((state) => state.profile);
   const toggleFavourite = useProfileStore((state) => state.toggleFavourite);
   const forgetTriedDish = useAchievementTallyStore((state) => state.forgetTriedDish);
   const setDishTried = useProfileStore((state) => state.setDishTried);
+  const locationPermission = useLocationStore((state) => state.permission);
+  const currentLocation = useLocationStore((state) => state.currentLocation);
+  const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const requireAccount = useRequireAccount();
   const showToast = useUIStore((state) => state.showToast);
@@ -421,12 +445,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     dietaryFlags: profile.dietaryPreferences,
     excludeDishIds: similarNearbyIds,
   });
-  // A rail where no dish has a photo drops the grey photo block: text tiles read as complete.
-  const similarHasPhotos = similarNearby.some((item) => sanitizeCatalogImageUrl(item.imageUrl));
   const similarDishHeading = dish ? similarDishQuery(dish.name) || dish.name : "dishes";
 
   // One shared helper decides open/closed for both pages: the owner's temporary closure,
   // then the weekly schedule with special hours, then the listed hours text.
+  const now = useMinuteClock();
   const openInfo = useMemo(
     () =>
       venue && !venue.isFallback
@@ -434,9 +457,10 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
             venue,
             schedule: openingSchedule,
             temporaryClosure: merchantProfile?.temporaryClosure,
+            now,
           })
         : undefined,
-    [merchantProfile?.temporaryClosure, openingSchedule, venue],
+    [merchantProfile?.temporaryClosure, now, openingSchedule, venue],
   );
 
   useEffect(() => {
@@ -812,11 +836,21 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     );
   }
 
+  const retryDish = () => setDishReloadKey((key) => key + 1);
+  const retryAfterRenderError = () => {
+    // Drop the reviews on screen: if one of them broke the page, it would break it again.
+    setDishReviews([]);
+    setReviewsStatus("loading");
+    setReviewsReloadKey((key) => key + 1);
+    retryDish();
+  };
+
   if (!dish) {
     return (
       <FeedErrorBoundary
         title="Dish details unavailable"
         body="Couldn't load this dish — try again."
+        onRetry={retryDish}
       >
         <SafeAreaView style={{ backgroundColor: palette.bg, flex: 1 }} edges={["top"]}>
           <View style={{ paddingHorizontal: spacing[4], paddingTop: spacing[3] }}>
@@ -836,7 +870,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               title="Couldn't load this dish"
               body="Check your connection and try again."
               ctaLabel="Try again"
-              onPress={() => setDishReloadKey((key) => key + 1)}
+              onPress={retryDish}
             />
           ) : (
             <EmptyState
@@ -934,8 +968,22 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // No photo listed (none do in production yet): a compact header under the status bar, not a
   // 300pt empty tile. A photo that fails after the page opened keeps its height, so nothing jumps.
   const heroHeight = heroPhotos.length > 0 ? heroPhotoHeight : insets.top + COMPACT_HERO_HEIGHT;
-  const railHasPhotos = moreFromStall.some((item) => resolveThumbnailImageUrl(item.imageUrl));
-  const signatureGridItemWidth = Math.min(width * 0.56, 220);
+  const railCardWidth = discoverRailCardWidth(width);
+  const railImageHeight = discoverRailImageHeight(railCardWidth);
+  const moreFromBodyMinHeight =
+    spacing[3] * 2 +
+    typography.bodyBold.lineHeight * 2 +
+    spacing[1] * 2 +
+    typography.price.lineHeight;
+  const similarBodyMinHeight =
+    spacing[3] * 2 +
+    typography.bodyBold.lineHeight +
+    spacing[0.5] +
+    typography.micro.lineHeight +
+    spacing[0.5] +
+    typography.price.lineHeight +
+    spacing[0.5] +
+    typography.micro.lineHeight;
   const canonicalDishUrl = webShareUrl("dish", dish.id);
   const heroGradientColors: readonly [ColorValue, ColorValue, ColorValue] = [
     palette.detailHeroGradientStart,
@@ -1094,7 +1142,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     try {
       const result = await markDishTried(dish, triedDishFacts(dish, hasTasteSignal));
       if (!result.saved) {
-        showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+        showToast({
+          message: "Couldn't mark this dish as tried. Try again.",
+          ...triedToastStyle,
+          tone: "error",
+        });
         return;
       }
       confirmHaptic();
@@ -1102,7 +1154,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       openReviewComposer();
     } catch (error) {
       reportError(error, { screen: "DishDetail", action: "mark_tried_before_review" });
-      showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+      showToast({
+        message: "Couldn't mark this dish as tried. Try again.",
+        ...triedToastStyle,
+        tone: "error",
+      });
     } finally {
       tryingFoodRef.current = false;
       setOptimisticTried(null);
@@ -1113,6 +1169,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const hasReviewed = dishReviews.some((review) =>
     isOwnReview(review, isAuthenticated ? profile.id : undefined),
   );
+
+  // A signed-in diner's own review must be looked for first: rating again would post a second one.
+  const canQuickRate = !hasReviewed && (!isAuthenticated || scopedReviewsStatus === "ready");
 
   const submitQuickRating = async (rating: number) => {
     if (FEATURE_FLAGS.release01CoreOnly || ratingInFlight.current || currentQuickRating) return;
@@ -1149,6 +1208,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       noteReviewWritten();
       if (useProfileStore.getState().profile.id !== profile.id) return;
       setQuickRating({ dishId: dish.id, userId: profile.id, reviewId, rating });
+      // A rated dish is a tried dish, as after a full review.
+      useProfileStore.getState().addReviewedDish(dish.id);
       if (rating >= 4 || rating <= 2) {
         const v3Input: PreferenceDishInput = {
           id: dish.id,
@@ -1251,6 +1312,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           showToast({
             message: "Couldn't update your tried dishes. Try again.",
             ...triedToastStyle,
+            tone: "error",
           });
         }
       } finally {
@@ -1288,7 +1350,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   function afterTriedMarked({ saved, stallMarkFailed }: DishTriedResult) {
     if (!saved) {
       useUIStore.getState().releaseCredToast(true);
-      showToast({ message: "Couldn't mark this dish as tried. Try again.", ...triedToastStyle });
+      showToast({
+        message: "Couldn't mark this dish as tried. Try again.",
+        ...triedToastStyle,
+        tone: "error",
+      });
       return;
     }
     // The one moment of marking a dish tried: a soft thud and, with Sounds on, a short pluck.
@@ -1345,7 +1411,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           // Not tried: a plain grey circle. Tried: an orange tick.
           icon: isDishTried ? TriedOnSymbol : TriedOffSymbol,
           active: isDishTried,
-          mutedWhenInactive: true,
           role: "checkbox" as const,
           onPress: () => void handleTryFood(),
           accessibilityLabel: "Tried",
@@ -1435,7 +1500,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     : [];
 
   return (
-    <FeedErrorBoundary title="Dish details unavailable" body="Couldn't load this dish — try again.">
+    <FeedErrorBoundary
+      title="Dish details unavailable"
+      body="Couldn't load this dish — try again."
+      onRetry={retryAfterRenderError}
+    >
       <SafeAreaView style={{ backgroundColor: palette.bg, flex: 1 }} edges={["left", "right"]}>
         <View style={{ flex: 1 }}>
           {/* First in the tree so screen readers reach Back first; the name fades in once the photo has. */}
@@ -1537,48 +1606,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   testID="dish-price-halal-labels"
                   style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
                 >
-                  {dish.mustOrder ? (
-                    <View
-                      style={{
-                        alignSelf: "flex-start",
-                        backgroundColor: palette.amberLight,
-                        borderRadius: radii.pill,
-                        paddingHorizontal: spacing[2],
-                        paddingVertical: spacing[0.5],
-                      }}
-                    >
-                      <AppText
-                        variant="bodySmall"
-                        style={{ color: palette.warningText, fontWeight: "800" }}
-                      >
-                        Must order
-                      </AppText>
-                    </View>
-                  ) : null}
+                  {dish.mustOrder ? <Badge label="Must order" tone="amber" /> : null}
                   {isDishStallsPick ? (
-                    <View testID="dish-detail-stalls-pick">
-                      <Badge label="Stall's pick" tone="orange" />
-                    </View>
+                    <Badge label="Stall's pick" tone="orange" testID="dish-detail-stalls-pick" />
                   ) : null}
                   {isDishSoldOut ? (
-                    <View
-                      accessible
-                      accessibilityRole="text"
-                      accessibilityLabel="Sold out today"
-                      style={{
-                        alignSelf: "flex-start",
-                        backgroundColor: palette.bgSoft,
-                        borderColor: palette.border,
-                        borderRadius: radii.pill,
-                        borderWidth: StyleSheet.hairlineWidth,
-                        paddingHorizontal: spacing[3],
-                        paddingVertical: spacing[1],
-                      }}
-                    >
-                      <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                        Sold out today
-                      </AppText>
-                    </View>
+                    <Badge label="Sold out today" accessibilityLabel="Sold out today" />
                   ) : null}
                   <HalalStatusTag status={halalStatus} />
                 </View>
@@ -1669,7 +1702,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                           >
                             {ratingSummary.average.toFixed(1)}
                           </AppText>
-                          <RatingStarSymbol color={palette.starStroke} size={17} />
+                          <RatingStar size={17} />
                         </View>
                         <AppText variant="bodySmall" tone="secondary">
                           {`${dish.reviewCount} ratings`}
@@ -1743,12 +1776,12 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
               </View>
 
               {(() => {
-                const distanceLabel =
-                  typeof dish.distanceMeters === "number" && dish.distanceMeters > 0
-                    ? dish.distanceMeters < 1000
-                      ? `${Math.round(dish.distanceMeters)} m away`
-                      : `${(dish.distanceMeters / 1000).toFixed(1)} km away`
-                    : undefined;
+                // From the diner to the stall, as on the stall page. The dish's own
+                // distanceMeters is a stored column, not measured from the diner.
+                const distanceLabel = formatDistanceFromUser(
+                  locationPermission === "granted" ? currentLocation : manualCoordinate,
+                  similarSearchPoint,
+                );
                 const stallSubline =
                   [venueUnit, venue?.buildingName ?? building?.name, distanceLabel]
                     .filter(Boolean)
@@ -1905,20 +1938,9 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   >
                     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                       <AppText variant="bodySmallBold">Dietary & allergen info</AppText>
-                      <View
-                        style={{
-                          backgroundColor: palette.surface,
-                          borderColor: palette.border,
-                          borderRadius: radii.pill,
-                          borderWidth: StyleSheet.hairlineWidth,
-                          paddingHorizontal: spacing[2],
-                          paddingVertical: 1,
-                        }}
-                      >
-                        <AppText variant="micro" tone="secondary">
-                          {dietaryChipFlags.length}
-                        </AppText>
-                      </View>
+                      <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
+                        {dietaryChipFlags.length}
+                      </AppText>
                     </View>
                     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
                       <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
@@ -1960,7 +1982,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 {showDeferredDetailControls &&
                 showDeferredDetailControls &&
                 FEATURE_FLAGS.reviewCreationEnabled &&
-                (!hasReviewed || currentQuickRating) ? (
+                (canQuickRate || currentQuickRating) ? (
                   <View
                     style={[
                       {
@@ -2065,12 +2087,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       ratingCount={dish.reviewCount}
                       summary={reviewSummary}
                       hasMore={hasMoreReviews}
-                      sort="newest"
-                      onSort={() => undefined}
-                      withPhotos={false}
-                      onToggleWithPhotos={() => undefined}
-                      anyPhotos={false}
-                      showTools={false}
                       showBreakdown={summaryVariant === "summary"}
                     />
                     {reviewPhotos.length > 0 ? (
@@ -2094,6 +2110,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         onDeleted={() => reviewActions.deleteReview(review.id)}
                         onRemoved={() => reviewActions.removeReview(review.id)}
                         followable={reviewFollowsOn}
+                        readOnly={FEATURE_FLAGS.release01CoreOnly}
                         boardRank={review.authorId ? weeklyRanks.get(review.authorId) : null}
                         portfolioLabel={portfolioLabels.get(review.id) ?? null}
                       />
@@ -2246,30 +2263,21 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       marginHorizontal: -spacing[4],
                     }}
                     contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                    {...railSnapProps(railCardWidth, spacing[3])}
                   >
                     {moreFromStall.map((item) => {
                       const photoUrl = resolveThumbnailImageUrl(item.imageUrl);
+                      const soldOut = isSoldOut(item.availabilityFlags);
                       return (
-                        <PhotoGridCard
+                        <Pressable
                           key={item.id}
+                          accessibilityRole="button"
                           accessibilityLabel={`Open ${item.name}, ${
-                            isSoldOut(item.availabilityFlags)
-                              ? "sold out today"
-                              : formatDishPrice(item)
+                            soldOut ? "sold out today" : formatDishPrice(item)
                           }`}
-                          metaLeft={
-                            <AppText
-                              variant="micro"
-                              style={{
-                                color: photoUrl ? palette.white : palette.text,
-                                fontWeight: "700",
-                              }}
-                            >
-                              {formatDishPrice(item)}
-                            </AppText>
-                          }
                           // push, not navigate: each dish gets its own screen, so Back returns here.
                           onPress={() => {
+                            tapHaptic();
                             trackAnalyticsEvent("dish_more_from_opened", {
                               dish_id: dish.id,
                               target_dish_id: item.id,
@@ -2280,22 +2288,48 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                               prefill: dishPrefillFrom({ ...item, venueName }),
                             });
                           }}
-                          title={item.name}
-                          hasPhoto={Boolean(photoUrl)}
-                          height={railHasPhotos ? undefined : 96}
-                          width={signatureGridItemWidth}
+                          style={({ pressed }) => [
+                            discoverCardChrome.biteCardShell(railCardWidth),
+                            { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                          ]}
                         >
                           {photoUrl ? (
                             <AccessibleImage
                               source={{ uri: photoUrl }}
                               contentFit="cover"
-                              style={StyleSheet.absoluteFill}
+                              style={{ width: "100%", height: railImageHeight }}
                               decorative
                             />
-                          ) : railHasPhotos ? (
-                            <NoDishPhoto dishName={item.name} style={StyleSheet.absoluteFill} />
-                          ) : null}
-                        </PhotoGridCard>
+                          ) : (
+                            <NoDishPhoto
+                              dishName={item.name}
+                              style={{ width: "100%", height: railImageHeight }}
+                            />
+                          )}
+                          <View
+                            style={{
+                              flex: 1,
+                              justifyContent: "space-between",
+                              minHeight: moreFromBodyMinHeight,
+                              padding: spacing[3],
+                            }}
+                          >
+                            <AppText variant="bodyBold" numberOfLines={2}>
+                              {item.name}
+                            </AppText>
+                            <View style={discoverCardChrome.biteCardPriceRow}>
+                              <AppText
+                                variant="price"
+                                style={[
+                                  DISH_PRICE_FONT,
+                                  { color: soldOut ? palette.error : palette.text },
+                                ]}
+                              >
+                                {soldOut ? "Sold out today" : formatDishPrice(item)}
+                              </AppText>
+                            </View>
+                          </View>
+                        </Pressable>
                       );
                     })}
                   </ScrollView>
@@ -2313,6 +2347,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     showsHorizontalScrollIndicator={false}
                     style={{ marginHorizontal: -spacing[4] }}
                     contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                    {...railSnapProps(railCardWidth, spacing[3])}
                   >
                     {similarNearby.map((item) => {
                       const imageUrl = resolveThumbnailImageUrl(item.imageUrl);
@@ -2335,84 +2370,80 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                               prefill: dishPrefillFrom(item),
                             });
                           }}
-                          style={({ pressed }) => ({
-                            backgroundColor: palette.surface,
-                            borderColor: palette.border,
-                            borderRadius: componentRadii.card,
-                            borderWidth: 1,
-                            overflow: "hidden",
-                            transform: [{ scale: pressed ? 0.98 : 1 }],
-                            width: signatureGridItemWidth,
-                          })}
+                          style={({ pressed }) => [
+                            discoverCardChrome.biteCardShell(railCardWidth),
+                            { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                          ]}
                         >
                           <View>
                             {imageUrl ? (
                               <AccessibleImage
                                 source={{ uri: imageUrl }}
                                 contentFit="cover"
-                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
+                                style={{ width: "100%", height: railImageHeight }}
                                 decorative
                               />
-                            ) : similarHasPhotos ? (
+                            ) : (
                               <NoDishPhoto
                                 dishName={item.name}
-                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
+                                style={{ width: "100%", height: railImageHeight }}
                               />
-                            ) : null}
-                            {away && similarHasPhotos ? (
-                              <View
+                            )}
+                            {away ? (
+                              <Badge
+                                label={away}
+                                tone="photo"
                                 style={{
-                                  backgroundColor: palette.surface,
-                                  borderRadius: radii.pill,
                                   bottom: spacing[2],
                                   left: spacing[2],
-                                  paddingHorizontal: spacing[2],
-                                  paddingVertical: 2,
                                   position: "absolute",
                                 }}
-                              >
-                                <AppText variant="micro" style={{ fontWeight: "700" }}>
-                                  {away}
-                                </AppText>
-                              </View>
+                              />
                             ) : null}
                           </View>
-                          <View style={{ gap: spacing[0.5], padding: spacing[3] }}>
-                            {away && !similarHasPhotos ? (
-                              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                                {away}
+                          <View
+                            style={{
+                              flex: 1,
+                              gap: spacing[0.5],
+                              justifyContent: "space-between",
+                              minHeight: similarBodyMinHeight,
+                              padding: spacing[3],
+                            }}
+                          >
+                            <View style={{ gap: spacing[0.5] }}>
+                              <AppText variant="bodyBold" numberOfLines={1}>
+                                {item.venueName}
                               </AppText>
-                            ) : null}
-                            <AppText variant="bodyBold" numberOfLines={1}>
-                              {item.venueName}
-                            </AppText>
-                            <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                              {[item.name, item.buildingName].filter(Boolean).join(" · ")}
-                            </AppText>
-                            <AppText
-                              variant="price"
-                              style={[DISH_PRICE_FONT, { color: palette.text }]}
-                            >
-                              {formatDishPrice({
-                                price: item.price ?? 0,
-                                priceRange: item.priceRange ?? "",
-                              })}
-                            </AppText>
-                            {item.reviewCount && item.rating ? (
-                              <View
-                                accessible
-                                accessibilityRole="text"
-                                accessibilityLabel={`Rated ${item.rating.toFixed(1)} from ${
-                                  item.reviewCount
-                                } ${item.reviewCount === 1 ? "review" : "reviews"}`}
-                                style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
+                              <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                                {[item.name, item.buildingName].filter(Boolean).join(" · ")}
+                              </AppText>
+                            </View>
+                            <View style={discoverCardChrome.biteCardPriceRow}>
+                              <AppText
+                                variant="price"
+                                style={[DISH_PRICE_FONT, { color: palette.text }]}
                               >
-                                <RatingStarSymbol color={palette.starStroke} size={11} />
-                                <AppText variant="micro" tone="secondary">
-                                  {`${item.rating.toFixed(1)} (${item.reviewCount})`}
-                                </AppText>
-                              </View>
-                            ) : null}
+                                {formatDishPrice({
+                                  price: item.price ?? 0,
+                                  priceRange: item.priceRange ?? "",
+                                })}
+                              </AppText>
+                              {item.reviewCount && item.rating ? (
+                                <View
+                                  accessible
+                                  accessibilityRole="text"
+                                  accessibilityLabel={`Rated ${item.rating.toFixed(1)} from ${
+                                    item.reviewCount
+                                  } ${item.reviewCount === 1 ? "review" : "reviews"}`}
+                                  style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
+                                >
+                                  <RatingStar size={11} />
+                                  <AppText variant="micro" tone="secondary">
+                                    {`${item.rating.toFixed(1)} (${item.reviewCount})`}
+                                  </AppText>
+                                </View>
+                              ) : null}
+                            </View>
                           </View>
                         </Pressable>
                       );
@@ -2496,7 +2527,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
           <Dialog
             visible={triedCardOpen}
             title={`Did you try ${dish.name}?`}
-            message={`You're not at ${venueName}. Say yes to add it to the dishes you've tried and review it.`}
+            // Asked when the diner is away and also when their position is unknown, so it claims neither.
+            message="Say yes to add it to the dishes you've tried and review it."
             buttons={[
               { text: "Yes, I tried it", onPress: () => void confirmTriedThenReview() },
               { text: "No", style: "cancel" },

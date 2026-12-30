@@ -11,6 +11,7 @@ import {
 } from "@/components/saved";
 import { isLiveMapAvailable } from "@/components/map/mapAvailability";
 import { AppText, EmptyState, SegmentedControl, Skeleton } from "@/components/ui";
+import { MapPinBowlIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { prefetchDishDetail, preloadRoute } from "@/features/navigation/prefetch";
 import {
   buildSavedDirectionsUrl,
@@ -20,6 +21,9 @@ import {
   sortSavedDishes,
   type SavedSort,
 } from "@/features/saved/savedDishes";
+import { getShortOpenLabel } from "@/features/discover/homeStalls";
+import { useDishStalls } from "@/features/saved/useDishStalls";
+import { useMyDishMarks } from "@/features/saved/useMyDishMarks";
 import type { SavedDishesState } from "@/features/saved/useSavedDishes";
 import { confirmHaptic } from "@/lib/haptics";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -28,6 +32,7 @@ import type { SavedDishCard as SavedDish } from "@/lib/services/types";
 import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
 import { useLocationStore } from "@/store/useLocationStore";
 import { confirmUntickTried } from "@/features/detail/confirmUntickTried";
+import { useSessionStore } from "@/store/useSessionStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import type { SavedDishTab, SavedViewMode } from "@/store/useSavedViewStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -49,6 +54,9 @@ type Props = {
   onModeChange: (mode: SavedViewMode) => void;
   /** The Dishes / Stalls chips, drawn on the same row as Sort and kept while loading. */
   kindControl?: ReactNode;
+  /** Only dishes whose stall is open now. */
+  openOnly?: boolean;
+  onShowAll?: () => void;
   /** False while the search box has taken the place of the controls. */
   showSort?: boolean;
 };
@@ -67,10 +75,13 @@ export function SavedDishesSection({
   mode: requestedMode,
   onModeChange,
   kindControl,
+  openOnly = false,
+  onShowAll,
   showSort = true,
 }: Props) {
   const { palette, spacing } = useHungryTheme();
   const rootNavigation = getRootNavigation(navigation as never);
+  const authenticatedUserId = useSessionStore((state) => state.authenticatedUserId);
   const reviewedDishIds = useProfileStore((state) => state.profile.reviewedDishIds);
   const toggleFavourite = useProfileStore((state) => state.toggleFavourite);
   const setDishTried = useProfileStore((state) => state.setDishTried);
@@ -106,10 +117,21 @@ export function SavedDishesSection({
   );
   const unavailableCount =
     tab === "want" ? idsForTab.filter((id) => saved.goneIds.has(id)).length : 0;
+  const stalls = useDishStalls(tabDishes);
+  const openLabelOf = (dish: SavedDish) => {
+    const stall = dish.venueId ? stalls.get(dish.venueId) : undefined;
+    return stall ? getShortOpenLabel(stall) : undefined;
+  };
   const visible = useMemo(
-    () => sortSavedDishes(tabDishes, sort, origin),
-    [origin, sort, tabDishes],
+    () =>
+      sortSavedDishes(
+        openOnly ? tabDishes.filter((dish) => openLabelOf(dish)?.open) : tabDishes,
+        sort,
+        origin,
+      ),
+    [openOnly, origin, sort, stalls, tabDishes],
   );
+  const marksFor = useMyDishMarks(authenticatedUserId ?? undefined, tab === "tried" && isReady);
 
   // Exposed only once the variant is on screen.
   const defaultSort = useExperimentVariant("saved_default_sort_v1", {
@@ -292,6 +314,8 @@ export function SavedDishesSection({
       dish={dish}
       distanceLabel={formatSavedDishDistance(dish, origin)}
       tried={reviewedDishIds.includes(dish.id)}
+      openLabel={openLabelOf(dish)}
+      marks={tab === "tried" ? marksFor(dish.id) : undefined}
       canRemove={tab === "want"}
       onDirections={buildSavedDirectionsUrl(dish) ? () => openDirections(dish) : undefined}
       onOpen={() => openDish(dish, index, source)}
@@ -301,7 +325,7 @@ export function SavedDishesSection({
       }}
       onRemove={() => void removeDish(dish)}
       onToggleTried={() => void toggleTried(dish)}
-      onReview={() => openReview(dish)}
+      onReview={dish.venueId ? () => openReview(dish) : undefined}
     />
   );
 
@@ -336,32 +360,49 @@ export function SavedDishesSection({
   const hasDishes = tabDishes.length > 0;
   return (
     <View style={{ gap: spacing[3] }}>
-      {/* One row of controls: the tab's choice, then Sort. List / Map sits in the page header. */}
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], zIndex: 20 }}>
-        {onTabChange ? (
-          <SegmentedControl
-            compact
-            accessibilityLabel="Show dishes you want to try or have tried"
-            style={{ flex: 1 }}
-            value={tab}
-            onChange={onTabChange}
-            options={[
-              { value: "want", label: `Want to try (${wantCount})` },
-              { value: "tried", label: `Tried (${triedCount})` },
-            ]}
-          />
-        ) : null}
-        {kindControl ? <View style={{ flex: 1 }}>{kindControl}</View> : null}
-        {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
-          <SavedSortMenu
-            value={sort}
-            hasLocation={origin !== undefined}
-            onChange={chooseSort}
-            labelled={kindControl !== undefined}
-          />
-        ) : null}
-      </View>
-      {hasDishes && mode === "map" ? (
+      {/* Controls: when kindControl is present, give chips the full width and place Sort neatly underneath so no chip clips. */}
+      {kindControl ? (
+        <View style={{ gap: spacing[1], zIndex: 20 }}>
+          {kindControl}
+          {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
+            <View style={{ alignItems: "flex-end", zIndex: 20 }}>
+              <SavedSortMenu
+                value={sort}
+                hasLocation={origin !== undefined}
+                onChange={chooseSort}
+                labelled
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], zIndex: 20 }}>
+          {onTabChange ? (
+            <SegmentedControl
+              compact
+              accessibilityLabel="Show dishes you want to try or have tried"
+              style={{ flex: 1 }}
+              value={tab}
+              onChange={onTabChange}
+              options={[
+                { value: "want", label: `Want to try (${wantCount})` },
+                { value: "tried", label: `Tried (${triedCount})` },
+              ]}
+            />
+          ) : null}
+          {showSort && hasDishes && mode === "list" && tabDishes.length > 1 ? (
+            <SavedSortMenu value={sort} hasLocation={origin !== undefined} onChange={chooseSort} />
+          ) : null}
+        </View>
+      )}
+      {hasDishes && openOnly && visible.length === 0 ? (
+        <EmptyState
+          title="Nothing open right now"
+          body="None of your saved dishes are at a stall that is open."
+          ctaLabel="Show all"
+          onPress={onShowAll}
+        />
+      ) : hasDishes && mode === "map" ? (
         <SavedMapView
           pins={viewPins}
           noun="dish"
@@ -411,6 +452,7 @@ export function SavedDishesSection({
               ? "Save dishes you want to try and they'll show up here."
               : "Mark a dish as tried to keep a record here."
           }
+          icon={<MapPinBowlIllustration testID="saved-dishes-empty-art" />}
           ctaLabel="Discover dishes"
           onPress={discoverDishes}
         />

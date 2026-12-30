@@ -5,7 +5,14 @@ import { Pressable, View } from "react-native";
 import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
-import { AppSymbol, AppText, PressableScale, RailScrollView, Skeleton } from "@/components/ui";
+import {
+  AppSymbol,
+  AppText,
+  Badge,
+  PressableScale,
+  RailScrollView,
+  Skeleton,
+} from "@/components/ui";
 import { RAIL_PAGE_SIZE } from "@/features/discover/railPaging";
 import { DiscoverFoodRailLoadingSkeleton } from "@/components/discover/home/DiscoverLoadingSkeletons";
 import { DiscoverBiteImage } from "@/components/discover/home/DiscoverImages";
@@ -23,6 +30,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import type { Bite } from "@/lib/services/types";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 export function DiscoverRailBadge({
   label,
@@ -34,30 +42,12 @@ export function DiscoverRailBadge({
   showStar?: boolean;
   tone: "accent" | "success";
 }) {
-  const { colorScheme, palette, radii, spacing } = useHungryTheme();
-  const isAccent = tone === "accent";
-  const labelColor = isAccent
-    ? palette.textOnOrange
-    : colorScheme === "dark"
-      ? palette.textOnOrange
-      : palette.white;
   return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: isAccent ? palette.orangeControl : palette.statusFast,
-        borderRadius: radii.sm,
-        flexDirection: "row",
-        gap: spacing[0.5],
-        paddingHorizontal: spacing[2],
-        paddingVertical: spacing[0.5],
-      }}
-    >
-      {showStar ? <AppSymbol name="rating" size={11} color={labelColor} /> : null}
-      <AppText variant="micro" style={{ color: labelColor, fontWeight: "800" }}>
-        {label}
-      </AppText>
-    </View>
+    <Badge
+      label={label}
+      tone={tone === "accent" ? "orange" : "success"}
+      icon={showStar ? (color) => <AppSymbol name="rating" size={11} color={color} /> : undefined}
+    />
   );
 }
 
@@ -154,25 +144,12 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
         )}
         {/* Rating badge overlay: the rail is rating-based, not curated */}
         {variant === "topRated" && hasRating && !compact ? (
-          <View
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.orangeControl,
-              borderRadius: radii.sm,
-              flexDirection: "row",
-              gap: spacing[0.5],
-              left: spacing[2],
-              paddingHorizontal: spacing[2],
-              paddingVertical: spacing[0.5],
-              position: "absolute",
-              top: spacing[2],
-            }}
-          >
-            <AppSymbol name="rating" size={11} color={palette.textOnPrimary} />
-            <AppText variant="micro" style={{ color: palette.textOnPrimary, fontWeight: "800" }}>
-              {bite.rating.toFixed(1)}
-            </AppText>
-          </View>
+          <Badge
+            label={bite.rating.toFixed(1)}
+            tone="photo"
+            icon={(color) => <AppSymbol name="rating" size={11} color={color} />}
+            style={{ left: spacing[2], position: "absolute", top: spacing[2] }}
+          />
         ) : null}
         <View style={chrome.biteCardBody}>
           <AppText
@@ -227,7 +204,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
             ) : null}
             {(variant !== "price" || compact) && hasRating ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol name="rating" size={12} color={palette.ratingStar} />
+                <RatingStar size={12} />
                 <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
                   {bite.rating.toFixed(1)}
                 </AppText>

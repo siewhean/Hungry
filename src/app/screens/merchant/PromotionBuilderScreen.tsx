@@ -108,12 +108,17 @@ export function PromotionBuilderScreen() {
   }>({});
   const [visibleDishCount, setVisibleDishCount] = useState(DISH_PICKER_PAGE_SIZE);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+  // The promotion this editor created: saving again updates it instead of making a second one.
+  const createdId = useRef<string | null>(null);
 
+  // By id: an account refresh hands back a new object for the same outlet, and loading again
+  // would replace what the merchant is typing.
+  const outletId = activeOutlet?.id;
   const loadPromotion = useCallback(async () => {
     setError(null);
     setIsLoading(true);
 
-    if (!activeOutlet) {
+    if (!outletId) {
       setError("No active outlet selected for this promotion.");
       setIsLoading(false);
       return;
@@ -121,8 +126,8 @@ export function PromotionBuilderScreen() {
 
     try {
       const [promos, menuItems] = await Promise.all([
-        getHungryService().merchant.getPromotions(activeOutlet.id),
-        getHungryService().merchant.getMenu(activeOutlet.id),
+        getHungryService().merchant.getPromotions(outletId),
+        getHungryService().merchant.getMenu(outletId),
       ]);
       setMenu(menuItems);
       const sourceId = promotionId ?? duplicateFromId;
@@ -157,7 +162,7 @@ export function PromotionBuilderScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [promotionId, duplicateFromId, activeOutlet]);
+  }, [promotionId, duplicateFromId, outletId]);
 
   useEffect(() => {
     void loadPromotion();
@@ -331,10 +336,15 @@ export function PromotionBuilderScreen() {
         isAvailable,
       });
 
-      if (promotionId) {
-        await getHungryService().merchant.updatePromotion(promotionId, promoData);
+      const savedId = promotionId ?? createdId.current;
+      if (savedId) {
+        await getHungryService().merchant.updatePromotion(savedId, promoData);
       } else {
-        await getHungryService().merchant.createPromotion(activeOutlet.id, promoData);
+        const created = await getHungryService().merchant.createPromotion(
+          activeOutlet.id,
+          promoData,
+        );
+        createdId.current = created.id;
         trackMerchantEvent("merchant_promotion_created", activeOutlet.id, {
           duplicated: Boolean(duplicateFromId),
         });
@@ -365,10 +375,13 @@ export function PromotionBuilderScreen() {
                   updateOutletProfile(outletId, updated);
                 } catch (e) {
                   reportError(e, { screen: "PromotionBuilder", action: "show_on_hungry" });
+                  // The promotion is saved; leave only once this has been read.
                   showAlert(
                     "Could not show your stall",
                     e instanceof Error ? e.message : "Please try again.",
+                    [{ text: "OK", onPress: () => navigation.goBack() }],
                   );
+                  return;
                 }
                 navigation.goBack();
               },

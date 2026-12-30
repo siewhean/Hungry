@@ -3,21 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FOOD_PORTFOLIO_DIARY_PAGE_SIZE,
   loadPortfolioDiaryPage,
-  loadPortfolioPicks,
   loadPortfolioStalls,
   mergeDiaryEntries,
 } from "@/features/foodPortfolio/foodPortfolioLoaders";
-import {
-  applyEntryChange,
-  type PortfolioEntryAction,
-} from "@/features/foodPortfolio/portfolioEntryActions";
+import { refreshFoodRankings } from "@/features/foodRanking/useFoodRankings";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
-import type { FoodPortfolioStall, PortfolioDiaryEntry, PortfolioPicks } from "@/lib/services/types";
+import type { FoodPortfolioStall, PortfolioDiaryEntry } from "@/lib/services/types";
 
 type LoadState = "loading" | "loaded" | "failed";
-
-const NO_PICKS: PortfolioPicks = { topThree: [], bests: [] };
 
 export interface FoodPortfolioState {
   /** Every entry, newest first; the owner's include Only me entries. */
@@ -25,50 +19,25 @@ export interface FoodPortfolioState {
   entriesState: LoadState;
   hasMoreEntries: boolean;
   isLoadingMore: boolean;
-  picks: PortfolioPicks;
   stalls: FoodPortfolioStall[];
   stallsState: LoadState;
   loadMore: () => void;
   retry: () => void;
   /**
-   * The owner changes one entry: a best, a top three place (1-3), or Public / Only me. Resolves
-   * false when the server refused (already reported).
+   * The owner makes one entry Public or Only me (which also takes it out of its ranking).
+   * Resolves false when the server refused (already reported).
    */
-  changeEntry: (
-    entry: PortfolioDiaryEntry,
-    action: PortfolioEntryAction,
-    place?: number,
-  ) => Promise<boolean>;
-}
-
-async function runEntryChange(
-  entry: PortfolioDiaryEntry,
-  action: PortfolioEntryAction,
-  place?: number,
-): Promise<string | undefined> {
-  const portfolio = getHungryService().foodPortfolio;
-  const postId = entry.post.id;
-  switch (action) {
-    case "best":
-      return (await portfolio.setPick(postId, "dish_type")).replacedPostId;
-    case "top_three":
-      return (await portfolio.setPick(postId, "overall", place)).replacedPostId;
-    case "remove_best":
-      await portfolio.removePick(postId, "dish_type");
-      return undefined;
-    case "remove_top_three":
-      await portfolio.removePick(postId, "overall");
-      return undefined;
-    case "private":
-    case "public":
-      await portfolio.setEntryVisibility(postId, action);
-      return undefined;
-  }
+  setVisibility: (entry: PortfolioDiaryEntry, visibility: "public" | "private") => Promise<boolean>;
 }
 
 /**
- * Everything one Food Portfolio shows: the diary (paged), the top three and bests by dish type,
- * and the stalls. Each read fails on its own, so a failed stalls read keeps the diary.
+ * Every mounted portfolio, so a change on the ranking page also refreshes the profile under it
+ * (and the other way round) when both show the same person.
+ */
+const mountedPortfolios = new Set<{ userId: string | undefined; refresh: () => void }>();
+
+/**
+ * Everything one Food Portfolio shows: the diary (paged) and the stalls. Each read fails on its own, so a failed stalls read keeps the diary.
  * `reloadKey` refetches (the owner's diary after a post is published or deleted).
  */
 export function useFoodPortfolio(
@@ -80,22 +49,45 @@ export function useFoodPortfolio(
   const [entriesState, setEntriesState] = useState<LoadState>("loading");
   const [hasMoreEntries, setHasMoreEntries] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [picks, setPicks] = useState<PortfolioPicks>(NO_PICKS);
-  const [picksKey, setPicksKey] = useState(0);
   const [stalls, setStalls] = useState<FoodPortfolioStall[]>([]);
   const [stallsState, setStallsState] = useState<LoadState>("loading");
   const [retryKey, setRetryKey] = useState(0);
+  /** Goes up with every first page asked for, so an answer from before it is dropped. */
+  const readRef = useRef(0);
+  /** Goes up with every visibility saved here, so a read that started before it is asked again. */
+  const writesRef = useRef(0);
   const activeUserRef = useRef(userId);
   activeUserRef.current = userId;
+  const mountedRef = useRef({
+    userId,
+    refresh: () => {
+      setRetryKey((key) => key + 1);
+    },
+  });
+  mountedRef.current.userId = userId;
+
+  useEffect(() => {
+    const mounted = mountedRef.current;
+    mountedPortfolios.add(mounted);
+    return () => {
+      mountedPortfolios.delete(mounted);
+    };
+  }, []);
 
   useEffect(() => {
     if (!userId || !enabled) return;
     let isActive = true;
+    readRef.current += 1;
     setEntriesState("loading");
     setStallsState("loading");
 
+    const writes = writesRef.current;
     void loadPortfolioDiaryPage(userId).then((rows) => {
       if (!isActive) return;
+      if (writesRef.current !== writes) {
+        setRetryKey((key) => key + 1);
+        return;
+      }
       if (!rows) {
         setEntriesState("failed");
         return;
@@ -115,24 +107,13 @@ export function useFoodPortfolio(
     };
   }, [enabled, reloadKey, retryKey, userId]);
 
-  // Picks are read on their own so a change re-reads only them.
-  useEffect(() => {
-    if (!userId || !enabled) return;
-    let isActive = true;
-    void loadPortfolioPicks(userId).then((result) => {
-      if (isActive) setPicks(result);
-    });
-    return () => {
-      isActive = false;
-    };
-  }, [enabled, picksKey, reloadKey, retryKey, userId]);
-
   const loadMore = useCallback(() => {
     if (!userId || isLoadingMore || !hasMoreEntries) return;
     setIsLoadingMore(true);
+    const read = readRef.current;
     void loadPortfolioDiaryPage(userId, entries.at(-1))
       .then((rows) => {
-        if (!rows || activeUserRef.current !== userId) return;
+        if (!rows || activeUserRef.current !== userId || readRef.current !== read) return;
         setEntries((current) => mergeDiaryEntries(current, rows));
         setHasMoreEntries(rows.length === FOOD_PORTFOLIO_DIARY_PAGE_SIZE);
       })
@@ -141,15 +122,28 @@ export function useFoodPortfolio(
 
   const retry = useCallback(() => setRetryKey((key) => key + 1), []);
 
-  const changeEntry = useCallback(
-    async (entry: PortfolioDiaryEntry, action: PortfolioEntryAction, place?: number) => {
+  const setVisibility = useCallback(
+    async (entry: PortfolioDiaryEntry, visibility: "public" | "private") => {
+      const postId = entry.post.id;
       try {
-        const replacedPostId = await runEntryChange(entry, action, place);
-        setEntries((current) => applyEntryChange(current, entry.post.id, action, replacedPostId));
-        setPicksKey((key) => key + 1);
+        await getHungryService().foodPortfolio.setEntryVisibility(postId, visibility);
+        setEntries((current) =>
+          current.map((item) =>
+            item.post.id === postId
+              ? { ...item, visibility, pickKinds: visibility === "private" ? [] : item.pickKinds }
+              : item,
+          ),
+        );
+        writesRef.current += 1;
+        for (const other of mountedPortfolios) {
+          if (other !== mountedRef.current && other.userId === activeUserRef.current) {
+            other.refresh();
+          }
+        }
+        refreshFoodRankings();
         return true;
       } catch (error) {
-        reportError(error, { screen: "FoodPortfolio", action: `entry_${action}` });
+        reportError(error, { screen: "FoodPortfolio", action: `entry_${visibility}` });
         return false;
       }
     },
@@ -161,11 +155,10 @@ export function useFoodPortfolio(
     entriesState,
     hasMoreEntries,
     isLoadingMore,
-    picks,
     stalls,
     stallsState,
     loadMore,
     retry,
-    changeEntry,
+    setVisibility,
   };
 }

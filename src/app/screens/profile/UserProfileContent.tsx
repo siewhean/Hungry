@@ -10,12 +10,14 @@ import {
   AppSymbol,
   AppText,
   Avatar,
+  Badge,
   Button,
   EmptyState,
   SegmentedControl,
 } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { formatItemCount } from "@/features/checklistPortfolio/listLabels";
 import { FollowPillButton } from "@/components/social/FollowPillButton";
 import { listSharedStallPosts, mergeStallPosts } from "@/features/social/sharedStallPosts";
 import { shareProfileLink } from "@/features/share/profileShare";
@@ -311,36 +313,46 @@ export function UserProfileContent({
     let isActive = true;
     const service = getHungryService().social;
     setServerFollowState(null);
+    // A follow made while the status is still being read is newer than that answer.
+    const before = useSocialStore.getState();
+    const wasFollowing = Boolean(before.followedUserIds[resolvedAuthorId]);
+    const wasRequested = Boolean(before.requestedUserIds[resolvedAuthorId]);
 
     // Counts and follow status are separate reads: a failed counts read must not leave a stale
     // "Following" from storage uncorrected, and a failed status read keeps the counts.
     void Promise.all([
-      service.getFollowCounts(resolvedAuthorId).then(
-        (counts) => ({ ok: true as const, counts }),
-        (error: unknown) => {
-          reportError(error, { screen: "UserProfile", action: "load_follow_counts" });
-          return { ok: false as const, counts: null };
-        },
-      ),
-      service.getFollowStatus(resolvedAuthorId).catch((error: unknown) => {
-        reportError(error, { screen: "UserProfile", action: "load_follow_status" });
+      service.getFollowCounts(resolvedAuthorId).catch((error: unknown) => {
+        reportError(error, { screen: "UserProfile", action: "load_follow_counts" });
         return null;
       }),
-    ]).then(([{ ok, counts }, serverFollowStatus]) => {
+      service.getFollowStatus(resolvedAuthorId).then(
+        (status) => {
+          const now = useSocialStore.getState();
+          const isUntouched =
+            Boolean(now.followedUserIds[resolvedAuthorId]) === wasFollowing &&
+            Boolean(now.requestedUserIds[resolvedAuthorId]) === wasRequested;
+          // The server wins both ways, so a stale persisted follow is cleared too.
+          if (isActive && isUntouched) {
+            setFollowedUserId(resolvedAuthorId, status === "approved");
+            setFollowRequested(resolvedAuthorId, status === "pending");
+          }
+          return status;
+        },
+        (error: unknown) => {
+          reportError(error, { screen: "UserProfile", action: "load_follow_status" });
+          return null;
+        },
+      ),
+    ]).then(([counts, serverFollowStatus]) => {
       if (!isActive) return;
       const serverIsFollowing =
         serverFollowStatus === null ? null : serverFollowStatus === "approved";
-      // The server wins both ways, so a stale persisted follow is cleared too.
-      if (serverIsFollowing !== null) setFollowedUserId(resolvedAuthorId, serverIsFollowing);
-      if (serverFollowStatus !== null) {
-        setFollowRequested(resolvedAuthorId, serverFollowStatus === "pending");
-      }
       const viewerIsFollowing =
         serverIsFollowing ?? Boolean(useSocialStore.getState().followedUserIds[resolvedAuthorId]);
       setServerFollowState({
         userId: resolvedAuthorId,
-        followersCount: ok ? (counts?.followersCount ?? 0) : null,
-        followingCount: ok ? (counts?.followingCount ?? 0) : null,
+        followersCount: counts?.followersCount ?? null,
+        followingCount: counts?.followingCount ?? null,
         viewerIsFollowing,
       });
     });
@@ -653,22 +665,7 @@ export function UserProfileContent({
                 {authorBio}
               </AppText>
             ) : null}
-            {followsYou ? (
-              <View
-                testID="user-profile-follows-you"
-                style={{
-                  alignSelf: "flex-start",
-                  backgroundColor: palette.bgSoft,
-                  borderRadius: radii.pill,
-                  paddingHorizontal: spacing[2],
-                  paddingVertical: 2,
-                }}
-              >
-                <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                  Follows you
-                </AppText>
-              </View>
-            ) : null}
+            {followsYou ? <Badge label="Follows you" testID="user-profile-follows-you" /> : null}
             {tasteMatch !== null ? (
               <Pressable
                 accessibilityRole="button"
@@ -768,6 +765,20 @@ export function UserProfileContent({
               <ProfileGridSkeleton />
             ) : (
               <View style={{ gap: spacing[4], marginTop: spacing[2] }}>
+                {publicProfileStatus === "failed" ? (
+                  // The name came from the page before; their bio, lists and pins are missing.
+                  <View style={{ gap: spacing[2] }} testID="user-profile-failed">
+                    <AppText tone="secondary">
+                      Couldn&apos;t load all of this profile. Check your connection.
+                    </AppText>
+                    <Button
+                      label="Try again"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => setPublicProfileReloadKey((key) => key + 1)}
+                    />
+                  </View>
+                ) : null}
                 {/* Their posted dishes, top three and stalls (Food Portfolio flag). */}
                 <FoodPortfolioSection
                   userId={resolvedAuthorId}
@@ -812,7 +823,7 @@ export function UserProfileContent({
                             <AppText variant="micro" tone="secondary">
                               {list.visibility === "followers_only" ? "Followers only" : "Public"}
                               {typeof list.itemCount === "number"
-                                ? ` · ${list.itemCount} items`
+                                ? ` · ${formatItemCount(list.itemCount)}`
                                 : ""}
                             </AppText>
                           </View>

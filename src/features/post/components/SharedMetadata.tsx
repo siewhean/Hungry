@@ -124,7 +124,7 @@ export function SharedMetadata({ onOpenLocation, onOpenCollaborators }: SharedMe
               <AppText variant="micro" tone="muted" style={{ marginBottom: spacing.md }}>
                 Food tags
               </AppText>
-              <View style={[styles.chipRow, { gap: spacing.md }]}>
+              <View style={[styles.chipRow, { columnGap: spacing.md }]}>
                 {["Noodles", "Rice", "Seafood", "Snack", "Dessert"].map((tag) => (
                   <Chip
                     key={tag}
@@ -140,7 +140,7 @@ export function SharedMetadata({ onOpenLocation, onOpenCollaborators }: SharedMe
               <AppText variant="micro" tone="muted" style={{ marginBottom: spacing.md }}>
                 Taste profile
               </AppText>
-              <View style={[styles.chipRow, { gap: spacing.md }]}>
+              <View style={[styles.chipRow, { columnGap: spacing.md }]}>
                 {["Spicy", "Savoury", "Sweet", "Umami", "Smoky"].map((tag) => (
                   <Chip
                     key={tag}

@@ -40,6 +40,8 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
   const isSupabaseMode = getConfiguredDataSource() === "supabase";
   // After a send the screen becomes "Check your inbox" instead of bouncing to Login.
   const [sentTo, setSentTo] = useState<string | null>(null);
+  // While a code is checked the address cannot change: the answer belongs to `sentTo`.
+  const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   // Another reset email within the server's 60s limit only fails, so "Send again" waits.
   const { seconds: resendSeconds, restart: restartResendCooldown } = useResendCooldown(false);
   const emailSuggestion = useEmailSuggestion();
@@ -69,6 +71,7 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
   // signs the user in, so hold RootNavigator's redirect until the password is saved.
   const handleResetCode = async (code: string) => {
     if (!sentTo) return;
+    setIsVerifyingCode(true);
     setPasswordRecoveryInProgress(true);
     try {
       await getHungryService().auth.verifyEmailCode(sentTo, code, "recovery");
@@ -77,6 +80,8 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
       trackAuthFailed("password_reset", "email", error, "forgot_password");
       if (isUnexpectedAuthError(error)) reportError(error, { flow: "password_reset_code" });
       throw error;
+    } finally {
+      setIsVerifyingCode(false);
     }
     navigation.navigate("ResetPassword", {
       email: sentTo,
@@ -122,6 +127,8 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
             accessibilityHint={
               fromSignedIn ? "Returns to the previous screen" : "Returns to the sign in screen"
             }
+            accessibilityState={{ disabled: isVerifyingCode }}
+            disabled={isVerifyingCode}
             onPress={() => {
               if (navigation.canGoBack()) {
                 navigation.goBack();
@@ -200,6 +207,8 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={AUTH_COPY.forgotPassword.useDifferentEmail}
+                accessibilityState={{ disabled: isVerifyingCode }}
+                disabled={isVerifyingCode}
                 onPress={() => setSentTo(null)}
                 hitSlop={8}
                 style={{ justifyContent: "center", minHeight: 44, paddingHorizontal: spacing[2] }}

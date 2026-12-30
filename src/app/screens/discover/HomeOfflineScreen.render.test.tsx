@@ -34,7 +34,7 @@ test("with the phone online it says Hungry can't be reached and Try again retrie
   const view = await render(createElement(HomeOfflineScreen, { onRetry: () => (retries += 1) }));
 
   assert.match(view.text(), new RegExp(HOME_OFFLINE_COPY.unreachable.title));
-  assert.doesNotMatch(view.text(), /Saved on this phone|From your last visit/);
+  assert.doesNotMatch(view.text(), /Saved on this phone|Your saved dishes|From your last visit/);
   await view.press(view.findByTestId("home-offline-retry"));
   assert.equal(retries, 1);
 });
@@ -57,7 +57,8 @@ test("saved dishes stay in reach while live discovery is unavailable", async () 
   const view = await render(createElement(HomeOfflineScreen, { onRetry: () => undefined }));
 
   assert.match(view.text(), /Your saved dishes/);
-  assert.match(view.text(), /2 dishes/);
+  assert.match(view.text(), /2 dishes, may need a connection/);
+  assert.doesNotMatch(view.text(), /on this phone/, "only the list of ids is kept offline");
   await view.press(view.findByLabel("Your saved dishes, 2 saved"));
   assert.deepEqual(view.navigation.calls.at(-1)?.args, ["Favourites", { section: "dishes" }]);
 });
@@ -68,7 +69,7 @@ test("Try again sits right under the message, above the saved dishes", async () 
   const text = view.text();
   const body = text.indexOf(HOME_OFFLINE_COPY.unreachable.body);
   const retry = text.indexOf("Try again");
-  const saved = text.indexOf("Saved on this phone");
+  const saved = text.indexOf("Your saved dishes");
   assert.ok(body >= 0 && retry > body, "the button follows the message");
   assert.ok(saved > retry, "saved dishes come after the button");
 });

@@ -153,14 +153,11 @@ test("connections screen pages, explains hidden lists, and profile reconciles bo
   const store = read("src/store/useSocialStore.ts");
 
   assert.match(screen, /const CONNECTIONS_PAGE_SIZE = 100;/);
-  assert.match(screen, /setHasMore\(rowCount === CONNECTIONS_PAGE_SIZE\)/);
-  assert.match(screen, /onEndReached=\{loadMore\}/);
+  assert.match(screen, /setHasMore\(Boolean\(canView\) && page\?\.rowCount === limit\)/);
+  assert.match(screen, /onEndReached=\{loadMoreFailed \? undefined : loadMore\}/);
   assert.match(screen, /service\.canViewFollowLists\(targetUserId\)/);
   assert.match(screen, /This account is private/);
   assert.match(store, /setFollowedUserId: \(userId, isFollowing\) =>/);
-  assert.match(
-    profile,
-    /if \(serverIsFollowing !== null\) setFollowedUserId\(resolvedAuthorId, serverIsFollowing\)/,
-  );
+  assert.match(profile, /setFollowedUserId\(resolvedAuthorId, status === "approved"\)/);
   assert.doesNotMatch(profile, /markFollowedUserIds\(\[resolvedAuthorId\]\)/);
 });

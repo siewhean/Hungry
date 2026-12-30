@@ -194,8 +194,10 @@ test("Sprint 9 screen contract: onboarding icon controls and location rows are l
   );
   assert.match(dietaryStep, /accessibilityRole="checkbox"/);
   assert.match(dietaryStep, /accessibilityLabel=\{`Dietary preference \$\{option\.label\}`\}/);
-  assert.match(dietaryStep, /accessibilityState=\{\{ checked: selected \}\}/);
-  assert.match(dietaryStep, /aria-checked=\{selected\}/);
+  // The chip itself says checked or not, natively and on the web, for the checkbox role.
+  const chip = read("src/components/ui/Chip.tsx");
+  assert.match(chip, /accessibilityState=\{isChecked \? \{ checked: selected, disabled \}/);
+  assert.match(chip, /aria-checked=\{isChecked \? selected : undefined\}/);
   assert.match(tasteQuiz, /const \{ fontScale, height, width \} = useWindowDimensions\(\)/);
   assert.match(
     tasteQuiz,
@@ -316,7 +318,7 @@ test("Sprint 9 screen contract: Home feed interactions are wired for like/save/c
   );
   assert.match(source, /\{" more"\}/);
   assert.doesNotMatch(source, /Read more comments for/);
-  assert.match(source, /styles\.postTag/);
+  assert.match(source, /<Badge key=\{`\$\{item\.id\}-\$\{tag\}`\} label=\{tag\} \/>/);
   assert.match(source, /feedItemWrap:[\s\S]*marginBottom: spacing\[6\]/);
   const profileFollowRowIndex = source.indexOf("{/* Row 1: Profile & Follow */}");
   const imageContainerIndex = source.indexOf("{/* Image Container */}");
@@ -487,12 +489,14 @@ test("Sprint 9 screen contract: Stitch-inspired dish detail v2 is routed and dat
   assert.match(source, /getMoreFromStall\(dish, venueDishes\)/);
   assert.match(source, /if \(dish\.id !== currentDish\.id\)/);
   assert.doesNotMatch(source, /supplementalDishes/);
-  assert.match(source, /const signatureGridItemWidth = Math\.min\(width \* 0\.56, 220\)/);
+  // Rail cards share Home's width and photo height.
+  assert.match(source, /const railCardWidth = discoverRailCardWidth\(width\)/);
+  assert.match(source, /const railImageHeight = discoverRailImageHeight\(railCardWidth\)/);
   assert.match(source, /marginHorizontal: -spacing\[4\]/);
   assert.match(source, /moreFromStall\.map/);
   assert.match(source, /horizontal\s+showsHorizontalScrollIndicator=\{false\}/);
-  assert.match(source, /height: signatureGridItemWidth \* 0\.62/);
-  assert.match(source, /width: signatureGridItemWidth/);
+  assert.match(source, /height: railImageHeight/);
+  assert.match(source, /biteCardShell\(railCardWidth\)/);
   assert.match(source, /backgroundColor: palette\.surface/);
   assert.match(source, /formatDishPrice\(item\)/);
   assert.doesNotMatch(source, /\{dish\.priceRange\}/);

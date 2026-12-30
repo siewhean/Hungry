@@ -44,13 +44,16 @@ export function useItemLabels(items: readonly LabelTarget[]): Record<string, str
 export function useItemLabelsState(items: readonly LabelTarget[]): {
   labels: Record<string, string>;
   isLoaded: boolean;
+  /** Ids whose lookup failed (offline, timeout): not the same as a deleted dish or stall. */
+  failedIds: ReadonlySet<string>;
+  retry: () => void;
 } {
-  const { details, isLoaded } = useItemDetailsState(items);
+  const { details, isLoaded, failedIds, retry } = useItemDetailsState(items);
   const labels = useMemo(
     () => Object.fromEntries(Object.entries(details).map(([id, detail]) => [id, detail.name])),
     [details],
   );
-  return { labels, isLoaded };
+  return { labels, isLoaded, failedIds, retry };
 }
 
 /** One get_item_details call for all dishes and stalls (checklists, which have no portfolio id). */

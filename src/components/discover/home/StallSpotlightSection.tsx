@@ -18,6 +18,7 @@ import {
 } from "@/features/discover/stallSpotlight";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail, VenueSummary } from "@/types/domain";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 const CARD_HEIGHT_RATIO = 1.23;
 const VISIBLE_DISHES = 3;
@@ -67,202 +68,209 @@ export function StallSpotlightCard({
         shadows.card,
         {
           backgroundColor: palette.surface,
-          borderColor: palette.border,
           borderRadius: radii.xl,
-          borderWidth: CARD_BORDER,
-          overflow: "hidden",
           width: cardWidth,
           minHeight: Math.round(cardWidth * CARD_HEIGHT_RATIO),
         },
       ]}
     >
-      <PressableScale
-        testID={`stall-spotlight-hero-${item.id}`}
-        accessibilityRole="button"
-        accessibilityLabel={[`Open ${item.venue.name}`, !item.isVenueCover && heroName, heroPrice]
-          .filter(Boolean)
-          .join(", ")}
-        onPressIn={() => onPrefetchVenue?.(item)}
-        onPress={() => onOpenVenue(item)}
+      <View
         style={{
-          minHeight: Math.round(cardWidth * 0.4),
-          // Keep food visible above the scrim even when a scaled title wraps.
-          paddingTop: Math.round(cardWidth * 0.2),
-          flexGrow: 1,
-          justifyContent: "flex-end",
-          backgroundColor: palette.surfaceRaised,
+          borderColor: palette.border,
+          borderRadius: radii.xl,
+          borderWidth: CARD_BORDER,
+          flex: 1,
+          overflow: "hidden",
         }}
       >
-        {heroUrl ? (
-          <AccessibleImage
-            key={heroUrl}
-            source={{ uri: heroUrl }}
-            onError={() => onPhotoError(heroUrl)}
-            contentFit="cover"
-            cachePolicy="memory-disk"
-            transition={150}
-            decorative
-            style={StyleSheet.absoluteFill}
-          />
-        ) : null}
-        {/* The gradient grows with the text, keeping the largest labels on the photo. */}
-        <LinearGradient
-          pointerEvents="none"
-          colors={[palette.imageOverlayGradientStart, palette.imageOverlayGradientEnd]}
-          style={{ height: spacing[8] }}
-        />
-        <View
-          pointerEvents="none"
+        <PressableScale
+          testID={`stall-spotlight-hero-${item.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={[`Open ${item.venue.name}`, !item.isVenueCover && heroName, heroPrice]
+            .filter(Boolean)
+            .join(", ")}
+          onPressIn={() => onPrefetchVenue?.(item)}
+          onPress={() => onOpenVenue(item)}
           style={{
-            paddingHorizontal: spacing[4],
-            backgroundColor: palette.imageOverlayGradientEnd,
-            paddingBottom: spacing[3],
-            gap: spacing[0.5],
+            minHeight: Math.round(cardWidth * 0.4),
+            // Keep food visible above the scrim even when a scaled title wraps.
+            paddingTop: Math.round(cardWidth * 0.2),
+            flexGrow: 1,
+            justifyContent: "flex-end",
+            backgroundColor: palette.surfaceRaised,
           }}
         >
-          <AppText
-            variant="micro"
-            style={{ color: palette.textOnDark, fontWeight: "800", textTransform: "uppercase" }}
-          >
-            {item.kickerLabel}
-          </AppText>
-          <AppText variant="h1" style={{ color: palette.textOnDark }}>
-            {heroName}
-          </AppText>
-          {heroPrice ? (
-            <AppText
-              variant="bodySmallBold"
-              style={[HOME_PRICE_STYLE, { color: palette.textOnDark }]}
-            >
-              {heroPrice}
-            </AppText>
+          {heroUrl ? (
+            <AccessibleImage
+              key={heroUrl}
+              source={{ uri: heroUrl }}
+              onError={() => onPhotoError(heroUrl)}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
+              decorative
+              style={StyleSheet.absoluteFill}
+            />
           ) : null}
-        </View>
-      </PressableScale>
-
-      <View style={{ paddingVertical: spacing[3] }}>
-        <RailScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          nestedScrollEnabled
-          directionalLockEnabled
-          {...railSnapProps(tileWidth, tileGap)}
-          testID={`stall-spotlight-dishes-scroll-${item.id}`}
-          contentContainerStyle={{
-            paddingHorizontal: spacing[3],
-            gap: tileGap,
-          }}
-        >
-          {item.stripDishes.map((dish) => {
-            const photoUrl = getVerifiedDishPhotoUrl(dish);
-            const priceLabel = formatDishPrice(dish);
-            return (
-              <PressableScale
-                key={dish.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${dish.name}${priceLabel === "Price not listed" ? "" : `, ${priceLabel}`}`}
-                testID={`stall-spotlight-dish-${dish.id}`}
-                onPress={() => onOpenDish(dish, item.venue)}
-                style={{ width: tileWidth, gap: spacing[1] }}
-              >
-                <View
-                  style={{
-                    width: tileWidth,
-                    height: tileWidth,
-                    borderRadius: radii.md,
-                    overflow: "hidden",
-                    backgroundColor: palette.surfaceRaised,
-                  }}
-                >
-                  {photoUrl ? (
-                    <AccessibleImage
-                      key={photoUrl}
-                      source={{ uri: photoUrl }}
-                      onError={() => onPhotoError(photoUrl)}
-                      contentFit="cover"
-                      cachePolicy="memory-disk"
-                      transition={120}
-                      decorative
-                      style={{ width: "100%", height: "100%" }}
-                    />
-                  ) : null}
-                </View>
-                {priceLabel !== "Price not listed" ? (
-                  <AppText
-                    variant="bodySmallBold"
-                    style={[HOME_PRICE_STYLE, { color: palette.text }]}
-                  >
-                    {priceLabel}
-                  </AppText>
-                ) : null}
-                <AppText
-                  variant="micro"
-                  numberOfLines={fontScale > 1 ? undefined : 2}
-                  style={{ color: palette.text }}
-                >
-                  {dish.name}
-                </AppText>
-              </PressableScale>
-            );
-          })}
-        </RailScrollView>
-      </View>
-
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel={venueLabel}
-        onPressIn={() => onPrefetchVenue?.(item)}
-        onPress={() => onOpenVenue(item)}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing[2.5],
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
-          backgroundColor: palette.bgSoft,
-          borderTopWidth: 1,
-          borderTopColor: palette.border,
-        }}
-      >
-        <StallLogoMark
-          logoUrl={item.venue.logoUrl}
-          name={item.venue.name}
-          size={46}
-          borderWidth={1.5}
-          style={{ borderRadius: radii.md }}
-        />
-        <View style={{ flex: 1, gap: spacing[0.5] }}>
+          {/* The gradient grows with the text, keeping the largest labels on the photo. */}
+          <LinearGradient
+            pointerEvents="none"
+            colors={[palette.imageOverlayGradientStart, palette.imageOverlayGradientEnd]}
+            style={{ height: spacing[8] }}
+          />
           <View
+            pointerEvents="none"
             style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              columnGap: spacing[2],
+              paddingHorizontal: spacing[4],
+              backgroundColor: palette.imageOverlayGradientEnd,
+              paddingBottom: spacing[3],
+              gap: spacing[0.5],
             }}
           >
-            <AppText variant="bodyBold" style={{ color: palette.text, maxWidth: "100%" }}>
-              {item.venue.name}
+            <AppText
+              variant="micro"
+              style={{ color: palette.textOnDark, fontWeight: "800", textTransform: "uppercase" }}
+            >
+              {item.kickerLabel}
             </AppText>
-            {rating ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
-                <AppSymbol name="rating" size={12} color={palette.starFill} />
-                <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
-                  {rating}
-                </AppText>
-                <AppText variant="micro" tone="secondary">
-                  ({item.reviewCount})
-                </AppText>
-              </View>
+            <AppText variant="h1" style={{ color: palette.textOnDark }}>
+              {heroName}
+            </AppText>
+            {heroPrice ? (
+              <AppText
+                variant="bodySmallBold"
+                style={[HOME_PRICE_STYLE, { color: palette.textOnDark }]}
+              >
+                {heroPrice}
+              </AppText>
             ) : null}
           </View>
-          {item.locationLabel ? (
-            <AppText variant="micro" tone="secondary">
-              {item.locationLabel}
-            </AppText>
-          ) : null}
+        </PressableScale>
+
+        <View style={{ paddingVertical: spacing[3] }}>
+          <RailScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            nestedScrollEnabled
+            directionalLockEnabled
+            {...railSnapProps(tileWidth, tileGap)}
+            testID={`stall-spotlight-dishes-scroll-${item.id}`}
+            contentContainerStyle={{
+              paddingHorizontal: spacing[3],
+              gap: tileGap,
+            }}
+          >
+            {item.stripDishes.map((dish) => {
+              const photoUrl = getVerifiedDishPhotoUrl(dish);
+              const priceLabel = formatDishPrice(dish);
+              return (
+                <PressableScale
+                  key={dish.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${dish.name}${priceLabel === "Price not listed" ? "" : `, ${priceLabel}`}`}
+                  testID={`stall-spotlight-dish-${dish.id}`}
+                  onPress={() => onOpenDish(dish, item.venue)}
+                  style={{ width: tileWidth, gap: spacing[1] }}
+                >
+                  <View
+                    style={{
+                      width: tileWidth,
+                      height: tileWidth,
+                      borderRadius: radii.md,
+                      overflow: "hidden",
+                      backgroundColor: palette.surfaceRaised,
+                    }}
+                  >
+                    {photoUrl ? (
+                      <AccessibleImage
+                        key={photoUrl}
+                        source={{ uri: photoUrl }}
+                        onError={() => onPhotoError(photoUrl)}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={120}
+                        decorative
+                        style={{ width: "100%", height: "100%" }}
+                      />
+                    ) : null}
+                  </View>
+                  {priceLabel !== "Price not listed" ? (
+                    <AppText
+                      variant="bodySmallBold"
+                      style={[HOME_PRICE_STYLE, { color: palette.text }]}
+                    >
+                      {priceLabel}
+                    </AppText>
+                  ) : null}
+                  <AppText
+                    variant="micro"
+                    numberOfLines={fontScale > 1 ? undefined : 2}
+                    style={{ color: palette.text }}
+                  >
+                    {dish.name}
+                  </AppText>
+                </PressableScale>
+              );
+            })}
+          </RailScrollView>
         </View>
-        <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
-      </PressableScale>
+
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={venueLabel}
+          onPressIn={() => onPrefetchVenue?.(item)}
+          onPress={() => onOpenVenue(item)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing[2.5],
+            paddingHorizontal: spacing[3],
+            paddingVertical: spacing[3],
+            backgroundColor: palette.bgSoft,
+            borderTopWidth: 1,
+            borderTopColor: palette.border,
+          }}
+        >
+          <StallLogoMark
+            logoUrl={item.venue.logoUrl}
+            name={item.venue.name}
+            size={46}
+            borderWidth={1.5}
+            style={{ borderRadius: radii.md }}
+          />
+          <View style={{ flex: 1, gap: spacing[0.5] }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                columnGap: spacing[2],
+              }}
+            >
+              <AppText variant="bodyBold" style={{ color: palette.text, maxWidth: "100%" }}>
+                {item.venue.name}
+              </AppText>
+              {rating ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
+                  <RatingStar size={12} />
+                  <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
+                    {rating}
+                  </AppText>
+                  <AppText variant="micro" tone="secondary">
+                    ({item.reviewCount})
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
+            {item.locationLabel ? (
+              <AppText variant="micro" tone="secondary">
+                {item.locationLabel}
+              </AppText>
+            ) : null}
+          </View>
+          <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
+        </PressableScale>
+      </View>
     </View>
   );
 }

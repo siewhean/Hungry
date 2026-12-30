@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Text as SvgText } from "react-native-svg";
 
-import { AppText } from "@/components/ui";
+import { AppText, Badge } from "@/components/ui";
 import { TASTE_DIMENSIONS } from "@/constants/taste";
 import { describeTasteVector, tasteLevelLabel } from "@/features/profile/tasteFingerprint";
 import { useHungryTheme } from "@/theme";
@@ -24,7 +24,7 @@ const VIEW_HEIGHT = 200;
  * the chart, and the chips say Low / Medium / High instead of a percentage.
  */
 export function TasteRadar({ vector }: { vector: TasteVector }) {
-  const { palette, radii, spacing, typography } = useHungryTheme();
+  const { palette, spacing, typography } = useHungryTheme();
   // The chart carries the result; the six Low / Medium / High chips sit behind a disclosure.
   const [showAll, setShowAll] = useState(false);
   const point = (index: number, radius: number) => {
@@ -134,22 +134,7 @@ export function TasteRadar({ vector }: { vector: TasteVector }) {
           }}
         >
           {TASTE_DIMENSIONS.map(({ key, label }) => (
-            <View
-              key={key}
-              style={{
-                alignItems: "center",
-                backgroundColor: palette.bgSoft,
-                borderRadius: radii.pill,
-                flexDirection: "row",
-                gap: spacing[1],
-                paddingHorizontal: spacing[2],
-                paddingVertical: spacing[1],
-              }}
-            >
-              <AppText variant="micro" style={{ color: palette.text }}>
-                {label} · {tasteLevelLabel(vector[key])}
-              </AppText>
-            </View>
+            <Badge key={key} label={`${label} · ${tasteLevelLabel(vector[key])}`} />
           ))}
         </View>
       ) : null}

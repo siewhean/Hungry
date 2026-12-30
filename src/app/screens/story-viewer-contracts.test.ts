@@ -32,6 +32,15 @@ test("Story viewer contract: progress pauses without resetting the current story
   assert.doesNotMatch(source, /isPaused[\s\S]{0,180}progressAnim\.value = 0/);
 });
 
+test("Story viewer contract: Reduce Motion keeps the full viewing time and only stills the bar", () => {
+  const source = read("src/app/screens/home/StoryViewerScreen.tsx");
+
+  // withTiming ends at once under the system setting unless it is told not to.
+  assert.match(source, /withTiming\(1, \{[\s\S]*?reduceMotion: ReduceMotion\.Never,\s*\}\)/);
+  assert.doesNotMatch(source, /if \(reduceMotion\) \{\s*progressAnim\.value = 1;/);
+  assert.match(source, /const progress = reduceMotion \? 1 :/);
+});
+
 test("Story viewer contract: progress bar is a smooth linear UI-thread animation", () => {
   const source = read("src/app/screens/home/StoryViewerScreen.tsx");
 

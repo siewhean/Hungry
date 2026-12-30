@@ -62,10 +62,14 @@ export function ChecklistItemPickerScreen({ navigation, route }: Props) {
   const [dishes, setDishes] = useState<DishDetail[]>([]);
   const [venues, setVenues] = useState<VenueSummary[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [searchState, setSearchState] = useState<"loading" | "error" | "ready">("loading");
+  const [searchAttempt, setSearchAttempt] = useState(0);
 
   useEffect(() => {
     let mounted = true;
     const service = getHungryService();
+
+    setSearchState("loading");
 
     async function loadChoices() {
       if (mode === "custom") return;
@@ -91,15 +95,24 @@ export function ChecklistItemPickerScreen({ navigation, route }: Props) {
 
     // Debounce typing; `mounted` drops results from a superseded search.
     const timer = setTimeout(() => {
-      void loadChoices().catch((error) =>
-        reportError(error, { screen: "ChecklistItemPicker", action: "search" }),
-      );
+      void loadChoices()
+        .then(() => {
+          if (mounted) setSearchState("ready");
+        })
+        .catch((error) => {
+          reportError(error, { screen: "ChecklistItemPicker", action: "search" });
+          if (!mounted) return;
+          // The last search's results do not answer this one.
+          setDishes([]);
+          setVenues([]);
+          setSearchState("error");
+        });
     }, 250);
     return () => {
       mounted = false;
       clearTimeout(timer);
     };
-  }, [mode, query]);
+  }, [mode, query, searchAttempt]);
 
   const title = mode === "dish" ? "Add dish" : mode === "stall" ? "Add stall" : "Add custom item";
   const canSaveCustom = customText.trim().length > 0;
@@ -239,7 +252,24 @@ export function ChecklistItemPickerScreen({ navigation, route }: Props) {
               onPlannedVisitDateChange={setPlannedVisitDate}
             />
           </Card>
-          {(mode === "dish" ? visibleDishes : visibleVenues).length === 0 ? (
+          {searchState === "error" ? (
+            <Card>
+              <AppText variant="h3">{"Couldn't search"}</AppText>
+              <AppText variant="body" tone="secondary">
+                Check your connection and try again.
+              </AppText>
+              <Button
+                label="Try again"
+                variant="secondary"
+                onPress={() => setSearchAttempt((attempt) => attempt + 1)}
+              />
+            </Card>
+          ) : (mode === "dish" ? visibleDishes : visibleVenues).length > 0 ? null : searchState ===
+            "loading" ? (
+            <AppText variant="body" tone="secondary" accessibilityLiveRegion="polite">
+              Searching...
+            </AppText>
+          ) : (
             <Card>
               <AppText variant="h3">No results yet</AppText>
               <AppText variant="body" tone="secondary">
@@ -251,7 +281,7 @@ export function ChecklistItemPickerScreen({ navigation, route }: Props) {
                 onPress={() => navigation.setParams({ mode: "custom" })}
               />
             </Card>
-          ) : null}
+          )}
           {mode === "dish"
             ? visibleDishes.map((dish) => (
                 <Pressable

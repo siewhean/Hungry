@@ -32,6 +32,7 @@ async function saveOnAccount(
 beforeEach(async () => {
   useConsentStore.setState({
     analyticsAsked: false,
+    unsavedAnalytics: null,
     aiSearchAllowed: false,
     accountChecked: false,
     aiSearchNotice: null,
@@ -111,6 +112,41 @@ test("sign-in takes the account's answers: an answer from another phone wins and
   );
   assert.equal(useUIStore.getState().analyticsEnabled, false);
   assert.equal(isAnalyticsEnabled(), false);
+});
+
+test("an opt out that could not be saved is kept and saved at the next start, not undone by the account", async () => {
+  const privacy = getHungryService().privacy;
+  const original = privacy.saveConsents;
+  useSessionStore.setState({ isAuthenticated: true, authenticatedUserId: "user-1" });
+  await answerAnalyticsConsent(true);
+  assert.equal(useConsentStore.getState().unsavedAnalytics, null);
+
+  privacy.saveConsents = async () => {
+    throw new Error("offline");
+  };
+  try {
+    await answerAnalyticsConsent(false);
+    // Still offline at the next start: the account's older yes must not switch it back on.
+    await assert.rejects(syncConsentsWithAccount());
+    assert.equal(isAnalyticsEnabled(), false);
+  } finally {
+    privacy.saveConsents = original;
+  }
+
+  await syncConsentsWithAccount();
+  assert.equal(useUIStore.getState().analyticsEnabled, false);
+  assert.equal((await getHungryService().privacy.getConsents()).analytics, false);
+  assert.equal(useConsentStore.getState().unsavedAnalytics, null);
+  assert.equal(useConsentStore.getState().accountChecked, true);
+});
+
+test("an unsaved answer belongs to its own account only", async () => {
+  await saveOnAccount({ analytics: true });
+  useConsentStore.setState({ unsavedAnalytics: { userId: "user-1", granted: false } });
+  useSessionStore.setState({ isAuthenticated: true, authenticatedUserId: "user-2" });
+  await syncConsentsWithAccount();
+  assert.equal(useUIStore.getState().analyticsEnabled, true);
+  assert.equal((await getHungryService().privacy.getConsents()).analytics, true);
 });
 
 test("sign-in saves this phone's answer when the account has none, and leaves the question for a person asked nowhere", async () => {

@@ -1,5 +1,5 @@
 import { Input } from "@/components/ui";
-import { isValidProfileHandle } from "@/lib/services/profileHandle";
+import { isReservedProfileHandle, isValidProfileHandle } from "@/lib/services/profileHandle";
 
 export function SignupHandleField({
   value,
@@ -10,7 +10,9 @@ export function SignupHandleField({
 }) {
   const handleError =
     value && !isValidProfileHandle(value)
-      ? "Use 3 to 24 letters, numbers or underscores."
+      ? isReservedProfileHandle(value)
+        ? "That handle is reserved. Choose another one."
+        : "Use 3 to 24 letters, numbers or underscores."
       : undefined;
   return (
     <Input

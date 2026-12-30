@@ -26,7 +26,12 @@ import {
 } from "@/features/location/areaSearch";
 import { useMovingSearchPlaceholder } from "@/features/search/useMovingSearchPlaceholder";
 import { selectHaptic } from "@/lib/haptics";
-import { searchOneMapAddresses, type OneMapAddress } from "@/lib/geo/oneMap";
+import {
+  SINGAPORE_POSTAL_CODE_PATTERN,
+  searchOneMapAddresses,
+  type OneMapAddress,
+} from "@/lib/geo/oneMap";
+import { SINGAPORE_MRT_STATIONS } from "@/lib/geo/singaporeMrtStations.generated";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -35,7 +40,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { OnboardingProgress, trackOnboardingAreaPickerViewed } from "./OnboardingProgress";
 import type { OnboardingStackParamList } from "./OnboardingStack";
-import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
+import { SINGAPORE_LANDMARKS, SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "ManualLocationPicker">;
@@ -127,7 +132,9 @@ export function ManualLocationPickerScreen({ navigation, route }: Props) {
         .catch(() => [] as OneMapAddress[]); // Offline: areas and places still show.
       // A postal code is never listed itself: it finds the malls and food courts around it
       // (and its area), so the diner picks a place, not a code.
-      const placeLookup = addressLookup
+      // Anything else searches the places by name at once, without waiting for the address service.
+      const isPostalCode = SINGAPORE_POSTAL_CODE_PATTERN.test(trimmedQuery);
+      const placeLookup = (isPostalCode ? addressLookup : Promise.resolve([] as OneMapAddress[]))
         .then((found) => {
           const anchor = postalCodeAnchor(trimmedQuery, found);
           return getCatalogRawService().listPlaces(
@@ -162,6 +169,8 @@ export function ManualLocationPickerScreen({ navigation, route }: Props) {
             places: places.query === trimmedQuery ? places.items : [],
             addresses: addresses.query === trimmedQuery ? addresses.items : [],
             areaForCoordinate: (coordinate) => nearestAreaName(coordinate, SORTED_SINGAPORE_AREAS),
+            landmarks: SINGAPORE_LANDMARKS,
+            mrtStations: SINGAPORE_MRT_STATIONS,
           }),
     [addresses, places, trimmedQuery],
   );
@@ -195,16 +204,20 @@ export function ManualLocationPickerScreen({ navigation, route }: Props) {
     selectHaptic();
     if (permission === "granted") {
       await clearManualLocation();
-      finish("Using your current location.");
-      return;
-    }
-    const granted = await grantLocation();
-    if (granted) {
+      // Allowed is not the same as found: without a fix the store has no location time.
+      if (useLocationStore.getState().lastLocationFixAt !== undefined) {
+        finish("Using your current location.");
+        return;
+      }
+    } else if (await grantLocation()) {
       finish("Using your current location.");
       return;
     }
     showToast({
-      message: "Location access is off. Search for an area instead.",
+      message:
+        useLocationStore.getState().permission === "granted"
+          ? "We couldn't find where you are. Search for an area instead."
+          : "Location access is off. Search for an area instead.",
       tone: "info",
     });
   };

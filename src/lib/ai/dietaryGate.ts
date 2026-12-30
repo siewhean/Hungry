@@ -102,7 +102,10 @@ export function hasConflict(userRequirements: DietaryMask, dishFlags: DietaryMas
  * Check if a specific dish is safe for a user, given their dietary preferences.
  * Convenience wrapper over bitmask operations.
  */
-export function isDishSafe(dish: DishSummary, userFlags: DietaryFlag[]): boolean {
+export function isDishSafe(
+  dish: Pick<DishSummary, "dietaryFlags">,
+  userFlags: DietaryFlag[],
+): boolean {
   if (userFlags.length === 0) return true; // no restrictions = everything is safe
 
   const userMask = encodeDietaryFlags(userFlags);

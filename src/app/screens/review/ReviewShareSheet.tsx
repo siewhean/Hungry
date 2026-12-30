@@ -26,7 +26,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
-export type ShareTargetKind = "review" | "dish" | "stall";
+export type ShareTargetKind = "review" | "post" | "dish" | "stall";
 
 export type ReviewShareTarget = {
   /** What is being shared; sets the sheet title and the analytics event. Defaults to "review". */
@@ -90,7 +90,7 @@ export function ReviewShareSheet({
   // Kept apart from activeReview: the sheet closes (and clears it) before the studio opens.
   const [pictureTarget, setPictureTarget] = useState<ReviewShareTarget | null>(null);
   const kind = activeReview?.kind ?? "review";
-  const kindNoun = kind === "stall" ? "stall" : kind === "dish" ? "dish" : "review";
+  const kindNoun = kind;
   // The sheet holds only the link actions, so it is as tall as its content (about 150) plus the
   // home-indicator inset, with no empty band under the actions.
   const snapPoints = useMemo(() => [150 + bottomInset + 24], [bottomInset]);
@@ -147,12 +147,12 @@ export function ReviewShareSheet({
     async (channel: "whatsapp" | "telegram") => {
       if (!activeReview) return;
       const link = withShareSource(activeReview.link, channel);
-      await openTrustedMessagingShareUrl(
+      const opened = await openTrustedMessagingShareUrl(
         channel === "whatsapp"
           ? buildWhatsAppShareUrl(activeReview.message, link)
           : buildTelegramShareUrl(activeReview.message, link),
       );
-      trackShare(activeReview, channel);
+      if (opened) trackShare(activeReview, channel);
     },
     [activeReview, trackShare],
   );
@@ -165,7 +165,7 @@ export function ReviewShareSheet({
   }, [activeReview, innerRef, kind]);
 
   const pictureActions =
-    kind === "review"
+    kind === "review" || kind === "post"
       ? []
       : [
           {

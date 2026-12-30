@@ -6,9 +6,9 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { tapHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 
-/** Captions longer than this start folded to two lines, like a video description. */
-export const CAPTION_PREVIEW_CHARS = 90;
-export const CAPTION_PREVIEW_LINES = 2;
+/** Captions longer than this start folded to five lines: most reviews are read without a tap. */
+export const CAPTION_PREVIEW_CHARS = 220;
+export const CAPTION_PREVIEW_LINES = 5;
 
 export function captionNeedsMore(text: string, limit = CAPTION_PREVIEW_CHARS): boolean {
   return text.trim().length > limit || text.trim().split("\n").length > CAPTION_PREVIEW_LINES;
@@ -21,7 +21,7 @@ type Props = {
 };
 
 /**
- * A review caption shown the way video descriptions are: a soft box with a two-line preview
+ * A review caption shown the way video descriptions are: a soft box with a short preview
  * and "...more". Tapping anywhere on the box opens the whole caption; "Show less" folds it.
  */
 export function CaptionPreview({ text, meta }: Props) {

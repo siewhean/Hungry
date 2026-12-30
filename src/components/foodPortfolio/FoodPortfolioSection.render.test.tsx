@@ -1,5 +1,6 @@
-// The Food Portfolio section on a profile (top picks, bests by dish type, the diary and its entry sheet; its data comes from the useFoodPortfolio hook), the Following feed screen, and the profile entry
-// points, rendered and pressed against stubbed service reads.
+// The Food Portfolio section on a profile (the foods this person ranked, the diary and its entry
+// sheet; its data comes from useFoodPortfolio and useFoodRankings), the Following feed screen, and
+// the profile entry points, rendered and pressed against stubbed service reads.
 // Run with `node scripts/test-render.mjs src/components/foodPortfolio/FoodPortfolioSection.render.test.tsx`.
 
 import assert from "node:assert/strict";
@@ -15,7 +16,7 @@ import type {
   Bite,
   FoodPortfolioStall,
   PortfolioDiaryEntry,
-  PortfolioPicks,
+  RankedFood,
 } from "@/lib/services/types";
 import { notifyChoiceSheetClosed, useChoiceSheetStore } from "@/store/useChoiceSheetStore";
 import { useUIStore } from "@/store/useUIStore";
@@ -83,58 +84,40 @@ function entry(post: Bite, overrides: Partial<PortfolioDiaryEntry> = {}): Portfo
 }
 
 const DIARY = [
-  entry(bite("a"), { pickKinds: ["overall"], dishFoodType: "Chicken Rice" }),
-  entry(bite("b"), { pickKinds: ["overall", "dish_type"] }),
+  entry(bite("a"), { dishFoodType: "Chicken Rice" }),
+  entry(bite("b"), { pickKinds: ["dish_type"] }),
   entry(bite("c")),
   entry(bite("d"), { visibility: "private" }),
 ];
-const PICKS: PortfolioPicks = {
-  topThree: [
-    { place: 1, post: bite("b") },
-    { place: 2, post: bite("a") },
-  ],
-  bests: [{ foodType: "Laksa", post: bite("b") }],
-};
+const food = (foodType: string, posts: Bite[]): RankedFood => ({
+  foodType,
+  top: posts.map((post, index) => ({ place: index + 1, post })),
+  dishCount: posts.length,
+  likeCount: 0,
+  viewerHasLiked: false,
+});
+const FOODS = [food("Laksa", [bite("b"), bite("c")])];
 
 function stubPortfolio({
   diary = DIARY,
-  picks = PICKS,
+  foods = FOODS,
   stalls = STALLS,
 }: {
   diary?: PortfolioDiaryEntry[];
-  picks?: PortfolioPicks;
+  foods?: RankedFood[];
   stalls?: FoodPortfolioStall[];
 } = {}) {
   const service = getHungryService();
-  const calls = {
-    picks: [] as unknown[][],
-    removed: [] as unknown[][],
-    visibility: [] as unknown[][],
-    diaryReads: 0,
-    picksReads: 0,
-  };
+  const calls = { visibility: [] as unknown[][], diaryReads: 0, foodReads: 0 };
   stub(service.foodPortfolio, "getDiary", async () => {
     calls.diaryReads += 1;
     return diary;
   });
-  stub(service.foodPortfolio, "getPicks", async () => {
-    calls.picksReads += 1;
-    return picks;
+  stub(service.foodRanking, "listFoods", async () => {
+    calls.foodReads += 1;
+    return { foods, styles: [], defaultView: "ranking" };
   });
   stub(service.foodPortfolio, "listStalls", async () => stalls);
-  stub(service.foodPortfolio, "setPick", async (postId, kind, place) => {
-    calls.picks.push([postId, kind, place]);
-    return {
-      kind,
-      slot: kind === "overall" ? String(place) : "Laksa",
-      postId,
-      replacedPostId: kind === "overall" ? "a" : "b",
-    };
-  });
-  stub(service.foodPortfolio, "removePick", async (postId, kind) => {
-    calls.removed.push([postId, kind]);
-    return 1;
-  });
   stub(service.foodPortfolio, "setEntryVisibility", async (postId, visibility) => {
     calls.visibility.push([postId, visibility]);
     return visibility;
@@ -180,7 +163,7 @@ afterEach(async () => {
   Object.assign(flags, savedFlags);
 });
 
-test("another person's portfolio: top picks, bests, diary, stalls tab, taps open the post and stall", async () => {
+test("another person's portfolio: ranked foods, diary, stalls tab, taps open the post and stall", async () => {
   stubPortfolio({ diary: DIARY.filter((item) => item.visibility !== "private") });
   const navigation = createFakeNavigation();
   const view = await render(
@@ -197,15 +180,19 @@ test("another person's portfolio: top picks, bests, diary, stalls tab, taps open
   assert.ok(view.findByLabel("Show stalls, 2"));
   await view.press(view.findByTestId("food-portfolio-rank"));
   assert.deepEqual(lastNavigate(navigation), ["Leaderboard"]);
-  assert.equal(view.findByTestId("food-portfolio-top-empty-2"), null, "no slots to fill on theirs");
-  assert.ok(view.findByText("Top picks"));
-  assert.ok(view.findByTestId("food-portfolio-top-b"), "the first place leads the top picks");
-  assert.ok(view.findByText("Bests"));
-  assert.ok(view.findByText("Best laksa"));
-  await view.press(view.findByTestId("food-portfolio-best-b"));
-  assert.deepEqual(lastNavigate(navigation), ["ActivityPostDetail", { postId: "b" }]);
+  await view.press(view.findByLabel("Laksa, 2 ranked. Gold: Dish b"));
+  assert.deepEqual(lastNavigate(navigation), [
+    "FoodRanking",
+    { userId: OWNER, userName: "Mei", foodType: "Laksa" },
+  ]);
+  await view.press(view.findByText("Open Food Portfolio"));
+  assert.deepEqual(lastNavigate(navigation), ["FoodRanking", { userId: OWNER, userName: "Mei" }]);
+  assert.ok(
+    view.findByTestId("food-portfolio-tile-b")?.querySelector('[data-testid="medal-gold"]'),
+    "a ranked dish keeps its medal in the diary",
+  );
   assert.equal(view.findByText("Add a dish"), null, "no posting on someone else's portfolio");
-  assert.equal(view.findByTestId("food-portfolio-edit"), null, "no editing someone else's picks");
+  assert.equal(view.findByTestId("food-portfolio-edit"), null, "no editing someone else's dishes");
 
   await view.press(view.findByTestId("food-portfolio-tile-c"));
   assert.deepEqual(lastNavigate(navigation), ["ActivityPostDetail", { postId: "c" }]);
@@ -229,20 +216,40 @@ test("your own portfolio: Only me shows a lock, Add a dish opens the composer, t
       navigation,
     }),
   );
-  assert.ok(view.findByText("My bests"));
+  assert.ok(view.findByText("Open my Food Portfolio"));
   assert.ok(view.findByLabel("Show diary, 4"), "your own diary counts Only me entries");
   assert.ok(view.findByLabel("Open Dish d at Hill Street, Only me"));
   await view.press(view.findByTestId("food-portfolio-post"));
   assert.deepEqual(lastNavigate(navigation), ["Post"]);
   assert.equal(view.findByTestId("food-portfolio-rank"), null, "not on the board yet: no rank");
-  // Two of three places filled: the third is a dotted slot that starts choosing.
-  await view.press(view.findByTestId("food-portfolio-top-empty-2"));
+});
+
+test("Edit: a dish opens the ranking of its food", async () => {
+  stubPortfolio();
+  const navigation = createFakeNavigation();
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation,
+    }),
+  );
+  await view.press(view.findByLabel("Edit your dishes"));
   assert.ok(view.findByTestId("food-portfolio-edit-bar"));
+  await view.press(view.findByLabel("Choose for Dish c"));
+  assert.deepEqual(sheet(), {
+    title: "Dish c at Hill Street",
+    message: undefined,
+    labels: ["Rank my laksa", "Make it Only me"],
+  });
+  await answerChoice(view, "rank");
+  assert.deepEqual(lastNavigate(navigation), ["RankFood", { foodType: "Laksa" }]);
   await view.press(view.findByLabel("Done choosing"));
   assert.equal(view.findByTestId("food-portfolio-edit-bar"), null);
 });
 
-test("Edit: make an entry your best of its dish type, naming the dish it replaces", async () => {
+test("Edit: Only me and back to public; an Only me entry cannot be ranked", async () => {
   const calls = stubPortfolio();
   const view = await render(
     createElement(FoodPortfolioSection, {
@@ -252,67 +259,12 @@ test("Edit: make an entry your best of its dish type, naming the dish it replace
       navigation: createFakeNavigation(),
     }),
   );
-  const picksBefore = calls.picksReads;
-  await view.press(view.findByLabel("Edit your picks"));
-  await view.press(view.findByLabel("Choose for Dish c"));
-  assert.deepEqual(sheet(), {
-    title: "Dish c at Hill Street",
-    message: "It replaces Dish b at Hill Street, which stays in your diary.",
-    labels: ["Make this my best laksa", "Put in my top three", "Make it Only me"],
-  });
-  await answerChoice(view, "best");
-  assert.deepEqual(calls.picks, [["c", "dish_type", undefined]]);
-  assert.ok(calls.picksReads > picksBefore, "the picks are read again");
-  assert.ok(view.findByTestId("food-portfolio-tile-b"), "the old best stays in the diary");
-});
-
-test("Edit: put an entry in the top three at a place that names what it replaces, and take one out", async () => {
-  const calls = stubPortfolio();
-  const view = await render(
-    createElement(FoodPortfolioSection, {
-      userId: OWNER,
-      ownerName: "Mei",
-      isSelf: true,
-      navigation: createFakeNavigation(),
-    }),
-  );
-  await view.press(view.findByLabel("Edit your picks"));
-  await view.press(view.findByLabel("Choose for Dish c"));
-  await answerChoice(view, "top_three");
-  assert.deepEqual(sheet().labels, [
-    "#1, replaces Dish b at Hill Street",
-    "#2, replaces Dish a at Hill Street",
-    "#3",
-  ]);
-  await answerChoice(view, "2");
-  assert.deepEqual(calls.picks, [["c", "overall", 2]]);
-
-  // b is your best laksa and #1: its sheet offers to undo both.
-  await view.press(view.findByLabel("Choose for Dish b"));
-  assert.deepEqual(sheet().labels, [
-    "Stop being my best laksa",
-    "Move in my top three",
-    "Take out of my top three",
-    "Make it Only me",
-  ]);
-  await answerChoice(view, "remove_top_three");
-  assert.deepEqual(calls.removed, [["b", "overall"]]);
-});
-
-test("Edit: Only me and back to public; an Only me entry offers no picks", async () => {
-  const calls = stubPortfolio();
-  const view = await render(
-    createElement(FoodPortfolioSection, {
-      userId: OWNER,
-      ownerName: "Mei",
-      isSelf: true,
-      navigation: createFakeNavigation(),
-    }),
-  );
-  await view.press(view.findByLabel("Edit your picks"));
+  await view.press(view.findByLabel("Edit your dishes"));
   await view.press(view.findByLabel("Choose for Dish d"));
   assert.deepEqual(sheet().labels, ["Make it public"]);
+  const readsBefore = calls.foodReads;
   await answerChoice(view, "public");
+  assert.ok(calls.foodReads > readsBefore, "the rankings are read again");
   await view.press(view.findByLabel("Choose for Dish c"));
   await answerChoice(view, "private");
   assert.deepEqual(calls.visibility, [
@@ -322,6 +274,90 @@ test("Edit: Only me and back to public; an Only me entry offers no picks", async
   await view.press(view.findByLabel("Done choosing"));
   assert.ok(view.findByLabel("Open Dish c at Hill Street, Only me"));
   assert.ok(view.findByLabel("Open Dish d at Hill Street"));
+});
+
+test("an older diary answer never undoes Only me", async () => {
+  stubPortfolio();
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  let reads = 0;
+  let answerOld: (rows: PortfolioDiaryEntry[]) => void = () => undefined;
+  const now = DIARY.map((row) =>
+    row.post.id === "a" ? { ...row, visibility: "private" as const } : row,
+  );
+  stub(getHungryService().foodPortfolio, "getDiary", async () => {
+    reads += 1;
+    return reads === 1 ? new Promise((resolve) => (answerOld = resolve)) : now;
+  });
+  await view.rerender(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+      reloadKey: 1,
+    }),
+  );
+  await view.press(view.findByLabel("Edit your dishes"));
+  await view.press(view.findByLabel("Choose for Dish a"));
+  await answerChoice(view, "private");
+  answerOld(DIARY);
+  await view.settle();
+  await view.settle();
+  assert.equal(reads, 2, "the older answer is asked for again");
+  await view.press(view.findByLabel("Done choosing"));
+  assert.ok(view.findByLabel("Open Dish a at Hill Street, Only me"));
+});
+
+test("Only me on an entry with a review says the review stays public, before and after", async () => {
+  const calls = stubPortfolio();
+  stub(getHungryService().foodPortfolio, "getReviewForEntry", async () => "review-c");
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  await view.press(view.findByLabel("Edit your dishes"));
+  await view.press(view.findByLabel("Choose for Dish c"));
+  await answerChoice(view, "private");
+  assert.match(sheet().message ?? "", /Your review stays public on the dish page/);
+  await answerChoice(view, null);
+  assert.deepEqual(calls.visibility, [], "backing out changes nothing");
+
+  await view.press(view.findByLabel("Choose for Dish c"));
+  await answerChoice(view, "private");
+  await answerChoice(view, "private");
+  assert.deepEqual(calls.visibility, [["c", "private"]]);
+  assert.match(useUIStore.getState().toast?.message ?? "", /Your review is still public/);
+});
+
+test("Only me never promises a hidden review when the review could not be looked up", async () => {
+  const calls = stubPortfolio();
+  stub(getHungryService().foodPortfolio, "getReviewForEntry", async () => {
+    throw new Error("offline");
+  });
+  const view = await render(
+    createElement(FoodPortfolioSection, {
+      userId: OWNER,
+      ownerName: "Mei",
+      isSelf: true,
+      navigation: createFakeNavigation(),
+    }),
+  );
+  await view.press(view.findByLabel("Edit your dishes"));
+  await view.press(view.findByLabel("Choose for Dish c"));
+  await answerChoice(view, "private");
+  assert.deepEqual(calls.visibility, [["c", "private"]]);
+  assert.match(useUIStore.getState().toast?.message ?? "", /If you reviewed this dish/);
 });
 
 test("a refused change shows an error and leaves the entry as it was", async () => {
@@ -337,16 +373,16 @@ test("a refused change shows an error and leaves the entry as it was", async () 
       navigation: createFakeNavigation(),
     }),
   );
-  await view.press(view.findByLabel("Edit your picks"));
+  await view.press(view.findByLabel("Edit your dishes"));
   await view.press(view.findByLabel("Choose for Dish c"));
   await answerChoice(view, "private");
   assert.equal(useUIStore.getState().toast?.message, "Couldn't save that. Try again.");
   await view.press(view.findByLabel("Done choosing"));
-  assert.ok(view.findByLabel("Open Dish c at Hill Street"));
+  assert.ok(view.findByLabel("Open Dish c at Hill Street, Silver"));
 });
 
 test("an empty own portfolio invites the first post; an empty other one says so", async () => {
-  stubPortfolio({ diary: [], picks: { topThree: [], bests: [] }, stalls: [] });
+  stubPortfolio({ diary: [], foods: [], stalls: [] });
   const navigation = createFakeNavigation();
   let view = await render(
     createElement(FoodPortfolioSection, {
@@ -357,8 +393,7 @@ test("an empty own portfolio invites the first post; an empty other one says so"
     }),
   );
   assert.ok(view.findByText("Post your first dish"));
-  assert.equal(view.findByTestId("food-portfolio-top-three"), null);
-  assert.equal(view.findByTestId("food-portfolio-bests"), null);
+  assert.equal(view.findByTestId("food-portfolio-open-ranking"), null, "nothing to rank yet");
   await view.unmount();
 
   view = await render(
@@ -381,7 +416,6 @@ test("a failed diary read shows Retry and reads again", async () => {
     if (reads === 1) throw new Error("offline");
     return [entry(bite("a"))];
   });
-  stub(service.foodPortfolio, "getPicks", async () => ({ topThree: [], bests: [] }));
   stub(service.foodPortfolio, "listStalls", async () => []);
   const view = await render(
     createElement(FoodPortfolioSection, {
@@ -408,7 +442,7 @@ test("with the Food Portfolio off the section renders nothing and reads nothing"
     }),
   );
   assert.equal(view.findByTestId("food-portfolio-section"), null);
-  assert.equal(calls.diaryReads, 0);
+  assert.equal(calls.diaryReads + calls.foodReads, 0);
 });
 
 test("own Profile shows the Food Portfolio only with the flag; Followers opens People", async () => {
@@ -486,12 +520,9 @@ test("Following feed from a stall page shows only that stall's dishes, and the c
   assert.ok(view.findByTestId("following-feed-post-x1"));
 });
 
-test("a dish without a photo shows its name on the diary tile, once under a top pick", async () => {
+test("a dish without a photo shows its name on the diary tile, not over a ranked photo", async () => {
   const noPhoto = bite("n", { photoUrl: "" });
-  stubPortfolio({
-    diary: [entry(noPhoto, { pickKinds: ["overall"] })],
-    picks: { topThree: [{ place: 1, post: noPhoto }], bests: [] },
-  });
+  stubPortfolio({ diary: [entry(noPhoto)], foods: [food("Laksa", [noPhoto])] });
   const view = await render(
     createElement(FoodPortfolioSection, {
       userId: OWNER,
@@ -501,20 +532,26 @@ test("a dish without a photo shows its name on the diary tile, once under a top 
     }),
   );
   assert.ok(view.findByTestId("food-portfolio-tile-n")?.textContent?.includes("Dish n"));
-  assert.equal(view.findByTestId("food-portfolio-top-n")?.textContent?.includes("Dish n"), false);
+  assert.equal(
+    view.findByTestId("food-card-Laksa")?.textContent,
+    "LaksaGold: Dish n",
+    "the card names it once, under the photo",
+  );
 });
 
-test("with no picks yet, one row starts choosing instead of three empty boxes", async () => {
-  stubPortfolio({ picks: { topThree: [], bests: [] } });
-  const view = await render(
-    createElement(FoodPortfolioSection, {
-      userId: OWNER,
-      ownerName: "Mei",
-      isSelf: true,
-      navigation: createFakeNavigation(),
-    }),
-  );
-  assert.equal(view.findByTestId("food-portfolio-top-empty-0"), null);
-  await view.press(view.findByTestId("food-portfolio-pick-top-three"));
-  assert.ok(view.findByTestId("food-portfolio-edit-bar"));
+test("nothing ranked yet offers ranking; many foods show three and a way to the rest", async () => {
+  stubPortfolio({ foods: [] });
+  const navigation = createFakeNavigation();
+  const props = { userId: OWNER, ownerName: "Mei", isSelf: true, navigation };
+  let view = await render(createElement(FoodPortfolioSection, props));
+  await view.press(view.findByText("Rank your dishes"));
+  assert.deepEqual(lastNavigate(navigation), ["FoodRanking", { userId: OWNER, userName: "Mei" }]);
+  await view.unmount();
+
+  const names = ["Laksa", "Satay", "Rojak", "Popiah"];
+  stubPortfolio({ foods: names.map((name) => food(name, [bite(name)])) });
+  view = await render(createElement(FoodPortfolioSection, props));
+  assert.ok(view.findByText("See all 4 foods"));
+  assert.ok(view.findByTestId("food-card-Rojak"));
+  assert.equal(view.findByTestId("food-card-Popiah"), null);
 });

@@ -89,9 +89,11 @@ test("L2: late night is one window, judged on Singapore time and the stall's hou
   assert.equal(runsPastHour("Mon-Sun 10am-11pm", 22), true);
   assert.equal(runsPastHour("Mon-Sun 10am-6pm", 22), false);
   assert.equal(runsPastHour(undefined, 22), undefined);
+  assert.equal(runsPastHour("Mon-Sun 10am-10pm", 22), false);
+  assert.equal(runsPastHour("Mon-Sun 10am-10:30pm", 22), true);
   assert.equal(isLateNightDish(undefined, "Mon-Sun 10am-6pm"), false);
-  // Unreadable hours fall back to the dinner flag.
-  assert.equal(isLateNightDish({ availabilityFlags: ["dinner"] }, undefined), true);
+  // Unreadable hours never count as late night, whatever the dish flags say.
+  assert.equal(isLateNightDish({ availabilityFlags: ["dinner"] }, undefined), false);
   assert.equal(isLateNightDish({ availabilityFlags: ["lunch"] }, undefined), false);
 });
 

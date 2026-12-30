@@ -10,6 +10,19 @@ export type DiscoverRailLayout = {
 
 export type DiscoverBiteCardVariant = "rating" | "topRated" | "price";
 
+/** Canonical width for horizontal dish and stall rail cards across Home, Stall, and Dish pages. */
+export function discoverRailCardWidth(screenWidth: number): number {
+  return Math.round(Math.min(screenWidth * 0.43, 184));
+}
+
+/** Shared 5:4 (0.8) photo ratio used by Home's dish rail cards. */
+export const DISCOVER_RAIL_IMAGE_RATIO = 0.8;
+
+/** Canonical image height for horizontal dish and stall rail cards. */
+export function discoverRailImageHeight(cardWidth: number): number {
+  return Math.round(cardWidth * DISCOVER_RAIL_IMAGE_RATIO);
+}
+
 /** Prices in the body face with tabular figures, so a column of prices lines up and reads as text. */
 export const HOME_PRICE_STYLE: Pick<TextStyle, "fontVariant"> = { fontVariant: ["tabular-nums"] };
 

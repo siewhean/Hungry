@@ -12,8 +12,12 @@ interface ChecklistState {
   items: Record<string, ChecklistItem[]>;
   isLoaded: boolean;
 
-  loadChecklists: () => Promise<void>;
-  loadChecklistItems: (checklistId: string) => Promise<void>;
+  /** False when the read failed and the lists saved on this phone were kept. */
+  loadChecklists: () => Promise<boolean>;
+  /** False when the read failed and the items saved on this phone were kept. */
+  loadChecklistItems: (checklistId: string) => Promise<boolean>;
+  /** Items of several checklists in one read, for the progress on their cards. */
+  loadItemsForChecklists: (checklistIds: string[]) => Promise<void>;
 
   createChecklist: (name: string) => Promise<Checklist>;
   updateChecklist: (id: string, name: string) => Promise<void>;
@@ -53,6 +57,21 @@ function assertCompleteReorder(
   }
 }
 
+/**
+ * Counts this device's item edits, so an items read that started before an edit is read again
+ * instead of putting the old list back on screen.
+ */
+let itemEditCount = 0;
+
+/** Keeps a card's saved server count in step with an add or a removal made here. */
+function adjustItemCount(checklists: Checklist[], checklistId: string, change: 1 | -1) {
+  return checklists.map((checklist) =>
+    checklist.id === checklistId && checklist.itemCount !== undefined
+      ? { ...checklist, itemCount: Math.max(0, checklist.itemCount + change) }
+      : checklist,
+  );
+}
+
 export const useChecklistStore = create<ChecklistState>()(
   persist(
     (set, get) => ({
@@ -65,10 +84,11 @@ export const useChecklistStore = create<ChecklistState>()(
         try {
           const checklists = await service.checklist.getChecklists();
           set({ checklists, isLoaded: true });
+          return true;
         } catch (error) {
           if (get().checklists.length > 0) {
             set({ isLoaded: true });
-            return;
+            return false;
           }
           throw error;
         }
@@ -76,17 +96,38 @@ export const useChecklistStore = create<ChecklistState>()(
 
       loadChecklistItems: async (checklistId: string) => {
         const service = getHungryService();
+        const editsAtStart = itemEditCount;
         try {
           const items = await service.checklist.getChecklistItems(checklistId);
+          // Something was added, removed, moved or ticked meanwhile: this answer is out of date.
+          if (itemEditCount !== editsAtStart) return get().loadChecklistItems(checklistId);
           set((state) => ({
             items: { ...state.items, [checklistId]: items },
+            checklists: state.checklists.map((checklist) =>
+              checklist.id === checklistId ? { ...checklist, itemCount: items.length } : checklist,
+            ),
           }));
+          return true;
         } catch (error) {
           if (get().items[checklistId]) {
-            return;
+            return false;
           }
           throw error;
         }
+      },
+
+      loadItemsForChecklists: async (checklistIds: string[]) => {
+        if (checklistIds.length === 0) return;
+        const editsAtStart = itemEditCount;
+        const byList =
+          await getHungryService().checklist.getChecklistItemsForChecklists(checklistIds);
+        set((state) => ({
+          // Something was ticked or added here meanwhile: what this phone has is newer.
+          items:
+            itemEditCount === editsAtStart
+              ? { ...state.items, ...byList }
+              : { ...byList, ...state.items },
+        }));
       },
 
       createChecklist: async (name: string) => {
@@ -130,7 +171,9 @@ export const useChecklistStore = create<ChecklistState>()(
         }
         const service = getHungryService();
         const item = await service.checklist.addChecklistItem(input);
+        itemEditCount += 1;
         set((state) => ({
+          checklists: adjustItemCount(state.checklists, input.checklistId, 1),
           items: {
             ...state.items,
             [input.checklistId]: [...(state.items[input.checklistId] || []), item],
@@ -152,6 +195,7 @@ export const useChecklistStore = create<ChecklistState>()(
       updateItem: async (id: string, updates: Partial<ChecklistItemCreateInput>) => {
         const service = getHungryService();
         await service.checklist.updateChecklistItem(id, updates);
+        itemEditCount += 1;
         set((state) => {
           const newItems = { ...state.items };
           for (const checklistId in newItems) {
@@ -169,6 +213,7 @@ export const useChecklistStore = create<ChecklistState>()(
           .find((item) => item.id === id);
         const service = getHungryService();
         await service.checklist.markChecklistItemTried(id, tried);
+        itemEditCount += 1;
         const triedAt = tried ? (existingItem?.triedAt ?? new Date().toISOString()) : undefined;
         set((state) => {
           const newItems = { ...state.items };
@@ -196,7 +241,9 @@ export const useChecklistStore = create<ChecklistState>()(
       deleteItem: async (id: string, checklistId: string) => {
         const service = getHungryService();
         await service.checklist.deleteChecklistItem(id);
+        itemEditCount += 1;
         set((state) => ({
+          checklists: adjustItemCount(state.checklists, checklistId, -1),
           items: {
             ...state.items,
             [checklistId]: (state.items[checklistId] ?? []).filter((item) => item.id !== id),
@@ -214,6 +261,7 @@ export const useChecklistStore = create<ChecklistState>()(
         const items = get().items[checklistId] || [];
         assertCompleteReorder(checklistId, items, itemIds);
         await service.checklist.reorderChecklistItems(checklistId, itemIds);
+        itemEditCount += 1;
         set((state) => {
           const items = state.items[checklistId] || [];
           const itemById = new Map(items.map((item) => [item.id, item]));

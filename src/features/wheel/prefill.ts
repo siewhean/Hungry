@@ -5,11 +5,17 @@ import {
 import type { DishDetail, VenueSummary } from "@/types/domain";
 
 /** A new wheel starts with this many stalls, so a spin is one tap away. */
-export const WHEEL_PREFILL_COUNT = 4;
+export const WHEEL_PREFILL_COUNT = 6;
 /** How far a new wheel looks for them, in metres. */
 export const WHEEL_PREFILL_RADIUS_METERS = 1500;
 /** Dishes asked for per search (the server maximum), so there are enough different stalls. */
 export const WHEEL_PREFILL_POOL_SIZE = 50;
+
+/** What picking a stall needs: a dish search result, or a saved stall read with its distance. */
+export type WheelStallCandidate = Pick<
+  DishDetail,
+  "venueId" | "buildingId" | "venueName" | "imageUrl" | "rating" | "distanceMeters"
+>;
 
 export interface WheelPrefillStall {
   venueId: string;
@@ -18,6 +24,8 @@ export interface WheelPrefillStall {
   imageUrl: string;
   /** "Opens 7am", set only on a stall that is closed now and was added to fill the wheel. */
   opensAt?: string;
+  /** Minutes from now until it opens, set together with `opensAt`. */
+  opensInMinutes?: number;
 }
 
 /**
@@ -28,13 +36,13 @@ export interface WheelPrefillStall {
  * the hours.
  */
 export function pickPrefillStalls(
-  dishes: DishDetail[],
+  dishes: readonly WheelStallCandidate[],
   venueById: ReadonlyMap<string, VenueSummary | undefined>,
   now: Date = new Date(),
   count: number = WHEEL_PREFILL_COUNT,
 ): WheelPrefillStall[] {
   // One entry per stall: its nearest dish, the best rated one breaking a tie, gives the photo.
-  const nearestByVenue = new Map<string, DishDetail>();
+  const nearestByVenue = new Map<string, WheelStallCandidate>();
   for (const dish of dishes) {
     const current = nearestByVenue.get(dish.venueId);
     if (
@@ -52,13 +60,13 @@ export function pickPrefillStalls(
   });
   const toStall = (
     { dish, venue }: (typeof ranked)[number],
-    opensAt?: string,
+    opening?: Pick<WheelPrefillStall, "opensAt" | "opensInMinutes">,
   ): WheelPrefillStall => ({
     venueId: dish.venueId,
     buildingId: dish.buildingId,
     label: venue?.name || dish.venueName,
     imageUrl: dish.imageUrl,
-    ...(opensAt ? { opensAt } : {}),
+    ...opening,
   });
   const openNow = ranked
     .filter((item) => item.state.status !== "closed")
@@ -77,6 +85,6 @@ export function pickPrefillStalls(
     .filter(({ wait }) => Number.isFinite(wait))
     .sort((a, b) => a.wait - b.wait || a.item.dish.distanceMeters - b.item.dish.distanceMeters)
     .slice(0, count - openNow.length)
-    .map(({ item }) => toStall(item, item.state.detail));
+    .map(({ item, wait }) => toStall(item, { opensAt: item.state.detail, opensInMinutes: wait }));
   return [...openNow, ...soonest];
 }

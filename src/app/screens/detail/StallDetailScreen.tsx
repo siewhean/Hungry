@@ -31,6 +31,8 @@ import {
   AppSymbol,
   AppText,
   Avatar,
+  Badge,
+  Chip,
   EmptyState,
   FeedErrorBoundary,
   Button,
@@ -70,6 +72,8 @@ import {
 import { summarizeStallDietaryFlags } from "@/features/detail/dietaryLabels";
 import { HalalStatusTag } from "@/components/dish/PriceLabels";
 import { isOwnReview } from "@/features/review/reviewEdit";
+import { getReviewWriteCount } from "@/features/review/reviewWrites";
+import { isContentHiddenForSession, useSafetyVersion } from "@/lib/security/communitySafety";
 import { ensureAiSearchConsent } from "@/features/privacy/consent";
 import { StallReviewCard } from "@/components/stall/StallReviewCard";
 import { peopleLinksEnabled } from "@/components/social/PersonFollowPill";
@@ -77,14 +81,22 @@ import { FoodDirectorySection } from "@/components/stall/FoodDirectorySection";
 import { StallHeroFallback } from "@/components/stall/StallHeroFallback";
 import { StallHelpFillCard } from "@/components/stall/StallHelpFillCard";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
+import { getStallDishPhotos, StallMenuDishCard } from "@/components/stall/StallMenuDish";
+import { StallRailCard } from "@/components/discover/home/StallRailCard";
 import {
-  getStallDishPhotos,
-  menuHasPhotos,
-  StallMenuDishCard,
-} from "@/components/stall/StallMenuDish";
+  discoverRailCardWidth,
+  discoverRailImageHeight,
+  railSnapProps,
+} from "@/components/discover/home/homeLayout";
 import { prefetchImages } from "@/features/navigation/prefetch";
 import { MenuFilterDropdown } from "@/components/stall/MenuFilterDropdown";
 import { isPromotablePublicReview } from "@/features/detail/dishPage";
+import {
+  INITIAL_PINNED_MENU_BROWSE_STATE,
+  chunkMenuGridRows,
+  groupVisibleMenuSections,
+  mergeStableMenuOrder,
+} from "@/features/detail/menuOrder";
 import {
   deriveStallCommunityReviews,
   STALL_COMMUNITY_REVIEW_LIMIT,
@@ -127,6 +139,7 @@ import {
   compareMenuCategories,
   extractMenuSections,
 } from "@/features/detail/menuCategory";
+import { isOpenFromHours } from "@/features/discover/homeStalls";
 import { filterDirectoryStalls, isFoodDirectoryVenue } from "@/features/detail/foodDirectory";
 import {
   buildStallMapsUrl,
@@ -135,6 +148,7 @@ import {
   getStallPin,
   summarizeStallRating,
 } from "@/features/detail/stallLocation";
+import { readStallPrefill, type StallPrefill } from "@/features/detail/stallPrefill";
 import { DETAIL_ACTION_BAR_CLEARANCE } from "@/components/detail/DetailActionBar";
 import { ReportProblemLink } from "@/components/stall/ReportProblemLink";
 import { askMediaSource } from "@/lib/permissions/mediaSource";
@@ -151,6 +165,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { recordVerifiedVisit } from "@/features/passport/verifiedVisit";
 import { useStallInteractionStore } from "@/store/useStallInteractionStore";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -193,9 +208,9 @@ const MENU_SEARCH_MIN_ITEMS = 20;
 const STALL_REVIEW_PAGE_SIZE = 10;
 /** Photos in the hero pager: owner cover, stall photo, dish photos, then review photos. */
 const HERO_PHOTO_LIMIT = 8;
-/** Menu dish photos warmed when the menu arrives (a page is 20 dishes). */
-const MENU_PHOTO_PREFETCH_LIMIT = 40;
 const MENU_GRID_COLUMNS = 2;
+/** Menu photos warmed below the drawn rows: five rows. */
+const MENU_PHOTOS_AHEAD = 5 * MENU_GRID_COLUMNS;
 type StallMenuCursor = VenueMenuCursor | string;
 
 /**
@@ -223,22 +238,51 @@ function reportStallError(error: unknown, action: string) {
   reportError(error, { screen: "StallDetail", action });
 }
 
-function StallDetailSkeleton({ onBack }: { onBack: () => void }) {
+/** The page before its first read lands; what the card already knew shows in place of grey bars. */
+function StallDetailSkeleton({
+  prefill,
+  onBack,
+}: {
+  prefill: StallPrefill | undefined;
+  onBack: () => void;
+}) {
   const { spacing, radii, palette } = useHungryTheme();
   const { width: screenWidth } = useWindowDimensions();
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.bg }}>
-      <Skeleton width="100%" height={screenWidth * 0.75} borderRadius={0} />
-      <View style={{ padding: spacing[4], gap: spacing[6], marginTop: 20 }}>
+      {prefill?.imageUrl ? (
+        // The loaded page's own hero height, so the photo stays put when the page fills in.
+        <AccessibleImage
+          source={{ uri: prefill.imageUrl }}
+          contentFit="cover"
+          style={{ height: Math.min(screenWidth, 480), width: screenWidth }}
+          decorative
+        />
+      ) : (
+        <Skeleton width="100%" height={screenWidth * 0.75} borderRadius={0} />
+      )}
+      <View style={{ padding: spacing[4], gap: spacing[6], marginTop: prefill?.imageUrl ? 0 : 20 }}>
+        {prefill ? (
+          <View style={{ gap: spacing[1] }}>
+            <AppText variant="h1">{toDisplayName(prefill.name)}</AppText>
+            {prefill.locationName ? (
+              <AppText variant="bodySmall" tone="secondary">
+                {prefill.locationName}
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
         <AppText variant="bodyBold" tone="secondary">
           Loading stall
         </AppText>
-        <View style={{ gap: spacing[1] }}>
-          <Skeleton width={150} height={20} />
-          <Skeleton width="70%" height={34} />
-          <Skeleton width="40%" height={24} />
-        </View>
+        {prefill ? null : (
+          <View style={{ gap: spacing[1] }}>
+            <Skeleton width={150} height={20} />
+            <Skeleton width="70%" height={34} />
+            <Skeleton width="40%" height={24} />
+          </View>
+        )}
         <Skeleton width="100%" height={80} borderRadius={radii.lg} />
         <View style={{ gap: spacing[4] }}>
           <Skeleton width={200} height={28} />
@@ -276,8 +320,11 @@ function RelatedStallRail({
   stalls: StallRefinements["neighbors"];
   onOpen: (venueId: string) => void;
 }) {
-  const { palette, spacing } = useHungryTheme();
+  const { spacing } = useHungryTheme();
+  const { width: screenWidth } = useWindowDimensions();
   if (stalls.length === 0) return null;
+  const cardWidth = discoverRailCardWidth(screenWidth);
+  const imageHeight = discoverRailImageHeight(cardWidth);
   return (
     <View style={{ gap: spacing[2] }}>
       <AppText variant="h2" accessibilityRole="header">
@@ -287,27 +334,23 @@ function RelatedStallRail({
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ marginHorizontal: -spacing[4] }}
-        contentContainerStyle={{ gap: spacing[2], paddingHorizontal: spacing[4] }}
+        contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+        {...railSnapProps(cardWidth, spacing[3])}
       >
-        {stalls.map((stall) => (
-          <Pressable
-            key={stall.id}
-            accessibilityRole="button"
-            onPress={() => onOpen(stall.id)}
-            style={{ width: 152 }}
-          >
-            <Card style={{ padding: spacing[3], gap: spacing[1], flex: 1 }}>
-              <AppText variant="bodySmallBold" numberOfLines={2}>
-                {toDisplayName(stall.name)}
-              </AppText>
-              {stall.unitNumber ? (
-                <AppText variant="micro" style={{ color: palette.textSecondary }}>
-                  {stall.unitNumber}
-                </AppText>
-              ) : null}
-            </Card>
-          </Pressable>
-        ))}
+        {stalls.map((stall) => {
+          const display = toDisplayName(stall.name);
+          return (
+            <StallRailCard
+              key={stall.id}
+              name={display}
+              locationLabel={stall.unitNumber || undefined}
+              width={cardWidth}
+              imageHeight={imageHeight}
+              accessibilityLabel={`Open ${display}`}
+              onPress={() => onOpen(stall.id)}
+            />
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -811,7 +854,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
             buildingName: b.name,
             unitNumber: item.unitNumber || undefined,
             floor: item.floor || undefined,
-            isOpen: item.isOpen,
+            isOpen: isOpenFromHours(item),
           });
         }
       }
@@ -837,7 +880,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 unitNumber: item.unitNumber,
                 floor: item.floor,
                 distanceMeters: item.distanceMeters,
-                isOpen: item.isOpen,
               })),
             );
           }
@@ -868,7 +910,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                   getBuildingById(item.buildingId)?.name,
                 unitNumber: item.unitNumber || undefined,
                 floor: item.floor || undefined,
-                isOpen: item.isOpen,
+                isOpen: isOpenFromHours(item),
               })),
             );
           }
@@ -884,8 +926,26 @@ export function StallDetailScreen({ navigation, route }: Props) {
       return loadLocalOutlets();
     };
 
-    void loadRemoteOutlets().then((matches) => {
-      if (active) setOtherOutlets(matches);
+    void loadRemoteOutlets().then(async (matches) => {
+      if (!active) return;
+      setOtherOutlets(matches);
+      // Catalog cards carry no hours, only a stored flag that goes stale: the outlets' hours are
+      // read once, after the cards show. Until then, or if that fails, no card says Open or Closed.
+      const unread = matches.flatMap((outlet) => (outlet.isOpen === undefined ? [outlet.id] : []));
+      if (serviceProviderMode !== "supabase" || unread.length === 0) return;
+      try {
+        const venues = await getHungryService().discovery.getVenuesByIds(unread);
+        if (!active) return;
+        const openById = new Map(venues.map((item) => [item.id, isOpenFromHours(item)]));
+        setOtherOutlets(
+          matches.map((outlet) => ({
+            ...outlet,
+            isOpen: outlet.isOpen ?? openById.get(outlet.id),
+          })),
+        );
+      } catch (error) {
+        reportStallError(error, "load_outlet_hours");
+      }
     });
 
     return () => {
@@ -1101,6 +1161,17 @@ export function StallDetailScreen({ navigation, route }: Props) {
     };
   }, [optionalVenueId, reviewsReloadKey]);
 
+  // Back from the composer with a new review: read the first page, and its cursor, again.
+  const reviewWritesSeen = useRef(getReviewWriteCount());
+  useFocusEffect(
+    useCallback(() => {
+      const writes = getReviewWriteCount();
+      if (writes === reviewWritesSeen.current) return;
+      reviewWritesSeen.current = writes;
+      setReviewsReloadKey((key) => key + 1);
+    }, []),
+  );
+
   const loadMoreReviews = () => {
     if (!optionalVenueId || !reviewsCursor || isLoadingMoreReviews) return;
     setIsLoadingMoreReviews(true);
@@ -1126,9 +1197,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
       .finally(() => setIsLoadingMoreReviews(false));
   };
 
+  // Blocking an author drops all their reviews and photos here at once, not only the card used.
+  const safetyVersion = useSafetyVersion();
   const communityReviews = useMemo(
-    () => deriveStallCommunityReviews(reviewEntries, reviewEntries.length),
-    [reviewEntries],
+    () =>
+      deriveStallCommunityReviews(
+        reviewEntries.filter(({ review }) => !isContentHiddenForSession(review)),
+        reviewEntries.length,
+      ),
+    [reviewEntries, safetyVersion],
   );
   // "Photos from reviews" rail: newest public/approved reviews first, at most 12 photos.
   const stallReviewPhotos = useMemo(
@@ -1140,12 +1217,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
     [communityReviews],
   );
   const stallDietarySummary = useMemo(() => summarizeStallDietaryFlags(dishes), [dishes]);
-  // Halal shows on the stall itself: the stall's own tag (MUIS certified), or every listed dish halal.
-  const isHalalStall =
-    Boolean(venue?.dietaryTags?.includes("halal")) ||
-    stallDietarySummary.some(
-      (item) => item.flag === "halal" && item.allDishes && item.dishCount > 0,
-    );
+  // Halal is the stall's own tag (MUIS certified) and nothing else. Dishes never turn it on: the
+  // menu comes 20 dishes at a time, and dishes tagged halal are not a certificate.
+  const isHalalStall = Boolean(venue?.dietaryTags?.includes("halal"));
+  // Every page of the menu is in. The price range and the rating are about the whole menu, so they
+  // wait for it instead of being worked out from the first dishes.
+  const menuComplete = menuStatus === "ready" && !menuNextCursor && !staleMenu;
   const menuSections = useMemo(() => extractMenuSections(dishes), [dishes]);
   const menuCategoryByDishId = menuSections.sectionByDishId;
   const menuCategories = useMemo(
@@ -1178,8 +1255,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
     ],
   );
   const likelyMatchIds = useMemo(() => likelyMatchDishIds(dishes, palate), [dishes, palate]);
-  const orderedMenuDishes = useMemo(() => {
-    return [...dishes].sort(
+  const trimmedMenuQuery = menuQuery.trim().toLowerCase();
+  const menuOrderKey = `${venue?.id ?? ""}|${activeMenuCategory}|${activeDietaryFlags.join(",")}|${trimmedMenuQuery}|${menuReloadKey}`;
+  const pinnedMenuBrowseRef = useRef(INITIAL_PINNED_MENU_BROWSE_STATE);
+  const stableMenu = useMemo(() => {
+    const sorted = [...dishes].sort(
       (left, right) =>
         Number(isStallsPick(right.availabilityFlags)) -
           Number(isStallsPick(left.availabilityFlags)) ||
@@ -1191,8 +1271,27 @@ export function StallDetailScreen({ navigation, route }: Props) {
         Number(likelyMatchIds.has(right.id)) - Number(likelyMatchIds.has(left.id)) ||
         left.name.localeCompare(right.name),
     );
-  }, [dishes, likelyMatchIds, menuCategoryByDishId, menuSections.sections]);
-  const trimmedMenuQuery = menuQuery.trim().toLowerCase();
+    return mergeStableMenuOrder(
+      dishes,
+      sorted,
+      pinnedMenuBrowseRef.current,
+      menuOrderKey,
+      true,
+      menuSections.hasSections,
+      menuCategoryByDishId,
+    );
+  }, [
+    dishes,
+    likelyMatchIds,
+    menuCategoryByDishId,
+    menuOrderKey,
+    menuSections.hasSections,
+    menuSections.sections,
+  ]);
+  useEffect(() => {
+    pinnedMenuBrowseRef.current = stableMenu.nextPinned;
+  }, [stableMenu.nextPinned]);
+  const orderedMenuDishes = stableMenu.ordered;
   const filteredMenuDishes = useMemo(() => {
     const inCategory =
       activeMenuCategory === ALL_MENU_CATEGORY
@@ -1216,32 +1315,24 @@ export function StallDetailScreen({ navigation, route }: Props) {
     orderedMenuDishes,
     trimmedMenuQuery,
   ]);
-  const showMenuPhotos = useMemo(() => menuHasPhotos(dishes), [dishes]);
+  const showMenuPhotos = stableMenu.showMenuPhotos;
   const visibleMenuDishes = useMemo(
     () => filteredMenuDishes.slice(0, visibleMenuItemCount),
     [filteredMenuDishes, visibleMenuItemCount],
   );
   const groupedVisibleMenuSections = useMemo(() => {
-    if (!menuSections.hasSections || activeMenuCategory !== ALL_MENU_CATEGORY || trimmedMenuQuery) {
+    if (
+      !stableMenu.showMenuSections ||
+      activeMenuCategory !== ALL_MENU_CATEGORY ||
+      trimmedMenuQuery
+    ) {
       return null;
     }
-    const groups: { title: string; items: DishDetail[] }[] = [];
-    const byTitle = new Map<string, DishDetail[]>();
-    for (const dish of visibleMenuDishes) {
-      const title = menuCategoryByDishId[dish.id] ?? "Other";
-      let bucket = byTitle.get(title);
-      if (!bucket) {
-        bucket = [];
-        byTitle.set(title, bucket);
-        groups.push({ title, items: bucket });
-      }
-      bucket.push(dish);
-    }
-    return groups.length > 0 ? groups : null;
+    return groupVisibleMenuSections(visibleMenuDishes, menuCategoryByDishId);
   }, [
     activeMenuCategory,
     menuCategoryByDishId,
-    menuSections.hasSections,
+    stableMenu.showMenuSections,
     trimmedMenuQuery,
     visibleMenuDishes,
   ]);
@@ -1303,16 +1394,23 @@ export function StallDetailScreen({ navigation, route }: Props) {
   }, [activeMenuCategory, menuCategories]);
 
   // Derived once per input change, not on every scroll batch or review page.
-  const ratingSummary = useMemo(() => summarizeStallRating(dishes), [dishes]);
-  // Menu photos load into the image cache as soon as the menu arrives, so they are ready by the
-  // time the user scrolls down to them.
+  const ratingSummary = useMemo(
+    () => (menuComplete ? summarizeStallRating(dishes) : undefined),
+    [dishes, menuComplete],
+  );
+  // The drawn rows ask for their own photos first; only the next few rows load ahead of them.
   useEffect(() => {
     prefetchImages(
-      dishes.map((dish) => sanitizeCatalogImageUrl(getStallDishPhotos(dish)[0])),
-      MENU_PHOTO_PREFETCH_LIMIT,
+      filteredMenuDishes
+        .slice(visibleMenuItemCount, visibleMenuItemCount + MENU_PHOTOS_AHEAD)
+        .map((dish) => sanitizeCatalogImageUrl(getStallDishPhotos(dish)[0])),
+      MENU_PHOTOS_AHEAD,
     );
-  }, [dishes]);
-  const priceBand = useMemo(() => formatStallPriceBand(dishes), [dishes]);
+  }, [filteredMenuDishes, visibleMenuItemCount]);
+  const priceBand = useMemo(
+    () => (menuComplete ? formatStallPriceBand(dishes) : undefined),
+    [dishes, menuComplete],
+  );
   // Owner cover, then the stall photo, then each dish's photo, then review photos.
   const heroPhotos = useMemo(
     () =>
@@ -1332,6 +1430,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
   );
   // One shared helper so the stall page and the dish page always agree: the owner's
   // temporary closure, then the weekly schedule with special hours, then the listed text.
+  const now = useMinuteClock();
   const openInfo = useMemo(
     () =>
       venue
@@ -1339,9 +1438,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
             venue,
             schedule: openingSchedule,
             temporaryClosure: merchantClosure ?? activeStallNotice,
+            now,
           })
         : undefined,
-    [activeStallNotice, merchantClosure, openingSchedule, venue],
+    [activeStallNotice, merchantClosure, now, openingSchedule, venue],
   );
 
   const requireAuthForProtectedAction = (message: string, onSignedIn?: () => void) =>
@@ -1362,7 +1462,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
   };
 
   if (Boolean(venueId) && !venue && !hasLoadedVenueDetail) {
-    return <StallDetailSkeleton onBack={goBackOrHome} />;
+    return (
+      <StallDetailSkeleton
+        prefill={readStallPrefill(route.params?.prefill)}
+        onBack={goBackOrHome}
+      />
+    );
   }
 
   if (!venue && venueLoadFailed) {
@@ -1919,26 +2024,12 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 {unitLabel || priceBand || savedCountLabel || isHalalStall ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
                     {merchantProfile?.isVerified ? (
-                      <View
+                      <Badge
+                        label="Verified owner"
+                        tone="success"
                         testID="stall-verified-owner-badge"
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: palette.successSoft,
-                          borderRadius: radii.pill,
-                          flexDirection: "row",
-                          gap: spacing[1],
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppSymbol name="done" size={12} color={palette.successText} />
-                        <AppText
-                          variant="micro"
-                          style={{ color: palette.successText, fontWeight: "700" }}
-                        >
-                          Verified owner
-                        </AppText>
-                      </View>
+                        icon={(color) => <AppSymbol name="done" size={12} color={color} />}
+                      />
                     ) : null}
                     {isHalalStall ? (
                       <View testID="stall-halal-tag">
@@ -1946,57 +2037,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
                       </View>
                     ) : null}
                     {unitLabel ? (
-                      <View
-                        style={{
-                          backgroundColor: palette.orangeLight,
-                          borderRadius: radii.pill,
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppText
-                          variant="micro"
-                          tone="accent"
-                          style={{ fontWeight: "700" }}
-                          testID="stall-prominent-unit"
-                        >
-                          {unitLabel}
-                        </AppText>
-                      </View>
+                      <Badge label={unitLabel} tone="orange" testID="stall-prominent-unit" />
                     ) : null}
-                    {priceBand ? (
-                      <View
-                        style={{
-                          backgroundColor: palette.bgSoft,
-                          borderRadius: radii.pill,
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                          {priceBand}
-                        </AppText>
-                      </View>
-                    ) : null}
+                    {priceBand ? <Badge label={priceBand} /> : null}
                     {savedCountLabel ? (
-                      <View
-                        accessible
+                      <Badge
+                        label={savedCountLabel}
                         accessibilityLabel={savedCountLabel}
-                        style={{
-                          alignItems: "center",
-                          backgroundColor: palette.bgSoft,
-                          borderRadius: radii.pill,
-                          flexDirection: "row",
-                          gap: spacing[1],
-                          paddingHorizontal: spacing[2.5],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <SavedCountSymbol color={palette.textSecondary} size={13} />
-                        <AppText variant="micro" tone="secondary" style={{ fontWeight: "600" }}>
-                          {savedCountLabel}
-                        </AppText>
-                      </View>
+                        icon={(color) => <SavedCountSymbol color={color} size={13} />}
+                      />
                     ) : null}
                   </View>
                 ) : null}
@@ -2078,7 +2127,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     missing={[
                       "menu",
                       ...(hoursMissing ? (["hours"] as const) : []),
-                      ...(reviewsStatus === "ready" && communityReviews.length === 0
+                      ...(reviewsStatus === "ready" &&
+                      communityReviews.length === 0 &&
+                      !hasMoreReviews
                         ? (["reviews"] as const)
                         : []),
                     ]}
@@ -2145,7 +2196,6 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         contentContainerStyle={{
                           gap: spacing[2],
                           paddingHorizontal: spacing[4],
-                          paddingTop: spacing[1],
                         }}
                         testID="stall-menu-section-pills"
                       >
@@ -2153,37 +2203,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           const selected = section === activeMenuCategory;
                           const label = section === ALL_MENU_CATEGORY ? "All" : section;
                           return (
-                            <PressableScale
+                            <Chip
                               key={section}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected }}
+                              label={label}
                               accessibilityLabel={`Menu section ${label}`}
-                              haptic
+                              selected={selected}
                               onPress={() => setActiveMenuCategory(section)}
-                            >
-                              <View
-                                style={{
-                                  minHeight: 34,
-                                  paddingHorizontal: spacing[3],
-                                  borderRadius: radii.pill,
-                                  borderWidth: 1,
-                                  borderColor: selected ? palette.orangeControl : palette.border,
-                                  backgroundColor: selected ? palette.orangeLight : palette.bgSoft,
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                }}
-                              >
-                                <AppText
-                                  variant="micro"
-                                  style={{
-                                    color: selected ? palette.orangeText : palette.textSecondary,
-                                    fontWeight: selected ? "700" : "600",
-                                  }}
-                                >
-                                  {label}
-                                </AppText>
-                              </View>
-                            </PressableScale>
+                            />
                           );
                         })}
                       </ScrollView>
@@ -2254,8 +2280,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         >
                           {groupedVisibleMenuSections ? (
                             <View style={{ gap: spacing[4] }}>
-                              {groupedVisibleMenuSections.map((group) => (
-                                <View key={group.title} style={{ gap: spacing[2.5] }}>
+                              {groupedVisibleMenuSections.map((group, groupIndex) => (
+                                <View
+                                  key={`${group.title}-${groupIndex}`}
+                                  style={{ gap: spacing[2.5] }}
+                                >
                                   <View
                                     style={{
                                       flexDirection: "row",
@@ -2264,21 +2293,57 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                     }}
                                   >
                                     <AppText variant="bodyBold" accessibilityRole="header">
-                                      {group.title}
+                                      {group.heading}
                                     </AppText>
                                     <AppText variant="micro" tone="muted">
                                       {group.items.length}
                                     </AppText>
                                   </View>
+                                  <View testID="stall-menu-grid" style={{ gap: spacing[3] }}>
+                                    {chunkMenuGridRows(group.items, MENU_GRID_COLUMNS).map(
+                                      (row, rowIndex) => (
+                                        <View
+                                          key={`${group.title}-${rowIndex}-${row[0]?.id ?? rowIndex}`}
+                                          style={{
+                                            alignItems: "stretch",
+                                            flexDirection: "row",
+                                            gap: spacing[3],
+                                          }}
+                                        >
+                                          {row.map((dish, columnIndex) => (
+                                            <StallMenuDishCard
+                                              key={dish.id}
+                                              dish={dish}
+                                              width={
+                                                (screenWidth - spacing[4] * 2 - spacing[3]) /
+                                                MENU_GRID_COLUMNS
+                                              }
+                                              isLeftColumn={columnIndex === 0}
+                                              onPress={openMenuDish}
+                                              likelyMatch={likelyMatchIds.has(dish.id)}
+                                              showPhotoArea={showMenuPhotos}
+                                            />
+                                          ))}
+                                        </View>
+                                      ),
+                                    )}
+                                  </View>
+                                </View>
+                              ))}
+                            </View>
+                          ) : (
+                            <View testID="stall-menu-grid" style={{ gap: spacing[3] }}>
+                              {chunkMenuGridRows(visibleMenuDishes, MENU_GRID_COLUMNS).map(
+                                (row, rowIndex) => (
                                   <View
-                                    testID="stall-menu-grid"
+                                    key={`row-${rowIndex}-${row[0]?.id ?? rowIndex}`}
                                     style={{
+                                      alignItems: "stretch",
                                       flexDirection: "row",
-                                      flexWrap: "wrap",
                                       gap: spacing[3],
                                     }}
                                   >
-                                    {group.items.map((dish, index) => (
+                                    {row.map((dish, columnIndex) => (
                                       <StallMenuDishCard
                                         key={dish.id}
                                         dish={dish}
@@ -2286,38 +2351,15 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                           (screenWidth - spacing[4] * 2 - spacing[3]) /
                                           MENU_GRID_COLUMNS
                                         }
-                                        isLeftColumn={index % MENU_GRID_COLUMNS === 0}
+                                        isLeftColumn={columnIndex === 0}
                                         onPress={openMenuDish}
                                         likelyMatch={likelyMatchIds.has(dish.id)}
                                         showPhotoArea={showMenuPhotos}
                                       />
                                     ))}
                                   </View>
-                                </View>
-                              ))}
-                            </View>
-                          ) : (
-                            <View
-                              testID="stall-menu-grid"
-                              style={{
-                                flexDirection: "row",
-                                flexWrap: "wrap",
-                                gap: spacing[3],
-                              }}
-                            >
-                              {visibleMenuDishes.map((dish, index) => (
-                                <StallMenuDishCard
-                                  key={dish.id}
-                                  dish={dish}
-                                  width={
-                                    (screenWidth - spacing[4] * 2 - spacing[3]) / MENU_GRID_COLUMNS
-                                  }
-                                  isLeftColumn={index % MENU_GRID_COLUMNS === 0}
-                                  onPress={openMenuDish}
-                                  likelyMatch={likelyMatchIds.has(dish.id)}
-                                  showPhotoArea={showMenuPhotos}
-                                />
-                              ))}
+                                ),
+                              )}
                             </View>
                           )}
                         </Animated.View>
@@ -2420,7 +2462,13 @@ export function StallDetailScreen({ navigation, route }: Props) {
               ) : null}
               {/* Reviews */}
               {/* Reading reviews does not depend on whether writing them is switched on. */}
-              {showDeferredDetailControls && (!stallIsEmpty || communityReviews.length > 0) ? (
+              {/* A stall with no menu has no empty Reviews heading, but a failed read or older
+                  reviews still show, so the diner can load them. */}
+              {showDeferredDetailControls &&
+              (!stallIsEmpty ||
+                communityReviews.length > 0 ||
+                hasMoreReviews ||
+                reviewsStatus === "error") ? (
                 <View onLayout={handleReviewsSectionLayout} style={{ gap: spacing[4] }}>
                   <AppText variant="h2">Reviews</AppText>
                   {FEATURE_FLAGS.reviewCreationEnabled && !stallIsEmpty ? (
@@ -2444,7 +2492,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         onPress={() => setReviewsReloadKey((key) => key + 1)}
                       />
                     </Card>
-                  ) : communityReviews.length > 0 ? (
+                  ) : communityReviews.length > 0 || hasMoreReviews ? (
                     <>
                       {stallReviewPhotos.length > 0 ? (
                         <View style={{ gap: spacing[2] }}>
@@ -2619,7 +2667,8 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     style={{ marginHorizontal: -spacing[4] }}
-                    contentContainerStyle={{ gap: spacing[2.5], paddingHorizontal: spacing[4] }}
+                    contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                    {...railSnapProps(discoverRailCardWidth(screenWidth), spacing[3])}
                   >
                     {otherOutlets.slice(0, 12).map((outlet) => {
                       const outletLabel = outlet.buildingName || toDisplayName(outlet.name);
@@ -2631,55 +2680,27 @@ export function StallDetailScreen({ navigation, route }: Props) {
                             : `${(outlet.distanceMeters / 1000).toFixed(1)} km`
                           : undefined;
                       const metaParts = [outlet.unitNumber, distanceLabel].filter(Boolean);
+                      const cardWidth = discoverRailCardWidth(screenWidth);
                       return (
-                        <PressableScale
+                        <StallRailCard
                           key={outlet.id}
-                          accessibilityRole="button"
+                          name={outletLabel}
+                          // The brand's logo, not this stall's photo: the photo shows another place.
+                          logoUrl={sanitizeCatalogImageUrl(venue.logoUrl)}
+                          locationLabel={metaParts.join(" · ") || undefined}
+                          openLabel={
+                            typeof outlet.isOpen === "boolean"
+                              ? outlet.isOpen
+                                ? "Open"
+                                : "Closed"
+                              : undefined
+                          }
+                          reserveOpenLine
+                          width={cardWidth}
+                          imageHeight={discoverRailImageHeight(cardWidth)}
                           accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}`}
-                          haptic
                           onPress={() => navigation.push("StallDetail", { venueId: outlet.id })}
-                          style={{ width: 196 }}
-                        >
-                          <GlassSurface
-                            variant="regular"
-                            borderRadius={radii.lg}
-                            contentStyle={{ padding: spacing[3], gap: spacing[1] }}
-                          >
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: spacing[2],
-                              }}
-                            >
-                              <AppText
-                                variant="bodySmallBold"
-                                numberOfLines={1}
-                                style={{ flex: 1 }}
-                              >
-                                {outletLabel}
-                              </AppText>
-                              <ChevronRightSymbol color={palette.textMuted} size={14} />
-                            </View>
-                            {metaParts.length > 0 ? (
-                              <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                                {metaParts.join(" · ")}
-                              </AppText>
-                            ) : null}
-                            {typeof outlet.isOpen === "boolean" ? (
-                              <AppText
-                                variant="micro"
-                                style={{
-                                  color: outlet.isOpen ? palette.success : palette.textMuted,
-                                  fontWeight: "600",
-                                }}
-                              >
-                                {outlet.isOpen ? "Open" : "Closed"}
-                              </AppText>
-                            ) : null}
-                          </GlassSurface>
-                        </PressableScale>
+                        />
                       );
                     })}
                   </ScrollView>

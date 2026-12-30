@@ -74,3 +74,28 @@ test("getPortfolioItemsForPortfolios with no ids makes no call", async () => {
   assert.deepEqual(await service.portfolio.getPortfolioItemsForPortfolios([]), {});
   assert.equal(fake.queries.length, 0);
 });
+
+test("a guest sees a person's public lists without asking for item counts they may not read", async () => {
+  auth.userId = null;
+  fake.rpc.get_public_user_portfolios = () => ({
+    data: [{ id: "p1", owner_id: "u2", name: "Supper", type: "collection", visibility: "public" }],
+    error: null,
+  });
+  fake.tables.portfolio_items = () => ({
+    data: null,
+    error: { message: "permission denied for table portfolio_items" },
+  });
+  const lists = await service.portfolio.getPortfolios({ userId: "u2" });
+  assert.deepEqual(
+    lists.map((list) => [list.name, list.itemCount]),
+    [["Supper", undefined]],
+  );
+  assert.equal(fake.queriesOn("portfolio_items").length, 0);
+});
+
+test("clearing a list's description sends an empty text, not nothing", async () => {
+  fake.tables.portfolios = () => ({ data: { id: "p1" }, error: null });
+  await service.portfolio.updatePortfolio("p1", { description: "" });
+  const update = fake.queriesOn("portfolios")[0].ops.find(([op]) => op === "update");
+  assert.deepEqual(update?.[1], [{ description: "" }]);
+});

@@ -7,6 +7,7 @@ import { useFollowPress } from "@/features/profile/useFollowPress";
 import { followButtonLabel, suggestionReason } from "@/features/social/relationship";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { reportError } from "@/lib/monitoring/reportError";
+import { getBlockedAuthorIdsForSession, useSafetyVersion } from "@/lib/security/communitySafety";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { PeopleSuggestion } from "@/lib/services/types";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -19,10 +20,12 @@ export const PEOPLE_SUGGESTIONS_LIMIT = 10;
 function SuggestionRow({
   suggestion,
   first,
+  hint,
   onOpen,
 }: {
   suggestion: PeopleSuggestion;
   first: boolean;
+  hint: string;
   onOpen: (suggestion: PeopleSuggestion) => void;
 }) {
   const followPress = useFollowPress();
@@ -38,7 +41,7 @@ function SuggestionRow({
       first={first}
       title={suggestion.displayName}
       subtitle={suggestionReason(suggestion)}
-      accessibilityHint="Opens their profile"
+      accessibilityHint={hint}
       onPress={() => onOpen(suggestion)}
       leading={<Avatar name={suggestion.displayName} uri={suggestion.avatarUrl} size={44} />}
       testID={`people-suggestion-${suggestion.userId}`}
@@ -78,6 +81,7 @@ export function PeopleSuggestionsSection({
   minimum = 1,
   tasteMatchesOnly = false,
   onSeeAll,
+  rowHint = "Opens their profile",
 }: {
   /** People already on the screen (your follows), left out of the suggestions. */
   excludeUserIds?: ReadonlySet<string>;
@@ -91,6 +95,8 @@ export function PeopleSuggestionsSection({
   tasteMatchesOnly?: boolean;
   /** Shown when more people are suggested than `max`: opens the People screen. */
   onSeeAll?: () => void;
+  /** What tapping a person does, for screen readers. */
+  rowHint?: string;
 }) {
   const { spacing } = useHungryTheme();
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
@@ -115,8 +121,12 @@ export function PeopleSuggestionsSection({
     };
   }, [isAuthenticated, tasteMatchesOnly]);
 
+  // Someone blocked from their profile is gone when you come back here.
+  useSafetyVersion();
+  const blockedIds = getBlockedAuthorIdsForSession();
   const matching = suggestions.filter(
     (suggestion) =>
+      !blockedIds.has(suggestion.userId) &&
       !excludeUserIds?.has(suggestion.userId) &&
       (!tasteMatchesOnly || (suggestion.tasteMatch ?? 0) >= 75),
   );
@@ -133,6 +143,7 @@ export function PeopleSuggestionsSection({
           key={suggestion.userId}
           suggestion={suggestion}
           first={index === 0}
+          hint={rowHint}
           onOpen={(person) => {
             trackAnalyticsEvent("people_suggestion_opened", { reason: person.reason });
             onOpen(person);

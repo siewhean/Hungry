@@ -21,9 +21,12 @@ import { AppSymbol } from "@/components/ui/AppSymbol";
 type Props = NativeStackScreenProps<ProfileStackParamList, "PortfoliosHome">;
 type PortfolioTab = PortfolioListScope;
 
+/** What screen readers say, where the short label on screen leaves something out. */
+const TAB_SPOKEN_LABELS: Partial<Record<PortfolioTab, string>> = { shared: "Shared with me" };
+
 const TAB_LABELS: Record<PortfolioTab, string> = {
   mine: "My",
-  shared: "Shared with me",
+  shared: "Shared",
   following: "Following",
   discover: "Discover",
 };
@@ -47,11 +50,13 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
   const [query, setQuery] = useState("");
   const insets = useSafeAreaInsets();
   // A failed load with no cache shows an error with Retry instead of "Loading..." forever.
-  const [loadFailed, setLoadFailed] = useState(false);
+  // Kept per tab, so a late failure never shows on the tab you moved to.
+  const [failedTabs, setFailedTabs] = useState<Partial<Record<PortfolioTab, boolean>>>({});
+  const loadFailed = failedTabs[activeTab] === true;
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(async () => {
-    setLoadFailed(false);
+    setFailedTabs((current) => ({ ...current, [activeTab]: false }));
     // Follows load on their own: a failure there must not hide the lists.
     void loadFollowedPortfolios().catch((error) => {
       console.error("Failed to load followed lists:", error);
@@ -63,7 +68,7 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
       console.error("Failed to load lists:", error);
       reportError(error, { screen: "PortfoliosHomeScreen", action: "load_lists", tab: activeTab });
       trackAnalyticsEvent("list_load_failed", { list_kind: "portfolio" });
-      setLoadFailed(true);
+      setFailedTabs((current) => ({ ...current, [activeTab]: true }));
     }
   }, [activeTab, loadFollowedPortfolios, loadPortfolioScope]);
 
@@ -134,17 +139,26 @@ export function PortfoliosHomeScreen({ navigation }: Props) {
         ) : null}
       </View>
 
-      <UnderlineTabs
-        accessibilityLabel="List sections"
-        fill
-        tabs={(Object.keys(TAB_LABELS) as PortfolioTab[]).map((tab) => ({
-          value: tab,
-          label: TAB_LABELS[tab],
-          accessibilityLabel: `${TAB_LABELS[tab]} lists`,
-        }))}
-        value={activeTab}
-        onChange={setActiveTab}
-      />
+      {/* Each tab is as wide as its name and the row scrolls when they do not all fit (small phones,
+          large text), so no name is cut off. */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ flexGrow: 1 }}
+      >
+        <UnderlineTabs
+          accessibilityLabel="List sections"
+          style={{ flexGrow: 1, justifyContent: "space-between" }}
+          tabs={(Object.keys(TAB_LABELS) as PortfolioTab[]).map((tab) => ({
+            value: tab,
+            label: TAB_LABELS[tab],
+            accessibilityLabel: `${TAB_SPOKEN_LABELS[tab] ?? TAB_LABELS[tab]} lists`,
+          }))}
+          value={activeTab}
+          onChange={setActiveTab}
+        />
+      </ScrollView>
 
       <Input
         accessibilityLabel="Search your lists"
@@ -227,11 +241,5 @@ const styles = StyleSheet.create({
     minHeight: 44,
     minWidth: 44,
     justifyContent: "center",
-  },
-  tab: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
   },
 });

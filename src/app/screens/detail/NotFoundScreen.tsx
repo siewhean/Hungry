@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { View, useWindowDimensions } from "react-native";
+import { ScrollView, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { UtensilsCrossed } from "@/components/ui/appSymbolIcons";
 
@@ -38,7 +38,16 @@ export function NotFoundScreen({ navigation, route }: Props) {
       style={{ backgroundColor: palette.bgSoft, flex: 1 }}
       edges={["top", "left", "right", "bottom"]}
     >
-      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing[6] }}>
+      {/* Scrolls when large text or a small phone pushes the buttons past the screen. */}
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingHorizontal: spacing[6],
+          paddingVertical: spacing[6],
+        }}
+      >
         <View style={{ alignItems: "center", gap: spacing[5] }}>
           <AppText
             accessible={false}
@@ -94,13 +103,14 @@ export function NotFoundScreen({ navigation, route }: Props) {
             expandedWidth={searchBarWidth}
             barHeight={44}
             iconAlignment="left"
+            expandFromCenter
             borderColor={palette.border}
             backgroundColor={palette.bgSoft}
             textColor={palette.orange}
             placeholderColor={palette.textSecondary}
           />
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

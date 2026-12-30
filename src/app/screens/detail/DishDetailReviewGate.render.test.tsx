@@ -89,6 +89,8 @@ test("away from the stall: Write a review asks first and does not open the revie
   await view.press(view.findByLabel("Write a review"));
   assert.ok(view.findByText(`Did you try ${dish.name}?`), "the card is on screen");
   assert.equal(reviewNavigations(view).length, 0, "the review has not opened");
+  // The position is unknown here, so the card must not say where the diner is.
+  assert.doesNotMatch(view.text(), /You're not at/);
 });
 
 test("No closes the card: nothing is marked and no review opens", async () => {

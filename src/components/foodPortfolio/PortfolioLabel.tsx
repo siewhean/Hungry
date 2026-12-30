@@ -1,6 +1,4 @@
-import { Pressable } from "react-native";
-
-import { Badge } from "@/components/ui";
+import { Badge, Chip } from "@/components/ui";
 import { portfolioLabelText } from "@/features/foodPortfolio/useReviewPortfolioLabels";
 import type { ReviewPortfolioLabel } from "@/lib/services/types";
 
@@ -10,7 +8,7 @@ export function PortfolioLabel({
   authorName,
   onPress,
 }: {
-  label: Pick<ReviewPortfolioLabel, "foodType" | "overallPlace">;
+  label: Pick<ReviewPortfolioLabel, "foodType">;
   authorName: string;
   onPress?: () => void;
 }) {
@@ -20,14 +18,12 @@ export function PortfolioLabel({
     return <Badge label={text} tone="amber" accessibilityLabel={text} />;
   }
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Chip
+      label={text}
       accessibilityLabel={`${text}, open ${authorName}'s Food Portfolio`}
-      hitSlop={8}
+      tone="action"
       onPress={onPress}
-      style={{ alignSelf: "flex-start", justifyContent: "center", minHeight: 44 }}
-    >
-      <Badge label={text} tone="amber" />
-    </Pressable>
+      style={{ alignSelf: "flex-start", maxWidth: "100%" }}
+    />
   );
 }

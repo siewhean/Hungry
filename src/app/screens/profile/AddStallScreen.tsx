@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanResponder, Platform, Pressable, ScrollView, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { Clock, GripVertical, ImagePlus, Plus, Store, X } from "@/components/ui/appSymbolIcons";
@@ -16,6 +17,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  Chip,
   Input,
   SelectField,
 } from "@/components/ui";
@@ -38,6 +40,15 @@ type Props = NativeStackScreenProps<ProfileStackParamList, "AddStall">;
 type FormErrors = Partial<
   Record<"stallName" | "imageUri" | "openingHours" | "postalCode" | "deliveryLink", string>
 >;
+
+/** The form's checked fields, top to bottom. */
+const CHECKED_FIELDS = [
+  "imageUri",
+  "stallName",
+  "postalCode",
+  "openingHours",
+  "deliveryLink",
+] as const satisfies readonly (keyof FormErrors)[];
 
 const SINGAPORE_POSTAL_CODE_PATTERN = /^\d{6}$/;
 
@@ -267,6 +278,8 @@ export function AddStallScreen({ navigation }: Props) {
   const incrementMission = useMissionStore((state) => state.incrementProgress);
   const recordPassportContribution = usePassportStore((state) => state.recordContribution);
   const timePickerSheetRef = useRef<BottomSheetModal>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const fieldRefs = useRef<Partial<Record<keyof FormErrors, View | null>>>({});
 
   const [stallName, setStallName] = useState("");
   const [selectedImages, setSelectedImages] = useState<SelectedStallImage[]>([]);
@@ -322,7 +335,8 @@ export function AddStallScreen({ navigation }: Props) {
   const dragSourceIndexRef = useRef<number>(-1);
   const dragTargetIndexRef = useRef<number>(-1);
 
-  const hasSubmittedRef = useRef(false);
+  // Set once the stall is saved. The page closes in the effect below, after the prompt is off.
+  const [isSubmitted, setIsSubmitted] = useState(false);
 
   useEffect(() => {
     selectedImagesRef.current = selectedImages;
@@ -343,20 +357,19 @@ export function AddStallScreen({ navigation }: Props) {
   );
 
   // Leaving with a half-filled form asks first, so details are not lost by a stray swipe.
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-    return navigation.addListener("beforeRemove", (event) => {
-      if (hasSubmittedRef.current) return;
-      event.preventDefault();
-      confirmAction({
-        title: "Discard this stall?",
-        message: "The details you entered will be lost.",
-        confirmLabel: "Discard",
-        destructive: true,
-        onConfirm: () => navigation.dispatch(event.data.action),
-      });
+  // usePreventRemove (not a bare beforeRemove listener) also stops the iOS swipe back.
+  usePreventRemove(hasUnsavedChanges && !isSubmitted, ({ data }) => {
+    confirmAction({
+      title: "Discard this stall?",
+      message: "The details you entered will be lost.",
+      confirmLabel: "Discard",
+      destructive: true,
+      onConfirm: () => navigation.dispatch(data.action),
     });
-  }, [hasUnsavedChanges, navigation]);
+  });
+  useEffect(() => {
+    if (isSubmitted) navigation.goBack();
+  }, [isSubmitted, navigation]);
 
   const moveSelectedImage = (fromIndex: number, toIndex: number) => {
     setSelectedImages((current) => {
@@ -575,6 +588,23 @@ export function AddStallScreen({ navigation }: Props) {
     timePickerSheetRef.current?.dismiss();
   };
 
+  // Submit sits at the bottom of a long form, so a mistake near the top would be off screen.
+  const scrollToFirstError = (nextErrors: FormErrors) => {
+    const first = CHECKED_FIELDS.find((field) => nextErrors[field]);
+    // Missing from React Native's own types; both native and web have it.
+    const scrollView = scrollRef.current as
+      | (ScrollView & { getInnerViewRef?: () => View | null })
+      | null;
+    const content = scrollView?.getInnerViewRef?.();
+    if (!first || !content) return;
+    fieldRefs.current[first]?.measureLayout(content, (_x, y) =>
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing[4]), animated: true }),
+    );
+  };
+  const fieldRef = (field: keyof FormErrors) => (node: View | null) => {
+    fieldRefs.current[field] = node;
+  };
+
   const submit = async () => {
     const nextErrors: FormErrors = {};
     if (!stallName.trim()) nextErrors.stallName = "Stall name is required.";
@@ -590,7 +620,10 @@ export function AddStallScreen({ navigation }: Props) {
       nextErrors.deliveryLink = "Enter a full link starting with https://";
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      scrollToFirstError(nextErrors);
+      return;
+    }
 
     const menuItems = menuItemDrafts
       .map((item) => ({
@@ -624,7 +657,7 @@ export function AddStallScreen({ navigation }: Props) {
 
     try {
       const submission = await submitStall(input);
-      hasSubmittedRef.current = true;
+      setIsSubmitted(true);
       if (FEATURE_FLAGS.gamificationEnabled) {
         const rewards = await Promise.allSettled([
           awardFoodCred("stall_submitted", submission.id),
@@ -653,7 +686,6 @@ export function AddStallScreen({ navigation }: Props) {
         message: "Stall details submitted. We'll review them soon.",
         tone: "success",
       });
-      navigation.goBack();
     } catch (error) {
       reportError(error, { area: "add_stall_submit" });
       showToast({
@@ -664,9 +696,14 @@ export function AddStallScreen({ navigation }: Props) {
   };
 
   return (
-    <ProfileScreenShell title="Add a stall" testID="add-stall-screen" keyboardAvoiding>
+    <ProfileScreenShell
+      title="Add a stall"
+      testID="add-stall-screen"
+      keyboardAvoiding
+      scrollRef={scrollRef}
+    >
       <Card style={{ gap: spacing[4], padding: spacing[4] }}>
-        <View style={{ gap: spacing[1] }}>
+        <View ref={fieldRef("imageUri")} collapsable={false} style={{ gap: spacing[1] }}>
           <AppText variant="h3">Photos</AppText>
           <AppText variant="bodySmall" tone="muted">
             Add up to {MAX_STALL_IMAGES} clear storefront, menu, or dish photos. The first photo is
@@ -839,18 +876,20 @@ export function AddStallScreen({ navigation }: Props) {
           </AppText>
         ) : null}
 
-        <Input
-          label="Stall name"
-          placeholder="Enter stall name"
-          value={stallName}
-          onChangeText={(value) => {
-            setStallName(value);
-            setErrors((current) => ({ ...current, stallName: undefined }));
-          }}
-          error={Boolean(errors.stallName)}
-          errorText={errors.stallName}
-          maxLength={120}
-        />
+        <View ref={fieldRef("stallName")} collapsable={false}>
+          <Input
+            label="Stall name"
+            placeholder="Enter stall name"
+            value={stallName}
+            onChangeText={(value) => {
+              setStallName(value);
+              setErrors((current) => ({ ...current, stallName: undefined }));
+            }}
+            error={Boolean(errors.stallName)}
+            errorText={errors.stallName}
+            maxLength={120}
+          />
+        </View>
         {similarVenues.length > 0 ? (
           <View
             testID="add-stall-similar-venues"
@@ -919,20 +958,22 @@ export function AddStallScreen({ navigation }: Props) {
           value={address}
           onChangeText={setAddress}
         />
-        <Input
-          label="Postal code"
-          placeholder="Enter postal code"
-          value={postalCode}
-          onChangeText={(value) => {
-            setPostalCode(value);
-            setErrors((current) => ({ ...current, postalCode: undefined }));
-          }}
-          keyboardType="number-pad"
-          maxLength={6}
-          error={Boolean(errors.postalCode)}
-          errorText={errors.postalCode}
-        />
-        <View style={{ gap: spacing[3] }}>
+        <View ref={fieldRef("postalCode")} collapsable={false}>
+          <Input
+            label="Postal code"
+            placeholder="Enter postal code"
+            value={postalCode}
+            onChangeText={(value) => {
+              setPostalCode(value);
+              setErrors((current) => ({ ...current, postalCode: undefined }));
+            }}
+            keyboardType="number-pad"
+            maxLength={6}
+            error={Boolean(errors.postalCode)}
+            errorText={errors.postalCode}
+          />
+        </View>
+        <View ref={fieldRef("openingHours")} collapsable={false} style={{ gap: spacing[3] }}>
           <AppText variant="h3">Opening hours</AppText>
           {errors.openingHours ? (
             <AppText variant="micro" style={{ color: palette.error }}>
@@ -1030,61 +1071,21 @@ export function AddStallScreen({ navigation }: Props) {
                     );
                   })}
                 </View>
-                <View
-                  style={{
-                    backgroundColor: palette.bgSoft,
-                    borderRadius: radii.pill,
-                    borderWidth: 1,
-                    borderColor: palette.border,
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    gap: spacing[1],
-                    padding: spacing[1],
-                  }}
-                >
+                <View style={{ columnGap: spacing[1], flexDirection: "row", flexWrap: "wrap" }}>
                   {WEEKDAYS.map((day) => {
                     const selected = slot.days.includes(day);
                     const isDisabledByOtherSlot = timeSlots.some(
                       (candidate) => candidate.id !== slot.id && candidate.days.includes(day),
                     );
                     return (
-                      <Pressable
+                      <Chip
                         key={day}
+                        label={day}
+                        accessibilityLabel={`${selected ? "Unselect" : "Select"} ${day}`}
+                        selected={selected}
                         disabled={isDisabledByOtherSlot && !selected}
                         onPress={() => updateTimeSlotDays(slot.id, day)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${selected ? "Unselect" : "Select"} ${day}`}
-                        accessibilityState={{ disabled: isDisabledByOtherSlot && !selected }}
-                        style={{
-                          flexBasis: "13.5%",
-                          minWidth: 40,
-                          alignItems: "center",
-                          borderRadius: radii.pill,
-                          borderWidth: 1,
-                          borderColor: selected ? palette.orange : palette.border,
-                          backgroundColor: selected
-                            ? palette.orangeLight
-                            : isDisabledByOtherSlot
-                              ? palette.bgSoft
-                              : palette.surface,
-                          paddingVertical: spacing[1.5],
-                          opacity: isDisabledByOtherSlot && !selected ? 0.65 : 1,
-                        }}
-                      >
-                        <AppText
-                          variant="micro"
-                          style={{
-                            color: selected
-                              ? palette.orange
-                              : isDisabledByOtherSlot
-                                ? palette.textMuted
-                                : palette.text,
-                            fontWeight: selected ? "700" : "500",
-                          }}
-                        >
-                          {day}
-                        </AppText>
-                      </Pressable>
+                      />
                     );
                   })}
                 </View>
@@ -1231,19 +1232,21 @@ export function AddStallScreen({ navigation }: Props) {
         >
           <Plus color={palette.orange} size={22} />
         </Pressable>
-        <Input
-          label="Ordering or delivery link"
-          placeholder="https://"
-          value={deliveryLink}
-          onChangeText={(value) => {
-            setDeliveryLink(value);
-            setErrors((current) => ({ ...current, deliveryLink: undefined }));
-          }}
-          autoCapitalize="none"
-          keyboardType="default"
-          error={Boolean(errors.deliveryLink)}
-          errorText={errors.deliveryLink}
-        />
+        <View ref={fieldRef("deliveryLink")} collapsable={false}>
+          <Input
+            label="Ordering or delivery link"
+            placeholder="https://"
+            value={deliveryLink}
+            onChangeText={(value) => {
+              setDeliveryLink(value);
+              setErrors((current) => ({ ...current, deliveryLink: undefined }));
+            }}
+            autoCapitalize="none"
+            keyboardType="default"
+            error={Boolean(errors.deliveryLink)}
+            errorText={errors.deliveryLink}
+          />
+        </View>
       </Card>
 
       <Button

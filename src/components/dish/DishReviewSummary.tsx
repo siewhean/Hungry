@@ -1,16 +1,14 @@
 import { View } from "react-native";
 
-import { AppText, Chip } from "@/components/ui";
-import { RatingStarSymbol } from "./dishSymbols";
+import { AppText, Badge } from "@/components/ui";
 import {
   MIN_REVIEWS_FOR_SUMMARY,
-  REVIEW_SORT_OPTIONS,
   ratingsHeadline,
-  type ReviewSort,
   type ReviewSummary,
 } from "@/features/detail/dishReviewSummary";
 import { dishRatingSummary } from "@/features/review/dishRatingSummary";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 type Props = {
   /** The dish's rating and how many star ratings it has (all of them, written or not). */
@@ -19,21 +17,13 @@ type Props = {
   summary: ReviewSummary;
   /** More written reviews exist than are loaded. */
   hasMore: boolean;
-  sort: ReviewSort;
-  onSort: (sort: ReviewSort) => void;
-  withPhotos: boolean;
-  onToggleWithPhotos: () => void;
-  /** At least one loaded review has a photo, so the filter can show something. */
-  anyPhotos: boolean;
-  /** The sort and filter chips: off on the dish page's short preview, on in the full list. */
-  showTools: boolean;
   /** The histogram and "People mention" words; off leaves only the count line (the A/B control). */
   showBreakdown?: boolean;
 };
 
 /**
  * Above the reviews: the score, "118 ratings · 1 written review", a star histogram and the
- * words several diners used, then (when there is something to sort) sort and photo chips.
+ * words several diners used. The full list has DishRatingBars instead.
  * The histogram and words describe the written reviews that are loaded, and say so.
  */
 export function DishReviewSummary({
@@ -41,12 +31,6 @@ export function DishReviewSummary({
   ratingCount,
   summary,
   hasMore,
-  sort,
-  onSort,
-  withPhotos,
-  onToggleWithPhotos,
-  anyPhotos,
-  showTools,
   showBreakdown = true,
 }: Props) {
   const { palette, radii, spacing } = useHungryTheme();
@@ -70,7 +54,7 @@ export function DishReviewSummary({
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
         {ratingSummary.average !== undefined ? (
           <>
-            <RatingStarSymbol color={palette.starStroke} size={18} />
+            <RatingStar size={18} />
             <AppText variant="h3">{ratingSummary.average.toFixed(1)}</AppText>
           </>
         ) : null}
@@ -125,38 +109,23 @@ export function DishReviewSummary({
         </View>
       ) : null}
 
-      {showBreakdown && summary.mentioned.length > 0 ? (
-        <View style={{ gap: spacing[1] }}>
-          <AppText variant="bodySmallBold">People mention</AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
-            {summary.mentioned.map((entry) => (
-              <Chip key={entry.tag} label={`${entry.tag} · ${entry.count}`} />
-            ))}
-          </View>
-        </View>
-      ) : null}
+      {showBreakdown ? <PeopleMention mentioned={summary.mentioned} /> : null}
+    </View>
+  );
+}
 
-      {showTools && summary.total > 1 ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
-          {REVIEW_SORT_OPTIONS.map((option) => (
-            <Chip
-              key={option.id}
-              label={option.label}
-              accessibilityLabel={`Sort by ${option.label.toLowerCase()}`}
-              selected={sort === option.id}
-              onPress={() => onSort(option.id)}
-            />
-          ))}
-          {anyPhotos ? (
-            <Chip
-              label="With photos"
-              accessibilityLabel="Only reviews with photos"
-              selected={withPhotos}
-              onPress={onToggleWithPhotos}
-            />
-          ) : null}
-        </View>
-      ) : null}
+/** The words several diners used about a dish. Nothing when no word came up twice. */
+export function PeopleMention({ mentioned }: { mentioned: ReviewSummary["mentioned"] }) {
+  const { spacing } = useHungryTheme();
+  if (mentioned.length === 0) return null;
+  return (
+    <View style={{ gap: spacing[1] }}>
+      <AppText variant="bodySmallBold">People mention</AppText>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        {mentioned.map((entry) => (
+          <Badge key={entry.tag} label={`${entry.tag} · ${entry.count}`} />
+        ))}
+      </View>
     </View>
   );
 }

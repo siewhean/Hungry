@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Utensils } from "@/components/ui/appSymbolIcons";
 
-import { AccessibleImage, AppText, Card } from "@/components/ui";
+import { AccessibleImage, AppText, Badge, Card } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { staggerDelay, usePressScale, useRiseIn } from "@/lib/motion/uiMotion";
@@ -19,7 +19,7 @@ import { AppSymbol } from "@/components/ui/AppSymbol";
  * dish photos today, so this is the usual case, not the exception.
  */
 function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
   const exampleKey = cuisineImageKeyFor(dish);
   // The quiz's photo of the same kind of food: an example, labelled as one, never passed off as
   // the stall's own plate.
@@ -35,20 +35,9 @@ function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
-          style={{
-            backgroundColor: palette.surface,
-            borderRadius: radii.pill,
-            bottom: spacing[1],
-            left: spacing[1],
-            opacity: 0.92,
-            paddingHorizontal: spacing[2],
-            paddingVertical: 2,
-            position: "absolute",
-          }}
+          style={{ bottom: spacing[1], left: spacing[1], position: "absolute" }}
         >
-          <AppText variant="micro" tone="secondary">
-            Example photo
-          </AppText>
+          <Badge label="Example photo" tone="photo" />
         </View>
       </View>
     );
@@ -82,8 +71,9 @@ function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
 
 /** The dish's own photo, or the cuisine tile when it has none or it fails to load. */
 export function ResultDishPhoto({ dish, height }: { dish: DishDetail; height: number }) {
-  const [failed, setFailed] = useState(false);
-  if (!dish.imageUrl || failed) {
+  // Remembered by address: the swipe step shows the next dish in this same place.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (!dish.imageUrl || failedUrl === dish.imageUrl) {
     return <CuisineTile dish={dish} height={height} />;
   }
   return (
@@ -92,7 +82,7 @@ export function ResultDishPhoto({ dish, height }: { dish: DishDetail; height: nu
       contentFit="cover"
       style={{ height, width: "100%" }}
       accessibilityLabel={`Photo of ${dish.name}`}
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(dish.imageUrl ?? null)}
     />
   );
 }

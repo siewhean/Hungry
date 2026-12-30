@@ -440,6 +440,10 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                 <EmailCodeEntry
                   screen="onboarding_auth"
                   askName={tab === "signup"}
+                  initialEmail={
+                    tab === "signup" ? signUpForm.getValues("email") : loginForm.getValues("email")
+                  }
+                  initialName={signUpForm.getValues("displayName")}
                   // With Supabase the auth listener tells a new account from a returning one; the
                   // mock has none, so a created account is declared new here.
                   onSignedIn={() =>
@@ -448,7 +452,13 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                       tab === "signup" && getConfiguredDataSource() !== "supabase",
                     )
                   }
-                  onUsePassword={() => {
+                  onUsePassword={({ email, displayName }) => {
+                    if (tab === "signup") {
+                      signUpForm.setValue("email", email);
+                      signUpForm.setValue("displayName", displayName);
+                    } else {
+                      loginForm.setValue("email", email);
+                    }
                     setFormError(null);
                     setPasswordChosen(true);
                   }}
@@ -578,8 +588,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                 />
                 {formError ? errorBanner : null}
                 <AppText variant="bodySmall" tone="secondary">
-                  Your profile is public. People can see your reviews and lists. You can change this
-                  in Settings.
+                  Your profile is public. People can see your reviews and the lists you make public.
                 </AppText>
                 <Button
                   label="Create account"

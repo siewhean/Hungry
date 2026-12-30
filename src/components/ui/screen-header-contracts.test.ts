@@ -100,7 +100,7 @@ test("Screen header contract: live Discover, Review, and New Post headers use Ap
   assert.match(reviews, /<AppHeader[\s\S]*title=\{reviewHeaderTitle\}/);
   assert.match(
     reviews,
-    /right=\{\s*<ExpandableSearchLauncher[\s\S]*accessibilityLabel="Search reviews"[\s\S]*placeholder="Search reviews"[\s\S]*iconAlignment="right"[\s\S]*enableMovingPlaceholder=\{false\}[\s\S]*showExpandedBacking=\{false\}[\s\S]*\/>\s*\}/,
+    /right=\{[\s\S]*<ExpandableSearchLauncher[\s\S]*accessibilityLabel="Search reviews"[\s\S]*placeholder="Search reviews"[\s\S]*iconAlignment="right"[\s\S]*enableMovingPlaceholder=\{false\}[\s\S]*showExpandedBacking=\{false\}[\s\S]*<PostIconButton[\s\S]*\/>/,
   );
   assert.doesNotMatch(reviews, /ReviewSearchBar|navigation\.navigate\("SearchHome"\)/);
   assert.doesNotMatch(reviews, /useMovingSearchPlaceholder|movingSearchPlaceholder/);
@@ -108,7 +108,7 @@ test("Screen header contract: live Discover, Review, and New Post headers use Ap
   assert.match(reviews, /FilterChipRail/);
   assert.match(
     reviews,
-    /<UnderlineTabs[\s\S]*accessibilityLabel="Review sections"[\s\S]*onChange=\{setChipId\}[\s\S]*\/\* Filter chips: near you, foods and areas\.[\s\S]*<FilterChipRail[\s\S]*options=\{filterChips\.map\([\s\S]*onSelect=\{\(id\) => setChipId\(activeChip\?\.id === id \? "all" : id\)\}[\s\S]*gap=\{spacing\[2\]\}/,
+    /<UnderlineTabs[\s\S]*accessibilityLabel="Review sections"[\s\S]*onChange=\{setSection\}[\s\S]*\/\* Sort first, then near you, foods and areas\.[\s\S]*<FilterChipRail[\s\S]*options=\{chipOptions\}[\s\S]*setChipId\(pickedChip\?\.id === id \? "all" : id\)[\s\S]*gap=\{spacing\[2\]\}/,
   );
   assert.doesNotMatch(
     reviews,
@@ -305,9 +305,10 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /const quickBitePool = useMemo\([\s\S]*filterDiscoverBites\(discoverBiteCollections\.quickBites\)/,
   );
+  assert.match(discover, /const discoverRailCardWidth = getDiscoverRailCardWidth\(screenWidth\)/);
   assert.match(
-    discover,
-    /const discoverRailCardWidth = Math\.round\(Math\.min\(screenWidth \* 0\.43, 184\)\)/,
+    read("src/components/discover/home/homeLayout.ts"),
+    /return Math\.round\(Math\.min\(screenWidth \* 0\.43, 184\)\)/,
   );
   assert.match(
     discover,
@@ -356,7 +357,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /onSeeAll: openDiscoverCollection/);
   assert.match(
     read("src/components/discover/home/DiscoverBiteRail.tsx"),
-    /S\$\{bite\.price\.toFixed\(2\)\}[\s\S]*<AppSymbol name="rating" size=\{12\} color=\{palette\.(?:starFill|ratingStar)\} \/>[\s\S]*\{bite\.rating\.toFixed\(1\)\}/,
+    /S\$\{bite\.price\.toFixed\(2\)\}[\s\S]*<RatingStar size=\{12\} \/>[\s\S]*\{bite\.rating\.toFixed\(1\)\}/,
   );
   assert.match(
     discover,
@@ -482,11 +483,11 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /\/\* Intent Chips with Icons \*\/[\s\S]*<FilterChipRail[\s\S]*options=\{sortedChips\}[\s\S]*selectedIds=\{activeDiscoverChipIds\}[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*renderLeftIcon=\{\(chip, isActive\) =>/,
   );
-  // The chosen Home chip is a solid ink fill, never the see-through tint that blended into the
-  // content scrolling behind it, and never orange, which belongs to the main button.
+  // The chosen Home chip is the shared chip's solid ink fill, never a see-through tint that blends
+  // into the content scrolling behind it, and never orange, which belongs to the main button.
   assert.match(
     discover,
-    /<FilterChipRail[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*solidSelected[\s\S]*solidTone="ink"[\s\S]*color=\{isActive \? palette\.bg : themeTints\.secondaryText\}/,
+    /<FilterChipRail[\s\S]*onSelect=\{toggleDiscoverChip\}[\s\S]*color=\{chipInk\(isActive\)\}/,
   );
   assert.doesNotMatch(discover, /swipeEnabled/);
   // Every rail card is the one memoised card, in the themed surface (no dark-only styling).
@@ -630,7 +631,10 @@ test("Discover V1 contract: browse cards open the image-feed browse mode", () =>
   assert.match(searchResults, /<FlashList[\s\S]*renderItem=\{renderItem\}/);
   assert.doesNotMatch(searchResults, /numColumns/);
   assert.match(searchResults, /navigation\.navigate\("DishDetail"/);
-  assert.match(searchResults, /navigation\.navigate\("StallDetail", \{ venueId: item\.id \}\)/);
+  assert.match(
+    searchResults,
+    /navigation\.navigate\("StallDetail", \{\s*venueId: item\.id,\s*prefill: stallPrefillFrom\(/,
+  );
   assert.doesNotMatch(searchResults, /Dishes nearby/);
   assert.doesNotMatch(searchResults, /Stalls & restaurants nearby/);
   assert.match(searchResults, /function BrowseListLoadingState/);
@@ -698,7 +702,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /quickBites: imagePriorityBites/);
   assert.match(
     discoverBites,
-    /budget: sortBudgetBitesByDishPriority\(\s*bitesWithImages\.filter\(\(bite\) => bite\.price < BUDGET_PRICE_CEILING\)/,
+    /budget: sortBudgetBitesByDishPriority\(\s*bitesWithImages\.filter\(isBudget\)/,
   );
   // Top rated needs a rating and some reviews behind it.
   assert.match(
@@ -713,7 +717,7 @@ test("Quick Bites contract: empty-state icon is not clipped", () => {
   assert.match(discoverBites, /const lateNight = syncedBites/);
   assert.match(
     quickBites,
-    /getDiscoverBiteCollection\(collection, bites, dishLookup, venueHours\)/,
+    /getDiscoverBiteCollection\(collection, bites, dishLookup, venueHours, \{\s*budgetCeiling: userBudgetCeiling/,
   );
   // The footer carousel repeated the grid above it.
   assert.doesNotMatch(quickBites, /renderFoodCarousel|carousel-\$\{bite\.id\}/);

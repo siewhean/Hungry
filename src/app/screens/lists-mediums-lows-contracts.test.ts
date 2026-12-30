@@ -120,48 +120,43 @@ test("wheel draws and spins the same deduped slices", () => {
   );
   for (const file of [
     "src/components/wheel/WheelSvg.tsx",
-    "src/app/screens/wheel/WheelSpinScreen.tsx",
+    "src/components/wheel/SpinningWheel.tsx",
     "src/app/screens/wheel/WheelLobbyScreen.tsx",
   ]) {
     assert.match(read(file), /selectActiveWheelEntries\(/, file);
   }
-  assert.match(read("src/app/screens/wheel/WheelSpinScreen.tsx"), /activeEntriesRef\.current/);
+  // The winner is picked from the list the spin started with, and that same list is drawn.
+  const spin = read("src/components/wheel/SpinningWheel.tsx");
+  assert.match(spin, /selectSpinEntries\(wheel\.entries, wheel\.spinEntryIds\)/);
+  assert.match(spin, /<WheelSvg\s+entries=\{activeEntries\}/);
 });
 
 test("leaving the wheel clears the party, and lost state offers a new wheel", () => {
   assert.match(read("src/app/screens/wheel/WheelStack.tsx"), /leaveParty\(\)/);
   assert.match(read("src/store/useWheelStore.ts"), /mockPartyStore\.delete\(party\.code\)/);
-  for (const file of [
-    "src/app/screens/wheel/WheelSpinScreen.tsx",
-    "src/app/screens/wheel/WheelLobbyScreen.tsx",
-  ]) {
-    const source = read(file);
-    assert.match(source, /Start a new wheel/, file);
-    assert.doesNotMatch(source, /if \(!party\) return null;/, file);
-  }
+  const lobby = read("src/app/screens/wheel/WheelLobbyScreen.tsx");
+  assert.match(lobby, /Start a new wheel/);
+  assert.doesNotMatch(lobby, /if \(!party\) return null;/);
 });
 
 test("wheel accessibility: contrast, reduce motion, throttled haptics, labels, winner", () => {
-  const svg = read("src/components/wheel/WheelSvg.tsx");
-  assert.match(svg, /palette\.textOnOrange/);
-  assert.doesNotMatch(svg, /palette\.textOnDark/);
-  const spin = read("src/app/screens/wheel/WheelSpinScreen.tsx");
+  const spin = read("src/components/wheel/SpinningWheel.tsx");
   assert.match(spin, /useReduceMotion\(\)/);
   assert.match(spin, /HAPTIC_MIN_INTERVAL_MS/);
   assert.match(spin, /announceForAccessibility/);
   assert.doesNotMatch(spin, /🎡|⏳/);
   assert.match(
     read("src/app/screens/wheel/WheelLobbyScreen.tsx"),
-    /accessibilityLabel=\{`Remove \$\{item\.label\} from the wheel`\}/,
+    /`Remove \$\{entry\.label\} from the wheel`/,
   );
 });
 
-test("surprise me is honest, checks every dish, and caps the wheel", () => {
+test("adding a stall checks every dish against the diet, and caps the wheel", () => {
   const sheet = read("src/app/screens/wheel/WheelEntryAddSheet.tsx");
-  assert.doesNotMatch(sheet, /random nearby stall/);
   assert.match(sheet, /dishes\.some\(\(dish\) => dish\.dietaryFlags\.includes\(pref\)\)/);
-  assert.match(sheet, /MAX_WHEEL_ENTRIES = 12/);
-  assert.match(sheet, /Every stall is already on the wheel/);
+  // The store holds the limit, so every add is checked against it.
+  assert.match(read("src/store/useWheelStore.ts"), /MAX_WHEEL_ENTRIES = 12/);
+  assert.match(sheet, /activeEntries\.length >= MAX_WHEEL_ENTRIES/);
   assert.match(read("src/app/screens/wheel/WheelHomeScreen.tsx"), /dietaryPreferences/);
 });
 

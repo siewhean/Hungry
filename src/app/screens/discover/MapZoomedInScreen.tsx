@@ -10,6 +10,7 @@ import { MapSurface, type MapSurfaceMarker } from "@/components/map/MapSurface";
 import {
   AppText,
   Badge,
+  Chip,
   CircularGlassButton,
   FeedErrorBoundary,
   PressableScale,
@@ -187,32 +188,21 @@ export function MapZoomedInScreen({ navigation, route }: Props) {
                 />
               </View>
 
-              <PressableScale
-                accessibilityRole="button"
+              <Chip
+                label="Directions"
                 accessibilityLabel={`Directions to ${building.name}`}
+                tone="action"
+                leftIcon={
+                  <AppSymbol
+                    name="location.fill"
+                    fallback={Navigation}
+                    size={14}
+                    color={palette.orangeText}
+                  />
+                }
                 onPress={openDirections}
-                style={{
-                  alignItems: "center",
-                  alignSelf: "flex-start",
-                  borderColor: palette.border,
-                  borderRadius: radii.pill,
-                  borderWidth: 1,
-                  flexDirection: "row",
-                  gap: spacing[1.5],
-                  minHeight: 44,
-                  paddingHorizontal: spacing[3],
-                }}
-              >
-                <AppSymbol
-                  name="location.fill"
-                  fallback={Navigation}
-                  size={16}
-                  color={palette.orangeText}
-                />
-                <AppText variant="bodySmall" style={{ fontWeight: "800" }}>
-                  Directions
-                </AppText>
-              </PressableScale>
+                style={{ alignSelf: "flex-start" }}
+              />
 
               <View style={{ gap: spacing[2] }}>
                 {featuredStalls.map(({ venue, isOpen }) => (

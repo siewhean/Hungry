@@ -14,7 +14,11 @@ import {
 } from "@/features/onboarding/loadingTips";
 import { NEUTRAL_TASTE_PROFILE } from "@/constants/taste";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
-import { seedTasteVectorFromOnboarding } from "@/features/onboarding/tasteSeed";
+import {
+  onboardingSeedBase,
+  rememberOnboardingSeed,
+  seedTasteVectorFromOnboarding,
+} from "@/features/onboarding/tasteSeed";
 import { syncOnboardingSignalsToPreferenceV3 } from "@/features/onboarding/syncOnboardingToPreferenceV3";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
@@ -24,7 +28,7 @@ import { successHaptic } from "@/lib/haptics";
 import { reportError } from "@/lib/monitoring/reportError";
 import { useHungryTheme } from "@/theme";
 import type { OnboardingStackParamList } from "./OnboardingStack";
-import { loadOnboardingDishPool } from "./tastePicks";
+import { getSeenOnboardingDishes, loadOnboardingDishPool } from "./tastePicks";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingLoading">;
@@ -67,14 +71,20 @@ export function OnboardingLoadingScreen({ navigation }: Props) {
         if (!active) return;
         const { likedDishIds, passedDishIds } = useOnboardingAnswersStore.getState();
         const profileState = useProfileStore.getState();
-        if (likedDishIds.length > 0 || passedDishIds.length > 0) {
-          const dishesById = new Map(poolDishes.map((dish) => [dish.id, dish]));
+        // The pool is cut to the budget, which is asked after the hearts: a dish that was hearted
+        // or passed still counts when it no longer fits.
+        const seenDishes = [...getSeenOnboardingDishes(), ...poolDishes];
+        const baseVector = onboardingSeedBase(profileState.profile.tasteVector);
+        const hasEarlierSeed = baseVector !== profileState.profile.tasteVector;
+        if (likedDishIds.length > 0 || passedDishIds.length > 0 || hasEarlierSeed) {
+          const dishesById = new Map(seenDishes.map((dish) => [dish.id, dish]));
           const seeded = seedTasteVectorFromOnboarding({
             likedDishIds,
             passedDishIds,
             dishesById,
-            baseVector: profileState.profile.tasteVector,
+            baseVector,
           });
+          rememberOnboardingSeed(baseVector, seeded.tasteVector);
           const nextTasteProfile = {
             ...(profileState.profile.tasteProfile ?? NEUTRAL_TASTE_PROFILE),
             vector: seeded.tasteVector,
@@ -92,7 +102,7 @@ export function OnboardingLoadingScreen({ navigation }: Props) {
           useSessionStore.getState().setSkippedTasteQuiz(!seeded.hasEnoughSignals);
         }
         syncOnboardingSignalsToPreferenceV3({
-          dishes: poolDishes,
+          dishes: seenDishes,
           likedDishIds,
           passedDishIds,
           dietaryPreferences: useProfileStore.getState().profile.dietaryPreferences,

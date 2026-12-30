@@ -1,6 +1,7 @@
 import React from "react";
-import { StyleSheet, View, Text } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { AccessibleImage, type AccessibleImageProps } from "@/components/ui/AccessibleImage";
+import { Badge } from "@/components/ui/Badge";
 import { ImageVariant } from "@/types/media";
 import { getMediaCacheKey } from "@/lib/media/mediaResolver";
 
@@ -63,9 +64,11 @@ export function HungryFoodImage({
         ]}
       />
       {showAiBadge && isAiGenerated && (
-        <View style={styles.aiBadge}>
-          <Text style={styles.aiBadgeText}>Illustration</Text>
-        </View>
+        <Badge
+          label="Illustration"
+          tone="photo"
+          style={{ bottom: 6, position: "absolute", right: 6 }}
+        />
       )}
     </View>
   );
@@ -76,20 +79,5 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: "#F3F4F6",
     position: "relative",
-  },
-  aiBadge: {
-    position: "absolute",
-    bottom: 6,
-    right: 6,
-    backgroundColor: "rgba(0, 0, 0, 0.65)",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  aiBadgeText: {
-    color: "#FFFFFF",
-    fontFamily: "Nunito_600SemiBold",
-    fontSize: 10,
-    letterSpacing: 0.2,
   },
 });

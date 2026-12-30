@@ -88,13 +88,13 @@ test("recommend is unanswered by default and derived from the rating when skippe
 test("review editor: dish required, stars optional, modal picker and protected draft", async () => {
   const review = read("src/app/screens/review/ReviewScreen.tsx");
   const order = [
-    // Dish anchor, then stars, words and the optional photo in the main card.
+    // Dish anchor, then stars, words and the optional photo, with the settings last.
     "{dishSection}",
     "{ratingSection}",
     "{textSection}",
     "{photoSection}",
+    "<ReviewSettingsCard",
   ];
-  assert.match(review, /title="Photo \(optional\)"/);
   const positions = order.map((marker) => review.indexOf(marker));
   assert.ok(positions.every((position, index) => position > (positions[index - 1] ?? -1)));
   const { firstMissingReviewField } = await import("../../../features/review/reviewDraft");
@@ -103,10 +103,9 @@ test("review editor: dish required, stars optional, modal picker and protected d
     message: "Choose a dish to review.",
   });
   assert.equal(firstMissingReviewField(true), null);
-  assert.match(
-    review,
-    /hasWordsOrPhotos \|\| isPrivateDiaryPending\s*\?\s*"Publish"\s*:\s*draft\.rating > 0\s*\?\s*"Save rating"\s*:\s*"I ate this"/,
-  );
+  // One name for the button, whatever is filled in.
+  assert.match(review, /label="Post"/);
+  assert.doesNotMatch(review, /"Publish"|"Save rating"|"I ate this"/);
   assert.doesNotMatch(review, /label="Add words or a photo"/);
   assert.match(review, /rating: draft\.rating \|\| null/);
   for (const section of ["Recent", "Saved", "Nearby in Jurong West"]) {
@@ -124,7 +123,10 @@ test("review editor: dish required, stars optional, modal picker and protected d
   assert.match(review, /"Unfinished review"/);
   assert.match(review, /\{ text: "Start new", onPress: startFromRoute \}/);
   // A draft with content but no dish still counts; a manual dish switch asks first.
-  assert.match(review, /if \(!reviewDraftHasContent\(draft\)\) \{\s*startFromRoute\(\);/);
+  assert.match(
+    review,
+    /if \(!reviewDraftHasContent\(draft, feltTaste\)\) \{\s*startFromRoute\(\);/,
+  );
   assert.match(review, /"Change dish\?"/);
   // Photo filters were preview-only (the original file uploads), so they are removed.
   assert.doesNotMatch(review, /filterId|onSetFilter|filter_id|reviewFiltersEnabled/);
@@ -139,7 +141,8 @@ test("media picker and star rating are usable with a screen reader", () => {
   const picker = read("src/components/review/MediaPicker.tsx");
   assert.match(picker, /accessibilityLabel=\{`Remove photo \$\{index \+ 1\}`\}/);
   assert.doesNotMatch(picker, /MediaEditor|onSetFilter|filterId|Filter applied/);
-  assert.match(picker, /\{photos\.length\}\/\{maxPhotos\} photos/);
+  assert.match(picker, /\{photos\.length\}\/\{maxPhotos\}/);
+  assert.match(picker, /`Add a photo, \$\{photos\.length\} of \$\{maxPhotos\} added`/);
   assert.match(picker, /width: 44,\s*height: 44/);
   assert.doesNotMatch(picker, /Automatically open editor/);
   const stars = read("src/components/review/StarRating.tsx");
@@ -213,10 +216,8 @@ test("Reviews loads one paginated page with refresh, error and empty states", ()
   assert.match(feed, /<RefreshControl/);
   assert.match(feed, /title="Couldn't load reviews"[\s\S]*ctaLabel="Try again"/);
   // The composer is also reachable from the empty Reviews route.
-  assert.match(
-    feed,
-    /title="Be the first to review a dish"[\s\S]*?accessibilityLabel="Post a review"/,
-  );
+  assert.match(feed, /title="Be the first to review a dish"/);
+  assert.match(feed, /<PostIconButton\s+accessibilityLabel="Post a review"/);
 });
 
 test("review medium/low fixes: sign-out clears the draft, feed pages by (created_at, id)", () => {

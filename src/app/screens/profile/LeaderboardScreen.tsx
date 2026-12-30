@@ -22,6 +22,7 @@ import {
   ListRow,
   SegmentedControl,
   Skeleton,
+  useChipInk,
 } from "@/components/ui";
 import { useFollowPress } from "@/features/profile/useFollowPress";
 import { rankCardModel } from "@/features/foodPortfolio/shareCards";
@@ -315,6 +316,7 @@ function PointsSheet({
 /** Most active (Portfolio points) and Trending (last 7 days of engagement), plus your points. */
 export function LeaderboardScreen({ navigation }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   // The board it opens on is an A/B test (leaderboard_default_board_v1); a pick wins after that.
   const openingBoard: LeaderboardBoard =
     useExperimentVariant("leaderboard_default_board_v1") === "trending_first"
@@ -323,9 +325,13 @@ export function LeaderboardScreen({ navigation }: Props) {
   const [pickedBoard, setBoard] = useState<LeaderboardBoard | null>(null);
   const board = pickedBoard ?? openingBoard;
   const [period, setPeriod] = useState<LeaderboardPeriod>("week");
-  const [scope, setScope] = useState<LeaderboardScope>("following");
-  const [rows, setRows] = useState<LeaderboardRow[]>([]);
-  const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
+  // Opens on Friends, or on everyone for a person who follows nobody yet: their Friends board
+  // would only ever be empty.
+  const [scope, setScope] = useState<LeaderboardScope>(() =>
+    Object.values(useSocialStore.getState().followedUserIds).some(Boolean)
+      ? "following"
+      : "everyone",
+  );
   const [reloadKey, setReloadKey] = useState(0);
   const [summary, setSummary] = useState<LeaderboardSummary | null>(null);
   const [movement, setMovement] = useState<LeaderboardMovement | null>(null);
@@ -335,6 +341,17 @@ export function LeaderboardScreen({ navigation }: Props) {
   const [isSharingRank, setIsSharingRank] = useState(false);
   const [isShowingPoints, setIsShowingPoints] = useState(false);
   const profile = useProfileStore((state) => state.profile);
+  // The rows belong to the board they were read for: another board, week or scope shows its
+  // skeleton, never these people under its name.
+  const boardKey = [profile.id, board, period, scope].join(":");
+  const [loadedBoard, setLoadedBoard] = useState<{
+    key: string;
+    rows: LeaderboardRow[];
+    state: "loaded" | "failed";
+  } | null>(null);
+  const current = loadedBoard?.key === boardKey ? loadedBoard : null;
+  const rows = current?.rows ?? [];
+  const state = current?.state ?? "loading";
   const [visibility, setVisibility] = useState<{ owner: string; visible: boolean } | null>(null);
   const visibleOnBoard = visibility?.owner === profile.id ? visibility.visible : null;
   const [savingVisibility, setSavingVisibility] = useState(false);
@@ -364,7 +381,11 @@ export function LeaderboardScreen({ navigation }: Props) {
       const updated = await update(visible);
       if (useProfileStore.getState().profile.id !== owner) return;
       setVisibility({ owner, visible: updated });
-      if (!updated) setRows((current) => current.filter((row) => !row.isMe));
+      if (!updated) {
+        setLoadedBoard(
+          (shown) => shown && { ...shown, rows: shown.rows.filter((row) => !row.isMe) },
+        );
+      }
       setReloadKey((key) => key + 1);
     } catch (error) {
       reportError(error, { screen: "Leaderboard", action: "save_visibility" });
@@ -410,13 +431,11 @@ export function LeaderboardScreen({ navigation }: Props) {
 
   useEffect(() => {
     let isActive = true;
-    setState("loading");
     void getHungryService()
       .leaderboard.getLeaderboard({ board, period, scope, limit: LEADERBOARD_PAGE_SIZE })
       .then((result) => {
         if (!isActive) return;
-        setRows(result);
-        setState("loaded");
+        setLoadedBoard({ key: boardKey, rows: result, state: "loaded" });
         if (!trackedRef.current) {
           trackedRef.current = true;
           trackAnalyticsEvent("leaderboard_viewed", { board, row_count: result.length });
@@ -424,12 +443,12 @@ export function LeaderboardScreen({ navigation }: Props) {
       })
       .catch((error) => {
         reportError(error, { screen: "Leaderboard", action: "load_board" });
-        if (isActive) setState("failed");
+        if (isActive) setLoadedBoard({ key: boardKey, rows: [], state: "failed" });
       });
     return () => {
       isActive = false;
     };
-  }, [board, period, profile.id, scope, reloadKey]);
+  }, [board, boardKey, period, scope, reloadKey]);
 
   const openPerson = (row: LeaderboardRow) =>
     navigation.navigate("UserProfile", {
@@ -439,11 +458,13 @@ export function LeaderboardScreen({ navigation }: Props) {
     });
 
   const ownRowInList = rows.find((row) => row.isMe);
+  // The summary's rank is among everyone. Friends has its own places, so there your row shows only
+  // when the board itself holds it.
   const ownRank =
     visibleOnBoard === false
       ? null
       : scope === "following"
-        ? (ownRowInList?.rank ?? summaryRankFor(summary, board, period))
+        ? (ownRowInList?.rank ?? null)
         : summaryRankFor(summary, board, period);
   const rankCard = visibleOnBoard === false ? null : rankCardModel(summary);
   const movementText = visibleOnBoard === false ? null : movementLabel(movement);
@@ -520,7 +541,7 @@ export function LeaderboardScreen({ navigation }: Props) {
           />
         ) : null}
 
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
           {BOARD_OPTIONS.map((option) => (
             <Chip
               key={option.value}
@@ -533,7 +554,9 @@ export function LeaderboardScreen({ navigation }: Props) {
             label="Friends"
             accessibilityLabel="Friends, only people you follow"
             selected={scope === "following"}
-            leftIcon={<AppSymbol name="following" size={14} color={palette.text} />}
+            leftIcon={
+              <AppSymbol name="following" size={14} color={chipInk(scope === "following")} />
+            }
             onPress={() =>
               setScope((current) => (current === "following" ? "everyone" : "following"))
             }
@@ -587,7 +610,7 @@ export function LeaderboardScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        {state === "loading" && rows.length === 0 ? (
+        {state === "loading" ? (
           <View testID="leaderboard-loading" style={{ gap: spacing[2] }}>
             <Skeleton width="100%" height={84} borderRadius={componentRadii.card} />
             <Skeleton width="100%" height={56} borderRadius={componentRadii.card} />
@@ -602,7 +625,10 @@ export function LeaderboardScreen({ navigation }: Props) {
               <AppSymbol name="retry" size={36} weight="regular" color={palette.textSecondary} />
             }
             ctaLabel="Retry"
-            onPress={() => setReloadKey((key) => key + 1)}
+            onPress={() => {
+              setLoadedBoard(null);
+              setReloadKey((key) => key + 1);
+            }}
           />
         ) : rows.length === 0 ? (
           <EmptyState

@@ -103,6 +103,7 @@ export function SignUpScreen({ navigation }: Props) {
   const [handleDraft, setHandleDraft] = useState<string | null>(null);
   const {
     control,
+    getValues,
     handleSubmit,
     setValue,
     watch,
@@ -303,8 +304,12 @@ export function SignUpScreen({ navigation }: Props) {
                 compact={isShortScreen}
                 screen="sign_up"
                 askName
+                initialEmail={getValues("email")}
+                initialName={getValues("displayName")}
                 onSignedIn={() => finishSignUp("email")}
-                onUsePassword={() => {
+                onUsePassword={({ email, displayName }) => {
+                  setValue("email", email);
+                  setValue("displayName", displayName);
                   setFormError(null);
                   setPasswordChosen(true);
                 }}
@@ -458,8 +463,7 @@ export function SignUpScreen({ navigation }: Props) {
               ) : null}
 
               <AppText variant="bodySmall" tone="secondary">
-                Your profile is public. People can see your reviews and lists. You can change this
-                in Settings.
+                Your profile is public. People can see your reviews and the lists you make public.
               </AppText>
               <Button
                 label={AUTH_COPY.signUp.primaryButton}

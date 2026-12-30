@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import test, { afterEach, beforeEach } from "node:test";
 
@@ -37,6 +38,7 @@ test("MascotCustomisationScreen shows progress for locked costumes and Wear butt
   // Tap Laksa tile -> shows 3 / 20 distinct Laksa dishes tried & Find Laksa nearby CTA (never Hungry+ unlock)
   await view.press(view.findByTestId("mascot-tile-laksa"));
   assert.match(view.text(), /Singapore Noodle Collection/);
+  assert.doesNotMatch(view.text(), /Legacy|2D/);
   assert.match(view.text(), /3 \/ 20 distinct Laksa dishes tried/);
   assert.ok(view.findByTestId("mascot-find-nearby-button"));
   assert.doesNotMatch(view.text(), /Hungry\+/);
@@ -51,4 +53,17 @@ test("MascotCustomisationScreen shows progress for locked costumes and Wear butt
   assert.ok(wearBtn);
   await view.press(wearBtn);
   assert.equal(useMascotStore.getState().equippedCostumeSlug, "laksa");
+});
+
+test("mood and flair buttons tell a screen reader which one is picked", () => {
+  // react-native-web drops accessibilityState, so check the source: Chip turns `selected` into it.
+  const source = readFileSync("src/app/screens/profile/MascotCustomisationScreen.tsx", "utf8");
+  const chip = readFileSync("src/components/ui/Chip.tsx", "utf8");
+  assert.match(
+    chip,
+    /accessibilityState=\{isChecked \? \{ checked: selected, disabled \} : \{ selected, disabled \}\}/,
+  );
+  assert.match(source, /<Chip[^>]*selected=\{selectedMood === mood\.id\}/);
+  assert.match(source, /<Chip[^>]*selected=\{active\}/);
+  assert.match(source, /<Chip[^>]*selected=\{equippedFlairAchievementId === null\}/);
 });

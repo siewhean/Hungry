@@ -2,14 +2,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
-import { AppText } from "@/components/ui";
+import { AppText, Chip } from "@/components/ui";
 import {
   cuisineOptions,
   filterHereStalls,
   type HereFilters,
   type HereStall,
 } from "@/features/discover/mallMode";
-import { selectHaptic } from "@/lib/haptics";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
@@ -28,44 +27,17 @@ function titleCase(value: string): string {
 
 /** Every stall in the mall, with a food type filter. */
 export function WhatsHerePanel({ placeName, stalls, renderStalls, onSeeAll }: WhatsHerePanelProps) {
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const [filters, setFilters] = useState<HereFilters>({});
   const cuisines = useMemo(() => cuisineOptions(stalls), [stalls]);
   const visible = useMemo(() => filterHereStalls(stalls, filters), [filters, stalls]);
 
   const toggleCuisine = (cuisine: string) => {
-    selectHaptic();
     setFilters((current) => ({
       ...current,
       cuisine: current.cuisine === cuisine ? undefined : cuisine,
     }));
   };
-
-  const chip = (label: string, selected: boolean, onPress: () => void) => (
-    <Pressable
-      key={label}
-      accessibilityRole="button"
-      accessibilityLabel={`${label} filter`}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={{
-        backgroundColor: selected ? palette.orange : palette.surface,
-        borderColor: selected ? palette.orange : palette.border,
-        borderRadius: radii.pill,
-        borderWidth: 1,
-        minHeight: 36,
-        justifyContent: "center",
-        paddingHorizontal: spacing[3],
-      }}
-    >
-      <AppText
-        variant="bodySmallBold"
-        style={{ color: selected ? palette.textOnOrange : palette.text }}
-      >
-        {label}
-      </AppText>
-    </Pressable>
-  );
 
   return (
     <View style={{ gap: spacing[3] }} testID="whats-here-panel">
@@ -97,9 +69,18 @@ export function WhatsHerePanel({ placeName, stalls, renderStalls, onSeeAll }: Wh
       {cuisines.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <View style={{ flexDirection: "row", gap: spacing[2] }}>
-            {cuisines.map((cuisine) =>
-              chip(titleCase(cuisine), filters.cuisine === cuisine, () => toggleCuisine(cuisine)),
-            )}
+            {cuisines.map((cuisine) => {
+              const label = titleCase(cuisine);
+              return (
+                <Chip
+                  key={cuisine}
+                  label={label}
+                  accessibilityLabel={`${label} filter`}
+                  selected={filters.cuisine === cuisine}
+                  onPress={() => toggleCuisine(cuisine)}
+                />
+              );
+            })}
           </View>
         </ScrollView>
       ) : null}

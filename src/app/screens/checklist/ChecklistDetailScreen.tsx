@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Plus } from "@/components/ui/appSymbolIcons";
@@ -24,8 +24,12 @@ function formatChecklistItemLabel(
   item: ChecklistItem,
   labels: Record<string, string>,
   labelsLoaded: boolean,
+  failedIds: ReadonlySet<string>,
 ) {
   if (item.customText) return item.customText;
+  // A failed lookup is not a deleted row: say so, and the screen offers a retry.
+  const id = item.dishId ?? item.stallId;
+  if (id && !labels[id] && failedIds.has(id)) return "Couldn't load name";
   // Until the name lookup finishes, say so instead of flashing "Deleted dish".
   if (item.dishId) return labels[item.dishId] ?? (labelsLoaded ? "Deleted dish" : "Loading…");
   if (item.stallId) return labels[item.stallId] ?? (labelsLoaded ? "Deleted stall" : "Loading…");
@@ -59,24 +63,53 @@ export function ChecklistDetailScreen({ navigation, route }: Props) {
   const checklist = checklists.find((entry) => entry.id === checklistId);
   // Stable fallback: a new [] each render re-ran effects keyed on the items (render loop).
   const checklistItems = items[checklistId] ?? EMPTY_CHECKLIST_ITEMS;
+  const itemsKnown = items[checklistId] !== undefined;
+  // A failed or unfinished read must not look like a missing or empty checklist.
+  const [headerState, setHeaderState] = useState<"loading" | "error" | "ready">("loading");
+  const [itemsFailed, setItemsFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [draftName, setDraftName] = useState(checklist?.name ?? "");
   const insets = useSafeAreaInsets();
   const topSpacing = Math.max(insets.top, spacing[4]);
 
   useEffect(() => {
-    void loadChecklists().catch((error) =>
-      reportError(error, { screen: "ChecklistDetail", action: "load_checklists" }),
-    );
-    void loadChecklistItems(checklistId).catch((error) =>
-      reportError(error, { screen: "ChecklistDetail", action: "load_checklist_items" }),
-    );
-  }, [checklistId, loadChecklistItems, loadChecklists]);
+    let active = true;
+    setHeaderState("loading");
+    setItemsFailed(false);
+    void loadChecklists()
+      .then((fresh) => {
+        if (active) setHeaderState(fresh ? "ready" : "error");
+      })
+      .catch((error) => {
+        reportError(error, { screen: "ChecklistDetail", action: "load_checklists" });
+        if (active) setHeaderState("error");
+      });
+    void loadChecklistItems(checklistId).catch((error) => {
+      reportError(error, { screen: "ChecklistDetail", action: "load_checklist_items" });
+      if (active) setItemsFailed(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [checklistId, loadChecklistItems, loadChecklists, reloadKey]);
+  const retry = () => setReloadKey((key) => key + 1);
 
+  // Follow the saved name only while the field still shows it: a name typed while an earlier
+  // rename was saving stays, ready to be saved next.
+  const syncedName = useRef(checklist?.name ?? "");
   useEffect(() => {
-    setDraftName(checklist?.name ?? "");
+    const previous = syncedName.current;
+    const next = checklist?.name ?? "";
+    syncedName.current = next;
+    setDraftName((current) => (current === previous || current.trim() === next ? next : current));
   }, [checklist?.name]);
 
-  const { labels, isLoaded: labelsLoaded } = useItemLabelsState(checklistItems);
+  const {
+    labels,
+    isLoaded: labelsLoaded,
+    failedIds,
+    retry: retryLabels,
+  } = useItemLabelsState(checklistItems);
 
   const triedCount = useMemo(
     () => checklistItems.filter((item) => Boolean(item.triedAt)).length,
@@ -90,7 +123,9 @@ export function ChecklistDetailScreen({ navigation, route }: Props) {
     const saved = await runListMutation(() => updateChecklist(checklist.id, nextName), {
       failure: "Couldn't save the checklist name.",
     });
-    if (!saved) setDraftName(checklist.name);
+    if (!saved) {
+      setDraftName((current) => (current.trim() === nextName ? checklist.name : current));
+    }
   }, [checklist, draftName, updateChecklist]);
 
   const moveItem = useCallback(
@@ -120,9 +155,24 @@ export function ChecklistDetailScreen({ navigation, route }: Props) {
           },
         ]}
       >
-        <AppText variant="h2">Checklist not found</AppText>
+        {headerState === "loading" ? (
+          <AppText variant="body" tone="secondary">
+            Loading checklist...
+          </AppText>
+        ) : headerState === "error" ? (
+          <>
+            <AppText variant="h2">{"Couldn't load this checklist"}</AppText>
+            <AppText variant="body" tone="secondary" style={{ textAlign: "center" }}>
+              Check your connection and try again.
+            </AppText>
+            <Button label="Retry" onPress={retry} style={{ marginTop: spacing[4] }} />
+          </>
+        ) : (
+          <AppText variant="h2">Checklist not found</AppText>
+        )}
         <Button
           label="Go back"
+          variant={headerState === "ready" ? "primary" : "secondary"}
           onPress={() => navigation.goBack()}
           style={{ marginTop: spacing[4] }}
         />
@@ -147,8 +197,9 @@ export function ChecklistDetailScreen({ navigation, route }: Props) {
         <View style={{ flex: 1 }}>
           <AppText variant="h1">Checklist</AppText>
           <AppText variant="bodySmall" tone="secondary">
-            {checklistItems.length} item{checklistItems.length === 1 ? "" : "s"} · {triedCount}{" "}
-            tried
+            {itemsKnown
+              ? `${checklistItems.length} item${checklistItems.length === 1 ? "" : "s"} · ${triedCount} tried`
+              : " "}
           </AppText>
         </View>
       </View>
@@ -193,7 +244,37 @@ export function ChecklistDetailScreen({ navigation, route }: Props) {
         </View>
       </Card>
 
-      {checklistItems.length === 0 ? (
+      {itemsFailed ? (
+        <Card>
+          <AppText variant="h3">{"Couldn't load the items"}</AppText>
+          <AppText variant="body" tone="secondary">
+            Check your connection and try again.
+          </AppText>
+          <Button label="Retry" variant="secondary" onPress={retry} />
+        </Card>
+      ) : null}
+      {failedIds.size > 0 ? (
+        <Card>
+          <AppText variant="bodySmall" tone="secondary">
+            {"Couldn't load some dish and stall names."}
+          </AppText>
+          <Button
+            label="Retry"
+            accessibilityLabel="Retry loading names"
+            size="sm"
+            fullWidth={false}
+            variant="secondary"
+            onPress={retryLabels}
+          />
+        </Card>
+      ) : null}
+      {!itemsKnown ? (
+        itemsFailed ? null : (
+          <AppText variant="body" tone="secondary">
+            Loading items...
+          </AppText>
+        )
+      ) : checklistItems.length === 0 ? (
         <Card>
           <AppText variant="h3">Nothing here yet</AppText>
           <AppText variant="body" tone="secondary">
@@ -205,7 +286,7 @@ export function ChecklistDetailScreen({ navigation, route }: Props) {
           <ChecklistItemRow
             key={item.id}
             item={item}
-            label={formatChecklistItemLabel(item, labels, labelsLoaded)}
+            label={formatChecklistItemLabel(item, labels, labelsLoaded, failedIds)}
             index={index}
             totalCount={checklistItems.length}
             onMarkTried={() =>

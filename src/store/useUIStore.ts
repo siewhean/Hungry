@@ -36,6 +36,11 @@ export interface ReviewSuccessPayload {
   photoUrl?: string;
   authorName?: string;
   visibility?: "public" | "private";
+  /** The public Food Portfolio entry made with it and its food, so it can be given a medal. */
+  portfolioPostId?: string;
+  foodType?: string;
+  /** The dish's own picture, for a review without a photo. */
+  dishImageUrl?: string;
 }
 
 export type ThemePreference = "system" | "light" | "dark";

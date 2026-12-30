@@ -5,8 +5,7 @@
  * Wrapped in an Animated.View so the caller can spin it
  * by rotating the View — no internal animation state here.
  *
- * Alternates between palette.orange and palette.surface slices (a third colour closes an odd count).
- * Labels sit along the arc midpoint at typography.micro size.
+ * Orange, amber and navy slices in turn, with each name on up to two lines along its slice.
  * A static Hungry logo badge is overlaid at the centre.
  */
 
@@ -17,12 +16,17 @@ import { AccessibleImage } from "@/components/ui/AccessibleImage";
 import { HUNGRY_LOGO_ICON } from "@/constants/brandAssets";
 import { selectActiveWheelEntries } from "@/store/useWheelStore";
 import { useHungryTheme } from "@/theme";
+import type { HungryPalette } from "@/theme/tokens";
 import type { WheelEntry } from "@/types/domain";
 
 interface Props {
   entries: WheelEntry[];
   size?: number;
+  /** The slice the wheel stopped on; the others step back. */
+  winnerId?: string;
 }
+
+const OTHER_SLICES_OPACITY = 0.4;
 
 function polarToCartesian(
   cx: number,
@@ -53,30 +57,22 @@ function slicePath(
 }
 
 /**
- * A slice's fill and the text colour that reads on it. The lobby and spin lists use the same
- * colours for their dots, so a name in the list can be matched to its slice.
+ * A slice's fill and the text colour that reads on it: brand orange, amber and navy in turn, so a
+ * slice never looks like the ones beside it. One slice too many would end on the first one's
+ * colour, so it takes the second colour instead.
  */
 export function getWheelSliceColors(
-  palette: {
-    orange: string;
-    orangeLight: string;
-    surface: string;
-    text: string;
-    textOnOrange: string;
-  },
+  palette: Pick<HungryPalette, "orangeControl" | "textOnPrimary" | "amber" | "navy">,
   index: number,
   count: number,
-): { fill: string; text: string; isOrange: boolean } {
-  // With an odd count the last slice would be orange next to the first one: use a third colour
-  // there so neighbouring slices always differ.
-  const isOddLast = count % 2 === 1 && count > 1 && index === count - 1;
-  const isOrange = index % 2 === 0 && !isOddLast;
-  return {
-    fill: isOddLast ? palette.orangeLight : isOrange ? palette.orange : palette.surface,
-    // Near-black on orange (white on orange measured 3.69:1).
-    text: isOrange ? palette.textOnOrange : palette.text,
-    isOrange,
-  };
+): { fill: string; text: string } {
+  const slices = [
+    { fill: palette.orangeControl, text: palette.textOnPrimary },
+    { fill: palette.amber, text: palette.navy },
+    { fill: palette.navy, text: palette.textOnPrimary },
+  ];
+  const closesOnFirst = count > 1 && count % 3 === 1 && index === count - 1;
+  return slices[closesOnFirst ? 1 : index % 3];
 }
 
 /**
@@ -89,17 +85,32 @@ export function wheelLabelRotation(midAngle: number): number {
 }
 
 function truncateLabel(label: string, maxChars: number): string {
-  return label.length > maxChars ? `${label.slice(0, maxChars - 1)}…` : label;
+  return label.length > maxChars ? `${label.slice(0, maxChars - 1).trimEnd()}…` : label;
 }
 
-export function WheelSvg({ entries, size = 300 }: Props) {
+/** A name on one line when it fits, else on two of about the same length. */
+export function wrapWheelLabel(label: string, maxChars: number): string[] {
+  const words = label.trim().split(/\s+/);
+  if (label.length <= maxChars || words.length === 1) return [truncateLabel(label, maxChars)];
+  let best = [label, ""];
+  for (let cut = 1; cut < words.length; cut += 1) {
+    const lines = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")];
+    const longest = Math.max(...lines.map((line) => line.length));
+    if (longest < Math.max(...best.map((line) => line.length))) best = lines;
+  }
+  return best.map((line) => truncateLabel(line, maxChars));
+}
+
+export function WheelSvg({ entries, size = 300, winnerId }: Props) {
   const { palette, typography } = useHungryTheme();
 
   const active = selectActiveWheelEntries(entries);
   const cx = size / 2;
   const cy = size / 2;
   const r = size / 2 - 4; // 4px inset keeps the border from clipping
-  const logoSize = size * 0.2;
+  const logoSize = size * 0.18;
+  // Midway between the logo's edge and the rim.
+  const labelRadius = (r + logoSize / 2) / 2 + size * 0.015;
 
   if (active.length === 0) {
     return (
@@ -117,9 +128,10 @@ export function WheelSvg({ entries, size = 300 }: Props) {
   }
 
   const segmentAngle = 360 / active.length;
-  const labelRadius = r * 0.62; // midpoint between centre and rim for label
-  // Radial text has the slice's length to run along, so the cut-off is generous.
-  const maxLabelChars = active.length <= 4 ? 16 : active.length <= 8 ? 13 : 11;
+  const fontSize = (active.length <= 6 ? 15 : active.length <= 8 ? 13 : 11) * (size / 316);
+  const lineHeight = fontSize * 1.15;
+  // Radial text runs between the logo and the rim; about 0.56 em per letter in Nunito Bold.
+  const maxLabelChars = Math.floor((r - logoSize / 2 - size * 0.05) / (fontSize * 0.56));
 
   return (
     <View
@@ -140,28 +152,34 @@ export function WheelSvg({ entries, size = 300 }: Props) {
 
             const labelPt = polarToCartesian(cx, cy, labelRadius, midAngle);
             const labelAngle = wheelLabelRotation(midAngle);
+            const lines = wrapWheelLabel(entry.label, maxLabelChars);
 
             return (
-              <G key={entry.id}>
+              <G
+                key={entry.id}
+                opacity={winnerId && winnerId !== entry.id ? OTHER_SLICES_OPACITY : 1}
+              >
                 <Path
                   d={slicePath(cx, cy, r, startAngle, endAngle)}
                   fill={fill}
-                  stroke={palette.border}
-                  strokeWidth={1}
+                  stroke={palette.white}
+                  strokeWidth={2}
                 />
-                <SvgText
-                  x={labelPt.x}
-                  y={labelPt.y}
-                  fill={textFill}
-                  fontFamily={typography.bodySmallBold.fontFamily}
-                  fontSize={12}
-                  textAnchor="middle"
-                  alignmentBaseline="middle"
-                  rotation={labelAngle}
-                  origin={`${labelPt.x}, ${labelPt.y}`}
-                >
-                  {truncateLabel(entry.label, maxLabelChars)}
-                </SvgText>
+                {lines.map((line, row) => (
+                  <SvgText
+                    key={row}
+                    x={labelPt.x}
+                    y={labelPt.y + (row - (lines.length - 1) / 2) * lineHeight + fontSize * 0.34}
+                    fill={textFill}
+                    fontFamily={typography.bodySmallBold.fontFamily}
+                    fontSize={fontSize}
+                    textAnchor="middle"
+                    rotation={labelAngle}
+                    origin={`${labelPt.x}, ${labelPt.y}`}
+                  >
+                    {line}
+                  </SvgText>
+                ))}
               </G>
             );
           })}

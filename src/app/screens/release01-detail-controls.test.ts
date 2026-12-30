@@ -43,7 +43,7 @@ test("core-only builds keep detail controls read-only despite targeted feature o
 
   assert.match(
     dish,
-    /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(!hasReviewed \|\| currentQuickRating\) \? \([\s\S]*?>\s*Rate this dish\s*</,
+    /showDeferredDetailControls &&\s*FEATURE_FLAGS\.reviewCreationEnabled &&\s*\(canQuickRate \|\| currentQuickRating\) \? \([\s\S]*?>\s*Rate this dish\s*</,
   );
   assert.match(stall, /const showDeferredDetailControls = !FEATURE_FLAGS\.release01CoreOnly/);
   assert.match(stall, /showVisited=\{showDeferredDetailControls\}/);
@@ -57,7 +57,7 @@ test("core-only builds keep detail controls read-only despite targeted feature o
   // Existing reviews stay available even if a stall has no published dishes.
   assert.match(
     stall,
-    /\{showDeferredDetailControls && \(!stallIsEmpty \|\| communityReviews.length > 0\) \? \(\s*<View onLayout=\{handleReviewsSectionLayout\} style=\{\{ gap: spacing\[4\] \}\}>\s*<AppText variant="h2">Reviews<\/AppText>/,
+    /\{showDeferredDetailControls &&\s*\(!stallIsEmpty \|\|\s*communityReviews\.length > 0 \|\|\s*hasMoreReviews \|\|\s*reviewsStatus === "error"\) \? \(\s*<View onLayout=\{handleReviewsSectionLayout\} style=\{\{ gap: spacing\[4\] \}\}>\s*<AppText variant="h2">Reviews<\/AppText>/,
   );
   assert.doesNotMatch(stall, /ctaLabel: "Write a review"/);
   assert.match(

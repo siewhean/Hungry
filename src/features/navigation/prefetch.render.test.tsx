@@ -7,7 +7,13 @@ test("routes with mount analytics or an experiment read are never preloaded", as
   const { NON_PRELOADABLE_ROUTES, preloadRoute } = await import("./prefetch");
   const preloaded: string[] = [];
   const navigation = { preload: (routeName: string) => preloaded.push(routeName) };
-  for (const routeName of ["WheelStack", "DecideForMeQuiz", "DecideForMeResult"]) {
+  for (const routeName of [
+    "WheelStack",
+    "DecideForMeQuiz",
+    "DecideForMeResult",
+    // Counts its opening query as a search: see searchPreload.render.test.tsx.
+    "SearchResults",
+  ]) {
     assert.ok(NON_PRELOADABLE_ROUTES.has(routeName), routeName);
     preloadRoute(navigation, routeName);
   }

@@ -398,6 +398,8 @@ export interface Bite {
   /** The viewer's own like/save, when the read returns it (undefined = unknown). */
   viewerHasLiked?: boolean;
   viewerHasSaved?: boolean;
+  /** "private" is the viewer's own Only me post; reads that cannot tell leave it out. */
+  visibility?: "public" | "private";
   rating: number;
   price: number;
   /** Where the price came from; shown as a tag next to it. Undefined when unknown. */
@@ -408,6 +410,8 @@ export interface Bite {
   foodTypeTag?: string;
   /** The dish's food group as labelled (e.g. "Bakery & Desserts", "Drinks"). */
   foodCategory?: string;
+  /** Confirmed dietary flags; undefined when the read did not return them (never assume safe). */
+  dietaryFlags?: DietaryFlag[];
   course?: DishDetail["course"];
   buildingType?: string;
   expiresAt: string; // ISO 8601 — Bites expire after 7 days
@@ -744,6 +748,47 @@ export interface SearchReviewsOptions {
   withPhotos?: boolean;
 }
 
+export type ReviewFeedScope = "everyone" | "following";
+export type ReviewFeedSort = "newest" | "liked" | "nearest" | "highest" | "lowest";
+
+/** One page of reviews, sorted and filtered over every review and not only the loaded ones. */
+export interface SortedReviewsOptions {
+  /** "following": only people the signed-in diner follows. Defaults to everyone. */
+  scope?: ReviewFeedScope;
+  /** Defaults to newest. "nearest" needs `near`. */
+  sort?: ReviewFeedSort;
+  /** A dish's food type or its name, e.g. "Laksa". */
+  food?: string;
+  /** The name of a hawker centre, mall or building. */
+  place?: string;
+  dishId?: string;
+  /** Only reviews with this many stars, 1 to 5. */
+  stars?: number;
+  withPhotos?: boolean;
+  /** Leave out quick star ratings that have neither words nor a photo. */
+  writtenOnly?: boolean;
+  near?: { latitude: number; longitude: number };
+  /** Only dishes this close to `near`. */
+  withinMeters?: number;
+  /** Page size (defaults to 30). */
+  limit?: number;
+  /** How many reviews to skip: the last page's `nextOffset`. */
+  offset?: number;
+}
+
+export type DishRatingBars = [number, number, number, number, number];
+
+export interface SortedReviewsPage {
+  entries: RecentReviewFeedEntry[];
+  hasMore: boolean;
+  nextOffset: number;
+  /**
+   * False on a backend without the sorted read: these are the newest reviews (of the scope and
+   * the dish), and the screen sorts and filters what it has loaded.
+   */
+  complete: boolean;
+}
+
 export interface SubmitMenuPhotoInput {
   venueId: string;
   photoUri: string;
@@ -919,6 +964,79 @@ export type PortfolioEntryVisibility = "public" | "followers" | "private";
 export interface PortfolioPicks {
   topThree: { place: number; post: Bite }[];
   bests: { foodType: string; post: Bite }[];
+}
+
+/** What the ranking's owner would tell a friend about a dish. */
+export type FoodRankingAdvice = "must_try" | "worth_a_trip" | "if_nearby";
+
+/** The three views every food has; anything else is the id of a style the owner made. */
+export type FoodRankingBuiltInView = "ranking" | "recommended" | "location";
+
+/** How an owner's own style works: placed by hand, scored on `labels`, or sorted into `labels`. */
+export type FoodRankingMethod = "order" | "score" | "groups";
+
+export interface FoodRankingStyle {
+  id: string;
+  name: string;
+  method: FoodRankingMethod;
+  /** What is scored ("Heat", "Value") or the group names; empty for "order". 1 to 5. */
+  labels: string[];
+}
+
+/** One dish's value in one style. */
+export interface FoodRankingStyleValue {
+  styleId: string;
+  /** "order": 1 is first. */
+  position?: number;
+  /** "score": 1 to 5 for each label, in label order; 0 where a label was added after scoring. */
+  scores?: number[];
+  /** "groups": index into labels. */
+  group?: number;
+}
+
+/** One dish in someone's ranking of a food. Places 1 to 3 are gold, silver and bronze. */
+export interface RankedDish {
+  place: number;
+  post: Bite;
+  advice?: FoodRankingAdvice;
+  /** What to order or know, in the owner's words (up to 80 characters). */
+  tip?: string;
+  /** The planning area, for the view by location ("Marine Parade"). */
+  area?: string;
+  latitude?: number;
+  longitude?: number;
+  styleValues: FoodRankingStyleValue[];
+}
+
+/** One food card on a Food Portfolio. */
+export interface RankedFood {
+  foodType: string;
+  /** The first three dishes, best first. */
+  top: { place: number; post: Bite }[];
+  dishCount: number;
+  likeCount: number;
+  viewerHasLiked: boolean;
+}
+
+export interface FoodPortfolioRankings {
+  foods: RankedFood[];
+  styles: FoodRankingStyle[];
+  /** The view visitors see first: a built in view or a style id. */
+  defaultView: string;
+}
+
+export interface FoodRanking {
+  foodType: string;
+  dishes: RankedDish[];
+  likeCount: number;
+  viewerHasLiked: boolean;
+}
+
+/** One dish as the owner saves it; the order of the list is the order of the ranking. */
+export interface FoodRankingItemInput {
+  postId: string;
+  advice?: FoodRankingAdvice;
+  tip?: string;
 }
 
 /** What set_portfolio_pick changed: the slot taken and the post it replaced, if any. */
@@ -1327,6 +1445,8 @@ export interface HungryService {
       userId: string,
       page?: { limit?: number; offset?: number },
     ): Promise<DishDetail["reviews"]>;
+    /** The stars you gave each dish (your newest review of it), keyed by dish id, in one read. */
+    getMyRatings(): Promise<Record<string, number>>;
     /** Totals and the 1-5 histogram over all of your reviews; undefined on a backend without it. */
     getMyReviewStats(): Promise<ReviewStats | undefined>;
     getProfileEntrySummary?(
@@ -1339,6 +1459,13 @@ export interface HungryService {
     listRecentReviewsPage(options?: ListRecentReviewsOptions): Promise<RecentReviewFeedPage>;
     /** The same page shape for a text search over all reviews, newest first. */
     searchReviewsPage(options: SearchReviewsOptions): Promise<RecentReviewFeedPage>;
+    /** Reviews by likes, distance or stars, or only from people you follow, a page at a time. */
+    listSortedReviewsPage(options: SortedReviewsOptions): Promise<SortedReviewsPage>;
+    /**
+     * How many ratings of each star a dish has, index 0 = 1 star, over every rating (written or
+     * not); undefined on a backend without it.
+     */
+    getDishRatingBars(dishId: string): Promise<DishRatingBars | undefined>;
     /** One review with its dish and stall names (the shared review page); null when not visible. */
     getReviewById(reviewId: string): Promise<RecentReviewFeedEntry | null>;
     /** Marks (helpful=true) or un-marks a review as helpful for the signed-in user. Idempotent. */
@@ -1605,6 +1732,45 @@ export interface HungryService {
     listStalls(userId: string, limit?: number): Promise<FoodPortfolioStall[]>;
     /** Newest posts by people you follow (approved follows only). `cursor` is the last post shown. */
     getFollowingFeed(page?: BitesFeedPage): Promise<Bite[]>;
+  };
+
+  /** Rankings per food (laksa, chicken rice): medals, advice, own styles and likes. */
+  foodRanking: {
+    /** Every food this person has ranked, their styles and default view. Hidden dishes are left out. */
+    listFoods(userId: string): Promise<FoodPortfolioRankings>;
+    /** One food's whole ranking, best first (at most 50 dishes). Empty when nothing is ranked. */
+    getRanking(userId: string, foodType: string): Promise<FoodRanking>;
+    /**
+     * Replaces your ranking of one food in one step; an empty list takes the food off. Every post
+     * must be your own, public, live and of this food. `announced` is true when your followers were
+     * told (a new or changed top three, with at least 5 dishes of the food posted).
+     */
+    saveRanking(foodType: string, items: FoodRankingItemInput[]): Promise<{ announced: boolean }>;
+    /** Likes someone's ranking of a food, or takes it back. Safe to repeat. */
+    setLike(
+      ownerId: string,
+      foodType: string,
+      liked: boolean,
+    ): Promise<{ likeCount: number; liked: boolean }>;
+    /** Adds a style, or changes one when `id` is given (its method cannot change). At most 5. */
+    saveStyle(style: {
+      id?: string;
+      name: string;
+      method: FoodRankingMethod;
+      labels: string[];
+    }): Promise<FoodRankingStyle>;
+    /** Deletes a style and its values. If it was the default, Ranking is the default again. */
+    deleteStyle(styleId: string): Promise<void>;
+    /** Saves this food's values in one style, replacing the ones there. */
+    saveStyleValues(
+      styleId: string,
+      foodType: string,
+      values: ({ postId: string } & Omit<FoodRankingStyleValue, "styleId">)[],
+      /** The labels the values were given for; refused when the style has others by now. */
+      labels?: string[],
+    ): Promise<void>;
+    /** What visitors see first on your foods. */
+    setDefaultView(view: string): Promise<void>;
   };
 
   leaderboard: {
@@ -1881,6 +2047,10 @@ export interface HungryService {
 
     addChecklistItem(input: ChecklistItemCreateInput): Promise<ChecklistItem>;
     getChecklistItems(checklistId: string): Promise<ChecklistItem[]>;
+    /** Items of several checklists in one read, keyed by checklist id. */
+    getChecklistItemsForChecklists(
+      checklistIds: string[],
+    ): Promise<Record<string, ChecklistItem[]>>;
     updateChecklistItem(id: string, updates: Partial<ChecklistItemCreateInput>): Promise<void>;
     /** `tried` false undoes a mistaken tap (clears the tried date). */
     markChecklistItemTried(id: string, tried?: boolean): Promise<void>;
@@ -1915,6 +2085,8 @@ export interface HungryService {
     ): Promise<PortfolioItem>;
     getPortfolioItems(portfolioId: string): Promise<PortfolioItem[]>;
     /** Items of several lists in one read, keyed by list id. */
+    /** Display names of list owners, keyed by user id, in one read. Unknown ids are left out. */
+    getPortfolioOwnerNames(ownerIds: string[]): Promise<Record<string, string>>;
     getPortfolioItemsForPortfolios(
       portfolioIds: string[],
     ): Promise<Record<string, PortfolioItem[]>>;
@@ -2009,9 +2181,12 @@ export interface HungryService {
           | "new_follower"
           | "follow_request"
           | "board_top_ten"
+          | "top_picks"
           | "catalog_correction_resolved";
-        targetType: "post" | "comment" | "profile" | "catalog_correction";
+        targetType: "post" | "comment" | "profile" | "catalog_correction" | "food_ranking";
         targetId: string;
+        /** "top_picks" only: the food whose ranking changed. */
+        foodType?: string;
         /** The post a comment target belongs to, so a reply update can open it. */
         postId?: string;
         readAt?: string;

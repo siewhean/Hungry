@@ -126,3 +126,46 @@ test("a catalogue dish becomes a rail card with its price, rating and photo", ()
   assert.equal(bare.photoUrl, "");
   assert.equal(bare.price, 0);
 });
+
+test("a failed page says so and is read again only when asked", async () => {
+  const service = getCatalogRawService();
+  const original = service.listDishes;
+  const cursors: (string | undefined)[] = [];
+  service.listDishes = async (request) => {
+    cursors.push(request.cursor);
+    if (cursors.length === 2) throw new Error("offline");
+    const first = cursors.length === 1;
+    return {
+      items: [card(first ? "a" : "b")],
+      nextCursor: first ? "c1" : undefined,
+      releaseId: "r1",
+      totals: { venues: 0, dishes: 0 },
+    };
+  };
+  const originalConsoleError = console.error;
+  console.error = () => undefined;
+  try {
+    const rail = await mount({ sort: "nearby", radiusMeters: 3000 });
+    rail().loadMore();
+    await settle();
+    rail().loadMore();
+    await settle();
+    assert.equal(rail().hasFailed, true);
+    assert.equal(rail().hasMore, false);
+    rail().loadMore();
+    await settle();
+    assert.equal(cursors.length, 2, "no retry loop");
+
+    rail().retry();
+    await settle();
+    assert.deepEqual(cursors, [undefined, "c1", "c1"], "the failed page, not the first one");
+    assert.equal(rail().hasFailed, false);
+    assert.deepEqual(
+      rail().bites.map((bite) => bite.dishId),
+      ["a", "b"],
+    );
+  } finally {
+    console.error = originalConsoleError;
+    service.listDishes = original;
+  }
+});

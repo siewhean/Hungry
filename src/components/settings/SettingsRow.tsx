@@ -103,13 +103,43 @@ export const SettingsRow = memo(function SettingsRow({
             </View>
           ) : null}
           <View style={{ flex: 1, gap: spacing[1] }}>
-            <AppText
-              variant="bodyLarge"
-              numberOfLines={clampLines(2)}
-              style={{ color: destructive ? palette.error : palette.text, fontWeight: "500" }}
-            >
-              {label}
-            </AppText>
+            {description && value && type !== "toggle" ? (
+              <View
+                style={{
+                  alignItems: "center",
+                  flexDirection: "row",
+                  gap: spacing[2],
+                  justifyContent: "space-between",
+                }}
+              >
+                <AppText
+                  variant="bodyLarge"
+                  numberOfLines={clampLines(2)}
+                  style={{
+                    color: destructive ? palette.error : palette.text,
+                    flexShrink: 1,
+                    fontWeight: "500",
+                  }}
+                >
+                  {label}
+                </AppText>
+                <AppText
+                  tone="secondary"
+                  style={[styles.valueText, { flexShrink: 0, textAlign: "right" }]}
+                  numberOfLines={clampLines(1)}
+                >
+                  {value}
+                </AppText>
+              </View>
+            ) : (
+              <AppText
+                variant="bodyLarge"
+                numberOfLines={clampLines(2)}
+                style={{ color: destructive ? palette.error : palette.text, fontWeight: "500" }}
+              >
+                {label}
+              </AppText>
+            )}
             {description ? (
               <AppText variant="bodySmall" tone="muted">
                 {description}
@@ -145,7 +175,7 @@ export const SettingsRow = memo(function SettingsRow({
       )}
 
       <View style={styles.right}>
-        {type === "value" && value ? (
+        {type === "value" && value && !(editorial && description) ? (
           <AppText
             tone="secondary"
             style={[styles.valueText, styles.rightText]}
@@ -158,7 +188,7 @@ export const SettingsRow = memo(function SettingsRow({
 
         {type === "navigation" ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            {value ? (
+            {value && !(editorial && description) ? (
               <AppText
                 tone="secondary"
                 style={[styles.valueText, styles.rightText]}
@@ -173,7 +203,7 @@ export const SettingsRow = memo(function SettingsRow({
 
         {type === "link" ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            {value ? (
+            {value && !(editorial && description) ? (
               <AppText
                 tone="secondary"
                 style={[styles.valueText, styles.rightText]}

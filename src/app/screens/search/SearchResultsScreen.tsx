@@ -30,11 +30,11 @@ import {
   ChipGroup,
   EmptyState,
   IconButton,
-  PressableScale,
   RailScrollView,
   Screen,
   SwipeSections,
   UnderlineTabs,
+  useChipInk,
 } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { appendUniqueById } from "@/lib/services/catalog/paging";
@@ -59,7 +59,7 @@ import {
 } from "@/hooks/useImplicitSignalCollector";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
 import { SearchResultRow, SearchResultRowSkeleton } from "@/components/search/SearchResultRow";
-import { filterOpenNow, venueIdsToRead } from "@/features/search/openNowFilter";
+import { filterOpenNow, venueIdOfResult, venueIdsToRead } from "@/features/search/openNowFilter";
 import type { VenueSummary } from "@/types/domain";
 import {
   BROWSE_ALL_FILTER,
@@ -100,9 +100,11 @@ import {
   CATALOG_QUERY_MAX_CHARS,
   CATALOG_QUERY_MIN_CHARS,
   CATALOG_SUGGEST_MIN_CHARS,
+  type CatalogPage,
   type CatalogPlace,
   type CatalogRawDishCard,
   type CatalogRawVenueCard,
+  withDishTasteVectors,
 } from "@/lib/services/catalog";
 import {
   CatalogAccessError,
@@ -135,6 +137,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { prefetchDishPage, prefetchStallPage } from "@/lib/services/detailPrefetch";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
 type SearchResultsRoute = RouteProp<RootStackParamList, "SearchResults">;
@@ -166,6 +169,8 @@ const SEARCH_TYPING_DEBOUNCE_MS = 400;
 const RATE_LIMIT_RETRY_MS = 10_000;
 /** "Search all Singapore" when the 3 km browse radius is empty: wide enough to cover the island. */
 const WIDE_RADIUS_METERS = 30_000;
+/** Pages Open now reads by itself when every stall so far is closed (24 results a page). */
+const OPEN_NOW_LOOKAHEAD_PAGES = 3;
 
 /** Dietary choices are reported as "dietary", not by name (privacy, like onboarding). */
 function analyticsFilterName(filter: string) {
@@ -282,6 +287,8 @@ const RawCatalogCard = memo(function RawCatalogCard({
   );
 });
 
+const PHOTO_PREFETCH = { initial: 0, ahead: 5 };
+
 /** Rows sit apart from each other and from the screen edges; the list itself has no padding. */
 function ResultGap() {
   const { spacing } = useHungryTheme();
@@ -325,7 +332,8 @@ function RawCatalogBrowseGrid({
 }) {
   const navigation = useNavigation<RootNavigation>();
   const insets = useSafeAreaInsets();
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const permission = useLocationStore((state) => state.permission);
   const currentLocation = useLocationStore((state) => state.currentLocation);
   const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
@@ -382,6 +390,8 @@ function RawCatalogBrowseGrid({
   const openNowVenuesRef = useRef(new Map<string, VenueSummary>());
   const [openNowReads, setOpenNowReads] = useState(0);
   const [openNowFailed, setOpenNowFailed] = useState(false);
+  // Pages Open now has fetched by itself for this search while every stall so far was closed.
+  const [openNowLookahead, setOpenNowLookahead] = useState({ key: "", pages: 0 });
   const shownFilterCount = filterCount + (openNowOnly ? 1 : 0);
   const [sort, setSort] = useState<BrowseSortId>(initialSort ?? "relevance");
   // "Search all Singapore" applies only to the query, filters and place it was tapped for.
@@ -503,13 +513,14 @@ function RawCatalogBrowseGrid({
   // One letter: instead of "type at least 2 letters", the grid lists the dishes (or stalls) whose
   // name starts with it, ranked by the diner's taste or by what is popular, meals first
   // (catalog_first_letter_search, the same read Search home showed). It applies no filter, place,
-  // area or Open now, so with any of those on the hint shows as before. Two letters and more are
-  // searched in full, as before.
+  // area or Open now, so with any of those on (picked, or typed as in "halal l") the hint shows as
+  // before. Two letters and more are searched in full, as before.
   const firstLetterGrid = useFirstLetterMatches(
     query,
     tooShort &&
       isAuthenticated &&
       filterCount === 0 &&
+      parsed.parts.length === 0 &&
       !place &&
       !openNowOnly &&
       !singaporeScope.location &&
@@ -553,6 +564,9 @@ function RawCatalogBrowseGrid({
   useEffect(() => {
     setFilters(parseFilterIds(initialFilter));
   }, [initialFilter]);
+  useEffect(() => {
+    setSort(initialSort ?? "relevance");
+  }, [initialSort]);
 
   // A picked area wins over GPS; without either the default point is used and disclosed below.
   const { coordinate: effectiveCoordinate, isApproximate: isUsingDefaultLocation } =
@@ -639,9 +653,21 @@ function RawCatalogBrowseGrid({
     ],
   );
 
+  const openNowOnlyRef = useRef(openNowOnly);
+  openNowOnlyRef.current = openNowOnly;
+  const loadedKeyRef = useRef(loadedKey);
+  loadedKeyRef.current = loadedKey;
+  const hasPalateRef = useRef(false);
+  hasPalateRef.current = Boolean(searchTrustedPalate);
+  // Taste vectors that land after their dishes are on screen. Only a tap reads them (what the
+  // diner opened teaches their taste profile), so they never reorder or redraw the list.
+  const lateTasteRef = useRef(new Map<string, CatalogRawDishCard>());
   const loadPage = useCallback(
     async (cursor?: string, append = false) => {
       if (!isAuthenticated || supplementalSearch) return;
+      // While a new search waits out the typing pause the old list is still on screen: its cursor
+      // must not be sent with the new words.
+      if (append && loadedKeyRef.current !== requestKey) return;
       const startedAt = Date.now();
       const version = requestVersion.current;
       if (append) setIsLoadingMore(true);
@@ -667,9 +693,22 @@ function RawCatalogBrowseGrid({
           widenRadius,
         );
         if (widenRadius && !request.query && !place) request.radiusMeters = WIDE_RADIUS_METERS;
+        // Best match for a diner with a palate is ordered by taste, so it waits for the vectors:
+        // the order must not change once shown. Any other list shows without them.
+        const ranksByTaste = sort === "relevance" && hasPalateRef.current;
         const page =
-          mode === "dishes" ? await service.listDishes(request) : await service.listVenues(request);
+          mode === "dishes"
+            ? await service.listDishes(request, ranksByTaste ? {} : { tasteVectors: "later" })
+            : await service.listVenues(request);
         if (requestVersion.current !== version) return;
+        if (!append) lateTasteRef.current.clear();
+        if (mode === "dishes" && !ranksByTaste) {
+          void withDishTasteVectors(page as CatalogPage<CatalogRawDishCard>).then(({ items }) => {
+            for (const card of items) {
+              if (card.tasteVector) lateTasteRef.current.set(card.id, card);
+            }
+          });
+        }
         // Defensive dedupe: FlashList keys must stay unique even if a source
         // repeats a row across pages.
         setItems((current) => (append ? appendUniqueById(current, page.items) : page.items));
@@ -700,8 +739,11 @@ function RawCatalogBrowseGrid({
           setLoadedKey(requestKey);
           // New results start at the top, not wherever the old list was scrolled to.
           listRef.current?.scrollToOffset({ offset: 0, animated: false });
-          // Screen readers hear the result count when a new set lands.
-          AccessibilityInfo.announceForAccessibility(describeMatchCount(count, mode));
+          // Screen readers hear the result count when a new set lands. Under Open now that count
+          // still holds closed stalls, so the open ones are announced once their hours are read.
+          if (!openNowOnlyRef.current) {
+            AccessibilityInfo.announceForAccessibility(describeMatchCount(count, mode));
+          }
         }
       } catch (loadError) {
         if (
@@ -817,6 +859,7 @@ function RawCatalogBrowseGrid({
         recordTaste: boolean;
         remember: boolean;
         source: SearchSource | "results" | "results_typed";
+        fromSearchHome?: boolean;
       },
     ) => {
       const committed = normalizeQuery(text);
@@ -845,15 +888,18 @@ function RawCatalogBrowseGrid({
         });
       }
       if (options.recordTaste) {
-        const resolved = resolveSearchQueryToIntent(key);
-        useFeedFeedbackStore.getState().recordSearchIntent({
-          query: key,
-          foodFamily: resolved?.foodFamily,
-          cuisineTag: resolved?.cuisineTag,
-          tasteVector: resolved?.tasteVector,
-          weight: 0.75,
-          source: "search_query",
-        });
+        // Search home adds the session signal itself, with its own weight and chip.
+        if (!options.fromSearchHome) {
+          const resolved = resolveSearchQueryToIntent(key);
+          useFeedFeedbackStore.getState().recordSearchIntent({
+            query: key,
+            foodFamily: resolved?.foodFamily,
+            cuisineTag: resolved?.cuisineTag,
+            tasteVector: resolved?.tasteVector,
+            weight: 0.75,
+            source: "search_query",
+          });
+        }
         recordTasteInteraction({
           type: "search_query",
           surface: "search",
@@ -878,6 +924,8 @@ function RawCatalogBrowseGrid({
       recordTaste: isAuthenticated && !fromDiscoverChip,
       remember: !fromDiscoverChip,
       source: initialSource ?? "search_typed",
+      // Only Search home names a source other than a Discover chip.
+      fromSearchHome: Boolean(initialSource) && !fromDiscoverChip,
     });
   }, [initialSearchQuery, initialSource, isAuthenticated, recordCommittedQuery]);
 
@@ -893,6 +941,10 @@ function RawCatalogBrowseGrid({
       setItems([]);
       setMatchCount(undefined);
       setNextCursor(undefined);
+      // Nothing is loaded for any search now, and an earlier failure is not about this text.
+      setLoadedKey(null);
+      setError(null);
+      setRetryAvailableAt(null);
       return;
     }
     const timer = setTimeout(
@@ -1090,12 +1142,15 @@ function RawCatalogBrowseGrid({
   }, [filterCount, hasNoResults, parsed.parts.length, query, service]);
 
   // An empty Dishes tab can still have stalls with that name (and the other way round): one
-  // single-row count request tells the empty state to offer the other tab.
+  // single-row count request tells the empty state to offer the other tab. It asks for what that
+  // tab will show, with the same filters, typed words and area: a count without them would send
+  // the diner to a tab that is empty too, and back again.
   const otherMode: BrowseMode = mode === "dishes" ? "stalls" : "dishes";
   const [otherModeCount, setOtherModeCount] = useState<{
     count: number;
     mode: BrowseMode;
-    query: string;
+    /** The search that came up empty here; a count for another one is never shown. */
+    key: string;
   } | null>(null);
   useEffect(() => {
     if (!hasNoResults || willRelax || !allowModeSwitch || query.length < CATALOG_QUERY_MIN_CHARS) {
@@ -1103,22 +1158,31 @@ function RawCatalogBrowseGrid({
     }
     let active = true;
     const request = {
-      ...buildBrowseRequest({
-        query,
-        filters: [],
-        sort: "relevance",
-        coordinate,
-        buildingId: place?.id,
-      }),
+      ...applySingaporeSearchScope(
+        buildBrowseRequest({
+          query,
+          filters,
+          foodTypes,
+          parsed: parsedFilters,
+          sort: "relevance",
+          coordinate,
+          buildingId: place?.id,
+        }),
+        singaporeScope,
+        countrywide,
+      ),
       limit: 1,
     };
-    (otherMode === "dishes" ? service.listDishes(request) : service.listVenues(request))
+    (otherMode === "dishes"
+      ? service.listDishes(request, { tasteVectors: "later" })
+      : service.listVenues(request)
+    )
       .then((page) => {
         if (active) {
           setOtherModeCount({
             count: page.matchCount ?? page.items.length,
             mode: otherMode,
-            query,
+            key: requestKey,
           });
         }
       })
@@ -1128,7 +1192,22 @@ function RawCatalogBrowseGrid({
     return () => {
       active = false;
     };
-  }, [allowModeSwitch, coordinate, hasNoResults, otherMode, place?.id, query, service, willRelax]);
+  }, [
+    allowModeSwitch,
+    coordinate,
+    countrywide,
+    filters,
+    foodTypes,
+    hasNoResults,
+    otherMode,
+    parsedFilters,
+    place?.id,
+    query,
+    requestKey,
+    service,
+    singaporeScope,
+    willRelax,
+  ]);
 
   // Android reads the hint's live region; iOS needs it announced.
   useEffect(() => {
@@ -1166,6 +1245,9 @@ function RawCatalogBrowseGrid({
       if (option === segment || option === "people") return;
       if (segment === "people") updateSearchText("");
       setItems([]);
+      // The emptied list is not an answer: coming back to a tab reads it again before it can say
+      // "no matches" or drop the typed filters.
+      setLoadedKey(null);
       setMatchCount(undefined);
       setHalalUnconfirmedCount(undefined);
       setReviewSegment(option === "reviews");
@@ -1190,6 +1272,7 @@ function RawCatalogBrowseGrid({
     });
     setOpenNowOnly(!openNowOnly);
     setOpenNowFailed(false);
+    setOpenNowLookahead({ key: "", pages: 0 });
   }, [mode, openNowOnly]);
 
   const handleSelectFoodType = useCallback(
@@ -1292,7 +1375,10 @@ function RawCatalogBrowseGrid({
           prefill: dishPrefillFrom(item),
         });
       } else {
-        navigation.navigate("StallDetail", { venueId: item.id });
+        navigation.navigate("StallDetail", {
+          venueId: item.id,
+          prefill: stallPrefillFrom(item as CatalogRawVenueCard),
+        });
       }
       trackAnalyticsEvent("search_result_opened", {
         mode: openedMode,
@@ -1301,7 +1387,7 @@ function RawCatalogBrowseGrid({
         search_id: searchIdRef.current,
       });
       if (openedMode === "dishes") {
-        const dishCard = item as CatalogRawDishCard;
+        const dishCard = lateTasteRef.current.get(item.id) ?? (item as CatalogRawDishCard);
         setLastOpenedSlateContext({
           slateId: searchIdRef.current ?? "search-results",
           surface: "search",
@@ -1473,10 +1559,12 @@ function RawCatalogBrowseGrid({
     tasteClusters,
   ]);
 
-  // Photos of the cards just below the screen load before the user scrolls to them.
-  const prefetchAhead = usePrefetchAhead(rows, (item) => [
-    mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow),
-  ]);
+  // The cards on screen ask for their own photos first; only the next few rows load ahead.
+  const prefetchAhead = usePrefetchAhead(
+    rows,
+    (item) => [mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow)],
+    PHOTO_PREFETCH,
+  );
   useEffect(() => {
     if (!openNowActive) return;
     const unread = venueIdsToRead(mode, items, openNowVenuesRef.current);
@@ -1511,10 +1599,17 @@ function RawCatalogBrowseGrid({
     };
   }, [mode, openNowActive, openNowReads, items]);
   // A page whose stalls are all closed leaves no row to scroll to, so no end-reached call would
-  // ever fetch the next one: keep loading until a stall is open or no pages remain.
+  // ever fetch the next one: look a few pages ahead for an open stall, then stop and ask.
+  const nothingOpenYet = openNowActive && items.length > 0 && rows.length === 0;
+  const lookaheadPages = openNowLookahead.key === requestKey ? openNowLookahead.pages : 0;
+  const canLookAhead = Boolean(nextCursor) && lookaheadPages < OPEN_NOW_LOOKAHEAD_PAGES;
+  const isCheckingOpenNow =
+    nothingOpenYet && !loadMoreFailed && (isLoading || isLoadingMore || canLookAhead);
   useEffect(() => {
     if (!openNowActive || rows.length > 0 || items.length === 0) return;
-    if (nextCursor && !isLoading && !isLoadingMore && !loadMoreFailed) {
+    if (loadedKey !== requestKey) return;
+    if (nextCursor && canLookAhead && !isLoading && !isLoadingMore && !loadMoreFailed) {
+      setOpenNowLookahead({ key: requestKey, pages: lookaheadPages + 1 });
       void loadPage(nextCursor, true);
     }
   }, [
@@ -1526,13 +1621,32 @@ function RawCatalogBrowseGrid({
     isLoadingMore,
     loadMoreFailed,
     loadPage,
+    canLookAhead,
+    lookaheadPages,
+    loadedKey,
+    requestKey,
   ]);
   const isRefreshing = isLoading && items.length > 0;
+  // The server's count holds closed stalls too, so Open now counts the open results on screen.
+  const openCount = openNowActive
+    ? rows.filter((item) => openNowVenuesRef.current.has(venueIdOfResult(mode, item))).length
+    : 0;
+  const openCountSettled = openCount > 0 && loadedKey === requestKey && !isLoading;
+  useEffect(() => {
+    if (openCountSettled) {
+      AccessibilityInfo.announceForAccessibility(`${describeMatchCount(openCount, mode)} open now`);
+    }
+    // Once per search: more results while scrolling are not announced, as without the filter.
+  }, [openCountSettled, requestKey]);
   const summary =
-    matchCount !== undefined && !error && loadedKey === requestKey
+    matchCount !== undefined &&
+    (!openNowActive || openCount > 0) &&
+    !error &&
+    loadedKey === requestKey
       ? describeResultsSummary({
           count: matchCount,
           mode,
+          openNow: openNowActive ? { count: openCount, more: Boolean(nextCursor) } : undefined,
           hasQuery: Boolean(query || singaporeScope.unitNumber),
           query: [query, singaporeScope.unitNumber].filter(Boolean).join(" "),
           placeName: place?.name ?? singaporeScope.location?.name,
@@ -1650,29 +1764,15 @@ function RawCatalogBrowseGrid({
         />
       ) : null}
       {place ? (
-        <PressableScale
-          accessibilityRole="button"
+        <Chip
+          label={place.name}
           accessibilityLabel={`Showing only ${place.name}. Tap to show everywhere`}
+          leftIcon={<AppSymbol name="nearYou" color={chipInk(true)} size={14} />}
+          selected
+          removable
           onPress={clearPlace}
-          style={{
-            alignItems: "center",
-            alignSelf: "flex-start",
-            backgroundColor: palette.surface,
-            borderColor: palette.orangeControl,
-            borderRadius: 22,
-            borderWidth: 1,
-            flexDirection: "row",
-            gap: spacing[2],
-            minHeight: 44,
-            paddingHorizontal: spacing[3],
-          }}
-        >
-          <AppSymbol name="nearYou" color={palette.orangeText} size={16} />
-          <AppText numberOfLines={1} variant="bodySmall" style={{ flexShrink: 1 }}>
-            {place.name}
-          </AppText>
-          <AppSymbol name="close" color={palette.textMuted} size={14} />
-        </PressableScale>
+          style={{ alignSelf: "flex-start" }}
+        />
       ) : null}
       {offeredPlaces.length > 0 ? (
         <View accessibilityLabel="Places" style={{ gap: spacing[1] }}>
@@ -1688,7 +1788,7 @@ function RawCatalogBrowseGrid({
               style={({ pressed }) => ({
                 alignItems: "center",
                 backgroundColor: pressed ? palette.surfaceRaised : "transparent",
-                borderRadius: 12,
+                borderRadius: radii.md,
                 flexDirection: "row",
                 gap: spacing[2],
                 minHeight: 44,
@@ -1725,68 +1825,72 @@ function RawCatalogBrowseGrid({
           })
         }
       />
-      {/* One rail: the Dishes and Stalls segment, the filters read from the text, the chosen filters,
-          and the location chip. */}
+      {/* One rail: the filters read from the text, the ones chosen in the sheet, the quick ones, then
+          the location action. A quick filter keeps its place when it is switched on, so nothing
+          jumps and all three stay on screen. */}
       <RailScrollView
         horizontal
         testID="search-results-filter-rail"
         showsHorizontalScrollIndicator={false}
-        // Room above and below so a chosen chip's border is not cut by the tabs line above it.
-        style={{ marginHorizontal: -spacing[4], marginTop: spacing[2] }}
+        style={{ marginHorizontal: -spacing[4], marginTop: spacing[1] }}
         contentContainerStyle={{
           alignItems: "center",
           gap: spacing[2],
           paddingHorizontal: spacing[4],
-          paddingVertical: spacing[1],
         }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
-        {isUsingDefaultLocation ? (
-          <Chip
-            label="Use my location"
-            accessibilityLabel="Use my location. Distances are hidden because location is off"
-            leftIcon={<AppSymbol name="location" color={palette.orangeText} size={14} />}
-            onPress={turnOnLocation}
-            testID="search-location-chip"
-          />
-        ) : null}
         <ParsedQueryChips parts={parsed.parts} onRemove={handleRemoveParsedPart} />
-        {filters.map((filter) => (
-          <Chip
-            key={filter}
-            label={filter}
-            accessibilityLabel={`Remove ${filter} filter`}
-            rightIcon={<AppSymbol name="close" color={palette.orangeText} size={14} />}
-            selected
-            onPress={() => handleSelectFilter(filter)}
-          />
-        ))}
-        {openNowOnly ? (
-          <Chip
-            label="Open now"
-            accessibilityLabel="Remove Open now filter"
-            rightIcon={<AppSymbol name="close" color={palette.orangeText} size={14} />}
-            selected
-            onPress={handleToggleOpenNow}
-          />
-        ) : null}
+        {filters
+          .filter((filter) => !quickFilters.includes(filter))
+          .map((filter) => (
+            <Chip
+              key={filter}
+              label={filter}
+              accessibilityLabel={`Remove ${filter} filter`}
+              selected
+              removable
+              onPress={() => handleSelectFilter(filter)}
+            />
+          ))}
         {foodTypes.map((label) => (
           <Chip
             key={`food:${label}`}
             label={label}
             accessibilityLabel={`Remove ${label} filter`}
-            rightIcon={<AppSymbol name="close" color={palette.orangeText} size={14} />}
             selected
+            removable
             onPress={() => handleSelectFoodType(label)}
           />
         ))}
-        {openNowOnly ? null : <Chip label="Open now" onPress={handleToggleOpenNow} />}
-        {quickFilters
-          .filter((filter) => !filters.includes(filter))
-          .map((filter) => (
-            <Chip key={filter} label={filter} onPress={() => handleSelectFilter(filter)} />
-          ))}
+        <Chip
+          label="Open now"
+          accessibilityLabel={openNowOnly ? "Remove Open now filter" : "Open now"}
+          selected={openNowOnly}
+          removable
+          onPress={handleToggleOpenNow}
+        />
+        {quickFilters.map((filter) => (
+          <Chip
+            key={filter}
+            label={filter}
+            accessibilityLabel={filters.includes(filter) ? `Remove ${filter} filter` : filter}
+            selected={filters.includes(filter)}
+            removable
+            onPress={() => handleSelectFilter(filter)}
+          />
+        ))}
+        {isUsingDefaultLocation ? (
+          <Chip
+            label="Use my location"
+            accessibilityLabel="Use my location. Distances are hidden because location is off"
+            tone="action"
+            leftIcon={<AppSymbol name="location" color={chipInk(false, "action")} size={14} />}
+            onPress={turnOnLocation}
+            testID="search-location-chip"
+          />
+        ) : null}
       </RailScrollView>
       <ResultsNotes notes={notes} />
       {openNowFailed ? (
@@ -1891,7 +1995,7 @@ function RawCatalogBrowseGrid({
                   {
                     backgroundColor: palette.surface,
                     borderColor: palette.border,
-                    borderRadius: 18,
+                    borderRadius: radii.lg,
                     borderWidth: 1,
                     color: palette.text,
                     // minHeight, not height: the text must be able to grow with the system font size.
@@ -1937,7 +2041,7 @@ function RawCatalogBrowseGrid({
                     style={{
                       alignItems: "center",
                       backgroundColor: palette.orangeControl,
-                      borderRadius: 9,
+                      borderRadius: radii.pill,
                       height: 18,
                       justifyContent: "center",
                       minWidth: 18,
@@ -2041,6 +2145,7 @@ function RawCatalogBrowseGrid({
               scrollEventThrottle={250}
               onScroll={(event) => {
                 if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
+                if (nothingOpenYet) return;
                 const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
                 if (
                   layoutMeasurement.height > 0 &&
@@ -2052,7 +2157,8 @@ function RawCatalogBrowseGrid({
               }}
               onEndReached={() => {
                 if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
-                  void loadPage(nextCursor, true);
+                  // With nothing open yet the look ahead above decides, so its limit holds.
+                  if (!nothingOpenYet) void loadPage(nextCursor, true);
                 }
               }}
               onEndReachedThreshold={1.5}
@@ -2072,7 +2178,8 @@ function RawCatalogBrowseGrid({
                     />
                   ) : showLoadingGrid ? (
                     <BrowseListLoadingState mode={mode} />
-                  ) : error && retryAvailableAt !== null ? (
+                  ) : /* Nothing was searched, so there is no result to report: the hint above says why. */
+                  showTooShortHint ? null : error && retryAvailableAt !== null ? (
                     // The limiter said slow down: a connection check would not help, and Retry waits.
                     <View style={{ gap: spacing[2] }}>
                       <EmptyState
@@ -2092,7 +2199,34 @@ function RawCatalogBrowseGrid({
                         />
                       </View>
                     </View>
-                  ) : openNowActive && items.length > 0 && rows.length === 0 && !nextCursor ? (
+                  ) : isCheckingOpenNow ? (
+                    <View
+                      accessibilityLiveRegion="polite"
+                      style={{ alignItems: "center", padding: spacing[4] }}
+                    >
+                      <AppText tone="secondary">Checking which stalls are open</AppText>
+                    </View>
+                  ) : nothingOpenYet && nextCursor ? (
+                    // A few pages in and all closed: stop, say so, and let the diner go on.
+                    <View style={{ gap: spacing[2] }}>
+                      <EmptyState
+                        title="Nothing open so far"
+                        body="The closest matches are closed or have no confirmed hours."
+                        ctaLabel="Show closed stalls too"
+                        onPress={handleToggleOpenNow}
+                      />
+                      {loadMoreFailed ? null : (
+                        <View style={{ alignItems: "center" }}>
+                          <Button
+                            label="Check more stalls"
+                            variant="secondary"
+                            fullWidth={false}
+                            onPress={() => setOpenNowLookahead({ key: requestKey, pages: 0 })}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  ) : nothingOpenYet ? (
                     // Every stall found is closed (hours read), which is not "no matches".
                     <EmptyState
                       title="Nothing open right now"
@@ -2134,7 +2268,7 @@ function RawCatalogBrowseGrid({
                       otherMode={
                         otherModeCount &&
                         otherModeCount.mode === otherMode &&
-                        otherModeCount.query === query &&
+                        otherModeCount.key === requestKey &&
                         otherModeCount.count > 0
                           ? { mode: otherMode, count: otherModeCount.count }
                           : undefined

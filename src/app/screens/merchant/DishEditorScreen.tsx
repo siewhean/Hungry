@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { Keyboard, View } from "react-native";
 import { Camera, X } from "@/components/ui/appSymbolIcons";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 
@@ -106,15 +106,21 @@ export function DishEditorScreen() {
   const [dietaryFlags, setDietaryFlags] = useState<DietaryFlag[]>([]);
   const [isAvailable, setIsAvailable] = useState(true);
   const [isFeatured, setIsFeatured] = useState(false);
+  const [savedDish, setSavedDish] = useState<DishDetail | null>(null);
   // A live dish before verification: the database refuses the edit, so the form is read-only.
-  const [isLockedLive, setIsLockedLive] = useState(false);
+  const isLockedLive =
+    savedDish !== null &&
+    isLockedLiveDish(savedDish, isVerificationCurrent(activeOutlet?.verification));
   const [showAllergenCheck, setShowAllergenCheck] = useState(false);
 
+  // By id: an account refresh hands back a new object for the same outlet, and loading again
+  // would replace what the merchant is typing.
+  const outletId = activeOutlet?.id;
   const loadDish = useCallback(async () => {
     setError(null);
     setIsMissing(false);
-    setIsLockedLive(false);
-    if (!activeOutlet) {
+    setSavedDish(null);
+    if (!outletId) {
       setIsLoading(false);
       return;
     }
@@ -123,11 +129,11 @@ export function DishEditorScreen() {
     try {
       // Read through the merchant menu: dishes that are not yet visible to diners
       // (pending verification) are still editable by their owner.
-      const menu = await getHungryService().merchant.getMenu(activeOutlet.id);
+      const menu = await getHungryService().merchant.getMenu(outletId);
       setExistingSections(listMenuSections(menu.map((item) => item.availabilityFlags)));
       setPopularTags(mostUsedTags(menu));
       if (ocrDraftId) {
-        const drafts = await getHungryService().merchant.getOCRDrafts(activeOutlet.id);
+        const drafts = await getHungryService().merchant.getOCRDrafts(outletId);
         const draft = drafts.find((item) => item.id === ocrDraftId);
         if (draft) {
           setName(draft.name);
@@ -161,7 +167,7 @@ export function DishEditorScreen() {
         setDietaryFlags(dish.dietaryFlags ?? []);
         setIsAvailable(!hasAvailabilityFlag(dish.availabilityFlags, "sold_out"));
         setIsFeatured(hasAvailabilityFlag(dish.availabilityFlags, "featured"));
-        setIsLockedLive(isLockedLiveDish(dish, isVerificationCurrent(activeOutlet.verification)));
+        setSavedDish(dish);
       }
     } catch (e) {
       reportError(e, { screen: "DishEditor", action: "load_dish" });
@@ -169,7 +175,7 @@ export function DishEditorScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeOutlet, dishId, ocrDraftId]);
+  }, [outletId, dishId, ocrDraftId]);
 
   useEffect(() => {
     void loadDish();
@@ -190,10 +196,11 @@ export function DishEditorScreen() {
       ]),
     [name, price, description, tags, imageUrl, section, dietaryFlags, isAvailable, isFeatured],
   );
-  // The first snapshot after loading is the saved state; anything else is an unsaved edit.
+  // The first snapshot after loading is the saved state; anything else is an unsaved edit. A
+  // failed load has no saved state yet: Retry brings it.
   useEffect(() => {
-    if (!isLoading && savedSnapshot === null) setSavedSnapshot(formSnapshot);
-  }, [formSnapshot, isLoading, savedSnapshot]);
+    if (!isLoading && !error && savedSnapshot === null) setSavedSnapshot(formSnapshot);
+  }, [error, formSnapshot, isLoading, savedSnapshot]);
   const isDirty = savedSnapshot !== null && savedSnapshot !== formSnapshot && !isSaving;
   const leaveEditor = useCallback(() => navigation.goBack(), [navigation]);
   const confirmLeave = useUnsavedChangesGuard(isDirty, leaveEditor, showAlert);
@@ -210,6 +217,7 @@ export function DishEditorScreen() {
     setFieldErrors(nextErrors);
     if (nextErrors.name || parsedPrice === null) return;
 
+    Keyboard.dismiss();
     setIsSaving(true);
     try {
       const trimmedImageUrl = imageUrl.trim();
@@ -393,7 +401,8 @@ export function DishEditorScreen() {
         ) : null}
 
         <View
-          pointerEvents={isLockedLive ? "none" : "auto"}
+          // Saving sends the form as it is now; a change made meanwhile would be lost.
+          pointerEvents={isLockedLive || isSaving ? "none" : "auto"}
           accessibilityElementsHidden={isLockedLive}
           importantForAccessibility={isLockedLive ? "no-hide-descendants" : "auto"}
           style={{ gap: spacing[5], opacity: isLockedLive ? 0.6 : 1 }}

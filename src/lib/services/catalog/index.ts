@@ -641,10 +641,7 @@ function parseTasteVectorField(value: unknown): TasteVector | undefined {
   return undefined;
 }
 
-async function hydrateDishTasteVectors(
-  cards: CatalogRawDishCard[],
-  signal?: AbortSignal,
-): Promise<CatalogRawDishCard[]> {
+async function hydrateDishTasteVectors(cards: CatalogRawDishCard[]): Promise<CatalogRawDishCard[]> {
   if (!isSupabaseConfigured() || cards.length === 0) return cards;
   const missingIds = cards
     .filter((card) => !card.tasteVector && card.id)
@@ -653,11 +650,7 @@ async function hydrateDishTasteVectors(
   if (missingIds.length === 0) return cards;
 
   try {
-    const rows = await callRawRpc(
-      "get_dish_taste_vectors_batch",
-      { p_dish_ids: missingIds },
-      signal,
-    );
+    const rows = await callRawRpc("get_dish_taste_vectors_batch", { p_dish_ids: missingIds });
     if (!Array.isArray(rows) || rows.length === 0) return cards;
     const byId = new Map<
       string,
@@ -683,6 +676,27 @@ async function hydrateDishTasteVectors(
     // Non-fatal: older backends without get_dish_taste_vectors_batch continue working cleanly.
     return cards;
   }
+}
+
+/** The one vectors read of each page object, kept as long as the page itself is. */
+const tasteVectorReads = new WeakMap<object, Promise<CatalogPage<CatalogRawDishCard>>>();
+
+/**
+ * The same page with its dishes' taste vectors, or as it was when they cannot be read. Never
+ * rejects. A page asks once, however many callers want it.
+ */
+export function withDishTasteVectors(
+  page: CatalogPage<CatalogRawDishCard>,
+): Promise<CatalogPage<CatalogRawDishCard>> {
+  if (page.releaseId === CATALOG_OFFLINE_RELEASE_ID) return Promise.resolve(page);
+  let read = tasteVectorReads.get(page);
+  if (!read) {
+    read = hydrateDishTasteVectors(page.items).then((items) =>
+      items === page.items ? page : { ...page, items },
+    );
+    tasteVectorReads.set(page, read);
+  }
+  return read;
 }
 
 function mapDishCard(value: unknown, sourceRpc: ServerFilteredCardImageRpc): CatalogRawDishCard {
@@ -954,6 +968,11 @@ export interface CatalogReadOptions {
    * signal shares (the results page) keeps going for that caller.
    */
   signal?: AbortSignal;
+  /**
+   * listDishes only: "later" returns the page without waiting for its dishes' taste vectors (a
+   * second request), for callers that do not rank by them. withDishTasteVectors adds them.
+   */
+  tasteVectors?: "later";
 }
 
 async function callRawRpc<T>(
@@ -1208,19 +1227,20 @@ export const catalogRawService = {
   ): Promise<CatalogPage<CatalogRawDishCard>> {
     const args = withFoodKeywords(normaliseRequest(request), request);
     const key = catalogRequestKey("dishes", args);
-    return readPage(
+    const page = await readPage(
       key,
       PAGE_TTL_MS,
       request.cursor,
-      async (signal) => {
-        const page = mapPage(await callRawRpc("catalog_raw_dishes_page", args, signal), (item) =>
+      async (signal) =>
+        mapPage(await callRawRpc("catalog_raw_dishes_page", args, signal), (item) =>
           mapDishCard(item, "catalog_raw_dishes_page"),
-        );
-        const hydratedItems = await hydrateDishTasteVectors(page.items, signal);
-        return hydratedItems === page.items ? page : { ...page, items: hydratedItems };
-      },
+        ),
       options.signal,
     );
+    if (options.tasteVectors === "later") return page;
+    const withVectors = await withDishTasteVectors(page);
+    throwIfRequestAborted(options.signal);
+    return withVectors;
   },
 
   async listVenues(

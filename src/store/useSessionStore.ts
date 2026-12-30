@@ -50,9 +50,10 @@ interface SessionState {
    */
   onboardingCompletionPending: boolean;
   /**
-   * Persisted: Welcome's "Sign in" was tapped and nobody has signed in yet. Onboarding is not
-   * marked done; a relaunch returns to Login, and the account decides after sign-in whether
-   * onboarding runs (an existing account goes Home, a new one goes through it).
+   * Persisted: Welcome's "Sign in" was tapped, or an account signed out here, and nobody has
+   * signed in since. Onboarding is not marked done; a relaunch returns to Login, and the account
+   * decides after sign-in whether onboarding runs (an existing account goes Home, a new one goes
+   * through it).
    */
   returningAccountIntent: boolean;
   authenticatedUserId?: string | null;
@@ -168,7 +169,7 @@ function syncProfileForAuthState(isAuthenticated: boolean, userId?: string | nul
   getProfileStoreState().syncProfile(isAuthenticated, userId);
 }
 
-function clearAccountScopedStores(): void {
+function clearAccountScopedStores(options?: { keepGuestSnapshot?: boolean }): void {
   const { useMutationOutboxStore } =
     require("./useMutationOutboxStore") as typeof import("./useMutationOutboxStore");
   useMutationOutboxStore.getState().clear();
@@ -241,6 +242,10 @@ function clearAccountScopedStores(): void {
   const { clearReviewFeedWarmCache } =
     require("@/features/review/warmReviewFeed") as typeof import("@/features/review/warmReviewFeed");
   clearReviewFeedWarmCache();
+  const snapshotCache =
+    require("@/features/discover/discoverSnapshotCache") as typeof import("@/features/discover/discoverSnapshotCache");
+  if (options?.keepGuestSnapshot) void snapshotCache.clearAccountDiscoverSnapshot();
+  else snapshotCache.clearDiscoverSnapshotCache();
 }
 
 function clearAuthenticatedProfile(): void {
@@ -611,14 +616,15 @@ export const useSessionStore = create<SessionState>()(
         set({ passwordRecoveryInProgress }),
       signOut: () => {
         const profileId = getSafeProfileId();
-        const { hasCompletedOnboarding, hasSkippedTasteQuiz, authNotice }: SessionState =
-          useSessionStore.getState();
+        const { authNotice }: SessionState = useSessionStore.getState();
         const isSupabase = getConfiguredDataSource() === "supabase";
         set({
           ...initialState,
           isAuthReady: true,
-          hasCompletedOnboarding,
-          hasSkippedTasteQuiz,
+          // Onboarding belongs to the account, not to the phone: the next person to sign up here
+          // still goes through it. This intent opens Login, and an account that has onboarded
+          // goes Home from there (as after Welcome's "Sign in").
+          returningAccountIntent: true,
           authNotice,
           signOutPending: isSupabase,
         });
@@ -781,7 +787,8 @@ export const useSessionStore = create<SessionState>()(
         const preferences = usePreferenceV3Store.getState();
         const keepGuestPreferences =
           !currentlyAuthenticated && preferences.ownerUserId === "guest-user";
-        clearAccountScopedStores();
+        // Saved Home results carry their owner: with nobody signed in, a guest's copy stays.
+        clearAccountScopedStores({ keepGuestSnapshot: !currentlyAuthenticated });
         if (keepGuestPreferences) {
           usePreferenceV3Store.setState({
             ownerUserId: preferences.ownerUserId,

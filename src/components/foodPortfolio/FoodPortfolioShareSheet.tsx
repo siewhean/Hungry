@@ -182,13 +182,14 @@ function FoodPortfolioShareStudio({
   card: FoodPortfolioCardData;
   onClose: () => void;
 }) {
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const captureRef = useRef<View>(null);
   const [settled, setSettled] = useState(false);
   const [waitOver, setWaitOver] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [failed, setFailed] = useState(false);
   const heading = card.kind === "rank" ? "Share your rank" : "Share your Food Portfolio";
   const previewWidth = Math.max(
     Math.min(windowWidth - spacing[8] * 2, (windowHeight * 0.6 * 1080) / 1920),
@@ -209,6 +210,7 @@ function FoodPortfolioShareStudio({
   const share = useCallback(async () => {
     if (sharing) return;
     setSharing(true);
+    setFailed(false);
     try {
       const result = await shareCardImage(captureRef.current, {
         ...FOOD_PORTFOLIO_CARD_SIZE,
@@ -224,6 +226,7 @@ function FoodPortfolioShareStudio({
       });
     } catch (error) {
       reportError(error, { screen: "FoodPortfolioShareSheet", action: "share_card" });
+      setFailed(true);
     } finally {
       setSharing(false);
     }
@@ -264,13 +267,23 @@ function FoodPortfolioShareStudio({
               ? `Rank card: ${card.rank?.headline ?? ""} ${card.rank?.periodLabel ?? ""}`
               : `Food Portfolio card for ${card.ownerName}`
           }
-          style={{ borderRadius: 16, overflow: "hidden" }}
+          style={{ borderRadius: radii.lg, overflow: "hidden" }}
         >
           <FoodPortfolioShareCard card={card} width={previewWidth} testID="food-portfolio-card" />
         </View>
       </View>
 
-      <View style={{ paddingHorizontal: spacing[4] }}>
+      <View style={{ gap: spacing[2], paddingHorizontal: spacing[4] }}>
+        {/* In the sheet, not a toast: a toast would sit under this full-screen modal. */}
+        {failed ? (
+          <AppText
+            variant="bodySmall"
+            accessibilityLiveRegion="polite"
+            style={{ color: palette.errorText, textAlign: "center" }}
+          >
+            Couldn&apos;t share that. Try again.
+          </AppText>
+        ) : null}
         <Button
           testID="food-portfolio-share-button"
           label={ready ? "Share" : "Getting your photos ready"}

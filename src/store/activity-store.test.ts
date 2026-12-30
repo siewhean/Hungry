@@ -240,6 +240,38 @@ test("mark all read clears server and local unread; if the server call fails the
   resetServiceProvider();
 });
 
+test("Read all with no connection leaves the updates unread, not only when the list can be read again", async () => {
+  let online = true;
+  const offline = () => {
+    if (!online) throw new Error("offline");
+  };
+  installServer({
+    listActivityEvents: async () => {
+      offline();
+      return [event("a"), event("b", { readAt: "2026-10-22T01:00:00.000Z" })];
+    },
+    markAllActivityRead: async () => offline(),
+  });
+  await useActivityStore.getState().fetchActivityEvents();
+  online = false;
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    await useActivityStore.getState().markAllActivityRead();
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(
+    useActivityStore.getState().dbActivityEvents.map((update) => [update.id, update.unread]),
+    [
+      ["a", true],
+      ["b", false],
+    ],
+  );
+  assert.equal(toast()?.tone, "error");
+  resetServiceProvider();
+});
+
 test("mock mode never calls the server", async () => {
   await useActivityStore.getState().fetchActivityEvents();
   await useActivityStore.getState().fetchMoreActivityEvents();

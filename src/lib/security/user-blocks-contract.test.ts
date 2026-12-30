@@ -121,7 +121,7 @@ test("comment sheet and activity post react to blocks; sign-out clears local fil
   assert.match(helper, /export function clearCommunitySafetySessionState\(\)/);
   assert.match(
     session,
-    /function clearAccountScopedStores\(\)[\s\S]*?clearCommunitySafetySessionState\(\);/,
+    /function clearAccountScopedStores\([^)]*\)[\s\S]*?clearCommunitySafetySessionState\(\);/,
   );
 });
 

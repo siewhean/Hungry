@@ -249,6 +249,9 @@ test("ONB-6: the signed-out flow runs Welcome to sign-up and keeps the answers",
   useSessionStore.getState().completeOnboarding(false);
   assert.equal(events("onboarding_completed").length, 0);
   const auth = await renderScreen(OnboardingAuthScreen as never, { name: "OnboardingAuth" });
+  // There is no profile privacy setting, so the page must not promise one.
+  assert.match(auth.text(), /the lists you make public\./);
+  assert.doesNotMatch(auth.text(), /change this in Settings/);
   const [name, email, password] = inputs();
   await auth.type(name, "Mei");
   await auth.type(email, "mei.new@example.sg");

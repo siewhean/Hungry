@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { View } from "react-native";
 
@@ -12,6 +12,7 @@ import {
   DEFAULT_ADAPTIVE_CONFIG,
   selectNextAdaptiveDish,
   updateAdaptiveState,
+  type AdaptiveUserState,
   type SwipeAction,
 } from "@/lib/ai/adaptiveTasteEngine";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -33,6 +34,18 @@ export function AdaptiveTasteQuizScreen() {
   const [startingAccount] = useState(accountId);
   const canAnswer = isSignedIn && accountId === startingAccount;
   const [completed, setCompleted] = useState(false);
+  // The finished quiz stays here until the account has it, so a failed save can be tried again.
+  const [finished, setFinished] = useState<{
+    state: AdaptiveUserState;
+    status: "saving" | "failed";
+  }>();
+  const isMounted = useRef(true);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
   const [state, setState] = useState(() =>
     createInitialAdaptiveState(profile.tasteVector, QUIZ_CONFIG),
   );
@@ -52,6 +65,30 @@ export function AdaptiveTasteQuizScreen() {
         : null,
     [dishPool, itemNumber, profile.dietaryPreferences, state],
   );
+
+  const save = async (result: AdaptiveUserState) => {
+    setFinished({ state: result, status: "saving" });
+    const vector = adaptiveStateToTasteVector(result);
+    const isSaved = await useProfileStore.getState().setTasteVector(vector);
+    // Another account signed in meanwhile: these answers are not theirs.
+    if (useSessionStore.getState().authenticatedUserId !== startingAccount) return;
+    if (!isSaved) {
+      if (isMounted.current) setFinished({ state: result, status: "failed" });
+      return;
+    }
+    useSessionStore.getState().setSkippedTasteQuiz(false);
+    recordQuizResponse(
+      {
+        flowMode: "profile",
+        method: "adaptive_v2",
+        actions: result.history.map(({ dishId, action: choice }) => ({ dishId, choice })),
+        tasteSkipped: false,
+      },
+      vector,
+    );
+    useUIStore.getState().showToast({ message: "Taste profile updated.", tone: "success" });
+    if (isMounted.current) navigation.goBack();
+  };
 
   const answer = (action: SwipeAction) => {
     if (!selection || !canAnswer || answered.current.has(selection.dish.id)) return;
@@ -74,24 +111,29 @@ export function AdaptiveTasteQuizScreen() {
       });
     if (remaining) return;
     if (next.updateCount >= MIN_DIRECTIONAL_ANSWERS) {
-      const vector = adaptiveStateToTasteVector(next);
-      useProfileStore.getState().setTasteVector(vector);
-      useSessionStore.getState().setSkippedTasteQuiz(false);
-      recordQuizResponse(
-        {
-          flowMode: "profile",
-          method: "adaptive_v2",
-          actions: next.history.map(({ dishId, action: choice }) => ({ dishId, choice })),
-          tasteSkipped: false,
-        },
-        vector,
-      );
-      useUIStore.getState().showToast({ message: "Taste profile updated.", tone: "success" });
-      navigation.goBack();
+      void save(next);
       return;
     }
     setCompleted(true);
   };
+
+  if (finished && canAnswer) {
+    return (
+      <Screen title="Taste quiz">
+        {finished.status === "saving" ? (
+          <AppText accessibilityLiveRegion="polite">Saving your answers...</AppText>
+        ) : (
+          <EmptyState
+            kind="error"
+            title="Couldn't save your answers"
+            body="Your answers are still here. Check your connection and try again."
+            ctaLabel="Try again"
+            onPress={() => void save(finished.state)}
+          />
+        )}
+      </Screen>
+    );
+  }
 
   if (!selection || !canAnswer || completed) {
     return (

@@ -9,6 +9,7 @@ import { buildBiteLabel, formatBiteDistance } from "@/features/discover/biteLabe
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
 import type { Bite } from "@/lib/services/types";
 import { useHungryTheme } from "@/theme";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 interface TrendingListProps {
   title: string;
@@ -173,7 +174,7 @@ export function TrendingList({
                 <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
                   {bite.rating > 0 ? (
                     <View style={{ alignItems: "center", flexDirection: "row", gap: 2 }}>
-                      <AppSymbol name="rating" size={12} color={palette.ratingStar} />
+                      <RatingStar size={12} />
                       <AppText variant="micro">{bite.rating.toFixed(1)}</AppText>
                     </View>
                   ) : null}

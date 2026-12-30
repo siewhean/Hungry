@@ -74,8 +74,11 @@ export async function openTrustedMapsUrl(url: string): Promise<void> {
   }
 }
 
-/** Opens a WhatsApp (wa.me) or Telegram (t.me/share) share link; any other host is refused. */
-export async function openTrustedMessagingShareUrl(url: string): Promise<void> {
+/**
+ * Opens a WhatsApp (wa.me) or Telegram (t.me/share) share link; any other host is refused.
+ * False when the app did not open (the person was told).
+ */
+export async function openTrustedMessagingShareUrl(url: string): Promise<boolean> {
   try {
     const parsed = parseUrl(url);
     if (
@@ -85,8 +88,10 @@ export async function openTrustedMessagingShareUrl(url: string): Promise<void> {
       throw new Error("Blocked non-allowlisted messaging host.");
     }
     await Linking.openURL(url);
+    return true;
   } catch {
     Alert.alert("Couldn't open the app", "Check that the app is installed, then try again.");
+    return false;
   }
 }
 

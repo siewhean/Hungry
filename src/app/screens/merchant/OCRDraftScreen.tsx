@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from "react";
-import { View, StyleSheet } from "react-native";
+import { View, StyleSheet, type ViewStyle } from "react-native";
 import { Check, Edit2, RefreshCw, X } from "@/components/ui/appSymbolIcons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -8,11 +8,10 @@ import {
   AccessibleImage,
   AppText,
   Button,
-  ChipGroup,
   EmptyState,
   Screen,
   Skeleton,
-  StatusChip,
+  Badge,
 } from "@/components/ui";
 import { useHungryTheme } from "@/theme";
 import { useMerchantStore, getActiveOutlet } from "@/store/useMerchantStore";
@@ -26,6 +25,12 @@ type NavigationProp = NativeStackNavigationProp<MerchantTabParamList, "OCRDrafts
 
 export function OCRDraftScreen() {
   const { componentRadii, palette, spacing } = useHungryTheme();
+  const tagRow: ViewStyle = {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing[1],
+    marginBottom: spacing[3],
+  };
   const navigation = useNavigation<NavigationProp>();
   const activeOutlet = useMerchantStore(getActiveOutlet);
   const { showAlert, dialog } = useMerchantDialog();
@@ -246,7 +251,7 @@ export function OCRDraftScreen() {
                     </AppText>
                   ) : null}
                 </View>
-                <StatusChip
+                <Badge
                   label={`${Math.round(draft.confidence * 100)}% match`}
                   tone={draft.confidence > 0.8 ? "success" : "warning"}
                 />
@@ -270,22 +275,19 @@ export function OCRDraftScreen() {
               ) : null}
 
               {draft.suggestedTasteTags && draft.suggestedTasteTags.length > 0 && (
-                <ChipGroup
-                  options={draft.suggestedTasteTags
-                    .slice(0, 4)
-                    .map((tag) => ({ id: tag, label: tag }))}
-                  style={{ marginBottom: spacing[3] }}
-                />
+                <View style={tagRow}>
+                  {draft.suggestedTasteTags.slice(0, 4).map((tag) => (
+                    <Badge key={tag} label={tag} />
+                  ))}
+                </View>
               )}
 
               {draft.suggestedDietaryTags && draft.suggestedDietaryTags.length > 0 && (
-                <ChipGroup
-                  options={draft.suggestedDietaryTags.slice(0, 4).map((tag) => ({
-                    id: tag,
-                    label: tag.replace(/_/g, "-"),
-                  }))}
-                  style={{ marginBottom: spacing[3] }}
-                />
+                <View style={tagRow}>
+                  {draft.suggestedDietaryTags.slice(0, 4).map((tag) => (
+                    <Badge key={tag} label={tag.replace(/_/g, "-")} />
+                  ))}
+                </View>
               )}
 
               <Button

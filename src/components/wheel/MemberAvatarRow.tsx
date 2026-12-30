@@ -41,7 +41,7 @@ export function MemberAvatarRow({ members, maxVisible = 8 }: Props) {
             variant="micro"
             style={{
               color: member.isHost ? palette.textOnDark : palette.text,
-              fontFamily: "Nunito_700Bold",
+              fontWeight: "700",
             }}
           >
             {member.displayName.slice(0, 2).toUpperCase()}

@@ -1,29 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { buildCoverPhotos, pickCoverDishIds } from "@/features/saved/savedCovers";
+import { buildCoverPhotos, pickCoverDishIds, type CoverItem } from "@/features/saved/savedCovers";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { usePortfolioStore } from "@/store/usePortfolioStore";
 
+type ItemsByList = Readonly<Record<string, readonly CoverItem[] | undefined>>;
+
 /**
- * Cover photos for a set of lists: the items of every list in one read, then one `getItemDetails`
- * for the photos of their first dishes. Reads the server, not the local catalog cache, which is
- * empty for most dishes in production. A failed read leaves the covers empty (the tile shows its
- * placeholder) and is reported.
+ * Cover photos for lists whose items are already loaded: one `getItemDetails` for the photos of
+ * their dishes. Reads the server, not the local catalog cache, which is empty for most
+ * dishes in production. A failed read leaves the covers empty (the tile shows its placeholder)
+ * and is reported.
  */
-export function useListCovers(listIds: readonly string[]): ReadonlyMap<string, string[]> {
-  const itemsByList = usePortfolioStore((state) => state.items);
-  const loadItemsForPortfolios = usePortfolioStore((state) => state.loadItemsForPortfolios);
+export function useItemCovers(
+  listIds: readonly string[],
+  itemsByList: ItemsByList,
+): ReadonlyMap<string, string[]> {
   const key = listIds.join(",");
   const [images, setImages] = useState<ReadonlyMap<string, string>>(new Map());
-
-  // Items of all lists, in one batched read.
-  useEffect(() => {
-    if (key === "") return;
-    loadItemsForPortfolios(key.split(",")).catch((error: unknown) =>
-      reportError(error, { screen: "Favourites", action: "load_list_items" }),
-    );
-  }, [key, loadItemsForPortfolios]);
 
   const picked = useMemo(
     () => pickCoverDishIds(listIds, itemsByList),
@@ -53,4 +48,20 @@ export function useListCovers(listIds: readonly string[]): ReadonlyMap<string, s
   }, [dishKey]);
 
   return useMemo(() => buildCoverPhotos(picked.perList, images), [images, picked.perList]);
+}
+
+/** Cover photos for portfolios: the items of every list in one read, then their photos. */
+export function useListCovers(listIds: readonly string[]): ReadonlyMap<string, string[]> {
+  const itemsByList = usePortfolioStore((state) => state.items);
+  const loadItemsForPortfolios = usePortfolioStore((state) => state.loadItemsForPortfolios);
+  const key = listIds.join(",");
+
+  useEffect(() => {
+    if (key === "") return;
+    loadItemsForPortfolios(key.split(",")).catch((error: unknown) =>
+      reportError(error, { screen: "Favourites", action: "load_list_items" }),
+    );
+  }, [key, loadItemsForPortfolios]);
+
+  return useItemCovers(listIds, itemsByList);
 }

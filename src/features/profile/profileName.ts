@@ -28,10 +28,19 @@ export function isReservedDisplayName(name: string): boolean {
   );
 }
 
+// Characters that draw nothing: spaces, controls, zero-width and direction marks, lone combining
+// marks, the Hangul fillers and the blank Braille cell.
+const INVISIBLE_CHARACTERS = /\s|\p{Cc}|\p{Cf}|\p{M}|\u115F|\u1160|\u2800|\u3164|\uFFA0/gu;
+
+/** The characters of a text that a person can see, one entry per character (an emoji is one). */
+export function visibleCharacters(text: string): string[] {
+  return Array.from(text.replace(INVISIBLE_CHARACTERS, ""));
+}
+
 /** The error to show for a display name, or undefined when it is fine to save. */
 export function validateDisplayName(name: string): string | undefined {
   const trimmed = name.trim();
-  if (!trimmed) return "Enter a display name.";
+  if (visibleCharacters(trimmed).length === 0) return "Enter a display name.";
   if (trimmed.length > PROFILE_DISPLAY_NAME_MAX_LENGTH) {
     return `Use ${PROFILE_DISPLAY_NAME_MAX_LENGTH} characters or fewer.`;
   }

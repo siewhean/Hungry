@@ -51,7 +51,7 @@ export function WheelHomeScreen({ navigation, route }: Props) {
         undefined,
         useProfileStore.getState().profile.dietaryPreferences,
       );
-      navigation.replace("WheelLobby", { partyId: party.id });
+      navigation.replace("WheelLobby", { partyId: party.id, fill: route.params?.fill });
     } catch (error) {
       reportError(error, { screen: "WheelHome", action: "create_party" });
       setCreateError(
@@ -78,7 +78,13 @@ export function WheelHomeScreen({ navigation, route }: Props) {
     setJoinError("");
     setJoining(true);
     try {
-      await joinParty(joinCode.trim(), joinName.trim());
+      // The guest's dietary needs count for the group too, like the host's above.
+      await joinParty(
+        joinCode.trim(),
+        joinName.trim(),
+        undefined,
+        useProfileStore.getState().profile.dietaryPreferences,
+      );
       const party = useWheelStore.getState().party;
       if (!party) {
         setJoinError("Party not found. Double-check the code.");
@@ -222,7 +228,7 @@ export function WheelHomeScreen({ navigation, route }: Props) {
                 style={{
                   width: 44,
                   height: 44,
-                  borderRadius: 22,
+                  borderRadius: radii.pill,
                   backgroundColor: palette.inverseSurfaceSubtle,
                   alignItems: "center",
                   justifyContent: "center",

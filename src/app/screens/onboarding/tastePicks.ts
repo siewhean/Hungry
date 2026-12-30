@@ -61,9 +61,26 @@ function poolKey(count: number): string {
   ]);
 }
 
+const seenDishes = new Map<string, DishDetail>();
+
+/**
+ * Every dish a pool has offered in this run that fits the diet, also those the budget (asked
+ * after the hearts) left out of the current pool.
+ */
+export function getSeenOnboardingDishes(): DishDetail[] {
+  return buildResultPicks({
+    ranked: [...seenDishes.values()],
+    popular: [],
+    count: seenDishes.size,
+    dietaryFlags: useProfileStore.getState().profile.dietaryPreferences,
+    maxDishBudget: undefined,
+  }).map(({ dish }) => dish);
+}
+
 /** Forgets the shared pool (used when the person starts over, and by tests). */
 export function clearOnboardingDishPool(): void {
   cached = null;
+  seenDishes.clear();
 }
 
 /**
@@ -112,8 +129,11 @@ export function loadOnboardingDishPool(
     }).map((pick) => pick.dish);
   })();
   cached = { key, promise };
-  promise.catch(() => {
-    if (cached?.promise === promise) cached = null;
-  });
+  promise.then(
+    (dishes) => dishes.forEach((dish) => seenDishes.set(dish.id, dish)),
+    () => {
+      if (cached?.promise === promise) cached = null;
+    },
+  );
   return promise;
 }

@@ -309,6 +309,15 @@ test("the summary names the place instead of a radius (SEARCH-X2, SEARCH-12)", (
     "24 stalls at Maxwell Food Centre",
   );
   assert.equal(describeResultsSummary({ ...base, hasQuery: true }), "24 stalls");
+  // Open now counts the open ones, not every match; "+" while pages are left to check.
+  assert.equal(
+    describeResultsSummary({ ...base, openNow: { count: 3, more: true } }),
+    "3+ stalls open now within 3 km",
+  );
+  assert.equal(
+    describeResultsSummary({ ...base, openNow: { count: 1, more: false } }),
+    "1 stall open now within 3 km",
+  );
   // The summary echoes the typed text (SR4-25).
   assert.equal(
     describeResultsSummary({ ...base, hasQuery: true, query: "laksa" }),

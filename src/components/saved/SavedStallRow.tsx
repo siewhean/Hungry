@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/components/ui";
+import { getShortOpenLabel } from "@/features/discover/homeStalls";
 import { useHungryTheme } from "@/theme";
 import type { VenueSummary } from "@/types/domain";
 
@@ -18,7 +19,7 @@ type Props = {
 
 /** The stall's logo in a round tile, or the storefront mark when it has none. */
 function StallLogo({ uri }: { uri?: string }) {
-  const { palette } = useHungryTheme();
+  const { palette, radii } = useHungryTheme();
   const [failed, setFailed] = useState(false);
   return (
     <View
@@ -26,7 +27,7 @@ function StallLogo({ uri }: { uri?: string }) {
       style={{
         alignItems: "center",
         backgroundColor: palette.bgSoft,
-        borderRadius: 28,
+        borderRadius: radii.pill,
         height: 56,
         justifyContent: "center",
         overflow: "hidden",
@@ -58,6 +59,8 @@ export function SavedStallRow({
   onRemove,
 }: Props) {
   const { palette, spacing } = useHungryTheme();
+  // From the stall's hours, as on its page: the stored flag goes stale.
+  const openLabel = getShortOpenLabel(venue);
   const place = [venue.unitNumber?.trim(), venue.buildingName].filter(Boolean).join(" · ");
   return (
     <View
@@ -87,12 +90,19 @@ export function SavedStallRow({
               {place}
             </AppText>
           ) : null}
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+          <View
+            style={{
+              alignItems: "center",
+              columnGap: spacing[3],
+              flexDirection: "row",
+              flexWrap: "wrap",
+            }}
+          >
             <AppText
               variant="bodySmallBold"
-              style={{ color: venue.isOpen ? palette.success : palette.textMuted }}
+              style={{ color: openLabel?.open ? palette.success : palette.textMuted }}
             >
-              {venue.isOpen ? "Open now" : "Closed"}
+              {openLabel?.text ?? "Hours not confirmed"}
             </AppText>
             {distanceLabel ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>

@@ -12,6 +12,25 @@ export const NEUTRAL_TASTE_VECTOR: TasteVector = {
 
 export const MIN_ONBOARDING_TASTE_SIGNALS = 3;
 
+let lastSeed: { base: TasteVector; seeded: TasteVector } | null = null;
+
+/**
+ * The vector to seed from. Back from the picks and on again seeds a second time; starting from
+ * the already seeded vector would count every heart and pass twice, so while the profile still
+ * holds that result, the vector it was made from is used again.
+ */
+export function onboardingSeedBase(current: TasteVector): TasteVector {
+  const seeded = lastSeed?.seeded;
+  const unchanged =
+    seeded !== undefined &&
+    (Object.keys(current) as (keyof TasteVector)[]).every((key) => current[key] === seeded[key]);
+  return unchanged && lastSeed ? lastSeed.base : current;
+}
+
+export function rememberOnboardingSeed(base: TasteVector, seeded: TasteVector): void {
+  lastSeed = { base, seeded };
+}
+
 export interface OnboardingTasteSeedResult {
   tasteVector: TasteVector;
   signalCount: number;

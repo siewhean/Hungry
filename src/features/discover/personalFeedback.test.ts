@@ -7,6 +7,8 @@ import {
   activeMutedFoodTypes,
   applyFeedbackToBites,
   applySessionShift,
+  isMutedBite,
+  MUTE_FOOD_TYPE_MS,
   SESSION_ACTION_LIMIT,
   SESSION_SHIFT_MAX,
   SESSION_WINDOW_MS,
@@ -178,4 +180,52 @@ test("a match percentage needs a trusted profile and confident dish tags", () =>
   assert.equal(shouldShowMatchPercent({ profileTrusted: true }), true);
   assert.equal(shouldShowMatchPercent({ profileTrusted: true, dishConfidence: 0.69 }), false);
   assert.equal(shouldShowMatchPercent({ profileTrusted: false, dishConfidence: 1 }), false);
+});
+
+test("a catalogue dish the feed does not know is muted by its own food type", () => {
+  const rail = applyFeedbackToBites([{ ...bite("a"), foodTypeTag: "Laksa" }, bite("b")], {
+    dismissedDishIds: new Set(),
+    mutedFoodTypes: new Set(["laksa"]),
+    foodTypeOf: () => undefined,
+  });
+  assert.deepEqual(
+    rail.map((item) => item.dishId),
+    ["b", "a"],
+  );
+});
+
+test("with no time given, both the visit and the muted foods go by the clock now", () => {
+  const now = Date.now();
+  const dishes = lookup({ hot: { tasteVector: SPICY_DISH } });
+  const fresh = sessionShift([{ dishId: "hot", kind: "open", at: now - 1_000 }], MILD_FAN, dishes);
+  const old = sessionShift(
+    [{ dishId: "hot", kind: "open", at: now - SESSION_WINDOW_MS - 60_000 }],
+    MILD_FAN,
+    dishes,
+  );
+  assert.ok(fresh.spicy > 0);
+  assert.equal(old.spicy, 0);
+  assert.deepEqual(
+    activeMutedFoodTypes([
+      { foodType: "laksa", until: now + 60_000 },
+      { foodType: "satay", until: now - 60_000 },
+    ]).map((item) => item.foodType),
+    ["laksa"],
+  );
+});
+
+test("isMutedBite trusts the feed's food type first, then the card's own", () => {
+  const card = { ...bite("a"), foodTypeTag: "Laksa" } as Bite;
+  const muted = new Set(["laksa"]);
+  assert.equal(isMutedBite(card, { mutedFoodTypes: muted, foodTypeOf: () => undefined }), true);
+  assert.equal(isMutedBite(card, { mutedFoodTypes: muted, foodTypeOf: () => "satay" }), false);
+  assert.equal(
+    isMutedBite(bite("b"), { mutedFoodTypes: muted, foodTypeOf: () => undefined }),
+    false,
+    "a dish with no known food type is never muted",
+  );
+});
+
+test("Show less of this food lasts 30 days", () => {
+  assert.equal(MUTE_FOOD_TYPE_MS, 30 * 24 * 60 * 60 * 1000);
 });

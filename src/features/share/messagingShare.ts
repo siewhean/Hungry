@@ -27,9 +27,9 @@ export function buildTelegramShareUrl(message: string, url: string) {
 export async function shareLink(target: ShareTarget, channel: ShareChannel) {
   const url = withShareSource(target.url, channel);
   if (channel === "whatsapp") {
-    await openTrustedMessagingShareUrl(buildWhatsAppShareUrl(target.message, url));
+    if (!(await openTrustedMessagingShareUrl(buildWhatsAppShareUrl(target.message, url)))) return;
   } else if (channel === "telegram") {
-    await openTrustedMessagingShareUrl(buildTelegramShareUrl(target.message, url));
+    if (!(await openTrustedMessagingShareUrl(buildTelegramShareUrl(target.message, url)))) return;
   } else {
     // iOS shows `url` as its own item, so the link goes there only; Android has no `url`.
     const result = await Share.share(

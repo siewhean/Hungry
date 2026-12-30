@@ -50,7 +50,12 @@ test("the promotion card's two badges share one wrapping row", () => {
 test("no typed × or ★ glyphs: symbols instead", () => {
   const results = read("src/app/screens/search/SearchResultsScreen.tsx");
   assert.doesNotMatch(results, /×/);
-  assert.match(results, /rightIcon=\{<AppSymbol name="close"/);
+  // A chosen filter's chip draws the close symbol itself.
+  assert.match(results, /<Chip[\s\S]{0,200}selected\s*removable/);
+  const chip = read("src/components/ui/Chip.tsx");
+  assert.doesNotMatch(chip, /×/);
+  assert.match(chip, /<AppSymbol name="close"/);
+  assert.doesNotMatch(read("src/app/screens/profile/TastePaletteScreen.tsx"), /×/);
   const preview = read("src/features/post/components/LivePreviewSheet.tsx");
   assert.doesNotMatch(preview, /★/);
   assert.match(preview, /accessibilityLabel=\{`Rated \$\{rating\} out of 5`\}/);

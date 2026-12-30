@@ -62,10 +62,12 @@ interface PortfolioState {
   deleteItem: (id: string, portfolioId: string) => Promise<void>;
   reorderItems: (portfolioId: string, itemIds: string[]) => Promise<void>;
 
+  /** `person` names the new row until the server's own row is read. */
   addCollaborator: (
     portfolioId: string,
     userId: string,
     role: "viewer" | "editor",
+    person?: Pick<PortfolioCollaborator, "displayName" | "avatarUrl">,
   ) => Promise<void>;
   updateCollaboratorRole: (
     portfolioId: string,
@@ -315,6 +317,41 @@ function mutatePortfolio<T>(
   return result;
 }
 
+interface ReorderRun {
+  /** The order the server last accepted, or had when the first waiting move started. */
+  savedOrder: string[];
+  /** Moves tapped but not settled. */
+  waiting: number;
+  /** What the newest move put on screen: only that move may put the shown order back. */
+  shown: PortfolioItem[];
+}
+const reorderRuns = new Map<string, ReorderRun>();
+
+/** The items in this order; ones it does not name (added meanwhile) stay at the end. */
+function inOrder(items: PortfolioItem[], itemIds: string[]): PortfolioItem[] {
+  const place = new Map(itemIds.map((id, index) => [id, index]));
+  return [...items].sort(
+    (left, right) =>
+      (place.get(left.id) ?? itemIds.length) - (place.get(right.id) ?? itemIds.length),
+  );
+}
+
+/** One collaborator's row added, or replaced where it already stands. */
+function withCollaborator(
+  state: Pick<PortfolioState, "collaborators">,
+  row: PortfolioCollaborator,
+): Pick<PortfolioState, "collaborators"> {
+  const rows = state.collaborators[row.portfolioId] ?? [];
+  return {
+    collaborators: {
+      ...state.collaborators,
+      [row.portfolioId]: rows.some((c) => c.userId === row.userId)
+        ? rows.map((c) => (c.userId === row.userId ? row : c))
+        : [...rows, row],
+    },
+  };
+}
+
 export const usePortfolioStore = create<PortfolioState>()(
   persist(
     (set, get) => ({
@@ -405,8 +442,11 @@ export const usePortfolioStore = create<PortfolioState>()(
 
       checkFollowStatus: async (portfolioId: string) => {
         const service = getHungryService();
+        const before = get().follows[portfolioId];
         try {
           const isFollowing = await service.portfolio.isFollowingPortfolio(portfolioId);
+          // Saved or removed while this read was on its way: the write knows better.
+          if (get().follows[portfolioId] !== before) return;
           set((state) => ({
             follows: { ...state.follows, [portfolioId]: isFollowing },
           }));
@@ -600,33 +640,51 @@ export const usePortfolioStore = create<PortfolioState>()(
         const previousItems = get().items[portfolioId] || [];
         assertCompleteReorder(portfolioId, previousItems, itemIds);
         // The list moves right away; the server write follows and a failure puts it back.
-        const itemById = new Map(previousItems.map((item) => [item.id, item]));
-        set((state) => ({
-          items: {
-            ...state.items,
-            [portfolioId]: itemIds.map((id) => itemById.get(id)) as PortfolioItem[],
-          },
-        }));
+        const movedItems = inOrder(previousItems, itemIds);
+        set((state) => ({ items: { ...state.items, [portfolioId]: movedItems } }));
+        const run = reorderRuns.get(portfolioId) ?? {
+          savedOrder: previousItems.map((item) => item.id),
+          waiting: 0,
+          shown: movedItems,
+        };
+        run.waiting += 1;
+        run.shown = movedItems;
+        reorderRuns.set(portfolioId, run);
+        const conflictWhenMoved = get().conflicts[portfolioId];
         try {
           await mutatePortfolio(get, set, portfolioId, async () => {
+            const conflict = get().conflicts[portfolioId];
+            // An earlier write found that someone else changed the list after this move was made:
+            // sending it now would undo their order.
+            if (conflict && conflict !== conflictWhenMoved) throw new Error(conflict.message);
             const service = getHungryService();
             await service.portfolio.reorderPortfolioItems(
               portfolioId,
               itemIds,
               getPortfolioMutationOptions(get().portfolios, portfolioId),
             );
+            run.savedOrder = itemIds;
             await get().refreshPortfolio(portfolioId);
           });
         } catch (error) {
-          // A conflict already replaced the items with the server's latest version.
-          if (!get().conflicts[portfolioId]) {
-            set((state) => ({ items: { ...state.items, [portfolioId]: previousItems } }));
+          const shownItems = get().items[portfolioId] ?? [];
+          if (isPortfolioConflictError(error) && shownItems !== run.shown) {
+            // The conflict already replaced the items with the server's latest version.
+            run.savedOrder = shownItems.map((item) => item.id);
+          } else if (run.shown === movedItems) {
+            // A newer move keeps its own order on screen: it still has its write to come.
+            set((state) => ({
+              items: { ...state.items, [portfolioId]: inOrder(shownItems, run.savedOrder) },
+            }));
           }
           throw error;
+        } finally {
+          run.waiting -= 1;
+          if (run.waiting === 0) reorderRuns.delete(portfolioId);
         }
       },
 
-      addCollaborator: (portfolioId: string, userId: string, role: "viewer" | "editor") =>
+      addCollaborator: (portfolioId, userId, role, person) =>
         mutatePortfolio(get, set, portfolioId, async () => {
           const service = getHungryService();
           await service.portfolio.addPortfolioCollaborator(
@@ -634,6 +692,17 @@ export const usePortfolioStore = create<PortfolioState>()(
             userId,
             role,
             getPortfolioMutationOptions(get().portfolios, portfolioId),
+          );
+          // Shown even when the read below fails; that read then fills in the server's own row.
+          set((state) =>
+            withCollaborator(state, {
+              id: `${portfolioId}:${userId}`,
+              portfolioId,
+              userId,
+              role,
+              createdAt: new Date().toISOString(),
+              ...person,
+            }),
           );
           await get().loadPortfolioCollaborators(portfolioId);
           await get().refreshPortfolio(portfolioId);
@@ -648,6 +717,9 @@ export const usePortfolioStore = create<PortfolioState>()(
             role,
             getPortfolioMutationOptions(get().portfolios, portfolioId),
           );
+          // Shown even when the read below fails.
+          const current = get().collaborators[portfolioId]?.find((c) => c.userId === userId);
+          if (current) set((state) => withCollaborator(state, { ...current, role }));
           await get().loadPortfolioCollaborators(portfolioId);
           await get().refreshPortfolio(portfolioId);
         }),

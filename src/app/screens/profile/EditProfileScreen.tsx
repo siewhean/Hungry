@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { View, Pressable } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
+import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
-import { AccessibleImage, AppSymbol, AppText, CircularGlassButton, Input } from "@/components/ui";
+import {
+  AccessibleImage,
+  AppSymbol,
+  AppText,
+  avatarInitials,
+  CircularGlassButton,
+  Input,
+} from "@/components/ui";
 import { validateEmail } from "@/features/auth/validation";
 import { PROFILE_BIO_MAX_LENGTH } from "@/features/profile/profileBio";
 import {
@@ -62,17 +69,6 @@ export function EditProfileScreen({ navigation }: Props) {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const avatarPreviewUri = removeAvatar ? undefined : (avatarUri ?? profile.avatarUrl);
   const avatarSize = spacing[20];
-  const avatarInitials = useMemo(
-    () =>
-      displayName
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase())
-        .join("") || "HU",
-    [displayName],
-  );
 
   const trimmedName = displayName.trim();
   const nameError = validateDisplayName(displayName);
@@ -84,35 +80,28 @@ export function EditProfileScreen({ navigation }: Props) {
     email.trim().toLowerCase() !== (profile.email ?? "").trim().toLowerCase() ||
     avatarUri !== undefined ||
     removeAvatar;
-  // Saving (or leaving after a save) must not trigger the unsaved-changes prompt.
-  const allowLeaveRef = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      allowLeaveRef.current = false;
-    }, []),
-  );
+  // Set once everything is saved. The page closes in the effect below, after the prompt is off.
+  const [isSaved, setIsSaved] = useState(false);
   const clearDrafts = () => {
     setDisplayNameDraft(null);
-    setEmailDraft(null);
     setBioDraft(null);
     setAvatarUri(undefined);
     setRemoveAvatar(false);
   };
 
-  useEffect(() => {
-    const unsubscribe = navigation.addListener("beforeRemove", (event) => {
-      if (!isDirty || allowLeaveRef.current) return;
-      event.preventDefault();
-      confirmAction({
-        title: "Discard changes?",
-        message: "Your profile changes haven't been saved.",
-        confirmLabel: "Discard",
-        destructive: true,
-        onConfirm: () => navigation.dispatch(event.data.action),
-      });
+  // usePreventRemove (not a bare beforeRemove listener) also stops the iOS swipe back.
+  usePreventRemove(isDirty && !isSaved, ({ data }) => {
+    confirmAction({
+      title: "Discard changes?",
+      message: "Your profile changes haven't been saved.",
+      confirmLabel: "Discard",
+      destructive: true,
+      onConfirm: () => navigation.dispatch(data.action),
     });
-    return unsubscribe;
-  }, [isDirty, navigation]);
+  });
+  useEffect(() => {
+    if (isSaved) navigation.goBack();
+  }, [isSaved, navigation]);
 
   const handlePickAvatar = async () => {
     // The system photo picker needs no library permission, so there is no pre-prompt.
@@ -189,8 +178,8 @@ export function EditProfileScreen({ navigation }: Props) {
           ...(removeAvatar ? { avatarUrl: "" } : avatarUri ? { avatarUrl: avatarUri } : {}),
         });
         applySavedProfileEdits(savedProfile);
+        // The typed email stays until its change has started, so a failed one can be tried again.
         clearDrafts();
-        allowLeaveRef.current = true;
         trackAnalyticsEvent("profile_updated", {
           name_changed: trimmedName !== profile.displayName.trim(),
           bio_changed: bioChanged,
@@ -215,7 +204,7 @@ export function EditProfileScreen({ navigation }: Props) {
         } else {
           showToast({ message: "Profile updated.", tone: "success" });
         }
-        navigation.goBack();
+        setIsSaved(true);
       } catch (error) {
         const refusal = profileTextRefusalHint(error);
         // A refused name or bio is the person's to fix; anything else is unexpected.
@@ -314,7 +303,7 @@ export function EditProfileScreen({ navigation }: Props) {
                   textAlign: "center",
                 }}
               >
-                {avatarInitials}
+                {avatarInitials(displayName)}
               </AppText>
             )}
           </View>

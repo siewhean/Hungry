@@ -22,6 +22,7 @@ import {
 import { getHungryService, setMockServiceProvider } from "@/lib/services/serviceProvider";
 import { setConfiguredDataSource } from "@/lib/services/supabase/client";
 import { useSessionStore } from "@/store/useSessionStore";
+import { useSocialStore } from "@/store/useSocialStore";
 import { useUIStore } from "@/store/useUIStore";
 
 type SafetyService = Record<string, (...args: never[]) => unknown>;
@@ -311,4 +312,50 @@ test("the review action sheet cannot block a seeded review with no author accoun
   promptReviewSafetyActions({ reviewId: "r2", authorName: "Seeded" });
   assert.equal(useUIStore.getState().safetyMenu?.canBlock, false);
   useUIStore.getState().closeSafetyMenu();
+});
+
+test("a block from a post or a review ends the follow and a pending request on this device", async () => {
+  overrideSafety({ blockUser: async () => undefined });
+  const follow = () => {
+    useSocialStore.setState({ followedUserIds: { u1: true }, requestedUserIds: { u2: true } });
+  };
+  const state = () => {
+    const { followedUserIds, requestedUserIds } = useSocialStore.getState();
+    return [Boolean(followedUserIds.u1), Boolean(requestedUserIds.u2)];
+  };
+
+  follow();
+  promptPostSafetyActions({ postId: "p1", authorName: "Mei", authorId: "u1" });
+  useUIStore.getState().safetyMenu?.onBlock();
+  promptReviewSafetyActions({ reviewId: "r1", authorName: "Arun", authorId: "u2" });
+  useUIStore.getState().safetyMenu?.onBlock();
+  await settle();
+  assert.deepEqual(state(), [false, false]);
+
+  follow();
+  for (const [authorName, authorId] of [
+    ["Mei", "u1"],
+    ["Arun", "u2"],
+  ]) {
+    promptBlockReviewAuthor({ reviewId: "r1", authorName, authorId });
+    const buttons = alertCalls.at(-1)?.buttons ?? [];
+    buttons.find((button) => button.text === "Block")?.onPress?.();
+  }
+  await settle();
+  assert.deepEqual(state(), [false, false]);
+  useSocialStore.setState({ followedUserIds: {}, requestedUserIds: {} });
+});
+
+test("a refused block leaves the follow as it was", async () => {
+  overrideSafety({
+    blockUser: async () => {
+      throw new Error("offline");
+    },
+  });
+  useSocialStore.setState({ followedUserIds: { u1: true } });
+  promptPostSafetyActions({ postId: "p1", authorName: "Mei", authorId: "u1" });
+  useUIStore.getState().safetyMenu?.onBlock();
+  await settle();
+  assert.equal(useSocialStore.getState().followedUserIds.u1, true);
+  useSocialStore.setState({ followedUserIds: {} });
 });

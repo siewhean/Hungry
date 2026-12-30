@@ -6,7 +6,6 @@ import {
   Eye,
   GripVertical,
   Pencil,
-  Star,
   Trash2,
   Users,
 } from "@/components/ui/appSymbolIcons";
@@ -17,6 +16,7 @@ import type { ItemDetail } from "@/features/checklistPortfolio/useItemLabels";
 import { useHungryTheme } from "@/theme";
 import type { PortfolioItem } from "@/types/domain";
 import { AppSymbol } from "@/components/ui/AppSymbol";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 interface PortfolioItemRowProps {
   item: PortfolioItem;
@@ -80,7 +80,8 @@ export function PortfolioItemRow({
       ? [
           "Dish",
           detail?.stallName,
-          detail?.price !== undefined ? `S$${detail.price.toFixed(2)}` : null,
+          // An unknown price comes back as 0; it is left out, never shown as S$0.00.
+          detail?.price ? `S$${detail.price.toFixed(2)}` : null,
         ]
           .filter(Boolean)
           .join(" · ")
@@ -118,13 +119,7 @@ export function PortfolioItemRow({
         </View>
         {typeof item.score === "number" ? (
           <View style={styles.scoreWrap}>
-            <AppSymbol
-              name="star.fill"
-              fallback={Star}
-              filled
-              size={16}
-              color={palette.starStroke}
-            />
+            <RatingStar size={16} />
             <AppText variant="bodySmallBold">{item.score}/10</AppText>
           </View>
         ) : null}

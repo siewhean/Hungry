@@ -1,15 +1,17 @@
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, View, useWindowDimensions } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Pressable, RefreshControl, ScrollView, View, useWindowDimensions } from "react-native";
 
-import { CollectionAlbumCard, NewCollectionTile } from "@/components/portfolio";
 import {
   SavedMapView,
   SavedSearchBox,
   SavedSearchResults,
+  SavedSortMenu,
   SavedStallRow,
+  SpinSavedPill,
   SwipeToRemove,
+  SPIN_PILL_HEIGHT,
   type SavedMapViewPin,
   SavedViewSwitch,
 } from "@/components/saved";
@@ -17,7 +19,6 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
-  Button,
   Chip,
   EmptyState,
   IconButton,
@@ -27,7 +28,7 @@ import {
 import { isLiveMapAvailable } from "@/components/map/mapAvailability";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
-import { resolveListItemCount } from "@/features/checklistPortfolio/listLabels";
+import { isOpenFromHours } from "@/features/discover/homeStalls";
 import { formatDistanceFromUser } from "@/features/detail/stallLocation";
 import { prefetchStallDetail, preloadRoute } from "@/features/navigation/prefetch";
 import { describeMissingStalls } from "@/features/profile/loadVenuesByIds";
@@ -35,13 +36,15 @@ import { useRetryableLoad } from "@/features/profile/useRetryableLoad";
 import { useVisitedStallIds } from "@/features/profile/visitedStalls";
 import {
   SAVED_SECTION_LABELS,
+  SAVED_STALL_SORTS,
   fitSavedPins,
   getSavedOrigin,
   matchesSavedDishQuery,
+  sortSavedStalls,
   visibleSavedSections,
   type SavedSection,
+  type SavedSort,
 } from "@/features/saved/savedDishes";
-import { useListCovers } from "@/features/saved/useListCovers";
 import { useSavedDishes } from "@/features/saved/useSavedDishes";
 import { useSavedSearch } from "@/features/saved/useSavedSearch";
 import {
@@ -68,6 +71,7 @@ import { ProfileGridSkeleton, ProfileReviewsSkeleton } from "./ProfileGridSkelet
 import { ProfileScreenShell } from "./ProfileScreenShell";
 import type { ProfileStackParamList } from "./ProfileStack";
 import { SavedDishesSection } from "./SavedDishesSection";
+import { SavedListsSection } from "./SavedListsSection";
 import {
   CameraPlateIllustration,
   MapPinBowlIllustration,
@@ -97,7 +101,7 @@ export function FavouritesScreen({
   const authenticatedUserId = useSessionStore((state) => state.authenticatedUserId);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const profileId = useProfileStore((state) => state.profile.id);
-  const { palette, spacing } = useHungryTheme();
+  const { palette, semanticSpacing, spacing } = useHungryTheme();
   const section = useSavedViewStore((state) => state.section);
   const setSection = useSavedViewStore((state) => state.setSection);
   const tab = useSavedViewStore((state) => state.tab);
@@ -112,6 +116,8 @@ export function FavouritesScreen({
   // In the tab, search is an icon in the header; its box replaces the controls while it is open.
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // Only what is open now, on the Saved tab: "tried" is a diary, so closed stalls stay in it.
+  const [openNow, setOpenNow] = useState(false);
 
   // A deep link to a section (hungry://... Lists) wins over where the diner left it.
   const requestedSection = route?.params?.section;
@@ -144,6 +150,10 @@ export function FavouritesScreen({
     if (searching || activeSection === "stalls") setStallsWanted(true);
   }, [activeSection, searching]);
   const savedStalls = useSavedStalls(stallsWanted);
+  const interactions = useStallInteractionStore((state) => state.interactions);
+  const savedStallIds = Object.values(interactions)
+    .filter((interaction) => interaction.isSaved)
+    .map((interaction) => interaction.stallId);
   const rememberedStallTab = useSavedViewStore((state) => state.stallTab);
   const stallTab = inTab ? (primaryTab === "tried" ? "visited" : "saved") : rememberedStallTab;
   // Visited stalls are read only once that tab is open; its count in the control comes from ids.
@@ -176,13 +186,32 @@ export function FavouritesScreen({
     () => savedDishes.savedIds.flatMap((id) => savedDishes.cards.get(id) ?? []),
     [savedDishes.cards, savedDishes.savedIds],
   );
-  const search = useSavedSearch({
+  const savedSearch = useSavedSearch({
     rawQuery: query,
     userId: ownerId,
     dishes: searchableDishes,
     stalls: savedStalls.stalls,
     lists: ownLists,
   });
+  // "No matches" is only honest once your dishes, stalls and lists have been read too.
+  const listsLoading = canLoadLists && mineIds === undefined && !listsFailed;
+  const sourceStatuses = [savedDishes.status, savedStalls.status];
+  const nothingFound = savedSearch.status === "ready" && savedSearch.results.total === 0;
+  const search = {
+    ...savedSearch,
+    status:
+      nothingFound && (listsFailed || sourceStatuses.includes("error"))
+        ? ("error" as const)
+        : nothingFound && (listsLoading || sourceStatuses.includes("loading"))
+          ? ("loading" as const)
+          : savedSearch.status,
+  };
+  const retrySearch = () => {
+    if (savedDishes.status === "error") void savedDishes.reload().catch(() => undefined);
+    if (savedStalls.status === "error") savedStalls.retry();
+    if (listsFailed) retryLists();
+    savedSearch.retry?.();
+  };
 
   // One event per finished search, not per keystroke.
   const searchedFor = useRef<string | null>(null);
@@ -205,7 +234,10 @@ export function FavouritesScreen({
   const showMapSwitch =
     isLiveMapAvailable() &&
     !searching &&
-    ((activeSection === "dishes" && searchableDishes.length > 0) ||
+    ((activeSection === "dishes" &&
+      (dishTab === "tried" ? savedDishes.triedIds : savedDishes.savedIds).some((id) =>
+        savedDishes.cards.has(id),
+      )) ||
       (activeSection === "stalls" && savedStalls.stalls.length > 0));
 
   const chooseSection = (next: SavedSection) => {
@@ -237,18 +269,28 @@ export function FavouritesScreen({
     }
   };
 
-  function openListsScreen(target: "PortfoliosHome" | "PortfolioCreate" | "ChecklistsHome") {
+  /** Pages of the Profile stack. From the Saved tab they open over in that tab. */
+  function openProfilePage<T extends "PortfolioSearch" | "ChecklistDetail">(
+    screen: T,
+    params?: ProfileStackParamList[T],
+  ) {
     if (!inTab) {
-      navigation.navigate(target);
+      (navigation.navigate as (name: T, params?: ProfileStackParamList[T]) => void)(screen, params);
       return;
     }
-    if (target === "PortfolioCreate") {
-      if (!requireAccount("Sign in to make a list.", { name: "PortfolioCreate" })) return;
-      rootNavigation.navigate("PortfolioCreate");
+    rootNavigation.navigate("MainTabs", {
+      screen: "Profile",
+      params: { screen, params },
+    } as never);
+  }
+
+  function createList() {
+    if (!inTab) {
+      navigation.navigate("PortfolioCreate");
       return;
     }
-    const params = { screen: "Profile" as const, params: { screen: target } };
-    rootNavigation.navigate("MainTabs", params);
+    if (!requireAccount("Sign in to make a list.", { name: "PortfolioCreate" })) return;
+    rootNavigation.navigate("PortfolioCreate");
   }
 
   function openList(portfolioId: string) {
@@ -267,28 +309,55 @@ export function FavouritesScreen({
         onChange={setMode}
       />
     ) : undefined;
+  const canFilterOpen = inTab && primaryTab === "saved" && activeSection !== "posts";
+  const openOnly = canFilterOpen && openNow;
+  const showAll = () => setOpenNow(false);
   const kindControl =
     inTab && !searchOpen ? (
-      <View
-        accessibilityRole="tablist"
-        accessibilityLabel="Dishes and stalls"
-        style={{ flexDirection: "row", gap: spacing[2] }}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0, marginHorizontal: -semanticSpacing.screenEdge }}
+        contentContainerStyle={{ gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge }}
       >
-        {personalSections
-          .filter((key) => primaryTab !== "tried" || key !== "posts")
-          .map((key) => (
-            <Chip
-              key={key}
-              accessibilityRole="tab"
-              label={SAVED_SECTION_LABELS[key]}
-              selected={key === activeSection}
-              onPress={() => chooseSection(key)}
-            />
-          ))}
-      </View>
+        <View
+          accessibilityRole="tablist"
+          accessibilityLabel="Dishes and stalls"
+          style={{ flexDirection: "row", gap: spacing[2] }}
+        >
+          {personalSections
+            .filter((key) => primaryTab !== "tried" || key !== "posts")
+            .map((key) => (
+              <Chip
+                key={key}
+                accessibilityRole="tab"
+                label={SAVED_SECTION_LABELS[key]}
+                selected={key === activeSection}
+                onPress={() => chooseSection(key)}
+              />
+            ))}
+        </View>
+        {canFilterOpen ? (
+          <Chip label="Open now" selected={openNow} onPress={() => setOpenNow(!openNow)} />
+        ) : null}
+      </ScrollView>
     ) : undefined;
 
-  return (
+  // Two saved stalls are the least a wheel can spin.
+  const savedStallCount = new Set([
+    ...searchableDishes.flatMap((dish) => dish.venueId ?? []),
+    ...savedStallIds,
+  ]).size;
+  const showSpin =
+    FEATURE_FLAGS.hungryWheelEnabled &&
+    inTab &&
+    !searchOpen &&
+    primaryTab === "saved" &&
+    activeSection !== "posts" &&
+    mode === "list" &&
+    savedStallCount >= 2;
+
+  const page = (
     <ProfileScreenShell
       title="Saved"
       showBack={!inTab}
@@ -346,7 +415,7 @@ export function FavouritesScreen({
         <SavedSearchResults
           search={search}
           onClear={() => setQuery("")}
-          onRetry={() => search.retry?.()}
+          onRetry={retrySearch}
           onOpenDish={(dish) => {
             trackAnalyticsEvent("saved_item_opened", {
               item_type: "dish",
@@ -376,12 +445,16 @@ export function FavouritesScreen({
               onChange={chooseSection}
             />
           )}
-          {activeSection === "stalls" || activeSection === "posts" ? kindControl : null}
+          {activeSection === "posts" ? kindControl : null}
           {activeSection === "stalls" ? (
             <SavedStallsSection
               state={savedStalls}
               visited={visitedStalls}
               fixedTab={inTab ? stallTab : undefined}
+              kindControl={kindControl}
+              openOnly={openOnly}
+              onShowAll={showAll}
+              onDiscover={() => rootNavigation.navigate("MainTabs", { screen: "Discover" })}
               onOpenStall={(venueId) => rootNavigation.navigate("StallDetail", { venueId })}
               preload={(venueId) => {
                 prefetchStallDetail(venueId);
@@ -394,6 +467,22 @@ export function FavouritesScreen({
             />
           ) : activeSection === "lists" ? (
             <>
+              <SavedListsSection
+                ownLists={ownLists}
+                ownFailed={listsFailed}
+                ownLoading={listsLoading}
+                onRetryOwn={retryLists}
+                canLoad={canLoadLists}
+                onOpenList={openList}
+                onCreateList={createList}
+                onFindLists={() => openProfilePage("PortfolioSearch")}
+                onOpenChecklist={(checklistId) =>
+                  openProfilePage("ChecklistDetail", { checklistId })
+                }
+                requireAccount={(reason) =>
+                  requireAccount(reason, { name: "MainTabs", params: { screen: "Saved" } })
+                }
+              />
               {inTab ? (
                 <ZoneStarterLists
                   onOpenDish={(dishId) =>
@@ -401,15 +490,6 @@ export function FavouritesScreen({
                   }
                 />
               ) : null}
-              <SavedListsSection
-                lists={ownLists}
-                failed={listsFailed}
-                onRetry={retryLists}
-                onOpenList={openList}
-                onCreateList={() => openListsScreen("PortfolioCreate")}
-                onOpenSharedLists={() => openListsScreen("PortfoliosHome")}
-                onOpenChecklists={() => openListsScreen("ChecklistsHome")}
-              />
             </>
           ) : (
             <SavedDishesSection
@@ -420,12 +500,33 @@ export function FavouritesScreen({
               mode={mode}
               onModeChange={setMode}
               kindControl={kindControl}
+              openOnly={openOnly}
+              onShowAll={showAll}
               showSort={!searchOpen}
             />
           )}
+          {/* The last row can scroll clear of the button floating over it. */}
+          {showSpin ? <View style={{ height: SPIN_PILL_HEIGHT }} /> : null}
         </>
       )}
     </ProfileScreenShell>
+  );
+  if (!inTab) return page;
+  return (
+    <View style={{ flex: 1 }}>
+      {page}
+      {showSpin ? (
+        <SpinSavedPill
+          onPress={() => {
+            trackAnalyticsEvent("saved_spin_opened", { stall_count: savedStallCount });
+            rootNavigation.navigate("WheelStack", {
+              screen: "WheelHome",
+              params: { fill: "saved" },
+            });
+          }}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -510,12 +611,22 @@ function SavedStallsSection({
   state,
   visited,
   fixedTab,
+  kindControl,
+  openOnly,
+  onShowAll,
+  onDiscover,
   onOpenStall,
   preload,
 }: {
   state: SavedStallsState;
   visited: SavedStallsState;
   fixedTab?: "saved" | "visited";
+  /** The Dishes / Stalls chips, drawn on their own row above Sort. */
+  kindControl?: ReactNode;
+  /** Only stalls that are open now. */
+  openOnly: boolean;
+  onShowAll: () => void;
+  onDiscover: () => void;
   onOpenStall: (venueId: string) => void;
   preload: (venueId: string) => void;
 }) {
@@ -524,8 +635,73 @@ function SavedStallsSection({
   const stallTab = fixedTab ?? rememberedTab;
   const setStallTab = useSavedViewStore((store) => store.setStallTab);
   const visitedCount = useVisitedStallIds({ cachedOnly: false }).length;
+  const origin = useSavedStallOrigin();
+  const showToast = useUIStore((store) => store.showToast);
+  const isMap = useSavedViewStore((store) => store.mode) === "map" && isLiveMapAvailable();
+  const [sort, setSort] = useState<SavedSort>("recent");
+  const chooseSort = (next: SavedSort) => {
+    if (next === "nearest" && !origin) {
+      showToast({ message: "Turn on location to sort by nearest.", tone: "info" });
+      return;
+    }
+    if (next === sort) return;
+    trackAnalyticsEvent("saved_sort_changed", { sort: next, previous: sort, tab: "stalls" });
+    setSort(next);
+  };
+  const all = stallTab === "visited" ? visited : state;
+  const nothingOpen =
+    openOnly &&
+    all.status === "ready" &&
+    all.stalls.length > 0 &&
+    !all.stalls.some(isOpenFromHours);
+  const shown: SavedStallsState = {
+    ...all,
+    stalls: sortSavedStalls(
+      openOnly ? all.stalls.filter((venue) => isOpenFromHours(venue)) : all.stalls,
+      sort,
+      origin,
+    ),
+  };
+  const canSort = all.stalls.length > 1 && !(isMap && stallTab === "saved");
   return (
     <View style={{ gap: spacing[3] }}>
+      {kindControl || canSort ? (
+        kindControl ? (
+          <View style={{ gap: spacing[1], zIndex: 20 }}>
+            {kindControl}
+            {canSort ? (
+              <View style={{ alignItems: "flex-end", zIndex: 20 }}>
+                <SavedSortMenu
+                  noun="stalls"
+                  sorts={SAVED_STALL_SORTS}
+                  value={sort}
+                  hasLocation={origin !== undefined}
+                  onChange={chooseSort}
+                  labelled
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : (
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "flex-end",
+              zIndex: 20,
+            }}
+          >
+            <SavedSortMenu
+              noun="stalls"
+              sorts={SAVED_STALL_SORTS}
+              value={sort}
+              hasLocation={origin !== undefined}
+              onChange={chooseSort}
+              labelled
+            />
+          </View>
+        )
+      ) : null}
       {fixedTab === undefined ? (
         <SegmentedControl
           compact
@@ -541,10 +717,22 @@ function SavedStallsSection({
           ]}
         />
       ) : null}
-      {stallTab === "visited" ? (
-        <VisitedStallsList state={visited} onOpenStall={onOpenStall} preload={preload} />
+      {nothingOpen ? (
+        <EmptyState
+          title="Nothing open right now"
+          body="None of your saved stalls are open."
+          ctaLabel="Show all"
+          onPress={onShowAll}
+        />
+      ) : stallTab === "visited" ? (
+        <VisitedStallsList state={shown} onOpenStall={onOpenStall} preload={preload} />
       ) : (
-        <SavedStallsList state={state} onOpenStall={onOpenStall} preload={preload} />
+        <SavedStallsList
+          state={shown}
+          onDiscover={onDiscover}
+          onOpenStall={onOpenStall}
+          preload={preload}
+        />
       )}
     </View>
   );
@@ -592,7 +780,7 @@ function VisitedStallsList({
     ) : (
       <EmptyState
         title="No visited stalls yet"
-        body="Tap Mark visited on a stall page, or review a dish, to see the stall here."
+        body="Tap Visited on a stall page, or review a dish, to see the stall here."
         icon={<MapPinBowlIllustration testID="saved-visited-empty-art" />}
       />
     );
@@ -635,10 +823,12 @@ function VisitedStallsList({
  */
 function SavedStallsList({
   state,
+  onDiscover,
   onOpenStall,
   preload,
 }: {
   state: SavedStallsState;
+  onDiscover: () => void;
   onOpenStall: (venueId: string) => void;
   preload: (venueId: string) => void;
 }) {
@@ -771,6 +961,8 @@ function SavedStallsList({
         title="No saved stalls yet"
         body="Tap Save on a stall page to keep it here."
         icon={<MapPinBowlIllustration testID="saved-stalls-empty-art" />}
+        ctaLabel="Discover stalls"
+        onPress={onDiscover}
       />
     );
   }
@@ -804,74 +996,6 @@ function SavedStallsList({
         </View>
       )}
       {missingNote}
-    </View>
-  );
-}
-
-/** Your lists as albums with real cover photos, and a tile to start a new one. */
-function SavedListsSection({
-  lists,
-  failed,
-  onRetry,
-  onOpenList,
-  onCreateList,
-  onOpenSharedLists,
-  onOpenChecklists,
-}: {
-  lists: readonly Portfolio[];
-  failed: boolean;
-  onRetry: () => void;
-  onOpenList: (portfolioId: string) => void;
-  onCreateList: () => void;
-  onOpenSharedLists: () => void;
-  onOpenChecklists: () => void;
-}) {
-  const { spacing } = useHungryTheme();
-  const { width } = useWindowDimensions();
-  const items = usePortfolioStore((state) => state.items);
-  // Two columns inside the screen's spacing[4] gutters.
-  const tileWidth = (width - spacing[4] * 2 - spacing[3]) / 2;
-  const covers = useListCovers(useMemo(() => lists.map((list) => list.id), [lists]));
-
-  if (failed && lists.length === 0) {
-    return (
-      <EmptyState
-        kind="error"
-        title="Couldn't load your lists"
-        body="Check your connection and try again."
-        ctaLabel="Retry"
-        onPress={onRetry}
-      />
-    );
-  }
-
-  return (
-    <View style={{ gap: spacing[4] }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[3] }}>
-        <NewCollectionTile width={tileWidth} onPress={onCreateList} />
-        {lists.map((portfolio) => (
-          <CollectionAlbumCard
-            key={portfolio.id}
-            name={portfolio.name}
-            itemCount={resolveListItemCount(portfolio, items[portfolio.id])}
-            coverPhotos={covers.get(portfolio.id) ?? []}
-            width={tileWidth}
-            onPress={() => onOpenList(portfolio.id)}
-          />
-        ))}
-      </View>
-      {lists.length === 0 ? (
-        <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
-          Make lists like &quot;Date night&quot; or &quot;Supper spots&quot;, then save dishes into
-          them from any dish page.
-        </AppText>
-      ) : null}
-      {FEATURE_FLAGS.portfoliosEnabled ? (
-        <Button label="Shared and followed lists" variant="secondary" onPress={onOpenSharedLists} />
-      ) : null}
-      {FEATURE_FLAGS.collectionsEnabled ? (
-        <Button label="Lists with progress" variant="secondary" onPress={onOpenChecklists} />
-      ) : null}
     </View>
   );
 }

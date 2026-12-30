@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  cheapChipMaxPrice,
   describeDietaryNeeds,
   getDietaryChipA11yLabel,
   getDietaryChipLabel,
@@ -27,4 +28,10 @@ test("saved needs read in words, halal and vegetarian first, with a count for th
 
 test("the Under S$5 chip limit is five dollars", () => {
   assert.equal(HOME_CHEAP_PRICE_LIMIT, 5);
+});
+
+test("the cheap chip asks the catalogue for the diner's own budget, or under S$5 without one", () => {
+  assert.equal(cheapChipMaxPrice(12), 12);
+  assert.equal(cheapChipMaxPrice(undefined), 4.99);
+  assert.equal(cheapChipMaxPrice(0), 4.99);
 });

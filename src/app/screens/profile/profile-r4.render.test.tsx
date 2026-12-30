@@ -444,6 +444,28 @@ test("other profile: no taste match line when the server has none", async () => 
   assert.equal(view.findByTestId("user-profile-taste-match"), null);
 });
 
+test("other profile: a list with one item says 1 item", async () => {
+  stub(getHungryService().profile, "getPublicProfile", async () => ({
+    id: OTHER_ID,
+    displayName: "Ahmad",
+  }));
+  stub(getHungryService().reviews, "getUserReviews", async () => []);
+  stub(getHungryService().portfolio, "getPortfolios", async () => [
+    {
+      id: "p1",
+      ownerId: OTHER_ID,
+      name: "Supper",
+      type: "collection",
+      visibility: "public",
+      createdAt: "",
+      updatedAt: "",
+      itemCount: 1,
+    },
+  ]);
+  const view = await renderOtherProfile();
+  assert.ok(view.findByText("Public · 1 item"));
+});
+
 test("other profile: a failed counts read still applies the follow status", async () => {
   stub(getHungryService().profile, "getPublicProfile", async () => ({
     id: OTHER_ID,

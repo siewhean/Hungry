@@ -52,11 +52,14 @@ export function buildReviewExploreChips(
     areaOf: (item: ReviewFeedItem) => string | undefined;
     /** How far a review's dish is from the diner; leave out when their location is unknown. */
     distanceMetersOf?: (item: ReviewFeedItem) => number | undefined;
+    /** Where the diner is is known and the server can look near it, whatever is on the page. */
+    canLookNear?: boolean;
   },
 ): ReviewExploreChip[] {
   const chips: ReviewExploreChip[] = [{ id: "all", kind: "all", label: "All" }];
   const { distanceMetersOf } = options;
-  if (distanceMetersOf && items.some((item) => isNearYou(distanceMetersOf(item)))) {
+  const someNear = distanceMetersOf && items.some((item) => isNearYou(distanceMetersOf(item)));
+  if (someNear || (options.canLookNear && items.length > 0)) {
     chips.push({ id: "near", kind: "near", label: "Near you" });
   }
   // With no reviews on the page there is nothing for a taste tab to sort.

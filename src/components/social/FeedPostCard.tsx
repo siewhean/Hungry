@@ -20,7 +20,7 @@ import {
   Send,
 } from "@/components/ui/appSymbolIcons";
 
-import { AppText, Avatar } from "@/components/ui";
+import { AppSymbol, AppText, Avatar, Badge } from "@/components/ui";
 import { ReviewStars } from "@/components/review/ReviewStars";
 import { ZoomableMedia } from "@/components/social/ZoomableMedia";
 import { formatTimeAgo } from "@/lib/date/formatTimeAgo";
@@ -105,6 +105,8 @@ interface FeedPostCardProps {
   commentsEnabled: boolean;
   /** The viewer's account id; the viewer's own posts show no Follow button. */
   viewerId: string;
+  /** Whether Save shows as on, when Save keeps the dish and not the post. */
+  saved?: boolean;
 }
 
 const EMPTY_INTERACTION = {
@@ -130,6 +132,7 @@ function FeedPostCardImpl({
   canShowFollow,
   commentsEnabled,
   viewerId,
+  saved,
 }: FeedPostCardProps) {
   const theme = useHungryTheme();
   const { componentRadii, palette, spacing } = theme;
@@ -152,7 +155,9 @@ function FeedPostCardImpl({
     ),
   );
   const isLiked = interaction.liked;
-  const isSaved = Boolean(interaction.saved);
+  const isSaved = saved ?? Boolean(interaction.saved);
+  // Only its author can open an "Only me" post: it shows a lock, and its link works for nobody else.
+  const isOnlyMe = item.visibility === "private";
 
   const [carouselIndex, setCarouselIndex] = useState(0);
   const carouselIndexRef = useRef(0);
@@ -353,6 +358,19 @@ function FeedPostCardImpl({
         </View>
 
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+          {isOnlyMe ? (
+            <View
+              accessible
+              accessibilityLabel="Only me. Nobody else can see this post"
+              testID={`post-only-me-${item.id}`}
+              style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}
+            >
+              <AppSymbol name="profilePrivate" size={13} color={palette.textSecondary} />
+              <AppText variant="micro" tone="secondary">
+                Only me
+              </AppText>
+            </View>
+          ) : null}
           {!isOwnAuthor && canShowFollow ? (
             <Pressable
               accessibilityRole="button"
@@ -602,21 +620,23 @@ function FeedPostCardImpl({
               gap: spacing[4],
             }}
           >
-            <Pressable
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel={`Share ${actionTargetName} in Hungry`}
-              accessibilityHint="Opens sharing options for this post"
-              onPress={() => actions.share(item)}
-              style={styles.actionButton}
-            >
-              <Send color={palette.text} size={24} />
-              {interaction.shareCount > 0 && (
-                <AppText variant="micro" style={countStyle}>
-                  {interaction.shareCount}
-                </AppText>
-              )}
-            </Pressable>
+            {isOnlyMe ? null : (
+              <Pressable
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={`Share ${actionTargetName} in Hungry`}
+                accessibilityHint="Opens sharing options for this post"
+                onPress={() => actions.share(item)}
+                style={styles.actionButton}
+              >
+                <Send color={palette.text} size={24} />
+                {interaction.shareCount > 0 && (
+                  <AppText variant="micro" style={countStyle}>
+                    {interaction.shareCount}
+                  </AppText>
+                )}
+              </Pressable>
+            )}
             <Pressable
               hitSlop={10}
               accessibilityRole="button"
@@ -730,17 +750,7 @@ function FeedPostCardImpl({
         {postTags.length ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
             {postTags.map((tag) => (
-              <View
-                key={`${item.id}-${tag}`}
-                style={[
-                  styles.postTag,
-                  { backgroundColor: palette.bgSoft, borderColor: palette.border },
-                ]}
-              >
-                <AppText variant="micro" tone="secondary" style={{ fontWeight: "800" }}>
-                  {tag}
-                </AppText>
-              </View>
+              <Badge key={`${item.id}-${tag}`} label={tag} />
             ))}
           </View>
         ) : null}
@@ -751,7 +761,12 @@ function FeedPostCardImpl({
 
 export const FeedPostCard = memo(FeedPostCardImpl);
 
-const createStyles = ({ palette, spacing, radii }: ReturnType<typeof useHungryTheme>) =>
+const createStyles = ({
+  componentSizes,
+  palette,
+  spacing,
+  radii,
+}: ReturnType<typeof useHungryTheme>) =>
   StyleSheet.create({
     feedItemWrap: {
       marginBottom: spacing[6],
@@ -763,7 +778,7 @@ const createStyles = ({ palette, spacing, radii }: ReturnType<typeof useHungryTh
       borderRadius: radii.pill,
       borderWidth: 1,
       justifyContent: "center",
-      minHeight: 44,
+      minHeight: componentSizes.chip,
       minWidth: 78,
       paddingHorizontal: spacing[3],
     },
@@ -802,12 +817,6 @@ const createStyles = ({ palette, spacing, radii }: ReturnType<typeof useHungryTh
     carouselDotActive: {
       backgroundColor: palette.white,
       width: 18,
-    },
-    postTag: {
-      borderRadius: radii.pill,
-      borderWidth: 1,
-      paddingHorizontal: spacing[2],
-      paddingVertical: spacing[1],
     },
     imageContainer: {
       width: "100%",

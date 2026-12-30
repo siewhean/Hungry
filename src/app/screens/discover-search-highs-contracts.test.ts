@@ -46,7 +46,10 @@ test("Discover follows the phone's location and offers to turn it on when it is 
     screen,
     /hasManualAreaPick \|\| needsDiscoverAreaChoice \? "Showing food in" : "You are at"/,
   );
-  assert.match(screen, /hasManualAreaPick \? "Use current location" : "Turn on location"/);
+  assert.match(
+    screen,
+    /\{hasManualAreaPick \? \([\s\S]*?accessibilityLabel="Use current location"[\s\S]*?\) : needsDiscoverAreaChoice && locationHydrated \? \(\s*<Chip\s*label="Turn on location"/,
+  );
   // Round five: the place name in the header opens the area picker so the diner can browse another area.
   assert.match(screen, /Change location\./);
   assert.match(screen, /ManualLocationPicker/);
@@ -121,12 +124,12 @@ test("Screens with analytics mount effects are never preloaded", () => {
 
   assert.match(
     prefetch,
-    /NON_PRELOADABLE_ROUTES[\s\S]*"DecideForMeResult"[\s\S]*"MapZoomedIn"[\s\S]*"QuickBites"/,
+    /NON_PRELOADABLE_ROUTES[\s\S]*"DecideForMeResult"[\s\S]*"MapZoomedIn"[\s\S]*"QuickBites"[\s\S]*"SearchResults"/,
   );
   assert.match(prefetch, /if \(NON_PRELOADABLE_ROUTES\.has\(routeName\)\) \{\s*return;/);
   assert.doesNotMatch(
     discover,
-    /preloadRoute\(navigation, "(DecideForMeResult|MapZoomedIn|QuickBites)"/,
+    /preloadRoute\(navigation, "(DecideForMeResult|MapZoomedIn|QuickBites|SearchResults)"/,
   );
 });
 

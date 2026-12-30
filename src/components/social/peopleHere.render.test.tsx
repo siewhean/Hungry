@@ -139,3 +139,19 @@ test("PlacePeopleScreen shows the empty art, and Retry after a failed read", asy
   await failed.press(failed.findByText("Retry"));
   assert.equal(calls.length, 2);
 });
+
+test("PlacePeopleScreen shows that it is loading while the read is out", async () => {
+  const { social } = getHungryService();
+  const original = social.getPlacePeople;
+  social.getPlacePeople = () => new Promise<never>(() => undefined);
+  restores.push(() => {
+    social.getPlacePeople = original;
+  });
+  const view = await renderScreen(PlacePeopleScreen as never, {
+    name: "PlacePeople",
+    params: { venueId: "venue-1" },
+  });
+  const loading = view.findByLabel("Loading people");
+  assert.ok(loading);
+  assert.ok(loading.childElementCount > 0, "something to look at, not a blank space");
+});

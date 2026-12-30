@@ -32,9 +32,16 @@ const VALUE_PROPS: { symbol: AppSymbolName; text: string }[] = [
   { symbol: "yourTaste", text: "Personalised to your taste" },
 ];
 
-export function WelcomeScreen({ navigation }: Props) {
+export function WelcomeScreen({ navigation, route }: Props) {
   const { palette, radii, spacing } = useHungryTheme();
-  const [choosingArea, setChoosingArea] = useState(false);
+  // Login's "Look around first" opens this page on the area choice.
+  const lookAround = route.params?.lookAround === true;
+  const [choosingArea, setChoosingArea] = useState(lookAround);
+  useEffect(() => {
+    if (!lookAround) return;
+    setChoosingArea(true);
+    navigation.setParams({ lookAround: undefined });
+  }, [lookAround, navigation]);
   const [areaId, setAreaId] = useState("jurong-west");
   const [budget, setBudget] = useState<number>();
   const insets = useSafeAreaInsets();

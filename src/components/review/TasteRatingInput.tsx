@@ -77,6 +77,10 @@ export function TasteRatingInput({ values, suggestions, onChange, only }: Props)
             <View key={dimension.key} style={{ alignItems: "center", flexDirection: "row" }}>
               <AppText
                 variant="bodySmallBold"
+                // "Aromatic" broke in two on a 320pt phone.
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
                 style={{ paddingRight: spacing[1], width: LABEL_COLUMN }}
               >
                 {dimension.label}

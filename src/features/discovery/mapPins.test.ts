@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { CatalogMapItem } from "@/lib/services/catalog";
-import { groupColocatedVenues, isColocatedCluster } from "./mapPins";
+import { colocatedVenueIds, groupColocatedVenues, isColocatedCluster } from "./mapPins";
 
 const venue = (id: string, latitude: number, longitude: number): CatalogMapItem => ({
   kind: "venue",
@@ -56,4 +56,13 @@ test("menuStallsFirst puts stalls with dishes first and keeps each group's order
   );
   // Nothing is dropped and the input is left alone.
   assert.equal(stalls[0].id, "a");
+});
+
+test("a pin made here knows exactly which stalls it stands for", () => {
+  const venue = (id: string, latitude: number) =>
+    ({ kind: "venue", id, label: id, latitude, longitude: 103.8 }) as CatalogMapItem;
+  const items = [venue("a", 1.3), venue("b", 1.3), venue("next-door", 1.3001)];
+  const pin = groupColocatedVenues(items).find(isColocatedCluster);
+  assert.ok(pin);
+  assert.deepEqual([...colocatedVenueIds(items, pin.id)], ["a", "b"]);
 });

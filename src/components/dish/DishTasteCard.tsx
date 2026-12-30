@@ -2,7 +2,7 @@ import { useState } from "react";
 import { LayoutAnimation, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 
 import { TasteRadarChart } from "@/components/taste/TasteRadarChart";
-import { AppSymbol, AppText } from "@/components/ui";
+import { AppSymbol, AppText, Chip, useChipInk } from "@/components/ui";
 import { ChevronDown, ChevronUp, ThumbsDown, ThumbsUp } from "@/components/ui/appSymbolIcons";
 import type { DishReason } from "@/features/detail/dishReason";
 import { blendDinerTaste, type DinerTaste } from "@/features/detail/dishTasteSummary";
@@ -57,8 +57,8 @@ export function DishTasteCard({
   onDislike,
   collapsibleRadar = false,
 }: Props) {
-  const { colorScheme, componentCornerCurve, componentRadii, palette, radii, spacing } =
-    useHungryTheme();
+  const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
+  const chipInk = useChipInk();
   const { width } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const [radarExpanded, setRadarExpanded] = useState(false);
@@ -153,8 +153,6 @@ export function DishTasteCard({
       symbol: "hand.thumbsup",
       fallback: ThumbsUp,
       active: liked,
-      background: palette.orangeControl,
-      foreground: palette.textOnOrange,
       onPress: onLike!,
     },
     {
@@ -163,8 +161,6 @@ export function DishTasteCard({
       symbol: "hand.thumbsdown",
       fallback: ThumbsDown,
       active: disliked,
-      background: palette.text,
-      foreground: palette.surface,
       onPress: onDislike!,
     },
   ] as const;
@@ -181,11 +177,7 @@ export function DishTasteCard({
       testID={reason ? "dish-palate-recommendation" : "dish-preference-question"}
       style={[
         {
-          backgroundColor: !personal
-            ? palette.bgSoft
-            : colorScheme === "dark"
-              ? palette.surfaceRaised
-              : palette.orangeLight,
+          backgroundColor: personal ? palette.orangeLight : palette.surface,
           borderColor: personal ? palette.orangeControl : palette.border,
           borderRadius: radii.xl,
           borderWidth: StyleSheet.hairlineWidth,
@@ -312,37 +304,24 @@ export function DishTasteCard({
       ) : null}
 
       <View style={{ flexDirection: "row", gap: spacing[2] }}>
-        {buttons.map((button) => {
-          const color = button.active ? button.foreground : palette.text;
-          return (
-            <Pressable
-              key={button.id}
-              testID={`dish-feedback-${button.id}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: button.active }}
-              onPress={button.onPress}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                backgroundColor: button.active ? button.background : palette.surface,
-                borderColor: button.active ? button.background : palette.border,
-                borderRadius: radii.pill,
-                borderWidth: 1,
-                flex: 1,
-                flexDirection: "row",
-                gap: spacing[1],
-                justifyContent: "center",
-                minHeight: 44,
-                opacity: pressed ? 0.85 : 1,
-                paddingHorizontal: spacing[1],
-              })}
-            >
-              <AppSymbol name={button.symbol} fallback={button.fallback} size={14} color={color} />
-              <AppText variant="micro" numberOfLines={1} style={{ color, fontWeight: "700" }}>
-                {button.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
+        {buttons.map((button) => (
+          <Chip
+            key={button.id}
+            testID={`dish-feedback-${button.id}`}
+            label={button.label}
+            selected={button.active}
+            leftIcon={
+              <AppSymbol
+                name={button.symbol}
+                fallback={button.fallback}
+                size={14}
+                color={chipInk(button.active)}
+              />
+            }
+            onPress={button.onPress}
+            style={{ flex: 1 }}
+          />
+        ))}
       </View>
 
       {reason?.note ? (

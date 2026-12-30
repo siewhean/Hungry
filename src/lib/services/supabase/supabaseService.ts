@@ -1,4 +1,5 @@
 import { repairCatalogueText } from "@/lib/services/catalogText";
+import { FoodRankingUnavailableError } from "@/lib/services/foodRankingUnavailable";
 import type { ActivityEventRecord } from "@/features/home/activity";
 import { invalidateReviewFeedCache } from "@/features/review/warmReviewFeed";
 import { noteReviewWritten } from "@/features/review/reviewWrites";
@@ -64,7 +65,7 @@ import {
   getSupabaseClientForOwner,
   isSupabaseConfigured,
 } from "@/lib/services/supabase/client";
-import { shareInFlight } from "@/lib/services/supabase/shareInFlight";
+import { shareInFlight, stopSharingRead } from "@/lib/services/supabase/shareInFlight";
 import {
   mapNetworkStallPicks,
   mapPlacePeople,
@@ -101,7 +102,14 @@ import type {
   BiteDraft,
   BitesFeedPage,
   BlockUserRequest,
+  FoodPortfolioRankings,
   FoodPortfolioStall,
+  FoodRanking,
+  FoodRankingAdvice,
+  FoodRankingStyle,
+  FoodRankingStyleValue,
+  RankedDish,
+  RankedFood,
   ReviewPortfolioLabel,
   PortfolioDiaryEntry,
   PortfolioEntryVisibility,
@@ -127,6 +135,9 @@ import type {
   ListRecentReviewsOptions,
   RecentReviewFeedEntry,
   RecentReviewFeedPage,
+  DishRatingBars,
+  SortedReviewsOptions,
+  SortedReviewsPage,
   MerchantClaimStatus,
 } from "@/lib/services/types";
 import type {
@@ -796,6 +807,37 @@ export class PhotoCheckUnavailableError extends Error {
     this.name = "PhotoCheckUnavailableError";
   }
 }
+
+/** The error of a ranking write, or a clear one when the server has no rankings yet. */
+function foodRankingWriteError(error: PostgrestError): Error {
+  return isMissingBackendObjectError(error) ? new FoodRankingUnavailableError() : error;
+}
+
+function mapFoodRankingStyle(row: Row): FoodRankingStyle[] {
+  const id = asString(row.id);
+  const name = asString(row.name);
+  if (!id || !name) return [];
+  const method = row.method === "score" || row.method === "groups" ? row.method : "order";
+  return [{ id, name, method, labels: asStringArray(row.labels) }];
+}
+
+function mapFoodRankingStyleValue(row: Row): FoodRankingStyleValue[] {
+  const styleId = asString(row.style_id);
+  if (!styleId) return [];
+  return [
+    {
+      styleId,
+      position: asNumber(row.position),
+      scores: Array.isArray(row.scores)
+        ? row.scores.map((score) => asNumber(score) ?? 0)
+        : undefined,
+      group: asNumber(row.group),
+    },
+  ];
+}
+
+const NOT_YOUR_STYLE = "Only your own styles can be changed.";
+const FOOD_RANKING_ADVICE: FoodRankingAdvice[] = ["must_try", "worth_a_trip", "if_nearby"];
 
 /** check-photo-safety looks at up to this many files per call. */
 const PHOTO_CHECK_BATCH = 10;
@@ -1657,6 +1699,83 @@ async function fetchRecentReviewsPage(
   });
 }
 
+/**
+ * Reviews sorted and filtered by the server. A backend without the function gets the newest
+ * reviews of the same people and dish instead, marked incomplete: the screen sorts those.
+ */
+async function fetchSortedReviewsPage(options: SortedReviewsOptions): Promise<SortedReviewsPage> {
+  const client = requireSupabaseClient();
+  const limit = Math.min(Math.max(Math.floor(options.limit ?? 30), 1), 100);
+  const offset = Math.max(Math.floor(options.offset ?? 0), 0);
+  const scope = catalogRequestScope();
+  const { data, error } = await client.rpc("get_review_feed_sorted", {
+    p_scope: options.scope ?? "everyone",
+    p_sort: options.sort ?? "newest",
+    p_food: options.food,
+    p_place: options.place,
+    p_dish_id: options.dishId,
+    p_stars: options.stars,
+    p_with_photos: options.withPhotos ?? false,
+    p_written_only: options.writtenOnly ?? false,
+    p_latitude: options.near?.latitude,
+    p_longitude: options.near?.longitude,
+    p_within_meters: options.withinMeters,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  requireCurrentCatalogScope(scope);
+  if (error && !isMissingBackendObjectError(error)) throw error;
+  if (!error) {
+    const page = await mapReviewFeedRpcPage(client, data, { withPhotos: options.withPhotos });
+    requireCurrentCatalogScope(scope);
+    const rawCount = asNumber((data as Row | null)?.raw_count) ?? page.entries.length;
+    return {
+      entries: page.entries,
+      hasMore: page.hasMore,
+      nextOffset: offset + rawCount,
+      complete: true,
+    };
+  }
+
+  let query = client
+    .from("reviews")
+    .select(REVIEW_FEED_COLUMNS)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (options.dishId) query = query.eq("dish_id", options.dishId);
+  if (options.scope === "following") {
+    const viewerId = await getCurrentSupabaseUserId();
+    const { data: follows, error: followsError } = viewerId
+      ? await client
+          .from("follows")
+          .select("followee_id")
+          .eq("follower_id", viewerId)
+          .eq("status", "approved")
+          // The ids go in the address of the next request, which has a length limit.
+          .order("approved_at", { ascending: false })
+          .limit(100)
+      : { data: [], error: null };
+    if (followsError) throw followsError;
+    const ids = ((follows ?? []) as Row[]).flatMap((row) => asString(row.followee_id) ?? []);
+    if (ids.length === 0) {
+      return { entries: [], hasMore: false, nextOffset: offset, complete: true };
+    }
+    query = query.in("user_id", ids);
+  }
+  const { data: rows, error: rowsError } = await query;
+  if (rowsError) throw rowsError;
+  const reviewRows = (rows ?? []) as unknown as Row[];
+  const entries = await buildRecentReviewEntries(client, reviewRows);
+  requireCurrentCatalogScope(scope);
+  return {
+    entries,
+    hasMore: reviewRows.length >= limit,
+    nextOffset: offset + reviewRows.length,
+    complete: false,
+  };
+}
+
 async function fetchRecentReviewsPageWithoutRpc(
   options: ListRecentReviewsOptions | undefined,
 ): Promise<RecentReviewFeedPage> {
@@ -2275,6 +2394,7 @@ async function mapFeedRpcRowToBite(client: SupabaseClient, row: Row): Promise<Bi
     // Only v3 and get_post_by_id return the viewer's own state.
     viewerHasLiked: typeof row.viewer_has_liked === "boolean" ? row.viewer_has_liked : undefined,
     viewerHasSaved: typeof row.viewer_has_saved === "boolean" ? row.viewer_has_saved : undefined,
+    visibility: row.visibility === "private" ? "private" : undefined,
     rating: asNumber(meta.rating) ?? 0,
     price: asNumber(row.dish_price) ?? asNumber(dishMeta.price) ?? 0,
     expiresAt: asString(row.published_at) ?? asString(row.created_at) ?? new Date().toISOString(),
@@ -2531,7 +2651,8 @@ async function getLiveTasteRecommendations(
     if (error.code !== "rate_limited") reportTasteRecommendationsError(error);
     // Onboarding is the only caller: it shows its own error state with Retry, which a silent
     // empty slate would hide as "no dishes match your taste".
-    throw new Error(error.message);
+    // The code lets the optional rails tell a server timeout from other errors.
+    throw Object.assign(new Error(error.message), { code: error.code });
   }
   if (!Array.isArray(data)) return undefined;
 
@@ -4612,6 +4733,26 @@ export const supabaseService: HungryService = {
       return mapSupabaseReviewRows(client, data as Row[]);
     },
 
+    async getMyRatings() {
+      const userId = await getCurrentSupabaseUserId();
+      if (!userId) return {};
+      const { data, error } = await requireSupabaseClient()
+        .from("reviews")
+        .select("dish_id,rating")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      const ratings: Record<string, number> = {};
+      for (const row of (data ?? []) as Row[]) {
+        const dishId = asString(row.dish_id);
+        const rating = Number(row.rating);
+        // Newest first, so the first one seen is the one that counts.
+        if (dishId && rating > 0 && !(dishId in ratings)) ratings[dishId] = rating;
+      }
+      return ratings;
+    },
+
     async getUserReviews(userId, page) {
       const client = requireSupabaseClient();
       const viewerId = await getCurrentSupabaseUserId();
@@ -4897,6 +5038,20 @@ export const supabaseService: HungryService = {
       }
       if (error) throw error;
       return mapReviewFeedRpcPage(client, data, { withPhotos });
+    },
+
+    async listSortedReviewsPage(options) {
+      return fetchSortedReviewsPage(options);
+    },
+
+    async getDishRatingBars(dishId) {
+      const { data, error } = await requireSupabaseClient().rpc("get_dish_rating_bars", {
+        p_dish_id: dishId,
+      });
+      if (isMissingBackendObjectError(error)) return undefined;
+      if (error) throw error;
+      const bars = Array.isArray(data) ? data.map((count) => asNumber(count) ?? 0) : [];
+      return bars.length === 5 ? (bars as DishRatingBars) : undefined;
     },
 
     async getReviewById(reviewId) {
@@ -6458,6 +6613,179 @@ export const supabaseService: HungryService = {
         rows.flatMap((row) => asRowArray(row.media)),
       );
       return Promise.all(rows.map((row) => mapFeedRpcRowToBite(client, row)));
+    },
+  },
+
+  foodRanking: {
+    async listFoods(userId) {
+      const empty: FoodPortfolioRankings = { foods: [], styles: [], defaultView: "ranking" };
+      if (!UUID_PATTERN.test(userId)) return empty;
+      const client = requireSupabaseClient();
+      const { data, error } = await client.rpc("get_food_portfolio_rankings", {
+        p_user_id: userId,
+      });
+      if (isMissingBackendObjectError(error)) {
+        const { bests } = await supabaseService.foodPortfolio.getPicks(userId);
+        return {
+          ...empty,
+          foods: bests.map(({ foodType, post }) => ({
+            foodType,
+            top: [{ place: 1, post }],
+            dishCount: 1,
+            likeCount: 0,
+            viewerHasLiked: false,
+          })),
+        };
+      }
+      if (error) throw error;
+      const result = asRecord(data);
+      const foods = asRowArray(result.foods);
+      const cards = foods.flatMap((food) => asRowArray(food.top));
+      await presignPostMediaRows(
+        client,
+        cards.flatMap((card) => asRowArray(card.media)),
+      );
+      const posts = await Promise.all(cards.map((card) => mapFeedRpcRowToBite(client, card)));
+      const postById = new Map(posts.map((post) => [post.id, post]));
+      return {
+        foods: foods.flatMap((food): RankedFood[] => {
+          const foodType = asString(food.food_type);
+          if (!foodType) return [];
+          return [
+            {
+              foodType,
+              top: asRowArray(food.top).flatMap((card) => {
+                const post = postById.get(asString(card.id) ?? "");
+                return post ? [{ place: asNumber(card.place) ?? 0, post }] : [];
+              }),
+              dishCount: asNumber(food.dish_count) ?? 0,
+              likeCount: asNumber(food.like_count) ?? 0,
+              viewerHasLiked: food.viewer_has_liked === true,
+            },
+          ];
+        }),
+        styles: asRowArray(result.styles).flatMap(mapFoodRankingStyle),
+        defaultView: asString(result.default_view) ?? "ranking",
+      };
+    },
+
+    async getRanking(userId, foodType) {
+      const empty: FoodRanking = { foodType, dishes: [], likeCount: 0, viewerHasLiked: false };
+      if (!UUID_PATTERN.test(userId) || !foodType.trim()) return empty;
+      const client = requireSupabaseClient();
+      const { data, error } = await client.rpc("get_food_ranking", {
+        p_user_id: userId,
+        p_food_type: foodType,
+      });
+      if (isMissingBackendObjectError(error)) {
+        const { bests } = await supabaseService.foodPortfolio.getPicks(userId);
+        const key = foodType.trim().toLowerCase();
+        const best = bests.find((pick) => pick.foodType.trim().toLowerCase() === key);
+        if (!best) return empty;
+        return {
+          ...empty,
+          foodType: best.foodType,
+          dishes: [{ place: 1, post: best.post, styleValues: [] }],
+        };
+      }
+      if (error) throw error;
+      const result = asRecord(data);
+      const rows = asRowArray(result.dishes);
+      await presignPostMediaRows(
+        client,
+        rows.flatMap((row) => asRowArray(row.media)),
+      );
+      const posts = await Promise.all(rows.map((row) => mapFeedRpcRowToBite(client, row)));
+      return {
+        foodType: asString(result.food_type) ?? foodType,
+        dishes: rows.map(
+          (row, index): RankedDish => ({
+            place: asNumber(row.place) ?? index + 1,
+            post: posts[index],
+            advice: FOOD_RANKING_ADVICE.find((advice) => advice === row.advice),
+            tip: asString(row.tip),
+            area: asString(row.area),
+            latitude: asNumber(row.latitude),
+            longitude: asNumber(row.longitude),
+            styleValues: asRowArray(row.style_values).flatMap(mapFoodRankingStyleValue),
+          }),
+        ),
+        likeCount: asNumber(result.like_count) ?? 0,
+        viewerHasLiked: result.viewer_has_liked === true,
+      };
+    },
+
+    async saveRanking(foodType, items) {
+      if (items.some((item) => !UUID_PATTERN.test(item.postId))) {
+        throw new Error("Only your own live dishes can be ranked.");
+      }
+      const { data, error } = await requireSupabaseClient().rpc("save_food_ranking", {
+        p_food_type: foodType,
+        p_items: items.map((item) => ({
+          post_id: item.postId,
+          advice: item.advice ?? null,
+          tip: item.tip?.trim() || null,
+        })),
+      });
+      if (error) throw foodRankingWriteError(error);
+      return { announced: asRecord(data).announced === true };
+    },
+
+    async setLike(ownerId, foodType, liked) {
+      if (!UUID_PATTERN.test(ownerId)) throw new Error("This ranking isn't available.");
+      const { data, error } = await requireSupabaseClient().rpc("set_food_ranking_like", {
+        p_owner_id: ownerId,
+        p_food_type: foodType,
+        p_liked: liked,
+      });
+      if (error) throw foodRankingWriteError(error);
+      const row = asRecord(data);
+      return { likeCount: asNumber(row.like_count) ?? 0, liked: row.liked === true };
+    },
+
+    async saveStyle(style) {
+      if (style.id && !UUID_PATTERN.test(style.id)) throw new Error(NOT_YOUR_STYLE);
+      const { data, error } = await requireSupabaseClient().rpc("save_food_ranking_style", {
+        p_name: style.name,
+        p_method: style.method,
+        p_labels: style.labels,
+        p_id: style.id ?? null,
+      });
+      if (error) throw foodRankingWriteError(error);
+      const [saved] = mapFoodRankingStyle(asRecord(data));
+      if (!saved) throw new Error("Your style could not be saved. Try again.");
+      return saved;
+    },
+
+    async deleteStyle(styleId) {
+      if (!UUID_PATTERN.test(styleId)) return;
+      const { error } = await requireSupabaseClient().rpc("delete_food_ranking_style", {
+        p_id: styleId,
+      });
+      if (error) throw foodRankingWriteError(error);
+    },
+
+    async saveStyleValues(styleId, foodType, values, labels) {
+      if (!UUID_PATTERN.test(styleId)) throw new Error(NOT_YOUR_STYLE);
+      const { error } = await requireSupabaseClient().rpc("save_food_ranking_style_values", {
+        p_style_id: styleId,
+        p_food_type: foodType,
+        p_values: values.map(({ postId, position, scores, group }) => ({
+          post_id: postId,
+          position,
+          scores,
+          group,
+        })),
+        p_labels: labels ?? null,
+      });
+      if (error) throw foodRankingWriteError(error);
+    },
+
+    async setDefaultView(view) {
+      const { error } = await requireSupabaseClient().rpc("set_food_ranking_default_view", {
+        p_view: view,
+      });
+      if (error) throw foodRankingWriteError(error);
     },
   },
 
@@ -8669,7 +8997,9 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return [];
-      const { data, error } = await client.rpc("get_my_food_history", { p_limit: 300 });
+      const { data, error } = await shareInFlight(client, `food-history:${userId}`, async () =>
+        client.rpc("get_my_food_history", { p_limit: 300 }),
+      );
       if (error || !Array.isArray(data)) {
         if (error) {
           console.warn("Failed to load food history", error.message);
@@ -8692,20 +9022,25 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return;
+      // Reads sent during or after the delete must not join one that saw the old rows.
+      stopSharingRead(client, `food-history:${userId}`);
       const { error } = await client.from("user_dish_affinities").delete().eq("user_id", userId);
       if (error) throw error;
+      stopSharingRead(client, `food-history:${userId}`);
     },
 
     async getStallHistory() {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return [];
-      const { data, error } = await client
-        .from("user_stall_affinities")
-        .select("venue_id, evidence, abs_evidence, last_event_at, dismissed_until")
-        .eq("user_id", userId)
-        .order("last_event_at", { ascending: false })
-        .limit(300);
+      const { data, error } = await shareInFlight(client, `stall-history:${userId}`, async () =>
+        client
+          .from("user_stall_affinities")
+          .select("venue_id, evidence, abs_evidence, last_event_at, dismissed_until")
+          .eq("user_id", userId)
+          .order("last_event_at", { ascending: false })
+          .limit(300),
+      );
       if (error || !Array.isArray(data)) {
         if (error) {
           console.warn("Failed to load stall history", error.message);
@@ -8740,12 +9075,15 @@ export const supabaseService: HungryService = {
       const client = getSupabaseClient();
       const userId = await getCurrentSupabaseUserId();
       if (!client || !userId) return;
+      stopSharingRead(client, `stall-history:${userId}`);
       const { error } = await client.from("user_stall_affinities").delete().eq("user_id", userId);
       if (error) throw error;
+      stopSharingRead(client, `stall-history:${userId}`);
     },
 
     async recordExplicitFeedback(feedback) {
-      const profile = await supabaseService.profile.getProfile();
+      // A visit sends a burst of these; overlapping ones share one set of profile reads.
+      const profile = await getCurrentUserProfileOrGuest();
       const vectorBefore = clampTasteVector(feedback.userVectorBefore ?? profile.tasteVector);
       const createdAt = feedback.createdAt ?? new Date().toISOString();
       const persistedType = toPersistedFeedbackType(feedback);
@@ -8964,7 +9302,7 @@ export const supabaseService: HungryService = {
     },
 
     async processImplicitFeedback(signals: ImplicitSignalInput[]) {
-      const profile = await supabaseService.profile.getProfile();
+      const profile = await getCurrentUserProfileOrGuest();
       if (!signals || signals.length === 0) {
         return profile.tasteVector;
       }
@@ -9109,6 +9447,24 @@ export const supabaseService: HungryService = {
       return (data || []).map((row) => mapChecklistItem(row as Row));
     },
 
+    async getChecklistItemsForChecklists(checklistIds: string[]) {
+      const ids = [...new Set(checklistIds)];
+      if (ids.length === 0) return {};
+      const client = requireSupabaseClient();
+      const { data, error } = await client
+        .from("checklist_items")
+        .select("*")
+        .in("checklist_id", ids)
+        .order("position", { ascending: true });
+      if (error) throw error;
+      const byList: Record<string, ChecklistItem[]> = Object.fromEntries(ids.map((id) => [id, []]));
+      for (const row of data || []) {
+        const item = mapChecklistItem(row as Row);
+        byList[item.checklistId]?.push(item);
+      }
+      return byList;
+    },
+
     async updateChecklistItem(id: string, updates: any) {
       const client = getSupabaseClient();
       if (!client) throw new Error("Supabase client not initialized");
@@ -9190,12 +9546,8 @@ export const supabaseService: HungryService = {
             { p_user_id: filters.userId },
           );
           if (rpcError) return [];
-          const rows = (publicRows || []) as Row[];
-          const counts = await readPortfolioItemCounts(
-            client,
-            rows.map((row) => String(row.id ?? "")),
-          );
-          return rows.map((row) => mapPortfolio(withItemCount(row, counts)));
+          // No item counts: guests may not read portfolio_items, and asking failed the whole read.
+          return ((publicRows || []) as Row[]).map(mapPortfolio);
         }
       }
 
@@ -9351,6 +9703,23 @@ export const supabaseService: HungryService = {
       if (error) throw error;
       const items = (data || []).map((row) => mapPortfolioItem(row as unknown as Row));
       return attachPortfolioPrivateNotes(client, portfolioId, items);
+    },
+
+    async getPortfolioOwnerNames(ownerIds: string[]) {
+      const ids = [...new Set(ownerIds)];
+      if (ids.length === 0) return {};
+      const { data, error } = await requireSupabaseClient()
+        .from("public_profiles")
+        .select("id,display_name")
+        .in("id", ids);
+      if (error) throw error;
+      return Object.fromEntries(
+        ((data ?? []) as Row[]).flatMap((row) => {
+          const id = asString(row.id);
+          const name = asString(row.display_name)?.trim();
+          return id && name ? [[id, name]] : [];
+        }),
+      );
     },
 
     async getPortfolioItemsForPortfolios(portfolioIds: string[]) {
@@ -9848,6 +10217,22 @@ export const supabaseService: HungryService = {
           }
         }
       }
+      // Read apart from the list: an older backend has no food_type column.
+      const topPickIds = (data || [])
+        .filter((row: any) => row.event_type === "top_picks")
+        .map((row: any) => String(row.id));
+      const foodTypeByEventId = new Map<string, string>();
+      if (topPickIds.length > 0) {
+        const foods = await client
+          .from("activity_events")
+          .select("id,food_type")
+          .in("id", topPickIds);
+        if (!foods.error) {
+          (foods.data ?? []).forEach((row: any) => {
+            if (row.food_type) foodTypeByEventId.set(String(row.id), String(row.food_type));
+          });
+        }
+      }
       return (data || []).map((row: any) => ({
         postId:
           row.target_type === "comment"
@@ -9866,13 +10251,22 @@ export const supabaseService: HungryService = {
           | "new_follower"
           | "follow_request"
           | "board_top_ten"
+          | "top_picks"
           | "catalog_correction_resolved",
-        targetType: row.target_type as "post" | "comment" | "profile" | "catalog_correction",
+        targetType: row.target_type as
+          | "post"
+          | "comment"
+          | "profile"
+          | "catalog_correction"
+          | "food_ranking",
         targetId: row.target_id as string,
         readAt: row.read_at as string | undefined,
         createdAt: row.created_at as string,
         ...(row.target_type === "catalog_correction" && correctionById.has(String(row.target_id))
           ? { correctionDetail: correctionById.get(String(row.target_id)) }
+          : {}),
+        ...(foodTypeByEventId.has(String(row.id))
+          ? { foodType: foodTypeByEventId.get(String(row.id)) }
           : {}),
       }));
     },

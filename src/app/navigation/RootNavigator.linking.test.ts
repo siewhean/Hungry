@@ -62,7 +62,7 @@ test("with the Food Portfolio on, /following and /leaderboard open their screens
   if (!saved) assert.equal(off.FollowingFeed, undefined);
 });
 
-test("/user/:id/people opens their People screen with the Food Portfolio on; /portfolio opens the profile", () => {
+test("/user/:id/people opens their People screen with the Food Portfolio on; /portfolio opens their food ranking", () => {
   const flags = FEATURE_FLAGS as unknown as Record<string, boolean>;
   const saved = flags.foodPortfolioEnabled;
   flags.foodPortfolioEnabled = true;
@@ -74,16 +74,34 @@ test("/user/:id/people opens their People screen with the Food Portfolio on; /po
       params: { userId: "user-1" },
     });
     assert.deepEqual(linking.getStateFromPath("user/user-1/portfolio")?.routes?.[1], {
-      name: "UserProfile",
-      params: { authorId: "user-1" },
+      name: "FoodRanking",
+      params: { userId: "user-1" },
+    });
+    // A push about one food opens that food.
+    const foodLink = (query: string) =>
+      linking.getStateFromPath(`user/user-1/portfolio${query}`)?.routes?.[1]?.params;
+    assert.deepEqual(foodLink("?food=Chicken%20Rice"), {
+      userId: "user-1",
+      foodType: "Chicken Rice",
+    });
+    assert.deepEqual(foodLink("?food=Rojak%20%26%20%E9%9D%A2#x"), {
+      userId: "user-1",
+      foodType: "Rojak & 面",
+    });
+    assert.deepEqual(foodLink("?food=%20"), { userId: "user-1" });
+    assert.deepEqual(foodLink(`?food=${"a".repeat(200)}`), {
+      userId: "user-1",
+      foodType: "a".repeat(80),
     });
     assert.equal(linking.getStateFromPath("user/%3Cscript%3E/people"), undefined);
+    assert.equal(linking.getStateFromPath("user/%3Cscript%3E/portfolio"), undefined);
   } finally {
     flags.foodPortfolioEnabled = saved;
   }
   if (!saved) {
     const off = createRootLinking("exp://127.0.0.1:8081/--/", signedIn);
     assert.equal(off.getStateFromPath("user/user-1/people")?.routes?.[1]?.name, "UserProfile");
+    assert.equal(off.getStateFromPath("user/user-1/portfolio")?.routes?.[1]?.name, "UserProfile");
   }
 });
 
@@ -413,7 +431,7 @@ test("both navigators build web URLs without the email", () => {
   }
 });
 
-test("a dish page URL carries neither the in-app source nor the prefill object", () => {
+test("dish and stall page URLs carry neither the in-app source nor the prefill object", () => {
   const linking = createRootLinking("exp://127.0.0.1:8081/--/");
   const options = linking.config as Parameters<typeof getPathFromState>[1];
   const pathFor = withoutEmailParam(getPathFromState);
@@ -431,6 +449,10 @@ test("a dish page URL carries neither the in-app source nor the prefill object",
   };
   assert.match(getPathFromState(state, options), /prefill=%5Bobject/, "the default path leaks it");
   assert.equal(pathFor(state, options), "/dish/dish-1");
+  const stall = {
+    routes: [{ name: "StallDetail", params: { venueId: "v1", prefill: { name: "Laksa" } } }],
+  };
+  assert.doesNotMatch(pathFor(stall, options), /prefill/);
 
   // `source` on other pages (search) is a real param and stays.
   assert.equal(stripEmailQuery("/search?source=search_typed"), "/search?source=search_typed");

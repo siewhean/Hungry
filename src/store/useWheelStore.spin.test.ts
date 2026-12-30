@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { getSpinWinnerIndex, useWheelStore } from "./useWheelStore";
+import { getSpinWinnerIndex, MAX_WHEEL_ENTRIES, useWheelStore } from "./useWheelStore";
 
 const repoRoot = process.cwd();
 const read = (relativePath: string) => readFileSync(path.join(repoRoot, relativePath), "utf8");
@@ -81,17 +81,47 @@ test("elimination solo spin drops the landed entry until one remains", async () 
   useWheelStore.getState().reset();
 });
 
-test("spin screen resolves via completeSpin and offers a close control", () => {
-  const spinScreen = read("src/app/screens/wheel/WheelSpinScreen.tsx");
+test("the wheel settles its own spin, and Not this one starts the next from the sheet", () => {
+  const wheel = read("src/components/wheel/SpinningWheel.tsx");
   const resultModal = read("src/app/screens/wheel/WheelResultModal.tsx");
-
-  assert.match(spinScreen, /getSpinWinnerIndex\(seed, activeEntries\.length\)/);
-  assert.match(spinScreen, /completeSpin\(winnerEntry\.id\)/);
-  assert.match(spinScreen, /accessibilityLabel="Close wheel"/);
-  // Spin again closes the pop-up (back to the spin screen it opened over) instead of replacing it.
+  assert.match(wheel, /getSpinWinnerIndex\(party\.spinSeed, spinEntries\.length\)/);
+  assert.match(wheel, /completeSpin\(winnerEntry\.id\)/);
   assert.match(
     resultModal,
-    /resetSpin\(\);\s*triggerSpin\(\);[\s\S]*navigation\.goBack\(\)[\s\S]*navigation\.replace\("WheelSpin"/,
+    /removeEntry\(winnerEntryId\);[\s\S]*resetSpin\(\);\s*triggerSpin\(\);[\s\S]*navigation\.goBack\(\)/,
   );
-  assert.match(spinScreen, /navigationRef\.current\.navigate\("WheelResult"/);
+});
+
+test("the store itself refuses a repeated stall and a thirteenth option, and says which", async () => {
+  await startSoloWheel("classic", MAX_WHEEL_ENTRIES - 1);
+  const { addEntry } = useWheelStore.getState();
+  assert.equal(addEntry("venue-0", "building-1", "Venue 0", ""), "duplicate");
+  assert.equal(addEntry("venue-last", "building-1", "Last one", ""), "added");
+  assert.equal(addEntry("venue-extra", "building-1", "One too many", ""), "full");
+  assert.equal(useWheelStore.getState().entries.length, MAX_WHEEL_ENTRIES);
+  useWheelStore.getState().reset();
+  assert.equal(addEntry("venue-0", "building-1", "Venue 0", ""), "unavailable", "no wheel");
+});
+
+test("a spinning wheel takes no changes until it has landed", async () => {
+  await startSoloWheel("classic", 3);
+  const wheel = useWheelStore.getState();
+  wheel.triggerSpin();
+  const winner = landedEntryId();
+  assert.equal(wheel.addEntry("venue-late", "building-1", "Late", ""), "unavailable");
+  wheel.removeEntry(winner);
+  assert.equal(useWheelStore.getState().entries.length, 3);
+  wheel.completeSpin(winner);
+  assert.equal(useWheelStore.getState().party?.winnerEntryId, winner);
+  assert.equal(wheel.addEntry("venue-late", "building-1", "Late", ""), "added");
+  wheel.reset();
+});
+
+test("a stall taken off right after it was added stays off when its own echo arrives", async () => {
+  await startSoloWheel("classic", 1);
+  useWheelStore.getState().removeEntry(useWheelStore.getState().entries[0].id);
+  // The channel sends every event back after a moment.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.deepEqual(useWheelStore.getState().entries, []);
+  useWheelStore.getState().reset();
 });

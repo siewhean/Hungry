@@ -24,7 +24,10 @@ import { AccessibleImage, Button, AppText } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { NEUTRAL_TASTE_VECTOR, TASTE_DIMENSIONS } from "@/constants/taste";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
-import { syncOnboardingSignalsToPreferenceV3 } from "@/features/onboarding/syncOnboardingToPreferenceV3";
+import {
+  removeDietaryAvoids,
+  syncOnboardingSignalsToPreferenceV3,
+} from "@/features/onboarding/syncOnboardingToPreferenceV3";
 import { recordQuizResponse } from "@/features/profile/pendingQuizResponse";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
@@ -133,6 +136,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
   const showToast = useUIStore((state) => state.showToast);
   const flowMode = route.params?.mode ?? "onboarding";
   const isDietaryRoute = route.name === "DietaryPreferences";
+  const showBudget = flowMode === "profile" || !FEATURE_FLAGS.sliderOnboardingEnabled;
   const requestedPhase = isDietaryRoute ? "dietary" : (route.params?.initialPhase ?? "taste");
   // "budget" is the dietary step opened at its budget chips.
   const startAtBudget = requestedPhase === "budget";
@@ -215,8 +219,11 @@ export function TasteQuizScreen({ navigation, route }: Props) {
     () =>
       navigation.addListener("focus", () => {
         finishedRef.current = false;
+        // The budget has its own step after this one: coming back must not undo what was set there.
+        const saved = showBudget ? undefined : getFreshOnboardingDraft()?.dietary;
+        if (saved) setMaxDishBudgetState(saved.maxDishBudget ?? undefined);
       }),
-    [navigation],
+    [navigation, showBudget],
   );
 
   // Funnel: the taste step is viewed once per onboarding run (not per question).
@@ -350,6 +357,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
     const budgetChanged =
       flowMode !== "profile" || (maxDishBudget ?? null) !== (profile.maxDishBudget ?? null);
     if (dietaryChanged) {
+      removeDietaryAvoids(profile.dietaryPreferences, dietaryPreferences);
       setDietaryPreferences(dietaryPreferences, { surface });
       if (dietaryPreferences.length > 0) {
         syncOnboardingSignalsToPreferenceV3({
@@ -540,7 +548,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
               onClear={() => setDietaryPreferencesState([])}
               budget={maxDishBudget}
               onBudgetChange={setMaxDishBudgetState}
-              showBudget={flowMode === "profile" || !FEATURE_FLAGS.sliderOnboardingEnabled}
+              showBudget={showBudget}
               onBudgetLayout={(budgetY) => {
                 if (!startAtBudget || scrolledToBudget.current) return;
                 scrolledToBudget.current = true;

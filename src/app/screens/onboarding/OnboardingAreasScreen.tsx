@@ -40,7 +40,10 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
   useOnboardingScreenViewed("areas");
   const { spacing } = useHungryTheme();
   const isSettings = route.params?.mode === "settings";
-  const selected = useOnboardingAnswersStore((state) => state.usualAreaIds);
+  const savedAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
+  // From Settings the screen has a Save button, so nothing changes until it is pressed.
+  const [draftAreaIds, setDraftAreaIds] = useState(savedAreaIds);
+  const selected = isSettings ? draftAreaIds : savedAreaIds;
   const toggleUsualArea = useOnboardingAnswersStore((state) => state.toggleUsualArea);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -60,7 +63,11 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
     );
 
   const toggle = (area: SingaporeArea) => {
-    const accepted = toggleUsualArea(area.id);
+    let accepted = true;
+    if (!isSettings) accepted = toggleUsualArea(area.id);
+    else if (selected.includes(area.id)) setDraftAreaIds(selected.filter((id) => id !== area.id));
+    else if (selected.length >= MAX_USUAL_AREAS) accepted = false;
+    else setDraftAreaIds([...selected, area.id]);
     setNotice(accepted ? null : `Pick up to ${MAX_USUAL_AREAS}. Tap one to swap it.`);
   };
 
@@ -74,6 +81,9 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
       }
     }
     if (isSettings) {
+      // Removed areas go first, so there is room for the new ones.
+      savedAreaIds.filter((id) => !draftAreaIds.includes(id)).forEach(toggleUsualArea);
+      draftAreaIds.filter((id) => !savedAreaIds.includes(id)).forEach(toggleUsualArea);
       const userId = useSessionStore.getState().authenticatedUserId;
       if (userId) {
         void flushOnboardingAnswers(userId).catch((error) => {
@@ -108,7 +118,7 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
         autoCorrect={false}
         returnKeyType="search"
       />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+      <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
         {[...picked, ...shown].map((area) => (
           <Chip
             key={area.id}

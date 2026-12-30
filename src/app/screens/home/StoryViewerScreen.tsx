@@ -12,6 +12,7 @@ import {
 import Reanimated, {
   cancelAnimation,
   Easing as ReanimatedEasing,
+  ReduceMotion,
   runOnJS,
   useAnimatedReaction,
   useAnimatedStyle,
@@ -21,8 +22,8 @@ import Reanimated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Heart, Share2 } from "@/components/ui/appSymbolIcons";
-import { AccessibleImage, AppText, IconButton, Avatar } from "@/components/ui";
+import { Heart, Share2, X } from "@/components/ui/appSymbolIcons";
+import { AccessibleImage, AppText, Button, IconButton, Avatar } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useHungryTheme } from "@/theme";
 import { useStoryStore } from "@/store/useStoryStore";
@@ -104,7 +105,15 @@ export function StoryViewerScreen() {
   const route = useRoute<RouteProp<RootStackParamList, "StoryViewer">>();
   const initialStoryId = route.params.initialStoryId;
 
-  const { stories, loadStories, likeStory, shareStory, markSeenForDisplayName } = useStoryStore();
+  const {
+    stories,
+    loadStories,
+    likeStory,
+    shareStory,
+    markSeenForDisplayName,
+    isLoading: isLoadingStories,
+    error: storiesError,
+  } = useStoryStore();
   const showToast = useUIStore((state) => state.showToast);
   const [activeStoryId, setActiveStoryId] = useState(() => initialStoryId);
   const [isPaused, setIsPaused] = useState(false);
@@ -192,27 +201,27 @@ export function StoryViewerScreen() {
       const clampedValue = Math.min(Math.max(fromValue, 0), 1);
       cancelAnimation(progressAnim);
       progressAnim.value = clampedValue;
-      if (reduceMotion) {
-        progressAnim.value = 1;
-        return;
-      }
       progressAnim.value = withTiming(1, {
         duration: Math.max(0, (1 - clampedValue) * currentStoryDuration),
         easing: ReanimatedEasing.linear,
+        // This is the viewing time, not decoration: with Reduce Motion on it must still run its
+        // full length, or the story would be skipped at once.
+        reduceMotion: ReduceMotion.Never,
       });
     },
-    [currentStoryDuration, progressAnim, reduceMotion],
+    [currentStoryDuration, progressAnim],
   );
 
   const activeProgressStyle = useAnimatedStyle(() => {
-    const progress = Math.min(Math.max(progressAnim.value, 0), 1);
+    // Reduce Motion: the current part is simply filled, with nothing moving.
+    const progress = reduceMotion ? 1 : Math.min(Math.max(progressAnim.value, 0), 1);
     const trackWidth = progressTrackWidth.value;
 
     return {
       opacity: trackWidth > 0 ? 1 : 0,
       width: trackWidth * progress,
     };
-  }, []);
+  }, [reduceMotion]);
 
   const handleActiveProgressTrackLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -525,15 +534,26 @@ export function StoryViewerScreen() {
   };
 
   if (!currentStory) {
+    const hasNothingToShow = hasRequestedStories && !isLoadingStories && stories.length === 0;
     return (
       <View
         style={[
           styles.container,
           styles.loadingContainer,
-          { backgroundColor: palette.storyViewerBackground },
+          { backgroundColor: palette.storyViewerBackground, gap: spacing[3], padding: spacing[5] },
         ]}
       >
-        <ActivityIndicator color={palette.white} />
+        {hasNothingToShow ? (
+          <>
+            <AppText variant="h3" style={{ color: palette.white, textAlign: "center" }}>
+              {storiesError ? "Couldn't load stories" : "No stories right now"}
+            </AppText>
+            {storiesError ? <Button label="Try again" onPress={() => void loadStories()} /> : null}
+          </>
+        ) : (
+          <ActivityIndicator accessibilityLabel="Loading stories" color={palette.white} />
+        )}
+        <Button label="Close" variant="secondary" onPress={() => navigation.goBack()} />
       </View>
     );
   }
@@ -639,6 +659,11 @@ export function StoryViewerScreen() {
               </AppText>
             </View>
           </View>
+          <IconButton
+            icon={<X color={palette.white} size={24} />}
+            accessibilityLabel="Close story"
+            onPress={handleCloseStory}
+          />
         </View>
       </View>
 

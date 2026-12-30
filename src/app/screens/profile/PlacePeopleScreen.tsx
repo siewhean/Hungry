@@ -5,7 +5,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
 import { PersonFollowPill } from "@/components/social/PersonFollowPill";
-import { AppSymbol, AppText, Avatar, EmptyState, ListRow } from "@/components/ui";
+import { AppSymbol, AppText, Avatar, EmptyState, ListRow, Skeleton } from "@/components/ui";
 import { placePeopleSummary, usePlacePeople } from "@/features/social/usePlacePeople";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import type { PlaceRef } from "@/lib/services/types";
@@ -29,7 +29,7 @@ function contributionLine(isFollowed: boolean, contributions: number): string {
  */
 export function PlacePeopleScreen({ navigation, route }: Props) {
   const { venueId, dishId, placeName } = route.params;
-  const { palette, spacing } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const [reloadKey, setReloadKey] = useState(0);
   const place: PlaceRef | null = venueId ? { venueId } : dishId ? { dishId } : null;
   const { people, totalPeople, status } = usePlacePeople(place, {
@@ -48,7 +48,16 @@ export function PlacePeopleScreen({ navigation, route }: Props) {
         </AppText>
       ) : null}
       {status === "loading" ? (
-        <View testID="place-people-loading" style={{ minHeight: 200 }} />
+        <View
+          accessible
+          accessibilityLabel="Loading people"
+          testID="place-people-loading"
+          style={{ gap: spacing[3], minHeight: 200 }}
+        >
+          <Skeleton height={56} borderRadius={componentRadii.card} />
+          <Skeleton height={56} borderRadius={componentRadii.card} />
+          <Skeleton height={56} borderRadius={componentRadii.card} />
+        </View>
       ) : status === "failed" ? (
         <EmptyState
           title="Couldn't load people"

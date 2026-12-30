@@ -113,6 +113,10 @@ test("validateDisplayName needs a name of at most 40 characters that is not rese
   assert.equal(validateDisplayName("  Mei Tan  "), true);
   assert.equal(validateDisplayName("   "), "Name is required");
   assert.equal(validateDisplayName("", "Display name"), "Display name is required");
+  // Zero-width characters, a Hangul filler and a blank Braille cell all show as nothing.
+  assert.equal(validateDisplayName("\u200b\u2060\u3164\u2800"), "Name is required");
+  assert.equal(validateDisplayName("🍜"), true);
+  assert.equal(validateDisplayName("美玲"), true);
   assert.equal(validateDisplayName("a".repeat(MAX_DISPLAY_NAME_LENGTH)), true);
   assert.equal(
     validateDisplayName("a".repeat(MAX_DISPLAY_NAME_LENGTH + 1)),

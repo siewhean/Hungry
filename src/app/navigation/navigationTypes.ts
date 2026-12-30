@@ -1,6 +1,8 @@
+import type { WheelFill } from "@/features/wheel/fill";
 import type { NavigatorScreenParams } from "@react-navigation/native";
 import type { DecideAnswers } from "@/features/discovery/decideQuiz";
 import type { DishPrefill } from "@/features/detail/dishPrefill";
+import type { StallPrefill } from "@/features/detail/stallPrefill";
 import type { DishDetailSource } from "@/features/detail/dishSources";
 
 export type AuthStackParamList = {
@@ -48,7 +50,8 @@ export type AuthStackParamList = {
 };
 
 export type OnboardingStackParamList = {
-  OnboardingWelcome: undefined;
+  /** `lookAround`: opened from Login's "Look around first", straight on the area choice. */
+  OnboardingWelcome: { lookAround?: boolean } | undefined;
   /** The slider onboarding (flag EXPO_PUBLIC_ENABLE_SLIDER_ONBOARDING): one route per new screen. */
   OnboardingName: undefined;
   OnboardingAreas: { mode?: "onboarding" | "settings" } | undefined;
@@ -137,9 +140,9 @@ export type ReviewStackParamList = {
 };
 
 export type WheelStackParamList = {
-  WheelHome: { code?: string } | undefined;
-  WheelLobby: { partyId: string };
-  WheelSpin: { partyId: string };
+  /** `fill` opens the wheel with those stalls on it ("saved" from the Saved page). */
+  WheelHome: { code?: string; fill?: WheelFill } | undefined;
+  WheelLobby: { partyId: string; fill?: WheelFill };
   WheelResult: { partyId: string; winnerEntryId: string };
 };
 
@@ -181,7 +184,12 @@ export type RootStackParamList = {
   OnboardingStack: NavigatorScreenParams<OnboardingStackParamList>;
   MainTabs: NavigatorScreenParams<MainTabParamList>;
   MerchantTabs: NavigatorScreenParams<MerchantTabParamList>;
-  StallDetail: { venueId?: string; id?: string };
+  StallDetail: {
+    venueId?: string;
+    id?: string;
+    /** What the card already knows: the page paints it while the stall loads. */
+    prefill?: StallPrefill;
+  };
   MerchantClaimExplainer: undefined;
   /** "What did you have?" after a stall is marked visited; a system form sheet. */
   StallVisited: { venueId: string };
@@ -267,6 +275,12 @@ export type RootStackParamList = {
   BlockedAndHidden: undefined;
   /** Who reviewed or posted at one stall or one dish (give exactly one id). */
   PlacePeople: { venueId?: string; dishId?: string; placeName?: string };
+  /** One person's Food Portfolio, or with `foodType` their ranking of that food. */
+  FoodRanking: { userId: string; userName?: string; foodType?: string };
+  /** Rank your own dishes of one food. `view` is "recommended" or a style id to edit those. */
+  RankFood: { foodType: string; view?: string };
+  /** Make a ranking style of your own, or change one. */
+  RankingStyle: { styleId?: string };
   /** Another user's follower/following lists, opened from their profile. */
   UserFollowers: { userId: string; userDisplayName?: string };
   UserFollowing: { userId: string; userDisplayName?: string };

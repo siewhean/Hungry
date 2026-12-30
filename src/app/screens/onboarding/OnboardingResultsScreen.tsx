@@ -7,6 +7,7 @@ import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
 import {
   AppSymbol,
   AppText,
+  Badge,
   Button,
   Card,
   PressableScale,
@@ -218,17 +219,7 @@ export function OnboardingResultsScreen({ navigation }: Props) {
                 {lead && reasons.length > 0 ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
                     {reasons.map((reason) => (
-                      <View
-                        key={reason}
-                        style={{
-                          backgroundColor: palette.orangeLight,
-                          borderRadius: radii.pill,
-                          paddingHorizontal: spacing[2],
-                          paddingVertical: spacing[1],
-                        }}
-                      >
-                        <AppText variant="micro">{reason}</AppText>
-                      </View>
+                      <Badge key={reason} label={reason} tone="orange" />
                     ))}
                   </View>
                 ) : null}

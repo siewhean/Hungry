@@ -10,14 +10,30 @@ export function isColocatedCluster(item: CatalogMapItem): boolean {
   return item.kind === "cluster" && item.id.startsWith(COLOCATED_CLUSTER_PREFIX);
 }
 
+const spotKey = (item: { latitude: number; longitude: number }) =>
+  `${item.latitude.toFixed(COLOCATED_PRECISION)},${item.longitude.toFixed(COLOCATED_PRECISION)}`;
+
+/** The stalls behind a pin made by `groupColocatedVenues`, so its list can show just those. */
+export function colocatedVenueIds(
+  items: readonly CatalogMapItem[],
+  clusterId: string,
+): Set<string> {
+  return new Set(
+    items.flatMap((item) =>
+      item.kind === "venue" && `${COLOCATED_CLUSTER_PREFIX}${spotKey(item)}` === clusterId
+        ? [item.id]
+        : [],
+    ),
+  );
+}
+
 /**
  * Stalls on the same spot (a food court's units, a mall level) draw on top of each other, and only
  * the top pin can be tapped. Each such spot becomes one count pin instead, which opens the list of
  * its stalls. Single stalls and the server's own clusters pass through untouched.
  */
 export function groupColocatedVenues(items: readonly CatalogMapItem[]): CatalogMapItem[] {
-  const keyOf = (item: { latitude: number; longitude: number }) =>
-    `${item.latitude.toFixed(COLOCATED_PRECISION)},${item.longitude.toFixed(COLOCATED_PRECISION)}`;
+  const keyOf = spotKey;
   const counts = new Map<string, number>();
   for (const item of items) {
     if (item.kind === "venue") counts.set(keyOf(item), (counts.get(keyOf(item)) ?? 0) + 1);

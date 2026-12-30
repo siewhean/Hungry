@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { View, ScrollView, Pressable } from "react-native";
 import {
   Camera,
@@ -69,6 +69,17 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
   const [safetyChecked, setSafetyChecked] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // The tab stays mounted, so what was filled in for one outlet is not carried to the next.
+  const outletId = activeOutlet?.id;
+  useEffect(() => {
+    const outlet = getActiveOutlet(useMerchantStore.getState());
+    setDisplayName(outlet?.name || "");
+    setPrivacy(outlet?.locationPrivacy === "hidden" ? "hidden" : "approximate");
+    setPhotoUris([]);
+    setPhotoError(null);
+    setSafetyChecked(false);
+    setSubmitError(null);
+  }, [outletId]);
   const photosAttached = photoUris.length > 0;
   const hasEnoughPhotos = photoUris.length >= MIN_HOME_BASED_PHOTOS;
 
@@ -163,7 +174,14 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
         photo_count: photoUris.length,
       });
 
-      const updatedAccount = await getHungryService().merchant.getMerchantAccount();
+      // Sent. A failed refresh only leaves the old status on screen; it must not ask for the
+      // same files again.
+      const updatedAccount = await getHungryService()
+        .merchant.getMerchantAccount()
+        .catch((error: unknown) => {
+          reportError(error, { screen: "HomeBasedVerification", action: "refresh_account" });
+          return null;
+        });
       if (updatedAccount) setAccount(updatedAccount);
 
       // Go back to the Verification Centre to see the pending status
@@ -175,6 +193,8 @@ export function HomeBasedVerificationScreen({ navigation }: Props) {
           ? e.message
           : "Your verification could not be submitted. Please try again.",
       );
+    } finally {
+      // The tab stays mounted after going back, so a later visit must be able to submit again.
       setIsSubmitting(false);
     }
   };

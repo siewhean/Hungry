@@ -691,7 +691,7 @@ test("TasteRadarChart shows the dish's typical taste and adds your taste only wi
 });
 
 test("CaptionPreview folds a long caption to a preview with ...more", async () => {
-  const long = "The broth is deep and peppery. ".repeat(6);
+  const long = "The broth is deep and peppery. ".repeat(8);
   const view = await render(createElement(CaptionPreview, { text: long }));
   assert.match(view.text(), /\.\.\.more/);
   await view.press(view.findByLabel(long.trim()));
@@ -734,9 +734,47 @@ test("Collection album tiles open their collection and the new tile starts one",
   );
   assert.match(view.text(), /3 saved/);
   await view.press(view.findByLabel("New list"));
-  await view.press(view.findByLabel("Open collection Supper spots, 3 saved"));
+  await view.press(view.findByLabel("Open list Supper spots, 3 saved"));
   assert.deepEqual(opened, ["new", "supper"]);
   assert.equal(collectionCountLabel(1), "1 saved");
+});
+
+test("a list cover drops a photo that cannot load instead of showing a blank quarter", async () => {
+  const view = await render(
+    createElement(CollectionAlbumCard, {
+      name: "Supper spots",
+      itemCount: 4,
+      coverPhotos: ["a", "b", "c", "d"].map((id) => `https://example.com/${id}.jpg`),
+      width: 150,
+      onPress: () => undefined,
+    }),
+  );
+  const images = () => view.container.querySelectorAll("[data-stub='expo-image.Image']");
+  assert.equal(images().length, 4);
+  await act(async () =>
+    (images()[1] as Element & { __triggerError?: () => void }).__triggerError?.(),
+  );
+  assert.equal(images().length, 1, "one whole photo, not three and a hole");
+});
+
+test("a list cover shows four photos from four on, with a spare for one that cannot load", async () => {
+  const cover = (count: number) =>
+    createElement(CollectionAlbumCard, {
+      name: "Supper spots",
+      itemCount: 9,
+      coverPhotos: Array.from({ length: count }, (_, id) => `https://example.com/${id}.jpg`),
+      width: 150,
+      onPress: () => undefined,
+    });
+  const view = await render(cover(3));
+  const images = () => view.container.querySelectorAll("[data-stub='expo-image.Image']");
+  assert.equal(images().length, 1);
+  await view.rerender(cover(5));
+  assert.equal(images().length, 4);
+  await act(async () =>
+    (images()[0] as Element & { __triggerError?: () => void }).__triggerError?.(),
+  );
+  assert.equal(images().length, 4, "the fifth photo steps in");
 });
 
 test("HeritageStampTile shows the detail when earned and Locked otherwise", async () => {

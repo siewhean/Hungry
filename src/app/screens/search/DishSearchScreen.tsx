@@ -8,7 +8,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
@@ -16,6 +16,7 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Chip,
   ChipGroup,
   IconButton,
   Input,
@@ -25,6 +26,7 @@ import {
   Screen,
   Skeleton,
   type AppSymbolName,
+  useChipInk,
 } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { trackAnalyticsEvent } from "@/lib/analytics";
@@ -72,6 +74,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { SearchCategory } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
+import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 
 // The paged catalog request maps only these categories into a cuisine filter,
 // so other chips would do nothing.
@@ -114,8 +117,13 @@ const DISH_SEARCH_PLACEHOLDER_PHRASES = [
 
 export function DishSearchScreen() {
   const navigation = useNavigation<RootNavigation>();
+  // A press on Home's search bar preloads this page: until it has been open once, nobody saw it.
+  const isFocused = useIsFocused();
+  const [hasOpened, setHasOpened] = useState(isFocused);
+  if (isFocused && !hasOpened) setHasOpened(true);
   const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
     useHungryTheme();
+  const chipInk = useChipInk();
   const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
   const reduceMotion = useReduceMotion();
   const recentSearches = useSearchStore((state) => state.recentSearches);
@@ -291,8 +299,10 @@ export function DishSearchScreen() {
     };
   }, [featuredArm, featuredLatitude, featuredLongitude, reportLoadError]);
   const featuredDishes = featured.arm === featuredArm ? featured.items : [];
-  // Exposed only once the section is actually on screen: no typed text, loaded, not empty.
+  // Exposed only once the section is actually on screen: no typed text, loaded, not empty, and the
+  // page opened rather than only preloaded.
   const featuredEligible =
+    hasOpened &&
     Boolean(featuredDecision?.inExperiment) &&
     !trimmedSearchText &&
     featured.settled &&
@@ -340,6 +350,10 @@ export function DishSearchScreen() {
     }).start();
   }, [entryOpacity, motion.screenTransition, reduceMotion]);
 
+  // The chips show only beside typed text, so one picked for an earlier text no longer counts once
+  // the field is empty (a recent search, "See all dishes").
+  const activeCategory = trimmedSearchText ? selectedCategory : undefined;
+
   const openResults = (query: string, source: SearchHomeSource, browseMode?: BrowseMode) => {
     Keyboard.dismiss();
     // The results grid saves a submitted query as a recent search, once it commits it.
@@ -348,7 +362,7 @@ export function DishSearchScreen() {
       const resolved = resolveSearchQueryToIntent(trimmedQuery);
       useFeedFeedbackStore.getState().recordSearchIntent({
         query: trimmedQuery,
-        foodFamily: resolved?.foodFamily ?? selectedCategory,
+        foodFamily: resolved?.foodFamily ?? activeCategory,
         cuisineTag: resolved?.cuisineTag,
         tasteVector: resolved?.tasteVector,
         weight: source === "search_suggestion" ? 0.9 : 0.75,
@@ -358,7 +372,7 @@ export function DishSearchScreen() {
     navigation.navigate("SearchResults", {
       browseMode,
       initialQuery: trimmedQuery || undefined,
-      foodTypeTag: selectedCategory,
+      foodTypeTag: activeCategory,
       source,
     });
   };
@@ -379,7 +393,10 @@ export function DishSearchScreen() {
     }
     if (suggestion.kind === "stall" && suggestion.venueId) {
       // A stall name that belongs to one stall opens that stall; a chain's name searches all outlets.
-      navigation.navigate("StallDetail", { venueId: suggestion.venueId });
+      navigation.navigate("StallDetail", {
+        venueId: suggestion.venueId,
+        prefill: stallPrefillFrom({ name: suggestion.label }),
+      });
       return;
     }
     openResults(suggestion.label, "search_suggestion", suggestionMode(suggestion));
@@ -393,7 +410,7 @@ export function DishSearchScreen() {
   const prefetchResultsFor = (text: string, mode: BrowseMode = "dishes") =>
     prefetchOpeningResults({
       text,
-      category: selectedCategory,
+      category: activeCategory,
       coordinate: pressInCoordinate,
       mode,
     });
@@ -428,7 +445,7 @@ export function DishSearchScreen() {
       position,
       first_letter: firstLetterText,
     });
-    navigation.navigate("StallDetail", { venueId: stall.id });
+    navigation.navigate("StallDetail", { venueId: stall.id, prefill: stallPrefillFrom(stall) });
   };
 
   // Everything on this screen can come from the bundled copy of the catalog (SR4-31).
@@ -437,7 +454,7 @@ export function DishSearchScreen() {
   );
 
   const showRecents = allowSearchHistory && recentSearches.length > 0;
-  const rowStyle = (pressed: boolean) => rowStyleFor(palette, spacing, pressed);
+  const rowStyle = (pressed: boolean) => rowStyleFor(palette, spacing, radii, pressed);
 
   const quickFilter = (filter?: string) =>
     navigation.navigate("SearchResults", { browseMode: "dishes", initialFilter: filter });
@@ -535,48 +552,25 @@ export function DishSearchScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={railContentStyle}
           >
-            {[
-              {
-                label: "Near me",
-                filter: undefined,
-                icon: <AppSymbol name="nearMe" color={palette.textOnPrimary} size={16} />,
-                primary: true,
-              },
-              {
-                label: quickBudget.label,
-                filter: quickBudget.filterId,
-                icon: <AppSymbol name="price" color={palette.orangeText} size={16} />,
-              },
-              {
-                label: "Halal",
-                filter: "Halal",
-                icon: <AppSymbol name="halal" color={palette.orangeText} size={16} />,
-              },
-            ].map((item) => (
-              <PressableScale
-                key={item.label}
-                accessibilityRole="button"
-                accessibilityLabel={`Search ${item.label.toLowerCase()} dishes`}
-                onPress={() => quickFilter(item.filter)}
-                style={[
-                  shadows.card,
-                  {
-                    alignItems: "center",
-                    backgroundColor: item.primary ? palette.orangeControl : palette.surface,
-                    borderRadius: radii.pill,
-                    flexDirection: "row",
-                    gap: spacing[2],
-                    minHeight: 44,
-                    paddingHorizontal: spacing[4],
-                  },
-                ]}
-              >
-                {item.icon}
-                <AppText style={{ color: item.primary ? palette.textOnPrimary : palette.text }}>
-                  {item.label}
-                </AppText>
-              </PressableScale>
-            ))}
+            <Chip
+              label="Near me"
+              accessibilityLabel="Search near me dishes"
+              tone="action"
+              leftIcon={<AppSymbol name="nearMe" color={chipInk(false, "action")} size={14} />}
+              onPress={() => quickFilter(undefined)}
+            />
+            <Chip
+              label={quickBudget.label}
+              accessibilityLabel={`Search ${quickBudget.label.toLowerCase()} dishes`}
+              leftIcon={<AppSymbol name="price" color={chipInk(false)} size={14} />}
+              onPress={() => quickFilter(quickBudget.filterId)}
+            />
+            <Chip
+              label="Halal"
+              accessibilityLabel="Search halal dishes"
+              leftIcon={<AppSymbol name="halal" color={chipInk(false)} size={14} />}
+              onPress={() => quickFilter("Halal")}
+            />
           </RailScrollView>
         ) : null}
         {showTypeahead ? (
@@ -810,52 +804,21 @@ export function DishSearchScreen() {
                   testID="recent-searches-row"
                 >
                   {queries.map((query) => (
-                    <View
+                    <Chip
                       key={query}
-                      style={[
-                        shadows.card,
-                        {
-                          alignItems: "center",
-                          backgroundColor: palette.surface,
-                          borderRadius: radii.pill,
-                          flexDirection: "row",
-                          paddingLeft: spacing[3],
-                        },
-                      ]}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Search ${query} again`}
-                        onPress={() => {
-                          setSearchText(query);
-                          openResults(query, "search_recent");
-                        }}
-                        onPressIn={() => prefetchResultsFor(query)}
-                        style={{
-                          alignItems: "center",
-                          flexDirection: "row",
-                          gap: spacing[2],
-                          minHeight: 44,
-                        }}
-                      >
-                        <AppSymbol name="recent" color={palette.textMuted} size={18} />
-                        <AppText numberOfLines={1}>{query}</AppText>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${query} from recent searches`}
-                        hitSlop={4}
-                        onPress={() => removeRecentSearch(query)}
-                        style={{
-                          alignItems: "center",
-                          height: 44,
-                          justifyContent: "center",
-                          width: 44,
-                        }}
-                      >
-                        <AppSymbol name="close" color={palette.textMuted} size={16} />
-                      </Pressable>
-                    </View>
+                      label={query}
+                      accessibilityLabel={`Search ${query} again`}
+                      leftIcon={<AppSymbol name="recent" color={palette.textMuted} size={14} />}
+                      onPress={() => {
+                        setSearchText(query);
+                        openResults(query, "search_recent");
+                      }}
+                      onPressIn={() => prefetchResultsFor(query)}
+                      onRemove={{
+                        accessibilityLabel: `Remove ${query} from recent searches`,
+                        onPress: () => removeRecentSearch(query),
+                      }}
+                    />
                   ))}
                 </LoopingRow>
               ))}
@@ -987,11 +950,11 @@ export function DishSearchScreen() {
 }
 
 function TypeaheadSkeleton({ label, rows }: { label: string; rows: number }) {
-  const { spacing } = useHungryTheme();
+  const { radii, spacing } = useHungryTheme();
   return (
     <View accessibilityLabel={label} accessibilityRole="progressbar" style={{ gap: spacing[2] }}>
       {Array.from({ length: rows }, (_, index) => (
-        <Skeleton key={index} width="100%" height={44} borderRadius={12} />
+        <Skeleton key={index} width="100%" height={44} borderRadius={radii.md} />
       ))}
     </View>
   );
@@ -1040,7 +1003,7 @@ function TypeaheadRow({
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       onPressIn={onPressIn}
-      style={({ pressed }) => ({ ...rowStyleFor(palette, spacing, pressed), minHeight: 56 })}
+      style={({ pressed }) => ({ ...rowStyleFor(palette, spacing, radii, pressed), minHeight: 56 })}
     >
       {imageUrl ? (
         <AccessibleImage
@@ -1072,12 +1035,13 @@ function TypeaheadRow({
 function rowStyleFor(
   palette: ReturnType<typeof useHungryTheme>["palette"],
   spacing: ReturnType<typeof useHungryTheme>["spacing"],
+  radii: ReturnType<typeof useHungryTheme>["radii"],
   pressed: boolean,
 ): ViewStyle {
   return {
     alignItems: "center",
     backgroundColor: pressed ? palette.surfaceRaised : "transparent",
-    borderRadius: 12,
+    borderRadius: radii.md,
     flexDirection: "row",
     gap: spacing[3],
     minHeight: 44,

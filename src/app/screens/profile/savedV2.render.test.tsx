@@ -186,6 +186,15 @@ test("SavedSortMenu opens as radio rows, checks the current sort and closes on a
   assert.equal(view.findByLabel("Top rated"), null, "closes after a choice");
 });
 
+test("SavedSortMenu defaults to right-aligned and separates shadow from overflow clipping", () => {
+  const source = readFileSync("src/components/saved/SavedSortMenu.tsx", "utf8");
+  assert.match(source, /align = "right"/);
+  assert.match(source, /align === "left" \? \{ left: 0 \} : \{ right: 0 \}/);
+  assert.match(source, /shadows\.floating/);
+  assert.doesNotMatch(source, /onLayout=/);
+  assert.doesNotMatch(source, /shadowColor:/);
+});
+
 // ─── SwipeToRemove ───────────────────────────────────────────────────────────────────────────
 
 test("SwipeToRemove offers Remove behind the row, and not at all when disabled", async () => {
@@ -225,6 +234,7 @@ test("a saved stall row shows its place and open state, with Remove only when it
     unitNumber: "#01-23",
     buildingName: "Maxwell Food Centre",
     isOpen: true,
+    operatingHours: "Daily 24 hours",
   } as VenueSummary;
   let opened = 0;
   const view = await render(
@@ -242,6 +252,21 @@ test("a saved stall row shows its place and open state, with Remove only when it
   assert.equal(view.findByLabel("Remove Nam Sing from Saved"), null);
   await view.press(view.findByLabel("Open Nam Sing"));
   assert.equal(opened, 1);
+});
+
+test("a saved stall's open state comes from its hours, not the stored flag", async () => {
+  const textFor = async (isOpen: boolean, operatingHours: string) => {
+    const venue = { id: "s1", name: "Nam Sing", isOpen, operatingHours } as VenueSummary;
+    const view = await render(createElement(SavedStallRow, { venue, onOpen: () => undefined }));
+    const text = view.text();
+    await cleanup();
+    return text;
+  };
+  assert.match(await textFor(true, "Daily closed"), /Closed/);
+  assert.match(await textFor(false, "Daily 24 hours"), /Open now/);
+  const unknown = await textFor(true, "");
+  assert.match(unknown, /Hours not confirmed/);
+  assert.doesNotMatch(unknown, /Open now/);
 });
 
 // ─── SavedMapView ────────────────────────────────────────────────────────────────────────────
@@ -524,6 +549,34 @@ test("a search with no match says so and clears", async () => {
   assert.ok(view.findByLabel("Saved dishes"));
 });
 
+test("a search over saved dishes that could not be read offers Retry, never 'no matches'", async () => {
+  saveDishes(["d-laksa"]);
+  let fail = true;
+  stub(getHungryService().discovery, "getSavedDishCards", async () => {
+    if (fail) throw new Error("offline");
+    return [LAKSA];
+  });
+  stub(getHungryService().reviews, "getUserReviews", async () => []);
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  await view.type(view.findByLabel("Search everything you saved"), "laksa");
+  await sleep(SEARCH_WAIT_MS);
+  await view.settle();
+  fail = false;
+  await view.press(view.findByText("Retry"));
+  await view.settle();
+  assert.ok(view.findByText("Laksa"));
+});
+
+test("Tried dishes have the List / Map switch when nothing is saved", async () => {
+  useProfileStore.setState((state) => ({
+    profile: { ...state.profile, favouriteDishIds: [], reviewedDishIds: ["d-laksa"] },
+  }));
+  stubCards([LAKSA]);
+  useSavedViewStore.getState().setTab("tried");
+  const view = await renderScreen(FavouritesScreen as never, { name: "Favourites" });
+  assert.ok(view.findByLabel("Map view"));
+});
+
 test("the map view pins saved dishes by stall, opens a card with directions, and counts dishes with no point", async () => {
   saveDishes([LAKSA.id, LAKSA_2.id, RICE.id, NOWHERE.id]);
   stubCards([LAKSA, LAKSA_2, RICE, NOWHERE]);
@@ -654,7 +707,7 @@ test("list covers come from one batched read of the server, not the local cache"
   assert.deepEqual(loaded, [["l1", "l2"]], "the items of every list in one call");
   assert.deepEqual(detailReads, [["d1", "d2"]], "the cover photos in one call");
   assert.equal(view.findByText("Search all saved"), null);
-  assert.ok(view.findByText("Shared and followed lists"));
+  assert.ok(view.findByText("Following"), "followed lists are a chip away, not behind a button");
 });
 
 test("removing a saved stall shows Undo, and Undo saves it again", async () => {

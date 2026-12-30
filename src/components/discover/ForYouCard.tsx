@@ -1,13 +1,14 @@
 import { useLayoutEffect } from "react";
 import { Pressable, View } from "react-native";
-import { Bookmark, Star, Store } from "@/components/ui/appSymbolIcons";
+import { Bookmark, Store } from "@/components/ui/appSymbolIcons";
 
-import { AccessibleImage, AppText, NumericText } from "@/components/ui";
+import { AccessibleImage, AppText, Badge, NumericText } from "@/components/ui";
 import { useCatalogHomeCardVisibility } from "@/features/discover/catalogHomeVisibility";
 import type { ForYouPick } from "@/features/discover/mallMode";
 import { useHungryTheme } from "@/theme";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 import { useRailPress } from "@/components/ui/railPress";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 interface ForYouCardProps {
   pick: ForYouPick;
@@ -31,7 +32,7 @@ export function ForYouCard({
   width,
   measureCatalogPaint,
 }: ForYouCardProps) {
-  const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, shadows, spacing } = useHungryTheme();
   const railPress = useRailPress({ onPress });
   const { dish } = pick;
   const paint = useCatalogHomeCardVisibility(Boolean(measureCatalogPaint) && dish.price > 0);
@@ -65,7 +66,6 @@ export function ForYouCard({
           borderColor: palette.border,
           borderRadius: componentRadii.card,
           borderWidth: colorScheme === "dark" ? 0 : 1,
-          overflow: "hidden",
           ...(width ? { width } : {}),
         },
       ]}
@@ -75,6 +75,8 @@ export function ForYouCard({
         style={{
           alignItems: "center",
           backgroundColor: palette.bgSoft,
+          borderTopLeftRadius: componentRadii.card,
+          borderTopRightRadius: componentRadii.card,
           height: width ? width : 220,
           justifyContent: "center",
           overflow: "hidden",
@@ -94,21 +96,11 @@ export function ForYouCard({
           <AppSymbol name="noPhoto" size={width ? 28 : 36} color={palette.textMuted} />
         )}
         {pick.matchPercent !== undefined ? (
-          <View
-            style={{
-              backgroundColor: palette.orangeControl,
-              borderRadius: radii.pill,
-              left: spacing[3],
-              paddingHorizontal: spacing[3],
-              paddingVertical: spacing[1],
-              position: "absolute",
-              top: spacing[3],
-            }}
-          >
-            <AppText variant="bodySmallBold" style={{ color: palette.textOnPrimary }}>
-              {pick.matchPercent}% match
-            </AppText>
-          </View>
+          <Badge
+            label={`${pick.matchPercent}% match`}
+            tone="photo"
+            style={{ left: spacing[3], position: "absolute", top: spacing[3] }}
+          />
         ) : null}
       </View>
       <View
@@ -149,13 +141,7 @@ export function ForYouCard({
             ) : null}
             {dish.reviewCount > 0 ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol
-                  name="star.fill"
-                  fallback={Star}
-                  filled
-                  size={15}
-                  color={palette.starStroke}
-                />
+                <RatingStar size={15} />
                 <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
                 <AppText variant="bodySmall" tone="secondary">
                   ({dish.reviewCount})
@@ -177,19 +163,7 @@ export function ForYouCard({
             ) : null}
           </View>
         ) : null}
-        <View
-          style={{
-            alignSelf: "flex-start",
-            backgroundColor: palette.orangeLight,
-            borderRadius: radii.pill,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1],
-          }}
-        >
-          <AppText variant="micro" style={{ color: palette.accentText }}>
-            {pick.reason}
-          </AppText>
-        </View>
+        <Badge label={pick.reason} tone="orange" />
         {snippet ? (
           <View
             style={{

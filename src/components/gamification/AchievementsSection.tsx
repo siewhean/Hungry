@@ -6,7 +6,7 @@ import * as Haptics from "@/lib/haptics";
 import { AchievementBadgeArt } from "@/components/gamification/AchievementBadgeArt";
 import { AchievementDetailPanel } from "@/components/gamification/AchievementDetailPanel";
 import { AnimatedProgressBar } from "@/components/gamification/AnimatedProgressBar";
-import { AppText, InfoPopup } from "@/components/ui";
+import { AppText, Badge, Chip, InfoPopup } from "@/components/ui";
 import {
   countAchievementMedals,
   isNearAchievementUnlock,
@@ -108,73 +108,35 @@ export function AchievementsSection({
                 { label: "Bronze", count: medalCounts.bronze, dot: palette.medalBronze },
               ] as const
             ).map((item) => (
-              <View
+              <Badge
                 key={item.label}
-                accessible
+                label={`${item.count} ${item.label}`}
                 accessibilityLabel={`${item.count} ${item.label} medals`}
-                style={{
-                  alignItems: "center",
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                  borderRadius: radii.pill,
-                  borderWidth: 1,
-                  flexDirection: "row",
-                  gap: spacing[1],
-                  paddingHorizontal: spacing[2.5],
-                  paddingVertical: spacing[1],
-                }}
-              >
-                <View
-                  style={{
-                    backgroundColor: item.dot,
-                    borderRadius: radii.pill,
-                    height: 8,
-                    width: 8,
-                  }}
-                />
-                <AppText variant="micro" style={{ fontWeight: "700" }}>
-                  {item.count} {item.label}
-                </AppText>
-              </View>
+                icon={() => (
+                  <View
+                    style={{
+                      backgroundColor: item.dot,
+                      borderRadius: radii.pill,
+                      height: 8,
+                      width: 8,
+                    }}
+                  />
+                )}
+              />
             ))}
           </View>
         </View>
 
         <View style={{ flexDirection: "row", gap: spacing[2] }}>
-          {FILTER_OPTIONS.map((option) => {
-            const active = filter === option.id;
-            return (
-              <Pressable
-                key={option.id}
-                testID={`achievements-filter-${option.id}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  if (!shouldReduceMotion) void Haptics.selectionAsync();
-                  setFilter(option.id);
-                }}
-                style={({ pressed }) => ({
-                  backgroundColor: active ? palette.orangeLight : palette.surface,
-                  borderColor: active ? palette.orange : palette.border,
-                  borderRadius: radii.pill,
-                  borderWidth: 1,
-                  opacity: pressed ? 0.85 : 1,
-                  paddingHorizontal: spacing[3],
-                  paddingVertical: spacing[1.5],
-                })}
-              >
-                <AppText
-                  variant="micro"
-                  style={{
-                    color: active ? palette.orangeText : palette.textSecondary,
-                    fontWeight: active ? "800" : "600",
-                  }}
-                >
-                  {option.label}
-                </AppText>
-              </Pressable>
-            );
-          })}
+          {FILTER_OPTIONS.map((option) => (
+            <Chip
+              key={option.id}
+              testID={`achievements-filter-${option.id}`}
+              label={option.label}
+              selected={filter === option.id}
+              onPress={() => setFilter(option.id)}
+            />
+          ))}
         </View>
       </View>
 
@@ -251,7 +213,7 @@ function AnimatedAchievementRow({
   reduceMotion: boolean;
   onPress: () => void;
 }) {
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { componentRadii, palette, spacing } = useHungryTheme();
   const reached = row.level > 0;
   const nearUnlock = isNearAchievementUnlock(row);
   const remaining = Math.max(0, row.target - row.progress);
@@ -302,20 +264,7 @@ function AnimatedAchievementRow({
               {row.title}
             </AppText>
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1.5] }}>
-              {isPinned ? (
-                <View
-                  style={{
-                    backgroundColor: palette.bgSoft,
-                    borderRadius: radii.pill,
-                    paddingHorizontal: spacing[1.5],
-                    paddingVertical: 2,
-                  }}
-                >
-                  <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                    Pinned
-                  </AppText>
-                </View>
-              ) : null}
+              {isPinned ? <Badge label="Pinned" /> : null}
               <AppText
                 variant="micro"
                 style={{
@@ -351,20 +300,7 @@ function AnimatedAchievementRow({
                 ? `${row.progress} ${row.unit}. Every level done.`
                 : `${row.progress} / ${row.target} · ${row.description}`}
             </AppText>
-            {nearUnlock ? (
-              <View
-                style={{
-                  backgroundColor: palette.orangeLight,
-                  borderRadius: radii.pill,
-                  paddingHorizontal: spacing[2],
-                  paddingVertical: 2,
-                }}
-              >
-                <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "800" }}>
-                  {remaining} more
-                </AppText>
-              </View>
-            ) : null}
+            {nearUnlock ? <Badge label={`${remaining} more`} tone="orange" /> : null}
           </View>
         </View>
       </Pressable>

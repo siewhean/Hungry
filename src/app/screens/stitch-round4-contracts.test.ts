@@ -21,11 +21,8 @@ test("dish page: stall, reviews, taste, then delivery; inline stars, and an evid
   assert.match(followUp, /<StarRating value=\{rating\} editable onChange=\{setRating\}/);
   assert.match(followUp, /How did it taste\?[\s\S]*?<TasteRatingInput/);
   assert.match(followUp, /label="Not now"/);
-  // Not tried: grey circle, no tick. Tried: orange tick.
-  assert.match(
-    dish,
-    /icon: isDishTried \? TriedOnSymbol : TriedOffSymbol,\s+active: isDishTried,\s+mutedWhenInactive: true/,
-  );
+  // Not tried: circle outline, no tick. Tried: orange tick. Same ink as Save/Photo (no mutedWhenInactive).
+  assert.match(dish, /icon: isDishTried \? TriedOnSymbol : TriedOffSymbol,\s+active: isDishTried,/);
   assert.match(dish, /Taste estimate:/);
   assert.match(dish, /verifiedTaste \|\| eligibleDinerTaste/);
   assert.match(dish, /<DietaryFlagChips flags=\{dietaryChipFlags\}/);
@@ -52,12 +49,15 @@ test("radar: reviews in grey, how it tastes to the diner in orange on top", () =
 test("rating stars are yellow", () => {
   const tokens = read("src/theme/tokens.ts");
   assert.match(tokens, /starFill: "#FFC21A"/);
+  // One star for the whole app (RatingStar): the form, a review and a dish's score all draw it.
+  assert.match(read("src/components/ui/RatingStar.tsx"), /palette\.starFill/);
   for (const path of [
     "src/components/review/StarRating.tsx",
-    "src/components/review/ReviewReaderActions.tsx",
+    "src/components/review/ReviewStars.tsx",
+    "src/components/dish/DishReviewSummary.tsx",
   ]) {
-    assert.match(read(path), /palette\.starFill/);
-    assert.doesNotMatch(read(path), /fill=\{[^}]*palette\.(amber|ratingStar)/);
+    assert.match(read(path), /<RatingStar /);
+    assert.doesNotMatch(read(path), /palette\.(amber|ratingStar)/);
   }
 });
 
