@@ -53,7 +53,6 @@ import {
 } from "@/components/detail/DetailActionBar";
 import { DetailCollapsingHeader } from "@/components/detail/DetailCollapsingHeader";
 import { DishTasteCard } from "@/components/dish/DishTasteCard";
-import { DishReasonCard } from "@/components/dish/DishReasonCard";
 import { DishDislikeSheet } from "@/components/dish/DishDislikeSheet";
 import {
   getDishFeedbackStatus,
@@ -2175,7 +2174,13 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                 });
                 return (
                   <>
-                    <DishReasonCard
+                    <DishTasteCard
+                      dishVector={dish.tasteVector}
+                      hasEstimate={verifiedTaste}
+                      palate={hasPersonalPalate ? profile.tasteVector : undefined}
+                      diners={eligibleDinerTaste}
+                      showTasteChart={Boolean(verifiedTaste || eligibleDinerTaste)}
+                      collapsibleRadar
                       reason={reason}
                       liked={feedbackStatus === "like" || feedbackStatus === "love"}
                       disliked={feedbackStatus === "dislike"}
@@ -2196,6 +2201,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         }
                         setDislikeSheetOpen(true);
                       }}
+                      onTakeQuiz={() => navigation.navigate("AdaptiveTasteQuiz")}
                     />
 
                     <InfoPopup
@@ -2222,16 +2228,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                   </>
                 );
               })()}
-
-              {verifiedTaste || eligibleDinerTaste ? (
-                <DishTasteCard
-                  dishVector={dish.tasteVector}
-                  hasEstimate={verifiedTaste}
-                  palate={hasPersonalPalate ? profile.tasteVector : undefined}
-                  diners={eligibleDinerTaste}
-                  onTakeQuiz={() => navigation.navigate("AdaptiveTasteQuiz")}
-                />
-              ) : null}
 
               {moreFromStall.length > 0 ? (
                 <View style={{ gap: spacing[3] }}>

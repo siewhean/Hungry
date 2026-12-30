@@ -13,9 +13,36 @@ export type DislikeReason =
   | "too_rich"
   | "too_salty"
   | "too_sour"
+  | "not_sweet_enough"
+  | "not_spicy_enough"
+  | "too_bland"
+  | "not_rich_enough"
+  | "not_sour_enough"
   | "general";
 
-export type AxisPenaltyKey = "too_spicy" | "too_sweet" | "too_rich" | "too_salty" | "too_sour";
+export type AxisPenaltyKey =
+  | "too_spicy"
+  | "too_sweet"
+  | "too_rich"
+  | "too_salty"
+  | "too_sour"
+  | "not_sweet_enough"
+  | "not_spicy_enough"
+  | "too_bland"
+  | "not_rich_enough"
+  | "not_sour_enough";
+
+export type CulinaryTokenCategory = "sauce" | "drink_trait" | "ingredient" | "prep" | "base";
+
+export type AxisCourseScope = "all" | "sweet_or_drink" | "savoury";
+
+export interface AxisPenaltyMeta {
+  axis: TasteKey;
+  direction: "high" | "low";
+  courseScope: AxisCourseScope;
+  label: string;
+  chipLabel: string;
+}
 
 export interface AvoidedTokenRecord {
   strength: number;
@@ -84,6 +111,7 @@ export interface PreferenceDishInput extends Pick<
   foodTypeTag?: string;
   cuisineTags?: string[];
   course?: string;
+  ingredients?: string[];
 }
 
 export type MatchVerdict =
@@ -139,155 +167,581 @@ const MAX_ABS_WEIGHT = 4.0;
 const SNOOZE_MS = 24 * 60 * 60 * 1000;
 const TASTE_AXES: readonly TasteKey[] = ["sweet", "spicy", "sour", "salty", "rich", "aromatic"];
 
-const AXIS_PENALTY_TO_AXIS: Record<AxisPenaltyKey, TasteKey> = {
-  too_spicy: "spicy",
-  too_sweet: "sweet",
-  too_rich: "rich",
-  too_salty: "salty",
-  too_sour: "sour",
+const AXIS_PENALTY_META: Record<AxisPenaltyKey, AxisPenaltyMeta> = {
+  too_spicy: {
+    axis: "spicy",
+    direction: "high",
+    courseScope: "all",
+    label: "Very spicy (above your preferred heat)",
+    chipLabel: "Too spicy",
+  },
+  too_sweet: {
+    axis: "sweet",
+    direction: "high",
+    courseScope: "all",
+    label: "Very sweet (above your sweetness preference)",
+    chipLabel: "Too sweet",
+  },
+  too_rich: {
+    axis: "rich",
+    direction: "high",
+    courseScope: "all",
+    label: "Very rich or creamy",
+    chipLabel: "Too rich / oily",
+  },
+  too_salty: {
+    axis: "salty",
+    direction: "high",
+    courseScope: "all",
+    label: "Very salty or heavy",
+    chipLabel: "Too salty",
+  },
+  too_sour: {
+    axis: "sour",
+    direction: "high",
+    courseScope: "all",
+    label: "Very sour or tangy",
+    chipLabel: "Too sour",
+  },
+  not_sweet_enough: {
+    axis: "sweet",
+    direction: "low",
+    courseScope: "sweet_or_drink",
+    label: "Not sweet enough (prefers sweeter drinks & desserts)",
+    chipLabel: "Not sweet enough",
+  },
+  not_spicy_enough: {
+    axis: "spicy",
+    direction: "low",
+    courseScope: "savoury",
+    label: "Too mild (prefers spicier meals)",
+    chipLabel: "Not spicy enough",
+  },
+  too_bland: {
+    axis: "salty",
+    direction: "low",
+    courseScope: "savoury",
+    label: "Too bland or mild",
+    chipLabel: "Too bland / mild",
+  },
+  not_rich_enough: {
+    axis: "rich",
+    direction: "low",
+    courseScope: "savoury",
+    label: "Too light or watery",
+    chipLabel: "Too light / watery",
+  },
+  not_sour_enough: {
+    axis: "sour",
+    direction: "low",
+    courseScope: "savoury",
+    label: "Not tangy enough",
+    chipLabel: "Not tangy enough",
+  },
 };
 
-const AXIS_PENALTY_LABELS: Record<AxisPenaltyKey, string> = {
-  too_spicy: "Very spicy (above your preferred heat)",
-  too_sweet: "Very sweet (above your sweetness preference)",
-  too_rich: "Very rich or creamy",
-  too_salty: "Very salty or heavy",
-  too_sour: "Very sour or tangy",
-};
+const AXIS_PENALTY_LABELS: Record<AxisPenaltyKey, string> = Object.fromEntries(
+  (Object.keys(AXIS_PENALTY_META) as AxisPenaltyKey[]).map((key) => [
+    key,
+    AXIS_PENALTY_META[key].label,
+  ]),
+) as Record<AxisPenaltyKey, string>;
 
 /**
- * Curated Singapore culinary, ingredient, protein, and preparation patterns.
- * Order matters only for display; each pattern yields a canonical token key + human label.
+ * Curated Singapore culinary, sauce, drink-trait, ingredient, protein, and preparation patterns.
+ * Specific sauces & drink traits come before bases so dislike chips isolate e.g. Tomato sauce
+ * from Pasta and Zero sugar from Drinks.
  */
-const CULINARY_TOKEN_RULES: readonly { key: string; label: string; pattern: RegExp }[] = [
+const CULINARY_TOKEN_RULES: readonly {
+  key: string;
+  label: string;
+  category: CulinaryTokenCategory;
+  pattern: RegExp;
+}[] = [
+  // ── Sauces & bases ──────────────────────────────────────────────────────────
   {
-    key: "organ",
-    label: "organ meat / innards",
+    key: "tomato_sauce",
+    label: "tomato sauce",
+    category: "sauce",
     pattern:
-      /\b(organ|innard|intestine|liver|kidney|tripe|stomach|gizzard|blood\s*cube|kway\s*chap)\b/i,
+      /\b(tomato\s*(sauce|base|paste|soup|gravy|puree)|marinara|pomodoro|bolognese|arrabbiata|napoli|napolitana|neapolitan|amatriciana|puttanesca|ketchup)\b/i,
   },
-  { key: "bittergourd", label: "bittergourd", pattern: /\b(bitter\s*gourd|bittergourd|karela)\b/i },
-  { key: "mala", label: "mala", pattern: /\b(mala|ma\s*la|numbing|sichuan\s*pepper)\b/i },
-  { key: "durian", label: "durian", pattern: /\bdurian\b/i },
+  {
+    key: "cream_sauce",
+    label: "cream / white sauce",
+    category: "sauce",
+    pattern:
+      /\b(carbonara|alfredo|white\s*sauce|cream\s*sauce|bechamel|mushroom\s*cream|creamy\s*garlic|rosa\s*sauce)\b/i,
+  },
+  {
+    key: "pesto",
+    label: "pesto / basil sauce",
+    category: "sauce",
+    pattern: /\b(pesto|basil\s*sauce)\b/i,
+  },
+  {
+    key: "aglio_oil",
+    label: "garlic oil (aglio olio)",
+    category: "sauce",
+    pattern: /\b(aglio\s*e?\s*olio)\b/i,
+  },
+  {
+    key: "sweet_sour",
+    label: "sweet & sour sauce",
+    category: "sauce",
+    pattern: /\b(sweet\s*(?:&|and)\s*sour|gu\s*lao)\b/i,
+  },
+  {
+    key: "mayo",
+    label: "mayonnaise",
+    category: "sauce",
+    pattern: /\b(mayo|mayonnaise|tartar\s*sauce|aioli)\b/i,
+  },
+  {
+    key: "mala",
+    label: "mala",
+    category: "sauce",
+    pattern: /\b(mala|ma\s*la|numbing|sichuan\s*pepper)\b/i,
+  },
   {
     key: "laksa_coconut",
     label: "coconut / laksa gravy",
+    category: "sauce",
     pattern: /\b(laksa|coconut|lemak|curry\s*laksa|santan)\b/i,
   },
-  { key: "salted_egg", label: "salted egg", pattern: /\bsalted\s*egg\b/i },
-  { key: "cheese", label: "cheese", pattern: /\b(cheese|cheesy|mozzarella|cheddar|parmesan)\b/i },
-  { key: "truffle", label: "truffle", pattern: /\btruffle\b/i },
-  { key: "rendang", label: "rendang", pattern: /\brendang\b/i },
-  { key: "curry", label: "curry", pattern: /\b(curry|masala|tikka|korma|gulai)\b/i },
-  { key: "tom_yum", label: "tom yum", pattern: /\btom\s*yum\b/i },
+  {
+    key: "salted_egg",
+    label: "salted egg",
+    category: "sauce",
+    pattern: /\bsalted\s*egg\b/i,
+  },
+  {
+    key: "rendang",
+    label: "rendang",
+    category: "sauce",
+    pattern: /\brendang\b/i,
+  },
+  {
+    key: "curry",
+    label: "curry",
+    category: "sauce",
+    pattern: /\b(curry|masala|tikka|korma|gulai)\b/i,
+  },
+  {
+    key: "tom_yum",
+    label: "tom yum",
+    category: "sauce",
+    pattern: /\btom\s*yum\b/i,
+  },
   {
     key: "herbal",
     label: "herbal broth",
+    category: "sauce",
     pattern: /\b(herbal|bak\s*kut\s*teh|ginseng|angelica|dang\s*gui)\b/i,
   },
-  { key: "black_pepper", label: "black pepper", pattern: /\bblack\s*pepper\b/i },
-  { key: "sambal", label: "sambal", pattern: /\bsambal\b/i },
+  {
+    key: "black_pepper",
+    label: "black pepper",
+    category: "sauce",
+    pattern: /\bblack\s*pepper\b/i,
+  },
+  {
+    key: "sambal",
+    label: "sambal",
+    category: "sauce",
+    pattern: /\bsambal\b/i,
+  },
+  {
+    key: "teriyaki",
+    label: "teriyaki",
+    category: "sauce",
+    pattern: /\bteriyaki\b/i,
+  },
+  {
+    key: "peanut",
+    label: "peanut / satay sauce",
+    category: "sauce",
+    pattern: /\b(peanut|satay\s*sauce)\b/i,
+  },
+  {
+    key: "vinegar",
+    label: "vinegar",
+    category: "sauce",
+    pattern: /\bvinegar\b/i,
+  },
+  {
+    key: "cheese",
+    label: "cheese",
+    category: "sauce",
+    pattern: /\b(cheese|cheesy|mozzarella|cheddar|parmesan)\b/i,
+  },
+  {
+    key: "truffle",
+    label: "truffle",
+    category: "sauce",
+    pattern: /\btruffle\b/i,
+  },
+  // ── Drink traits ────────────────────────────────────────────────────────────
+  {
+    key: "zero_sugar",
+    label: "zero sugar / artificial sweetener",
+    category: "drink_trait",
+    pattern:
+      /\b(coke\s*zero|pepsi\s*black|zero\s*sugar|sugar[- ]?free|no\s*sugar|diet\s*coke|diet\s*pepsi|diet\s*cola|stevia|aspartame|sucralose|kosong|unsweetened|0%\s*sugar)\b/i,
+  },
+  {
+    key: "carbonated",
+    label: "fizzy / carbonated",
+    category: "drink_trait",
+    pattern:
+      /\b(coke|coca[- ]?cola|cola|pepsi|sprite|7up|fanta|root\s*beer|ginger\s*ale|soda|sparkling|fizzy|carbonated|tonic)\b/i,
+  },
+  {
+    key: "dairy_milk",
+    label: "milk / dairy",
+    category: "drink_trait",
+    pattern:
+      /\b(milk|latte|cappuccino|milkshake|condensed\s*milk|evaporated\s*milk|teh\s*c|kopi\s*c|milk\s*tea|cream\s*cheese)\b/i,
+  },
+  {
+    key: "coffee",
+    label: "coffee",
+    category: "drink_trait",
+    pattern: /\b(coffee|kopi|espresso|americano|latte|cappuccino|mocha|macchiato|cold\s*brew)\b/i,
+  },
+  {
+    key: "tea",
+    label: "tea",
+    category: "drink_trait",
+    pattern: /\b(tea|teh|oolong|earl\s*grey|chamomile|chai)\b/i,
+  },
+  // ── Ingredients & proteins ──────────────────────────────────────────────────
+  {
+    key: "organ",
+    label: "organ meat / innards",
+    category: "ingredient",
+    pattern:
+      /\b(organ|innard|intestine|liver|kidney|tripe|stomach|gizzard|blood\s*cube|kway\s*chap)\b/i,
+  },
+  {
+    key: "bittergourd",
+    label: "bittergourd",
+    category: "ingredient",
+    pattern: /\b(bitter\s*gourd|bittergourd|karela)\b/i,
+  },
+  {
+    key: "coriander",
+    label: "coriander / cilantro",
+    category: "ingredient",
+    pattern: /\b(coriander|cilantro|chinese\s*parsley)\b/i,
+  },
+  {
+    key: "mushroom",
+    label: "mushroom",
+    category: "ingredient",
+    pattern: /\b(mushroom|shiitake|enoki|portobello|button\s*mushroom)\b/i,
+  },
+  {
+    key: "onion",
+    label: "onion / shallot",
+    category: "ingredient",
+    pattern: /\b(onion|shallot|scallion|spring\s*onion)\b/i,
+  },
+  {
+    key: "shellfish",
+    label: "shellfish",
+    category: "ingredient",
+    pattern: /\b(clam|mussel|oyster|scallop|lala|cockle|hum\b|abalone)\b/i,
+  },
+  {
+    key: "pickles",
+    label: "pickles / olives",
+    category: "ingredient",
+    pattern: /\b(pickle|gherkin|olive|caper|jalapeno)\b/i,
+  },
+  {
+    key: "durian",
+    label: "durian",
+    category: "ingredient",
+    pattern: /\bdurian\b/i,
+  },
   {
     key: "chili",
     label: "chilli / spicy",
+    category: "ingredient",
     pattern: /\b(chili|chilli|pedas|spicy|fiery|cili\s*padi)\b/i,
   },
-  { key: "garlic", label: "garlic", pattern: /\bgarlic\b/i },
-  { key: "ginger", label: "ginger", pattern: /\bginger\b/i },
-  { key: "teriyaki", label: "teriyaki", pattern: /\bteriyaki\b/i },
-  { key: "kimchi", label: "kimchi", pattern: /\bkimchi\b/i },
-  { key: "matcha", label: "matcha", pattern: /\b(matcha|green\s*tea)\b/i },
-  { key: "chocolate", label: "chocolate", pattern: /\b(chocolate|cocoa|milo|nutella|oreo)\b/i },
-  { key: "peanut", label: "peanut", pattern: /\b(peanut|satay\s*sauce)\b/i },
-  { key: "sesame", label: "sesame", pattern: /\bsesame\b/i },
-  { key: "vinegar", label: "vinegar", pattern: /\bvinegar\b/i },
+  {
+    key: "garlic",
+    label: "garlic",
+    category: "ingredient",
+    pattern: /\bgarlic\b/i,
+  },
+  {
+    key: "ginger",
+    label: "ginger",
+    category: "ingredient",
+    pattern: /\bginger\b/i,
+  },
+  {
+    key: "kimchi",
+    label: "kimchi",
+    category: "ingredient",
+    pattern: /\bkimchi\b/i,
+  },
+  {
+    key: "matcha",
+    label: "matcha",
+    category: "ingredient",
+    pattern: /\b(matcha|green\s*tea)\b/i,
+  },
+  {
+    key: "chocolate",
+    label: "chocolate",
+    category: "ingredient",
+    pattern: /\b(chocolate|cocoa|milo|nutella|oreo)\b/i,
+  },
+  {
+    key: "sesame",
+    label: "sesame",
+    category: "ingredient",
+    pattern: /\bsesame\b/i,
+  },
   {
     key: "fermented",
     label: "fermented / belacan",
+    category: "ingredient",
     pattern: /\b(belacan|shrimp\s*paste|fermented|stinky\s*tofu|petai|taucu)\b/i,
   },
-  { key: "chicken", label: "chicken", pattern: /\b(chicken|ayam|wing|drumstick|cutlet)\b/i },
+  {
+    key: "chicken",
+    label: "chicken",
+    category: "ingredient",
+    pattern: /\b(chicken|ayam|wing|drumstick|cutlet)\b/i,
+  },
   {
     key: "pork",
     label: "pork",
+    category: "ingredient",
     pattern: /\b(pork|char\s*siu|sio\s*bak|roast\s*pork|bak\s*chor|bacon|ham|tonkotsu)\b/i,
   },
   {
     key: "beef",
     label: "beef",
+    category: "ingredient",
     pattern: /\b(beef|steak|wagyu|ribeye|sirloin|brisket|rendang\s*daging)\b/i,
   },
-  { key: "mutton", label: "mutton / lamb", pattern: /\b(mutton|lamb|kambing)\b/i },
-  { key: "duck", label: "duck", pattern: /\bduck\b/i },
+  {
+    key: "mutton",
+    label: "mutton / lamb",
+    category: "ingredient",
+    pattern: /\b(mutton|lamb|kambing)\b/i,
+  },
+  {
+    key: "duck",
+    label: "duck",
+    category: "ingredient",
+    pattern: /\bduck\b/i,
+  },
   {
     key: "fish",
     label: "fish",
+    category: "ingredient",
     pattern: /\b(fish|salmon|dory|cod|batang|snapper|ikan|unagi|saba)\b/i,
   },
-  { key: "prawn", label: "prawn / shrimp", pattern: /\b(prawn|shrimp|ebi|udang)\b/i },
-  { key: "crab", label: "crab", pattern: /\bcrab\b/i },
-  { key: "squid", label: "squid / sotong", pattern: /\b(squid|sotong|calamari|octopus)\b/i },
+  {
+    key: "prawn",
+    label: "prawn / shrimp",
+    category: "ingredient",
+    pattern: /\b(prawn|shrimp|ebi|udang)\b/i,
+  },
+  {
+    key: "crab",
+    label: "crab",
+    category: "ingredient",
+    pattern: /\bcrab\b/i,
+  },
+  {
+    key: "squid",
+    label: "squid / sotong",
+    category: "ingredient",
+    pattern: /\b(squid|sotong|calamari|octopus)\b/i,
+  },
   {
     key: "seafood",
     label: "seafood",
+    category: "ingredient",
     pattern:
       /\b(seafood|fish|salmon|prawn|shrimp|crab|squid|sotong|mussel|clam|lala|oyster|scallop)\b/i,
   },
-  { key: "egg", label: "egg", pattern: /\b(egg|omelette|tamago)\b/i },
-  { key: "tofu", label: "tofu / beancurd", pattern: /\b(tofu|tau\s*hu|beancurd|tau\s*pok)\b/i },
+  {
+    key: "egg",
+    label: "egg",
+    category: "ingredient",
+    pattern: /\b(egg|omelette|tamago)\b/i,
+  },
+  {
+    key: "tofu",
+    label: "tofu / beancurd",
+    category: "ingredient",
+    pattern: /\b(tofu|tau\s*hu|beancurd|tau\s*pok)\b/i,
+  },
+  // ── Preparation & texture ───────────────────────────────────────────────────
   {
     key: "crispy_fried",
     label: "crispy / fried",
+    category: "prep",
     pattern: /\b(crispy|fried|cutlet|tempura|katsu|karaage|nugget|fries|goreng|penyet)\b/i,
   },
   {
     key: "grilled_bbq",
     label: "grilled / BBQ",
+    category: "prep",
     pattern: /\b(grill|grilled|bbq|charcoal|satay|yakitori|bakar)\b/i,
   },
-  { key: "roasted", label: "roasted", pattern: /\b(roast|roasted|char\s*siu|sio\s*bak)\b/i },
-  { key: "braised", label: "braised", pattern: /\b(braised|lor|lu\s*rou|stewed)\b/i },
-  { key: "steamed", label: "steamed", pattern: /\b(steam|steamed|hainanese)\b/i },
+  {
+    key: "roasted",
+    label: "roasted",
+    category: "prep",
+    pattern: /\b(roast|roasted|char\s*siu|sio\s*bak)\b/i,
+  },
+  {
+    key: "braised",
+    label: "braised",
+    category: "prep",
+    pattern: /\b(braised|lor|lu\s*rou|stewed)\b/i,
+  },
+  {
+    key: "steamed",
+    label: "steamed",
+    category: "prep",
+    pattern: /\b(steam|steamed|hainanese)\b/i,
+  },
   {
     key: "soup_broth",
     label: "soup / broth",
+    category: "prep",
     pattern: /\b(soup|broth|ramen|pho|mee\s*siam|soto|ban\s*mian|steamboat)\b/i,
   },
   {
     key: "dry_tossed",
     label: "dry / tossed",
+    category: "prep",
     pattern: /\b(dry|tossed|kolo|wanton|bak\s*chor|aglio\s*olio)\b/i,
   },
   {
     key: "creamy_rich",
     label: "creamy / rich",
+    category: "prep",
     pattern: /\b(cream|creamy|carbonara|butter|alfredo|mayo|mayonnaise|rich)\b/i,
   },
+  // ── Base / format (kept out of dislike chips when specific tokens exist) ───
   {
     key: "noodles",
     label: "noodles",
+    category: "base",
     pattern:
       /\b(noodle|mee|kway\s*teow|bee\s*hoon|ramen|udon|pasta|spaghetti|linguine|laksa|hor\s*fun|ban\s*mian)\b/i,
   },
   {
     key: "rice",
     label: "rice",
+    category: "base",
     pattern: /\b(rice|nasi|biryani|briyani|donburi|don\b|risotto|porridge|congee)\b/i,
   },
   {
     key: "western",
     label: "western",
+    category: "base",
     pattern: /\b(steak|chop|cutlet|pasta|spaghetti|burger|lasagna|fish\s*&\s*chips|fries|aglio)\b/i,
   },
   {
     key: "dessert",
     label: "dessert / sweet",
+    category: "base",
     pattern:
       /\b(cake|tart|ice\s*cream|gelato|waffle|pancake|pudding|brownie|cookie|cheesecake|chendol|bingsu|dessert|pastry|croissant|muffin)\b/i,
   },
 ];
 
 const TOKEN_LABEL_MAP = new Map(CULINARY_TOKEN_RULES.map((rule) => [rule.key, rule.label]));
+const TOKEN_CATEGORY_MAP = new Map(CULINARY_TOKEN_RULES.map((rule) => [rule.key, rule.category]));
+
+const TOMATO_DISH_CONTEXT_RE =
+  /\b(pasta|spaghetti|linguine|penne|macaroni|fettuccine|lasagna|pizza|stew|baked\s*rice)\b/i;
+
+const DRINK_HINT_RE =
+  /\b(coke|coca[- ]?cola|cola|pepsi|sprite|7up|fanta|root\s*beer|soda|sparkling|drink|beverage|kopi|teh|tea|coffee|latte|espresso|americano|cappuccino|mocha|juice|smoothie|milkshake|milo|horlicks|water|barley|bandung|bubble\s*tea)\b/i;
+
+const SOUR_DISH_RE = /\b(tom\s*yum|assam|asam|vinegar|tamarind|lime|lemon|hot\s*&\s*sour)\b/i;
+
+const LIQUID_SAVOURY_RE =
+  /\b(soup|broth|curry|gravy|stew|laksa|mee\s*siam|soto|bak\s*kut\s*teh)\b/i;
+
+function isNeutralVectorLocal(vec?: TasteVector): boolean {
+  if (!vec) return true;
+  return TASTE_AXES.every((axis) => (vec[axis] ?? 5) === 5);
+}
+
+function resolveDishCourseKind(
+  dish: Pick<PreferenceDishInput, "name" | "foodTypeTag" | "course">,
+): "drink" | "dessert" | "savoury" {
+  const course = classifyDishCourse(
+    { dishName: dish.name, foodTypeTag: dish.foodTypeTag },
+    dish as never,
+  );
+  if (course === "drink") return "drink";
+  if (course === "dessert") return "dessert";
+  if (
+    DRINK_HINT_RE.test(dish.name) &&
+    !/\b(chicken|pork|beef|fish|rice|noodle|pasta)\b/i.test(dish.name)
+  ) {
+    return "drink";
+  }
+  return "savoury";
+}
+
+function axisPenaltyFeatureKey(meta: AxisPenaltyMeta): string {
+  return meta.courseScope === "all"
+    ? `axis:${meta.axis}:${meta.direction}`
+    : `axis:${meta.axis}:${meta.direction}:${meta.courseScope}`;
+}
+
+function isHardAxisPenalty(axisPenKey: AxisPenaltyKey): boolean {
+  const meta = AXIS_PENALTY_META[axisPenKey];
+  return Boolean(meta && (meta.direction === "high" || axisPenKey === "not_sweet_enough"));
+}
+
+function matchesAxisPenalty(axisPenKey: AxisPenaltyKey, dish: PreferenceDishInput): boolean {
+  const meta = AXIS_PENALTY_META[axisPenKey];
+  if (!meta) return false;
+  const courseKind = resolveDishCourseKind(dish);
+  if (meta.courseScope === "sweet_or_drink" && courseKind === "savoury") return false;
+  if (meta.courseScope === "savoury" && courseKind !== "savoury") return false;
+
+  const vec = dish.tasteVector;
+  if (meta.direction === "high") {
+    return (vec?.[meta.axis] ?? 5) >= 7.5;
+  }
+
+  switch (axisPenKey) {
+    case "not_sweet_enough": {
+      const sweet = vec?.sweet ?? 5;
+      const tokens = extractCulinaryTokens(dish);
+      return sweet <= 3.5 || tokens.includes("zero_sugar");
+    }
+    case "too_bland":
+      return (vec?.salty ?? 5) <= 4 && (vec?.aromatic ?? 5) <= 4 && (vec?.spicy ?? 5) <= 2;
+    case "not_spicy_enough":
+      return (vec?.spicy ?? 5) <= 2.5;
+    case "not_rich_enough":
+      return (vec?.rich ?? 5) <= 3;
+    case "not_sour_enough":
+      return (vec?.sour ?? 5) <= 3 && SOUR_DISH_RE.test(`${dish.name} ${dish.description ?? ""}`);
+    default:
+      return false;
+  }
+}
 
 const FAMILY_LABELS: Record<string, string> = {
   laksa: "Laksa",
@@ -366,13 +820,14 @@ function encodeAxisSplines(axis: TasteKey, rawVal: number): Record<string, numbe
 export function extractCulinaryTokens(
   dish: Pick<
     PreferenceDishInput,
-    "name" | "description" | "tasteTags" | "cuisineTags" | "foodTypeTag"
+    "name" | "description" | "tasteTags" | "cuisineTags" | "foodTypeTag" | "ingredients"
   >,
 ): string[] {
   const haystack = [
     dish.name,
     dish.description ?? "",
     dish.foodTypeTag ?? "",
+    ...(dish.ingredients ?? []),
     ...(dish.cuisineTags ?? []),
     ...(dish.tasteTags ?? []),
   ]
@@ -384,6 +839,13 @@ export function extractCulinaryTokens(
     if (rule.pattern.test(haystack)) {
       tokens.push(rule.key);
     }
+  }
+  if (
+    !tokens.includes("tomato_sauce") &&
+    /\btomato\b/i.test(haystack) &&
+    TOMATO_DISH_CONTEXT_RE.test(haystack)
+  ) {
+    tokens.unshift("tomato_sauce");
   }
   return tokens;
 }
@@ -451,13 +913,14 @@ function inferFoodFamily(dish: PreferenceDishInput): string {
   if (/\bprata\b/.test(text)) return "prata";
   if (/\bmixed\s*rice\b|\beconomy\s*rice\b|\bcai\s*fan\b/.test(text)) return "mixed_rice";
   if (/\bporridge\b|\bcongee\b/.test(text)) return "porridge";
+  if (/\bburger\b/.test(text)) return "burger";
+  if (/\bpizza\b/.test(text)) return "pizza";
   if (
-    /\bpasta\b|\bspaghetti\b|\bliguine\b|\blinguine\b|\bcarbonara\b|\baglio\b|\blasagna\b/.test(
+    /\b(pasta|spaghetti|liguine|linguine|penne|fettuccine|carbonara|aglio|lasagna|marinara|pomodoro|bolognese|alfredo|arrabbiata|pesto)\b/.test(
       text,
     )
   )
     return "pasta";
-  if (/\bburger\b/.test(text)) return "burger";
   if (
     /\b(chicken\s*chop|chicken\s*cutlet|lamb\s*chop|beef\s*steak|fish\s*&\s*chips|fish\s*steak|spring\s*chicken|western)\b/.test(
       text,
@@ -472,7 +935,16 @@ function inferFoodFamily(dish: PreferenceDishInput): string {
   if (/\bsatay\b/.test(text)) return "satay";
   if (/\byong\s*tau\s*foo\b/.test(text)) return "yong_tau_foo";
   if (/\bsalad\b/.test(text)) return "salad";
+  if (resolveDishCourseKind(dish) === "drink") return "drink";
   return getFoodFamilyKey({ dishName: dish.name, foodTypeTag: dish.foodTypeTag });
+}
+
+export function getDishFamilyLabel(dish: PreferenceDishInput): string | null {
+  const family = inferFoodFamily(dish);
+  if (family && family in FAMILY_LABELS) {
+    return FAMILY_LABELS[family];
+  }
+  return null;
 }
 
 export interface ExtractedPreferenceFeatures {
@@ -486,11 +958,18 @@ export function extractPreferenceFeatures(dish: PreferenceDishInput): ExtractedP
   const conf = clamp(dish.tasteConfidence ?? 0.6, 0.25, 1.0);
 
   // 1. 6-axis triangular splines (captures non-monotonic "sweet spot" taste preferences)
+  // Emit course-scoped low-band features so drink/dessert feedback (e.g. not_sweet_enough)
+  // never leaks onto savoury dishes, and savoury feedback never leaks onto drinks/desserts.
+  const courseScope: AxisCourseScope =
+    resolveDishCourseKind(dish) === "savoury" ? "savoury" : "sweet_or_drink";
   for (const axis of TASTE_AXES) {
     const splines = encodeAxisSplines(axis, dish.tasteVector?.[axis] ?? 5);
     for (const [k, val] of Object.entries(splines)) {
       if (val > 0.001) {
         features[k] = val * conf * 0.55;
+        if (k.endsWith(":low")) {
+          features[`${k}:${courseScope}`] = val * conf * 0.55;
+        }
       }
     }
   }
@@ -708,24 +1187,36 @@ export function applyPreferenceFeedback(
       }
     }
     applyBayesianStep(nextWeights, nextPrecisions, scopedFeatures, rawProb, 0, 1.5);
-  } else if (reason in AXIS_PENALTY_TO_AXIS) {
+  } else if (reason in AXIS_PENALTY_META) {
     const axisPenaltyKey = reason as AxisPenaltyKey;
-    const axis = AXIS_PENALTY_TO_AXIS[axisPenaltyKey];
+    const meta = AXIS_PENALTY_META[axisPenaltyKey];
     nextPenalties.axisPenalties[axisPenaltyKey] = clamp(
       (nextPenalties.axisPenalties[axisPenaltyKey] ?? 0) + 1.0,
       1.0,
       2.0,
     );
-    // Scoped ONLY to the high band of that axis — preserves mild/moderate dishes on the same axis!
-    const highKey = `axis:${axis}:high`;
+    // Scoped to the matching axis band AND course scope so not_sweet_enough never affects savoury meals.
+    const bandKey = axisPenaltyFeatureKey(meta);
     applyBayesianStep(
       nextWeights,
       nextPrecisions,
-      { [highKey]: features[highKey] ?? 0.55 },
+      { [bandKey]: features[bandKey] ?? 0.55 },
       rawProb,
       0,
-      1.8,
+      meta.direction === "high" ? 1.8 : 1.5,
     );
+    // When someone says a zero-sugar drink is not sweet enough, gently nudge down zero-sugar
+    // without hard-blocking the ingredient unless they explicitly picked it.
+    if (axisPenaltyKey === "not_sweet_enough" && tokens.includes("zero_sugar")) {
+      applyBayesianStep(
+        nextWeights,
+        nextPrecisions,
+        { "tok:zero_sugar": features["tok:zero_sugar"] ?? 0.9 },
+        rawProb,
+        0,
+        1.0,
+      );
+    }
   } else {
     // General dislike ("Hide this dish"): mild negative update AND soft-penalize its specific
     // food family (when known) so similar dishes are also hidden from recommendations.
@@ -845,9 +1336,10 @@ export function seedPreferencesFromInput(
   }
   for (const axisPen of input.axisPenalties ?? []) {
     nextPenalties.axisPenalties[axisPen] = 1.0;
-    const axis = AXIS_PENALTY_TO_AXIS[axisPen];
-    nextWeights[`axis:${axis}:high`] = clamp(
-      (nextWeights[`axis:${axis}:high`] ?? 0) - 2.0,
+    const meta = AXIS_PENALTY_META[axisPen];
+    const bandKey = axisPenaltyFeatureKey(meta);
+    nextWeights[bandKey] = clamp(
+      (nextWeights[bandKey] ?? 0) - 2.0,
       -MAX_ABS_WEIGHT,
       MAX_ABS_WEIGHT,
     );
@@ -919,7 +1411,7 @@ export function scoreDishV3(
     const w = state.weights[key] ?? 0;
     const contrib = w * x;
     if (contrib > 0.18) {
-      const isLowAxis = key.endsWith(":low");
+      const isLowAxis = key.startsWith("axis:") && key.split(":")[2] === "low";
       const priority = isLowAxis ? 0 : key.startsWith("axis:") ? 1 : 2;
       positiveContributors.push({ key, contrib, priority });
     }
@@ -952,16 +1444,24 @@ export function scoreDishV3(
 
   // Structured Penalties (#2 Guardrails)
   let totalPenalty = 0;
+  let hardPenalty = 0;
   let hardAvoided = false;
 
   if (state.penalties.dislikedDishIds[dish.id]) {
     totalPenalty += 75;
+    hardPenalty += 75;
     hardAvoided = true;
     penaltyReasons.push("You marked this dish as Not for me");
   }
 
-  const dishHaystack =
-    `${dish.name} ${dish.description ?? ""} ${(dish.tasteTags ?? []).join(" ")}`.toLowerCase();
+  const dishHaystack = [
+    dish.name,
+    dish.description ?? "",
+    ...(dish.ingredients ?? []),
+    ...(dish.tasteTags ?? []),
+  ]
+    .join(" ")
+    .toLowerCase();
   let tokenPenaltySum = 0;
   for (const [tokKey, record] of Object.entries(state.penalties.avoidedTokens)) {
     const matched =
@@ -974,11 +1474,14 @@ export function scoreDishV3(
       penaltyReasons.push(`Contains ${record.label} (avoided)`);
     }
   }
-  totalPenalty += Math.min(70, tokenPenaltySum);
+  const tokenPenalty = Math.min(70, tokenPenaltySum);
+  totalPenalty += tokenPenalty;
+  hardPenalty += tokenPenalty;
 
   const familyPen = foodFamily ? state.penalties.penalizedFamilies[foodFamily] : undefined;
   if (familyPen) {
     totalPenalty += 32 * familyPen.strength;
+    hardPenalty += 32 * familyPen.strength;
     hardAvoided = true;
     penaltyReasons.push(`${familyPen.label} is marked Not your style`);
   }
@@ -988,10 +1491,13 @@ export function scoreDishV3(
     number,
   ][]) {
     if (!strength) continue;
-    const axis = AXIS_PENALTY_TO_AXIS[axisPenKey];
-    const level = dish.tasteVector?.[axis] ?? 5;
-    if (level >= 7.5) {
-      totalPenalty += 28 * strength;
+    if (matchesAxisPenalty(axisPenKey, dish)) {
+      const weight = axisPenKey === "not_spicy_enough" ? 16 : 28;
+      const pen = weight * strength;
+      totalPenalty += pen;
+      if (isHardAxisPenalty(axisPenKey)) {
+        hardPenalty += pen;
+      }
       penaltyReasons.push(AXIS_PENALTY_LABELS[axisPenKey]);
     }
   }
@@ -999,6 +1505,7 @@ export function scoreDishV3(
   const snoozeUntil = state.penalties.snoozedDishIds[dish.id];
   if (typeof snoozeUntil === "number" && snoozeUntil > now) {
     totalPenalty += 35;
+    hardPenalty += 35;
     penaltyReasons.push("Snoozed for today");
   }
 
@@ -1034,7 +1541,7 @@ export function scoreDishV3(
   const matchPercent = Math.round(clamp(score - totalPenalty, 0, 100));
 
   let verdict: MatchVerdict;
-  if (hardAvoided || totalPenalty >= 40) verdict = "Avoided";
+  if (hardAvoided || hardPenalty >= 40) verdict = "Avoided";
   else if (matchPercent >= 74) verdict = "Great match";
   else if (matchPercent >= 58) verdict = "Good match";
   else if (matchPercent >= 42) verdict = "Worth trying";
@@ -1208,32 +1715,137 @@ export function getDishFeedbackStatus(
   return null;
 }
 
-const GENERIC_TOKENS = new Set([
-  "noodles",
-  "rice",
-  "western",
-  "soup_broth",
-  "dry_tossed",
-  "steamed",
-  "roasted",
-  "braised",
-  "grilled_bbq",
-  "crispy_fried",
-]);
+const CATEGORY_PRIORITY: Record<CulinaryTokenCategory, number> = {
+  sauce: 0,
+  drink_trait: 1,
+  ingredient: 2,
+  prep: 3,
+  base: 4,
+};
+
+function formatChipLabel(raw: string): string {
+  if (!raw) return raw;
+  return raw[0].toUpperCase() + raw.slice(1);
+}
 
 export function getSelectableDishAvoidTokens(
   dish: Pick<
     PreferenceDishInput,
-    "name" | "description" | "tasteTags" | "cuisineTags" | "foodTypeTag"
+    "name" | "description" | "tasteTags" | "cuisineTags" | "foodTypeTag" | "ingredients"
   >,
-): { key: string; label: string }[] {
+): { key: string; label: string; category: CulinaryTokenCategory }[] {
   const tokens = extractCulinaryTokens(dish);
-  const specific = tokens.filter((t) => !GENERIC_TOKENS.has(t));
-  const ordered = [...specific, ...tokens.filter((t) => GENERIC_TOKENS.has(t))];
+  const hasSpecific = tokens.some((t) => {
+    const cat = TOKEN_CATEGORY_MAP.get(t);
+    return cat === "sauce" || cat === "drink_trait" || cat === "ingredient";
+  });
+  const eligible = hasSpecific
+    ? tokens.filter((t) => TOKEN_CATEGORY_MAP.get(t) !== "base")
+    : tokens;
+  const ordered = [...eligible].sort((a, b) => {
+    const pa = CATEGORY_PRIORITY[TOKEN_CATEGORY_MAP.get(a) ?? "prep"];
+    const pb = CATEGORY_PRIORITY[TOKEN_CATEGORY_MAP.get(b) ?? "prep"];
+    return pa - pb;
+  });
   return ordered.slice(0, 6).map((key) => ({
     key,
-    label: TOKEN_LABEL_MAP.get(key) ?? key.replace(/_/g, " "),
+    label: formatChipLabel(TOKEN_LABEL_MAP.get(key) ?? key.replace(/_/g, " ")),
+    category: TOKEN_CATEGORY_MAP.get(key) ?? "ingredient",
   }));
+}
+
+/**
+ * Course- and intensity-aware flavour dislike options:
+ * - Low-sweet / zero-sugar drinks offer "Not sweet enough" (never "Too spicy" or "Too sweet")
+ * - Desserts focus on sweetness & richness
+ * - Savoury dishes expose both upper-bound ("Too *") and lower-bound ("Too bland", "Not spicy enough") options
+ */
+export function getSelectableAxisDislikeOptions(
+  dish: PreferenceDishInput,
+): { key: AxisPenaltyKey; label: string }[] {
+  const courseKind = resolveDishCourseKind(dish);
+  const vec = dish.tasteVector;
+  const hasTrustedTaste = !isNeutralVectorLocal(vec) && (dish.tasteConfidence ?? 1) >= 0.45;
+  const tokens = extractCulinaryTokens(dish);
+  const isZeroSugar = tokens.includes("zero_sugar");
+  const options: { key: AxisPenaltyKey; label: string }[] = [];
+  const push = (key: AxisPenaltyKey, label = AXIS_PENALTY_META[key].chipLabel) => {
+    if (!options.some((o) => o.key === key)) {
+      options.push({ key, label });
+    }
+  };
+
+  if (courseKind === "drink") {
+    if (isZeroSugar || (hasTrustedTaste && (vec?.sweet ?? 5) <= 3.5)) {
+      push("not_sweet_enough");
+    }
+    if (hasTrustedTaste && (vec?.sweet ?? 0) >= 6) {
+      push("too_sweet");
+    }
+    if (hasTrustedTaste && (vec?.sour ?? 0) >= 6) {
+      push("too_sour");
+    }
+    if (hasTrustedTaste && (vec?.rich ?? 0) >= 6) {
+      push("too_rich", "Too rich / creamy");
+    }
+    if (options.length === 0) {
+      push("too_sweet");
+      push("not_sweet_enough");
+    }
+    return options.slice(0, 5);
+  }
+
+  if (courseKind === "dessert") {
+    if (isZeroSugar || (hasTrustedTaste && (vec?.sweet ?? 5) <= 4)) {
+      push("not_sweet_enough");
+    }
+    if (hasTrustedTaste && (vec?.sweet ?? 0) >= 6) {
+      push("too_sweet");
+    }
+    if (hasTrustedTaste && (vec?.rich ?? 0) >= 6) {
+      push("too_rich", "Too rich / heavy");
+    }
+    if (hasTrustedTaste && (vec?.sour ?? 0) >= 6) {
+      push("too_sour");
+    }
+    if (options.length === 0) {
+      push("too_sweet");
+      push("not_sweet_enough");
+      push("too_rich", "Too rich / heavy");
+    }
+    return options.slice(0, 5);
+  }
+
+  // Savoury foods: high-axis penalties first, then lower-bound feedback when trusted
+  if (hasTrustedTaste) {
+    if ((vec?.spicy ?? 0) >= 6) push("too_spicy");
+    if ((vec?.salty ?? 0) >= 6) push("too_salty");
+    if ((vec?.rich ?? 0) >= 6) push("too_rich");
+    if ((vec?.sweet ?? 0) >= 6) push("too_sweet");
+    if ((vec?.sour ?? 0) >= 6) push("too_sour");
+
+    if ((vec?.salty ?? 5) <= 4 && (vec?.aromatic ?? 5) <= 4) {
+      push("too_bland");
+    }
+    if ((vec?.spicy ?? 5) <= 3) {
+      push("not_spicy_enough");
+    }
+    if ((vec?.rich ?? 5) <= 3 && LIQUID_SAVOURY_RE.test(`${dish.name} ${dish.description ?? ""}`)) {
+      push("not_rich_enough");
+    }
+    if ((vec?.sour ?? 5) <= 4 && SOUR_DISH_RE.test(`${dish.name} ${dish.description ?? ""}`)) {
+      push("not_sour_enough");
+    }
+  }
+
+  if (options.length === 0) {
+    push("too_spicy");
+    push("too_salty");
+    push("too_rich");
+    push("too_bland");
+  }
+
+  return options.slice(0, 5);
 }
 
 export function removeAvoidedToken(state: PreferenceStateV3, tokenKey: string): PreferenceStateV3 {
@@ -1270,8 +1882,10 @@ export function removeAxisPenalty(
   const nextAxis = { ...state.penalties.axisPenalties };
   delete nextAxis[axisKey];
   const nextWeights = { ...state.weights };
-  const axis = AXIS_PENALTY_TO_AXIS[axisKey];
-  delete nextWeights[`axis:${axis}:high`];
+  const meta = AXIS_PENALTY_META[axisKey];
+  if (meta) {
+    delete nextWeights[axisPenaltyFeatureKey(meta)];
+  }
   return {
     ...state,
     weights: nextWeights,
@@ -1324,8 +1938,11 @@ export function isDishSuppressedByPreferenceV3(
     number,
   ][]) {
     if (!strength) continue;
-    const axis = AXIS_PENALTY_TO_AXIS[axisPenKey];
-    if ((dish.tasteVector?.[axis] ?? 5) >= 7.5) {
+    const meta = AXIS_PENALTY_META[axisPenKey];
+    if (!meta) continue;
+    // Upper-bound limits and not_sweet_enough (drinks/desserts) hard-suppress;
+    // savoury lower-bound nudges (too_bland, not_spicy_enough, etc.) rank lower without wiping menus.
+    if (isHardAxisPenalty(axisPenKey) && matchesAxisPenalty(axisPenKey, dish)) {
       return true;
     }
   }
