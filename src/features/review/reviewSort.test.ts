@@ -50,3 +50,20 @@ test("every sort on the Reviews page has its name", () => {
   assert.equal(reviewSortLabel("liked"), "Most liked");
   assert.equal(reviewSortLabel("nearest"), "Nearest");
 });
+
+test("missing likes count as none, a bad date is oldest, and the same instant sorts by id", () => {
+  const odd = [
+    { review: { id: "x", createdAt: "not a date", helpfulCount: undefined, rating: 3 } },
+    { review: { id: "y", createdAt: "2026-10-01T00:00:00Z", helpfulCount: undefined, rating: 3 } },
+    { review: { id: "z", createdAt: "2026-10-01T00:00:00Z", helpfulCount: 1, rating: 3 } },
+  ];
+  const order = (sort: Parameters<typeof sortReviewItems>[1]) =>
+    [odd, [...odd].reverse()].map((list) =>
+      sortReviewItems(list as never, sort)
+        .map((entry: { review: { id: string } }) => entry.review.id)
+        .join(""),
+    );
+  assert.deepEqual(order("newest"), ["zyx", "zyx"]);
+  assert.deepEqual(order("liked"), ["zyx", "zyx"]);
+  assert.deepEqual(order("lowest"), ["zyx", "zyx"]);
+});
