@@ -72,3 +72,6 @@ data/taste-backfill/
 
 # Backup env files
 .env.local.bak-*
+
+# Firebase config for Android push; EAS adds it from the GOOGLE_SERVICES_JSON file variable.
+android/app/google-services.json

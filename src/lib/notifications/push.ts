@@ -18,6 +18,18 @@ import { isPushUnsupportedByBuild, resolveNotificationPermission } from "./notif
 
 export const STALL_UPDATES_CHANNEL_ID = "stall-updates";
 
+/**
+ * Android notification channels, one per kind of push, so a person can turn one kind off in
+ * system settings and keep the rest. The ids match ANDROID_CHANNELS in the send-notifications
+ * Edge Function; a push for any other kind uses stall-updates.
+ */
+export const ANDROID_NOTIFICATION_CHANNELS = [
+  { id: STALL_UPDATES_CHANNEL_ID, name: "Stall updates" },
+  { id: "meal-picks", name: "Meal picks" },
+  { id: "weekly-picks", name: "Weekly picks" },
+  { id: "social", name: "Likes and follows" },
+] as const;
+
 let notifications: typeof import("expo-notifications") | undefined;
 
 function getDeviceNotifications() {
@@ -45,10 +57,12 @@ export async function registerForStallAlerts({ askPermission = true } = {}): Pro
   if (!Notifications) return false;
 
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(STALL_UPDATES_CHANNEL_ID, {
-      name: "Stall updates",
-      importance: Notifications.AndroidImportance.DEFAULT,
-    });
+    for (const channel of ANDROID_NOTIFICATION_CHANNELS) {
+      await Notifications.setNotificationChannelAsync(channel.id, {
+        name: channel.name,
+        importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    }
   }
 
   const status = await resolveNotificationPermission({

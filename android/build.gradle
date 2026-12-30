@@ -9,6 +9,9 @@ buildscript {
     classpath('com.android.tools.build:gradle')
     classpath('com.facebook.react:react-native-gradle-plugin')
     classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
+    // Firebase Cloud Messaging config for Android push; applied in app/build.gradle only when
+    // app/google-services.json exists (EAS writes it from the GOOGLE_SERVICES_JSON file variable).
+    classpath('com.google.gms:google-services:4.4.2')
   }
 }
 
