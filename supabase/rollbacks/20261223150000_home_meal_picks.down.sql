@@ -2,6 +2,7 @@
 -- expect-row-loss: app_private.dish_labels
 -- expect-row-loss: app_private.dish_label_rules
 -- expect-row-loss: app_private.copied_menu_venues
+-- expect-row-loss: app_private.request_rate_rules
 set local lock_timeout = '5s';
 
 delete from app_private.request_rate_rules where route = 'rpc/get_home_meal_picks';
