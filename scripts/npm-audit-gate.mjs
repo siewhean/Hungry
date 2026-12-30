@@ -12,13 +12,6 @@ const ALLOWLIST = {
   // zod <4.6.6: fixed only in zod 4; eslint-plugin-react-hooks and @expo/cli require zod 3.
   // Build and lint tooling only; it is not in the app bundle and never validates user input.
   "GHSA-mrhx-c7xc-m3w5": "zod",
-  // minimatch <11.0.1: globparts amplification. No patched release in the 3/5/9/10 lines that eslint,
-  // exceljs and Expo tooling use; patterns there come from repo config, not untrusted input.
-  "GHSA-g3hv-75wg-m249": { name: "minimatch", expires: "2026-12-31" },
-  // minimatch 10.x (<11.0.8 range): escape() output differs from the literal input. @expo/fingerprint and
-  // typescript-estree pin ^10, and 10.x has no patched release; the fix is only in 11.x. Build and lint
-  // tooling only, not in the app bundle or Edge Functions.
-  "GHSA-c859-jr93-m5j4": { name: "minimatch", expires: "2026-12-31" },
   // css-what <=8.0.0 (selector delimiters re-emitted; deeply nested selectors overflow the stack). The
   // only fix is css-what 8.1.0, which is ESM-only, while css-select 5 (react-native-svg) and
   // cheerio-select 2 (cheerio) require ^6. The app never imports react-native-svg/css, the only path
