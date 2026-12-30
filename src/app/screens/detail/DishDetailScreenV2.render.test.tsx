@@ -439,9 +439,9 @@ test("a missing dish and a failed read keep the dish page's own states", async (
   );
 });
 
-// ─── Rails with no photos (R4-STALL-5 shared item) ────────────────────────────────────────
+// ─── Rails with no photos (standardized card shell) ─────────────────────────────────────────
 
-test("a 'More from' rail with no photos at all shows every sibling as a short text card", async () => {
+test("a 'More from' rail with no photos keeps standardized cards with the no-photo tile", async () => {
   stubReviews([]);
   const dish = pickDish();
   const siblings = getDataRepository()
@@ -461,10 +461,9 @@ test("a 'More from' rail with no photos at all shows every sibling as a short te
     view.findByLabel(new RegExp(`^Open ${siblings[0].name}`)),
     "the sibling is still listed as a card",
   );
-  assert.equal(
+  assert.ok(
     view.findByLabel(`${siblings[0].name}, no photo yet`),
-    null,
-    "no grey picture tile when no dish in the rail has a photo",
+    "standardized rail cards keep the no-photo tile so card heights stay uniform",
   );
 });
 
