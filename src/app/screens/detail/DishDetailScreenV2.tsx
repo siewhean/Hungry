@@ -44,6 +44,12 @@ import {
 } from "@/features/detail/similarDishes";
 import { useMoreLikeThis } from "@/features/recommendations/moreLikeThis";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
+import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome";
+import {
+  discoverRailCardWidth,
+  discoverRailImageHeight,
+  railSnapProps,
+} from "@/components/discover/home/homeLayout";
 import { isSoldOut, isStallsPick } from "@/features/merchant/menuSections";
 import { CustomerPromotionCard } from "@/components/promotion/CustomerPromotionCard";
 import { DeliveryButtonRow } from "@/components/dish/DeliveryPlatformButton";
@@ -91,7 +97,6 @@ import { DishLoadingPreview } from "@/components/dish/DishLoadingPreview";
 import { DishReviewCard } from "@/components/dish/DishReviewCard";
 import { DishReviewSummary } from "@/components/dish/DishReviewSummary";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
-import { PhotoGridCard } from "@/components/discover/PhotoGridCard";
 import { DishHeroPlaceholder } from "@/components/dish/DishHeroPlaceholder";
 import {
   AddToListSymbol,
@@ -234,8 +239,17 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // The card that opened the page already names the stall, so the stall reads start with the
   // dish read instead of waiting for it (speed audit 2026-12-16).
   const readVenueId = dish?.venueId;
-  const { colorScheme, componentCornerCurve, componentRadii, palette, radii, spacing, shadows } =
-    useHungryTheme();
+  const {
+    colorScheme,
+    componentCornerCurve,
+    componentRadii,
+    palette,
+    radii,
+    spacing,
+    shadows,
+    typography,
+  } = useHungryTheme();
+  const discoverCardChrome = useDiscoverCardChrome();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const profile = useProfileStore((state) => state.profile);
@@ -431,8 +445,6 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     dietaryFlags: profile.dietaryPreferences,
     excludeDishIds: similarNearbyIds,
   });
-  // A rail where no dish has a photo drops the grey photo block: text tiles read as complete.
-  const similarHasPhotos = similarNearby.some((item) => sanitizeCatalogImageUrl(item.imageUrl));
   const similarDishHeading = dish ? similarDishQuery(dish.name) || dish.name : "dishes";
 
   // One shared helper decides open/closed for both pages: the owner's temporary closure,
@@ -956,8 +968,22 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   // No photo listed (none do in production yet): a compact header under the status bar, not a
   // 300pt empty tile. A photo that fails after the page opened keeps its height, so nothing jumps.
   const heroHeight = heroPhotos.length > 0 ? heroPhotoHeight : insets.top + COMPACT_HERO_HEIGHT;
-  const railHasPhotos = moreFromStall.some((item) => resolveThumbnailImageUrl(item.imageUrl));
-  const signatureGridItemWidth = Math.min(width * 0.56, 220);
+  const railCardWidth = discoverRailCardWidth(width);
+  const railImageHeight = discoverRailImageHeight(railCardWidth);
+  const moreFromBodyMinHeight =
+    spacing[3] * 2 +
+    typography.bodyBold.lineHeight * 2 +
+    spacing[1] * 2 +
+    typography.price.lineHeight;
+  const similarBodyMinHeight =
+    spacing[3] * 2 +
+    typography.bodyBold.lineHeight +
+    spacing[0.5] +
+    typography.micro.lineHeight +
+    spacing[0.5] +
+    typography.price.lineHeight +
+    spacing[0.5] +
+    typography.micro.lineHeight;
   const canonicalDishUrl = webShareUrl("dish", dish.id);
   const heroGradientColors: readonly [ColorValue, ColorValue, ColorValue] = [
     palette.detailHeroGradientStart,
@@ -2237,30 +2263,21 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                       marginHorizontal: -spacing[4],
                     }}
                     contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                    {...railSnapProps(railCardWidth, spacing[3])}
                   >
                     {moreFromStall.map((item) => {
                       const photoUrl = resolveThumbnailImageUrl(item.imageUrl);
+                      const soldOut = isSoldOut(item.availabilityFlags);
                       return (
-                        <PhotoGridCard
+                        <Pressable
                           key={item.id}
+                          accessibilityRole="button"
                           accessibilityLabel={`Open ${item.name}, ${
-                            isSoldOut(item.availabilityFlags)
-                              ? "sold out today"
-                              : formatDishPrice(item)
+                            soldOut ? "sold out today" : formatDishPrice(item)
                           }`}
-                          metaLeft={
-                            <AppText
-                              variant="micro"
-                              style={{
-                                color: photoUrl ? palette.white : palette.text,
-                                fontWeight: "700",
-                              }}
-                            >
-                              {formatDishPrice(item)}
-                            </AppText>
-                          }
                           // push, not navigate: each dish gets its own screen, so Back returns here.
                           onPress={() => {
+                            tapHaptic();
                             trackAnalyticsEvent("dish_more_from_opened", {
                               dish_id: dish.id,
                               target_dish_id: item.id,
@@ -2271,22 +2288,48 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                               prefill: dishPrefillFrom({ ...item, venueName }),
                             });
                           }}
-                          title={item.name}
-                          hasPhoto={Boolean(photoUrl)}
-                          height={railHasPhotos ? undefined : 96}
-                          width={signatureGridItemWidth}
+                          style={({ pressed }) => [
+                            discoverCardChrome.biteCardShell(railCardWidth),
+                            { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                          ]}
                         >
                           {photoUrl ? (
                             <AccessibleImage
                               source={{ uri: photoUrl }}
                               contentFit="cover"
-                              style={StyleSheet.absoluteFill}
+                              style={{ width: "100%", height: railImageHeight }}
                               decorative
                             />
-                          ) : railHasPhotos ? (
-                            <NoDishPhoto dishName={item.name} style={StyleSheet.absoluteFill} />
-                          ) : null}
-                        </PhotoGridCard>
+                          ) : (
+                            <NoDishPhoto
+                              dishName={item.name}
+                              style={{ width: "100%", height: railImageHeight }}
+                            />
+                          )}
+                          <View
+                            style={{
+                              flex: 1,
+                              justifyContent: "space-between",
+                              minHeight: moreFromBodyMinHeight,
+                              padding: spacing[3],
+                            }}
+                          >
+                            <AppText variant="bodyBold" numberOfLines={2}>
+                              {item.name}
+                            </AppText>
+                            <View style={discoverCardChrome.biteCardPriceRow}>
+                              <AppText
+                                variant="price"
+                                style={[
+                                  DISH_PRICE_FONT,
+                                  { color: soldOut ? palette.error : palette.text },
+                                ]}
+                              >
+                                {soldOut ? "Sold out today" : formatDishPrice(item)}
+                              </AppText>
+                            </View>
+                          </View>
+                        </Pressable>
                       );
                     })}
                   </ScrollView>
@@ -2304,6 +2347,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                     showsHorizontalScrollIndicator={false}
                     style={{ marginHorizontal: -spacing[4] }}
                     contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                    {...railSnapProps(railCardWidth, spacing[3])}
                   >
                     {similarNearby.map((item) => {
                       const imageUrl = resolveThumbnailImageUrl(item.imageUrl);
@@ -2326,31 +2370,26 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                               prefill: dishPrefillFrom(item),
                             });
                           }}
-                          style={({ pressed }) => ({
-                            backgroundColor: palette.surface,
-                            borderColor: palette.border,
-                            borderRadius: componentRadii.card,
-                            borderWidth: 1,
-                            overflow: "hidden",
-                            transform: [{ scale: pressed ? 0.98 : 1 }],
-                            width: signatureGridItemWidth,
-                          })}
+                          style={({ pressed }) => [
+                            discoverCardChrome.biteCardShell(railCardWidth),
+                            { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                          ]}
                         >
                           <View>
                             {imageUrl ? (
                               <AccessibleImage
                                 source={{ uri: imageUrl }}
                                 contentFit="cover"
-                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
+                                style={{ width: "100%", height: railImageHeight }}
                                 decorative
                               />
-                            ) : similarHasPhotos ? (
+                            ) : (
                               <NoDishPhoto
                                 dishName={item.name}
-                                style={{ width: "100%", height: signatureGridItemWidth * 0.62 }}
+                                style={{ width: "100%", height: railImageHeight }}
                               />
-                            ) : null}
-                            {away && similarHasPhotos ? (
+                            )}
+                            {away ? (
                               <Badge
                                 label={away}
                                 tone="photo"
@@ -2362,42 +2401,49 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                               />
                             ) : null}
                           </View>
-                          <View style={{ gap: spacing[0.5], padding: spacing[3] }}>
-                            {away && !similarHasPhotos ? (
-                              <AppText variant="micro" tone="accent" style={{ fontWeight: "700" }}>
-                                {away}
+                          <View
+                            style={{
+                              flex: 1,
+                              gap: spacing[0.5],
+                              justifyContent: "space-between",
+                              minHeight: similarBodyMinHeight,
+                              padding: spacing[3],
+                            }}
+                          >
+                            <View style={{ gap: spacing[0.5] }}>
+                              <AppText variant="bodyBold" numberOfLines={1}>
+                                {item.venueName}
                               </AppText>
-                            ) : null}
-                            <AppText variant="bodyBold" numberOfLines={1}>
-                              {item.venueName}
-                            </AppText>
-                            <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                              {[item.name, item.buildingName].filter(Boolean).join(" · ")}
-                            </AppText>
-                            <AppText
-                              variant="price"
-                              style={[DISH_PRICE_FONT, { color: palette.text }]}
-                            >
-                              {formatDishPrice({
-                                price: item.price ?? 0,
-                                priceRange: item.priceRange ?? "",
-                              })}
-                            </AppText>
-                            {item.reviewCount && item.rating ? (
-                              <View
-                                accessible
-                                accessibilityRole="text"
-                                accessibilityLabel={`Rated ${item.rating.toFixed(1)} from ${
-                                  item.reviewCount
-                                } ${item.reviewCount === 1 ? "review" : "reviews"}`}
-                                style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
+                              <AppText variant="micro" tone="secondary" numberOfLines={1}>
+                                {[item.name, item.buildingName].filter(Boolean).join(" · ")}
+                              </AppText>
+                            </View>
+                            <View style={discoverCardChrome.biteCardPriceRow}>
+                              <AppText
+                                variant="price"
+                                style={[DISH_PRICE_FONT, { color: palette.text }]}
                               >
-                                <RatingStar size={11} />
-                                <AppText variant="micro" tone="secondary">
-                                  {`${item.rating.toFixed(1)} (${item.reviewCount})`}
-                                </AppText>
-                              </View>
-                            ) : null}
+                                {formatDishPrice({
+                                  price: item.price ?? 0,
+                                  priceRange: item.priceRange ?? "",
+                                })}
+                              </AppText>
+                              {item.reviewCount && item.rating ? (
+                                <View
+                                  accessible
+                                  accessibilityRole="text"
+                                  accessibilityLabel={`Rated ${item.rating.toFixed(1)} from ${
+                                    item.reviewCount
+                                  } ${item.reviewCount === 1 ? "review" : "reviews"}`}
+                                  style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
+                                >
+                                  <RatingStar size={11} />
+                                  <AppText variant="micro" tone="secondary">
+                                    {`${item.rating.toFixed(1)} (${item.reviewCount})`}
+                                  </AppText>
+                                </View>
+                              ) : null}
+                            </View>
                           </View>
                         </Pressable>
                       );

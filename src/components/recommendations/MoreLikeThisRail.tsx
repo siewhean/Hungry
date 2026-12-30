@@ -1,17 +1,23 @@
-import { View, type TextStyle } from "react-native";
+import { View, useWindowDimensions, type TextStyle } from "react-native";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
-import { railSnapProps } from "@/components/discover/home/homeLayout";
+import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome";
+import {
+  discoverRailCardWidth,
+  discoverRailImageHeight,
+  railSnapProps,
+} from "@/components/discover/home/homeLayout";
+import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
+import { StallLogoMark } from "@/components/stall/StallLogoMark";
 import { AccessibleImage, AppText, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { formatAwayLabel } from "@/features/detail/similarDishes";
 import { tapHaptic } from "@/lib/haptics";
-import { resolveThumbnailImageUrl, sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
+import { resolveThumbnailImageUrl } from "@/lib/services/catalog/media";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail } from "@/types/domain";
 
 const PRICE_FONT: TextStyle = { fontFamily: "Nunito_700Bold", fontVariant: ["tabular-nums"] };
-const TILE_WIDTH = 168;
 
 interface MoreLikeThisRailProps {
   title: string;
@@ -36,13 +42,23 @@ export function MoreLikeThisRail({
   cardWidth,
   venueNameOf,
   onOpen,
-  infiniteLoop = false,
   testID,
 }: MoreLikeThisRailProps) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
-  const resolvedWidth = cardWidth ?? TILE_WIDTH;
+  const { palette, spacing, typography } = useHungryTheme();
+  const { width: screenWidth } = useWindowDimensions();
+  const chrome = useDiscoverCardChrome();
+  const resolvedWidth = cardWidth ?? discoverRailCardWidth(screenWidth);
+  const imageHeight = discoverRailImageHeight(resolvedWidth);
+  const bodyMinHeight =
+    spacing[3] * 2 +
+    typography.bodyBold.lineHeight +
+    spacing[1] +
+    typography.bodySmall.lineHeight +
+    spacing[1] * 2 +
+    typography.price.lineHeight;
+
   if (items.length === 0) return null;
-  const hasPhotos = items.some((dish) => sanitizeCatalogImageUrl(dish.imageUrl));
+
   const renderTile = (dish: DishDetail, position: number) => {
     const venueName = venueNameOf(dish);
     const imageUrl = resolveThumbnailImageUrl(dish.imageUrl);
@@ -60,41 +76,49 @@ export function MoreLikeThisRail({
           tapHaptic();
           onOpen(dish, position);
         }}
-        style={{
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
-          borderRadius: componentRadii.card,
-          borderWidth: 1,
-          overflow: "hidden",
-          width: resolvedWidth,
-        }}
+        style={chrome.biteCardShell(resolvedWidth)}
       >
         {imageUrl ? (
           <AccessibleImage
             source={{ uri: imageUrl }}
             contentFit="cover"
-            style={{ width: "100%", height: resolvedWidth }}
+            style={{ width: "100%", height: imageHeight }}
             decorative
           />
-        ) : hasPhotos ? (
+        ) : mode === "stall" ? (
           <View
             style={{
+              alignItems: "center",
               backgroundColor: palette.bgSoft,
-              height: resolvedWidth,
+              height: imageHeight,
+              justifyContent: "center",
               width: "100%",
             }}
-          />
-        ) : null}
-        <View style={{ gap: spacing[1], padding: spacing[3] }}>
-          <AppText variant="bodyBold" numberOfLines={1}>
-            {heading}
-          </AppText>
-          {detail ? (
-            <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-              {detail}
+          >
+            <StallLogoMark borderWidth={2} name={heading} size={56} />
+          </View>
+        ) : (
+          <NoDishPhoto dishName={dish.name} style={{ width: "100%", height: imageHeight }} />
+        )}
+        <View
+          style={{
+            flex: 1,
+            justifyContent: "space-between",
+            minHeight: bodyMinHeight,
+            padding: spacing[3],
+          }}
+        >
+          <View style={{ gap: spacing[1] }}>
+            <AppText variant="bodyBold" numberOfLines={1}>
+              {heading}
             </AppText>
-          ) : null}
-          <View style={{ flexDirection: "row", gap: spacing[2] }}>
+            {detail ? (
+              <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+                {detail}
+              </AppText>
+            ) : null}
+          </View>
+          <View style={chrome.biteCardPriceRow}>
             {price ? (
               <AppText variant="price" style={[PRICE_FONT, { color: palette.text }]}>
                 {price}

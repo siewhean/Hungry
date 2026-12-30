@@ -81,11 +81,13 @@ import { FoodDirectorySection } from "@/components/stall/FoodDirectorySection";
 import { StallHeroFallback } from "@/components/stall/StallHeroFallback";
 import { StallHelpFillCard } from "@/components/stall/StallHelpFillCard";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
+import { getStallDishPhotos, StallMenuDishCard } from "@/components/stall/StallMenuDish";
+import { StallRailCard } from "@/components/discover/home/StallRailCard";
 import {
-  getStallDishPhotos,
-  menuHasPhotos,
-  StallMenuDishCard,
-} from "@/components/stall/StallMenuDish";
+  discoverRailCardWidth,
+  discoverRailImageHeight,
+  railSnapProps,
+} from "@/components/discover/home/homeLayout";
 import { prefetchImages } from "@/features/navigation/prefetch";
 import { MenuFilterDropdown } from "@/components/stall/MenuFilterDropdown";
 import { isPromotablePublicReview } from "@/features/detail/dishPage";
@@ -318,8 +320,11 @@ function RelatedStallRail({
   stalls: StallRefinements["neighbors"];
   onOpen: (venueId: string) => void;
 }) {
-  const { palette, spacing } = useHungryTheme();
+  const { spacing } = useHungryTheme();
+  const { width: screenWidth } = useWindowDimensions();
   if (stalls.length === 0) return null;
+  const cardWidth = discoverRailCardWidth(screenWidth);
+  const imageHeight = discoverRailImageHeight(cardWidth);
   return (
     <View style={{ gap: spacing[2] }}>
       <AppText variant="h2" accessibilityRole="header">
@@ -329,27 +334,23 @@ function RelatedStallRail({
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ marginHorizontal: -spacing[4] }}
-        contentContainerStyle={{ gap: spacing[2], paddingHorizontal: spacing[4] }}
+        contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+        {...railSnapProps(cardWidth, spacing[3])}
       >
-        {stalls.map((stall) => (
-          <Pressable
-            key={stall.id}
-            accessibilityRole="button"
-            onPress={() => onOpen(stall.id)}
-            style={{ width: 152 }}
-          >
-            <Card style={{ padding: spacing[3], gap: spacing[1], flex: 1 }}>
-              <AppText variant="bodySmallBold" numberOfLines={2}>
-                {toDisplayName(stall.name)}
-              </AppText>
-              {stall.unitNumber ? (
-                <AppText variant="micro" style={{ color: palette.textSecondary }}>
-                  {stall.unitNumber}
-                </AppText>
-              ) : null}
-            </Card>
-          </Pressable>
-        ))}
+        {stalls.map((stall) => {
+          const display = toDisplayName(stall.name);
+          return (
+            <StallRailCard
+              key={stall.id}
+              name={display}
+              locationLabel={stall.unitNumber || undefined}
+              width={cardWidth}
+              imageHeight={imageHeight}
+              accessibilityLabel={`Open ${display}`}
+              onPress={() => onOpen(stall.id)}
+            />
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -1275,7 +1276,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
       sorted,
       pinnedMenuBrowseRef.current,
       menuOrderKey,
-      menuHasPhotos(dishes),
+      true,
       menuSections.hasSections,
     );
   }, [
@@ -2665,7 +2666,8 @@ export function StallDetailScreen({ navigation, route }: Props) {
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     style={{ marginHorizontal: -spacing[4] }}
-                    contentContainerStyle={{ gap: spacing[2.5], paddingHorizontal: spacing[4] }}
+                    contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
+                    {...railSnapProps(discoverRailCardWidth(screenWidth), spacing[3])}
                   >
                     {otherOutlets.slice(0, 12).map((outlet) => {
                       const outletLabel = outlet.buildingName || toDisplayName(outlet.name);
@@ -2677,55 +2679,27 @@ export function StallDetailScreen({ navigation, route }: Props) {
                             : `${(outlet.distanceMeters / 1000).toFixed(1)} km`
                           : undefined;
                       const metaParts = [outlet.unitNumber, distanceLabel].filter(Boolean);
+                      const cardWidth = discoverRailCardWidth(screenWidth);
                       return (
-                        <PressableScale
+                        <StallRailCard
                           key={outlet.id}
-                          accessibilityRole="button"
+                          name={outletLabel}
+                          imageUrl={sanitizeCatalogImageUrl(venue.imageUrl)}
+                          logoUrl={sanitizeCatalogImageUrl(venue.logoUrl)}
+                          locationLabel={metaParts.join(" · ") || undefined}
+                          openLabel={
+                            typeof outlet.isOpen === "boolean"
+                              ? outlet.isOpen
+                                ? "Open"
+                                : "Closed"
+                              : undefined
+                          }
+                          reserveOpenLine
+                          width={cardWidth}
+                          imageHeight={discoverRailImageHeight(cardWidth)}
                           accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}`}
-                          haptic
                           onPress={() => navigation.push("StallDetail", { venueId: outlet.id })}
-                          style={{ width: 196 }}
-                        >
-                          <GlassSurface
-                            variant="regular"
-                            borderRadius={radii.lg}
-                            contentStyle={{ padding: spacing[3], gap: spacing[1] }}
-                          >
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: spacing[2],
-                              }}
-                            >
-                              <AppText
-                                variant="bodySmallBold"
-                                numberOfLines={1}
-                                style={{ flex: 1 }}
-                              >
-                                {outletLabel}
-                              </AppText>
-                              <ChevronRightSymbol color={palette.textMuted} size={14} />
-                            </View>
-                            {metaParts.length > 0 ? (
-                              <AppText variant="micro" tone="secondary" numberOfLines={1}>
-                                {metaParts.join(" · ")}
-                              </AppText>
-                            ) : null}
-                            {typeof outlet.isOpen === "boolean" ? (
-                              <AppText
-                                variant="micro"
-                                style={{
-                                  color: outlet.isOpen ? palette.success : palette.textMuted,
-                                  fontWeight: "600",
-                                }}
-                              >
-                                {outlet.isOpen ? "Open" : "Closed"}
-                              </AppText>
-                            ) : null}
-                          </GlassSurface>
-                        </PressableScale>
+                        />
                       );
                     })}
                   </ScrollView>

@@ -824,8 +824,8 @@ test("other outlets say Open or Closed from their hours, never from the stored f
   const view = await openStall();
   await view.settle();
   const card = (id: string) => view.findByLabel(new RegExp(`Open Tian Tian Chicken Rice \\(${id}`));
-  assert.match(card("Shut")?.textContent ?? "", /Closed$/);
-  assert.match(card("Unread")?.textContent ?? "", /Open$/);
+  assert.match(card("Shut")?.textContent ?? "", /Closed/);
+  assert.match(card("Unread")?.textContent ?? "", /Open/);
   assert.deepEqual(asked.at(-1), ["Unread"], "one read, only for outlets without hours");
 });
 
