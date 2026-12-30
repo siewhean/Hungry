@@ -1,0 +1,179 @@
+-- Hungry halal check, version 2 (prepared Dec 31 2026, NOT run). Uses the combined MUIS list of Dec 21 2026
+-- (muis_data_20261221_union.sql, 4,372 places, in this folder; run psql from this folder or with -f so \ir finds it).
+-- Certified stall: a MUIS place at the same postal code with a strong name match (Dec 16 rules), or a known
+--   other spelling at the same postal code (KFC, Popeyes, Eighteen Chefs = E18HTEENCHEFS, West Coz = WESTCO'Z CAFE).
+--   A brand name alone never counts, so West Coz is certified only at 127371, where MUIS lists it.
+-- Unclear stall: halal tagged, not certified, with a MUIS place at the same postal code whose name partly matches.
+--   Its tag and its dishes' labels stay as they are, and it is listed for review.
+-- Not certified stall: halal tag removed; its dishes that were labelled halal become "not_certified"
+--   (the app shows "Halal not confirmed").
+-- Every dish, at any stall: if its name or description mentions pork or alcohol it never keeps or gains a halal
+--   label ("no"); if it mentions ham, bacon, sausage, pepperoni, luncheon meat, rum and raisin, wine or cider vinegar,
+--   sake (also Japanese for salmon) or mirin
+--   without saying chicken, turkey or beef, the label is left off ("not_confirmed"). A dish that says "no pork",
+--   ginger beer or root beer is not caught. A dish already marked "no" is never switched to halal.
+-- Only rows whose label changes are written. Old values are kept in app_private.halal_fix2_*_20261231.
+-- Trial (changes nothing): psql ... -v mode=trial -f halal_certified_v2.sql
+-- Apply: -v mode=apply, then publish the catalog. Undo: halal_certified_v2_undo.sql, then publish.
+\set ON_ERROR_STOP 1
+set statement_timeout = '20min';
+begin;
+do $$ begin
+  if to_regclass('app_private.halal_fix2_venues_20261231') is not null then
+    raise exception 'app_private.halal_fix2_venues_20261231 already exists: this fix was applied before';
+  end if;
+end $$;
+
+create temp table muis (n text, postal text, sub text) on commit drop;
+\ir muis_data_20261221_union.sql
+create index on muis (postal);
+
+create temp table vnorm on commit drop as
+select id, name, dietary_tags, 'halal' = any(coalesce(dietary_tags, '{}')) as tagged,
+       lpad(regexp_replace(coalesce(postal_code, ''), '\D', '', 'g'), 6, '0') as postal,
+       trim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(lower(name), '\s@\s.*$', ''),
+         '\(\s*(s|stall)\s*\d+[a-z]?\s*\)', ' ', 'g'),
+         '\m(pte|ltd|private|limited|singapore|sg|the|restaurant|cafe|café)\M', '', 'g'),
+         '[^a-z0-9& ]+', ' ', 'g')) as n
+from public.venues;
+update vnorm set n = trim(regexp_replace(n, '\s+', ' ', 'g'));
+create index on vnorm (postal);
+create index on vnorm (id);
+
+-- known other spellings: Hungry name (start) -> MUIS name (start), same postal code only
+create temp table alias (vn text, mn text) on commit drop;
+insert into alias values
+ ('kfc', 'kentucky fried chicken'), ('kentucky fried chicken', 'kentucky fried chicken'),
+ ('popeyes', 'popeyes'), ('eighteen chefs', 'e18hteenchefs'), ('18 chefs', 'e18hteenchefs'),
+ ('west coz', 'westco z'), ('westco z', 'westco z');
+
+create temp table pairs on commit drop as
+select m.n as mn, m.postal, v.id as venue_id, v.n as vn, extensions.similarity(m.n, v.n) as sim,
+       m.n ~ '^(chicken rice|korean cuisine|western cuisine|western food|malay cuisine|thai cuisine|kiosk|halal section|staff canteen|canteen|cafeteria|carrot cake|mala hot pot|nasi padang|ready to eat corner|pastry counter|atrium|selera|spices|beverages|drinks|fruits|economic rice|mixed rice|food station|indian muslim food|vietnam food|korean food|japanese food|western|malay food|indian food|chinese food|bakery|noodles|prata)$' as generic
+from muis m join vnorm v on v.postal = m.postal;
+
+create temp table certified on commit drop as
+select distinct venue_id from pairs
+where vn !~ '^(koufu|kopitiam|food republic|foodfare|food junction|food court|kopi ?tiam|makan|hawker|canteen|coffee ?shop|eating house|market|food ?centre|cafeteria)( |$)'
+  and ((not generic and (sim >= 0.45 or (least(length(vn), length(mn)) >= 6
+         and least(length(vn), length(mn))::numeric / greatest(length(vn), length(mn)) >= 0.5
+         and (mn like '%' || vn || '%' or vn like '%' || mn || '%'))))
+   or (generic and sim >= 0.9))
+union
+select p.venue_id from pairs p join alias a
+  on (p.vn = a.vn or p.vn like a.vn || ' %') and (p.mn = a.mn or p.mn like a.mn || ' %');
+create index on certified (venue_id);
+
+create temp table unclear on commit drop as
+select distinct p.venue_id from pairs p join vnorm v on v.id = p.venue_id
+where v.tagged and p.sim >= 0.25 and p.venue_id not in (select venue_id from certified);
+create index on unclear (venue_id);
+
+create temp table stall on commit drop as
+select v.id, v.tagged,
+  case when c.venue_id is not null then 'certified' when u.venue_id is not null then 'unclear' else 'not_certified' end as status
+from vnorm v left join certified c on c.venue_id = v.id left join unclear u on u.venue_id = v.id;
+create index on stall (id);
+
+create temp table hflag on commit drop as select id from public.dietary_flags where slug = 'halal';
+
+create temp table dish on commit drop as
+select d.id, s.status, d.dietary_status->'flags'->>'halal' as cur,
+       exists (select 1 from public.dish_dietary_flags f where f.dish_id = d.id and f.dietary_flag_id in (select id from hflag)) as has_flag,
+       lower(regexp_replace(d.name || ' ' || coalesce(d.description, ''), '[^A-Za-z0-9%& ]+', ' ', 'g')) as txt
+from public.dishes d join stall s on s.id = d.venue_id
+where d.archived_at is null;
+
+alter table dish add column risk text;
+update dish set risk = case
+  when txt ~ '\m(no|non|without|zero|free of)\s+(pork|lard)\M|\mpork\s+free\M' then null
+  when txt ~ '\m(pork|lard|babi|char ?siew|char ?siu|cha ?shu|chashu|siew ?yuk|bak ?kwa|lap ?cheong|prosciutto|pancetta|chorizo|salami|jamon|serrano|parma)\M'
+       and txt !~ '\mchicken\s+(char ?siew|char ?siu|chashu|bak ?kwa)\M' then 'pork'
+  when txt ~ '\mrum\s*(&|and)?\s*raisin\M|\m(wine|cider)\s+vinegar\M|\msake\M|\mmirin\M' then 'unclear'
+  when txt ~ '\m(wine|beer|rum|liquor|liqueur|whisky|whiskey|brandy|vodka|gin|soju|cognac|baileys?|kahlua|shaoxing|hua ?tiao|guinness|cider|tequila|alcohol|alcoholic)\M'
+       and txt !~ '\m(non|no|zero|free)\s*(alcohol|alcoholic)\M|\malcohol\s+free\M|\m0\s*%\s*alcohol|\mginger\s+beer\M|\mroot\s+beer\M' then 'alcohol'
+  when txt ~ '\m(ham|bacon|pepperoni|sausages?|hot ?dogs?|luncheon ?meat|spam)\M'
+       and txt !~ '\m(chicken|turkey|beef|veal|halal)\s+(ham|bacon|pepperoni|sausages?|hot ?dogs?|luncheon ?meat)\M|\m(ham|bacon)\s*(chicken|turkey|beef)\M' then 'unclear'
+end;
+
+-- what each dish should be labelled now
+alter table dish add column want text;
+update dish set want = case
+  when risk in ('pork', 'alcohol') then 'no'
+  when risk = 'unclear' then 'not_confirmed'
+  when status = 'unclear' then cur
+  when cur = 'no' then 'no'
+  when status = 'certified' then 'yes'
+  when cur = 'yes' or has_flag then 'not_certified'
+  else cur end;
+create temp table change on commit drop as
+select id, cur, want, has_flag, (want = 'yes') as flag_wanted from dish
+where want is distinct from cur or has_flag <> (want = 'yes');
+create index on change (id);
+
+-- Backups (only rows that change)
+create table app_private.halal_fix2_venues_20261231 as
+select v.id, v.dietary_tags from public.venues v join stall s on s.id = v.id
+where (s.status = 'certified' and not s.tagged) or (s.status = 'not_certified' and s.tagged);
+create table app_private.halal_fix2_dishes_20261231 as
+select d.id, d.dietary_status from public.dishes d join change c on c.id = d.id;
+create table app_private.halal_fix2_flags_removed_20261231 as
+select f.* from public.dish_dietary_flags f limit 0;
+insert into app_private.halal_fix2_flags_removed_20261231
+select f.* from public.dish_dietary_flags f join change c on c.id = f.dish_id
+where f.dietary_flag_id in (select id from hflag) and not c.flag_wanted;
+create table app_private.halal_fix2_flags_added_20261231 as
+select c.id as dish_id, h.id as dietary_flag_id from change c cross join hflag h where c.flag_wanted and not c.has_flag;
+
+\echo == stalls
+select status, count(*) as stalls, count(*) filter (where tagged) as tagged_now,
+       count(*) filter (where status = 'certified' and not tagged) as tag_added,
+       count(*) filter (where status = 'not_certified' and tagged) as tag_removed
+from stall group by 1 order by 1;
+\echo == dishes whose label changes (old label -> new label)
+select coalesce(cur, '(none)') as old_label, want as new_label, count(*) from change group by 1, 2 order by 3 desc;
+\echo == dishes kept off halal because of their words
+select risk, count(*) as dishes, count(*) filter (where cur = 'yes' or has_flag) as had_halal_label from dish where risk is not null group by 1 order by 1;
+\echo == halal tag removed: biggest names
+select v.name, count(*) as outlets from vnorm v join stall s on s.id = v.id
+where s.status = 'not_certified' and s.tagged group by 1 order by 2 desc limit 30;
+\echo == halal tag added: biggest names
+select v.name, count(*) as outlets from vnorm v join stall s on s.id = v.id
+where s.status = 'certified' and not s.tagged group by 1 order by 2 desc limit 30;
+\echo == known other spellings, outlets certified through them
+select a.vn as hungry_name, count(distinct p.venue_id) as outlets from pairs p join alias a
+  on (p.vn = a.vn or p.vn like a.vn || ' %') and (p.mn = a.mn or p.mn like a.mn || ' %') group by 1 order by 1;
+
+-- Changes
+update public.venues v set dietary_tags = array_append(coalesce(v.dietary_tags, '{}'), 'halal')
+from stall s where s.id = v.id and s.status = 'certified' and not s.tagged;
+update public.venues v set dietary_tags = array_remove(v.dietary_tags, 'halal')
+from stall s where s.id = v.id and s.status = 'not_certified' and s.tagged;
+delete from public.dish_dietary_flags f using app_private.halal_fix2_flags_removed_20261231 r
+where f.dish_id = r.dish_id and f.dietary_flag_id = r.dietary_flag_id;
+insert into public.dish_dietary_flags (dish_id, dietary_flag_id)
+select dish_id, dietary_flag_id from app_private.halal_fix2_flags_added_20261231 on conflict do nothing;
+update public.dishes x set dietary_status = jsonb_set(coalesce(x.dietary_status, '{}'::jsonb), '{flags}',
+    coalesce(x.dietary_status->'flags', '{}'::jsonb) || jsonb_build_object('halal', c.want, 'halal_checked', 'muis_2026-12-21')),
+  updated_at = now()
+from change c where c.id = x.id and c.want is distinct from c.cur;
+
+\echo == check: halal labelled dishes that mention pork or alcohol (must be 0)
+select count(*) from public.dishes d join dish s on s.id = d.id
+where s.risk in ('pork', 'alcohol') and (d.dietary_status->'flags'->>'halal' = 'yes'
+  or exists (select 1 from public.dish_dietary_flags f where f.dish_id = d.id and f.dietary_flag_id in (select id from hflag)));
+\echo == dishes by halal label after the change
+select coalesce(dietary_status->'flags'->>'halal', '(none)') as halal, count(*) from public.dishes where archived_at is null group by 1 order by 2 desc;
+
+\if :{?mode}
+\else
+\set mode trial
+\endif
+select :'mode' = 'apply' as keep \gset
+\if :keep
+commit;
+\echo == applied. Publish the catalog to show it in the app.
+\else
+rollback;
+\echo == trial only: nothing was changed.
+\endif
