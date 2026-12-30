@@ -65,16 +65,15 @@ export function isLateNightHour(hour: number) {
 export type VenueHoursLookup = (venueId: string) => string | undefined;
 
 /**
- * Late night = the stall's listed hours run past 22:00. When the hours cannot be
- * read, a dinner flag on the dish is the only signal left.
+ * Late night = the stall's listed hours run past 22:00. Hours that cannot be read never
+ * count: a dinner flag says nothing about whether the stall is open after 10pm.
+ * Home also checks that the stall is open right now before it shows the dish.
  */
 export function isLateNightDish(
-  dish: Pick<DishDetail, "availabilityFlags"> | undefined,
+  _dish: Pick<DishDetail, "availabilityFlags"> | undefined,
   operatingHours: string | undefined,
 ) {
-  const byHours = runsPastHour(operatingHours, LATE_NIGHT_CLOSING_HOUR);
-  if (byHours !== undefined) return byHours;
-  return Boolean(dish?.availabilityFlags?.some((flag) => flag.toLowerCase().includes("dinner")));
+  return runsPastHour(operatingHours, LATE_NIGHT_CLOSING_HOUR) === true;
 }
 
 const HUNGRY_LOGO_IMAGE_URL =

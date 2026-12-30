@@ -247,7 +247,8 @@ export function runsPastHour(raw: string | undefined, hour: number): boolean | u
   const rows = parseOperatingHours(raw);
   if (rows.length === 0) return undefined;
   const ranges = rows.filter((row) => !row.closed).flatMap((row) => row.ranges);
-  return ranges.some(([start, end]) => start === end || end < start || end >= hour * 60);
+  // Closing at exactly `hour` is not "past" it: a 10am to 10pm stall is not a late-night stall.
+  return ranges.some(([start, end]) => start === end || end < start || end > hour * 60);
 }
 
 /**
