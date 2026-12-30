@@ -313,7 +313,7 @@ serveWithSentry("ingest-menu-photo", async (request) => {
     return toJson(500, { error: "missing_supabase_env" }, allowedOrigin);
   }
   if (!visionApiKey && !useLocalOcr) {
-    console.error("ingest-menu-photo has no Google Vision key and no local OCR reader");
+    console.error("ingest-menu-photo has no Google Vision API key and no local OCR reader");
     return toJson(500, { error: "missing_vision_api_key" }, allowedOrigin);
   }
 
