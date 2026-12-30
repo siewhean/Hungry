@@ -62,3 +62,27 @@ test("reset clears equipped costume and unlock progress on sign-out", () => {
   assert.deepEqual(useMascotStore.getState().unlockedSlugs, []);
   assert.deepEqual(useMascotStore.getState().triedDishIdsByCostume, {});
 });
+
+test("two costumes unlocked by the same dish are both celebrated, one after the other", () => {
+  let newly: string[] = [];
+  for (let i = 1; i <= 20; i += 1) {
+    newly = useMascotStore.getState().recordDishTry({
+      id: `combo-${i}`,
+      name: `Prawn Mee ${i}`,
+      tags: ["Hokkien Mee"],
+    });
+  }
+  assert.deepEqual([...newly].sort(), ["hokkien-mee", "prawn-mee"]);
+  const first = useMascotStore.getState().pendingUnlockSlug;
+  assert.ok(first);
+  assert.equal(useMascotStore.getState().pendingUnlockQueue.length, 2);
+
+  useMascotStore.getState().dismissUnlockModal();
+  const second = useMascotStore.getState().pendingUnlockSlug;
+  assert.ok(second);
+  assert.notEqual(second, first);
+
+  useMascotStore.getState().dismissUnlockModal();
+  assert.equal(useMascotStore.getState().pendingUnlockSlug, null);
+  assert.deepEqual(useMascotStore.getState().pendingUnlockQueue, []);
+});

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AppState,
   Dimensions,
   ScrollView,
   StyleSheet,
@@ -56,9 +57,8 @@ export const CyclingGridImage = memo(
       [failedUrls, imageSignature],
     );
 
-    useEffect(() => {
-      onActiveIndexChangeRef.current = onActiveIndexChange;
-    }, [onActiveIndexChange]);
+    // Always the latest callback, even between renders (the memo below lets a new one through).
+    onActiveIndexChangeRef.current = onActiveIndexChange;
 
     const commitIndex = useCallback(
       (nextIndex: number) => {
@@ -125,7 +125,8 @@ export const CyclingGridImage = memo(
 
       const scheduleNext = (delayMs: number) => {
         timeoutId = setTimeout(() => {
-          if (isUserDraggingRef.current) {
+          // Dragging, or the app in the background: skip this turn without measuring anything.
+          if (isUserDraggingRef.current || AppState.currentState !== "active") {
             scheduleNext(cycleMs);
             return;
           }
@@ -241,19 +242,51 @@ export const CyclingGridImage = memo(
       });
     }, []);
 
+    // Screen readers move between the photos with swipe up and down (adjustable), as the pager
+    // itself only scrolls by touch.
+    const handleAccessibilityAction = useCallback(
+      (event: { nativeEvent: { actionName: string } }) => {
+        const step = event.nativeEvent.actionName === "increment" ? 1 : -1;
+        if (safeImages.length <= 1) return;
+        const nextIndex = (activeIndexRef.current + step + safeImages.length) % safeImages.length;
+        scrollRef.current?.scrollTo({ animated: !reduceMotion, x: nextIndex * layoutWidth, y: 0 });
+        commitIndex(nextIndex);
+      },
+      [commitIndex, layoutWidth, reduceMotion, safeImages.length],
+    );
+
     const activeImage = safeImages[activeIndex] ?? safeImages[0];
 
     if (!activeImage) {
-      return <View style={[styles.container, style]} />;
+      // Nothing to show: the space stays, but a screen reader does not stop on it.
+      return (
+        <View
+          style={[styles.container, style]}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+      );
     }
+
+    const isPager = safeImages.length > 1 && layoutWidth > 0;
 
     return (
       <View
         ref={containerRef}
         onLayout={(event) => handleLayoutWidth(event.nativeEvent.layout.width)}
         style={[styles.container, style]}
+        {...(isPager
+          ? {
+              accessible: true,
+              accessibilityRole: "adjustable" as const,
+              accessibilityLabel,
+              accessibilityValue: { text: `Photo ${activeIndex + 1} of ${safeImages.length}` },
+              accessibilityActions: [{ name: "increment" }, { name: "decrement" }],
+              onAccessibilityAction: handleAccessibilityAction,
+            }
+          : {})}
       >
-        {safeImages.length > 1 && layoutWidth > 0 ? (
+        {isPager ? (
           <ScrollView
             ref={scrollRef}
             horizontal
@@ -292,12 +325,16 @@ export const CyclingGridImage = memo(
       </View>
     );
   },
+  // The images compare by their addresses (callers often pass a new array of the same photos);
+  // the style and the callback compare by reference, so a change to either reaches the image.
   (prev, next) =>
     prev.images.join("\u001f") === next.images.join("\u001f") &&
     prev.isAutoCycleActive === next.isAutoCycleActive &&
     prev.cycleMs === next.cycleMs &&
     prev.startDelayMs === next.startDelayMs &&
-    prev.accessibilityLabel === next.accessibilityLabel,
+    prev.accessibilityLabel === next.accessibilityLabel &&
+    prev.style === next.style &&
+    prev.onActiveIndexChange === next.onActiveIndexChange,
 );
 
 export const CYCLING_GRID_IMAGE_INTERVAL_MS = DEFAULT_CYCLE_MS;

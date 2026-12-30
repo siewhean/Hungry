@@ -127,6 +127,7 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
 import { useTasteSearch, useTrustedPalate } from "@/features/recommendations/tasteSlates";
+import { createPageLoadGate } from "@/features/search/pageLoadGate";
 import { canonicalizeSearchTypo } from "@/features/search/sgAliases";
 import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -416,6 +417,8 @@ function RawCatalogBrowseGrid({
   const [retryAvailableAt, setRetryAvailableAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const requestVersion = useRef(0);
+  // One scroll can ask for the next page twice before the screen draws again.
+  const pageGateRef = useRef(createPageLoadGate());
   const rawSearchInputRef = useRef<TextInput | null>(null);
   const releaseIdRef = useRef<string | undefined>(undefined);
   const listRef = useRef<FlashListRef<BrowseItem>>(null);
@@ -670,6 +673,12 @@ function RawCatalogBrowseGrid({
       if (append && loadedKeyRef.current !== requestKey) return;
       const startedAt = Date.now();
       const version = requestVersion.current;
+      if (append) {
+        if (!cursor || !pageGateRef.current.tryStart(version, cursor)) return;
+      } else {
+        pageGateRef.current.reset();
+      }
+      let pageArrived = false;
       if (append) setIsLoadingMore(true);
       else setIsLoading(true);
       setError(null);
@@ -700,6 +709,7 @@ function RawCatalogBrowseGrid({
           mode === "dishes"
             ? await service.listDishes(request, ranksByTaste ? {} : { tasteVectors: "later" })
             : await service.listVenues(request);
+        pageArrived = true;
         if (requestVersion.current !== version) return;
         if (!append) lateTasteRef.current.clear();
         if (mode === "dishes" && !ranksByTaste) {
@@ -806,6 +816,7 @@ function RawCatalogBrowseGrid({
           });
         }
       } finally {
+        if (append && cursor) pageGateRef.current.finish(version, cursor, pageArrived);
         if (requestVersion.current === version) {
           setIsLoading(false);
           setIsLoadingMore(false);

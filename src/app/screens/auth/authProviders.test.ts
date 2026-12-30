@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getEnabledAuthProviders } from "@/app/screens/auth/authProviders";
+import { resolveFeatureFlags } from "@/constants/featureFlags";
 
 const flags = (oauthProvidersEnabled: boolean, googleSignInEnabled: boolean) => ({
   oauthProvidersEnabled,
@@ -37,4 +38,19 @@ test("a testing build can show Google on iPhone without Apple", () => {
     getEnabledAuthProviders("ios", { ...flags(false, false), googleOnIosWithoutApple: true }),
     [],
   );
+});
+
+test("a production build offers no Google on iPhone until Apple is on, even with the testing override", () => {
+  const production = resolveFeatureFlags("production", "production", {
+    EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN: "1",
+    EXPO_PUBLIC_GOOGLE_ON_IOS_WITHOUT_APPLE: "1",
+  });
+  assert.deepEqual(getEnabledAuthProviders("ios", production), []);
+  assert.deepEqual(getEnabledAuthProviders("android", production), ["google"]);
+
+  const withApple = resolveFeatureFlags("production", "production", {
+    EXPO_PUBLIC_ENABLE_GOOGLE_SIGN_IN: "1",
+    EXPO_PUBLIC_ENABLE_APPLE_SIGN_IN: "1",
+  });
+  assert.deepEqual(getEnabledAuthProviders("ios", withApple), ["apple", "google"]);
 });

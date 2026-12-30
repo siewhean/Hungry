@@ -74,3 +74,27 @@ test("trying 19 distinct dishes stays locked, and the 20th distinct dish unlocks
     true,
   );
 });
+
+test("costume tokens match whole words only, so a shorthand never matches inside another word", () => {
+  // "ckt" and "bcm" used to match as substrings of unrelated words.
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "w1", name: "Bucktooth Fried Rice" }), []);
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "w2", name: "Pecktail BCMX Bowl" }), []);
+  // "lor mee" must not match "Color Meeting Platter" or "flor meep".
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "w3", name: "Color Meeting Platter" }), []);
+  // A token does not straddle two fields: name "Laksa" + tag "Leaf" is not "laksa leaf ..." noise,
+  // and a name ending in "Mee" plus a category starting "Siam" is not Mee Siam.
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "w4", name: "Mee", category: "Siam Fusion" }), []);
+});
+
+test("costume tokens still match plurals, punctuation and tags", () => {
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "p1", name: "Fishball Noodles (Dry)" }), [
+    "fishball-noodles",
+  ]);
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "p2", name: "Char-Kway-Teow" }), [
+    "char-kway-teow",
+  ]);
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "p3", name: "House special", tags: ["LAKSA"] }), [
+    "laksa",
+  ]);
+  assert.deepEqual(matchDishToCostumeSlugs({ id: "p4", name: "Wonton Noodles" }), ["wanton-mee"]);
+});

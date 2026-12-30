@@ -402,6 +402,7 @@ alter table public.notification_jobs add constraint notification_jobs_category_c
     'weekly_picks',
     'merchant_low_rating',
     'mealtime',
+    'mealtime_paused',
     'social_follow_request',
     'social_like_digest',
     'social_new_dishes_digest'
@@ -415,6 +416,7 @@ alter table public.notification_jobs add constraint notification_jobs_change_kin
     'weekly_picks',
     'low_rating',
     'mealtime',
+    'mealtime_paused',
     'follow_request',
     'like_digest',
     'new_dishes_digest'

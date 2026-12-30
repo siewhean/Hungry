@@ -68,17 +68,17 @@
       <string>_expo._tcp</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>Hungry uses your camera to take photos of your meals for reviews.</string>
+    <string>Hungry uses your camera so you can take photos of dishes, menus and stalls for your reviews, posts and profile picture.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Allow $(PRODUCT_NAME) to access your Face ID biometric data.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Hungry uses your local network to connect to the development server on your Mac.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Hungry uses your location to rank nearby dishes and map results.</string>
+    <string>Hungry uses your location while you use the app to show dishes and stalls near you, centre the map, and confirm Passport visits at a stall.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>Hungry saves shared dish images to your photo library when you choose to download them.</string>
+    <string>Hungry saves a share card to your photo library only when you tap Save Image.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Hungry accesses your photo library so you can attach photos to reviews and profile.</string>
+    <string>Hungry opens your photo library so you can choose photos of dishes, menus and stalls for your reviews, posts and profile picture.</string>
     <key>RCTNewArchEnabled</key>
     <true/>
     <key>UIApplicationSceneManifest</key>

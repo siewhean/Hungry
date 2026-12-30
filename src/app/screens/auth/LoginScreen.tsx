@@ -32,6 +32,7 @@ import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { AuthStackParamList } from "./AuthStack";
 import { AuthProviderButtons } from "./AuthProviderButtons";
+import { getEnabledAuthProviders } from "./authProviders";
 import { AuthScreenShell } from "./AuthScreenShell";
 import { AuthTermsNotice } from "./AuthTermsNotice";
 import { AuthTextLink } from "./AuthTextLink";
@@ -48,6 +49,7 @@ type FormValues = { email: string; password: string };
 export function LoginScreen({ navigation, route }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
   const emailCodeFirst = useEmailCodeFirst();
+  const offersProviders = getEnabledAuthProviders().length > 0;
   // "Use a password instead": an account that has a password can still sign in with it.
   const [passwordChosen, setPasswordChosen] = useState(false);
   const showPasswordForm = !emailCodeFirst || passwordChosen;
@@ -195,7 +197,10 @@ export function LoginScreen({ navigation, route }: Props) {
         compact
         footer={
           <View style={{ alignItems: "center", gap: spacing[2] }}>
-            {emailCodeFirst ? <AuthTermsNotice prefix={AUTH_COPY.emailCode.termsPrefix} /> : null}
+            {/* Apple and Google sign in here can open an account too, like the emailed code. */}
+            {emailCodeFirst || offersProviders ? (
+              <AuthTermsNotice prefix={AUTH_COPY.emailCode.termsPrefix} />
+            ) : null}
             <View
               testID="login-footer"
               style={{
