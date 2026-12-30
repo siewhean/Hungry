@@ -67,6 +67,7 @@ test("malls and food centres come first and remember the place name", () => {
     ["place", "area"],
   );
   assert.equal(results[0].placeName, "Bedok Interchange Hawker Centre");
+  assert.equal(results[0].placeId, results[0].key.replace(/^place:/, ""), "the pick keeps its id");
   assert.equal(results[0].areaName, "Bedok");
   assert.match(results[0].subtitle, /Hawker centre · Bedok · 40 stalls/);
 });
