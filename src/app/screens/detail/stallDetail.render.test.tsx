@@ -717,9 +717,26 @@ test("stall detail presents a published unit, related stalls and a verified clea
   override(getHungryService().discovery, "getStallRefinements", async (id) => {
     assert.equal(id, STALL);
     return {
-      neighbors: [{ id: "venue-neighbor", name: "Neighbouring stall", unitNumber: "#01-02" }],
-      startHere: [{ id: "venue-start", name: "Stall with a menu", unitNumber: "#01-03" }],
+      neighbors: [
+        {
+          id: "venue-neighbor",
+          name: "Neighbouring stall",
+          unitNumber: "#01-02",
+          logoUrl: "https://cdn.example.com/logos/neighbor.png",
+          rating: 4.7,
+        },
+      ],
+      startHere: [
+        {
+          id: "venue-start",
+          name: "Stall with a menu",
+          unitNumber: "#01-03",
+          logoUrl: "https://cdn.example.com/logos/start.png",
+          rating: 4.5,
+        },
+      ],
       cleaningUntil: new Date(Date.now() + 60_000).toISOString(),
+      includesCardMetadata: true,
     };
   });
   const view = await openStall();
@@ -728,7 +745,74 @@ test("stall detail presents a published unit, related stalls and a verified clea
   assert.ok(view.findByText(/^Stalls with menus at /));
   assert.ok(view.findByText("Neighbouring stall"));
   assert.ok(view.findByText("Stall with a menu"));
+  assert.ok(
+    view.container.querySelector('[data-uri="https://cdn.example.com/logos/neighbor.png"]'),
+  );
+  assert.ok(view.container.querySelector('[data-uri="https://cdn.example.com/logos/start.png"]'));
+  assert.ok(view.findByLabel("Rated 4.7"));
+  assert.ok(view.findByLabel("Rated 4.5"));
   assert.ok(view.findByText("Closed for cleaning"));
+});
+
+test("related stalls enrich missing logos and ratings via batched getVenuesByIds when RPC predates metadata", async () => {
+  const base = getServiceProvider();
+  const venue = getDataRepository().getVenueById(STALL);
+  assert.ok(venue);
+  const batchedIds: string[][] = [];
+
+  setServiceProvider({
+    ...base,
+    mode: "supabase",
+    service: {
+      ...base.service,
+      discovery: {
+        ...base.service.discovery,
+        getStallHeader: async () => venue,
+        getStallRefinements: async () => ({
+          neighbors: [{ id: "venue-legacy-n", name: "Legacy Neighbour", unitNumber: "#01-09" }],
+          startHere: [{ id: "venue-legacy-s", name: "Legacy Starter", unitNumber: "#01-10" }],
+          includesCardMetadata: false,
+        }),
+        getVenuesByIds: async (ids: string[]) => {
+          batchedIds.push(ids);
+          return [
+            {
+              ...venue,
+              id: "venue-legacy-n",
+              name: "Legacy Neighbour",
+              logoUrl: "https://cdn.example.com/logos/legacy-n.png",
+              googleRating: 4.4,
+            },
+            {
+              ...venue,
+              id: "venue-legacy-s",
+              name: "Legacy Starter",
+              logoUrl: "https://cdn.example.com/logos/legacy-s.png",
+              googleRating: 4.8,
+            },
+          ];
+        },
+      },
+    },
+  });
+  restores.push(() => setServiceProvider(base));
+
+  const view = await openStall();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await view.settle();
+
+  assert.equal(batchedIds.length, 1);
+  assert.deepEqual(batchedIds[0].sort(), ["venue-legacy-n", "venue-legacy-s"]);
+  assert.ok(
+    view.container.querySelector('[data-uri="https://cdn.example.com/logos/legacy-n.png"]'),
+  );
+  assert.ok(
+    view.container.querySelector('[data-uri="https://cdn.example.com/logos/legacy-s.png"]'),
+  );
+  assert.ok(view.findByLabel("Rated 4.4"));
+  assert.ok(view.findByLabel("Rated 4.8"));
 });
 
 test("chain stalls show Other outlets near the top and navigate to sibling outlets", async () => {

@@ -61,3 +61,33 @@ test("stall mode leads with the stall and suggests its dish", async () => {
   assert.ok(view.findByText("Ah Hock"));
   assert.ok(view.findByText("Try the Mee Siam"));
 });
+
+test("stall mode shows stall logos and positive ratings when provided", async () => {
+  const itemWithPhoto = {
+    ...dish("a", "v2", "Mee Siam", 400),
+    imageUrl: "https://cdn.example.com/mee-siam.jpg",
+  } as unknown as DishDetail;
+  const itemWithoutPhoto = dish("b", "v3", "Nasi Lemak");
+  const logos: Record<string, string> = {
+    v2: "https://cdn.example.com/logos/ah-hock.png",
+    v3: "https://cdn.example.com/logos/selera.png",
+  };
+  const ratings: Record<string, number> = { v2: 4.8, v3: 0 };
+
+  const view = await render(
+    createElement(MoreLikeThisRail, {
+      title: "Similar stalls nearby",
+      items: [itemWithPhoto, itemWithoutPhoto],
+      mode: "stall",
+      venueNameOf: (d: DishDetail) => VENUES[d.venueId],
+      venueLogoUrlOf: (d: DishDetail) => logos[d.venueId],
+      ratingOf: (d: DishDetail) => ratings[d.venueId],
+      onOpen: () => undefined,
+    }),
+  );
+
+  assert.ok(view.container.querySelector('[data-uri="https://cdn.example.com/logos/ah-hock.png"]'));
+  assert.ok(view.container.querySelector('[data-uri="https://cdn.example.com/logos/selera.png"]'));
+  assert.ok(view.findByLabel("Rated 4.8"));
+  assert.equal(view.findByLabel("Rated 0.0"), null);
+});

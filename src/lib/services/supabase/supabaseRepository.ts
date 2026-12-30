@@ -102,6 +102,18 @@ function toNumber(value: unknown, fallback = 0): number {
   return fallback;
 }
 
+function toOptionalRating(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 5 ? parsed : undefined;
+}
+
+function toOptionalPositiveInt(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : undefined;
+}
+
 function toBool(value: unknown, fallback = false): boolean {
   if (typeof value === "boolean") return value;
   if (typeof value === "string") return value === "true";
@@ -488,9 +500,11 @@ function mapRpcVenue(row: Row): VenueSummary {
     ...(toStringArray(row.dietary_tags).length
       ? { dietaryTags: toStringArray(row.dietary_tags) }
       : {}),
-    ...(toNumber(row.google_rating) !== null ? { googleRating: toNumber(row.google_rating)! } : {}),
-    ...(toNumber(row.google_review_count) !== null
-      ? { googleReviewCount: toNumber(row.google_review_count)! }
+    ...(toOptionalRating(row.google_rating) !== undefined
+      ? { googleRating: toOptionalRating(row.google_rating) }
+      : {}),
+    ...(toOptionalPositiveInt(row.google_review_count) !== undefined
+      ? { googleReviewCount: toOptionalPositiveInt(row.google_review_count) }
       : {}),
     latitude: toOptionalCoordinate(row.latitude ?? building.latitude),
     longitude: toOptionalCoordinate(row.longitude ?? building.longitude),
@@ -1567,19 +1581,34 @@ export async function getDishDisplayFactsViaRpc(dishId: string) {
 export async function getStallRefinementsViaRpc(venueId: string) {
   const [row] = await strictCatalogRows("stall", "get_stall_refinements", { p_venue_id: venueId });
   if (!row) return undefined;
-  const mapCards = (cards: unknown) =>
-    toRowArray(cards)
-      .map((card) => ({
-        id: toString(card.id),
-        name: toString(card.name),
-        unitNumber: toString(card.unit_number),
-      }))
+  const rawNeighbors = toRowArray(row.neighbors);
+  const rawStartHere = toRowArray(row.start_here);
+  const rawCards = [...rawNeighbors, ...rawStartHere];
+  const includesCardMetadata =
+    rawCards.length === 0 ||
+    rawCards.some((card) => "logo_url" in card || "rating" in card || "google_rating" in card);
+  const mapCards = (cards: Row[]) =>
+    cards
+      .map((card) => {
+        const rating = toOptionalRating(card.rating ?? card.google_rating);
+        const reviewCount = toOptionalPositiveInt(card.review_count ?? card.google_review_count);
+        return {
+          id: toString(card.id),
+          name: toString(card.name),
+          unitNumber: toString(card.unit_number),
+          logoUrl: toString(card.logo_url).trim() || undefined,
+          imageUrl: toString(card.image_url).trim() || undefined,
+          ...(rating !== undefined ? { rating } : {}),
+          ...(reviewCount !== undefined ? { reviewCount } : {}),
+        };
+      })
       .filter(({ id, name }) => Boolean(id && name));
   return {
-    neighbors: mapCards(row.neighbors),
-    startHere: mapCards(row.start_here),
+    neighbors: mapCards(rawNeighbors),
+    startHere: mapCards(rawStartHere),
     soldOutUntil: toString(row.sold_out_until) || undefined,
     cleaningUntil: toString(row.cleaning_until) || undefined,
+    includesCardMetadata,
   };
 }
 

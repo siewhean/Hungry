@@ -9,7 +9,8 @@ import {
 } from "@/components/discover/home/homeLayout";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { StallLogoMark } from "@/components/stall/StallLogoMark";
-import { AccessibleImage, AppText, PressableScale } from "@/components/ui";
+import { AccessibleImage, AppText, Badge, PressableScale } from "@/components/ui";
+import { RatingStar } from "@/components/ui/RatingStar";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { formatAwayLabel } from "@/features/detail/similarDishes";
 import { tapHaptic } from "@/lib/haptics";
@@ -28,6 +29,8 @@ interface MoreLikeThisRailProps {
   mode: "dish" | "stall";
   cardWidth?: number;
   venueNameOf: (dish: DishDetail) => string | undefined;
+  venueLogoUrlOf?: (dish: DishDetail) => string | undefined;
+  ratingOf?: (dish: DishDetail) => number | undefined;
   onOpen: (dish: DishDetail, position: number) => void;
   infiniteLoop?: boolean;
   testID?: string;
@@ -41,6 +44,8 @@ export function MoreLikeThisRail({
   mode,
   cardWidth,
   venueNameOf,
+  venueLogoUrlOf,
+  ratingOf,
   onOpen,
   testID,
 }: MoreLikeThisRailProps) {
@@ -61,12 +66,26 @@ export function MoreLikeThisRail({
 
   const renderTile = (dish: DishDetail, position: number) => {
     const venueName = venueNameOf(dish);
+    const venueLogoUrl = mode === "stall" ? venueLogoUrlOf?.(dish) : undefined;
+    const rawRating = ratingOf?.(dish);
+    const rating =
+      typeof rawRating === "number" && Number.isFinite(rawRating) && rawRating > 0 && rawRating <= 5
+        ? rawRating
+        : undefined;
     const imageUrl = resolveThumbnailImageUrl(dish.imageUrl);
     const heading = mode === "stall" ? (venueName ?? dish.name) : dish.name;
     const detail = mode === "stall" ? `Try the ${dish.name}` : venueName;
     const away = formatAwayLabel(dish.distanceMeters);
     const price = formatDishPrice(dish);
-    const label = [`Open ${heading}`, detail, price, away].filter(Boolean).join(", ");
+    const label = [
+      `Open ${heading}`,
+      rating !== undefined ? `rated ${rating.toFixed(1)}` : undefined,
+      detail,
+      price,
+      away,
+    ]
+      .filter(Boolean)
+      .join(", ");
     return (
       <PressableScale
         key={dish.id}
@@ -79,12 +98,30 @@ export function MoreLikeThisRail({
         style={chrome.biteCardShell(resolvedWidth)}
       >
         {imageUrl ? (
-          <AccessibleImage
-            source={{ uri: imageUrl }}
-            contentFit="cover"
-            style={{ width: "100%", height: imageHeight }}
-            decorative
-          />
+          mode === "stall" ? (
+            <View style={{ height: imageHeight, position: "relative", width: "100%" }}>
+              <AccessibleImage
+                source={{ uri: imageUrl }}
+                contentFit="cover"
+                style={{ width: "100%", height: imageHeight }}
+                decorative
+              />
+              <StallLogoMark
+                borderWidth={2}
+                logoUrl={venueLogoUrl}
+                name={heading}
+                size={36}
+                style={{ bottom: spacing[2], left: spacing[2], position: "absolute" }}
+              />
+            </View>
+          ) : (
+            <AccessibleImage
+              source={{ uri: imageUrl }}
+              contentFit="cover"
+              style={{ width: "100%", height: imageHeight }}
+              decorative
+            />
+          )
         ) : mode === "stall" ? (
           <View
             style={{
@@ -95,7 +132,7 @@ export function MoreLikeThisRail({
               width: "100%",
             }}
           >
-            <StallLogoMark borderWidth={2} name={heading} size={56} />
+            <StallLogoMark borderWidth={2} logoUrl={venueLogoUrl} name={heading} size={56} />
           </View>
         ) : (
           <NoDishPhoto dishName={dish.name} style={{ width: "100%", height: imageHeight }} />
@@ -109,9 +146,19 @@ export function MoreLikeThisRail({
           }}
         >
           <View style={{ gap: spacing[1] }}>
-            <AppText variant="bodyBold" numberOfLines={1}>
-              {heading}
-            </AppText>
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+              <AppText variant="bodyBold" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {heading}
+              </AppText>
+              {rating !== undefined ? (
+                <Badge
+                  label={rating.toFixed(1)}
+                  accessibilityLabel={`Rated ${rating.toFixed(1)}`}
+                  icon={() => <RatingStar size={11} />}
+                  style={{ flexShrink: 0 }}
+                />
+              ) : null}
+            </View>
             {detail ? (
               <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
                 {detail}

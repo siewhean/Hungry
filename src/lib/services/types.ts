@@ -814,11 +814,23 @@ export interface DishDisplayFacts {
   tasteVerified: boolean;
 }
 
+export interface StallRefinementCard {
+  id: string;
+  name: string;
+  unitNumber: string;
+  logoUrl?: string;
+  imageUrl?: string;
+  rating?: number;
+  reviewCount?: number;
+}
+
 export interface StallRefinements {
-  neighbors: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
-  startHere: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
+  neighbors: StallRefinementCard[];
+  startHere: StallRefinementCard[];
   soldOutUntil?: string;
   cleaningUntil?: string;
+  /** True when the backend RPC already returned logo/rating fields (skip legacy fallback enrichment). */
+  includesCardMetadata?: boolean;
 }
 
 export type CatalogCorrectionKind =

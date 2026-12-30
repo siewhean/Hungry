@@ -128,6 +128,7 @@ import type {
   MerchantClaimStatus,
   RecentReviewFeedEntry,
   StallHeaderRead,
+  StallRefinementCard,
   StallRefinements,
   VenueMenuCursor,
 } from "@/lib/services/types";
@@ -191,6 +192,7 @@ import { useSimilarStalls } from "@/features/recommendations/moreLikeThis";
 import { useStallHistoryStore } from "@/store/useStallHistoryStore";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { ReviewBubblesIllustration } from "@/components/icons/food/PlaceIllustrations";
+import { RatingStar } from "@/components/ui/RatingStar";
 
 const CLAIM_STATUS_LABELS: Record<MerchantClaimStatus, string> = {
   none: "Claim this stall",
@@ -311,6 +313,12 @@ function formatWebsiteLabel(url: string) {
     .replace(/\/$/, "");
 }
 
+function resolvePositiveRating(value?: number): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 5
+    ? value
+    : undefined;
+}
+
 function RelatedStallRail({
   title,
   stalls,
@@ -339,14 +347,24 @@ function RelatedStallRail({
       >
         {stalls.map((stall) => {
           const display = toDisplayName(stall.name);
+          const rating = resolvePositiveRating(stall.rating);
+          const logoUrl = sanitizeCatalogImageUrl(stall.logoUrl);
+          const imageUrl = sanitizeCatalogImageUrl(stall.imageUrl);
           return (
             <StallRailCard
               key={stall.id}
               name={display}
+              imageUrl={imageUrl}
+              logoUrl={logoUrl}
+              rating={rating}
               locationLabel={stall.unitNumber || undefined}
               width={cardWidth}
               imageHeight={imageHeight}
-              accessibilityLabel={`Open ${display}`}
+              accessibilityLabel={
+                rating !== undefined
+                  ? `Open ${display}, rated ${rating.toFixed(1)}`
+                  : `Open ${display}`
+              }
               onPress={() => onOpen(stall.id)}
             />
           );
@@ -617,6 +635,9 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const [closureCheckedVenueId, setClosureCheckedVenueId] = useState<string>();
   const [openingSchedule, setOpeningSchedule] = useState<OpeningSchedule>();
   const [refinements, setRefinements] = useState<{ venueId: string; data: StallRefinements }>();
+  const [similarStallMeta, setSimilarStallMeta] = useState<
+    Record<string, { logoUrl?: string; googleRating?: number }>
+  >({});
   const [otherOutlets, setOtherOutlets] = useState<ChainOutletCard[]>([]);
   const [allOutletsOpen, setAllOutletsOpen] = useState(false);
   const [outletsQuery, setOutletsQuery] = useState("");
@@ -827,6 +848,50 @@ export function StallDetailScreen({ navigation, route }: Props) {
   const similarStalls = useSimilarStalls(leadDish, similarStallsPoint, profile.dietaryPreferences);
 
   useEffect(() => {
+    const venueIds = [
+      ...new Set(similarStalls.map((dish) => dish.venueId).filter((id) => Boolean(id))),
+    ];
+    if (venueIds.length === 0) {
+      setSimilarStallMeta({});
+      return;
+    }
+    if (serviceProviderMode !== "supabase") {
+      const next: Record<string, { logoUrl?: string; googleRating?: number }> = {};
+      for (const id of venueIds) {
+        const match = repository.getVenueById(id);
+        if (match) {
+          next[id] = {
+            logoUrl: match.logoUrl,
+            googleRating: resolvePositiveRating(match.googleRating),
+          };
+        }
+      }
+      setSimilarStallMeta(next);
+      return;
+    }
+    let active = true;
+    void discovery
+      .getVenuesByIds(venueIds)
+      .then((venues) => {
+        if (!active) return;
+        const next: Record<string, { logoUrl?: string; googleRating?: number }> = {};
+        for (const item of venues) {
+          next[item.id] = {
+            logoUrl: item.logoUrl,
+            googleRating: resolvePositiveRating(item.googleRating),
+          };
+        }
+        setSimilarStallMeta(next);
+      })
+      .catch(() => {
+        // Similar stalls remain usable with dish photos and dish ratings.
+      });
+    return () => {
+      active = false;
+    };
+  }, [discovery, repository, serviceProviderMode, similarStalls]);
+
+  useEffect(() => {
     let active = true;
     const brandName = venue ? extractChainBrandName(venue.name, buildingLocation.name) : "";
     if (!venue || !brandName) {
@@ -848,6 +913,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
       const candidates: ChainOutletCard[] = [];
       for (const b of repository.listBuildings()) {
         for (const item of repository.listVenuesByBuilding(b.id)) {
+          const dishRating = summarizeStallRating(repository.listDishesByVenue(item.id));
           candidates.push({
             id: item.id,
             name: item.name,
@@ -855,6 +921,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
             unitNumber: item.unitNumber || undefined,
             floor: item.floor || undefined,
             isOpen: isOpenFromHours(item),
+            logoUrl: item.logoUrl,
+            imageUrl: item.imageUrl,
+            rating: dishRating?.rating ?? resolvePositiveRating(item.googleRating),
+            reviewCount: dishRating?.reviewCount ?? item.googleReviewCount,
           });
         }
       }
@@ -880,6 +950,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 unitNumber: item.unitNumber,
                 floor: item.floor,
                 distanceMeters: item.distanceMeters,
+                logoUrl: item.logoUrl,
+                imageUrl: item.imageUrl,
+                rating: resolvePositiveRating(item.qualityRating),
+                reviewCount: item.qualityReviewCount,
               })),
             );
           }
@@ -911,6 +985,10 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 unitNumber: item.unitNumber || undefined,
                 floor: item.floor || undefined,
                 isOpen: isOpenFromHours(item),
+                logoUrl: item.logoUrl,
+                imageUrl: item.imageUrl,
+                rating: resolvePositiveRating(item.googleRating),
+                reviewCount: item.googleReviewCount,
               })),
             );
           }
@@ -936,12 +1014,19 @@ export function StallDetailScreen({ navigation, route }: Props) {
       try {
         const venues = await getHungryService().discovery.getVenuesByIds(unread);
         if (!active) return;
-        const openById = new Map(venues.map((item) => [item.id, isOpenFromHours(item)]));
+        const venueById = new Map(venues.map((item) => [item.id, item]));
         setOtherOutlets(
-          matches.map((outlet) => ({
-            ...outlet,
-            isOpen: outlet.isOpen ?? openById.get(outlet.id),
-          })),
+          matches.map((outlet) => {
+            const fetched = venueById.get(outlet.id);
+            return {
+              ...outlet,
+              isOpen: outlet.isOpen ?? (fetched ? isOpenFromHours(fetched) : undefined),
+              logoUrl: outlet.logoUrl ?? fetched?.logoUrl,
+              imageUrl: outlet.imageUrl ?? fetched?.imageUrl,
+              rating: outlet.rating ?? resolvePositiveRating(fetched?.googleRating),
+              reviewCount: outlet.reviewCount ?? fetched?.googleReviewCount,
+            };
+          }),
         );
       } catch (error) {
         reportStallError(error, "load_outlet_hours");
@@ -1000,10 +1085,109 @@ export function StallDetailScreen({ navigation, route }: Props) {
       if (!sideLoadVenueId || !discovery.getStallRefinements) return;
       let active = true;
       setStatusClock(Date.now());
+      const enrichCards = async (data: StallRefinements): Promise<StallRefinements> => {
+        const cards = [...data.neighbors, ...data.startHere];
+        const needsMetadata =
+          !data.includesCardMetadata &&
+          cards.some((card) => !card.logoUrl || resolvePositiveRating(card.rating) === undefined);
+        if (!needsMetadata) return data;
+
+        const metaById = new Map<
+          string,
+          { logoUrl?: string; imageUrl?: string; rating?: number; reviewCount?: number }
+        >();
+
+        if (serviceProviderMode !== "supabase") {
+          for (const card of cards) {
+            if (metaById.has(card.id)) continue;
+            const localVenue = repository.getVenueById(card.id);
+            const dishRating = summarizeStallRating(repository.listDishesByVenue(card.id));
+            if (localVenue || dishRating) {
+              metaById.set(card.id, {
+                logoUrl: localVenue?.logoUrl,
+                imageUrl: localVenue?.imageUrl,
+                rating: dishRating?.rating ?? resolvePositiveRating(localVenue?.googleRating),
+                reviewCount: dishRating?.reviewCount ?? localVenue?.googleReviewCount,
+              });
+            }
+          }
+        } else {
+          if (venueBuildingId && isSupabaseConfigured()) {
+            try {
+              const page = await getCatalogRawService().listVenues({
+                buildingId: venueBuildingId,
+                limit: 100,
+              });
+              for (const item of page.items) {
+                metaById.set(item.id, {
+                  logoUrl: item.logoUrl,
+                  imageUrl: item.imageUrl,
+                  rating: resolvePositiveRating(item.qualityRating),
+                  reviewCount: item.qualityReviewCount,
+                });
+              }
+            } catch {
+              // Fall back to getVenuesByIds below when raw cards are unavailable.
+            }
+          }
+
+          const stillMissing = [
+            ...new Set(
+              cards
+                .filter((card) => {
+                  const cached = metaById.get(card.id);
+                  return (
+                    !(card.logoUrl ?? cached?.logoUrl) ||
+                    resolvePositiveRating(card.rating ?? cached?.rating) === undefined
+                  );
+                })
+                .map((card) => card.id),
+            ),
+          ];
+          if (stillMissing.length > 0) {
+            try {
+              const fetched = await discovery.getVenuesByIds(stillMissing);
+              for (const item of fetched) {
+                const existing = metaById.get(item.id);
+                metaById.set(item.id, {
+                  logoUrl: existing?.logoUrl ?? item.logoUrl,
+                  imageUrl: existing?.imageUrl ?? item.imageUrl,
+                  rating: existing?.rating ?? resolvePositiveRating(item.googleRating),
+                  reviewCount: existing?.reviewCount ?? item.googleReviewCount,
+                });
+              }
+            } catch (error) {
+              reportStallError(error, "load_related_stall_metadata");
+            }
+          }
+        }
+
+        if (metaById.size === 0) return data;
+        const mergeCard = (card: StallRefinementCard): StallRefinementCard => {
+          const meta = metaById.get(card.id);
+          if (!meta) return card;
+          return {
+            ...card,
+            logoUrl: card.logoUrl ?? meta.logoUrl,
+            imageUrl: card.imageUrl ?? meta.imageUrl,
+            rating: resolvePositiveRating(card.rating) ?? meta.rating,
+            reviewCount: card.reviewCount ?? meta.reviewCount,
+          };
+        };
+        return {
+          ...data,
+          neighbors: data.neighbors.map(mergeCard),
+          startHere: data.startHere.map(mergeCard),
+        };
+      };
+
       void discovery
         .getStallRefinements(sideLoadVenueId)
-        .then((data) => {
-          if (active && data) setRefinements({ venueId: sideLoadVenueId, data });
+        .then(async (data) => {
+          if (!active || !data) return;
+          setRefinements({ venueId: sideLoadVenueId, data });
+          const enriched = await enrichCards(data);
+          if (active) setRefinements({ venueId: sideLoadVenueId, data: enriched });
         })
         .catch((error: unknown) => {
           if (active) reportStallError(error, "load_related_stalls_and_cues");
@@ -1011,7 +1195,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
       return () => {
         active = false;
       };
-    }, [discovery, sideLoadVenueId]),
+    }, [discovery, repository, serviceProviderMode, sideLoadVenueId, venueBuildingId]),
   );
 
   const soldOutUntil = Date.parse(activeRefinements?.soldOutUntil ?? "");
@@ -2618,6 +2802,16 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 items={similarStalls}
                 mode="stall"
                 venueNameOf={(dish) => dish.venueName}
+                venueLogoUrlOf={(dish) =>
+                  sanitizeCatalogImageUrl(similarStallMeta[dish.venueId]?.logoUrl)
+                }
+                ratingOf={(dish) =>
+                  resolvePositiveRating(
+                    dish.reviewCount > 0
+                      ? dish.rating
+                      : similarStallMeta[dish.venueId]?.googleRating,
+                  )
+                }
                 testID="stall-similar-stalls"
                 onOpen={(dish, position) => {
                   trackAnalyticsEvent("more_like_this_opened", {
@@ -2681,12 +2875,14 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           : undefined;
                       const metaParts = [outlet.unitNumber, distanceLabel].filter(Boolean);
                       const cardWidth = discoverRailCardWidth(screenWidth);
+                      const outletRating = resolvePositiveRating(outlet.rating);
                       return (
                         <StallRailCard
                           key={outlet.id}
                           name={outletLabel}
                           // The brand's logo, not this stall's photo: the photo shows another place.
-                          logoUrl={sanitizeCatalogImageUrl(venue.logoUrl)}
+                          logoUrl={sanitizeCatalogImageUrl(outlet.logoUrl ?? venue.logoUrl)}
+                          rating={outletRating}
                           locationLabel={metaParts.join(" · ") || undefined}
                           openLabel={
                             typeof outlet.isOpen === "boolean"
@@ -2698,7 +2894,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                           reserveOpenLine
                           width={cardWidth}
                           imageHeight={discoverRailImageHeight(cardWidth)}
-                          accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}`}
+                          accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}${outletRating !== undefined ? `, rated ${outletRating.toFixed(1)}` : ""}`}
                           onPress={() => navigation.push("StallDetail", { venueId: outlet.id })}
                         />
                       );
@@ -2896,10 +3092,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                             : `${(outlet.distanceMeters / 1000).toFixed(1)} km`
                           : undefined;
                       const metaParts = [outlet.unitNumber, distanceLabel].filter(Boolean);
+                      const outletRating = resolvePositiveRating(outlet.rating);
                       return (
                         <PressableScale
                           accessibilityRole="button"
-                          accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}`}
+                          accessibilityLabel={`Open ${toDisplayName(outlet.name)}${outlet.buildingName ? ` at ${outlet.buildingName}` : ""}${outletRating !== undefined ? `, rated ${outletRating.toFixed(1)}` : ""}`}
                           haptic
                           onPress={() => {
                             closeOutletsModal();
@@ -2916,10 +3113,36 @@ export function StallDetailScreen({ navigation, route }: Props) {
                               gap: spacing[3],
                             }}
                           >
+                            <StallLogoMark
+                              logoUrl={sanitizeCatalogImageUrl(outlet.logoUrl ?? venue.logoUrl)}
+                              name={outletLabel}
+                              size={40}
+                              borderWidth={2}
+                            />
                             <View style={{ flex: 1, gap: 2 }}>
-                              <AppText variant="bodyBold" numberOfLines={1}>
-                                {outletLabel}
-                              </AppText>
+                              <View
+                                style={{
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: spacing[2],
+                                }}
+                              >
+                                <AppText
+                                  variant="bodyBold"
+                                  numberOfLines={1}
+                                  style={{ flexShrink: 1 }}
+                                >
+                                  {outletLabel}
+                                </AppText>
+                                {outletRating !== undefined ? (
+                                  <Badge
+                                    label={outletRating.toFixed(1)}
+                                    accessibilityLabel={`Rated ${outletRating.toFixed(1)}`}
+                                    icon={() => <RatingStar size={11} />}
+                                    style={{ flexShrink: 0 }}
+                                  />
+                                ) : null}
+                              </View>
                               {metaParts.length > 0 ? (
                                 <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
                                   {metaParts.join(" · ")}
