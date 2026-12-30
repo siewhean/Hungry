@@ -8,7 +8,7 @@ import {
 } from "@/features/discover/stallSpotlight";
 import type { DiscoverRepositoryLookup } from "@/features/discover/useDiscoverFeed";
 import { getHungryService } from "@/lib/services/serviceProvider";
-import type { DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
+import type { Coordinate, DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
 
 const CANDIDATE_VENUE_BATCH_LIMIT = 60;
 
@@ -21,6 +21,8 @@ export function usePhotoRichStallSpotlight({
   enabled,
   omitDistance = false,
   limit = STALL_SPOTLIGHT_COUNT,
+  userOrigin,
+  buildingCoordinatesById,
 }: {
   venues: readonly VenueSummary[];
   dietaryPreferences: readonly DietaryFlag[];
@@ -30,6 +32,8 @@ export function usePhotoRichStallSpotlight({
   enabled: boolean;
   omitDistance?: boolean;
   limit?: number;
+  userOrigin?: Coordinate;
+  buildingCoordinatesById?: ReadonlyMap<string, Coordinate>;
 }): StallSpotlightItem[] {
   // Moves on when the catalogue changes or the account signs out.
   const generation = discoverSnapshotGeneration();
@@ -112,6 +116,17 @@ export function usePhotoRichStallSpotlight({
       dietaryPreferences,
       limit,
       omitDistance,
+      userOrigin,
+      buildingCoordinatesById,
     });
-  }, [dietaryPreferences, enabled, limit, mergedDishesByVenueId, omitDistance, venues]);
+  }, [
+    buildingCoordinatesById,
+    dietaryPreferences,
+    enabled,
+    limit,
+    mergedDishesByVenueId,
+    omitDistance,
+    userOrigin,
+    venues,
+  ]);
 }

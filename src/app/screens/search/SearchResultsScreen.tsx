@@ -1832,7 +1832,7 @@ function RawCatalogBrowseGrid({
         horizontal
         testID="search-results-filter-rail"
         showsHorizontalScrollIndicator={false}
-        style={{ marginHorizontal: -spacing[4], marginTop: spacing[1] }}
+        style={{ marginHorizontal: -spacing[4], marginTop: spacing[1], marginVertical: -5 }}
         contentContainerStyle={{
           alignItems: "center",
           gap: spacing[2],

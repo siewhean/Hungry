@@ -22,10 +22,21 @@ export function ChipGroup<T extends string = string>({
   renderLeftIcon,
   style,
 }: ChipGroupProps<T>) {
-  const { spacing } = useHungryTheme();
+  const { componentSizes, spacing } = useHungryTheme();
+  const chipTouchInset = Math.max(0, (componentSizes.touchTarget - componentSizes.chip) / 2);
 
   return (
-    <View style={[{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }, style]}>
+    <View
+      style={[
+        {
+          columnGap: spacing[2],
+          flexDirection: "row",
+          flexWrap: "wrap",
+          marginVertical: -chipTouchInset,
+        },
+        style,
+      ]}
+    >
       {options.map((option) => {
         const selected =
           selectedId === option.id || Boolean(selectedIds?.some((id) => id === option.id));

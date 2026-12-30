@@ -28,7 +28,8 @@ const editLabels = () => labelsStarting("Add ", "Remove ").filter((l) => / favou
 test("the page has no sub-heading and no longer lists Chilli Chicken Rice", async () => {
   const view = await render(createElement(FoodStylesScreen));
   const text = view.text();
-  assert.match(text, /Popular dishes/);
+  assert.match(text, /Hawker Dishes/);
+  assert.doesNotMatch(text, /Popular dishes/);
   assert.doesNotMatch(text, /Pick a dish/);
   assert.equal(
     POPULAR_FOOD_STYLES.some((style) => style.id === "spice-chicken-rice"),

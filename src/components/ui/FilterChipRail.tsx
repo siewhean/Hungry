@@ -54,8 +54,9 @@ export function FilterChipRail<T extends string = string>({
   contentContainerStyle,
   testID,
 }: FilterChipRailProps<T>) {
-  const { semanticSpacing, spacing } = useHungryTheme();
+  const { componentSizes, semanticSpacing, spacing } = useHungryTheme();
   const { width: screenWidth } = useWindowDimensions();
+  const chipTouchInset = Math.max(0, (componentSizes.touchTarget - componentSizes.chip) / 2);
   const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockStateRef = useRef(false);
   const resolvedGap = gap ?? spacing[2];
@@ -114,7 +115,14 @@ export function FilterChipRail<T extends string = string>({
       nestedScrollEnabled
       showsHorizontalScrollIndicator={false}
       testID={testID}
-      style={[{ marginLeft: -semanticSpacing.screenEdge, width: screenWidth }, style]}
+      style={[
+        {
+          marginLeft: -semanticSpacing.screenEdge,
+          marginVertical: -chipTouchInset,
+          width: screenWidth,
+        },
+        style,
+      ]}
       contentContainerStyle={[
         { gap: resolvedGap, paddingHorizontal: resolvedEdgePadding },
         contentContainerStyle,

@@ -1264,21 +1264,10 @@ export function DiscoverHomeScreen({
     return () => useHomeVarietyStore.getState().endVisit();
   }, [isFocused]);
   // What is on the rails now is remembered, so next visit it moves down and other dishes lead.
-  const shownInOtherRails = useMemo(
-    () =>
-      new Set([
-        ...quickBiteCards.map((bite) => bite.dishId),
-        ...trendingCards.map((bite) => bite.dishId),
-        ...editorChoiceCards.map((bite) => bite.dishId),
-        ...budgetCards.map((bite) => bite.dishId),
-        ...lateNightCards.map((bite) => bite.dishId),
-      ]),
-    [budgetCards, editorChoiceCards, lateNightCards, quickBiteCards, trendingCards],
-  );
-  const topPicksHeroBites = useMemo(
-    () => tasteOrdered.bites.filter((bite) => !shownInOtherRails.has(bite.dishId)),
-    [shownInOtherRails, tasteOrdered.bites],
-  );
+  const topPicksHeroBites = useMemo(() => {
+    if (tasteOrdered.bites.length > 0) return tasteOrdered.bites;
+    return discoverBiteCollections.quickBites;
+  }, [discoverBiteCollections.quickBites, tasteOrdered.bites]);
   const shownDishIdsKey = [
     ...topPicksHeroBites.slice(0, 3),
     ...trendingCards,
@@ -2900,6 +2889,28 @@ export function DiscoverHomeScreen({
     ];
     return Array.from(new Map(merged.map((venue) => [venue.id, venue])).values());
   }, [allAreaStallCards, allDiscoverVenues, areaVenues]);
+  const currentLocation = useLocationStore((state) => state.currentLocation);
+  const manualCoordinate = useLocationStore((state) => state.manualCoordinate);
+  const spotlightUserOrigin = useMemo(() => {
+    const effective = getEffectiveLocation({
+      permission: locationPermission,
+      currentLocation,
+      manualCoordinate,
+    });
+    return effective.isApproximate ? undefined : effective.coordinate;
+  }, [currentLocation, locationPermission, manualCoordinate]);
+  const spotlightBuildingCoords = useMemo(() => {
+    const map = new Map<string, { latitude: number; longitude: number }>();
+    for (const b of areaBuildings) {
+      map.set(b.id, b.coordinate);
+    }
+    if (!isSupabaseDataSource) {
+      for (const b of repository.listBuildings()) {
+        map.set(b.id, b.coordinate);
+      }
+    }
+    return map;
+  }, [areaBuildings, isSupabaseDataSource, repository]);
   const spotlightStalls = usePhotoRichStallSpotlight({
     venues: spotlightCandidateVenues,
     dietaryPreferences: profile.dietaryPreferences,
@@ -2911,7 +2922,44 @@ export function DiscoverHomeScreen({
     enabled: hasDiscoverContent && deferredDiscoverChipIds.every((id) => id === "dietary"),
     omitDistance: needsDiscoverAreaChoice,
     limit: 5,
+    userOrigin: spotlightUserOrigin,
+    buildingCoordinatesById: spotlightBuildingCoords,
   });
+  const topPicksHeroSection =
+    isUserMode &&
+    !showInitialDiscoverSkeleton &&
+    deferredDiscoverChipIds.every((id) => id === "dietary") &&
+    topPicksHeroBites.length >= 1 ? (
+      <TopPicksHeroCard
+        mealLabel={MEAL_SLOT_META[mealSlot].top3Label}
+        mealSlot={mealSlot}
+        hasTasteProfile={hasTasteProfile}
+        openStateByVenueId={openStateByVenueId}
+        bites={topPicksHeroBites}
+        dishById={discoverDishById}
+        onOpenBite={(bite) => openBiteDish(bite, "top_picks_hero")}
+        onDirections={(bite) => {
+          const query = encodeURIComponent(`${bite.venueName} Singapore`);
+          const url = `https://www.google.com/maps/search/?api=1&query=${query}`;
+          useVisitCheckInStore.getState().recordDirectionsTap({
+            dishId: bite.dishId,
+            venueId: bite.venueId,
+            dishName: bite.dishName,
+            venueName: bite.venueName,
+            tags: bite.tags,
+          });
+          void openTrustedMapsUrl(url);
+        }}
+        onSwipeMore={() => navigation.navigate("DecideForMeResult", { surface: "home" })}
+        onRefreshPicks={(shownIds) => {
+          if (topPicksHeroBites.length <= 3) {
+            handleRefreshDiscover("topPicks");
+          } else {
+            useHomeVarietyStore.getState().recordShown(shownIds);
+          }
+        }}
+      />
+    ) : null;
   const featuredStallsSection =
     !showInitialDiscoverSkeleton && spotlightStalls.length > 0 ? (
       <StallSpotlightSection
@@ -3573,7 +3621,7 @@ export function DiscoverHomeScreen({
             marginHorizontal: -semanticSpacing.screenEdge,
             paddingHorizontal: semanticSpacing.screenEdge,
             paddingTop: spacing[1],
-            paddingBottom: spacing[2],
+            paddingBottom: spacing[1],
             zIndex: 10,
             overflow: "visible",
           }}
@@ -3734,6 +3782,11 @@ export function DiscoverHomeScreen({
           renderLeftIcon={(chip, isActive) => (
             <DiscoverChipIcon chipId={chip.id} color={chipInk(isActive)} />
           )}
+          style={
+            !discoverLoadError && !(supabaseDiscoveryFeed?.isFallback && !isOffline)
+              ? { marginTop: -discoverSectionGap - spacing[0.5] }
+              : undefined
+          }
         />
 
         {isAreaEmpty ? (
@@ -4068,6 +4121,7 @@ export function DiscoverHomeScreen({
 
         {inMallMode ? (
           <>
+            {topPicksHeroSection}
             {featuredStallsSection}
             {areaUpdates}
           </>
@@ -4129,39 +4183,7 @@ export function DiscoverHomeScreen({
 
             {/* Direct Top 3 picks & post-Directions check-in above the fold */}
             {isUserMode ? <VisitCheckInBanner /> : null}
-            {isUserMode &&
-            hasTasteProfile &&
-            !isDiscoverFiltering &&
-            topPicksHeroBites.length >= 3 ? (
-              <TopPicksHeroCard
-                mealLabel={MEAL_SLOT_META[mealSlot].top3Label}
-                mealSlot={mealSlot}
-                openStateByVenueId={openStateByVenueId}
-                bites={topPicksHeroBites}
-                dishById={discoverDishById}
-                onOpenBite={(bite) => openBiteDish(bite, "top_picks_hero")}
-                onDirections={(bite) => {
-                  const query = encodeURIComponent(`${bite.venueName} Singapore`);
-                  const url = `https://www.google.com/maps/search/?api=1&query=${query}`;
-                  useVisitCheckInStore.getState().recordDirectionsTap({
-                    dishId: bite.dishId,
-                    venueId: bite.venueId,
-                    dishName: bite.dishName,
-                    venueName: bite.venueName,
-                    tags: bite.tags,
-                  });
-                  void openTrustedMapsUrl(url);
-                }}
-                onSwipeMore={() => navigation.navigate("DecideForMeResult", { surface: "home" })}
-                onRefreshPicks={(shownIds) => {
-                  if (topPicksHeroBites.length <= 3) {
-                    handleRefreshDiscover("topPicks");
-                  } else {
-                    useHomeVarietyStore.getState().recordShown(shownIds);
-                  }
-                }}
-              />
-            ) : null}
+            {topPicksHeroSection}
 
             {featuredStallsSection}
 

@@ -85,7 +85,7 @@ export function FoodStylesScreen() {
 
   return (
     <Screen
-      title="Popular dishes"
+      title="Hawker Dishes"
       headerRight={
         <PressableScale
           accessibilityRole="button"

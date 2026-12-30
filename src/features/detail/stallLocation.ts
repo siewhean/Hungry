@@ -103,6 +103,53 @@ export function getStallPin(
 }
 
 /**
+ * Resolves the stall's map coordinate (its own pin when it sits apart from its building, else
+ * its building coordinate, else its stored coordinate), skipping invalid (0, 0) placeholders.
+ */
+export function resolveVenueCoordinate(
+  venue: Pick<VenueSummary, "latitude" | "longitude">,
+  buildingCoordinate?: Coordinate,
+): Coordinate | undefined {
+  const validBuilding =
+    buildingCoordinate && !(buildingCoordinate.latitude === 0 && buildingCoordinate.longitude === 0)
+      ? buildingCoordinate
+      : undefined;
+  const ownPin = getStallPin(venue, validBuilding);
+  if (ownPin && !(ownPin.latitude === 0 && ownPin.longitude === 0)) return ownPin;
+  if (validBuilding) return validBuilding;
+  if (
+    venue.latitude !== undefined &&
+    venue.longitude !== undefined &&
+    !(venue.latitude === 0 && venue.longitude === 0)
+  ) {
+    return { latitude: venue.latitude, longitude: venue.longitude };
+  }
+  return undefined;
+}
+
+/**
+ * Live distance in meters from `origin` to the stall's resolved coordinate, falling back to the
+ * server's `venue.distanceMeters` only when `origin` or stall coordinates are unavailable.
+ */
+export function resolveVenueDistanceMeters(
+  origin: Coordinate | undefined,
+  venue: Pick<VenueSummary, "latitude" | "longitude" | "distanceMeters">,
+  buildingCoordinate?: Coordinate,
+): number | undefined {
+  const target = resolveVenueCoordinate(venue, buildingCoordinate);
+  const direct = origin && target ? getDistanceMetersFromCoordinates(origin, target) : undefined;
+  if (direct !== undefined) return direct;
+  if (
+    typeof venue.distanceMeters === "number" &&
+    Number.isFinite(venue.distanceMeters) &&
+    venue.distanceMeters > 0
+  ) {
+    return Math.round(venue.distanceMeters);
+  }
+  return undefined;
+}
+
+/**
  * "450m away" measured from the user to the stall's building, or undefined when
  * either point is unknown. dishes.distance_meters is a stored column, not the
  * distance from the user, so it is never shown here.

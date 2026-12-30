@@ -1,6 +1,8 @@
 import { getDiscoverCardImage, getDishImageCandidates } from "@/features/discover/bites";
+import { resolveVenueDistanceMeters } from "@/features/detail/stallLocation";
+import { getBuildingById } from "@/lib/geo/singaporeBuildings";
 import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
-import type { DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
+import type { Coordinate, DietaryFlag, DishDetail, VenueSummary } from "@/types/domain";
 
 export const STALL_SPOTLIGHT_COUNT = 5;
 const MIN_STRIP_DISHES = 4; // One distinct hero plus three visible dishes and a fourth to swipe to.
@@ -39,7 +41,11 @@ function formatDistanceLabel(distanceMeters?: number): string | null {
     : `${(distanceMeters / 1000).toFixed(1)} km`;
 }
 
-function buildLocationLabel(venue: VenueSummary, omitDistance: boolean): string {
+function buildLocationLabel(
+  venue: VenueSummary,
+  omitDistance: boolean,
+  distanceMeters?: number,
+): string {
   const address =
     venue.address?.trim() || venue.buildingName?.trim() || venue.planningArea?.trim() || "";
   const unit = venue.unitNumber?.trim();
@@ -47,7 +53,7 @@ function buildLocationLabel(venue: VenueSummary, omitDistance: boolean): string 
     unit && !address.toLowerCase().includes(unit.toLowerCase())
       ? [unit, address].filter(Boolean).join(", ")
       : address;
-  const distance = omitDistance ? null : formatDistanceLabel(venue.distanceMeters);
+  const distance = omitDistance ? null : formatDistanceLabel(distanceMeters);
   return [place, distance].filter(Boolean).join(" · ");
 }
 
@@ -113,6 +119,8 @@ export function selectTopPhotoRichStalls(params: {
   limit?: number;
   maxDishesPerStall?: number;
   omitDistance?: boolean;
+  userOrigin?: Coordinate;
+  buildingCoordinatesById?: ReadonlyMap<string, Coordinate>;
 }): StallSpotlightItem[] {
   const {
     venues,
@@ -121,10 +129,12 @@ export function selectTopPhotoRichStalls(params: {
     limit = STALL_SPOTLIGHT_COUNT,
     maxDishesPerStall = STALL_SPOTLIGHT_MAX_DISHES,
     omitDistance = false,
+    userOrigin,
+    buildingCoordinatesById,
   } = params;
 
   const uniqueVenues = Array.from(new Map(venues.map((venue) => [venue.id, venue])).values());
-  const byBrand = new Map<string, StallSpotlightItem>();
+  const byBrand = new Map<string, StallSpotlightItem & { resolvedDistanceMeters?: number }>();
   for (const venue of uniqueVenues) {
     const rawDishes = readDishesForVenue(dishesByVenueId, venue.id);
     if (rawDishes.length < MIN_STRIP_DISHES) continue;
@@ -157,6 +167,15 @@ export function selectTopPhotoRichStalls(params: {
     const stripDishes = photoDishes.slice(stripStart, stripStart + maxDishesPerStall);
     if (!heroImageUrl || stripDishes.length < MIN_STRIP_DISHES) continue;
 
+    const buildingCoordinate =
+      buildingCoordinatesById?.get(venue.buildingId) ??
+      getBuildingById(venue.buildingId)?.coordinate;
+    const resolvedDistanceMeters = resolveVenueDistanceMeters(
+      userOrigin,
+      venue,
+      buildingCoordinate,
+    );
+
     // Compare branches only after eligibility, so an ineligible outlet cannot hide a valid one.
     const brandKey = venue.name.trim().toLowerCase().replace(/\s+/g, " ");
     const existing = byBrand.get(brandKey);
@@ -164,7 +183,7 @@ export function selectTopPhotoRichStalls(params: {
       existing &&
       (existing.photoDishCount > photoDishes.length ||
         (existing.photoDishCount === photoDishes.length &&
-          (existing.venue.distanceMeters ?? Infinity) <= (venue.distanceMeters ?? Infinity)))
+          (existing.resolvedDistanceMeters ?? Infinity) <= (resolvedDistanceMeters ?? Infinity)))
     )
       continue;
 
@@ -186,7 +205,8 @@ export function selectTopPhotoRichStalls(params: {
       photoDishCount: photoDishes.length,
       rating: hasRating ? googleRating : undefined,
       reviewCount: hasRating ? googleReviewCount : 0,
-      locationLabel: buildLocationLabel(venue, omitDistance),
+      locationLabel: buildLocationLabel(venue, omitDistance, resolvedDistanceMeters),
+      resolvedDistanceMeters,
       kickerLabel:
         venue.cuisineTags?.[0]?.trim() ||
         (!isVenueCover && heroDish.foodTypeTag?.trim()) ||
@@ -205,8 +225,8 @@ export function selectTopPhotoRichStalls(params: {
     const reviewDiff = b.reviewCount - a.reviewCount;
     if (reviewDiff !== 0) return reviewDiff;
     return (
-      (a.venue.distanceMeters ?? Number.POSITIVE_INFINITY) -
-      (b.venue.distanceMeters ?? Number.POSITIVE_INFINITY)
+      (a.resolvedDistanceMeters ?? Number.POSITIVE_INFINITY) -
+      (b.resolvedDistanceMeters ?? Number.POSITIVE_INFINITY)
     );
   });
 

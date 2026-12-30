@@ -742,15 +742,13 @@ test("stall detail presents a published unit, related stalls and a verified clea
   const view = await openStall();
   assert.ok(view.container.querySelector('[data-testid="stall-prominent-unit"]'));
   assert.ok(view.findByText(/^Also at /));
-  assert.ok(view.findByText(/^Stalls with menus at /));
+  assert.equal(view.findByText(/^Stalls with menus at /), null);
   assert.ok(view.findByText("Neighbouring stall"));
-  assert.ok(view.findByText("Stall with a menu"));
+  assert.equal(view.findByText("Stall with a menu"), null);
   assert.ok(
     view.container.querySelector('[data-uri="https://cdn.example.com/logos/neighbor.png"]'),
   );
-  assert.ok(view.container.querySelector('[data-uri="https://cdn.example.com/logos/start.png"]'));
   assert.ok(view.findByLabel("Rated 4.7"));
-  assert.ok(view.findByLabel("Rated 4.5"));
   assert.ok(view.findByText("Closed for cleaning"));
 });
 
@@ -804,15 +802,11 @@ test("related stalls enrich missing logos and ratings via batched getVenuesByIds
   await view.settle();
 
   assert.equal(batchedIds.length, 1);
-  assert.deepEqual(batchedIds[0].sort(), ["venue-legacy-n", "venue-legacy-s"]);
+  assert.deepEqual(batchedIds[0], ["venue-legacy-n"]);
   assert.ok(
     view.container.querySelector('[data-uri="https://cdn.example.com/logos/legacy-n.png"]'),
   );
-  assert.ok(
-    view.container.querySelector('[data-uri="https://cdn.example.com/logos/legacy-s.png"]'),
-  );
   assert.ok(view.findByLabel("Rated 4.4"));
-  assert.ok(view.findByLabel("Rated 4.8"));
 });
 
 test("chain stalls show Other outlets near the top and navigate to sibling outlets", async () => {

@@ -24,6 +24,7 @@ import { RatingStar } from "@/components/ui/RatingStar";
 interface TopPicksHeroCardProps {
   mealLabel: string;
   mealSlot?: MealSlot;
+  hasTasteProfile?: boolean;
   openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
   bites: readonly Bite[];
   dishById: ReadonlyMap<string, DishDetail>;
@@ -64,6 +65,7 @@ function resolveBitePhoto(
 export function TopPicksHeroCard({
   mealLabel,
   mealSlot,
+  hasTasteProfile = true,
   openStateByVenueId,
   bites,
   dishById,
@@ -84,15 +86,21 @@ export function TopPicksHeroCard({
 
   const photoOrderedBites = useMemo(() => {
     if (bites.length === 0) return [];
+    const targetCount = Math.min(3, bites.length);
     const openOrUnknown = openStateByVenueId
       ? bites.filter((b) => openStateByVenueId.get(b.venueId) !== "closed")
       : bites;
-    const openPool = openOrUnknown.length >= 3 ? openOrUnknown : bites;
-    const mealMains = preferMainMealsForSlot(openPool, dishById, activeSlot, 3);
+    const openPool =
+      openOrUnknown.length >= targetCount
+        ? openOrUnknown
+        : openOrUnknown.length > 0
+          ? openOrUnknown
+          : bites;
+    const mealMains = preferMainMealsForSlot(openPool, dishById, activeSlot, targetCount);
     const slotMatched = mealMains.filter((b) =>
       matchesMealSlot(b, dishById.get(b.dishId), activeSlot),
     );
-    const orderedPool = slotMatched.length >= 3 ? slotMatched : mealMains;
+    const orderedPool = slotMatched.length >= targetCount ? slotMatched : mealMains;
 
     const withPhoto: Bite[] = [];
     const withoutPhoto: Bite[] = [];
@@ -154,7 +162,9 @@ export function TopPicksHeroCard({
               Your Top {orderedPicks.length} for {mealLabel}
             </AppText>
             <AppText numberOfLines={1} tone="secondary" variant="micro">
-              Picked for your taste palette — tap & go
+              {hasTasteProfile
+                ? "Picked for your taste palette — tap & go"
+                : "Popular picks nearby — tap & go"}
             </AppText>
           </View>
         </View>

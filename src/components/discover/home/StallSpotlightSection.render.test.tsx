@@ -77,7 +77,7 @@ function makeItem(index: number): StallSpotlightItem {
   };
 }
 
-test("StallSpotlightSection renders 5 cards with horizontal dish strip and docked stall footer", async () => {
+test("StallSpotlightSection renders 5 cards with docked stall header at top and horizontal dish strip", async () => {
   const items = [1, 2, 3, 4, 5].map(makeItem);
   const openedDishes: string[] = [];
   const openedVenues: string[] = [];
@@ -110,6 +110,10 @@ test("StallSpotlightSection renders 5 cards with horizontal dish strip and docke
   assert.equal(parseFloat(card.style.minHeight), Math.round(width * 1.23));
   assert.equal(card.style.height, "");
   const hero = view.findByTestId("stall-spotlight-hero-spot-1")!;
+  const header = view.findByTestId("stall-spotlight-header-spot-1")!;
+  const strip = view.findByTestId("stall-spotlight-dishes-scroll-spot-1")!;
+  assert.ok(header.compareDocumentPosition(hero) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(hero.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(parseFloat(hero.style.paddingTop), Math.round(width * 0.2));
   const fourthVisible = width - 2 - spacing[3] - 3 * (tileWidth + spacing[2]);
   assert.ok(fourthVisible >= spacing[4] && fourthVisible < tileWidth);

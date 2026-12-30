@@ -222,3 +222,18 @@ test("address and unit display once, with no dish ratings substituted for venue 
     assert.equal(item?.reviewCount, 0);
   }
 });
+
+test("uses live userOrigin coordinate distance over grid-skewed server distanceMeters", () => {
+  const venue = makeVenue("a", "A", {
+    address: "Pioneer Mall",
+    latitude: 1.3418,
+    longitude: 103.6972,
+    distanceMeters: 620,
+  });
+  const [item] = selectTopPhotoRichStalls({
+    venues: [venue],
+    dishesByVenueId: { a: menu("a") },
+    userOrigin: { latitude: 1.3418, longitude: 103.6972 },
+  });
+  assert.equal(item?.locationLabel, "#01-01, Pioneer Mall");
+});

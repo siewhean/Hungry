@@ -217,17 +217,23 @@ export function DetailActionBar({ actions, primary, testID }: Props) {
             borderRadius: radii.pill,
             flex: 1,
             flexDirection: "row",
-            gap: spacing[1],
+            gap: spacing[2],
             justifyContent: "center",
             minHeight: CHIP_HEIGHT,
-            paddingHorizontal: spacing[1.5],
+            paddingHorizontal: width < 360 ? spacing[2] : spacing[3],
           }}
         >
-          <primary.icon color={palette.textOnPrimary} size={16} />
+          <primary.icon color={palette.textOnPrimary} size={width < 360 ? 20 : ICON_SIZE} />
           <AppText
-            variant={width < 360 ? "bodySmallBold" : "bodyBold"}
+            variant={width < 360 ? "bodyBold" : "h3"}
             numberOfLines={1}
-            style={{ color: palette.textOnPrimary, flexShrink: 1 }}
+            style={{
+              color: palette.textOnPrimary,
+              flexShrink: 1,
+              fontFamily: "Nunito_700Bold",
+              fontWeight: "700",
+              letterSpacing: -0.2,
+            }}
           >
             {primary.label}
           </AppText>

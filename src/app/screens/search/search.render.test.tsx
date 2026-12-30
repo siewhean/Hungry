@@ -1061,9 +1061,10 @@ test("Search rails extend beyond page gutters and both recent rows remain action
   const rows = [
     ...view.container.querySelectorAll<HTMLElement>('[data-testid="recent-searches-row"]'),
   ];
-  assert.equal(rows.length, 2);
-  assert.match(rows[0].textContent ?? "", /laksa.*prata/);
-  assert.match(rows[1].textContent ?? "", /satay.*chicken rice/);
+  assert.equal(rows.length, 3);
+  assert.match(rows[0].textContent ?? "", /laksa.*chicken rice/);
+  assert.match(rows[1].textContent ?? "", /satay/);
+  assert.match(rows[2].textContent ?? "", /prata/);
   const rails = [
     ...rows,
     view.findByTestId("search-quick-filters-rail"),

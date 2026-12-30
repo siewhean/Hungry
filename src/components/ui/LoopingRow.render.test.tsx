@@ -32,3 +32,13 @@ test("with reduced motion the row is a plain scrolling row of the same chips", a
   assert.match(view.text(), /Satay/);
   assert.equal(view.text().match(/Laksa/g)?.length, 1);
 });
+
+test("alwaysLoop and right direction render cleanly without duplicating before layout measurement", async () => {
+  const view = await render(
+    <LoopingRow gap={6} direction="right" alwaysLoop testID="row">
+      <AppText>Bak Kut Teh</AppText>
+    </LoopingRow>,
+  );
+  assert.ok(view.findByTestId("row"));
+  assert.equal(view.text().match(/Bak Kut Teh/g)?.length, 1);
+});

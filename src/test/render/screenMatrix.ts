@@ -833,7 +833,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "FoodStylesScreen",
     file: "src/app/screens/discover/FoodStylesScreen.tsx",
     scenario: "user",
-    expect: /Popular dishes/,
+    expect: /Hawker Dishes/,
   },
   {
     name: "BrowseStallsScreen",

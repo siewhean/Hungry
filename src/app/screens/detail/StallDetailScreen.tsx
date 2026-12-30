@@ -147,6 +147,7 @@ import {
   formatDistanceFromUser,
   formatStallPriceBand,
   getStallPin,
+  resolveVenueCoordinate,
   summarizeStallRating,
 } from "@/features/detail/stallLocation";
 import { readStallPrefill, type StallPrefill } from "@/features/detail/stallPrefill";
@@ -161,7 +162,7 @@ import { useSocialStore } from "@/store/useSocialStore";
 import { PopularVisitorsSection } from "@/components/stall/PopularVisitorsSection";
 import { FollowsPostedHere } from "@/components/stall/FollowsPostedHere";
 import { StallInteractionBar } from "@/components/stall/StallInteractionBar";
-import { useLocationStore } from "@/store/useLocationStore";
+import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useRequireAccount } from "@/features/auth/useRequireAccount";
 import { recordVerifiedVisit } from "@/features/passport/verifiedVisit";
@@ -1086,7 +1087,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
       let active = true;
       setStatusClock(Date.now());
       const enrichCards = async (data: StallRefinements): Promise<StallRefinements> => {
-        const cards = [...data.neighbors, ...data.startHere];
+        const cards = data.neighbors;
         const needsMetadata =
           !data.includesCardMetadata &&
           cards.some((card) => !card.logoUrl || resolvePositiveRating(card.rating) === undefined);
@@ -1698,11 +1699,19 @@ export function StallDetailScreen({ navigation, route }: Props) {
   }
 
   // Distance from the user to the stall (its own pin when it has one, else its building);
-  // hidden when either is unknown.
-  const userOrigin = locationPermission === "granted" ? currentLocation : manualCoordinate;
+  // hidden when either is unknown or only the built-in default location is present.
+  const effectiveLocation = getEffectiveLocation({
+    permission: locationPermission,
+    currentLocation,
+    manualCoordinate,
+  });
+  const userOrigin = effectiveLocation.isApproximate ? undefined : effectiveLocation.coordinate;
   const buildingCoordinate = building?.coordinate;
   const stallPin = getStallPin(venue, buildingCoordinate);
-  const distanceLabel = formatDistanceFromUser(userOrigin, stallPin ?? buildingCoordinate);
+  const distanceLabel = formatDistanceFromUser(
+    userOrigin,
+    resolveVenueCoordinate(venue, buildingCoordinate),
+  );
   const stallSavedCount = venue.savedCount ?? 0;
   const savedCountLabel =
     stallSavedCount > 0
@@ -2293,20 +2302,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
               {/* Menu or Food Directory Stalls */}
               {stallIsEmpty ? (
                 <View onLayout={() => menuLayout(true)} style={{ gap: spacing[5] }}>
-                  {/* Somewhere else to eat here, before asking for help with this one. */}
-                  {activeRefinements?.startHere.length ? (
-                    <RelatedStallRail
-                      title={`Stalls with menus at ${buildingLocation.name ?? "this place"}`}
-                      stalls={activeRefinements.startHere}
-                      onOpen={openRelatedStall}
-                    />
-                  ) : (
-                    <RelatedStallRail
-                      title={`Also at ${buildingLocation.name ?? "this place"}`}
-                      stalls={activeRefinements?.neighbors ?? []}
-                      onOpen={openRelatedStall}
-                    />
-                  )}
+                  <RelatedStallRail
+                    title={`Also at ${buildingLocation.name ?? "this place"}`}
+                    stalls={activeRefinements?.neighbors ?? []}
+                    onOpen={openRelatedStall}
+                  />
                   <StallHelpFillCard
                     missing={[
                       "menu",
@@ -2783,18 +2783,11 @@ export function StallDetailScreen({ navigation, route }: Props) {
                 />
               </View>
               {stallIsEmpty ? null : (
-                <>
-                  <RelatedStallRail
-                    title={`Also at ${buildingLocation.name ?? "this place"}`}
-                    stalls={activeRefinements?.neighbors ?? []}
-                    onOpen={openRelatedStall}
-                  />
-                  <RelatedStallRail
-                    title={`Stalls with menus at ${buildingLocation.name ?? "this place"}`}
-                    stalls={activeRefinements?.startHere ?? []}
-                    onOpen={openRelatedStall}
-                  />
-                </>
+                <RelatedStallRail
+                  title={`Also at ${buildingLocation.name ?? "this place"}`}
+                  stalls={activeRefinements?.neighbors ?? []}
+                  onOpen={openRelatedStall}
+                />
               )}
               <MoreLikeThisRail
                 title="Similar stalls nearby"

@@ -84,6 +84,63 @@ export function StallSpotlightCard({
         }}
       >
         <PressableScale
+          testID={`stall-spotlight-header-${item.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={venueLabel}
+          onPressIn={() => onPrefetchVenue?.(item)}
+          onPress={() => onOpenVenue(item)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing[2.5],
+            paddingHorizontal: spacing[3],
+            paddingVertical: spacing[3],
+            backgroundColor: palette.bgSoft,
+            borderBottomWidth: 1,
+            borderBottomColor: palette.border,
+          }}
+        >
+          <StallLogoMark
+            logoUrl={item.venue.logoUrl}
+            name={item.venue.name}
+            size={46}
+            borderWidth={1.5}
+            style={{ borderRadius: radii.md }}
+          />
+          <View style={{ flex: 1, gap: spacing[0.5] }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                columnGap: spacing[2],
+              }}
+            >
+              <AppText variant="bodyBold" style={{ color: palette.text, maxWidth: "100%" }}>
+                {item.venue.name}
+              </AppText>
+              {rating ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
+                  <RatingStar size={12} />
+                  <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
+                    {rating}
+                  </AppText>
+                  <AppText variant="micro" tone="secondary">
+                    ({item.reviewCount})
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
+            {item.locationLabel ? (
+              <AppText variant="micro" tone="secondary">
+                {item.locationLabel}
+              </AppText>
+            ) : null}
+          </View>
+          <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
+        </PressableScale>
+
+        <PressableScale
           testID={`stall-spotlight-hero-${item.id}`}
           accessibilityRole="button"
           accessibilityLabel={[`Open ${item.venue.name}`, !item.isVenueCover && heroName, heroPrice]
@@ -214,62 +271,6 @@ export function StallSpotlightCard({
             })}
           </RailScrollView>
         </View>
-
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={venueLabel}
-          onPressIn={() => onPrefetchVenue?.(item)}
-          onPress={() => onOpenVenue(item)}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing[2.5],
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[3],
-            backgroundColor: palette.bgSoft,
-            borderTopWidth: 1,
-            borderTopColor: palette.border,
-          }}
-        >
-          <StallLogoMark
-            logoUrl={item.venue.logoUrl}
-            name={item.venue.name}
-            size={46}
-            borderWidth={1.5}
-            style={{ borderRadius: radii.md }}
-          />
-          <View style={{ flex: 1, gap: spacing[0.5] }}>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                columnGap: spacing[2],
-              }}
-            >
-              <AppText variant="bodyBold" style={{ color: palette.text, maxWidth: "100%" }}>
-                {item.venue.name}
-              </AppText>
-              {rating ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
-                  <RatingStar size={12} />
-                  <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
-                    {rating}
-                  </AppText>
-                  <AppText variant="micro" tone="secondary">
-                    ({item.reviewCount})
-                  </AppText>
-                </View>
-              ) : null}
-            </View>
-            {item.locationLabel ? (
-              <AppText variant="micro" tone="secondary">
-                {item.locationLabel}
-              </AppText>
-            ) : null}
-          </View>
-          <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
-        </PressableScale>
       </View>
     </View>
   );

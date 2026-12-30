@@ -121,12 +121,22 @@ export function DishSearchScreen() {
   const isFocused = useIsFocused();
   const [hasOpened, setHasOpened] = useState(isFocused);
   if (isFocused && !hasOpened) setHasOpened(true);
-  const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
-    useHungryTheme();
+  const {
+    componentRadii,
+    componentSizes,
+    motion,
+    palette,
+    radii,
+    shadows,
+    spacing,
+    semanticSpacing,
+  } = useHungryTheme();
   const chipInk = useChipInk();
+  const chipTouchInset = Math.max(0, (componentSizes.touchTarget - componentSizes.chip) / 2);
   const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
   const reduceMotion = useReduceMotion();
   const recentSearches = useSearchStore((state) => state.recentSearches);
+  const recentRowCount = Math.min(3, recentSearches.length);
   const clearSearchHistory = useSearchStore((state) => state.clearSearchHistory);
   const removeRecentSearch = useSearchStore((state) => state.removeRecentSearch);
   const allowSearchHistory = useUIStore((state) => state.allowSearchHistory);
@@ -550,6 +560,7 @@ export function DishSearchScreen() {
             horizontal
             testID="search-quick-filters-rail"
             showsHorizontalScrollIndicator={false}
+            style={{ marginVertical: -chipTouchInset }}
             contentContainerStyle={railContentStyle}
           >
             <Chip
@@ -790,38 +801,42 @@ export function DishSearchScreen() {
                 </AppText>
               </Pressable>
             </View>
-            {/* Opposite directions stagger the chips without overlapping their touch targets. */}
-            {[0, 1]
-              .map((row) => recentSearches.filter((_, index) => index % 2 === row))
-              .filter((queries) => queries.length > 0)
-              .map((queries, row) => (
-                <LoopingRow
-                  key={row}
-                  direction={row === 0 ? "left" : "right"}
-                  gap={spacing[2]}
-                  horizontalPadding={semanticSpacing.screenEdge}
-                  reduceMotion={reduceMotion}
-                  testID="recent-searches-row"
-                >
-                  {queries.map((query) => (
-                    <Chip
-                      key={query}
-                      label={query}
-                      accessibilityLabel={`Search ${query} again`}
-                      leftIcon={<AppSymbol name="recent" color={palette.textMuted} size={14} />}
-                      onPress={() => {
-                        setSearchText(query);
-                        openResults(query, "search_recent");
-                      }}
-                      onPressIn={() => prefetchResultsFor(query)}
-                      onRemove={{
-                        accessibilityLabel: `Remove ${query} from recent searches`,
-                        onPress: () => removeRecentSearch(query),
-                      }}
-                    />
-                  ))}
-                </LoopingRow>
-              ))}
+            {/* Opposite directions stagger up to 3 rows of chips with tight spacing and swipe control. */}
+            <View style={{ gap: 0 }}>
+              {[0, 1, 2]
+                .map((row) => recentSearches.filter((_, index) => index % recentRowCount === row))
+                .filter((queries) => queries.length > 0)
+                .map((queries, row) => (
+                  <LoopingRow
+                    key={row}
+                    alwaysLoop
+                    direction={row % 2 === 1 ? "right" : "left"}
+                    gap={spacing[1.5]}
+                    horizontalPadding={semanticSpacing.screenEdge}
+                    reduceMotion={reduceMotion}
+                    style={{ marginVertical: -spacing[0.5] }}
+                    testID="recent-searches-row"
+                  >
+                    {queries.map((query) => (
+                      <Chip
+                        key={query}
+                        label={query}
+                        accessibilityLabel={`Search ${query} again`}
+                        leftIcon={<AppSymbol name="recent" color={palette.textMuted} size={14} />}
+                        onPress={() => {
+                          setSearchText(query);
+                          openResults(query, "search_recent");
+                        }}
+                        onPressIn={() => prefetchResultsFor(query)}
+                        onRemove={{
+                          accessibilityLabel: `Remove ${query} from recent searches`,
+                          onPress: () => removeRecentSearch(query),
+                        }}
+                      />
+                    ))}
+                  </LoopingRow>
+                ))}
+            </View>
           </View>
         ) : null}
         {!trimmedSearchText && popularFoodTypes.length > 0 ? (

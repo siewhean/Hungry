@@ -1156,7 +1156,9 @@ test("H4-4: a dish shows in the first rail it qualifies for, not in every rail",
     Array.from({ length: 12 }, (_, i) => feedRow(i + 1, { top_dish_price: 4 + (i % 3) })),
   );
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-  const text = view.text();
+  const railsContainer = view.container.cloneNode(true) as HTMLElement;
+  railsContainer.querySelector('[data-testid="home-top-picks-hero"]')?.remove();
+  const text = railsContainer.textContent ?? "";
   const shown = [...text.matchAll(/Dish (\d+)/g)].map((match) => match[1]);
   assert.ok(shown.length >= 11, "the first rails are full");
   // The rails the repeats leave too thin to look like one (Top rated, Budget) are hidden.
@@ -1987,4 +1989,40 @@ test("Home's extra reads still go out when the first page fails, and with the sa
   await saved.settle();
   assert.match(saved.text(), /Nasi Padang/);
   assert.deepEqual(extraReads(), { dishSearches: 2, places: 1 });
+});
+
+test("Top 3 recommendations card shows on Home with a taste profile and active dietary filter even when rails use all dishes", async () => {
+  await signInWithGps();
+  m.useProfileStore.setState((state) => ({
+    profile: {
+      ...state.profile,
+      tasteVector: SPICY_PALATE,
+      dietaryPreferences: ["halal"],
+    },
+  }));
+  serveLiveFeed(
+    Array.from({ length: 4 }, (_, i) =>
+      feedRow(i + 1, {
+        top_dish_dietary_flags: ["halal"],
+        top_dish_price: 5.5 + i * 0.5,
+      }),
+    ),
+  );
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  assert.ok(
+    view.findByTestId("home-top-picks-hero"),
+    "Top 3 card renders even with dietary chip on and fewer than 7 total dishes",
+  );
+  await view.unmount();
+
+  m.useProfileStore.setState((state) => ({
+    profile: {
+      ...state.profile,
+      tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
+      dietaryPreferences: [],
+    },
+  }));
+  const neutralView = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  assert.ok(neutralView.findByTestId("home-top-picks-hero"));
+  assert.match(neutralView.text(), /Popular picks nearby/);
 });
