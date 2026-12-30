@@ -535,6 +535,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
             contentContainerStyle={{
+              flexGrow: 1,
               gap: spacing[3],
               paddingBottom: spacing[6] + accessibilityFooterReserve,
               paddingTop: spacing[2],

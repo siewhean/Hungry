@@ -41,7 +41,7 @@ export function DietaryStep({
   showBudget = true,
   onBudgetLayout,
 }: DietaryStepProps) {
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const reduceMotion = useReduceMotion();
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
@@ -67,7 +67,7 @@ export function DietaryStep({
         stepY.current = event.nativeEvent.layout.y;
         reportBudgetOffset();
       }}
-      style={{ gap: spacing[3], paddingHorizontal: spacing[3] }}
+      style={{ flex: showBudget ? undefined : 1, gap: spacing[3], paddingHorizontal: spacing[3] }}
     >
       <AppText variant="bodySmall" tone="muted">
         Allergen details can be incomplete, so always check with the stall.
@@ -134,6 +134,64 @@ export function DietaryStep({
           title="No match"
           body="Try another word, like halal, vegetarian or nuts."
         />
+      ) : null}
+      {!showBudget ? (
+        <View
+          style={{
+            backgroundColor: palette.bgSoft,
+            borderColor: palette.border,
+            borderRadius: radii.xl,
+            borderWidth: 1,
+            gap: spacing[2.5],
+            marginTop: "auto",
+            padding: spacing[4],
+          }}
+        >
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "space-between",
+              gap: spacing[2],
+            }}
+          >
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: selected.length > 0 ? palette.successSoft : palette.orangeLight,
+                  borderRadius: radii.md,
+                  height: 30,
+                  justifyContent: "center",
+                  width: 30,
+                }}
+              >
+                <AppSymbol
+                  name="accountDeletionInfo"
+                  size={16}
+                  color={selected.length > 0 ? palette.successText : palette.orangeText}
+                />
+              </View>
+              <AppText variant="bodyBold">
+                {selected.length > 0
+                  ? `Strict filter · ${selected.length} active`
+                  : "All Singapore dishes enabled"}
+              </AppText>
+            </View>
+          </View>
+          <View style={{ gap: spacing[1.5] }}>
+            <AppText variant="micro" tone="secondary">
+              {selected.length > 0
+                ? "• Only verified matching dishes appear in your picks."
+                : "• Explore hawker classics, cafes, and late-night eats."}
+            </AppText>
+            <AppText variant="micro" tone="secondary">
+              {selected.length > 0
+                ? "• Unlabelled or conflicting stalls are excluded automatically."
+                : "• You can add dietary filters anytime in Settings."}
+            </AppText>
+          </View>
+        </View>
       ) : null}
       {showBudget ? (
         <View

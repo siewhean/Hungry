@@ -84,9 +84,35 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
         text="Tap the dishes that make you hungry."
       />
       {needed > 0 ? (
-        <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
-          {likedHere >= needed ? "Nice picks." : `Pick ${needed - likedHere} more.`}
-        </AppText>
+        <View
+          style={{
+            alignItems: "center",
+            flexDirection: "row",
+            justifyContent: "space-between",
+          }}
+        >
+          <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
+            {likedHere >= needed ? "Nice picks." : `Pick ${needed - likedHere} more.`}
+          </AppText>
+          <View
+            style={{
+              backgroundColor: likedHere >= needed ? palette.successSoft : palette.orangeLight,
+              borderRadius: radii.pill,
+              paddingHorizontal: spacing[2.5],
+              paddingVertical: 3,
+            }}
+          >
+            <AppText
+              variant="micro"
+              style={{
+                color: likedHere >= needed ? palette.successText : palette.orangeText,
+                fontWeight: "700",
+              }}
+            >
+              {`${Math.min(likedHere, needed)}/${needed} picked`}
+            </AppText>
+          </View>
+        </View>
       ) : null}
 
       {dishes.length === 0 ? (
@@ -133,11 +159,13 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
                   style={{
                     backgroundColor: palette.bgSoft,
                     gap: 2,
+                    minHeight: 68,
+                    justifyContent: "center",
                     paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[2.5],
+                    paddingVertical: spacing[2],
                   }}
                 >
-                  <AppText variant="bodyBold" numberOfLines={1}>
+                  <AppText variant="bodyBold" numberOfLines={2}>
                     {dish.name}
                   </AppText>
                   <AppText variant="micro" tone="secondary" numberOfLines={1}>

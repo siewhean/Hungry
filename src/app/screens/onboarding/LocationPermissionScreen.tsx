@@ -3,6 +3,7 @@ import { AppState, Linking, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useEffect, useState } from "react";
 
+import { LocationHomePreview } from "@/components/onboarding/LocationHomePreview";
 import { Mascot } from "@/components/onboarding/Mascot";
 import {
   AppSymbol,
@@ -184,17 +185,23 @@ export function LocationPermissionScreen({ navigation }: Props) {
             paddingTop: spacing[1],
           }}
         >
-          <View style={{ gap: spacing[2] }}>
-            <View style={{ alignItems: "center" }}>
-              <Mascot pose="clipboard" size={compact ? 96 : 116} testID="location-bao-mascot" />
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+            <Mascot pose="clipboard" size={compact ? 56 : 64} testID="location-bao-mascot" />
+            <View style={{ flex: 1 }}>
+              <OnboardingHeader
+                title="Discover the best bites around you."
+                subtitle="We use your location to show stalls near you. You can change it anytime."
+              />
             </View>
-            <OnboardingHeader
-              title="Discover the best bites around you."
-              subtitle="We use your location to show stalls near you. You can change it anytime."
-            />
           </View>
 
-          <View style={{ gap: spacing[2.5] }}>
+          <LocationHomePreview
+            areaLabel={manualLocation ?? "Jurong West"}
+            isLiveGps={!manualLocation}
+            compact
+          />
+
+          <View style={{ gap: spacing[2] }}>
             {compact
               ? FEATURE_ROWS.filter((row) => row.key in COMPACT_ROW_TITLES).map(
                   ({ key, ...row }) => (

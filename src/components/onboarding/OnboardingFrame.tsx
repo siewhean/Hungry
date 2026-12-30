@@ -118,10 +118,11 @@ export function OnboardingFrame({
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
+              flexGrow: 1,
               gap: spacing[4],
               paddingHorizontal: horizontalPadding,
               paddingTop: spacing[1],
-              paddingBottom: spacing[8],
+              paddingBottom: spacing[6],
             }}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"

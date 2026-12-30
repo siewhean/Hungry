@@ -1,9 +1,10 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useState } from "react";
+import { View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { Button, Input } from "@/components/ui";
+import { AppSymbol, AppText, Button, Input, type AppSymbolName } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { MASCOT_NAME } from "@/features/onboarding/mascot";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
@@ -20,9 +21,20 @@ import type { OnboardingStackParamList } from "./OnboardingStack";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingName">;
 
+const BENTO_FEATURES: {
+  icon: AppSymbolName;
+  title: string;
+  subtitle: string;
+}[] = [
+  { icon: "nearMe", title: "Nearby picks", subtitle: "Walkable hawker gems" },
+  { icon: "mealIdeas", title: "Meal rhythm", subtitle: "Timed to when you eat" },
+  { icon: "flavourProfile", title: "Flavour match", subtitle: "6-axis taste profile" },
+  { icon: "mealBudget", title: "Dish budget", subtitle: "Stays in your price cap" },
+];
+
 /** Screen 2: what should the mascot call you. The name is carried into the account step. */
 export function OnboardingNameScreen({ navigation }: Props) {
-  const { palette, radii } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const [name, setName] = useState(() => useOnboardingAnswersStore.getState().displayName);
   const trimmed = cleanOnboardingName(name);
 
@@ -71,6 +83,106 @@ export function OnboardingNameScreen({ navigation }: Props) {
           minHeight: 56,
         }}
       />
+
+      <View
+        style={{
+          backgroundColor: palette.bgSoft,
+          borderColor: palette.border,
+          borderRadius: radii.xl,
+          borderWidth: 1,
+          flex: 1,
+          gap: spacing[3],
+          justifyContent: "space-between",
+          padding: spacing[4],
+        }}
+      >
+        <View
+          style={{
+            alignItems: "center",
+            flexDirection: "row",
+            justifyContent: "space-between",
+            gap: spacing[2],
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <AppText variant="micro" tone="muted">
+              PERSONALISING HUNGRY FOR
+            </AppText>
+            <AppText variant="h3" numberOfLines={1}>
+              {trimmed ? `${trimmed}'s palate` : "Your palate"}
+            </AppText>
+          </View>
+          <View
+            style={{
+              backgroundColor: trimmed ? palette.successSoft : palette.orangeLight,
+              borderRadius: radii.pill,
+              paddingHorizontal: spacing[2.5],
+              paddingVertical: spacing[1],
+            }}
+          >
+            <AppText
+              variant="micro"
+              style={{
+                color: trimmed ? palette.successText : palette.orangeText,
+                fontWeight: "700",
+              }}
+            >
+              {trimmed ? "Ready" : "Step 1 of 13"}
+            </AppText>
+          </View>
+        </View>
+
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: spacing[2.5],
+            justifyContent: "space-between",
+          }}
+        >
+          {BENTO_FEATURES.map((item) => (
+            <View
+              key={item.title}
+              style={{
+                backgroundColor: palette.surface,
+                borderColor: trimmed ? palette.orange : palette.border,
+                borderRadius: radii.lg,
+                borderWidth: 1,
+                gap: spacing[1.5],
+                padding: spacing[3],
+                width: "48%",
+              }}
+            >
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: trimmed ? palette.orangeLight : palette.bgSoft,
+                  borderRadius: radii.md,
+                  height: 32,
+                  justifyContent: "center",
+                  width: 32,
+                }}
+              >
+                <AppSymbol
+                  name={item.icon}
+                  size={16}
+                  color={trimmed ? palette.orangeText : palette.textSecondary}
+                />
+              </View>
+              <AppText variant="bodyBold" numberOfLines={1}>
+                {item.title}
+              </AppText>
+              <AppText variant="micro" tone="secondary" numberOfLines={2}>
+                {item.subtitle}
+              </AppText>
+            </View>
+          ))}
+        </View>
+
+        <AppText variant="micro" tone="secondary" style={{ textAlign: "center" }}>
+          Takes about a minute. Everything can be adjusted later in Settings.
+        </AppText>
+      </View>
     </OnboardingFrame>
   );
 }

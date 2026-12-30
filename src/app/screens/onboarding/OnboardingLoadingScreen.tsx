@@ -5,7 +5,7 @@ import { Check } from "@/components/ui/appSymbolIcons";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button } from "@/components/ui";
+import { AppText, Button, type AppSymbolName } from "@/components/ui";
 import {
   LOADING_TIMEOUT_MS,
   TIP_INTERVAL_MS,
@@ -41,7 +41,13 @@ type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingLoading
  * The first two steps are answers already on the phone, so they show done at once; the last one is
  * the real request, and the screen moves on the moment it finishes. There is no timed wait.
  */
-const STEPS = ["Reading your taste", "Checking your diet and budget", "Finding dishes near you"];
+const STEPS = [
+  "Reading your taste",
+  "Checking your diet and budget",
+  "Finding dishes near you",
+  "Ranking your top 3",
+];
+const STEP_ICONS: AppSymbolName[] = ["flavourProfile", "halal", "nearMe", "rating"];
 
 /** Screen 19: ranks the dishes. Leaves the stack when done, so Back from the results skips it. */
 export function OnboardingLoadingScreen({ navigation }: Props) {
@@ -139,70 +145,127 @@ export function OnboardingLoadingScreen({ navigation }: Props) {
         lineId="loading"
         text="Give me a second. I am picking dishes for you."
       />
-      <View style={{ gap: spacing[3], paddingVertical: spacing[3] }}>
-        {STEPS.map((step, index) => {
-          const done = index < activeStepIndex;
-          const active = index === activeStepIndex;
-          return (
-            <View
-              key={step}
-              style={{
-                alignItems: "center",
-                flexDirection: "row",
-                gap: spacing[3],
-                opacity: index > activeStepIndex ? 0.45 : 1,
-              }}
-            >
-              <View
-                style={{ alignItems: "center", height: 24, justifyContent: "center", width: 24 }}
-              >
-                {done ? (
-                  <AppSymbol
-                    name="checkmark"
-                    fallback={Check}
-                    size={20}
-                    color={palette.successText}
-                  />
-                ) : active && !failed ? (
-                  <ActivityIndicator color={palette.orange} size="small" />
-                ) : null}
-              </View>
-              <AppText variant={active ? "bodyBold" : "body"}>{step}</AppText>
-            </View>
-          );
-        })}
-      </View>
-      {failed ? (
-        <View style={{ alignItems: "flex-start", gap: spacing[2] }}>
-          <AppText variant="bodySmall" tone="secondary">
-            {"This is taking longer than it should. You can try again or carry on."}
-          </AppText>
-          <Button
-            label="Try again"
-            variant="secondary"
-            fullWidth={false}
-            onPress={() => setAttempt((count) => count + 1)}
-          />
-          <Button
-            label="Carry on"
-            variant="ghost"
-            fullWidth={false}
-            onPress={() => navigation.replace("OnboardingResults")}
-          />
-        </View>
-      ) : (
+      <View style={{ flex: 1, gap: spacing[3], justifyContent: "space-between" }}>
+        {/* Claude Duet-style 2x2 discovery Bento */}
         <View
           style={{
-            backgroundColor: palette.orangeLight,
-            borderRadius: radii.md,
+            backgroundColor: palette.bgSoft,
+            borderColor: palette.border,
+            borderRadius: radii.xl,
+            borderWidth: 1,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: spacing[2.5],
+            justifyContent: "space-between",
             padding: spacing[3],
           }}
         >
-          <AppText variant="bodySmall" accessibilityLiveRegion="polite">
-            {tipAt(tick)}
-          </AppText>
+          {STEPS.map((step, index) => {
+            const done = index < activeStepIndex;
+            const active = index === activeStepIndex;
+            return (
+              <View
+                key={step}
+                style={{
+                  backgroundColor: active ? palette.orangeLight : palette.surface,
+                  borderColor: active ? palette.orange : done ? palette.success : palette.border,
+                  borderRadius: radii.lg,
+                  borderWidth: active ? 1.5 : 1,
+                  gap: spacing[2],
+                  justifyContent: "space-between",
+                  minHeight: 112,
+                  opacity: index > activeStepIndex ? 0.55 : 1,
+                  padding: spacing[3],
+                  width: "48%",
+                }}
+              >
+                <View
+                  style={{
+                    alignItems: "center",
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <View
+                    style={{
+                      alignItems: "center",
+                      backgroundColor: active ? palette.surface : palette.bgSoft,
+                      borderRadius: radii.md,
+                      height: 32,
+                      justifyContent: "center",
+                      width: 32,
+                    }}
+                  >
+                    <AppSymbol
+                      name={STEP_ICONS[index] ?? "dish"}
+                      size={16}
+                      color={active ? palette.orangeText : palette.textSecondary}
+                    />
+                  </View>
+                  {done ? (
+                    <AppSymbol
+                      name="checkmark"
+                      fallback={Check}
+                      size={18}
+                      color={palette.successText}
+                    />
+                  ) : active && !failed ? (
+                    <ActivityIndicator color={palette.orange} size="small" />
+                  ) : null}
+                </View>
+                <View style={{ gap: 2 }}>
+                  <AppText variant={active ? "bodyBold" : "bodySmall"} numberOfLines={2}>
+                    {step}
+                  </AppText>
+                  <AppText
+                    variant="micro"
+                    style={{
+                      color: done
+                        ? palette.successText
+                        : active
+                          ? palette.orangeText
+                          : palette.textMuted,
+                    }}
+                  >
+                    {done ? "Ready" : active ? "Working..." : "Queued"}
+                  </AppText>
+                </View>
+              </View>
+            );
+          })}
         </View>
-      )}
+        {failed ? (
+          <View style={{ alignItems: "flex-start", gap: spacing[2] }}>
+            <AppText variant="bodySmall" tone="secondary">
+              {"This is taking longer than it should. You can try again or carry on."}
+            </AppText>
+            <Button
+              label="Try again"
+              variant="secondary"
+              fullWidth={false}
+              onPress={() => setAttempt((count) => count + 1)}
+            />
+            <Button
+              label="Carry on"
+              variant="ghost"
+              fullWidth={false}
+              onPress={() => navigation.replace("OnboardingResults")}
+            />
+          </View>
+        ) : (
+          <View
+            style={{
+              backgroundColor: palette.orangeLight,
+              borderRadius: radii.lg,
+              padding: spacing[3],
+            }}
+          >
+            <AppText variant="bodySmall" accessibilityLiveRegion="polite">
+              {tipAt(tick)}
+            </AppText>
+          </View>
+        )}
+      </View>
     </OnboardingFrame>
   );
 }

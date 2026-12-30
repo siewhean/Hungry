@@ -30,9 +30,33 @@ const OPTION_ICONS: Record<FoodOpenness, AppSymbolName> = {
   adventurous: "discover",
 };
 
+const OPENNESS_RATIOS: Record<
+  FoodOpenness,
+  { fav: number; similar: number; fresh: number; caption: string }
+> = {
+  favourites: {
+    fav: 75,
+    similar: 20,
+    fresh: 5,
+    caption: "Comfort first — mostly dishes and stalls you already love.",
+  },
+  mix: {
+    fav: 45,
+    similar: 35,
+    fresh: 20,
+    caption: "Balanced — familiar anchors alongside fresh finds.",
+  },
+  adventurous: {
+    fav: 15,
+    similar: 35,
+    fresh: 50,
+    caption: "Explorer mode — half your picks introduce new stalls and dishes.",
+  },
+};
+
 /** "How open are you to trying new food?" Sets the familiar-versus-new mix of recommendations. */
 export function FoodOpennessScreen({ navigation, route }: Props) {
-  const { palette, spacing } = useHungryTheme();
+  const { palette, radii, spacing } = useHungryTheme();
   const isSettings = route.params?.mode === "settings";
   const tasteProfile = useProfileStore((state) => state.profile.tasteProfile);
   const setFoodOpenness = useProfileStore((state) => state.setFoodOpenness);
@@ -88,9 +112,10 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
+          flexGrow: 1,
           gap: spacing[4],
           paddingHorizontal: spacing[5],
-          paddingBottom: spacing[8],
+          paddingBottom: spacing[6],
         }}
       >
         {isSettings ? (
@@ -126,6 +151,64 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
               onPress={() => setSelected(option.value)}
             />
           ))}
+        </View>
+
+        <View
+          style={{
+            backgroundColor: palette.bgSoft,
+            borderColor: palette.border,
+            borderRadius: radii.xl,
+            borderWidth: 1,
+            gap: spacing[2.5],
+            marginTop: "auto",
+            padding: spacing[4],
+          }}
+        >
+          <AppText variant="micro" tone="muted">
+            YOUR RECOMMENDATION MIX
+          </AppText>
+          <View
+            style={{
+              borderRadius: radii.pill,
+              flexDirection: "row",
+              gap: 3,
+              height: 12,
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                backgroundColor: palette.navy,
+                flex: OPENNESS_RATIOS[selected].fav,
+              }}
+            />
+            <View
+              style={{
+                backgroundColor: palette.orange,
+                flex: OPENNESS_RATIOS[selected].similar,
+              }}
+            />
+            <View
+              style={{
+                backgroundColor: palette.teal,
+                flex: OPENNESS_RATIOS[selected].fresh,
+              }}
+            />
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <AppText variant="micro" tone="secondary">
+              {`Favourites ${OPENNESS_RATIOS[selected].fav}%`}
+            </AppText>
+            <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
+              {`Similar ${OPENNESS_RATIOS[selected].similar}%`}
+            </AppText>
+            <AppText variant="micro" style={{ color: palette.teal, fontWeight: "700" }}>
+              {`New ${OPENNESS_RATIOS[selected].fresh}%`}
+            </AppText>
+          </View>
+          <AppText variant="micro" tone="secondary">
+            {OPENNESS_RATIOS[selected].caption}
+          </AppText>
         </View>
       </ScrollView>
 

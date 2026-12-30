@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Building2, Check, LocateFixed, MapPin, Search, X } from "@/components/ui/appSymbolIcons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { LocationHomePreview } from "@/components/onboarding/LocationHomePreview";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { AppText, Button } from "@/components/ui";
 import {
@@ -337,7 +338,7 @@ export function ManualLocationPickerScreen({ navigation, route }: Props) {
 
         {/* The results fill the space between the search bar and the button. */}
         <ScrollView
-          contentContainerStyle={{ gap: spacing[1], paddingVertical: spacing[2] }}
+          contentContainerStyle={{ flexGrow: 1, gap: spacing[2], paddingVertical: spacing[2] }}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -382,6 +383,20 @@ export function ManualLocationPickerScreen({ navigation, route }: Props) {
             <AppText tone="secondary" style={{ padding: spacing[3], textAlign: "center" }}>
               {`No areas or places match "${trimmedQuery}". Try a nearby MRT station or street.`}
             </AppText>
+          ) : null}
+
+          {isOnboarding ? (
+            <View style={{ marginTop: "auto", paddingTop: spacing[2] }}>
+              <LocationHomePreview
+                areaLabel={selected ? (selected.placeName ?? selected.areaName) : "Jurong West"}
+                isLiveGps={!selected}
+                highlightCallout={
+                  selected
+                    ? `Top-left on Home updates to ${selected.placeName ?? selected.areaName}`
+                    : "Enable location so Home updates top-left automatically"
+                }
+              />
+            </View>
           ) : null}
         </ScrollView>
 
