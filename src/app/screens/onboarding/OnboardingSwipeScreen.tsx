@@ -5,6 +5,7 @@ import { Heart, X } from "@/components/ui/appSymbolIcons";
 
 import { Mascot } from "@/components/onboarding/Mascot";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
+import { TypingText } from "@/components/onboarding/TypingText";
 import { AppSymbol, AppText, Badge, Button, PressableScale } from "@/components/ui";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { dishFitChips } from "@/features/onboarding/dishFit";
@@ -106,8 +107,11 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
           Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
         onPanResponderMove: (_event, gesture) => x.setValue(gesture.dx),
         onPanResponderRelease: (_event, gesture) => {
-          if (gesture.dx > SWIPE_DISTANCE || gesture.vx > 0.6) decideRef.current(true);
-          else if (gesture.dx < -SWIPE_DISTANCE || gesture.vx < -0.6) decideRef.current(false);
+          // Apple momentum projection: (v_px_per_sec / 1000) * d / (1 - d), d = 0.992.
+          const decelerationRate = 0.992;
+          const projectedX = gesture.dx + (gesture.vx * decelerationRate) / (1 - decelerationRate);
+          if (projectedX > SWIPE_DISTANCE) decideRef.current(true);
+          else if (projectedX < -SWIPE_DISTANCE) decideRef.current(false);
           else
             Animated.spring(x, {
               toValue: 0,
@@ -184,9 +188,14 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
     >
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2.5] }}>
         <Mascot pose="thinking" reactionKey={heartCount} size={42} />
-        <AppText variant="body" style={{ color: palette.white, flex: 1 }}>
-          Would you eat this?
-        </AppText>
+        <View style={{ flex: 1 }}>
+          <TypingText
+            lineId="swipe"
+            text="Would you eat this?"
+            variant="body"
+            style={{ color: palette.white }}
+          />
+        </View>
       </View>
 
       {state.status === "loading" ? (

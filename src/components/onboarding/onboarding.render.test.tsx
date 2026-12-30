@@ -10,6 +10,7 @@ import { FlowProgressBar } from "@/components/onboarding/FlowProgressBar";
 import { FoodSwapStage } from "@/components/onboarding/FoodSwapStage";
 import { Mascot } from "@/components/onboarding/Mascot";
 import { MascotLine } from "@/components/onboarding/MascotLine";
+import { mealTimeToDegrees } from "@/components/onboarding/MealRhythmDial";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
 import { TasteSlider } from "@/components/onboarding/TasteSlider";
 import { TypingText } from "@/components/onboarding/TypingText";
@@ -205,4 +206,20 @@ test("FoodSwapStage gives its dish image explicit width and height so iOS never 
   const img = view.container.querySelector('[data-stub="expo-image.Image"]');
   assert.ok(img, "FoodSwapStage renders an expo-image Image");
   await view.unmount();
+});
+
+test("TypingText reserves full bounding text from frame 0 with zero duplication", async () => {
+  const text = "Discover the best bites around you.";
+  const view = await render(createElement(TypingText, { lineId: "line-frame0", text }));
+  assert.equal(view.container.textContent, text);
+  await wait(800);
+  assert.equal(view.container.textContent, text);
+  await view.unmount();
+});
+
+test("mealTimeToDegrees maps 24-hour times to exact clockwise degrees", () => {
+  assert.equal(mealTimeToDegrees("00:00"), 0);
+  assert.equal(mealTimeToDegrees("12:00"), 180);
+  assert.equal(mealTimeToDegrees("18:00"), 270);
+  assert.equal(mealTimeToDegrees("22:30"), 337.5);
 });

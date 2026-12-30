@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
 import { Mascot } from "@/components/onboarding/Mascot";
+import { TypingText } from "@/components/onboarding/TypingText";
 import {
   AccessibleImage,
   AppSymbol,
@@ -292,9 +293,12 @@ export function WelcomeScreen({ navigation, route }: Props) {
           <View
             style={{ alignItems: "center", marginTop: spacing[4], gap: spacing[3], width: "100%" }}
           >
-            <AppText variant="display" accessibilityRole="header" style={{ textAlign: "center" }}>
-              {"Find the dish.\nNot just the\nrestaurant."}
-            </AppText>
+            <TypingText
+              lineId="welcome"
+              text={"Find the dish.\nNot just the\nrestaurant."}
+              variant="display"
+              style={{ textAlign: "center" }}
+            />
             <View style={{ gap: spacing[2], width: "100%" }}>
               {VALUE_PROPS.map((item) => (
                 <View

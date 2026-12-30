@@ -189,6 +189,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
             <Mascot pose="clipboard" size={compact ? 56 : 64} testID="location-bao-mascot" />
             <View style={{ flex: 1 }}>
               <OnboardingHeader
+                typedLineId="location"
                 title="Discover the best bites around you."
                 subtitle="We use your location to show stalls near you. You can change it anytime."
               />

@@ -484,7 +484,10 @@ export function TasteQuizScreen({ navigation, route }: Props) {
             reactionKey={inDietaryStep ? undefined : tastePicks}
           />
           <View style={{ flex: 1 }}>
-            <OnboardingHeader title={headingText} />
+            <OnboardingHeader
+              title={headingText}
+              typedLineId={flowMode === "onboarding" && inDietaryStep ? "dietary" : undefined}
+            />
           </View>
         </View>
       ) : (

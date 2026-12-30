@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LayoutAnimation, Pressable, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { Search } from "@/components/ui/appSymbolIcons";
 
 import { OnboardingOptionRow } from "@/components/onboarding/OnboardingOptionRow";
 import { AppText, Chip, EmptyState, Input } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 import type { DietaryFlag } from "@/types/domain";
 import {
@@ -45,6 +47,16 @@ export function DietaryStep({
   const reduceMotion = useReduceMotion();
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
+  const shieldScale = useSharedValue(1);
+  const isFiltered = selected.length > 0;
+  useEffect(() => {
+    if (reduceMotion) return;
+    shieldScale.value = 0.88;
+    shieldScale.value = withSpring(1, SPRING_SNAPPY);
+  }, [isFiltered, reduceMotion, shieldScale]);
+  const shieldStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: shieldScale.value }],
+  }));
   // The step's own offset in the parent scroll plus the budget's offset inside the step.
   const stepY = useRef<number | null>(null);
   const budgetY = useRef<number | null>(null);
@@ -156,22 +168,26 @@ export function DietaryStep({
             }}
           >
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: selected.length > 0 ? palette.successSoft : palette.orangeLight,
-                  borderRadius: radii.md,
-                  height: 30,
-                  justifyContent: "center",
-                  width: 30,
-                }}
+              <Animated.View
+                style={[
+                  {
+                    alignItems: "center",
+                    backgroundColor:
+                      selected.length > 0 ? palette.successSoft : palette.orangeLight,
+                    borderRadius: radii.md,
+                    height: 30,
+                    justifyContent: "center",
+                    width: 30,
+                  },
+                  shieldStyle,
+                ]}
               >
                 <AppSymbol
                   name="accountDeletionInfo"
                   size={16}
                   color={selected.length > 0 ? palette.successText : palette.orangeText}
                 />
-              </View>
+              </Animated.View>
               <AppText variant="bodyBold">
                 {selected.length > 0
                   ? `Strict filter · ${selected.length} active`

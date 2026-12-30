@@ -12,7 +12,7 @@ import {
   type MealTimes,
 } from "@/features/onboarding/mealTimes";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { SPRING_SNAPPY } from "@/lib/motion/presets";
+import { SPRING_DEFAULT, SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 
 type Props = {
@@ -45,9 +45,132 @@ export function mealTimeToDegrees(time: string): number {
   return (totalHours / 24) * 360;
 }
 
+function DialMealNode({
+  meal,
+  active,
+  focused,
+  degrees,
+  reduceMotion,
+  onSelectMeal,
+}: {
+  meal: MealKey;
+  active: boolean;
+  focused: boolean;
+  degrees: number;
+  reduceMotion: boolean;
+  onSelectMeal: (meal: MealKey) => void;
+}) {
+  const { palette } = useHungryTheme();
+  const nodeAngle = useSharedValue(degrees);
+  const nodeScale = useSharedValue(focused ? 1.14 : active ? 1 : 0.9);
+  const haloOpacity = useSharedValue(focused ? 1 : 0);
+
+  useEffect(() => {
+    const targetScale = focused ? 1.14 : active ? 1 : 0.9;
+    const targetHalo = focused ? 1 : 0;
+    if (reduceMotion) {
+      nodeAngle.value = degrees;
+      nodeScale.value = targetScale;
+      haloOpacity.value = targetHalo;
+      return;
+    }
+    nodeAngle.value = withSpring(degrees, SPRING_DEFAULT);
+    nodeScale.value = withSpring(targetScale, SPRING_SNAPPY);
+    haloOpacity.value = withSpring(targetHalo, SPRING_SNAPPY);
+  }, [active, degrees, focused, haloOpacity, nodeAngle, nodeScale, reduceMotion]);
+
+  const armStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${nodeAngle.value}deg` }],
+  }));
+
+  const innerStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${-nodeAngle.value}deg` }, { scale: nodeScale.value }],
+  }));
+
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: haloOpacity.value * 0.45,
+    transform: [{ scale: 1 + haloOpacity.value * 0.22 }],
+  }));
+
+  const center = DIAL_SIZE / 2;
+
+  return (
+    <Animated.View
+      pointerEvents="box-none"
+      style={[
+        {
+          height: DIAL_SIZE,
+          left: 0,
+          position: "absolute",
+          top: 0,
+          width: DIAL_SIZE,
+          zIndex: focused ? 4 : 3,
+        },
+        armStyle,
+      ]}
+    >
+      <Animated.View
+        style={[
+          {
+            height: NODE_SIZE,
+            left: center - NODE_SIZE / 2,
+            position: "absolute",
+            top: center - RING_RADIUS - NODE_SIZE / 2,
+            width: NODE_SIZE,
+          },
+          innerStyle,
+        ]}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              borderColor: palette.orange,
+              borderRadius: NODE_SIZE / 2,
+              borderWidth: 2,
+              bottom: -2,
+              left: -2,
+              position: "absolute",
+              right: -2,
+              top: -2,
+            },
+            haloStyle,
+          ]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Focus ${MEAL_LABELS[meal]} on dial`}
+          onPress={() => onSelectMeal(meal)}
+          style={{
+            alignItems: "center",
+            backgroundColor: active ? palette.orange : palette.inverseSurfaceSoft,
+            borderColor: focused ? palette.white : "transparent",
+            borderRadius: NODE_SIZE / 2,
+            borderWidth: focused ? 2 : 1,
+            height: NODE_SIZE,
+            justifyContent: "center",
+            width: NODE_SIZE,
+          }}
+        >
+          <AppText
+            variant="micro"
+            style={{
+              color: active ? palette.white : palette.inverseTextSecondary,
+              fontSize: 11,
+              fontWeight: "800",
+            }}
+          >
+            {MEAL_SHORT[meal]}
+          </AppText>
+        </Pressable>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 /**
  * Claude Duet-inspired 24-hour radial meal clock. Shows Breakfast, Lunch, Dinner and Supper
- * around a 24-hour ring with an animated terracotta hand pointing to the focused meal's time.
+ * orbiting a 24-hour ring with a critically damped terracotta hand pointing to the focused meal's time.
  */
 export function MealRhythmDial({ times, focusedMeal, onSelectMeal }: Props) {
   const { colorScheme, palette, radii, spacing } = useHungryTheme();
@@ -56,17 +179,25 @@ export function MealRhythmDial({ times, focusedMeal, onSelectMeal }: Props) {
   const focusTime = times[activeFocus] ?? DEFAULT_MEAL_TIME[activeFocus];
   const targetDegrees = mealTimeToDegrees(focusTime);
   const handAngle = useSharedValue(targetDegrees);
+  const readoutScale = useSharedValue(1);
 
   useEffect(() => {
     if (reduceMotion) {
       handAngle.value = targetDegrees;
+      readoutScale.value = 1;
       return;
     }
-    handAngle.value = withSpring(targetDegrees, SPRING_SNAPPY);
-  }, [handAngle, reduceMotion, targetDegrees]);
+    handAngle.value = withSpring(targetDegrees, SPRING_DEFAULT);
+    readoutScale.value = 0.93;
+    readoutScale.value = withSpring(1, SPRING_SNAPPY);
+  }, [activeFocus, focusTime, handAngle, readoutScale, reduceMotion, targetDegrees]);
 
   const handStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${handAngle.value}deg` }],
+  }));
+
+  const readoutStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: readoutScale.value }],
   }));
 
   const isDark = colorScheme === "dark";
@@ -181,18 +312,21 @@ export function MealRhythmDial({ times, focusedMeal, onSelectMeal }: Props) {
         </Animated.View>
 
         {/* Center readout */}
-        <View
+        <Animated.View
           pointerEvents="none"
-          style={{
-            alignItems: "center",
-            backgroundColor: dialBg,
-            borderColor: palette.inverseSurfaceSoft,
-            borderRadius: radii.pill,
-            borderWidth: 1,
-            paddingHorizontal: spacing[2],
-            paddingVertical: spacing[1],
-            zIndex: 2,
-          }}
+          style={[
+            {
+              alignItems: "center",
+              backgroundColor: dialBg,
+              borderColor: palette.inverseSurfaceSoft,
+              borderRadius: radii.pill,
+              borderWidth: 1,
+              paddingHorizontal: spacing[2],
+              paddingVertical: spacing[1],
+              zIndex: 2,
+            },
+            readoutStyle,
+          ]}
         >
           <AppText
             variant="micro"
@@ -211,51 +345,20 @@ export function MealRhythmDial({ times, focusedMeal, onSelectMeal }: Props) {
           >
             {times[activeFocus] ? formatMealTime(focusTime) : "Tap to set"}
           </AppText>
-        </View>
+        </Animated.View>
 
-        {/* 4 interactive meal nodes positioned on the 24-hour ring */}
-        {MEAL_KEYS.map((meal) => {
-          const active = Boolean(times[meal]);
-          const focused = focusedMeal === meal;
-          const time = times[meal] ?? DEFAULT_MEAL_TIME[meal];
-          const rad = ((mealTimeToDegrees(time) - 90) * Math.PI) / 180;
-          const x = center + Math.cos(rad) * RING_RADIUS - NODE_SIZE / 2;
-          const y = center + Math.sin(rad) * RING_RADIUS - NODE_SIZE / 2;
-
-          return (
-            <Pressable
-              key={meal}
-              accessibilityRole="button"
-              accessibilityLabel={`Focus ${MEAL_LABELS[meal]} on dial`}
-              onPress={() => onSelectMeal(meal)}
-              style={{
-                alignItems: "center",
-                backgroundColor: active ? palette.orange : palette.inverseSurfaceSoft,
-                borderColor: focused ? palette.white : "transparent",
-                borderRadius: NODE_SIZE / 2,
-                borderWidth: focused ? 2 : 1,
-                height: NODE_SIZE,
-                justifyContent: "center",
-                left: x,
-                position: "absolute",
-                top: y,
-                width: NODE_SIZE,
-                zIndex: focused ? 4 : 3,
-              }}
-            >
-              <AppText
-                variant="micro"
-                style={{
-                  color: active ? palette.white : palette.inverseTextSecondary,
-                  fontSize: 11,
-                  fontWeight: "800",
-                }}
-              >
-                {MEAL_SHORT[meal]}
-              </AppText>
-            </Pressable>
-          );
-        })}
+        {/* 4 interactive orbiting meal nodes */}
+        {MEAL_KEYS.map((meal) => (
+          <DialMealNode
+            key={meal}
+            meal={meal}
+            active={Boolean(times[meal])}
+            focused={focusedMeal === meal}
+            degrees={mealTimeToDegrees(times[meal] ?? DEFAULT_MEAL_TIME[meal])}
+            reduceMotion={reduceMotion}
+            onSelectMeal={onSelectMeal}
+          />
+        ))}
       </View>
     </View>
   );

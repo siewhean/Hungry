@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable } from "react-native";
+import { Pressable, Text, type StyleProp, type TextStyle } from "react-native";
 
 import { AppText } from "@/components/ui";
 import { hasTypedLine, markTypedLine } from "@/features/onboarding/typedLines";
@@ -11,15 +11,17 @@ type Props = {
   /** Names the line so it types in only the first time the screen is seen. */
   lineId: string;
   text: string;
-  variant?: "displaySm" | "h1" | "h2" | "body";
+  variant?: "display" | "displaySm" | "h1" | "h2" | "body";
   tone?: "secondary";
+  style?: StyleProp<TextStyle>;
 };
 
 /**
- * The mascot's line: types in character by character on first visit, and finishes at once on tap,
- * revisit, or Reduce Motion. Never blocks buttons or input while typing.
+ * The mascot's line: types in character by character on first visit with same-frame subtle
+ * haptic ticks and optical tracking, reserving exact final bounding geometry from frame 0
+ * so multi-line headings never reflow while typing.
  */
-export function TypingText({ lineId, text, variant = "h2", tone }: Props) {
+export function TypingText({ lineId, text, variant = "h2", tone, style }: Props) {
   const reduceMotion = useReduceMotion();
   const instant = reduceMotion || hasTypedLine(lineId);
   const [visible, setVisible] = useState(() => (instant ? text : ""));
@@ -49,10 +51,19 @@ export function TypingText({ lineId, text, variant = "h2", tone }: Props) {
     markTypedLine(lineId);
   };
 
+  const opticalStyle: TextStyle | undefined =
+    variant === "display"
+      ? { letterSpacing: -0.4 }
+      : variant === "displaySm"
+        ? { letterSpacing: -0.3 }
+        : undefined;
+  const untyped = visible.length < text.length ? text.slice(visible.length) : "";
+
   return (
     <Pressable accessibilityRole="header" accessibilityLabel={text} onPress={finishNow} hitSlop={4}>
-      <AppText variant={variant} tone={tone}>
+      <AppText variant={variant} tone={tone} style={[opticalStyle, style]}>
         {visible}
+        {untyped ? <Text style={{ color: "transparent" }}>{untyped}</Text> : null}
       </AppText>
     </Pressable>
   );

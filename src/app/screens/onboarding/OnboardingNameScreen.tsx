@@ -1,6 +1,7 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
@@ -8,7 +9,9 @@ import { AppSymbol, AppText, Button, Input, type AppSymbolName } from "@/compone
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { MASCOT_NAME } from "@/features/onboarding/mascot";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
-import { tapHaptic } from "@/lib/haptics";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { selectHaptic, tapHaptic } from "@/lib/haptics";
+import { SPRING_SNAPPY } from "@/lib/motion/presets";
 import {
   cleanOnboardingName,
   MAX_ONBOARDING_NAME_LENGTH,
@@ -35,10 +38,29 @@ const BENTO_FEATURES: {
 /** Screen 2: what should the mascot call you. The name is carried into the account step. */
 export function OnboardingNameScreen({ navigation }: Props) {
   const { palette, radii, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const [name, setName] = useState(() => useOnboardingAnswersStore.getState().displayName);
   const trimmed = cleanOnboardingName(name);
+  const hasName = trimmed.length > 0;
+  const prevHasNameRef = useRef(hasName);
+  const badgeScale = useSharedValue(1);
 
   useOnboardingScreenViewed("name");
+
+  useEffect(() => {
+    if (hasName && !prevHasNameRef.current) {
+      selectHaptic();
+      if (!reduceMotion) {
+        badgeScale.value = 0.92;
+        badgeScale.value = withSpring(1, SPRING_SNAPPY);
+      }
+    }
+    prevHasNameRef.current = hasName;
+  }, [badgeScale, hasName, reduceMotion]);
+
+  const badgeStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: badgeScale.value }],
+  }));
 
   const next = () => {
     if (!trimmed) return;
@@ -112,13 +134,16 @@ export function OnboardingNameScreen({ navigation }: Props) {
               {trimmed ? `${trimmed}'s palate` : "Your palate"}
             </AppText>
           </View>
-          <View
-            style={{
-              backgroundColor: trimmed ? palette.successSoft : palette.orangeLight,
-              borderRadius: radii.pill,
-              paddingHorizontal: spacing[2.5],
-              paddingVertical: spacing[1],
-            }}
+          <Animated.View
+            style={[
+              {
+                backgroundColor: trimmed ? palette.successSoft : palette.orangeLight,
+                borderRadius: radii.pill,
+                paddingHorizontal: spacing[2.5],
+                paddingVertical: spacing[1],
+              },
+              badgeStyle,
+            ]}
           >
             <AppText
               variant="micro"
@@ -129,7 +154,7 @@ export function OnboardingNameScreen({ navigation }: Props) {
             >
               {trimmed ? "Ready" : "Step 1 of 13"}
             </AppText>
-          </View>
+          </Animated.View>
         </View>
 
         <View

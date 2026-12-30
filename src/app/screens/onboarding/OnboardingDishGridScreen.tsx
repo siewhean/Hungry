@@ -1,6 +1,7 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { Check } from "@/components/ui/appSymbolIcons";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
@@ -20,7 +21,9 @@ import {
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { MIN_GRID_LIKES } from "@/features/onboarding/onboardingDeck";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { confirmHaptic, selectHaptic, tapHaptic } from "@/lib/haptics";
+import { SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
@@ -37,6 +40,7 @@ const CARD_IMAGE_HEIGHT = 160;
 export function OnboardingDishGridScreen({ navigation }: Props) {
   useOnboardingScreenViewed("dish-grid");
   const { colorScheme, palette, radii, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const dietaryPreferences = useProfileStore((state) => state.profile.dietaryPreferences);
   const likedIds = useOnboardingAnswersStore((state) => state.likedDishIds);
   const toggleLikedDish = useOnboardingAnswersStore((state) => state.toggleLikedDish);
@@ -47,6 +51,15 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
   // A strict diet can have fewer than three matches, so never block the user.
   const needed = Math.min(MIN_GRID_LIKES, dishes.length);
   const canContinue = likedHere >= needed;
+  const pillScale = useSharedValue(1);
+  useEffect(() => {
+    if (reduceMotion) return;
+    pillScale.value = 0.9;
+    pillScale.value = withSpring(1, SPRING_SNAPPY);
+  }, [likedHere, pillScale, reduceMotion]);
+  const pillStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pillScale.value }],
+  }));
 
   const toggle = (dish: CravingArchetype) => {
     const adding = !likedIds.includes(dish.id);
@@ -94,13 +107,16 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
           <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
             {likedHere >= needed ? "Nice picks." : `Pick ${needed - likedHere} more.`}
           </AppText>
-          <View
-            style={{
-              backgroundColor: likedHere >= needed ? palette.successSoft : palette.orangeLight,
-              borderRadius: radii.pill,
-              paddingHorizontal: spacing[2.5],
-              paddingVertical: 3,
-            }}
+          <Animated.View
+            style={[
+              {
+                backgroundColor: likedHere >= needed ? palette.successSoft : palette.orangeLight,
+                borderRadius: radii.pill,
+                paddingHorizontal: spacing[2.5],
+                paddingVertical: 3,
+              },
+              pillStyle,
+            ]}
           >
             <AppText
               variant="micro"
@@ -111,7 +127,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
             >
               {`${Math.min(likedHere, needed)}/${needed} picked`}
             </AppText>
-          </View>
+          </Animated.View>
         </View>
       ) : null}
 

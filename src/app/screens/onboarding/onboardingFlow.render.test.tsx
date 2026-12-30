@@ -24,6 +24,7 @@ import { OnboardingDishGridScreen } from "./OnboardingDishGridScreen";
 import { OnboardingLoadingScreen } from "./OnboardingLoadingScreen";
 import { OnboardingMealPicksScreen } from "./OnboardingMealPicksScreen";
 import { OnboardingMealTimesScreen } from "./OnboardingMealTimesScreen";
+import { FoodOpennessScreen } from "./FoodOpennessScreen";
 import { OnboardingNameScreen } from "./OnboardingNameScreen";
 import { OnboardingPalateIntroScreen } from "./OnboardingPalateIntroScreen";
 import { OnboardingPalateRevealScreen } from "./OnboardingPalateRevealScreen";
@@ -270,5 +271,31 @@ test("OnboardingMealPicks clears onboardingReplayActive when a signed-in user fi
   const view = await renderScreen(OnboardingMealPicksScreen, { name: "OnboardingMealPicks" });
   await view.press(view.findByText("Not now"));
   assert.equal(useSessionStore.getState().onboardingReplayActive, false);
+  await view.unmount();
+});
+
+test("meal times supports all 4 meals and switching active meal editors", async () => {
+  const view = await renderScreen(OnboardingMealTimesScreen, { name: "OnboardingMealTimes" });
+  for (const label of ["Meal Breakfast", "Meal Lunch", "Meal Dinner", "Meal Supper"]) {
+    await view.press(view.findByLabel(label));
+  }
+  await view.press(view.findByLabel("Edit Breakfast time"));
+  await view.press(view.findByLabel("Breakfast at 9:00 am"));
+  await view.press(view.findByText("Continue"));
+  assert.equal(useOnboardingAnswersStore.getState().mealTimes.breakfast, "09:00");
+  assert.equal(Object.keys(useOnboardingAnswersStore.getState().mealTimes).length, 4);
+  await view.unmount();
+});
+
+test("food openness updates recommendation mix ratios as options change", async () => {
+  const view = await renderScreen(FoodOpennessScreen as never, {
+    name: "FoodOpenness",
+    params: { mode: "onboarding" },
+  });
+  assert.match(view.text(), /Favourites 45%/);
+  await view.press(view.findByLabel("Stick to my favourites"));
+  assert.match(view.text(), /Favourites 75%/);
+  await view.press(view.findByLabel("Always try new food"));
+  assert.match(view.text(), /New 50%/);
   await view.unmount();
 });

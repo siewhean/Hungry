@@ -1,6 +1,7 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View, useWindowDimensions } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { FoodSwapStage } from "@/components/onboarding/FoodSwapStage";
 import { MascotLine } from "@/components/onboarding/MascotLine";
@@ -18,6 +19,7 @@ import { nearestStopIndex } from "@/features/onboarding/tasteSliderStops";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { tapHaptic } from "@/lib/haptics";
+import { SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useOnboardingDraftStore } from "@/store/useOnboardingDraftStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
@@ -37,6 +39,15 @@ export function OnboardingPriceScreen({ navigation }: Props) {
   const [live, setLive] = useState(value);
   const stopIndex = nearestStopIndex(live);
   const stop = PRICE_STOPS[stopIndex]!;
+  const tierScale = useSharedValue(1);
+  useEffect(() => {
+    if (reduceMotion) return;
+    tierScale.value = 0.92;
+    tierScale.value = withSpring(1, SPRING_SNAPPY);
+  }, [reduceMotion, stopIndex, tierScale]);
+  const tierStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: tierScale.value }],
+  }));
   const tierLabel =
     stopIndex === 0
       ? "Hawker steals"
@@ -84,20 +95,23 @@ export function OnboardingPriceScreen({ navigation }: Props) {
         }}
       >
         <View style={{ alignItems: "center" }}>
-          <View
-            style={{
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              paddingHorizontal: spacing[3],
-              paddingVertical: spacing[1],
-            }}
+          <Animated.View
+            style={[
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                borderRadius: radii.pill,
+                borderWidth: 1,
+                paddingHorizontal: spacing[3],
+                paddingVertical: spacing[1],
+              },
+              tierStyle,
+            ]}
           >
             <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "800" }}>
               {tierLabel}
             </AppText>
-          </View>
+          </Animated.View>
         </View>
 
         <View style={{ alignItems: "center" }}>

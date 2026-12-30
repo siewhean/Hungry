@@ -1,6 +1,7 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
@@ -9,6 +10,8 @@ import { type AppSymbolName, AppText, Button, CircularGlassButton } from "@/comp
 import { FOOD_OPENNESS_OPTIONS } from "@/constants/taste";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { DEFAULT_FOOD_OPENNESS, resolveFoodOpenness } from "@/lib/ai/exploration";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { SPRING_DEFAULT, SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
@@ -30,33 +33,45 @@ const OPTION_ICONS: Record<FoodOpenness, AppSymbolName> = {
   adventurous: "discover",
 };
 
+type MixSlot = "Favourite" | "Similar" | "New gem";
+
 const OPENNESS_RATIOS: Record<
   FoodOpenness,
-  { fav: number; similar: number; fresh: number; caption: string }
+  {
+    fav: number;
+    similar: number;
+    fresh: number;
+    caption: string;
+    slots: readonly [MixSlot, MixSlot, MixSlot];
+  }
 > = {
   favourites: {
     fav: 75,
     similar: 20,
     fresh: 5,
     caption: "Comfort first — mostly dishes and stalls you already love.",
+    slots: ["Favourite", "Favourite", "Similar"],
   },
   mix: {
     fav: 45,
     similar: 35,
     fresh: 20,
     caption: "Balanced — familiar anchors alongside fresh finds.",
+    slots: ["Favourite", "Similar", "New gem"],
   },
   adventurous: {
     fav: 15,
     similar: 35,
     fresh: 50,
     caption: "Explorer mode — half your picks introduce new stalls and dishes.",
+    slots: ["Similar", "New gem", "New gem"],
   },
 };
 
 /** "How open are you to trying new food?" Sets the familiar-versus-new mix of recommendations. */
 export function FoodOpennessScreen({ navigation, route }: Props) {
   const { palette, radii, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const isSettings = route.params?.mode === "settings";
   const tasteProfile = useProfileStore((state) => state.profile.tasteProfile);
   const setFoodOpenness = useProfileStore((state) => state.setFoodOpenness);
@@ -66,9 +81,52 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
   );
   const [selected, setSelected] = useState<FoodOpenness>(initialSelection);
 
+  const ratio = OPENNESS_RATIOS[selected];
+  const favPct = useSharedValue(ratio.fav);
+  const similarPct = useSharedValue(ratio.similar);
+  const freshPct = useSharedValue(ratio.fresh);
+  const previewShiftY = useSharedValue(0);
+  const previewOpacity = useSharedValue(1);
+
   useEffect(() => {
     if (!isSettings) trackOnboardingStepViewed("openness");
   }, [isSettings]);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      favPct.value = ratio.fav;
+      similarPct.value = ratio.similar;
+      freshPct.value = ratio.fresh;
+      previewShiftY.value = 0;
+      previewOpacity.value = 1;
+      return;
+    }
+    favPct.value = withSpring(ratio.fav, SPRING_DEFAULT);
+    similarPct.value = withSpring(ratio.similar, SPRING_DEFAULT);
+    freshPct.value = withSpring(ratio.fresh, SPRING_DEFAULT);
+    previewShiftY.value = 4;
+    previewOpacity.value = 0.55;
+    previewShiftY.value = withSpring(0, SPRING_SNAPPY);
+    previewOpacity.value = withSpring(1, SPRING_SNAPPY);
+  }, [
+    favPct,
+    freshPct,
+    previewOpacity,
+    previewShiftY,
+    ratio.fav,
+    ratio.fresh,
+    ratio.similar,
+    reduceMotion,
+    similarPct,
+  ]);
+
+  const favBarStyle = useAnimatedStyle(() => ({ width: `${favPct.value}%` }));
+  const similarBarStyle = useAnimatedStyle(() => ({ width: `${similarPct.value}%` }));
+  const freshBarStyle = useAnimatedStyle(() => ({ width: `${freshPct.value}%` }));
+  const previewContentStyle = useAnimatedStyle(() => ({
+    opacity: previewOpacity.value,
+    transform: [{ translateY: previewShiftY.value }],
+  }));
 
   const finish = (openness: FoodOpenness) => {
     setFoodOpenness(openness, isSettings ? "settings" : "onboarding", {
@@ -80,6 +138,12 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
       return;
     }
     navigation.navigate(nextOnboardingRoute("FoodOpenness"));
+  };
+
+  const slotTone = (slot: MixSlot) => {
+    if (slot === "Favourite") return { bg: palette.navy, fg: palette.white };
+    if (slot === "Similar") return { bg: palette.orangeLight, fg: palette.orangeText };
+    return { bg: palette.successSoft, fg: palette.successText };
   };
 
   return (
@@ -171,44 +235,59 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
             style={{
               borderRadius: radii.pill,
               flexDirection: "row",
-              gap: 3,
               height: 12,
               overflow: "hidden",
+              width: "100%",
             }}
           >
-            <View
-              style={{
-                backgroundColor: palette.navy,
-                flex: OPENNESS_RATIOS[selected].fav,
-              }}
+            <Animated.View
+              style={[{ backgroundColor: palette.navy, height: "100%" }, favBarStyle]}
             />
-            <View
-              style={{
-                backgroundColor: palette.orange,
-                flex: OPENNESS_RATIOS[selected].similar,
-              }}
+            <Animated.View
+              style={[{ backgroundColor: palette.orange, height: "100%" }, similarBarStyle]}
             />
-            <View
-              style={{
-                backgroundColor: palette.teal,
-                flex: OPENNESS_RATIOS[selected].fresh,
-              }}
+            <Animated.View
+              style={[{ backgroundColor: palette.teal, height: "100%" }, freshBarStyle]}
             />
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <AppText variant="micro" tone="secondary">
-              {`Favourites ${OPENNESS_RATIOS[selected].fav}%`}
+              {`Favourites ${ratio.fav}%`}
             </AppText>
             <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
-              {`Similar ${OPENNESS_RATIOS[selected].similar}%`}
+              {`Similar ${ratio.similar}%`}
             </AppText>
             <AppText variant="micro" style={{ color: palette.teal, fontWeight: "700" }}>
-              {`New ${OPENNESS_RATIOS[selected].fresh}%`}
+              {`New ${ratio.fresh}%`}
             </AppText>
           </View>
-          <AppText variant="micro" tone="secondary">
-            {OPENNESS_RATIOS[selected].caption}
-          </AppText>
+
+          <Animated.View style={[{ gap: spacing[2] }, previewContentStyle]}>
+            <View style={{ flexDirection: "row", gap: spacing[1.5] }}>
+              {ratio.slots.map((slot, index) => {
+                const tone = slotTone(slot);
+                return (
+                  <View
+                    key={`${slot}-${index}`}
+                    style={{
+                      alignItems: "center",
+                      backgroundColor: tone.bg,
+                      borderRadius: radii.md,
+                      flex: 1,
+                      paddingVertical: spacing[1.5],
+                    }}
+                  >
+                    <AppText variant="micro" style={{ color: tone.fg, fontWeight: "700" }}>
+                      {slot}
+                    </AppText>
+                  </View>
+                );
+              })}
+            </View>
+            <AppText variant="micro" tone="secondary">
+              {ratio.caption}
+            </AppText>
+          </Animated.View>
         </View>
       </ScrollView>
 

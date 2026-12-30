@@ -1,8 +1,12 @@
+import { useEffect } from "react";
 import { View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { Check } from "@/components/ui/appSymbolIcons";
 
 import { AppSymbol, AppText, PressableScale, type AppSymbolName } from "@/components/ui";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { selectHaptic } from "@/lib/haptics";
+import { SPRING_FLICK, SPRING_SNAPPY } from "@/lib/motion/presets";
 import { useHungryTheme } from "@/theme";
 
 type Props = {
@@ -18,8 +22,8 @@ type Props = {
 };
 
 /**
- * Full-width Cloey-style selectable option row: soft surface at rest, inverting to crisp dark
- * fill with white checkmark when selected.
+ * Full-width selectable option row: soft surface at rest, inverting to crisp dark fill with
+ * a spring-animated checkmark and icon pop when selected.
  */
 export function OnboardingOptionRow({
   label,
@@ -33,8 +37,41 @@ export function OnboardingOptionRow({
   testID,
 }: Props) {
   const { colorScheme, palette, radii, spacing } = useHungryTheme();
+  const reduceMotion = useReduceMotion();
   const selectedBg = colorScheme === "dark" ? palette.orange : palette.navy;
   const selectedFg = palette.white;
+
+  const checkScale = useSharedValue(selected ? 1 : 0.4);
+  const checkOpacity = useSharedValue(selected ? 1 : 0);
+  const iconScale = useSharedValue(1);
+
+  useEffect(() => {
+    const targetScale = selected ? 1 : 0.4;
+    const targetOpacity = selected ? 1 : 0;
+    if (reduceMotion) {
+      checkScale.value = targetScale;
+      checkOpacity.value = targetOpacity;
+      iconScale.value = 1;
+      return;
+    }
+    checkScale.value = withSpring(targetScale, selected ? SPRING_FLICK : SPRING_SNAPPY);
+    checkOpacity.value = withSpring(targetOpacity, SPRING_SNAPPY);
+    if (selected) {
+      iconScale.value = 1.12;
+      iconScale.value = withSpring(1, SPRING_SNAPPY);
+    } else {
+      iconScale.value = withSpring(1, SPRING_SNAPPY);
+    }
+  }, [checkOpacity, checkScale, iconScale, reduceMotion, selected]);
+
+  const checkStyle = useAnimatedStyle(() => ({
+    opacity: checkOpacity.value,
+    transform: [{ scale: checkScale.value }],
+  }));
+
+  const iconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: iconScale.value }],
+  }));
 
   return (
     <PressableScale
@@ -68,20 +105,23 @@ export function OnboardingOptionRow({
       }}
     >
       {leadingIcon ? (
-        <View
-          style={{
-            alignItems: "center",
-            height: 28,
-            justifyContent: "center",
-            width: 28,
-          }}
+        <Animated.View
+          style={[
+            {
+              alignItems: "center",
+              height: 28,
+              justifyContent: "center",
+              width: 28,
+            },
+            iconStyle,
+          ]}
         >
           <AppSymbol
             name={leadingIcon}
             size={20}
             color={selected ? selectedFg : palette.textSecondary}
           />
-        </View>
+        </Animated.View>
       ) : (
         <View
           style={{
@@ -95,9 +135,9 @@ export function OnboardingOptionRow({
             width: 24,
           }}
         >
-          {selected ? (
+          <Animated.View style={checkStyle}>
             <AppSymbol name="checkmark" fallback={Check} size={14} color={selectedBg} />
-          ) : null}
+          </Animated.View>
         </View>
       )}
 
@@ -116,18 +156,19 @@ export function OnboardingOptionRow({
       </View>
 
       {leadingIcon ? (
-        <View
-          style={{
-            alignItems: "center",
-            height: 24,
-            justifyContent: "center",
-            width: 24,
-          }}
+        <Animated.View
+          style={[
+            {
+              alignItems: "center",
+              height: 24,
+              justifyContent: "center",
+              width: 24,
+            },
+            checkStyle,
+          ]}
         >
-          {selected ? (
-            <AppSymbol name="checkmark" fallback={Check} size={18} color={selectedFg} />
-          ) : null}
-        </View>
+          <AppSymbol name="checkmark" fallback={Check} size={18} color={selectedFg} />
+        </Animated.View>
       ) : null}
     </PressableScale>
   );
