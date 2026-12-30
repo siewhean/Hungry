@@ -1278,6 +1278,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
       menuOrderKey,
       true,
       menuSections.hasSections,
+      menuCategoryByDishId,
     );
   }, [
     dishes,
@@ -2292,7 +2293,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                                     }}
                                   >
                                     <AppText variant="bodyBold" accessibilityRole="header">
-                                      {group.title}
+                                      {group.heading}
                                     </AppText>
                                     <AppText variant="micro" tone="muted">
                                       {group.items.length}
@@ -2684,7 +2685,7 @@ export function StallDetailScreen({ navigation, route }: Props) {
                         <StallRailCard
                           key={outlet.id}
                           name={outletLabel}
-                          imageUrl={sanitizeCatalogImageUrl(venue.imageUrl)}
+                          // The brand's logo, not this stall's photo: the photo shows another place.
                           logoUrl={sanitizeCatalogImageUrl(venue.logoUrl)}
                           locationLabel={metaParts.join(" · ") || undefined}
                           openLabel={

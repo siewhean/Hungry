@@ -29,6 +29,12 @@ test("cleanDishDescription strips HTML tags/entities and bare numeric price stri
     cleanDishDescription("<p>Crispy&#39;s&nbsp;classic &quot;set&quot;</p>"),
     'Crispy\'s classic "set"',
   );
+  assert.equal(
+    cleanDishDescription("&lt;p&gt;Kopi &amp;amp; toast&lt;/p&gt;")?.includes("<p>"),
+    false,
+  );
+  assert.equal(cleanDishDescription("&lt;b class=x&gt;Iced&lt;/b&gt; tea"), "Iced tea");
+  assert.equal(cleanDishDescription("Under &lt; 500 kcal"), "Under < 500 kcal");
   assert.equal(cleanDishDescription("14.00"), undefined);
   assert.equal(cleanDishDescription("4.90"), undefined);
   assert.equal(cleanDishDescription("2.90"), undefined);

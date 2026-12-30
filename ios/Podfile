@@ -135,6 +135,9 @@ target 'Hungry' do
       contents = File.read(fmt_header)
       patched = contents
         .gsub('#  define FMT_USE_CONSTEVAL 1', '#  define FMT_USE_CONSTEVAL 0')
+        # Xcode 27 rejects fmt's constexpr format check (base.h fstring), and its module
+        # precompile does not see the define set on the targets above, so set it in the header.
+        .gsub('#  define FMT_USE_CONSTEXPR 1', '#  define FMT_USE_CONSTEXPR 0')
         .gsub('constexpr auto is_constant_evaluated', 'inline auto is_constant_evaluated')
 
       File.write(fmt_header, patched) unless patched == contents

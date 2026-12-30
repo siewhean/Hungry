@@ -11,6 +11,7 @@ const NAMED_HTML_ENTITIES: Record<string, string> = {
 };
 const NAMED_HTML_ENTITY_PATTERN = /&(?:nbsp|amp|quot|#39|apos|lt|gt);/gi;
 const DECIMAL_HTML_ENTITY_PATTERN = /&#(\d+);/g;
+const DECODED_HTML_TAG_PATTERN = /<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi;
 const HEX_HTML_ENTITY_PATTERN = /&#x([0-9a-f]+);/gi;
 const BARE_NUMBER_PATTERN = /^\d+(?:[.,]\d+)?$/;
 const BARE_PRICE_OR_RANGE_PATTERN =
@@ -44,6 +45,8 @@ function decodeHtmlEntities(value: string): string {
 export function cleanDishDescription(description: string | null | undefined): string | undefined {
   if (typeof description !== "string") return undefined;
   const cleaned = decodeHtmlEntities(description.replace(HTML_TAG_PATTERN, " "))
+    // Some feeds escape the markup itself ("&lt;p&gt;"), so tags can appear after decoding.
+    .replace(DECODED_HTML_TAG_PATTERN, " ")
     .replace(DELIVERY_PRICE_NOTE_PATTERN, "")
     .replace(/\s+/g, " ")
     .trim();

@@ -305,9 +305,10 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     discover,
     /const quickBitePool = useMemo\([\s\S]*filterDiscoverBites\(discoverBiteCollections\.quickBites\)/,
   );
+  assert.match(discover, /const discoverRailCardWidth = getDiscoverRailCardWidth\(screenWidth\)/);
   assert.match(
-    discover,
-    /const discoverRailCardWidth = Math\.round\(Math\.min\(screenWidth \* 0\.43, 184\)\)/,
+    read("src/components/discover/home/homeLayout.ts"),
+    /return Math\.round\(Math\.min\(screenWidth \* 0\.43, 184\)\)/,
   );
   assert.match(
     discover,

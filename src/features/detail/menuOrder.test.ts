@@ -96,3 +96,41 @@ test("groupVisibleMenuSections keeps contiguous runs and chunkMenuGridRows pairs
     [["a", "b"], ["c"]],
   );
 });
+
+test("a section's heading shows once on the first page, and says More when it comes back", () => {
+  const sections: Record<string, string> = {
+    pick: "Drinks",
+    rice: "Mains",
+    tea: "Drinks",
+    mee: "Mains",
+    kopi: "Drinks",
+    pau: "Snacks",
+  };
+  const make = (ids: string[]) => ids.map((id) => makeDish(id, id));
+  const headings = (dishes: DishDetail[]) =>
+    groupVisibleMenuSections(dishes, sections)?.map((g) => [g.heading, g.items.map((d) => d.id)]);
+  // The stall's pick sorts first, ahead of its own section.
+  const page1 = make(["pick", "rice", "tea"]);
+  const first = mergeStableMenuOrder(
+    page1,
+    page1,
+    INITIAL_PINNED_MENU_BROWSE_STATE,
+    "k",
+    true,
+    true,
+    sections,
+  );
+  assert.deepEqual(headings(first.ordered), [
+    ["Drinks", ["pick", "tea"]],
+    ["Mains", ["rice"]],
+  ]);
+  // The next page adds to the last section shown, and nothing above it moves.
+  const all = make(["pick", "kopi", "rice", "tea", "pau", "mee"]);
+  const next = mergeStableMenuOrder(all, all, first.nextPinned, "k", true, true, sections);
+  assert.deepEqual(headings(next.ordered), [
+    ["Drinks", ["pick", "tea"]],
+    ["Mains", ["rice", "mee"]],
+    ["More Drinks", ["kopi"]],
+    ["Snacks", ["pau"]],
+  ]);
+});
