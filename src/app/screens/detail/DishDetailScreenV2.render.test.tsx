@@ -442,7 +442,7 @@ test("a missing dish and a failed read keep the dish page's own states", async (
 
 // ─── Rails with no photos (R4-STALL-5 shared item) ────────────────────────────────────────
 
-test("a 'More from' rail with no photos at all shows every sibling as a short text card", async () => {
+test("a 'More from' rail with no photos at all gives every sibling the same no-photo tile", async () => {
   stubReviews([]);
   const dish = pickDish();
   const siblings = getDataRepository()
@@ -462,10 +462,10 @@ test("a 'More from' rail with no photos at all shows every sibling as a short te
     view.findByLabel(new RegExp(`^Open ${siblings[0].name}`)),
     "the sibling is still listed as a card",
   );
-  assert.equal(
+  // Every rail card keeps the photo area, so cards are one size on Home, stall and dish pages.
+  assert.ok(
     view.findByLabel(`${siblings[0].name}, no photo yet`),
-    null,
-    "no grey picture tile when no dish in the rail has a photo",
+    "a card without a photo shows the no-photo tile",
   );
 });
 
