@@ -424,11 +424,13 @@ test("a halal diner's Home shows only halal dishes, also when the profile arrive
   await view.settle();
   assert.match(view.text(), /Nasi Padang/, "the halal dish (flag read in one batch) stays");
   assert.doesNotMatch(view.text(), /Chicken Rice/, "dishes without the halal flag are hidden");
-  // Exactly one batched flags read after deduplicating the first page and full feed enrichment.
+  // One batched flags read per feed read (the first page and the full feed), each for its own
+  // top dishes (`in("dish_id", ids)`), never one per dish. The first page's own read is what shows
+  // a halal dish before the full feed arrives, or when that one fails.
   const batchedFlagReads = fake
     .queriesOn("dish_dietary_flags")
     .filter((query) => query.ops.some(([op]) => op === "in"));
-  assert.equal(batchedFlagReads.length, 1);
+  assert.equal(batchedFlagReads.length, 2);
 });
 
 test("without a GPS fix or a pick Home opens on Jurong West and offers to turn location on", async () => {
@@ -1265,8 +1267,8 @@ test("H4-2: with a palate, Dishes in Jurong West follows it and says why", async
   assert.match(rail, /Spicy, the way you like it/);
   assert.equal(
     fake.queries.filter((query) => query.table === "dish_taste_vectors").length,
-    1,
-    "the palate data is one deduplicated batched read, not one per dish",
+    2,
+    "the palate data is one batched read per feed read (first page, full feed), not one per dish",
   );
 });
 
