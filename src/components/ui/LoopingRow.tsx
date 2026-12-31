@@ -31,9 +31,9 @@ function useOptionalIsFocused(): boolean {
 }
 
 /**
- * A row of chips that drifts sideways by itself. Repeat enough copies to cover the viewport
- * throughout a full cycle, including when the original group is narrower than the screen.
- * With reduced motion it is a plain scrolling row.
+ * A row of chips that drifts sideways by itself, with enough copies to cover the viewport
+ * throughout a full cycle. Chips that all fit on the screen stay still and show once, so one
+ * recent search is never listed five times. With reduced motion it is a plain scrolling row.
  */
 export function LoopingRow({
   children,
@@ -59,10 +59,11 @@ export function LoopingRow({
   const offset = useRef(new Animated.Value(0)).current;
   const offsetValueRef = useRef(0);
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
-  const canLoop = contentWidth > 0 && viewportWidth > 0 && !reduceMotion && isFocused;
+  const overflows = viewportWidth > 0 && contentWidth + horizontalPadding * 2 > viewportWidth;
+  const canLoop = overflows && !reduceMotion && isFocused;
   const cycleWidth = contentWidth + gap;
   const additionalCopies =
-    contentWidth > 0 && viewportWidth > 0 && !reduceMotion && cycleWidth > 0
+    overflows && !reduceMotion && cycleWidth > 0
       ? Math.max(2, Math.ceil(viewportWidth / cycleWidth) + 1)
       : 0;
 
