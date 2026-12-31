@@ -73,3 +73,33 @@ test("reshuffle with justShownIds records them newest-first and increments refre
   assert.deepEqual(second.avoidIds, ["z", "x", "y"]);
   assert.equal(second.refreshEpoch, 2);
 });
+
+test("an eaten dish is remembered for two weeks and a skip count goes once the dish is opened", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const store = useHomeVarietyStore.getState();
+  store.clearHistory();
+  store.recordMealEaten("", 0);
+  store.recordMealEaten("old", 0);
+  store.recordMealEaten("new", 15 * day);
+  assert.deepEqual(useHomeVarietyStore.getState().recentlyEatenByDishId, { new: 15 * day });
+
+  store.recordRepeatedSkip("", 2);
+  store.recordRepeatedSkip("a", 0);
+  store.recordRepeatedSkip("a", 3);
+  const counted = useHomeVarietyStore.getState();
+  store.recordRepeatedSkip("a", 3);
+  assert.equal(useHomeVarietyStore.getState(), counted, "the same count changes nothing");
+  assert.deepEqual(counted.repeatedSkipCounts, { a: 3 });
+  store.clearRepeatedSkip("");
+  store.clearRepeatedSkip("b");
+  store.clearRepeatedSkip("a");
+  assert.deepEqual(useHomeVarietyStore.getState().repeatedSkipCounts, {});
+
+  store.recordShown(["x"]);
+  store.clearHistory();
+  const cleared = useHomeVarietyStore.getState();
+  assert.deepEqual(
+    [cleared.recentShownIds, cleared.avoidIds, cleared.recentlyEatenByDishId, cleared.refreshEpoch],
+    [[], [], {}, 0],
+  );
+});

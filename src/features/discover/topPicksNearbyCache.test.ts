@@ -3,8 +3,10 @@ import test from "node:test";
 
 import {
   clearTopPicksNearbyCache,
+  storeTopPicks,
+  topPicksCache,
   topPicksRequestKey,
-} from "@/features/discover/useTopPicksNearby";
+} from "@/features/discover/topPicksNearbyCache";
 
 test("topPicksRequestKey coalesces sub-25m GPS jitter and invalidates on slot/diet/budget changes", () => {
   clearTopPicksNearbyCache();
@@ -37,4 +39,17 @@ test("topPicksRequestKey coalesces sub-25m GPS jitter and invalidates on slot/di
     maxPrice: 12,
   });
   assert.notEqual(base, dinner);
+});
+
+test("the cache keeps the newest twelve answers and forgets them all when the account changes", () => {
+  clearTopPicksNearbyCache();
+  const entry = (expiresAt: number) => ({ feed: { venues: [], results: [] }, expiresAt });
+  for (let i = 0; i < 12; i += 1) storeTopPicks(`k${i}`, entry(i));
+  storeTopPicks("k0", entry(100));
+  storeTopPicks("k12", entry(12));
+  assert.equal(topPicksCache.size, 12);
+  assert.equal(topPicksCache.has("k1"), false, "the oldest made room");
+  assert.equal(topPicksCache.get("k0")?.expiresAt, 100);
+  clearTopPicksNearbyCache();
+  assert.equal(topPicksCache.size, 0);
 });

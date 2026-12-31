@@ -67,3 +67,16 @@ test("compareMenuCategories sorts by natural menu order with Other last", () => 
   );
   assert.deepEqual(sorted, ["Mains", "Desserts", "Beverages", OTHER_MENU_SECTION]);
 });
+
+test("sections of the same kind keep the menu's own order, and unknown ones come before Other", () => {
+  const order = ["Noodles", "Rice"];
+  assert.ok(compareMenuCategories("Noodles", "Rice", order) < 0);
+  assert.ok(compareMenuCategories("Rice", "Noodles", order) > 0);
+  assert.ok(compareMenuCategories("Rice", "Curry", order) < 0, "a listed section leads");
+  assert.ok(compareMenuCategories("Curry", "Rice", order) > 0);
+  assert.ok(compareMenuCategories("Curry", "Rice") < 0, "without an order it is by name");
+  assert.equal(compareMenuCategories("Rice", "Rice", order), 0);
+  assert.ok(compareMenuCategories("Uncle's Corner", OTHER_MENU_SECTION) < 0);
+  assert.ok(compareMenuCategories(OTHER_MENU_SECTION, "Uncle's Corner") > 0);
+  assert.ok(compareMenuCategories("Drinks", "Uncle's Corner") < 0);
+});
