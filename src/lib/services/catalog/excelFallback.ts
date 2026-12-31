@@ -463,6 +463,14 @@ export const excelCatalogFallbackService = {
     return null;
   },
 
+  peekDishes(): null {
+    return null;
+  },
+
+  peekVenues(): null {
+    return null;
+  },
+
   // Place search (malls, hawker centres) needs the live catalog; offline it finds none.
   async listPlaces(_request: CatalogPlacesRequest): Promise<CatalogPlace[]> {
     return [];

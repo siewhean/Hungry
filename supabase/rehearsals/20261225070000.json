@@ -1,0 +1,14 @@
+{
+  "version": "20261225070000",
+  "name": "20261225070000_home_rpc_latency_optimization",
+  "result": "pass",
+  "rehearsed_at": "2026-12-25T08:33:33Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "8944525cd7e140be97cb0d725d4f45171c071976",
+  "up_sha256": "0db4989adfd967d866ebe1b33bc6801d3bf89b6845baf9088a204823620127ec",
+  "down_sha256": "bbf16186ecb7197fe0d62cfe0ea980b22ed1ba38da3cf99d090bdba2a183246f",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/home_catalog_evidence.sql"]
+}

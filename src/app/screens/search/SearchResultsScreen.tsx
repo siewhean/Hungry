@@ -37,6 +37,7 @@ import {
   UnderlineTabs,
 } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { isRequestAbortedError } from "@/lib/services/requestAborted";
 import { appendUniqueById } from "@/lib/services/catalog/paging";
 import type { MoodSearchIntent } from "@/types/domain";
 import { ParsedQueryChips } from "@/features/search/ParsedQueryChips";
@@ -162,7 +163,7 @@ const FOOD_GROUP_OPTIONS = FOOD_GROUP_NAMES.filter(
 ).map((group) => ({ id: group, label: group }));
 /** A rate-limited search can be retried after this long (the limiter counts per minute). */
 /** Wait for a pause in typing before asking the server: fewer calls, each one on a settled query. */
-const SEARCH_TYPING_DEBOUNCE_MS = 400;
+const SEARCH_TYPING_DEBOUNCE_MS = 220;
 const RATE_LIMIT_RETRY_MS = 10_000;
 /** "Search all Singapore" when the 3 km browse radius is empty: wide enough to cover the island. */
 const WIDE_RADIUS_METERS = 30_000;
@@ -640,35 +641,54 @@ function RawCatalogBrowseGrid({
   );
 
   const loadPage = useCallback(
-    async (cursor?: string, append = false) => {
+    async (cursor?: string, append = false, signal?: AbortSignal) => {
       if (!isAuthenticated || supplementalSearch) return;
       const startedAt = Date.now();
       const version = requestVersion.current;
+      const request = applySingaporeSearchScope(
+        buildBrowseRequest({
+          query,
+          filters,
+          sort,
+          coordinate,
+          cursor,
+          releaseId: releaseIdRef.current,
+          buildingId: place?.id,
+          parsed: parsedFilters,
+          foodTypes,
+          mood,
+        }),
+        singaporeScope,
+        widenRadius,
+      );
+      if (widenRadius && !request.query && !place) request.radiusMeters = WIDE_RADIUS_METERS;
+      if (!append) {
+        const cached =
+          mode === "dishes" ? service.peekDishes?.(request) : service.peekVenues?.(request);
+        if (cached) {
+          setItems(cached.items);
+          setNextCursor(cached.nextCursor);
+          releaseIdRef.current = cached.releaseId || undefined;
+          setIsOfflineCopy(cached.releaseId === CATALOG_OFFLINE_RELEASE_ID);
+          setMatchCount(cached.matchCount ?? cached.items.length);
+          setHalalUnconfirmedCount(cached.halalUnconfirmedCount);
+          setLoadedKey(requestKey);
+          setError(null);
+          setIsLoading(false);
+          return;
+        }
+      }
       if (append) setIsLoadingMore(true);
       else setIsLoading(true);
       setError(null);
       setRetryAvailableAt(null);
       setLoadMoreFailed(false);
       try {
-        const request = applySingaporeSearchScope(
-          buildBrowseRequest({
-            query,
-            filters,
-            sort,
-            coordinate,
-            cursor,
-            releaseId: releaseIdRef.current,
-            buildingId: place?.id,
-            parsed: parsedFilters,
-            foodTypes,
-            mood,
-          }),
-          singaporeScope,
-          widenRadius,
-        );
-        if (widenRadius && !request.query && !place) request.radiusMeters = WIDE_RADIUS_METERS;
+        const readOptions = signal ? { signal } : undefined;
         const page =
-          mode === "dishes" ? await service.listDishes(request) : await service.listVenues(request);
+          mode === "dishes"
+            ? await service.listDishes(request, readOptions)
+            : await service.listVenues(request, readOptions);
         if (requestVersion.current !== version) return;
         // Defensive dedupe: FlashList keys must stay unique even if a source
         // repeats a row across pages.
@@ -704,6 +724,7 @@ function RawCatalogBrowseGrid({
           AccessibilityInfo.announceForAccessibility(describeMatchCount(count, mode));
         }
       } catch (loadError) {
+        if (isRequestAbortedError(loadError)) return;
         if (
           requestVersion.current === version &&
           append &&
@@ -895,13 +916,17 @@ function RawCatalogBrowseGrid({
       setNextCursor(undefined);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(
       () => {
-        void loadPage();
+        void loadPage(undefined, false, controller.signal);
       },
       query && query !== openingQueryRef.current ? SEARCH_TYPING_DEBOUNCE_MS : 0,
     );
-    return () => clearTimeout(timer);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [loadPage, query, tooShort]);
 
   // Typing a mall or hawker centre name offers the place itself, so its stalls can be listed
@@ -1714,6 +1739,7 @@ function RawCatalogBrowseGrid({
         query={query}
         enabled={
           isAuthenticated &&
+          query.trim().startsWith("@") &&
           FEATURE_FLAGS.followConnectionsEnabled &&
           FEATURE_FLAGS.foodPortfolioEnabled
         }
@@ -1862,13 +1888,40 @@ function RawCatalogBrowseGrid({
               onPress={handleBack}
               icon={<AppSymbol name="back" color={palette.text} size={22} />}
             />
-            <View style={{ flex: 1, justifyContent: "center" }}>
+            <View
+              style={{
+                flex: 1,
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                borderRadius: 18,
+                borderWidth: 1,
+                minHeight: 48,
+                minWidth: 0,
+                overflow: "hidden",
+              }}
+            >
               <TextInput
                 ref={rawSearchInputRef}
                 accessibilityLabel={`Search ${segment}`}
                 autoCorrect={false}
                 maxLength={CATALOG_QUERY_MAX_CHARS}
-                onChangeText={updateSearchText}
+                multiline
+                scrollEnabled={false}
+                onChangeText={(next) => {
+                  if (next.includes("\n")) {
+                    const cleaned = next.replace(/\n+/g, " ");
+                    updateSearchText(cleaned);
+                    recordCommittedQuery(cleaned, {
+                      recordTaste: true,
+                      remember: true,
+                      source: "results",
+                    });
+                    return;
+                  }
+                  updateSearchText(next);
+                }}
                 onSubmitEditing={() =>
                   recordCommittedQuery(searchText, {
                     recordTaste: true,
@@ -1889,15 +1942,12 @@ function RawCatalogBrowseGrid({
                 style={[
                   browseStyles.textInput,
                   {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
-                    borderRadius: 18,
-                    borderWidth: 1,
                     color: palette.text,
-                    // minHeight, not height: the text must be able to grow with the system font size.
-                    minHeight: 48,
+                    flex: 1,
+                    minHeight: 36,
+                    minWidth: 0,
                     paddingLeft: spacing[3],
-                    paddingRight: searchText ? 48 : spacing[3],
+                    paddingRight: searchText ? spacing[1] : spacing[3],
                     paddingVertical: spacing[2],
                   },
                 ]}
@@ -2004,194 +2054,215 @@ function RawCatalogBrowseGrid({
             style={{ marginHorizontal: spacing[4] }}
           />
         ) : null}
-        {supplementalSearch ? (
-          <SearchSupplementalResults
-            key={`${segment}:${typedQuery}`}
-            segment={segment}
-            query={typedQuery}
-            onOpenReview={(reviewId) => navigation.navigate("ReviewDetail", { reviewId })}
-            onOpenPerson={(person) =>
-              navigation.navigate("UserProfile", {
-                authorId: person.id,
-                authorName: person.displayName,
-                authorAvatarUrl: person.avatarUrl ?? undefined,
-              })
-            }
-            onSuccessfulQuery={rememberSuccessfulQuery}
-          />
-        ) : (
-          /* A swipe sideways over the results switches Dishes / Stalls. The left screen edge stays
-            the system's back swipe: SwipeSections ignores a swipe that starts there. */
-          <SwipeSections
-            style={{ opacity: isRefreshing ? 0.45 : 1 }}
-            onSwipeLeft={
-              allowModeSwitch && mode === "dishes" ? () => switchMode("stalls") : undefined
-            }
-            onSwipeRight={
-              allowModeSwitch && mode === "stalls" ? () => switchMode("dishes") : undefined
-            }
-          >
-            <FlashList
-              ref={listRef}
-              data={rows}
-              keyExtractor={(item) => item.id}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              ItemSeparatorComponent={ResultGap}
-              scrollEventThrottle={250}
-              onScroll={(event) => {
-                if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
-                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-                if (
-                  layoutMeasurement.height > 0 &&
-                  contentSize.height - (contentOffset.y + layoutMeasurement.height) <
-                    layoutMeasurement.height * 3
-                ) {
-                  void loadPage(nextCursor, true);
-                }
-              }}
-              onEndReached={() => {
-                if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
-                  void loadPage(nextCursor, true);
-                }
-              }}
-              onEndReachedThreshold={1.5}
-              renderItem={renderItem}
-              onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
-              viewabilityConfig={prefetchAhead.viewabilityConfig}
-              ListHeaderComponent={listHeader}
-              ListEmptyComponent={
-                <View style={{ paddingHorizontal: spacing[4] }}>
-                  {!isAuthenticated ? (
-                    // A signed-out grid (after a session expiry and a back swipe) loads nothing.
-                    <EmptyState
-                      title="Sign in to search"
-                      body="Sign in again to search dishes and stalls."
-                      ctaLabel="Sign in"
-                      onPress={() => navigation.navigate("AuthStack", { screen: "Login" })}
-                    />
-                  ) : showLoadingGrid ? (
-                    <BrowseListLoadingState mode={mode} />
-                  ) : error && retryAvailableAt !== null ? (
-                    // The limiter said slow down: a connection check would not help, and Retry waits.
-                    <View style={{ gap: spacing[2] }}>
-                      <EmptyState
-                        kind="error"
-                        title="Too many searches"
-                        body="You're searching faster than we can keep up. Wait a few seconds, then try again."
-                      />
-                      <View style={{ alignItems: "center" }}>
-                        <Button
-                          label={
-                            now >= retryAvailableAt
-                              ? "Try again"
-                              : `Try again in ${Math.ceil((retryAvailableAt - now) / 1_000)}s`
-                          }
-                          disabled={now < retryAvailableAt}
-                          onPress={() => void loadPage()}
-                        />
-                      </View>
-                    </View>
-                  ) : openNowActive && items.length > 0 && rows.length === 0 && !nextCursor ? (
-                    // Every stall found is closed (hours read), which is not "no matches".
-                    <EmptyState
-                      title="Nothing open right now"
-                      body="The stalls matching this search are closed or have no confirmed hours."
-                      ctaLabel="Show closed stalls too"
-                      onPress={handleToggleOpenNow}
-                    />
-                  ) : error ? (
-                    <EmptyState
-                      kind="error"
-                      title="Catalog unavailable"
-                      body="We couldn't load the catalog. Check your connection and try again."
-                      errorMessage={error}
-                      ctaLabel="Retry"
-                      onPress={() => void loadPage()}
-                    />
-                  ) : (
-                    <SearchEmptyState
-                      body={
-                        filterCount || parsed.parts.length
-                          ? "Try removing a filter or searching for something else."
-                          : "Try another search."
+        {(() => {
+          const visibleTabValues = (
+            handleQuery ? MODE_TABS : MODE_TABS.filter((tab) => tab.value !== "people")
+          ).map((tab) => tab.value);
+          const tabIndex = visibleTabValues.indexOf(segment);
+          const swipeNextTab =
+            allowModeSwitch && tabIndex >= 0 && tabIndex < visibleTabValues.length - 1
+              ? () => switchMode(visibleTabValues[tabIndex + 1]!)
+              : undefined;
+          const swipePrevTab =
+            allowModeSwitch && tabIndex > 0
+              ? () => switchMode(visibleTabValues[tabIndex - 1]!)
+              : undefined;
+          return (
+            /* Sideways swipes inside the page cycle Dishes / Stalls / Reviews (and People).
+               Left screen edge stays untouched for the system's back swipe. */
+            <SwipeSections
+              style={{ opacity: isRefreshing && !supplementalSearch ? 0.45 : 1 }}
+              onSwipeLeft={swipeNextTab}
+              onSwipeRight={swipePrevTab}
+            >
+              {supplementalSearch ? (
+                <SearchSupplementalResults
+                  key={`${segment}:${typedQuery}`}
+                  segment={segment}
+                  query={typedQuery}
+                  onOpenReview={(reviewId) => navigation.navigate("ReviewDetail", { reviewId })}
+                  onOpenPerson={(person) =>
+                    navigation.navigate("UserProfile", {
+                      authorId: person.id,
+                      authorName: person.displayName,
+                      authorAvatarUrl: person.avatarUrl ?? undefined,
+                    })
+                  }
+                  onSuccessfulQuery={rememberSuccessfulQuery}
+                />
+              ) : (
+                <>
+                  <FlashList
+                    ref={listRef}
+                    data={rows}
+                    keyExtractor={(item) => item.id}
+                    keyboardDismissMode="on-drag"
+                    keyboardShouldPersistTaps="handled"
+                    ItemSeparatorComponent={ResultGap}
+                    scrollEventThrottle={250}
+                    onScroll={(event) => {
+                      if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
+                      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                      if (
+                        layoutMeasurement.height > 0 &&
+                        contentSize.height - (contentOffset.y + layoutMeasurement.height) <
+                          layoutMeasurement.height * 3
+                      ) {
+                        void loadPage(nextCursor, true);
                       }
-                      query={typedQuery}
-                      onNearest={
-                        typedQuery
-                          ? () => {
-                              setSort("nearby");
-                              updateSearchText(singaporeScope.location?.name ?? "");
+                    }}
+                    onEndReached={() => {
+                      if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
+                        void loadPage(nextCursor, true);
+                      }
+                    }}
+                    onEndReachedThreshold={1.5}
+                    renderItem={renderItem}
+                    onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
+                    viewabilityConfig={prefetchAhead.viewabilityConfig}
+                    ListHeaderComponent={listHeader}
+                    ListEmptyComponent={
+                      <View style={{ paddingHorizontal: spacing[4] }}>
+                        {!isAuthenticated ? (
+                          // A signed-out grid (after a session expiry and a back swipe) loads nothing.
+                          <EmptyState
+                            title="Sign in to search"
+                            body="Sign in again to search dishes and stalls."
+                            ctaLabel="Sign in"
+                            onPress={() => navigation.navigate("AuthStack", { screen: "Login" })}
+                          />
+                        ) : showLoadingGrid ? (
+                          <BrowseListLoadingState mode={mode} />
+                        ) : error && retryAvailableAt !== null ? (
+                          // The limiter said slow down: a connection check would not help, and Retry waits.
+                          <View style={{ gap: spacing[2] }}>
+                            <EmptyState
+                              kind="error"
+                              title="Too many searches"
+                              body="You're searching faster than we can keep up. Wait a few seconds, then try again."
+                            />
+                            <View style={{ alignItems: "center" }}>
+                              <Button
+                                label={
+                                  now >= retryAvailableAt
+                                    ? "Try again"
+                                    : `Try again in ${Math.ceil((retryAvailableAt - now) / 1_000)}s`
+                                }
+                                disabled={now < retryAvailableAt}
+                                onPress={() => void loadPage()}
+                              />
+                            </View>
+                          </View>
+                        ) : openNowActive &&
+                          items.length > 0 &&
+                          rows.length === 0 &&
+                          !nextCursor ? (
+                          // Every stall found is closed (hours read), which is not "no matches".
+                          <EmptyState
+                            title="Nothing open right now"
+                            body="The stalls matching this search are closed or have no confirmed hours."
+                            ctaLabel="Show closed stalls too"
+                            onPress={handleToggleOpenNow}
+                          />
+                        ) : error ? (
+                          <EmptyState
+                            kind="error"
+                            title="Catalog unavailable"
+                            body="We couldn't load the catalog. Check your connection and try again."
+                            errorMessage={error}
+                            ctaLabel="Retry"
+                            onPress={() => void loadPage()}
+                          />
+                        ) : (
+                          <SearchEmptyState
+                            body={
+                              filterCount || parsed.parts.length
+                                ? "Try removing a filter or searching for something else."
+                                : "Try another search."
                             }
-                          : undefined
-                      }
-                      onAddDish={
-                        typedQuery
-                          ? () => navigation.navigate("ReviewStack", { screen: "ReviewMain" })
-                          : undefined
-                      }
-                      suggestedQuery={suggestedQuery}
-                      otherMode={
-                        otherModeCount &&
-                        otherModeCount.mode === otherMode &&
-                        otherModeCount.query === query &&
-                        otherModeCount.count > 0
-                          ? { mode: otherMode, count: otherModeCount.count }
-                          : undefined
-                      }
-                      onSwitchMode={() => switchMode(otherMode)}
-                      onClearFilters={shownFilterCount ? clearFilters : undefined}
-                      onWiden={radiusInPlay ? () => setWidenedScope(widenScope) : undefined}
-                      popular={foodTypeOptions.filter(
-                        (label) => label.toLowerCase() !== query.toLowerCase(),
-                      )}
-                      onSearch={(text) => {
-                        updateSearchText(text);
-                        recordCommittedQuery(text, {
-                          recordTaste: true,
-                          remember: true,
-                          source: "results",
-                        });
-                      }}
-                    />
-                  )}
-                </View>
-              }
-              ListFooterComponent={
-                <View style={{ paddingBottom: insets.bottom + spacing[6] }}>
-                  {isLoadingMore ? (
-                    <View style={{ paddingVertical: spacing[4] }}>
+                            query={typedQuery}
+                            onNearest={
+                              typedQuery
+                                ? () => {
+                                    setSort("nearby");
+                                    updateSearchText(singaporeScope.location?.name ?? "");
+                                  }
+                                : undefined
+                            }
+                            onAddDish={
+                              typedQuery
+                                ? () => navigation.navigate("ReviewStack", { screen: "ReviewMain" })
+                                : undefined
+                            }
+                            suggestedQuery={suggestedQuery}
+                            otherMode={
+                              otherModeCount &&
+                              otherModeCount.mode === otherMode &&
+                              otherModeCount.query === query &&
+                              otherModeCount.count > 0
+                                ? { mode: otherMode, count: otherModeCount.count }
+                                : undefined
+                            }
+                            onSwitchMode={() => switchMode(otherMode)}
+                            onClearFilters={shownFilterCount ? clearFilters : undefined}
+                            onWiden={radiusInPlay ? () => setWidenedScope(widenScope) : undefined}
+                            popular={foodTypeOptions.filter(
+                              (label) => label.toLowerCase() !== query.toLowerCase(),
+                            )}
+                            onSearch={(text) => {
+                              updateSearchText(text);
+                              recordCommittedQuery(text, {
+                                recordTaste: true,
+                                remember: true,
+                                source: "results",
+                              });
+                            }}
+                          />
+                        )}
+                      </View>
+                    }
+                    ListFooterComponent={
+                      <View style={{ paddingBottom: insets.bottom + spacing[6] }}>
+                        {isLoadingMore ? (
+                          <View style={{ paddingVertical: spacing[4] }}>
+                            <ActivityIndicator color={palette.orange} />
+                          </View>
+                        ) : loadMoreFailed && nextCursor ? (
+                          <View
+                            style={{
+                              alignItems: "center",
+                              gap: spacing[2],
+                              paddingVertical: spacing[4],
+                            }}
+                          >
+                            <AppText tone="secondary">{"Couldn't load more."}</AppText>
+                            <Button
+                              label="Retry"
+                              variant="secondary"
+                              onPress={() => void loadPage(nextCursor, true)}
+                            />
+                          </View>
+                        ) : !nextCursor && !isLoading && rows.length > 0 && !showFirstLetter ? (
+                          <FeedbackThumbs promptId="search_results" />
+                        ) : null}
+                      </View>
+                    }
+                  />
+                  {isRefreshing && !supplementalSearch ? (
+                    <View
+                      accessibilityLabel="Updating results"
+                      accessibilityRole="progressbar"
+                      pointerEvents="none"
+                      style={browseStyles.refreshIndicator}
+                    >
                       <ActivityIndicator color={palette.orange} />
                     </View>
-                  ) : loadMoreFailed && nextCursor ? (
-                    <View
-                      style={{ alignItems: "center", gap: spacing[2], paddingVertical: spacing[4] }}
-                    >
-                      <AppText tone="secondary">{"Couldn't load more."}</AppText>
-                      <Button
-                        label="Retry"
-                        variant="secondary"
-                        onPress={() => void loadPage(nextCursor, true)}
-                      />
-                    </View>
-                  ) : !nextCursor && !isLoading && rows.length > 0 && !showFirstLetter ? (
-                    <FeedbackThumbs promptId="search_results" />
                   ) : null}
-                </View>
-              }
-            />
-            {isRefreshing ? (
-              <View
-                accessibilityLabel="Updating results"
-                accessibilityRole="progressbar"
-                pointerEvents="none"
-                style={browseStyles.refreshIndicator}
-              >
-                <ActivityIndicator color={palette.orange} />
-              </View>
-            ) : null}
-          </SwipeSections>
-        )}
+                </>
+              )}
+            </SwipeSections>
+          );
+        })()}
       </View>
       <BottomSheet ref={filterSheetRef} accessibilityLabel="Filters and sort" snapPoints={["85%"]}>
         <BottomSheetScrollView
@@ -2286,9 +2357,6 @@ const browseStyles = StyleSheet.create({
     alignItems: "center",
     height: 44,
     justifyContent: "center",
-    position: "absolute",
-    right: 2,
-    top: 2,
     width: 44,
   },
   refreshIndicator: {

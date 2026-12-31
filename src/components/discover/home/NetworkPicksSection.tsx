@@ -68,13 +68,19 @@ export function NetworkPicksSection({
           onPress={onOpenFeed}
           style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], minHeight: 44 }}
         >
-          <AppText variant="h2" accessibilityRole="header" style={{ flexShrink: 1 }}>
+          <AppText
+            variant="h2"
+            accessibilityRole="header"
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            style={{ flexShrink: 1 }}
+          >
             {networkSectionTitle(shown)}
           </AppText>
           <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
         </Pressable>
       ) : (
-        <AppText variant="h2" accessibilityRole="header">
+        <AppText variant="h2" accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
           {networkSectionTitle(shown)}
         </AppText>
       )}

@@ -39,7 +39,7 @@ export function MoreLikeThisRail({
   infiniteLoop = false,
   testID,
 }: MoreLikeThisRailProps) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
+  const { componentRadii, palette, spacing, typography } = useHungryTheme();
   const resolvedWidth = cardWidth ?? TILE_WIDTH;
   if (items.length === 0) return null;
   const hasPhotos = items.some((dish) => sanitizeCatalogImageUrl(dish.imageUrl));
@@ -86,15 +86,21 @@ export function MoreLikeThisRail({
           />
         ) : null}
         <View style={{ gap: spacing[1], padding: spacing[3] }}>
-          <AppText variant="bodyBold" numberOfLines={1}>
+          <AppText variant="bodyBold" numberOfLines={1} ellipsizeMode="tail">
             {heading}
           </AppText>
-          {detail ? (
-            <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-              {detail}
-            </AppText>
-          ) : null}
-          <View style={{ flexDirection: "row", gap: spacing[2] }}>
+          <AppText
+            variant="bodySmall"
+            tone="secondary"
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            style={{ minHeight: typography.bodySmall.lineHeight }}
+          >
+            {detail || " "}
+          </AppText>
+          <View
+            style={{ flexDirection: "row", gap: spacing[2], minHeight: 22, alignItems: "center" }}
+          >
             {price ? (
               <AppText variant="price" style={[PRICE_FONT, { color: palette.text }]}>
                 {price}
@@ -113,7 +119,7 @@ export function MoreLikeThisRail({
   return (
     <View style={{ gap: spacing[2] }} testID={testID}>
       <View style={{ gap: spacing[1] }}>
-        <AppText variant="h2" accessibilityRole="header" numberOfLines={2}>
+        <AppText variant="h2" accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
           {title}
         </AppText>
         {subtitle ? (
@@ -127,6 +133,8 @@ export function MoreLikeThisRail({
         initialCount={8}
         getItemKey={(item) => item.id}
         resetKey={title}
+        wrapAround
+        wrapDividerLabel="Start"
         style={{ marginHorizontal: -spacing[4] }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
         {...railSnapProps(resolvedWidth, spacing[3])}

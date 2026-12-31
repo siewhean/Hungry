@@ -1,0 +1,14 @@
+{
+  "version": "20261225060000",
+  "name": "20261225060000_home_catalog_evidence_and_recall",
+  "result": "pass",
+  "rehearsed_at": "2026-12-25T07:57:25Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "6e80b1c65482ce79c20ac84be4f2b56858ec617e",
+  "up_sha256": "be79cdff927f2ec839fba9f9dbb0fc16d54a4c4d15f6ec5c30a8e42405a8c9e3",
+  "down_sha256": "3faf50637ca4a21f14577aaab5c4ae01f65bf5dcfb9d6186cdcbc05a05004218",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/home_catalog_evidence.sql"]
+}

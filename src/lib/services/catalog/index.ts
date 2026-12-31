@@ -13,7 +13,7 @@ import {
   RequestAbortedError,
   throwIfRequestAborted,
 } from "@/lib/services/requestAborted";
-import { shareAbortableInFlight, shareInFlight } from "@/lib/services/supabase/shareInFlight";
+import { shareAbortableInFlight } from "@/lib/services/supabase/shareInFlight";
 import {
   sanitizeCatalogCardImageUrl,
   sanitizeCatalogMediaUrl,
@@ -1202,6 +1202,19 @@ export const catalogRawService = {
     );
   },
 
+  peekDishes(request: CatalogPageRequest): CatalogPage<CatalogRawDishCard> | null {
+    const args = withFoodKeywords(normaliseRequest(request), request);
+    return readCache<CatalogPage<CatalogRawDishCard>>(pageCache, catalogRequestKey("dishes", args));
+  },
+
+  peekVenues(request: CatalogPageRequest): CatalogPage<CatalogRawVenueCard> | null {
+    const args = withFoodKeywords(normaliseRequest(request), request);
+    return readCache<CatalogPage<CatalogRawVenueCard>>(
+      pageCache,
+      catalogRequestKey("venues", args),
+    );
+  },
+
   async listDishes(
     request: CatalogPageRequest,
     options: CatalogReadOptions = {},
@@ -1216,6 +1229,12 @@ export const catalogRawService = {
         const page = mapPage(await callRawRpc("catalog_raw_dishes_page", args, signal), (item) =>
           mapDishCard(item, "catalog_raw_dishes_page"),
         );
+        // Skip the serial taste-vector batch RTT when the backend already embedded inline vectors
+        // or for plain nearby Home browse rails where distance ordering does not wait on taste vectors.
+        const hasInlineVectors = page.items.some((item) => item.tasteVector !== undefined);
+        const skipHydration =
+          hasInlineVectors || (!request.query?.trim() && (request.sort ?? "quality") === "nearby");
+        if (skipHydration) return page;
         const hydratedItems = await hydrateDishTasteVectors(page.items, signal);
         return hydratedItems === page.items ? page : { ...page, items: hydratedItems };
       },
@@ -1242,7 +1261,7 @@ export const catalogRawService = {
   },
 
   /** Typeahead for Search home; under two characters it returns popular food types. */
-  async suggest(prefix: string): Promise<CatalogSuggestion[]> {
+  async suggest(prefix: string, options: CatalogReadOptions = {}): Promise<CatalogSuggestion[]> {
     const trimmed = prefix.trim().slice(0, 64);
     const args = {
       p_prefix: trimmed.length >= CATALOG_SUGGEST_MIN_CHARS ? trimmed : null,
@@ -1252,10 +1271,15 @@ export const catalogRawService = {
     const cached = readCache<CatalogSuggestion[]>(suggestCache, key);
     if (cached) return cached;
     // A press-in, a fast typist and the screen can ask for the same text at once: one request.
-    return shareInFlight(getSupabaseClient(), key, async () => {
-      const items = mapSuggestions(await callRawRpc("catalog_suggest", args));
-      return writeCache(suggestCache, key, items, PAGE_TTL_MS);
-    });
+    return shareAbortableInFlight(
+      getSupabaseClient(),
+      key,
+      async (signal) => {
+        const items = mapSuggestions(await callRawRpc("catalog_suggest", args, signal));
+        return writeCache(suggestCache, key, items, PAGE_TTL_MS);
+      },
+      options.signal,
+    );
   },
 
   /** Malls, hawker centres and food courts by name and/or position. */

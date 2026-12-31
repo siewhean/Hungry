@@ -110,9 +110,11 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
                     borderColor: active ? palette.orange : palette.border,
                     borderRadius: radii.pill,
                     borderWidth: 1,
+                    justifyContent: "center",
+                    minHeight: 44,
                     opacity: pressed ? 0.85 : 1,
                     paddingHorizontal: spacing[3],
-                    paddingVertical: spacing[1.5],
+                    paddingVertical: spacing[2],
                   })}
                 >
                   <AppText
@@ -169,8 +171,52 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
                 borderColor: palette.border,
                 borderRadius: radii.pill,
                 borderWidth: 1,
+                justifyContent: "center",
+                minHeight: 44,
                 paddingHorizontal: spacing[3],
-                paddingVertical: spacing[1.5],
+                paddingVertical: spacing[2],
+              })}
+            >
+              <AppText variant="micro" style={{ fontWeight: "600" }}>
+                {opt.label}
+              </AppText>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      <View style={{ gap: spacing[2] }}>
+        <AppText variant="bodySmallBold">Why not this dish?</AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1.5] }}>
+          {(
+            [
+              { reason: "too_expensive", label: "Too expensive" },
+              { reason: "too_far", label: "Too far" },
+              { reason: "not_hungry_for_this", label: "Not feeling this meal" },
+              { reason: "already_eaten_recently", label: "Already eaten recently" },
+              { reason: "cuisine", label: "Don't like this cuisine" },
+              { reason: "dietary", label: "Dietary restriction" },
+            ] as const
+          ).map((opt) => (
+            <Pressable
+              key={opt.reason}
+              testID={`dislike-reason-${opt.reason}`}
+              accessibilityRole="button"
+              onPress={() =>
+                onSelectFeedback({
+                  action: "dislike",
+                  reason: opt.reason,
+                })
+              }
+              style={({ pressed }) => ({
+                backgroundColor: pressed ? palette.border : palette.bgSoft,
+                borderColor: palette.border,
+                borderRadius: radii.pill,
+                borderWidth: 1,
+                justifyContent: "center",
+                minHeight: 44,
+                paddingHorizontal: spacing[3],
+                paddingVertical: spacing[2],
               })}
             >
               <AppText variant="micro" style={{ fontWeight: "600" }}>
@@ -197,7 +243,7 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
           testID="dislike-snooze"
         />
         <Button
-          label="Hide this dish"
+          label="Something else (hide this dish)"
           size="sm"
           variant="ghost"
           onPress={() => onSelectFeedback({ action: "dislike", reason: "general" })}

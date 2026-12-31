@@ -1,0 +1,23 @@
+{
+  "version": "20261226060000",
+  "name": "20261226060000_catalog_sg_search_and_budget_speed",
+  "result": "pass",
+  "rehearsed_at": "2026-12-26T07:49:54Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "549d88d352c4e8fbe54ba0d288d35fd97020a391e517907466809d7e547acf28",
+  "down_sha256": "e3582f0bcaf0c369f2da492ec8184a5111ec3f4dc58a42869d87d29d23a1f71c",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/catalog_sg_search_and_budget_speed.sql"
+  ]
+}

@@ -593,7 +593,41 @@ export interface DiscoveryLocationFeedRequest {
   deferEnrichment?: boolean;
 }
 
+export interface TopPicksNearbyRequest {
+  lat: number;
+  lng: number;
+  radiusMeters?: number;
+  mealSlot: "breakfast" | "lunch" | "dinner" | "supper";
+  dietaryFlags?: DietaryFlag[];
+  maxPrice?: number;
+  excludeDishIds?: string[];
+  perStallLimit?: number;
+  limit?: number;
+}
+
+export interface FeaturedStallsNearbyRequest {
+  lat: number;
+  lng: number;
+  radiusMeters?: number;
+  dietaryFlags?: DietaryFlag[];
+  stallLimit?: number;
+  dishesPerStall?: number;
+  /** Already-rendered venue IDs excluded before KNN candidate slicing for stateless pagination. */
+  excludeVenueIds?: string[];
+}
+
+export interface FeaturedStallsNearbyResult {
+  venues: VenueSummary[];
+  dishesByVenueId: Record<string, DishDetail[]>;
+  /** True when the client fell back to the pre-migration 6-arg RPC capped at 5 km / 24 stalls. */
+  compatibilityFallbackCapped?: boolean;
+  /** Number of distinct venues returned by the RPC before client filtering. */
+  rawVenueCount?: number;
+}
+
 export interface DiscoveryLocationFeed {
+  /** Only these feed rows returned current menu availability. */
+  availabilityCheckedIds?: string[];
   venues: VenueSummary[];
   results: SearchResult[];
   /** True when the live read failed and these rows come from the local cache. */
@@ -769,9 +803,16 @@ export interface DishDisplayFacts {
   tasteVerified: boolean;
 }
 
+export interface StallRefinementItem extends Pick<VenueSummary, "id" | "name" | "unitNumber"> {
+  imageUrl?: string;
+  logoUrl?: string;
+  rating?: number;
+  spreadImageUrls?: string[];
+}
+
 export interface StallRefinements {
-  neighbors: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
-  startHere: Pick<VenueSummary, "id" | "name" | "unitNumber">[];
+  neighbors: StallRefinementItem[];
+  startHere: StallRefinementItem[];
   soldOutUntil?: string;
   cleaningUntil?: string;
 }
@@ -1304,6 +1345,10 @@ export interface HungryService {
     listDiscoveryFeedByLocation(
       request: DiscoveryLocationFeedRequest,
     ): Promise<DiscoveryLocationFeed | undefined>;
+    listTopPicksNearby?(request: TopPicksNearbyRequest): Promise<DiscoveryLocationFeed | undefined>;
+    listFeaturedStallsNearby?(
+      request: FeaturedStallsNearbyRequest,
+    ): Promise<FeaturedStallsNearbyResult | undefined>;
     enrichDiscoveryFeed?(feed: DiscoveryLocationFeed): Promise<DiscoveryLocationFeed>;
     searchVenuesByLocation(
       request: VenueLocationSearchRequest,

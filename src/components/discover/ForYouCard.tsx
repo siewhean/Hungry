@@ -31,7 +31,8 @@ export function ForYouCard({
   width,
   measureCatalogPaint,
 }: ForYouCardProps) {
-  const { colorScheme, componentRadii, palette, radii, shadows, spacing } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, radii, shadows, spacing, typography } =
+    useHungryTheme();
   const railPress = useRailPress({ onPress });
   const { dish } = pick;
   const paint = useCatalogHomeCardVisibility(Boolean(measureCatalogPaint) && dish.price > 0);
@@ -115,7 +116,12 @@ export function ForYouCard({
         style={{ gap: width ? spacing[1.5] : spacing[2], padding: width ? spacing[3] : spacing[4] }}
       >
         {width ? (
-          <AppText variant="bodyBold" numberOfLines={2}>
+          <AppText
+            variant="bodyBold"
+            numberOfLines={2}
+            ellipsizeMode="tail"
+            style={{ minHeight: typography.bodyBold.lineHeight * 2 }}
+          >
             {dish.name}
           </AppText>
         ) : (
@@ -135,48 +141,47 @@ export function ForYouCard({
             {dish.unitNumber ? ` · ${dish.unitNumber}` : ""}
           </AppText>
         </View>
-        {dish.reviewCount > 0 || Boolean(dish.savedCount) || (Boolean(width) && dish.price > 0) ? (
-          <View
-            style={{
-              alignItems: "center",
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: spacing[2],
-            }}
-          >
-            {width && dish.price > 0 ? (
-              <NumericText value={`S$${dish.price.toFixed(2)}`} variant="bodySmallBold" />
-            ) : null}
-            {dish.reviewCount > 0 ? (
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol
-                  name="star.fill"
-                  fallback={Star}
-                  filled
-                  size={15}
-                  color={palette.starStroke}
-                />
-                <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
-                <AppText variant="bodySmall" tone="secondary">
-                  ({dish.reviewCount})
-                </AppText>
-              </View>
-            ) : null}
-            {dish.savedCount ? (
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <AppSymbol
-                  name="bookmark"
-                  fallback={Bookmark}
-                  size={14}
-                  color={palette.textSecondary}
-                />
-                <AppText variant="bodySmall" tone="secondary">
-                  {dish.savedCount} saved
-                </AppText>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
+        <View
+          style={{
+            alignItems: "center",
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: spacing[2],
+            minHeight: width ? typography.bodySmallBold.lineHeight : undefined,
+          }}
+        >
+          {width && dish.price > 0 ? (
+            <NumericText value={`S$${dish.price.toFixed(2)}`} variant="bodySmallBold" />
+          ) : null}
+          {dish.reviewCount > 0 ? (
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+              <AppSymbol
+                name="star.fill"
+                fallback={Star}
+                filled
+                size={15}
+                color={palette.starStroke}
+              />
+              <AppText variant="bodySmallBold">{dish.rating.toFixed(1)}</AppText>
+              <AppText variant="bodySmall" tone="secondary">
+                ({dish.reviewCount})
+              </AppText>
+            </View>
+          ) : null}
+          {dish.savedCount ? (
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+              <AppSymbol
+                name="bookmark"
+                fallback={Bookmark}
+                size={14}
+                color={palette.textSecondary}
+              />
+              <AppText variant="bodySmall" tone="secondary">
+                {dish.savedCount} saved
+              </AppText>
+            </View>
+          ) : null}
+        </View>
         <View
           style={{
             alignSelf: "flex-start",

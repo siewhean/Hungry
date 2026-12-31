@@ -59,11 +59,11 @@ export function LoopingRow({
   const offset = useRef(new Animated.Value(0)).current;
   const offsetValueRef = useRef(0);
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
-  const canLoop = contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion && isFocused;
+  const canLoop = contentWidth > 0 && viewportWidth > 0 && !reduceMotion && isFocused;
   const cycleWidth = contentWidth + gap;
   const additionalCopies =
-    contentWidth > viewportWidth && viewportWidth > 0 && !reduceMotion
-      ? Math.ceil(viewportWidth / cycleWidth)
+    contentWidth > 0 && viewportWidth > 0 && !reduceMotion && cycleWidth > 0
+      ? Math.max(2, Math.ceil(viewportWidth / cycleWidth) + 1)
       : 0;
 
   useEffect(() => {

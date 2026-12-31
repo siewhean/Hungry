@@ -6,6 +6,7 @@ import test, { afterEach } from "node:test";
 import { buildBrowseRequest, normalizeQuery } from "./browseGrid";
 import { parseFilterIds } from "./browseFilters";
 import { parseSearchQuery } from "./queryParser";
+import { applySingaporeSearchScope, parseSingaporeSearchScope } from "./singaporeSearchScope";
 import { buildOpeningResultsRequest, prefetchOpeningResults } from "./resultsPrefetch";
 import type { CatalogPageRequest } from "@/lib/services/catalog";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
@@ -15,18 +16,23 @@ const at = { latitude: 1.34, longitude: 103.709 };
 /** What the results page sends when it opens for `text` with `category` (its first load). */
 function resultsPageOpening(text: string, category?: string): CatalogPageRequest {
   const parsed = parseSearchQuery(normalizeQuery(text));
-  return buildBrowseRequest({
-    query: parsed.text,
-    filters: parseFilterIds(category),
-    sort: "relevance",
-    coordinate: at,
-    cursor: undefined,
-    releaseId: undefined,
-    buildingId: undefined,
-    parsed: { dietary: parsed.dietary, maxPrice: parsed.maxPrice },
-    foodTypes: [],
-    mood: undefined,
-  });
+  const singaporeScope = parseSingaporeSearchScope(parsed.text);
+  return applySingaporeSearchScope(
+    buildBrowseRequest({
+      query: singaporeScope.terms,
+      filters: parseFilterIds(category),
+      sort: "relevance",
+      coordinate: at,
+      cursor: undefined,
+      releaseId: undefined,
+      buildingId: undefined,
+      parsed: { dietary: parsed.dietary, maxPrice: parsed.maxPrice },
+      foodTypes: [],
+      mood: undefined,
+    }),
+    singaporeScope,
+    false,
+  );
 }
 
 test("the typeahead asks for exactly the results page's first page", () => {
@@ -34,6 +40,8 @@ test("the typeahead asks for exactly the results page's first page", () => {
     ["laksa", undefined],
     ["  chicken   rice ", undefined],
     ["halal laksa under $5", undefined],
+    ["laksa in jurong west", undefined],
+    ["chicken rice #01-12", undefined],
     ["mee pok", "Noodles"],
     ["prata", "Halal"],
   ] as const) {

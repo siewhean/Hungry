@@ -15,6 +15,7 @@ import Constants from "expo-constants";
 
 import type { MainTabParamList, RootStackParamList } from "@/app/navigation/navigationTypes";
 import { onboardingEntryRoute } from "@/app/navigation/onboardingEntry";
+import { hasFreshHydratedDiscoverSnapshot } from "@/features/discover/discoverSnapshotCache";
 import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
 import { warmReviewFeed as warmLocalReviewFeed } from "@/features/review/warmReviewFeed";
 import { warmReviewFeed } from "@/features/review/reviewFeedCache";
@@ -200,7 +201,10 @@ export function SplashScreen({ navigation }: Props) {
       return;
     }
 
-    const remaining = Math.max(0, motion.splashTotal - (Date.now() - mountedAt));
+    // Skip the artificial 600 ms hold when cached Home results are already ready on launch.
+    const remaining = hasFreshHydratedDiscoverSnapshot()
+      ? 0
+      : Math.max(0, motion.splashTotal - (Date.now() - mountedAt));
     const timer = setTimeout(() => {
       if (!isAuthenticated && useSessionStore.getState().isGuestBrowsing) {
         dismissMerchantModeRestore();

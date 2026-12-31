@@ -8,7 +8,7 @@ import {
   useRef,
   type RefObject,
 } from "react";
-import type { ScrollView, View } from "react-native";
+import type { FlatList, ScrollView, View } from "react-native";
 
 import { catalogNow, recordCatalogPaint } from "@/lib/monitoring/catalogPerformance";
 import type { CatalogReadFailure } from "@/lib/services/catalogReads";
@@ -37,7 +37,7 @@ export function useCatalogHomeVisibility({
 }: {
   focused: boolean;
   scope: string;
-  viewport: RefObject<ScrollView | null>;
+  viewport: RefObject<ScrollView | FlatList<any> | null>;
   stale: boolean;
   terminal?: CatalogReadFailure | "empty";
 }): Observer {
@@ -51,7 +51,10 @@ export function useCatalogHomeVisibility({
   const inspectSafely = useCallback(() => {
     const live = attempt.current;
     if (!live || (live.actionable && live.image) || candidates.current.size === 0) return;
-    viewport.current?.getNativeScrollRef?.()?.measureInWindow?.((left, top, width, height) => {
+    const nativeRef = viewport.current?.getNativeScrollRef?.() as
+      | { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void }
+      | undefined;
+    nativeRef?.measureInWindow?.((left, top, width, height) => {
       if (attempt.current !== live || width <= 0 || height <= 0) return;
       for (const node of candidates.current.keys()) {
         node.measureInWindow?.((x, y, nodeWidth, nodeHeight) => {

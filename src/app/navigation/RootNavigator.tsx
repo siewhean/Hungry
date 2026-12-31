@@ -18,6 +18,7 @@ import { OnboardingStack } from "@/app/screens/onboarding/OnboardingStack";
 import { PointsScoreBar } from "@/components/leaderboard/PointsScoreBar";
 import { CostumeUnlockModal } from "@/components/mascot/CostumeUnlockModal";
 import { FloatingToast } from "@/components/ui";
+import { ConnectivityToastHost } from "@/components/ui/ConnectivityToastHost";
 import { trackScreen } from "@/features/feedback/screenTracking";
 import { UserProfileScreen } from "@/app/screens/profile/UserProfileScreen";
 
@@ -1035,6 +1036,7 @@ export function RootNavigator({ theme }: { theme: Theme }) {
         />
       ) : null}
       <FloatingToast />
+      <ConnectivityToastHost />
       <CredEarnedToastHost />
       {FEATURE_FLAGS.foodPortfolioEnabled ? (
         <PointsScoreBar onOpenLeaderboard={() => navigationRef.navigate("Leaderboard")} />

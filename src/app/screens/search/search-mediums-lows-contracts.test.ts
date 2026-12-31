@@ -109,7 +109,7 @@ test("M2/M3/M5/M6/M10/L8/L10/L12: the results grid", () => {
   const grid = read("src/app/screens/search/SearchResultsScreen.tsx");
   // M2: stale results are dimmed with a progress indicator and the list returns to the top.
   assert.match(grid, /const isRefreshing = isLoading && items\.length > 0/);
-  assert.match(grid, /opacity: isRefreshing \? 0\.45 : 1/);
+  assert.match(grid, /opacity: isRefreshing && !supplementalSearch \? 0\.45 : 1/);
   assert.match(grid, /listRef\.current\?\.scrollToOffset\(\{ offset: 0, animated: false \}\)/);
   // M3: chips combine (in the Filters sheet, where the selected ones also show in the header),
   // with a sort sheet and a count line.
@@ -241,7 +241,10 @@ test("SR4 re-audit: Search home fits a 320 screen and a failed featured photo sh
   const source = read("src/app/screens/search/DishSearchScreen.tsx");
   // A web <input> keeps its default width unless it may shrink; at 320 it pushed the page 21pt sideways.
   assert.match(source, /<View style=\{\{ flex: 1, minWidth: 0 \}\}>\s*<Input/);
-  assert.match(source, /style=\{\{ minHeight: 48, minWidth: 0, paddingVertical: 0 \}\}/);
+  assert.match(
+    source,
+    /style=\{\{ minHeight: 36, minWidth: 0, paddingVertical: spacing\[1\], textAlignVertical: "center" \}\}/,
+  );
   assert.match(source, /<SearchResultRow/);
   assert.match(
     read("src/components/search/SearchResultRow.tsx"),

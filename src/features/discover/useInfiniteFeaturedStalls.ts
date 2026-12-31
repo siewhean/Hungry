@@ -1,0 +1,565 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  canonicalFeaturedBrandKey,
+  selectTopPhotoRichStalls,
+  STALL_SPOTLIGHT_MAX_DISHES,
+  type StallSpotlightItem,
+} from "@/features/discover/stallSpotlight";
+import {
+  DISTANCE_RINGS_METERS,
+  ENDLESS_ERROR_RETRY_COOLDOWN_MS,
+  formatRingDividerLabel,
+} from "@/features/discover/useEndlessDishRail";
+import type { PreferenceStateV3 } from "@/lib/ai/preferenceEngineV3";
+import { reportError } from "@/lib/monitoring/reportError";
+import { getHungryService } from "@/lib/services/serviceProvider";
+import type { Coordinate, DietaryFlag, UserProfile } from "@/types/domain";
+
+export const FEATURED_BATCH_SIZE = 10;
+export const FEATURED_RINGS_METERS = DISTANCE_RINGS_METERS;
+export const MAX_REQUESTS_PER_RING = 3;
+export const MAX_RECOVERY_FETCHES = 2;
+export const MAX_AUTO_CONTINUATIONS = 3;
+
+export interface FeaturedBatch {
+  ringMeters: number;
+  bannerLabel?: string;
+  items: StallSpotlightItem[];
+}
+
+export interface FeaturedFeedEntry {
+  item: StallSpotlightItem;
+  distanceBanner?: string;
+}
+
+type ReserveEntry = {
+  item: StallSpotlightItem;
+  ringMeters: number;
+};
+
+type InfiniteState = {
+  key: string;
+  batches: FeaturedBatch[];
+  reserveItems: ReserveEntry[];
+  loadedVenueIds: string[];
+  loadedBrands: string[];
+  retiredVenueIds: string[];
+  ringIndex: number;
+  ringRequestsUsed: number;
+  recoveryFetchesUsed: number;
+  fallbackCapped: boolean;
+  lastRequestFailed: boolean;
+  done: boolean;
+  lastErrorAt?: number;
+};
+
+function normalizeBrandKey(name: string): string {
+  return canonicalFeaturedBrandKey(name);
+}
+
+function emptyState(key: string): InfiniteState {
+  return {
+    key,
+    batches: [],
+    reserveItems: [],
+    loadedVenueIds: [],
+    loadedBrands: [],
+    retiredVenueIds: [],
+    ringIndex: 0,
+    ringRequestsUsed: 0,
+    recoveryFetchesUsed: 0,
+    fallbackCapped: false,
+    lastRequestFailed: false,
+    done: false,
+  };
+}
+
+function computeBannerLabel(
+  prevBatchRing: number | undefined,
+  nextRing: number,
+): string | undefined {
+  if (prevBatchRing === undefined || nextRing <= prevBatchRing) return undefined;
+  return formatRingDividerLabel(prevBatchRing, nextRing).replace(
+    "Further out",
+    "More featured stalls",
+  );
+}
+
+/**
+ * Paginated, immutable-batch Featured Stalls loader for the interleaved Home feed.
+ *
+ * - Keeps eligible overflow past `batchSize` in `reserveItems` (deduping brands BEFORE truncating)
+ *   so zero eligible stalls are lost across pages.
+ * - Continues fetching within the current radius ring up to `MAX_REQUESTS_PER_RING` (with a
+ *   monotonic progress guard) before stepping outward (`3 -> 6 -> 12 -> 25 km`).
+ * - Stops cleanly when a pre-migration 6-arg RPC fallback caps results at 5 km / 24 stalls.
+ * - Guards against stale in-flight responses via `requestSeqRef` + `requestKey` and clears all
+ *   reserves whenever location, dietary preferences, account, or refresh epoch changes.
+ * - Distinguishes network failures (`error: true`, `hasMore: true`) from empty responses.
+ * - Supports in-place swapping (`replaceUnusableStall`) when a displayed card drops below 5 photos.
+ */
+export function useInfiniteFeaturedStalls({
+  enabled,
+  isOffline = false,
+  isSupabaseDataSource,
+  feedKey,
+  gps,
+  dietaryPreferences,
+  omitDistance = false,
+  profile,
+  preferenceState,
+  refreshEpoch = 0,
+  batchSize = FEATURED_BATCH_SIZE,
+}: {
+  enabled: boolean;
+  /** Pauses new network fetches while preserving already-loaded Featured cards on screen. */
+  isOffline?: boolean;
+  isSupabaseDataSource: boolean;
+  feedKey: string;
+  gps?: Coordinate;
+  dietaryPreferences: readonly DietaryFlag[];
+  omitDistance?: boolean;
+  profile?: UserProfile;
+  preferenceState?: PreferenceStateV3;
+  refreshEpoch?: number;
+  batchSize?: number;
+}) {
+  const dietaryKey = [...dietaryPreferences].sort().join(",");
+  const coordKey = gps
+    ? `${Math.round(gps.latitude * 1000) / 1000}:${Math.round(gps.longitude * 1000) / 1000}`
+    : "none";
+  const requestKey =
+    enabled && isSupabaseDataSource && gps
+      ? JSON.stringify([profile?.id ?? "", feedKey, coordKey, dietaryKey, batchSize, refreshEpoch])
+      : null;
+
+  const [state, setState] = useState<InfiniteState | null>(null);
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [initialLoadedKey, setInitialLoadedKey] = useState<string | null>(null);
+  const inFlight = useRef<{ key: string; seq: number } | null>(null);
+  const requestSeqRef = useRef(0);
+  const activeKeyRef = useRef<string | null>(requestKey);
+  const stateRef = useRef(state);
+  const inputsRef = useRef({
+    gps,
+    dietaryKey,
+    omitDistance,
+    profile,
+    preferenceState,
+    batchSize,
+    isOffline,
+  });
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+  useEffect(() => {
+    inputsRef.current = {
+      gps,
+      dietaryKey,
+      omitDistance,
+      profile,
+      preferenceState,
+      batchSize,
+      isOffline,
+    };
+  }, [batchSize, dietaryKey, gps, isOffline, omitDistance, preferenceState, profile]);
+  useEffect(() => {
+    activeKeyRef.current = requestKey;
+    inFlight.current = null;
+    requestSeqRef.current += 1;
+  }, [requestKey]);
+
+  const fetchNextBatch = useCallback(
+    (isInitial: boolean, autoContinuations = 0, forceRetry = false) => {
+      const {
+        gps: coord,
+        dietaryKey: dKey,
+        omitDistance: noDist,
+        profile: prof,
+        preferenceState: pref,
+        batchSize: limit,
+        isOffline: offline,
+      } = inputsRef.current;
+      if (!requestKey || !coord) return;
+      if (offline) return;
+      if (inFlight.current && inFlight.current.key === requestKey) return;
+
+      const prior = stateRef.current?.key === requestKey ? stateRef.current : undefined;
+      if (prior?.done) return;
+
+      // Serve overflow from reserveItems before issuing another network request.
+      if (!isInitial && prior && prior.reserveItems.length >= limit) {
+        const take = prior.reserveItems.slice(0, limit);
+        const rest = prior.reserveItems.slice(limit);
+        const prevBatchRing =
+          prior.batches.length > 0 ? prior.batches[prior.batches.length - 1].ringMeters : undefined;
+        const firstRing = take[0].ringMeters;
+        const bannerLabel = computeBannerLabel(prevBatchRing, firstRing);
+        const next: InfiniteState = {
+          ...prior,
+          batches: [
+            ...prior.batches,
+            { ringMeters: firstRing, bannerLabel, items: take.map((r) => r.item) },
+          ],
+          reserveItems: rest,
+          done: prior.fallbackCapped && rest.length === 0 ? true : prior.done,
+          lastRequestFailed: false,
+        };
+        stateRef.current = next;
+        setState(next);
+        return;
+      }
+
+      if (
+        !isInitial &&
+        !forceRetry &&
+        prior?.lastErrorAt !== undefined &&
+        Date.now() - prior.lastErrorAt < ENDLESS_ERROR_RETRY_COOLDOWN_MS
+      ) {
+        return;
+      }
+
+      const listFeaturedStallsNearby = getHungryService().discovery.listFeaturedStallsNearby;
+      if (!listFeaturedStallsNearby) {
+        const next = { ...emptyState(requestKey), done: true };
+        stateRef.current = next;
+        setState(next);
+        setInitialLoadedKey(requestKey);
+        return;
+      }
+
+      const ringIndex = prior?.ringIndex ?? 0;
+      const radiusMeters =
+        FEATURED_RINGS_METERS[Math.min(ringIndex, FEATURED_RINGS_METERS.length - 1)];
+      const activeFlags = dKey ? (dKey.split(",") as DietaryFlag[]) : [];
+      const excludeVenueIds = prior?.loadedVenueIds ?? [];
+      const requestedStallLimit = isInitial
+        ? Math.min(Math.max(limit, 6), 10)
+        : Math.max(limit * 2, 12);
+
+      const seq = (requestSeqRef.current += 1);
+      inFlight.current = { key: requestKey, seq };
+      setLoadingKey(requestKey);
+
+      void listFeaturedStallsNearby({
+        lat: coord.latitude,
+        lng: coord.longitude,
+        radiusMeters,
+        dietaryFlags: activeFlags,
+        stallLimit: requestedStallLimit,
+        dishesPerStall: isInitial ? 8 : STALL_SPOTLIGHT_MAX_DISHES,
+        ...(excludeVenueIds.length > 0 ? { excludeVenueIds } : {}),
+      })
+        .then((result) => {
+          if (
+            activeKeyRef.current !== requestKey ||
+            inFlight.current?.seq !== seq ||
+            inFlight.current?.key !== requestKey
+          ) {
+            return;
+          }
+
+          let shouldContinue = false;
+          const prevState = stateRef.current;
+          const base: InfiniteState =
+            prevState?.key === requestKey ? prevState : emptyState(requestKey);
+
+          if (!result) {
+            const next: InfiniteState = {
+              ...base,
+              lastRequestFailed: true,
+              lastErrorAt: Date.now(),
+              done: false,
+            };
+            stateRef.current = next;
+            setState(next);
+            return;
+          }
+
+          const seenVenueIds = new Set([...base.loadedVenueIds, ...base.retiredVenueIds]);
+          const seenBrands = new Set(base.loadedBrands);
+          const rawVenues = result.venues;
+          const rawNewVenues = rawVenues.filter((v) => !seenVenueIds.has(v.id));
+          const rawNewVenueIds = rawNewVenues.map((v) => v.id);
+          const nextExcludeIds = [...base.loadedVenueIds, ...rawNewVenueIds];
+          const reportedRawCount = result.rawVenueCount ?? rawVenues.length;
+
+          // Rank and dedupe brands BEFORE truncating to batchSize so overflow is kept in reserve.
+          const allQualified = selectTopPhotoRichStalls({
+            venues: rawNewVenues,
+            dishesByVenueId: result.dishesByVenueId,
+            dietaryPreferences: activeFlags,
+            omitDistance: noDist,
+            limit: Math.max(rawNewVenues.length, limit),
+            profile: prof,
+            preferenceState: pref,
+            recentlyShownVenueIds: base.loadedVenueIds,
+          });
+
+          const freshUnique: StallSpotlightItem[] = [];
+          const freshBrandKeys: string[] = [];
+          for (const candidate of allQualified) {
+            const bk = normalizeBrandKey(candidate.venue.name);
+            if (seenBrands.has(bk)) continue;
+            seenBrands.add(bk);
+            freshBrandKeys.push(bk);
+            freshUnique.push(candidate);
+          }
+
+          const nextBrands = [...base.loadedBrands, ...freshBrandKeys];
+          const pooled: ReserveEntry[] = [
+            ...base.reserveItems,
+            ...freshUnique.map((item) => ({ item, ringMeters: radiusMeters })),
+          ];
+
+          const fallbackCapped = Boolean(base.fallbackCapped || result.compatibilityFallbackCapped);
+          const nextRingRequestsUsed = base.ringRequestsUsed + 1;
+          const madeProgress = rawNewVenueIds.length > 0;
+          const ringExhausted =
+            rawVenues.length === 0 ||
+            !madeProgress ||
+            reportedRawCount < requestedStallLimit ||
+            nextRingRequestsUsed >= MAX_REQUESTS_PER_RING;
+
+          let nextRingIndex = base.ringIndex;
+          let finalRingRequestsUsed = nextRingRequestsUsed;
+          let done = false;
+          if (fallbackCapped) {
+            // Pre-migration 6-arg RPC caps results at 5 km / 24 stalls; never loop across rings.
+            done = true;
+          } else if (ringExhausted) {
+            if (base.ringIndex + 1 < FEATURED_RINGS_METERS.length) {
+              nextRingIndex = base.ringIndex + 1;
+              finalRingRequestsUsed = 0;
+            } else {
+              done = true;
+            }
+          }
+
+          // Emit a batch if we filled up from pool OR hit done/ring exhaustion with partial items.
+          const shouldEmitBatch =
+            pooled.length > 0 &&
+            (pooled.length >= limit || isInitial || freshUnique.length > 0 || done);
+
+          let nextBatches = base.batches;
+          let nextReserve = pooled;
+          if (shouldEmitBatch) {
+            const take = pooled.slice(0, limit);
+            nextReserve = pooled.slice(limit);
+            const prevBatchRing =
+              base.batches.length > 0
+                ? base.batches[base.batches.length - 1].ringMeters
+                : undefined;
+            const firstRing = take[0].ringMeters;
+            const bannerLabel = computeBannerLabel(prevBatchRing, firstRing);
+            nextBatches = [
+              ...base.batches,
+              { ringMeters: firstRing, bannerLabel, items: take.map((r) => r.item) },
+            ];
+          }
+
+          const hasMore = !(done && nextReserve.length === 0);
+          const emittedNothing = nextBatches.length === base.batches.length;
+          if (
+            emittedNothing &&
+            !done &&
+            !fallbackCapped &&
+            autoContinuations < MAX_AUTO_CONTINUATIONS
+          ) {
+            shouldContinue = true;
+          }
+
+          const next: InfiniteState = {
+            ...base,
+            batches: nextBatches,
+            reserveItems: nextReserve,
+            loadedVenueIds: nextExcludeIds,
+            loadedBrands: nextBrands,
+            ringIndex: nextRingIndex,
+            ringRequestsUsed: finalRingRequestsUsed,
+            fallbackCapped,
+            lastRequestFailed: false,
+            lastErrorAt: undefined,
+            done: !hasMore,
+          };
+          stateRef.current = next;
+          setState(next);
+
+          if (shouldContinue) {
+            // Release inFlight slot for this seq before kicking off the bounded continuation.
+            inFlight.current = null;
+            fetchNextBatch(isInitial, autoContinuations + 1, false);
+          }
+        })
+        .catch((error: unknown) => {
+          reportError(error, { surface: "discover_home_infinite_featured" });
+          if (
+            activeKeyRef.current !== requestKey ||
+            inFlight.current?.seq !== seq ||
+            inFlight.current?.key !== requestKey
+          ) {
+            return;
+          }
+          const prevState = stateRef.current;
+          const base: InfiniteState =
+            prevState?.key === requestKey ? prevState : emptyState(requestKey);
+          const next: InfiniteState = {
+            ...base,
+            lastRequestFailed: true,
+            lastErrorAt: Date.now(),
+            done: false,
+          };
+          stateRef.current = next;
+          setState(next);
+        })
+        .finally(() => {
+          if (inFlight.current?.seq === seq && inFlight.current?.key === requestKey) {
+            inFlight.current = null;
+            setLoadingKey(null);
+            setInitialLoadedKey(requestKey);
+          } else if (activeKeyRef.current === requestKey && inFlight.current === null) {
+            setLoadingKey(null);
+            setInitialLoadedKey(requestKey);
+          }
+        });
+    },
+    [requestKey],
+  );
+
+  // Kick off the first batch whenever scope/location/dietary changes (unless offline).
+  useEffect(() => {
+    if (!requestKey || isOffline) return;
+    if (stateRef.current?.key === requestKey) return;
+    fetchNextBatch(true);
+  }, [fetchNextBatch, isOffline, requestKey]);
+
+  const loadMore = useCallback(() => {
+    fetchNextBatch(false, 0, false);
+  }, [fetchNextBatch]);
+
+  const retry = useCallback(() => {
+    fetchNextBatch(stateRef.current?.key !== requestKey, 0, true);
+  }, [fetchNextBatch, requestKey]);
+
+  const replaceUnusableStall = useCallback(
+    (venueId: string) => {
+      if (!requestKey || !venueId) return;
+      const latest = stateRef.current;
+      if (!latest || latest.key !== requestKey) return;
+      if (latest.retiredVenueIds.includes(venueId)) return;
+
+      let replaced = false;
+      let nextReserve = latest.reserveItems;
+      const nextBatches: FeaturedBatch[] = [];
+
+      for (const batch of latest.batches) {
+        const idx = batch.items.findIndex((it) => it.id === venueId);
+        if (idx === -1) {
+          nextBatches.push(batch);
+          continue;
+        }
+        replaced = true;
+        const items = [...batch.items];
+        if (nextReserve.length > 0) {
+          const [replacement, ...rest] = nextReserve;
+          nextReserve = rest;
+          items[idx] = replacement.item;
+          if (idx === 0 && replacement.ringMeters !== batch.ringMeters) {
+            const prevBatchRing =
+              nextBatches.length > 0 ? nextBatches[nextBatches.length - 1].ringMeters : undefined;
+            nextBatches.push({
+              ringMeters: replacement.ringMeters,
+              bannerLabel: computeBannerLabel(prevBatchRing, replacement.ringMeters),
+              items,
+            });
+            continue;
+          }
+        } else {
+          items.splice(idx, 1);
+        }
+        if (items.length > 0) {
+          nextBatches.push({ ...batch, items });
+        }
+      }
+
+      if (!replaced) {
+        const filteredReserve = latest.reserveItems.filter((r) => r.item.id !== venueId);
+        if (filteredReserve.length === latest.reserveItems.length) return;
+        const next: InfiniteState = {
+          ...latest,
+          reserveItems: filteredReserve,
+          retiredVenueIds: [...latest.retiredVenueIds, venueId],
+        };
+        stateRef.current = next;
+        setState(next);
+        return;
+      }
+
+      let nextRecoveryFetches = latest.recoveryFetchesUsed;
+      let shouldRecover = false;
+      if (
+        nextReserve.length === 0 &&
+        !latest.done &&
+        !latest.fallbackCapped &&
+        nextRecoveryFetches < MAX_RECOVERY_FETCHES
+      ) {
+        nextRecoveryFetches += 1;
+        shouldRecover = true;
+      }
+
+      const next: InfiniteState = {
+        ...latest,
+        batches: nextBatches,
+        reserveItems: nextReserve,
+        retiredVenueIds: [...latest.retiredVenueIds, venueId],
+        recoveryFetchesUsed: nextRecoveryFetches,
+      };
+      stateRef.current = next;
+      setState(next);
+
+      if (shouldRecover) {
+        fetchNextBatch(false, 0, false);
+      }
+    },
+    [fetchNextBatch, requestKey],
+  );
+
+  const activeState = state && state.key === requestKey ? state : null;
+  const entries = useMemo<FeaturedFeedEntry[]>(() => {
+    if (!activeState) return EMPTY_ENTRIES;
+    const flat: FeaturedFeedEntry[] = [];
+    for (const batch of activeState.batches) {
+      batch.items.forEach((item, idx) => {
+        flat.push({
+          item,
+          distanceBanner: idx === 0 ? batch.bannerLabel : undefined,
+        });
+      });
+    }
+    return flat;
+  }, [activeState]);
+
+  const items = useMemo(() => entries.map((e) => e.item), [entries]);
+  const isInitialLoading = Boolean(requestKey && initialLoadedKey !== requestKey);
+  const isLoadingMore = Boolean(requestKey && !isInitialLoading && loadingKey === requestKey);
+  const hasMore = Boolean(requestKey) && !activeState?.done;
+  const error = Boolean(activeState?.lastRequestFailed);
+  const reserveCount = activeState?.reserveItems.length ?? 0;
+
+  return {
+    entries,
+    items,
+    loading: isInitialLoading,
+    isLoadingMore,
+    hasMore,
+    error,
+    reserveCount,
+    loadMore,
+    retry,
+    replaceUnusableStall,
+  };
+}
+
+const EMPTY_ENTRIES: FeaturedFeedEntry[] = [];

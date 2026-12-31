@@ -65,9 +65,7 @@ export function useSwipeResponder(mode: SwipeMode, onIntent: (intent: SwipeInten
         };
         return false;
       },
-      ...(mode === "edge"
-        ? { onMoveShouldSetPanResponderCapture: shouldTake }
-        : { onMoveShouldSetPanResponder: shouldTake }),
+      onMoveShouldSetPanResponderCapture: shouldTake,
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: sample,
       onPanResponderRelease: (event) => {

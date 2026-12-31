@@ -78,7 +78,9 @@ export function prefetchImage(uri?: string | null) {
     return;
   }
 
-  const prefetch = ExpoImage.prefetch(uri, { cachePolicy: "memory-disk" })
+  const prefetch = ExpoImage.prefetch(uri, {
+    cachePolicy: "memory-disk",
+  })
     .then((result) => {
       const success = Array.isArray(result) ? result.every(Boolean) : Boolean(result);
       if (success) {
@@ -208,6 +210,9 @@ export const NON_PRELOADABLE_ROUTES: ReadonlySet<string> = new Set([
   "DiscoverMap",
   "MapZoomedIn",
   "QuickBites",
+  // Preloading SearchResults or FoodStyles mounts hidden trees that fire live catalog/search RPCs.
+  "SearchResults",
+  "FoodStyles",
 ]);
 
 export function preloadRoute(navigation: unknown, routeName: string, params?: object) {

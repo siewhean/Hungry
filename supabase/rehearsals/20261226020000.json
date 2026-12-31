@@ -1,0 +1,14 @@
+{
+  "version": "20261226020000",
+  "name": "20261226020000_featured_stalls_paginated_v2",
+  "result": "pass",
+  "rehearsed_at": "2026-12-25T23:20:52Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "521ab44e3b3c09f69ecff93453ffa057183bd95110712d20dced0efd1f791400",
+  "down_sha256": "19ef56d1b1b8f2b113416a5d579fd6ef0167f3a791e87af8f5fb031fd022ec52",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/featured_stalls_paginated_v2.sql"]
+}

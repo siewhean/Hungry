@@ -1,6 +1,10 @@
 import { buildBrowseRequest, normalizeQuery, type BrowseMode } from "@/features/search/browseGrid";
 import { parseFilterIds } from "@/features/search/browseFilters";
 import { parseSearchQuery } from "@/features/search/queryParser";
+import {
+  applySingaporeSearchScope,
+  parseSingaporeSearchScope,
+} from "@/features/search/singaporeSearchScope";
 import type { CatalogCoordinate, CatalogPageRequest } from "@/lib/services/catalog";
 import { getCatalogRawService } from "@/lib/services/serviceProvider";
 
@@ -23,14 +27,19 @@ export interface OpeningResultsInput {
 export function buildOpeningResultsRequest(input: OpeningResultsInput): CatalogPageRequest {
   const typed = normalizeQuery(input.text);
   const parsed = parseSearchQuery(typed);
-  return buildBrowseRequest({
-    query: parsed.text,
-    filters: parseFilterIds(input.category),
-    sort: "relevance",
-    coordinate: input.coordinate,
-    parsed: { dietary: parsed.dietary, maxPrice: parsed.maxPrice },
-    foodTypes: [],
-  });
+  const singaporeScope = parseSingaporeSearchScope(parsed.text);
+  return applySingaporeSearchScope(
+    buildBrowseRequest({
+      query: singaporeScope.terms,
+      filters: parseFilterIds(input.category),
+      sort: "relevance",
+      coordinate: input.coordinate,
+      parsed: { dietary: parsed.dietary, maxPrice: parsed.maxPrice },
+      foodTypes: [],
+    }),
+    singaporeScope,
+    false,
+  );
 }
 
 /**

@@ -241,6 +241,21 @@ function clearAccountScopedStores(): void {
   const { clearReviewFeedWarmCache } =
     require("@/features/review/warmReviewFeed") as typeof import("@/features/review/warmReviewFeed");
   clearReviewFeedWarmCache();
+  const { clearDiscoverSnapshotCache } =
+    require("@/features/discover/discoverSnapshotCache") as typeof import("@/features/discover/discoverSnapshotCache");
+  clearDiscoverSnapshotCache();
+  const { useHomeVarietyStore } =
+    require("./useHomeVarietyStore") as typeof import("./useHomeVarietyStore");
+  useHomeVarietyStore.setState(useHomeVarietyStore.getInitialState());
+  const { resetTopPicksFeedback } =
+    require("@/features/discover/topPicksFeedback") as typeof import("@/features/discover/topPicksFeedback");
+  resetTopPicksFeedback();
+  const { clearTopPicksNearbyCache } =
+    require("@/features/discover/useTopPicksNearby") as typeof import("@/features/discover/useTopPicksNearby");
+  clearTopPicksNearbyCache();
+  const { clearFeaturedStallsCache } =
+    require("@/features/discover/usePhotoRichStallSpotlight") as typeof import("@/features/discover/usePhotoRichStallSpotlight");
+  clearFeaturedStallsCache();
 }
 
 function clearAuthenticatedProfile(): void {

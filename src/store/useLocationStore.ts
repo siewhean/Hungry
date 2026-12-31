@@ -270,6 +270,7 @@ export const useLocationStore = create<LocationState>()(
           manualLocation: normalizeManualLocationLabel(label),
           manualPlaceName: normalizeManualLocationLabel(placeName),
           manualCoordinate: coordinate,
+          lastLocationFixAt: undefined,
           currentLocation: coordinate,
           gpsBadgeState: "manual",
         });

@@ -1,5 +1,6 @@
 import NetInfo from "@react-native-community/netinfo";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { navigationRef } from "@/app/navigation/RootNavigator";
 import { AppState } from "react-native";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import { getAuthUserProvider, isNewAccount } from "@/features/auth/firstSignIn";
@@ -209,8 +210,16 @@ export function useAppBootstrap() {
   useEffect(() => {
     // Update Home to the diner's current GPS location on every cold launch and when returning
     // from the background. Never prompts for OS permission and never starts a live watch.
+    const isHomeRouteActive = () => {
+      if (!navigationRef.isReady()) return true;
+      const route = navigationRef.getCurrentRoute();
+      if (!route) return true;
+      return route.name === "Home" || route.name === "Discover";
+    };
+
     const refreshCurrentLocationOnLaunch = () => {
       void (async () => {
+        if (!isHomeRouteActive()) return;
         const startedAt = Date.now();
         await useLocationStore.getState().syncLocationPermission({ clearManualOnGrant: true });
         const state = useLocationStore.getState();
@@ -228,17 +237,38 @@ export function useAppBootstrap() {
       : useLocationStore.persist.onFinishHydration(refreshCurrentLocationOnLaunch);
 
     let previousAppState = AppState.currentState;
+    let backgroundedAt = 0;
     const appStateSubscription =
       typeof AppState?.addEventListener === "function"
         ? AppState.addEventListener("change", (nextAppState) => {
-            const resumedFromBackground =
-              previousAppState === "background" && nextAppState === "active";
+            if (nextAppState === "background" || nextAppState === "inactive") {
+              if (!backgroundedAt) backgroundedAt = Date.now();
+            }
+            const resumedToActive =
+              (previousAppState === "background" || previousAppState === "inactive") &&
+              nextAppState === "active";
+            const awayLongEnough =
+              previousAppState === "background" ||
+              (backgroundedAt > 0 && Date.now() - backgroundedAt >= 3_000);
             previousAppState = nextAppState;
-            if (!resumedFromBackground || !useLocationStore.persist.hasHydrated()) return;
+            if (nextAppState === "active") backgroundedAt = 0;
+            if (
+              !resumedToActive ||
+              !awayLongEnough ||
+              !useLocationStore.persist.hasHydrated() ||
+              !isHomeRouteActive()
+            ) {
+              return;
+            }
             void (async () => {
-              await useLocationStore.getState().syncLocationPermission();
+              await useLocationStore
+                .getState()
+                .syncLocationPermission({ clearManualOnGrant: true });
               const state = useLocationStore.getState();
-              if (state.permission === "granted" && !state.manualCoordinate) {
+              if (state.permission !== "granted") return;
+              if (state.manualCoordinate || state.manualLocation || state.manualPlaceName) {
+                await state.clearManualLocation();
+              } else {
                 await state.refreshLocation({ force: true });
               }
             })();
@@ -373,9 +403,7 @@ export function useAppBootstrap() {
           userId: user.id,
           email: user.email,
         });
-        void warmHomeFeed().finally(() => {
-          if (active) void warmReviewFeed();
-        });
+        void warmHomeFeed();
         const cancelProfileHydration = runAfterIdle(() => {
           void getHungryService()
             .profile.getProfile()

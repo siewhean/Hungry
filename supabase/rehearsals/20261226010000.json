@@ -1,0 +1,14 @@
+{
+  "version": "20261226010000",
+  "name": "20261226010000_ingredient_dietary_evidence_schema",
+  "result": "pass",
+  "rehearsed_at": "2026-12-25T17:32:38Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "14bc240b90ecf8c10e481b7b387d1f6e7576e2db",
+  "up_sha256": "e4979ed01d318b817a76c486dd1c6818ebffcd3b25b49d6969dc9cc3a47c86fc",
+  "down_sha256": "17ae11cb81bb963b9d7738ac133b3bd948e756c5d0f5e13d767104a3d0b43fb9",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/ingredient_dietary_evidence_schema.sql"]
+}

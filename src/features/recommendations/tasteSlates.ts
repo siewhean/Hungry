@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { isMainDish } from "@/features/discover/mainDishes";
+import { optionalSlates } from "@/features/recommendations/optionalSlates";
 import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tasteEngine";
 import { canShowTastePercent, tasteTrust } from "@/lib/ai/tasteTrust";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -232,21 +233,26 @@ export function useWorthTheTrip(
   nearbyVenueIds: readonly string[],
   dietaryFlags: DietaryFlag[] = [],
 ): DishDetail[] {
-  const key = worthTheTripKey(palate, point, nearbyVenueIds, dietaryFlags);
-  return useSlate(
+  const key = worthTheTripKey(palate, point, [], dietaryFlags);
+  const rawItems = useSlate(
     key,
     () =>
       palate && point
         ? loadWorthTheTrip(
-            getHungryService().recommendations,
+            optionalSlates(getHungryService().recommendations),
             palate,
             point,
-            new Set(nearbyVenueIds),
+            new Set(),
             dietaryFlags,
           )
         : Promise.resolve([]),
     "DiscoverHome",
   );
+  return useMemo(() => {
+    if (nearbyVenueIds.length === 0 || rawItems.length === 0) return rawItems;
+    const nearby = new Set(nearbyVenueIds);
+    return rawItems.filter((item) => !nearby.has(item.venueId));
+  }, [nearbyVenueIds, rawItems]);
 }
 
 /**
@@ -265,7 +271,13 @@ export function useTasteSearch(
     key,
     () =>
       palate && point
-        ? loadTasteSearch(getHungryService().recommendations, palate, trimmed, point, dietaryFlags)
+        ? loadTasteSearch(
+            optionalSlates(getHungryService().recommendations),
+            palate,
+            trimmed,
+            point,
+            dietaryFlags,
+          )
         : Promise.resolve([]),
     "SearchResults",
     TASTE_SEARCH_DEBOUNCE_MS,

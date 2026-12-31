@@ -323,8 +323,8 @@ test("useTypeaheadMatches shows a rate limit as an error but does not report it"
   }
 });
 
-test("the dish and stall reads wait for three letters and a 450 ms pause", async () => {
-  assert.equal(TYPEAHEAD_DEBOUNCE_MS, 450);
+test("the dish and stall reads wait for three letters and a 220 ms pause", async () => {
+  assert.equal(TYPEAHEAD_DEBOUNCE_MS, 220);
   assert.equal(readsTypeaheadPages("la"), false);
   assert.equal(readsTypeaheadPages(" la "), false);
   assert.equal(readsTypeaheadPages("lak"), true);
@@ -348,9 +348,9 @@ test("the dish and stall reads wait for three letters and a 450 ms pause", async
   await view.rerender(
     createElement(Probe, { query: "lak", enabled: true, onChange: () => undefined }),
   );
-  await wait(300);
+  await wait(120);
   assert.equal(calls, 0, "still inside the pause");
-  await wait(300);
+  await wait(220);
   assert.equal(calls, 1);
   assert.match(view.text(), /ready:1:1/);
 });
