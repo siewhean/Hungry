@@ -81,3 +81,32 @@ test("missing allergen and cross-contact evidence stays unknown", () => {
     undefined,
   );
 });
+
+test("evidence for more than sixty dishes is read in batches and joined back to every dish", async () => {
+  const { listFeaturedStallsNearbyViaRpc } = await import("./supabaseRepository");
+  const ids = Array.from({ length: 130 }, (_, i) => `batch-dish-${i}`);
+  fake.rpc.get_featured_stalls_nearby_v1 = () => ({
+    data: ids.map((id) => ({
+      dish_id: id,
+      dish_name: "Laksa",
+      venue_id: "batch-venue",
+      venue_name: "Batch stall",
+      dietary_flags: ["vegetarian"],
+    })),
+    error: null,
+  });
+  fake.tables.dishes = () => ({
+    data: ids.map((id) => ({ id, venue_id: "batch-venue", description: `about ${id}` })),
+    error: null,
+  });
+  const before = fake.queries.length;
+  const result = await listFeaturedStallsNearbyViaRpc({
+    lat: 1.34,
+    lng: 103.7,
+    dietaryFlags: ["vegetarian"],
+  });
+  assert.equal(fake.queries.length - before, 3);
+  const asked = JSON.stringify(fake.queries.slice(before));
+  assert.ok(ids.every((id) => asked.includes(`"${id}"`)));
+  assert.equal(result?.dishesByVenueId["batch-venue"]?.length, 130);
+});

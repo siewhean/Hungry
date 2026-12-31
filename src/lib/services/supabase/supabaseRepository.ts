@@ -1559,6 +1559,8 @@ export async function enrichDiscoveryFeedViaRpc(
 const HOME_CLAIMS =
   "dietary_claims:dish_dietary_claims(dish_id,venue_id,requirement,status,source_type,source_reference,scope,verified_at,expires_at,reviewed_by)";
 
+const HOME_EVIDENCE_BATCH_SIZE = 60;
+
 // Neither Home RPC binds claims to both the current outlet and the dish.
 // Re-read in bounded batches and reject stale outlet joins before eligibility.
 async function readHomeEvidence(
@@ -1570,17 +1572,18 @@ async function readHomeEvidence(
   if (!client) return undefined;
   const evidenceByDish = new Map<string, Row>();
   const ids = Array.from(new Set(rows.map((row) => toString(row.dish_id).trim()).filter(Boolean)));
-  // n-plus-one-ok: bounded 60-id .in() batch to stay within PostgREST URL length limits
-  for (let start = 0; start < ids.length; start += 60) {
-    const result = await client
-      .from("dishes")
-      .select(
-        mode === "description"
-          ? "id,venue_id,description"
-          : `id,venue_id,description,ingredients,allergens,possible_cross_contact,certification_status,certification_scope,certification_expiry_date,${HOME_CLAIMS}`,
-      )
-      .in("id", ids.slice(start, start + 60));
-    requireCurrentCatalogScope(scope);
+  const columns =
+    mode === "description"
+      ? "id,venue_id,description"
+      : `id,venue_id,description,ingredients,allergens,possible_cross_contact,certification_status,certification_scope,certification_expiry_date,${HOME_CLAIMS}`;
+  const results = await Promise.all(
+    chunkIds(ids, HOME_EVIDENCE_BATCH_SIZE).map((chunk) =>
+      // n-plus-one-ok: one read per 60 ids to keep the URL short, issued together
+      client.from("dishes").select(columns).in("id", chunk),
+    ),
+  );
+  requireCurrentCatalogScope(scope);
+  for (const result of results) {
     if (result.error || !Array.isArray(result.data)) return undefined;
     for (const evidence of result.data as unknown as Row[]) {
       evidenceByDish.set(toString(evidence.id), evidence);
