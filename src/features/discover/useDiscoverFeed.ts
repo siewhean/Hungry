@@ -8,6 +8,7 @@ import {
   getNearestSingaporeArea,
   getNearestSingaporeAreaWithin,
 } from "@/lib/geo/singaporeBuildings";
+import type { CatalogPlace } from "@/lib/services/catalog";
 import { getDataRepository, getServiceProvider } from "@/lib/services/serviceProvider";
 import type { DataRepository, DiscoveryLocationFeed } from "@/lib/services/types";
 import { useCurrentPlace } from "@/features/discover/currentPlace";
@@ -42,6 +43,7 @@ export function useDiscoverFeed() {
     () => usualAreasFor(usualAreaIds)[0] ?? HOME_LAUNCH_AREA,
     [usualAreaIds],
   );
+  const manualPlaceId = useLocationStore((state) => state.manualPlaceId);
   const grantLocation = useLocationStore((state) => state.grantLocation);
   const showToast = useUIStore((state) => state.showToast);
 
@@ -110,11 +112,26 @@ export function useDiscoverFeed() {
   }, [grantLocation, manualLocation, showToast]);
   // Inside a mall, hawker centre or food court the header names it instead of the area. A real
   // GPS fix or a searched place counts; a searched area or the default point is never "inside".
+  // A mall picked from the location search is that mall, by its id (not found again by position).
+  const pickedPlace = useMemo<CatalogPlace | undefined>(
+    () =>
+      manualCoordinate && manualPlaceName && manualPlaceId
+        ? {
+            id: manualPlaceId,
+            name: manualPlaceName,
+            venueCount: 0,
+            latitude: manualCoordinate.latitude,
+            longitude: manualCoordinate.longitude,
+          }
+        : undefined,
+    [manualCoordinate, manualPlaceId, manualPlaceName],
+  );
   const { place: currentPlace, isResolving: isCurrentPlaceResolving } = useCurrentPlace(
     (locationPermission === "granted" && !manualCoordinate && !needsDiscoverAreaChoice) ||
       (manualCoordinate && manualPlaceName)
       ? { latitude: discoverLocationLatitude, longitude: discoverLocationLongitude }
       : null,
+    pickedPlace,
   );
   const currentPlaceId = currentPlace?.id;
   // The area follows the phone: a mall or hawker centre when inside one, else the nearest area,

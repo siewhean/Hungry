@@ -106,7 +106,8 @@ export function useEndlessPlacesRail(
           setState((latest) =>
             latest?.key === key
               ? { ...latest, lastErrorAt: now }
-              : { key, places: [], ringIndex: nextRingIndex, done: false, lastErrorAt: now },
+              : // One before the ring that failed, so the next read asks for that one again.
+                { key, places: [], ringIndex: nextRingIndex - 1, done: false, lastErrorAt: now },
           );
         })
         .finally(() => {
@@ -130,7 +131,7 @@ export function useEndlessPlacesRail(
   const activeState = state && state.key === key ? state : null;
   const rings = buildRadiusRings(initialRadius);
   const currentRing = activeState
-    ? rings[Math.min(activeState.ringIndex, rings.length - 1)]
+    ? rings[Math.max(0, Math.min(activeState.ringIndex, rings.length - 1))]
     : initialRadius;
   const nextRingLabel =
     activeState && activeState.ringIndex + 1 < rings.length

@@ -466,9 +466,16 @@ function RawCatalogBrowseGrid({
   const lockBackSwipe = allowModeSwitch && segment !== "dishes";
   useEffect(() => {
     if (typeof navigation.setOptions !== "function") return;
-    navigation.setOptions({ gestureEnabled: !lockBackSwipe });
+    const setGestureEnabled = (enabled: boolean) => {
+      try {
+        navigation.setOptions({ gestureEnabled: enabled });
+      } catch {
+        // Preloaded placeholder screens throw when setOptions is called before mounting.
+      }
+    };
+    setGestureEnabled(!lockBackSwipe);
     return () => {
-      navigation.setOptions({ gestureEnabled: true });
+      setGestureEnabled(true);
     };
   }, [lockBackSwipe, navigation]);
   // Filters read out of the typed text ("halal laksa under $5"). A chip the user removed puts its

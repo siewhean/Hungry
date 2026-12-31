@@ -119,10 +119,21 @@ export function useLiveDiscoverFeed(
   const snapshotKey = discoverSnapshotKey(args);
   const manualAreaKey = args.areaName ?? (args.needsAreaChoice ? "__default__" : "__gps__");
   const lastGoodFeedRef = useRef<
-    | { scope: string; manualAreaKey: string; feed: DiscoveryLocationFeed; savedAt: number }
+    | {
+        scope: string;
+        manualAreaKey: string;
+        generation: number;
+        feed: DiscoveryLocationFeed;
+        savedAt: number;
+      }
     | undefined
   >(undefined);
-  if (lastGoodFeedRef.current && lastGoodFeedRef.current.scope !== scope) {
+  const currentGeneration = discoverSnapshotGeneration();
+  if (
+    lastGoodFeedRef.current &&
+    (lastGoodFeedRef.current.scope !== scope ||
+      lastGoodFeedRef.current.generation !== currentGeneration)
+  ) {
     lastGoodFeedRef.current = undefined;
   }
   const autoRetryCountRef = useRef(0);
@@ -340,10 +351,11 @@ export function useLiveDiscoverFeed(
         if (!isCurrent()) return;
         autoRetryCountRef.current = 0;
         saveDiscoverSnapshot(snapshotKey, feed, generation);
-        if (feed.venues.length > 0) {
+        if (feed.venues.length > 0 && generation === discoverSnapshotGeneration()) {
           lastGoodFeedRef.current = {
             scope,
             manualAreaKey,
+            generation,
             feed,
             savedAt: Date.now(),
           };
@@ -411,14 +423,20 @@ export function useLiveDiscoverFeed(
         }
         setState((prior) => {
           const previousFeed = getGeographicFallback(prior);
+          const activeGeneration = discoverSnapshotGeneration();
+          const hasValidLastGoodGeneration =
+            lastGoodFeedRef.current?.scope === scope &&
+            lastGoodFeedRef.current?.generation === activeGeneration &&
+            generation === activeGeneration;
           const matchingLastGood =
             !isOffline &&
             isTransientFailure(failure) &&
-            lastGoodFeedRef.current?.scope === scope &&
-            lastGoodFeedRef.current.manualAreaKey === manualAreaKey
+            hasValidLastGoodGeneration &&
+            lastGoodFeedRef.current?.manualAreaKey === manualAreaKey
               ? lastGoodFeedRef.current.feed
               : undefined;
-          const canKeepWithoutExpiry = !isOffline && isTransientFailure(failure);
+          const canKeepWithoutExpiry =
+            !isOffline && isTransientFailure(failure) && hasValidLastGoodGeneration;
           const keep =
             failure !== "auth" &&
             Boolean(previousFeed?.venues.length) &&
@@ -449,8 +467,6 @@ export function useLiveDiscoverFeed(
 
   useEffect(() => {
     if (!enabled || isOffline || !firstPage || hasFullReplacement) return;
-    // Skip redundant enrichment when loadRemaining is immediately eligible and will replace this page.
-    if (!isPlaceResolving && !hasSettledForPlace) return;
     const first = firstPage;
     const discovery = getHungryService().discovery;
     if (!first.needsEnrichment || !discovery.enrichDiscoveryFeed) return;
@@ -526,10 +542,11 @@ export function useLiveDiscoverFeed(
           discardDiscoverFirstPage(key);
         }
         const merged = mergeDiscoverFeeds(first, feed, currentPlaceId);
-        if (merged.venues.length > 0) {
+        if (merged.venues.length > 0 && generation === discoverSnapshotGeneration()) {
           lastGoodFeedRef.current = {
             scope,
             manualAreaKey,
+            generation,
             feed: merged,
             savedAt: Date.now(),
           };
