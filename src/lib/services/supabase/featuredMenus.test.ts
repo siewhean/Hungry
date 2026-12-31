@@ -41,6 +41,21 @@ test("Featured keeps only photos with linked dietary evidence from the batch", a
       media_rights_status: "brand_official",
       dish_images: [],
       dish_dietary_flags: index && withEvidence ? [{ dietary_flags: { slug: "vegetarian" } }] : [],
+      dietary_claims:
+        index && withEvidence
+          ? [
+              {
+                dish_id: id,
+                venue_id: venue.id,
+                requirement: "vegetarian",
+                status: "verified",
+                source_type: "merchant_declaration",
+                source_reference: "merchant-menu-2026",
+                scope: "dish",
+                verified_at: "2026-12-01T00:00:00Z",
+              },
+            ]
+          : [],
     })),
     error: null,
   });
@@ -49,6 +64,7 @@ test("Featured keeps only photos with linked dietary evidence from the batch", a
       venues: [venue],
       dishesByVenueId: await listDishesForVenuesViaBatch([venue.id]),
       dietaryPreferences: ["vegetarian"],
+      onlyOpen: false,
     });
   const cards = await load();
   assert.equal(cards.length, 1);
@@ -86,7 +102,7 @@ test("Featured reads only named columns, and every one exists on the dishes tabl
     .flatMap(({ ops }) => ops.flatMap(([method, args]) => (method === "select" ? [args[0]] : [])));
   assert.equal(select.length, 1);
   const columns = String(select[0])
-    .replace(/\w+\((?:[^()]|\([^()]*\))*\)/g, "")
+    .replace(/(?:\w+:)?\w+\((?:[^()]|\([^()]*\))*\)/g, "")
     .match(/[\w*]+/g)!;
   assert.equal(columns.includes("*"), false);
   // One unknown column makes the whole read fail, so each must come from a migration.

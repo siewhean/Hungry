@@ -3207,7 +3207,7 @@ export async function refreshSupabaseRepositoryVenueDishes(venueId: string): Pro
  * descriptions and the rest stay out. Price basis is not here: the table has no such column.
  */
 const FEATURED_DISH_COLUMNS =
-  "id,venue_id,building_id,name,food_type,course,cuisine_tags,taste_tags,image_url,blurhash," +
+  "id,venue_id,building_id,name,description,food_type,course,cuisine_tags,taste_tags,image_url,blurhash," +
   "rating_avg,review_count,price,price_range,price_checked_at,must_order,archived_at," +
   "menu_approved_for_display,menu_rights_status,menu_source_url," +
   "media_approved_for_display,media_rights_status,media_source_url," +

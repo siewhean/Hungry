@@ -8,6 +8,7 @@ import {
   getStallRowOpenLabel,
   isStallClosed,
   isUnprovenStall,
+  isVenueOpenNow,
 } from "./homeStalls";
 
 const OPEN_ALWAYS = "Mon-Sun 24 hours";
@@ -211,4 +212,17 @@ test("the short label says open, when it opens, or nothing when the hours cannot
   } finally {
     mock.timers.reset();
   }
+});
+
+test("isVenueOpenNow returns true when unverified or open, and false when closed", () => {
+  const noonSgt = new Date("2026-12-01T04:00:00Z");
+  assert.equal(
+    isVenueOpenNow(venue({ availabilityUnverified: true, isOpen: false }), noonSgt),
+    true,
+  );
+  assert.equal(isVenueOpenNow(venue({ operatingHours: OPEN_ALWAYS, isOpen: true }), noonSgt), true);
+  assert.equal(
+    isVenueOpenNow(venue({ operatingHours: "Mon-Sun 17:00-22:00", isOpen: false }), noonSgt),
+    false,
+  );
 });

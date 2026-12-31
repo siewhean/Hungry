@@ -44,6 +44,30 @@ const row = (venue: string, dish: string, extra: Record<string, unknown> = {}) =
 
 const picks = (rows: unknown[]) => {
   fake.rpc.get_top_picks_nearby_v1 = () => ({ data: rows as never, error: null });
+  fake.tables.dishes = () => ({
+    data: (rows as Array<Record<string, unknown>>).map((r) => ({
+      id: r.dish_id,
+      venue_id: r.venue_id,
+      description: r.description ?? null,
+      ingredients: r.ingredients ?? null,
+      allergens: r.allergens ?? null,
+      possible_cross_contact: r.possible_cross_contact ?? null,
+      certification_status: r.certification_status ?? "muis_halal",
+      certification_scope: r.certification_scope ?? "outlet",
+      certification_expiry_date: r.certification_expiry_date ?? null,
+      dietary_claims: r.dietary_claims ?? [
+        {
+          dish_id: r.dish_id,
+          venue_id: r.venue_id,
+          requirement: "halal",
+          status: "verified",
+          source_type: "certification",
+          scope: "outlet",
+        },
+      ],
+    })),
+    error: null,
+  });
   return service.discovery.listTopPicksNearby!({
     lat: 1.2804,
     lng: 103.8447,
@@ -71,7 +95,14 @@ test("picks carry the stall's own pin, the meal facts and the diet evidence of t
       certification_scope: "outlet",
       dietary_evidence_level: "certified",
       dietary_claims: [
-        { requirement: "halal", status: "verified", source_type: "certification", scope: "outlet" },
+        {
+          dish_id: "d1",
+          venue_id: "v1",
+          requirement: "halal",
+          status: "verified",
+          source_type: "certification",
+          scope: "outlet",
+        },
         { requirement: "halal", status: "made up", source_type: "certification" },
         "not a claim",
       ],

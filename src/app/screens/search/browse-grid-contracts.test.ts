@@ -35,8 +35,9 @@ test("Browse grid cards open the matching dish or stall page", () => {
     source,
     /navigation\.navigate\("StallDetail", \{\s*venueId: item\.id,\s*prefill: stallPrefillFrom\(/,
   );
-  // A stall card shows its best cleared dish photo (stallCardImage); a dish card shows its own.
-  assert.match(source, /stallCardImage\(stall\) : item\.imageUrl/);
+  // A stall row uses list layout with its logo; a dish card shows its own image.
+  assert.match(source, /layout=\{stall \? "list" : "card"\}/);
+  assert.match(source, /imageUrl=\{stall \? undefined : item\.imageUrl\}/);
 });
 
 test("Two-column image grids cycle images every four seconds with page-scoped slide sets", () => {

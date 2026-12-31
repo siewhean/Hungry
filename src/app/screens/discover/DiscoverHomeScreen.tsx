@@ -3205,7 +3205,7 @@ export function DiscoverHomeScreen({
                 minHeight: 44,
                 paddingHorizontal: spacing[3],
                 paddingVertical: spacing[2],
-                borderRadius: radii.pill,
+                borderRadius: radii.lg,
                 backgroundColor: palette.bgSoft,
                 justifyContent: "center",
               }}
@@ -3347,7 +3347,7 @@ export function DiscoverHomeScreen({
                     minHeight: 44,
                     paddingHorizontal: spacing[3],
                     paddingVertical: spacing[2],
-                    borderRadius: radii.pill,
+                    borderRadius: radii.lg,
                     backgroundColor: palette.bgSoft,
                     justifyContent: "center",
                   }}
@@ -3366,7 +3366,7 @@ export function DiscoverHomeScreen({
                   minHeight: 44,
                   paddingHorizontal: spacing[3],
                   paddingVertical: spacing[2],
-                  borderRadius: radii.pill,
+                  borderRadius: radii.lg,
                   backgroundColor: palette.bgSoft,
                   justifyContent: "center",
                 }}

@@ -8,6 +8,7 @@ import {
   AccessibleImage,
   AppSymbol,
   AppText,
+  Badge,
   PressableScale,
   RailScrollView,
 } from "@/components/ui";
@@ -783,22 +784,11 @@ export function FeaturedStallFeedItem({
         </AppText>
       ) : null}
       {distanceBanner ? (
-        <View
+        <Badge
           testID={`featured-ring-banner-${item.id}`}
-          style={{
-            alignSelf: "flex-start",
-            backgroundColor: palette.bgSoft,
-            borderColor: palette.border,
-            borderRadius: radii.pill,
-            borderWidth: 1,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[1],
-          }}
-        >
-          <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-            {distanceBanner}
-          </AppText>
-        </View>
+          label={distanceBanner}
+          style={{ alignSelf: "flex-start" }}
+        />
       ) : null}
       <StallSpotlightCard
         timing={timing}

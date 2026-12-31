@@ -114,7 +114,7 @@ test("stall distance is measured from the user and hidden when unknown", () => {
   assert.doesNotMatch(stallDetail, /leadDish\.distanceMeters/);
   assert.match(
     stallDetail,
-    /formatDistanceFromUser\(userOrigin, stallPin \?\? buildingCoordinate\)/,
+    /formatDistanceFromUser\(\s*userOrigin,\s*resolveVenueCoordinate\(venue, buildingCoordinate\),\s*\)/,
   );
 
   const building = { latitude: 1.3, longitude: 103.85 };
