@@ -3,6 +3,7 @@ import {
   Animated,
   Easing,
   Keyboard,
+  Platform,
   Pressable,
   TextInput,
   View,
@@ -511,6 +512,8 @@ export function DishSearchScreen() {
               accessibilityLabel="Search dishes, stalls, or hawker centres"
               returnKeyType="search"
               multiline
+              // A web textarea starts two lines tall; the phone's field starts with one.
+              {...(Platform.OS === "web" ? { rows: 1 } : null)}
               scrollEnabled={false}
               // Auto-expands vertically for long queries so text never leaks outside the rounded box.
               fieldStyle={[

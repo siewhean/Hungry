@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo } from "react";
+import { View } from "react-native";
 
 import { DiscoverBiteRail } from "@/components/discover/home/DiscoverBiteRail";
 import type { DiscoverRailLayout } from "@/components/discover/home/homeLayout";
@@ -35,6 +36,7 @@ export const CuratedCuisineEndlessRail = memo(function CuratedCuisineEndlessRail
   dietaryFlags,
   resetKey,
   canSeeAll,
+  gapBelow = 0,
   isVisible,
   layout,
   getCardLabel,
@@ -50,6 +52,8 @@ export const CuratedCuisineEndlessRail = memo(function CuratedCuisineEndlessRail
   dietaryFlags?: readonly string[];
   resetKey: string;
   canSeeAll: boolean;
+  /** Space under the row. The row owns it, so a row with nothing to show leaves no gap. */
+  gapBelow?: number;
   isVisible: boolean;
   layout: DiscoverRailLayout;
   getCardLabel: (bite: Bite) => string;
@@ -85,29 +89,31 @@ export const CuratedCuisineEndlessRail = memo(function CuratedCuisineEndlessRail
   if (!rail.bites.length && !rail.isLoadingMore) return null;
 
   return (
-    <DiscoverBiteRail
-      buttonId={`cuisine_${def.id}_bite_card`}
-      canSeeAll={canSeeAll}
-      cards={rail.bites}
-      dividersByKey={dividersByKey}
-      getCardLabel={getCardLabel}
-      hasMore={rail.hasMore}
-      initialCount={RAIL_PAGE_SIZE}
-      isLoading={rail.isLoadingMore && rail.bites.length === 0}
-      isLoadingMore={rail.isLoadingMore && rail.bites.length > 0}
-      isVisible={isVisible}
-      layout={layout}
-      onBiteOptions={onBiteOptions}
-      onOpenBite={onOpenBite}
-      onPrefetchBite={onPrefetchBite}
-      onPrefetchCollection={onPrefetchCollection}
-      onReachEnd={rail.loadMore}
-      onSeeAll={onSeeAll}
-      rail="quickBites"
-      resetKey={`cuisine:${def.id}:${resetKey}`}
-      seeAllLabel={`See all ${def.title.toLowerCase()}`}
-      title={def.title}
-      variant="rating"
-    />
+    <View style={{ paddingBottom: gapBelow }}>
+      <DiscoverBiteRail
+        buttonId={`cuisine_${def.id}_bite_card`}
+        canSeeAll={canSeeAll}
+        cards={rail.bites}
+        dividersByKey={dividersByKey}
+        getCardLabel={getCardLabel}
+        hasMore={rail.hasMore}
+        initialCount={RAIL_PAGE_SIZE}
+        isLoading={rail.isLoadingMore && rail.bites.length === 0}
+        isLoadingMore={rail.isLoadingMore && rail.bites.length > 0}
+        isVisible={isVisible}
+        layout={layout}
+        onBiteOptions={onBiteOptions}
+        onOpenBite={onOpenBite}
+        onPrefetchBite={onPrefetchBite}
+        onPrefetchCollection={onPrefetchCollection}
+        onReachEnd={rail.loadMore}
+        onSeeAll={onSeeAll}
+        rail="quickBites"
+        resetKey={`cuisine:${def.id}:${resetKey}`}
+        seeAllLabel={`See all ${def.title.toLowerCase()}`}
+        title={def.title}
+        variant="rating"
+      />
+    </View>
   );
 });

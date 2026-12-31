@@ -204,7 +204,7 @@ export function TopPicksHeroCard({
         }}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText variant="h2" accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+          <AppText variant="h2" accessibilityRole="header" numberOfLines={2} ellipsizeMode="tail">
             {title} for {mealLabel.toLowerCase()}
           </AppText>
           <AppText variant="bodySmall" tone="secondary" numberOfLines={1} ellipsizeMode="tail">
@@ -246,7 +246,7 @@ export function TopPicksHeroCard({
         }}
         style={{ paddingBottom: spacing[3], gap: spacing[2.5] }}
       >
-        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing[2] }}>
+        <View>
           <PressableScale
             testID={`top-picks-dish-${lead.dishId}`}
             accessibilityRole="button"
@@ -263,7 +263,7 @@ export function TopPicksHeroCard({
               .join(", ")}
             accessibilityHint="Opens dish details"
             onPress={() => onOpenBite(lead)}
-            style={{ flex: 1, minWidth: 0, gap: spacing[2.5] }}
+            style={{ gap: spacing[2.5] }}
           >
             <View
               style={{
@@ -290,7 +290,8 @@ export function TopPicksHeroCard({
                 fallbackLarge
               )}
             </View>
-            <View style={{ gap: spacing[0.5] }}>
+            {/* The text leaves room for the save button, which sits beside it at the bottom right. */}
+            <View style={{ gap: spacing[0.5], paddingRight: onToggleSave ? 44 + spacing[2] : 0 }}>
               <AppText variant="h3" style={{ fontWeight: "800" }}>
                 {leadName}
               </AppText>
@@ -354,7 +355,9 @@ export function TopPicksHeroCard({
               haptic
               onPress={() => onToggleSave(lead, leadDish)}
               style={{
-                alignSelf: "flex-end",
+                position: "absolute",
+                right: 0,
+                bottom: 0,
                 minHeight: 44,
                 minWidth: 44,
                 alignItems: "center",
