@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import { act } from "react";
 
-import { clearTopPicksNearbyCache } from "@/features/discover/topPicksNearbyCache";
+import { clearTopPicksNearbyCache, topPicksCache } from "@/features/discover/topPicksNearbyCache";
 import { useTopPicksNearby } from "@/features/discover/useTopPicksNearby";
 import { CatalogReadError } from "@/lib/services/catalogReads";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
+import { useSessionStore } from "@/store/useSessionStore";
 import { cleanup, render, settle } from "@/test/render";
 
 const HERE = { latitude: 1.3376, longitude: 103.6973 };
@@ -96,4 +97,19 @@ test("a failed read ends the wait, and a signed out one also blocks the fallback
 test("without a GPS fix nothing is read and nothing is waited for", async () => {
   discovery.listTopPicksNearby = async () => assert.fail("no read");
   assert.equal((await mount(undefined))().loading, false);
+});
+
+test("signing out forgets the saved picks, so the next read asks again", async () => {
+  let reads = 0;
+  discovery.listTopPicksNearby = async () => {
+    reads += 1;
+    return feed();
+  };
+  await mount(HERE);
+  await cleanup();
+  assert.equal(topPicksCache.size, 1, "the hook saves into the cache that sign-out clears");
+  useSessionStore.getState().signOut();
+  assert.equal(topPicksCache.size, 0);
+  await mount(HERE);
+  assert.equal(reads, 2);
 });

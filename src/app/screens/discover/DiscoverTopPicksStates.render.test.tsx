@@ -97,7 +97,7 @@ before(async () => {
 
 beforeEach(async () => {
   resetSharedReads();
-  (await import("@/features/discover/useTopPicksNearby")).clearTopPicksNearbyCache();
+  (await import("@/features/discover/topPicksNearbyCache")).clearTopPicksNearbyCache();
   await clearCachedDiscoverFeed();
   await m.sessions.enterScenario("user");
   m.provider.setSupabaseServiceProvider();
