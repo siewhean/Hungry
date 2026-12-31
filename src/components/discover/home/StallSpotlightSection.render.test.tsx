@@ -3,7 +3,12 @@ import test, { afterEach } from "node:test";
 
 import { act } from "react";
 
-import { StallSpotlightSection } from "@/components/discover/home/StallSpotlightSection";
+import {
+  clearSpotlightScrollOffsets,
+  FeaturedStallFeedItem,
+  getSpotlightScrollOffset,
+  StallSpotlightSection,
+} from "@/components/discover/home/StallSpotlightSection";
 import type { StallSpotlightItem } from "@/features/discover/stallSpotlight";
 import { spacing } from "@/theme/tokens";
 import { cleanup, render } from "@/test/render";
@@ -229,4 +234,187 @@ test("a broken tile drops out alone when five other photos remain", async () => 
     "Open Spotlight Stall 1",
   );
   await view.unmount();
+});
+
+test("the hero and rail read as dish names while taps preserve the catalogue entry", async () => {
+  const item = makeItem(1);
+  item.heroDish.name = "Despicable Me 4 - Standard (DM4_05)";
+  const tile = item.stripDishes[0]!;
+  tile.name = "Despicable Me 4 - Chocolate (6 servings) - Block (DM4_Block_01)";
+  const opened: DishDetail[] = [];
+  const view = await render(
+    <StallSpotlightSection
+      items={[item]}
+      cardWidth={320}
+      onOpenDish={(dish) => opened.push(dish)}
+      onOpenVenue={() => {}}
+    />,
+  );
+
+  assert.ok(view.findByLabel("Open Spotlight Stall 1, Despicable Me 4 - Standard, S$5.50"));
+  const button = view.findByLabel("Despicable Me 4 - Chocolate (6 servings) - Block, S$6.50");
+  assert.ok(button);
+  assert.doesNotMatch(view.text(), /DM4_/);
+  const label = view.findByText("Despicable Me 4 - Chocolate (6 servings) - Block");
+  assert.ok(label);
+  assert.equal(label.style.webkitLineClamp, "2");
+  await view.press(button);
+  assert.equal(opened[0], tile);
+  assert.match(tile.name, /DM4_Block_01/);
+});
+
+test("renders right-edge scroll peek fade when more than 3 dishes exist in the strip", async () => {
+  const item = makeItem(1);
+  const view = await render(
+    <StallSpotlightSection
+      items={[item]}
+      cardWidth={340}
+      onOpenDish={() => {}}
+      onOpenVenue={() => {}}
+    />,
+  );
+  assert.ok(view.findByTestId("stall-spotlight-peek-fade-spot-1"));
+  await view.unmount();
+});
+
+test("a failed cover cannot promote strip-only photos into the hero", async () => {
+  const item = makeItem(1);
+  item.isVenueCover = true;
+  item.heroImageUrl = "https://cdn.example.com/spot-1-cover.jpg";
+  item.stripDishes = [item.heroDish, ...item.stripDishes].map((dish) => ({
+    ...dish,
+    heroEligible: false,
+  }));
+  const view = await render(section([item]));
+  await failPhoto(view.findByTestId("stall-spotlight-hero-spot-1"));
+  assert.equal(view.findByTestId("stall-spotlight-section"), null);
+});
+
+test("renders skeleton while loading with no items, and hides when loading finishes empty", async () => {
+  const view = await render(
+    <StallSpotlightSection
+      items={[]}
+      loading
+      cardWidth={340}
+      onOpenDish={() => {}}
+      onOpenVenue={() => {}}
+    />,
+  );
+  assert.ok(view.findByTestId("stall-spotlight-skeleton"));
+  await view.rerender(
+    <StallSpotlightSection
+      items={[]}
+      loading={false}
+      cardWidth={340}
+      onOpenDish={() => {}}
+      onOpenVenue={() => {}}
+    />,
+  );
+  assert.equal(view.findByTestId("stall-spotlight-section"), null);
+  await view.unmount();
+});
+
+test("renders restrained Closed now indicator only when isVerifiedClosed is true", async () => {
+  const closedItem = { ...makeItem(1), isVerifiedClosed: true };
+  const openItem = { ...makeItem(2), isVerifiedClosed: false };
+  const view = await render(section([closedItem, openItem]));
+  assert.ok(view.findByTestId("stall-spotlight-closed-spot-1"));
+  assert.equal(view.findByTestId("stall-spotlight-closed-spot-2"), null);
+  await view.unmount();
+});
+
+test("retains horizontal strip scroll offset across remount", async () => {
+  clearSpotlightScrollOffsets();
+  const item = makeItem(1);
+  const view = await render(section([item]));
+  const scroll = view.findByTestId("stall-spotlight-dishes-scroll-spot-1") as
+    | (HTMLElement & {
+        __triggerScroll?: (event: unknown) => void;
+        onscroll?: ((event: unknown) => void) | null;
+        dataset?: Record<string, string | undefined>;
+      })
+    | null;
+  assert.ok(scroll);
+  const onScroll =
+    (scroll as unknown as { onScroll?: (event: unknown) => void }).onScroll ??
+    scroll.__triggerScroll;
+  if (typeof onScroll === "function") {
+    await act(async () => {
+      onScroll({ nativeEvent: { contentOffset: { x: 148, y: 0 } } });
+    });
+    assert.equal(getSpotlightScrollOffset("spot-1"), 148);
+  }
+  await view.unmount();
+
+  const remounted = await render(section([item]));
+  const nextScroll = remounted.findByTestId("stall-spotlight-dishes-scroll-spot-1");
+  assert.ok(nextScroll);
+  clearSpotlightScrollOffsets();
+  await remounted.unmount();
+});
+
+test("A1: FeaturedStallFeedItem preserves images offline, retries once online, and reports unusable once", async () => {
+  const item = makeItem(1);
+  // Reduce to exact 5 photos (1 hero + 4 strip) so losing 1 confirmed photo makes it unusable.
+  item.stripDishes = item.stripDishes.slice(0, 4);
+  const unusableIds: string[] = [];
+
+  const offlineView = await render(
+    <FeaturedStallFeedItem
+      item={item}
+      cardWidth={340}
+      isOffline
+      onStallUnusable={(id) => unusableIds.push(id)}
+      onOpenDish={() => {}}
+      onOpenVenue={() => {}}
+    />,
+  );
+  await failPhoto(offlineView.findByTestId("stall-spotlight-hero-spot-1"));
+  await failPhoto(offlineView.findByTestId("stall-spotlight-hero-spot-1"));
+  assert.ok(offlineView.findByTestId("stall-spotlight-hero-spot-1"), "preserved while offline");
+  assert.equal(unusableIds.length, 0);
+  await offlineView.unmount();
+
+  const onlineView = await render(
+    <FeaturedStallFeedItem
+      item={item}
+      cardWidth={340}
+      showSectionHeader
+      onStallUnusable={(id) => unusableIds.push(id)}
+      onOpenDish={() => {}}
+      onOpenVenue={() => {}}
+    />,
+  );
+  // First error triggers bounded retry (still visible).
+  await failPhoto(onlineView.findByTestId("stall-spotlight-hero-spot-1"));
+  assert.ok(onlineView.findByTestId("stall-spotlight-hero-spot-1"), "first error retries once");
+  assert.equal(unusableIds.length, 0);
+  // Second error confirms failure and notifies parent once to swap from reserve.
+  await failPhoto(onlineView.findByTestId("stall-spotlight-hero-spot-1"));
+  assert.deepEqual(unusableIds, ["spot-1"]);
+  await onlineView.unmount();
+});
+
+test("C2 renders hero, dish tiles, and stall footer cleanly with aligned 55% skeleton hero", async () => {
+  const item = makeItem(1);
+  const view = await render(section([item]));
+  const hero = view.findByTestId("stall-spotlight-hero-spot-1");
+  const dish = view.findByTestId(`stall-spotlight-dish-${item.stripDishes[0]!.id}`);
+  const footer = view.findByLabel(/View Spotlight Stall 1/);
+  assert.ok(hero, "hero button rendered");
+  assert.ok(dish, "strip dish button rendered");
+  assert.ok(footer, "stall footer button rendered");
+  await view.unmount();
+
+  const skel = await render(
+    <StallSpotlightSection
+      items={[]}
+      loading
+      cardWidth={340}
+      onOpenDish={() => {}}
+      onOpenVenue={() => {}}
+    />,
+  );
+  assert.ok(skel.findByTestId("stall-spotlight-skeleton"));
+  await skel.unmount();
 });

@@ -1,0 +1,23 @@
+{
+  "version": "20261226070000",
+  "name": "20261226070000_top_picks_venue_dietary_index",
+  "result": "pass",
+  "rehearsed_at": "2026-12-26T07:54:50Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "a7664948246329a6d315361ba96d75203841d2e504ead2dade16f0552192d963",
+  "down_sha256": "beba48e7859c4933fae829a9eba61876208ad987424cd360a37634f5e5096a8d",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/top_picks_venue_dietary_index.sql"
+  ]
+}

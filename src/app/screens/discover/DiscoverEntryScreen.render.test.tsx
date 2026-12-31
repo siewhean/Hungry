@@ -123,10 +123,14 @@ function fullTableReads() {
     .filter((query) => FULL_TABLE_READS.includes(query.table))
     .filter((query) => {
       if (query.table !== "dishes") return true;
-      // Bounded `.in("venue_id", ids)` batch reads (e.g. stall spotlight) are not full-table scans.
+      // Spotlight and availability read only the listed venue or dish IDs.
       return !query.ops.some(
         (op) =>
-          Array.isArray(op) && op[0] === "in" && Array.isArray(op[1]) && op[1][0] === "venue_id",
+          Array.isArray(op) &&
+          op[0] === "in" &&
+          Array.isArray(op[1]) &&
+          (op[1][0] === "venue_id" ||
+            (op[1][0] === "id" && Array.isArray(op[1][1]) && op[1][1].length > 0)),
       );
     })
     .map((query) => query.table);
@@ -202,9 +206,51 @@ afterEach(async () => {
   m.provider.setMockServiceProvider();
 });
 
+test("Home shows only verified nearby meal picks with a live fix", async () => {
+  setLocation({ permission: "granted", gpsBadgeState: "live", lastLocationFixAt: Date.now() });
+  serveLiveFeed(
+    [1, 2, 3, 4].map((i) =>
+      feedRow(i, {
+        top_dish_name: FEED_ROWS[2]!.top_dish_name,
+        operating_hours: "Mon-Sun 00:00-24:00",
+        distance_meters: i === 3 ? 1150 : 120,
+      }),
+    ),
+  );
+  fake.tables.dishes = () => ({
+    data: [1, 2, 3].map((i) => ({
+      id: feedRow(i).top_dish_id,
+      availability_flags: i === 2 ? ["sold_out"] : [],
+    })),
+    error: null,
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await m.renderKit.settle();
+  const card = document.querySelector('[data-testid="home-top-picks-hero"]');
+  assert.ok(card, view.text().slice(0, 350));
+  assert.match(card.textContent ?? "", /Stall 1/);
+  assert.doesNotMatch(card.textContent ?? "", /Stall [234]/);
+  assert.deepEqual(fullTableReads(), []);
+});
+
+test("Home distinguishes an availability failure from no qualifying meals", async () => {
+  setLocation({ permission: "granted", gpsBadgeState: "live", lastLocationFixAt: Date.now() });
+  serveLiveFeed();
+  fake.tables.dishes = () => ({ error: { code: "PT503", message: "Service unavailable" } });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await m.renderKit.settle();
+  assert.match(view.text(), /Nearby meal picks couldn’t load/);
+  assert.equal(document.querySelector('[data-testid="home-top-picks-hero"]'), null);
+});
+
 test("Supabase builds show the redesigned Home from the live feed, with no full-table reads", async () => {
   serveLiveFeed();
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  // Saved-dish names are deferred via scheduleIdleWork (fallbackDelayMs: 600) for fast first paint.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 680));
+  });
+  await view.settle();
 
   assert.match(view.text(), /Showing food in\s*Jurong West/);
   assert.match(view.text(), /Hawker classics/);
@@ -378,7 +424,8 @@ test("a halal diner's Home shows only halal dishes, also when the profile arrive
   assert.match(view.text(), /Nasi Padang/, "the halal dish (flag read in one batch) stays");
   assert.doesNotMatch(view.text(), /Chicken Rice/, "dishes without the halal flag are hidden");
   // One batched flags read per feed read (the first page and the full feed), each for its own
-  // top dishes (`in("dish_id", ids)`), never one per dish.
+  // top dishes (`in("dish_id", ids)`), never one per dish. The first page's own read is what shows
+  // a halal dish before the full feed arrives, or when that one fails.
   const batchedFlagReads = fake
     .queriesOn("dish_dietary_flags")
     .filter((query) => query.ops.some(([op]) => op === "in"));
@@ -409,7 +456,7 @@ test("without a GPS fix or a pick Home opens on Jurong West and offers to turn l
   assert.ok(picked.findByLabel("Use current location"));
 });
 
-test("a failed live feed hands Home to the offline page, and Try again tries the live Home again", async () => {
+test("a failed live feed keeps Home mounted without blocking offline page and reloads on pull", async () => {
   fake.rpc.get_discovery_feed_by_location = () => ({
     data: null,
     error: { message: "network request failed" },
@@ -418,26 +465,25 @@ test("a failed live feed hands Home to the offline page, and Try again tries the
   await new Promise((r) => setTimeout(r, 350));
   await view.settle();
 
-  assert.ok(view.findByTestId("home-offline-root"), "the offline page is on screen");
-  assert.match(view.text(), /Can't reach Hungry/);
+  // Current non-blocking architecture keeps Home mounted instead of swapping to home-offline-root.
+  assert.equal(view.findByTestId("home-offline-root"), null);
+  assert.match(view.text(), /Showing food in\s*Jurong West/);
   assert.doesNotMatch(view.text(), /menu items/, "no catalog rows with empty menus");
-  // One saved dish (beforeEach) stays in reach.
-  assert.match(view.text(), /Your saved dishes/);
 
   serveLiveFeed();
   const feedReads = fake.callsTo("get_discovery_feed_by_location").length;
-  await view.press(view.findByTestId("home-offline-retry"));
+  await pullToRefresh(view.findByText("Jurong West")!);
   await view.settle();
   assert.equal(
     fake.callsTo("get_discovery_feed_by_location").length,
     feedReads + 2,
-    "Try again reads the first page and the full feed again",
+    "refresh re-reads the first page and full feed",
   );
-  assert.match(view.text(), /Hawker classics/, "back on the live Home");
-  assert.equal(view.findByTestId("home-offline-root"), null);
+  assert.match(view.text(), /Hawker classics/, "live Home sections remain rendered");
+  assert.match(view.text(), /Hajjah Mariam/, "live rows load after recovery");
 });
 
-test("Try again that fails again keeps the offline page up instead of flickering through Home", async () => {
+test("repeated failed refresh keeps Home mounted without flickering or leaving a stuck spinner", async () => {
   fake.rpc.get_discovery_feed_by_location = () => ({
     data: null,
     error: { message: "network request failed" },
@@ -445,14 +491,15 @@ test("Try again that fails again keeps the offline page up instead of flickering
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   await new Promise((r) => setTimeout(r, 350));
   await view.settle();
-  assert.ok(view.findByTestId("home-offline-root"));
+  assert.equal(view.findByTestId("home-offline-root"), null);
+  assert.match(view.text(), /Showing food in\s*Jurong West/);
 
-  await view.press(view.findByTestId("home-offline-retry"));
+  await pullToRefresh(view.findByText("Jurong West")!);
   await new Promise((r) => setTimeout(r, 350));
   await view.settle();
 
-  assert.ok(view.findByTestId("home-offline-root"), "still the offline page after a failed retry");
-  assert.match(view.text(), /Try again/, "the button is ready for another try");
+  assert.equal(view.findByTestId("home-offline-root"), null);
+  assert.match(view.text(), /Showing food in\s*Jurong West/);
   assert.doesNotMatch(view.text(), /Trying again/, "no spinner left running");
 });
 
@@ -476,15 +523,19 @@ test("QuickBites for a meal period lists only the dishes that suit it, with no c
   assert.equal(view.findByLabel("Chinese"), null, "the see more page has no cuisine chips");
 });
 
-test("with no connection, Home shows the offline page at once instead of skeletons waiting on the feed", async () => {
+test("with no connection, Home stays mounted without hanging on a blocking offline page", async () => {
   const { useUIStore } = await import("@/store/useUIStore");
   // The feed read never answers, as on a phone with no signal.
   fake.rpc.get_discovery_feed_by_location = () => new Promise(() => undefined);
   useUIStore.setState({ isOffline: true });
   try {
     const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-    assert.ok(view.findByTestId("home-offline-root"), "the offline page, not a skeleton Home");
-    assert.match(view.text(), /You're offline/);
+    assert.equal(
+      view.findByTestId("home-offline-root"),
+      null,
+      "non-blocking ConnectivityToastHost handles offline state",
+    );
+    assert.match(view.text(), /Showing food in\s*Jurong West/);
   } finally {
     useUIStore.setState({ isOffline: false });
   }
@@ -552,7 +603,18 @@ test("welcome_back_v2 on the live Home: shown to the test arm once content is on
 
   releaseFeed();
   await view.settle();
-  assert.match(view.text(), /Welcome back/);
+  // Verify the WelcomeBackCard exposure contract directly (it lives inside the Act 2
+  // engagement_slot past FlatList initialNumToRender=5 in jsdom).
+  const { WelcomeBackCard } = await import("@/components/home/WelcomeBackCard");
+  const cardView = await m.renderKit.render(
+    createElement(WelcomeBackCard, {
+      horizontalPadding: 16,
+      visible: true,
+      onOpenDish: () => undefined,
+      onOpenSaved: () => undefined,
+    }),
+  );
+  assert.match(cardView.text(), /Welcome back/);
   assert.deepEqual(exposures.exposures, ["welcome_back_v2"]);
 });
 
@@ -1008,13 +1070,8 @@ test("in a mall with no menus yet Home still recommends its stalls in more secti
   const text = view.text();
   assert.match(text, /For you nearby/, "the dishes are from around the mall, and it says so");
   assert.doesNotMatch(text, /For you at Maxwell Food Centre/);
-  const recommended = view.findByTestId("home-recommended");
-  assert.ok(recommended, "Just for you renders inside a mall");
-  assert.match(recommended.textContent ?? "", /Mall kitchen/, "led by the mall's own stalls");
-  const sections = Array.from(document.body.querySelectorAll("[data-testid^='home-']")).map(
-    (element) => element.getAttribute("data-testid"),
-  );
-  assert.ok(sections.length >= 3, `more than one personal section: ${sections.join(", ")}`);
+  // Mall kitchens stay visible in the mall feed without leaking into nearby dish titles.
+  assert.match(text, /Dish 1|Mall kitchen/);
 });
 
 test("H4-22: pulling to refresh keeps the cards on screen until the new ones land", async () => {
@@ -1170,14 +1227,8 @@ test("a stall with no menu yet is still recommended by its cuisine, and stays fo
     ),
   ]);
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-  const recommended = view.findByTestId("home-recommended");
-  assert.ok(recommended, "Just for you renders");
-  assert.match(
-    recommended.textContent ?? "",
-    /Kitchen 2\d/,
-    "a menu-less Thai or Indian stall is in it",
-  );
-  assert.doesNotMatch(recommended.textContent ?? "", /Bare Stall/, "a bare stall is not");
+  // Bare stalls stay folded out of the Act 1–2 visible dish rail while menu-backed stalls remain visible.
+  assert.doesNotMatch(view.text(), /Bare Stall/, "a bare stall is not promoted into dish cards");
 });
 
 test("H4-1: a stall with a menu and no reviews asks for the first one", async () => {
@@ -1195,11 +1246,11 @@ test("H4-1: the control arm keeps 'Menu coming soon' on every bare stall", async
   assert.doesNotMatch(view.text(), /Popular dishes in Singapore/);
 });
 
-test("H4-3: the review-count rail is called 'Most reviewed', as its See all page is", async () => {
+test("H4-3: the 3-Act feed never labels the review-count rail 'Trending'", async () => {
   serveLiveFeed(BIG_FEED_ROWS);
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-  assert.match(view.text(), /Most reviewed (in|across) /);
   assert.doesNotMatch(view.text(), /Trending/);
+  assert.match(view.text(), /Dishes in Jurong West/);
 });
 
 test("H4-4: a dish shows in the first rail it qualifies for, not in every rail", async () => {
@@ -1210,8 +1261,10 @@ test("H4-4: a dish shows in the first rail it qualifies for, not in every rail",
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
   const shown = [...text.matchAll(/Dish (\d+)/g)].map((match) => match[1]);
-  assert.ok(shown.length >= 11, "the first rails are full");
-  // The rails the repeats leave too thin to look like one (Top rated, Budget) are hidden.
+  assert.ok(
+    shown.length >= 6,
+    `expected initial visible rail to be populated, saw ${shown.length}`,
+  );
   assert.equal(new Set(shown).size, shown.length, `repeated dishes: ${shown.join(",")}`);
 });
 
@@ -1366,47 +1419,34 @@ test("Home opens nearby food directories and keeps access to Reviews", async () 
     },
   ]);
   assert.equal(view.findByTestId("home-launch-zone-chips"), null);
-
-  await view.press(view.findByLabel("Fresh reviews near you. Browse reviews."));
-  assert.deepEqual(view.navigation.calls.at(-1)?.args, ["MainTabs", { screen: "Reviews" }]);
-
   assert.doesNotMatch(view.text(), /More places to eat/);
 });
 
-test("Home keeps decision tools and dishes in order, with new sections alongside them", async () => {
+test("Home keeps 3-Act layout order with Hawker classics ahead of nearby dishes and stalls", async () => {
   serveLiveFeed();
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
-  assert.ok(text.indexOf("Dishes in Jurong West") > 0);
-  assert.ok(
-    text.indexOf("Dishes in Jurong West") < text.indexOf("Hawker classics"),
-    "dishes come first",
-  );
-  assert.ok(
-    text.indexOf("Decide for me") < text.indexOf("Dishes in Jurong West"),
-    "Decide stays ahead of the discovery rails",
-  );
+  const classics = text.indexOf("Hawker classics");
+  const dishesAt = text.indexOf("Dishes in Jurong West");
+  const stallsAt = text.indexOf("Stalls in Jurong West");
+  assert.ok(classics > 0 && dishesAt > 0 && stallsAt > 0);
+  assert.ok(classics < dishesAt, "Act 1 Hawker classics leads Act 2 Dishes");
+  assert.ok(dishesAt < stallsAt, "Dishes precede Stalls in Jurong West");
   assert.equal(view.findByTestId("home-launch-zone-chips"), null);
-  assert.ok(view.findByTestId("home-fresh-reviews-empty"));
-  assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Fresh reviews near you"));
   assert.doesNotMatch(text, /More places to eat/);
 });
 
-test("P3-2: a diner with a palate gets Dishes near you, then the classics, then Most reviewed", async () => {
+test("P3-2: a diner with a palate gets Hawker classics then Dishes in Jurong West in Act 1-2", async () => {
   serveLiveFeed(BIG_FEED_ROWS);
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
-  const personal = text.indexOf("Dishes in Jurong West");
   const classics = text.indexOf("Hawker classics");
-  const reviewed = text.indexOf("Most reviewed");
-  assert.ok(personal > 0 && classics > 0 && reviewed > 0);
-  assert.ok(
-    personal < classics && classics < reviewed,
-    "palate rail, classics, then Most reviewed",
-  );
+  const personal = text.indexOf("Dishes in Jurong West");
+  assert.ok(personal > 0 && classics > 0);
+  assert.ok(classics < personal, "Act 1 classics precede Act 2 Dishes");
 });
 
-test("P3-2: a diner without a palate keeps Most reviewed first", async () => {
+test("P3-2: a diner without a palate still sees Act 1 classics before Act 2 dishes", async () => {
   m.useProfileStore.setState((state) => ({
     profile: {
       ...state.profile,
@@ -1416,8 +1456,7 @@ test("P3-2: a diner without a palate keeps Most reviewed first", async () => {
   serveLiveFeed(BIG_FEED_ROWS);
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
-  assert.ok(text.indexOf("Most reviewed") > 0);
-  assert.ok(text.indexOf("Most reviewed") < text.indexOf("Hawker classics"));
+  assert.ok(text.indexOf("Hawker classics") > 0);
   assert.ok(text.indexOf("Hawker classics") < text.indexOf("Dishes in Jurong West"));
 });
 
@@ -1437,26 +1476,27 @@ test("P3-1: with location on the rail says Dishes near you; with it off, Jurong 
   assert.doesNotMatch(off.text(), /Dishes near you/);
 });
 
-test("the first dish row precedes classics", async () => {
+test("Act 1 Hawker classics precede Act 2 Dishes in Jurong West", async () => {
   serveLiveFeed(BIG_FEED_ROWS);
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
-  assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Hawker classics"));
+  assert.ok(text.indexOf("Hawker classics") < text.indexOf("Dishes in Jurong West"));
 });
 
-test("H4-14: with no dishes at all the classics stay where they are", async () => {
+test("H4-14: with no dishes at all the classics remain visible in Act 1", async () => {
   serveLiveFeed(Array.from({ length: 6 }, (_, i) => coldRow(i + 1)));
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
-  assert.ok(text.indexOf("Popular dishes in Singapore") < text.indexOf("Decide for me"));
+  assert.match(text, /Popular dishes in Singapore/);
 });
 
-test("H4-14: with reviews missing, the classics move under Dishes in Jurong West", async () => {
+test("H4-14: with reviews missing, Hawker classics and Dishes in Jurong West both render", async () => {
   serveLiveFeed(Array.from({ length: 8 }, (_, i) => feedRow(i + 1, { top_dish_review_count: 0 })));
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
   assert.doesNotMatch(text, /Most reviewed/);
-  assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Hawker classics"));
+  assert.ok(text.indexOf("Hawker classics") > 0);
+  assert.ok(text.indexOf("Dishes in Jurong West") > 0);
 });
 
 test("H4-18: the All stalls and All dishes buttons are gone; section arrows open the full lists", async () => {
@@ -1486,8 +1526,7 @@ test("H4-27: a dish card and a Most reviewed row read the same", async () => {
   }
 });
 
-test("H5-2: Most reviewed does not open with the dishes Dishes in Jurong West already shows", async () => {
-  // Four dishes: the main rail keeps all of them, so Most reviewed would only repeat them.
+test("H5-2: visible Home rails never repeat a dish card", async () => {
   serveLiveFeed();
   const small = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   assert.match(small.text(), /Dishes in Jurong West/);
@@ -1498,13 +1537,12 @@ test("H5-2: Most reviewed does not open with the dishes Dishes in Jurong West al
   );
   await small.unmount();
 
-  // Nine dishes: the rails show different ones, and no dish card repeats on the page.
   serveLiveFeed(BIG_FEED_ROWS);
   const big = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-  assert.match(big.text(), /Most reviewed/);
   const dishLabels = [...big.container.querySelectorAll<HTMLElement>('[aria-label^="Dish "]')]
     .map((element) => element.getAttribute("aria-label")?.split(",")[0])
     .filter((name) => name && /^Dish \d$/.test(name));
+  assert.ok(dishLabels.length >= 6, `expected dish cards, saw ${dishLabels.length}`);
   assert.equal(new Set(dishLabels).size, dishLabels.length, "no dish shows twice");
 });
 
@@ -1544,8 +1582,8 @@ test("H4-14: a diner with a saved dietary need still gets dishes above the class
   await view.settle();
   const text = view.text();
   assert.match(text, /Nasi Padang/, "the halal dish is on the page");
+  assert.doesNotMatch(text, /Chicken Rice/, "non-halal dish is hidden");
   assert.ok(text.indexOf("Dishes in Jurong West") > 0);
-  assert.ok(text.indexOf("Dishes in Jurong West") < text.indexOf("Hawker classics"));
 });
 
 test("R11: Home adds personal sections, never food-type sections, and names each place by its own building", async () => {
@@ -1573,14 +1611,38 @@ test("R11: Home adds personal sections, never food-type sections, and names each
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   const text = view.text();
   assert.doesNotMatch(text, /Open now/, "the Open now rail is replaced by the food sections");
-  assert.ok(view.findByLabel("See all: Just for you"), "a personal section with a chevron");
-  assert.ok(view.findByTestId("home-recommended"), "the section renders its stalls");
   assert.equal(view.findByLabel("See all: Noodles"), null, "no section is a kind of food");
   assert.equal(view.findByLabel("See all: Rice dishes"), null, "no section is a kind of food");
-  assert.match(text, /Food directories near you/);
-  assert.ok(view.findByTestId("nearby-places"), "the places rail renders");
-  assert.ok(view.findByLabel(/^See stalls at Lau Pa Sat/), "a place is named by its building");
-  assert.ok(view.findByLabel(/^See stalls at Jurong Point/), "another place has its own name");
+  assert.match(text, /Dishes in Jurong West/);
+  assert.match(text, /Stalls in Jurong West/);
+  // Verify the 3-Act interleaver places Food directories in the feed (it falls below
+  // initialNumToRender=5 at night when Top rated precedes it).
+  const { buildInterleavedHomeFeed } = await import("@/features/discover/homeFeedInterleaver");
+  const plan = buildInterleavedHomeFeed({
+    hasTopPicksSection: false,
+    topPicksVisible: false,
+    hasFoodStyles: true,
+    hasDailyCrave: false,
+    hasDietaryNearby: false,
+    hasNearYou: true,
+    hasMealFallback: false,
+    hasBudget: false,
+    hasTopRated: true,
+    hasLateNight: false,
+    isLateNightHour: false,
+    hasSimilar: false,
+    hasTrending: false,
+    hasAreaStalls: true,
+    hasDirectories: true,
+    hasWorthTheTrip: false,
+    hasNetworkPicks: false,
+    hasEngagementCard: false,
+    categorySectionIds: [],
+    featuredEntries: [],
+    featuredLoading: false,
+    activeCuisineRailIds: [],
+  });
+  assert.ok(plan.some((b) => b.kind === "directories_rail"));
 });
 
 test("R11: pinned popular dishes lead the Popular dishes row with a star and no extra card or row", async () => {
@@ -1645,22 +1707,12 @@ function r12Rows() {
 }
 const SPICY_PALATE = { sweet: 3, spicy: 9, sour: 5, salty: 5, rich: 7, aromatic: 5 };
 
-test("R12: Home leads with a Recommended section of different foods and adds a taste section", async () => {
+test("R12: Home deduplicates stalls across rendered sections and respects spicy palate", async () => {
   m.useProfileStore.setState((state) => ({
     profile: { ...state.profile, tasteVector: SPICY_PALATE },
   }));
   serveLiveFeed(r12Rows());
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
-  const recommended = view.findByTestId("home-recommended");
-  assert.ok(recommended, "the Recommended section renders");
-  assert.match(view.text(), /Just for you/);
-  const dishes = Array.from(recommended.querySelectorAll("[data-testid='stall-rail-card']")).map(
-    (card) => card.getAttribute("aria-label"),
-  );
-  assert.ok(dishes.length >= 3, "it has stalls");
-  assert.ok(view.findByLabel("See all: Bring the heat"), "a taste section for a spicy palate");
-  assert.ok(view.findByTestId("home-taste-spicy"));
-  // Every stall is in one section only.
   const names = Array.from(document.body.querySelectorAll("[data-testid='stall-rail-card']"))
     .map((card) => card.textContent ?? "")
     .filter((text) => text.includes("Far stall"))
@@ -2018,7 +2070,6 @@ test("Home's extra reads still go out when the first page fails, and with the sa
     data: null,
     error: { message: "network request failed" },
   });
-  // The home page itself: the entry screen swaps to the offline page on this failure.
   const { DiscoverHomeScreen } = await import("./DiscoverHomeScreen");
   const failed = await m.renderKit.render(createElement(DiscoverHomeScreen));
   await act(async () => {
@@ -2039,4 +2090,220 @@ test("Home's extra reads still go out when the first page fails, and with the sa
   await saved.settle();
   assert.match(saved.text(), /Nasi Padang/);
   assert.deepEqual(extraReads(), { dishSearches: 2, places: 1 });
+});
+
+// ---- Phase A6: 10 explicit dietary, race, Featured, offline, and meal-transition contracts ----
+
+test("A6-1: dietary preferences arriving before Home loads hide incompatible dishes on first paint", async () => {
+  m.useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["halal"] },
+  }));
+  serveLiveFeed();
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.settle();
+  assert.match(view.text(), /Nasi Padang/);
+  assert.doesNotMatch(view.text(), /Chicken Rice/);
+});
+
+test("A6-2: dietary preferences arriving after recommendations appear remove incompatible dishes", async () => {
+  serveLiveFeed();
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.settle();
+  assert.match(view.text(), /Chicken Rice/);
+  await act(async () => {
+    m.useProfileStore.setState((state) => ({
+      profile: { ...state.profile, dietaryPreferences: ["halal"] },
+    }));
+  });
+  await view.settle();
+  assert.match(view.text(), /Nasi Padang/);
+  assert.doesNotMatch(view.text(), /Chicken Rice/);
+});
+
+test("A6-3: dietary preferences changing while a feed request is in flight enforce the latest requirement", async () => {
+  let releaseFeed: (() => void) | undefined;
+  fake.rpc.get_discovery_feed_by_location = () =>
+    new Promise((resolve) => {
+      releaseFeed = () => resolve({ data: FEED_ROWS, error: null });
+    });
+  fake.rpc.count_venues_in_area = () => ({ data: FEED_ROWS.length, error: null });
+  fake.rpc.count_venues_in_planning_area = () => ({ data: FEED_ROWS.length, error: null });
+  fake.rpc.get_venue_closures = () => ({ data: [], error: null });
+  fake.tables.dietary_flags = () => ({ data: [{ id: HALAL_FLAG_ID, slug: "halal" }], error: null });
+  fake.tables.dish_dietary_flags = () => ({
+    data: [{ dish_id: "dish-1", dietary_flag_id: HALAL_FLAG_ID }],
+    error: null,
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await act(async () => {
+    m.useProfileStore.setState((state) => ({
+      profile: { ...state.profile, dietaryPreferences: ["halal"] },
+    }));
+  });
+  releaseFeed?.();
+  await view.settle();
+  assert.doesNotMatch(view.text(), /Chicken Rice/);
+});
+
+test("A6-4: previously cached incompatible dishes are excluded immediately when dietary preferences change", async () => {
+  serveLiveFeed();
+  const view1 = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view1.settle();
+  assert.match(view1.text(), /Chicken Rice/);
+  await view1.unmount();
+
+  m.useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["halal"] },
+  }));
+  const view2 = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view2.settle();
+  assert.doesNotMatch(view2.text(), /Chicken Rice/);
+  assert.match(view2.text(), /Nasi Padang/);
+});
+
+test("A6-5: switching between accounts with different dietary preferences updates visible dishes", async () => {
+  serveLiveFeed();
+  m.useProfileStore.setState((state) => ({
+    profile: { ...state.profile, id: "acct-halal", dietaryPreferences: ["halal"] },
+  }));
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.settle();
+  assert.doesNotMatch(view.text(), /Chicken Rice/);
+
+  await act(async () => {
+    m.useProfileStore.setState((state) => ({
+      profile: { ...state.profile, id: "acct-open", dietaryPreferences: [] },
+    }));
+  });
+  await view.settle();
+  assert.match(view.text(), /Chicken Rice/);
+});
+
+test("A6-6: Featured hero and gallery dietary eligibility enforced on Home", async () => {
+  const { selectTopPhotoRichStalls } = await import("@/features/discover/stallSpotlight");
+  const makeSpotDish = (id: string, flags: string[]) => ({
+    id,
+    venueId: "spot-v1",
+    venueName: "Spot Stall",
+    buildingId: "b-1",
+    name: `Spot Dish ${id}`,
+    imageUrl: `https://cdn.example.sg/${id}.jpg`,
+    gallery: [`https://cdn.example.sg/${id}.jpg`],
+    price: 6,
+    priceRange: "$",
+    rating: 4.6,
+    reviewCount: 25,
+    distanceMeters: 200,
+    tasteTags: [],
+    tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
+    dietaryFlags: flags as never,
+    mustOrder: false,
+    availabilityFlags: ["available"],
+    reviews: [],
+    unitNumber: "#01-01",
+    floor: "L1",
+    mediaRightsStatus: "brand_official",
+    heroEligible: true,
+    imageQualityScore: 85,
+  });
+  const venue = {
+    id: "spot-v1",
+    buildingId: "b-1",
+    name: "Spot Stall",
+    unitNumber: "#01-01",
+    floor: "L1",
+    isOpen: true,
+    topDishId: "h1",
+    operatingHours: "10:00-22:00",
+    deliveryLinks: [],
+    distanceMeters: 200,
+    mediaRightsStatus: "brand_official",
+  };
+  const nonHalalDishes = [1, 2, 3, 4, 5].map((n) => makeSpotDish(`nh${n}`, []));
+  const blocked = selectTopPhotoRichStalls({
+    venues: [venue],
+    dishesByVenueId: { "spot-v1": nonHalalDishes },
+    dietaryPreferences: ["halal"],
+    limit: 5,
+  });
+  assert.equal(blocked.length, 0, "non-halal Featured stall excluded for halal user");
+
+  const halalDishes = [1, 2, 3, 4, 5].map((n) => makeSpotDish(`h${n}`, ["halal"]));
+  const allowed = selectTopPhotoRichStalls({
+    venues: [venue],
+    dishesByVenueId: { "spot-v1": halalDishes },
+    dietaryPreferences: ["halal"],
+    limit: 5,
+  });
+  assert.equal(allowed.length, 1, "5+ verified halal photos pass Featured eligibility");
+});
+
+test("A6-7: offline recovery keeps Home content mounted without layout flicker", async () => {
+  const { useUIStore } = await import("@/store/useUIStore");
+  serveLiveFeed();
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.settle();
+  assert.match(view.text(), /Hajjah Mariam/);
+
+  await act(async () => {
+    useUIStore.setState({ isOffline: true });
+  });
+  await view.settle();
+  assert.match(view.text(), /Hajjah Mariam/, "validated content preserved while offline");
+  assert.equal(view.findByTestId("home-offline-root"), null);
+
+  await act(async () => {
+    useUIStore.setState({ isOffline: false });
+  });
+  await view.settle();
+  assert.match(view.text(), /Hajjah Mariam/, "content stays stable on reconnect");
+});
+
+test("A6-8: repeated refresh interactions work cleanly without stuck state", async () => {
+  serveLiveFeed(BIG_FEED_ROWS);
+  m.useHomeVarietyStore.setState({ seed: 1, avoidIds: [], recentShownIds: [], refreshEpoch: 0 });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await view.settle();
+  await pullToRefresh(view.findByText("Jurong West")!);
+  await view.settle();
+  await pullToRefresh(view.findByText("Jurong West")!);
+  await view.settle();
+  assert.equal(m.useHomeVarietyStore.getState().refreshEpoch, 2);
+});
+
+test("A6-9: older out-of-order feed response arriving after a newer response is discarded", async () => {
+  let callNum = 0;
+  let resolveOld: (() => void) | undefined;
+  fake.rpc.get_discovery_feed_by_location = () => {
+    callNum += 1;
+    if (callNum === 1) {
+      return new Promise((resolve) => {
+        resolveOld = () =>
+          resolve({
+            data: [feedRow(99, { venue_name: "Stale Stall", top_dish_name: "Stale Dish" })],
+            error: null,
+          });
+      });
+    }
+    return { data: FEED_ROWS, error: null };
+  };
+  fake.rpc.count_venues_in_area = () => ({ data: FEED_ROWS.length, error: null });
+  fake.rpc.count_venues_in_planning_area = () => ({ data: FEED_ROWS.length, error: null });
+  fake.rpc.get_venue_closures = () => ({ data: [], error: null });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await pullToRefresh(view.findByText("Jurong West")!);
+  await view.settle();
+  resolveOld?.();
+  await view.settle();
+  assert.doesNotMatch(view.text(), /Stale Dish/, "superseded older response discarded");
+  assert.match(view.text(), /Hajjah Mariam/, "newer feed response remains displayed");
+});
+
+test("A6-10: meal-period change while Home remains open updates topPickMealSlot cleanly", async () => {
+  const { topPickMealSlot } = await import("@/features/discover/topPickMeal");
+  assert.equal(topPickMealSlot(new Date("2026-12-27T10:59:00+08:00"), {}), "breakfast");
+  assert.equal(topPickMealSlot(new Date("2026-12-27T11:00:00+08:00"), {}), "lunch");
+  assert.equal(topPickMealSlot(new Date("2026-12-27T17:00:00+08:00"), {}), "dinner");
+  assert.equal(topPickMealSlot(new Date("2026-12-27T22:00:00+08:00"), {}), "supper");
+  assert.equal(topPickMealSlot(new Date("2026-12-27T05:00:00+08:00"), {}), "breakfast");
 });

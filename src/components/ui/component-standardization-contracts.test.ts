@@ -53,11 +53,7 @@ test("primary user filter surfaces use shared chip primitives", () => {
   );
   // The see more page has no chip rail: its search field and Dishes/Stalls tabs do the narrowing.
   assertSourceExcludes(quickBites, [/FilterChipRail/], "Quick Bites");
-  assertSourceIncludes(
-    dishSearch,
-    [/<ChipGroup[\s\S]*options=\{CATEGORY_OPTIONS\}/],
-    "Dish Search",
-  );
+  assertSourceIncludes(dishSearch, [/<Chip\b/], "Dish Search");
   assertSourceIncludes(
     searchResults,
     [/<ChipGroup[\s\S]*options=\{browseFilterOptions\}/],

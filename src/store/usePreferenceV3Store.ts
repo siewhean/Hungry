@@ -4,11 +4,13 @@ import { persist } from "zustand/middleware";
 import {
   applyPreferenceFeedback,
   clearDislikedDish,
+  clearTemporaryCooldowns,
   createInitialPreferenceStateV3,
   removeAxisPenalty,
   removeAvoidedToken,
   removePenalizedFamily,
   seedPreferencesFromInput,
+  undoLastFeedback,
   type AxisPenaltyKey,
   type DislikeReason,
   type NaturalPreferenceSeed,
@@ -30,11 +32,21 @@ function currentProfileId(): string | null {
 
 export interface PreferenceV3StoreState {
   ownerUserId: string | null;
+  learningEnabledByOwner: Record<string, boolean>;
+  learningEnabled: boolean;
   state: PreferenceStateV3;
+  setLearningEnabled: (enabled: boolean) => void;
   recordFeedback: (
     dish: PreferenceDishInput,
-    feedback: { action: PreferenceAction; reason?: DislikeReason; avoidTokens?: string[] },
+    feedback: {
+      action: PreferenceAction;
+      reason?: DislikeReason;
+      avoidTokens?: string[];
+      slot?: string;
+    },
   ) => PreferenceStateV3;
+  undoLastFeedback: () => PreferenceStateV3;
+  clearRecommendationHistory: () => void;
   seedFromPreferences: (input: NaturalPreferenceSeed) => PreferenceStateV3;
   clearDishDislike: (dishId: string) => void;
   removeAvoidToken: (tokenKey: string) => void;
@@ -70,16 +82,59 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
 
       return {
         ownerUserId: null,
+        learningEnabledByOwner: {},
+        learningEnabled: true,
         state: createInitialPreferenceStateV3(),
 
+        setLearningEnabled: (enabled) => {
+          const userId = currentProfileId() ?? "guest";
+          set((prev) => ({
+            learningEnabled: enabled,
+            learningEnabledByOwner: {
+              ...prev.learningEnabledByOwner,
+              [userId]: enabled,
+            },
+          }));
+        },
+
         recordFeedback: (dish, feedback) => {
+          const userId = currentProfileId() ?? "guest";
+          const enabled = get().learningEnabledByOwner[userId] ?? get().learningEnabled;
           const base = resolveOwnerState();
+          // When behavioural learning is disabled, skip passive/positive learning updates
+          // while still honoring explicit dislike/snooze/dietary rejections.
+          if (!enabled && feedback.action !== "dislike" && feedback.action !== "snooze") {
+            return base;
+          }
           const next = applyPreferenceFeedback(base, dish, feedback);
           set({ ownerUserId: currentProfileId(), state: next });
           if (feedback.action === "snooze") {
             useFeedFeedbackStore.getState().snoozeDishForToday(dish.id);
           }
           return next;
+        },
+
+        undoLastFeedback: () => {
+          const base = resolveOwnerState();
+          const next = undoLastFeedback(base);
+          set({ ownerUserId: currentProfileId(), state: next });
+          return next;
+        },
+
+        clearRecommendationHistory: () => {
+          const base = resolveOwnerState();
+          const next = clearTemporaryCooldowns(base);
+          set({
+            ownerUserId: currentProfileId(),
+            state: { ...next, history: [], previousSnapshot: undefined },
+          });
+          try {
+            const { useHomeVarietyStore } =
+              require("./useHomeVarietyStore") as typeof import("./useHomeVarietyStore");
+            useHomeVarietyStore.getState().clearHistory?.();
+          } catch {
+            // noop
+          }
         },
 
         seedFromPreferences: (input) => {
@@ -132,6 +187,8 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
       storage: hungryPersistStorage,
       partialize: (store) => ({
         ownerUserId: store.ownerUserId,
+        learningEnabledByOwner: store.learningEnabledByOwner,
+        learningEnabled: store.learningEnabled,
         state: store.state,
       }),
     },

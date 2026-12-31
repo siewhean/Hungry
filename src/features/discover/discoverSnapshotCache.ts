@@ -104,7 +104,9 @@ export function prefetchFeedDishImages(feed: DiscoveryLocationFeed): void {
     }
   }
   if (urls.length === 0) return;
-  void import("expo-image").then(({ Image }) => Image?.prefetch?.(urls)).catch(() => undefined);
+  void import("expo-image")
+    .then(({ Image }) => Image?.prefetch?.(urls, { cachePolicy: "memory-disk" }))
+    .catch(() => undefined);
 }
 
 export async function hydrateDiscoverSnapshot(): Promise<void> {
@@ -144,6 +146,10 @@ export async function hydrateDiscoverSnapshot(): Promise<void> {
   hydratingPromise = reading;
 
   return reading;
+}
+
+export function hasFreshHydratedDiscoverSnapshot(now = Date.now()): boolean {
+  return Boolean(hydratedSnapshot && now - hydratedSnapshot.savedAt <= SNAPSHOT_MAX_AGE_MS);
 }
 
 export function peekHydratedDiscoverSnapshot(

@@ -1,135 +1,183 @@
-import { useEffect, useMemo, useState } from "react";
-import { View } from "react-native";
-import * as Haptics from "@/lib/haptics";
+import { useEffect, useRef, useState } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 
-import {
-  AccessibleImage,
-  AppSymbol,
-  AppText,
-  Badge,
-  Button,
-  PressableScale,
-} from "@/components/ui";
-import { preferMainMealsForSlot } from "@/features/discover/dishCourse";
-import { getCurrentMealSlot, matchesMealSlot, type MealSlot } from "@/features/discover/mealTime";
-import { MunchyEquippedAvatar } from "@/features/paywall/MunchyMascot";
+import { HOME_PRICE_STYLE } from "@/components/discover/home/homeLayout";
+import { AccessibleImage, AppSymbol, AppText, PressableScale } from "@/components/ui";
+import { formatDishPrice } from "@/features/detail/dishPrice";
+import { displayDishName } from "@/features/discover/displayDishName";
+import { TOP_PICK_DWELL_MS } from "@/features/discover/topPicksFeedback";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
+import { tasteTrust } from "@/lib/ai/tasteTrust";
 import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
 import type { Bite } from "@/lib/services/types";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useHungryTheme } from "@/theme";
-import type { DishDetail } from "@/types/domain";
-import { RatingStar } from "@/components/ui/RatingStar";
+import type { DishDetail, UserProfile } from "@/types/domain";
 
 interface TopPicksHeroCardProps {
   mealLabel: string;
-  mealSlot?: MealSlot;
-  openStateByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
   bites: readonly Bite[];
   dishById: ReadonlyMap<string, DishDetail>;
+  reasonByDishId?: ReadonlyMap<string, string>;
+  /** Saved dish IDs for the Lead #1 heart toggle. */
+  savedDishIds?: ReadonlySet<string>;
+  onToggleSave?: (bite: Bite, dish?: DishDetail) => void;
+  /** Verified venue open states; "Open" renders only when explicitly "open". */
+  openStatusByVenueId?: ReadonlyMap<string, "open" | "unknown" | "closed">;
+  /** Optional concise dietary filter context shown under "Within 1 km". */
+  activeDietaryLabels?: readonly string[];
+  /** Tracks per-dish visibility only while the host screen is focused. */
+  isFocused?: boolean;
+  /** Optional viewport metrics for individual-row intersection tracking. */
+  viewportHeight?: number;
+  scrollOffsetY?: number;
+  sectionOffsetY?: number;
+  /** Fired once per dish after it remains individually visible for TOP_PICK_DWELL_MS (2s). */
+  onDishImpression?: (bite: Bite, position: number) => void;
   onOpenBite: (bite: Bite) => void;
-  onDirections: (bite: Bite) => void;
-  onSwipeMore: () => void;
   onRefreshPicks?: (shownIds: readonly string[]) => void;
 }
 
-function formatDistanceLabel(distanceMeters?: number): string | null {
-  if (
-    typeof distanceMeters !== "number" ||
-    !Number.isFinite(distanceMeters) ||
-    distanceMeters <= 0
-  ) {
-    return null;
+function pickReason(dish: DishDetail | undefined, profile: UserProfile) {
+  if (!dish) return;
+  // The explainer also returns generic popularity copy. Only use a specific
+  // shared flavour backed by a trusted vector.
+  if (tasteTrust(dish) === "verified") {
+    const explanation = explainDishForPalate(dish, profile);
+    if (explanation.chips.length) return explanation.headline;
   }
-  return distanceMeters < 1000
-    ? `${Math.round(distanceMeters)} m`
-    : `${(distanceMeters / 1000).toFixed(1)} km`;
+  const needs = profile.dietaryPreferences;
+  if (needs.length && needs.every((flag) => dish.dietaryFlags.includes(flag))) {
+    return "Matches catalogue dietary tags";
+  }
+  if (profile.maxDishBudget && dish.price > 0 && dish.price <= profile.maxDishBudget) {
+    return "Within your budget";
+  }
+  if (dish.reviewCount > 0 && dish.rating > 0 && dish.rating <= 5) {
+    return `${dish.rating.toFixed(1)} from ${dish.reviewCount} ${dish.reviewCount === 1 ? "review" : "reviews"}`;
+  }
 }
 
-function resolveBitePhoto(
-  bite: Bite,
-  dishById: ReadonlyMap<string, DishDetail>,
-): string | undefined {
-  const url =
-    sanitizeCatalogImageUrl(bite.photoUrl) ??
-    sanitizeCatalogImageUrl(dishById.get(bite.dishId)?.imageUrl);
-  return url && url.trim().length > 0 ? url : undefined;
-}
-
-/**
- * Direct above-the-fold decision card on Home:
- * surfaces the #1 pick + 2 runner-ups, why it fits your Taste Palette in plain English,
- * 1-tap Directions, and in-place Swap so hungry users do not have to keep searching.
- */
+// Home supplies the ranked, eligible rows (Option A: Lead #1 hero + 2 compact rows).
+// Never replace a pick just because another dish has a photo, or pad a sparse result to reach three.
 export function TopPicksHeroCard({
   mealLabel,
-  mealSlot,
-  openStateByVenueId,
   bites,
   dishById,
+  reasonByDishId,
+  savedDishIds,
+  onToggleSave,
+  openStatusByVenueId,
+  activeDietaryLabels,
+  isFocused = true,
+  viewportHeight,
+  scrollOffsetY,
+  sectionOffsetY,
+  onDishImpression,
   onOpenBite,
-  onDirections,
-  onSwipeMore,
   onRefreshPicks,
 }: TopPicksHeroCardProps) {
-  const { componentCornerCurve, componentRadii, palette, radii, spacing } = useHungryTheme();
+  const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
   const profile = useProfileStore((state) => state.profile);
-  const [heroOffset, setHeroOffset] = useState(0);
-  const activeSlot = mealSlot ?? getCurrentMealSlot();
-  const bitesKey = useMemo(() => bites.map((b) => b.dishId).join("|"), [bites]);
+  const reduceMotion = useReduceMotion();
+  const { fontScale } = useWindowDimensions();
+  const stack = fontScale > 1.35;
+  const compactThumbSize = 56;
+  const picks = bites.slice(0, 3);
+  const [rowLayouts, setRowLayouts] = useState<Record<string, { y: number; height: number }>>({});
+  const [refreshingAck, setRefreshingAck] = useState(false);
+  const ackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onDishImpressionRef = useRef(onDishImpression);
+  const impressedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    setHeroOffset(0);
-  }, [bitesKey]);
+    onDishImpressionRef.current = onDishImpression;
+  }, [onDishImpression]);
 
-  const photoOrderedBites = useMemo(() => {
-    if (bites.length === 0) return [];
-    const openOrUnknown = openStateByVenueId
-      ? bites.filter((b) => openStateByVenueId.get(b.venueId) !== "closed")
-      : bites;
-    const openPool = openOrUnknown.length >= 3 ? openOrUnknown : bites;
-    const mealMains = preferMainMealsForSlot(openPool, dishById, activeSlot, 3);
-    const slotMatched = mealMains.filter((b) =>
-      matchesMealSlot(b, dishById.get(b.dishId), activeSlot),
-    );
-    const orderedPool = slotMatched.length >= 3 ? slotMatched : mealMains;
+  useEffect(() => {
+    return () => {
+      if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
+    };
+  }, []);
 
-    const withPhoto: Bite[] = [];
-    const withoutPhoto: Bite[] = [];
-    for (const bite of orderedPool) {
-      if (resolveBitePhoto(bite, dishById)) {
-        withPhoto.push(bite);
-      } else {
-        withoutPhoto.push(bite);
+  useEffect(() => {
+    if (!isFocused || !onDishImpressionRef.current || picks.length === 0) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const hasViewport =
+      typeof viewportHeight === "number" &&
+      viewportHeight > 0 &&
+      typeof scrollOffsetY === "number" &&
+      typeof sectionOffsetY === "number";
+
+    picks.forEach((bite, index) => {
+      if (impressedRef.current.has(bite.dishId)) return;
+      if (hasViewport) {
+        const layout = rowLayouts[bite.dishId];
+        if (!layout || layout.height <= 0) return;
+        const rowTop = sectionOffsetY + layout.y;
+        const rowBottom = rowTop + layout.height;
+        const viewTop = scrollOffsetY;
+        const viewBottom = scrollOffsetY + viewportHeight;
+        const visiblePx = Math.min(rowBottom, viewBottom) - Math.max(rowTop, viewTop);
+        if (visiblePx < layout.height * 0.5) return;
       }
-    }
-    return [...withPhoto, ...withoutPhoto];
-  }, [activeSlot, bites, dishById, openStateByVenueId]);
+      const timer = setTimeout(() => {
+        if (impressedRef.current.has(bite.dishId)) return;
+        impressedRef.current.add(bite.dishId);
+        onDishImpressionRef.current?.(bite, index);
+      }, TOP_PICK_DWELL_MS);
+      timers.push(timer);
+    });
 
-  const orderedPicks = useMemo(() => {
-    if (photoOrderedBites.length === 0) return [];
-    const safeOffset = heroOffset % photoOrderedBites.length;
-    return [
-      ...photoOrderedBites.slice(safeOffset),
-      ...photoOrderedBites.slice(0, safeOffset),
-    ].slice(0, 3);
-  }, [heroOffset, photoOrderedBites]);
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [isFocused, picks, rowLayouts, scrollOffsetY, sectionOffsetY, viewportHeight]);
 
-  if (orderedPicks.length === 0) return null;
+  if (!picks.length) return null;
 
-  const hero = orderedPicks[0];
-  const runners = orderedPicks.slice(1, 3);
-  const heroDish = dishById.get(hero.dishId);
-  const heroPhoto = resolveBitePhoto(hero, dishById);
-  const heroDistance = formatDistanceLabel(hero.distanceMeters);
-  const explanation = explainDishForPalate(
-    heroDish ?? {
-      tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
-      tasteConfidence: 0,
-      rating: hero.rating,
-    },
-    profile,
-  );
+  const title = picks.length === 1 ? "Your pick" : `Your top ${picks.length}`;
+  const dietaryContext =
+    activeDietaryLabels && activeDietaryLabels.length > 0
+      ? `Filtered: ${activeDietaryLabels.join(", ")}`
+      : undefined;
+  const imgTransition = reduceMotion ? 0 : 120;
+
+  const handleRefresh = () => {
+    if (!onRefreshPicks) return;
+    setRefreshingAck(true);
+    if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
+    ackTimerRef.current = setTimeout(() => setRefreshingAck(false), 300);
+    onRefreshPicks(picks.map((bite) => bite.dishId));
+  };
+
+  const recordLayout = (dishId: string, y: number, height: number) => {
+    setRowLayouts((prev) => {
+      const cur = prev[dishId];
+      if (cur && Math.abs(cur.y - y) < 2 && Math.abs(cur.height - height) < 2) {
+        return prev;
+      }
+      return { ...prev, [dishId]: { y, height } };
+    });
+  };
+
+  const lead = picks[0]!;
+  const leadDish = dishById.get(lead.dishId);
+  const leadName = displayDishName(lead.dishName);
+  const leadPhoto =
+    sanitizeCatalogImageUrl(lead.photoUrl) ?? sanitizeCatalogImageUrl(leadDish?.imageUrl);
+  const leadPrice = formatDishPrice({ price: lead.price, priceRange: leadDish?.priceRange ?? "" });
+  const leadMetres = lead.distanceMeters;
+  const leadDistance =
+    leadMetres !== undefined && Number.isFinite(leadMetres) && leadMetres >= 0
+      ? `Within ${Math.max(1, Math.ceil(leadMetres))} m`
+      : undefined;
+  const leadOpen = openStatusByVenueId?.get(lead.venueId) === "open";
+  const leadReason = reasonByDishId?.get(lead.dishId) ?? pickReason(leadDish, profile);
+  const leadSaved = Boolean(savedDishIds?.has(lead.dishId));
+  const fallbackLarge = <AppSymbol name="noPhoto" size={32} color={palette.textSecondary} />;
+  const fallbackSmall = <AppSymbol name="noPhoto" size={20} color={palette.textSecondary} />;
 
   return (
     <View
@@ -140,266 +188,333 @@ export function TopPicksHeroCard({
           borderColor: palette.border,
           borderRadius: radii.xl,
           borderWidth: 1,
-          gap: spacing[3],
-          padding: spacing[3],
+          paddingHorizontal: spacing[3],
+          paddingTop: spacing[3],
+          paddingBottom: spacing[1],
         },
         componentCornerCurve,
       ]}
     >
-      <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-        <View style={{ alignItems: "center", flexDirection: "row", flex: 1, gap: spacing[2] }}>
-          <MunchyEquippedAvatar size={56} mood="yummy" interactive={false} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <AppText variant="h3">
-              Your Top {orderedPicks.length} for {mealLabel}
-            </AppText>
-            <AppText numberOfLines={1} tone="secondary" variant="micro">
-              Picked for your taste palette — tap & go
-            </AppText>
-          </View>
-        </View>
-        <PressableScale
-          onPress={onSwipeMore}
-          hitSlop={8}
-          accessibilityRole="button"
-          style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing[1] }}
-        >
-          <AppText variant="bodySmallBold" style={{ color: palette.orangeText }}>
-            Swipe more
-          </AppText>
-        </PressableScale>
-      </View>
-
-      <PressableScale
-        onPress={() => onOpenBite(hero)}
-        accessibilityRole="button"
-        accessibilityLabel={`${hero.dishName} at ${hero.venueName}`}
+      <View
         style={{
-          backgroundColor: palette.bgSoft,
-          borderColor: palette.border,
-          borderRadius: componentRadii.card,
-          borderWidth: 1,
-          overflow: "hidden",
-          width: "100%",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing[2],
+          marginBottom: spacing[2.5],
         }}
       >
-        <View
-          style={{
-            height: 184,
-            width: "100%",
-            overflow: "hidden",
-            position: "relative",
-            backgroundColor: palette.orangeLight,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {heroPhoto ? (
-            <AccessibleImage
-              source={{ uri: heroPhoto }}
-              contentFit="cover"
-              style={{ width: "100%", height: "100%" }}
-              decorative
-            />
-          ) : (
-            <View style={{ alignItems: "center", gap: spacing[1] }}>
-              <AppSymbol name="noPhoto" size={32} color={palette.orangeText} />
-              <AppText variant="micro" style={{ color: palette.orangeText }}>
-                Photo coming soon
-              </AppText>
-            </View>
-          )}
-          <Badge
-            label="#1 Pick"
-            tone="photo"
-            style={{ left: spacing[2.5], position: "absolute", top: spacing[2.5] }}
-          />
-          {hero.price > 0 ? (
-            <Badge
-              label={`S$${hero.price.toFixed(2)}`}
-              tone="photo"
-              style={{ position: "absolute", right: spacing[2.5], top: spacing[2.5] }}
-            />
-          ) : null}
-        </View>
-        <View style={{ gap: spacing[1.5], padding: spacing[3] }}>
-          <View
-            style={{
-              alignItems: "center",
-              flexDirection: "row",
-              gap: spacing[1.5],
-              flexWrap: "wrap",
-            }}
-          >
-            <Badge label={explanation.headline} tone="amber" />
-            {explanation.matchPercent !== null ? (
-              <Badge label={`${explanation.matchPercent}% match`} tone="success" />
-            ) : null}
-            {explanation.chips.slice(0, 1).map((chip) => (
-              <Badge key={chip} label={chip} tone="neutral" />
-            ))}
-          </View>
-          <View
-            style={{
-              alignItems: "center",
-              flexDirection: "row",
-              justifyContent: "space-between",
-              gap: spacing[2],
-            }}
-          >
-            <AppText numberOfLines={2} style={{ flex: 1, minWidth: 0 }} variant="h3">
-              {hero.dishName}
-            </AppText>
-            {hero.rating > 0 ? (
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
-                <RatingStar size={14} />
-                <AppText variant="bodySmallBold">{hero.rating.toFixed(1)}</AppText>
-              </View>
-            ) : null}
-          </View>
-          <AppText numberOfLines={1} tone="secondary" variant="bodySmall">
-            {hero.venueName}
-            {heroDistance ? ` · ${heroDistance}` : ""}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText variant="h2" accessibilityRole="header" numberOfLines={2} ellipsizeMode="tail">
+            {title} for {mealLabel.toLowerCase()}
+          </AppText>
+          <AppText variant="bodySmall" tone="secondary" numberOfLines={1} ellipsizeMode="tail">
+            Within 1 km{dietaryContext ? ` · ${dietaryContext}` : ""}
           </AppText>
         </View>
-      </PressableScale>
-
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2], width: "100%" }}>
-        <Button
-          fullWidth={false}
-          label="Directions"
-          leftIcon={<AppSymbol color={palette.textOnPrimary} name="location" size={16} />}
-          onPress={() => onDirections(hero)}
-          size="md"
-          style={{ flex: 1, minWidth: 0 }}
-          testID="top-picks-directions"
-        />
-        {photoOrderedBites.length > 1 || onRefreshPicks ? (
-          <Button
-            fullWidth={false}
-            label="Refresh picks"
-            leftIcon={<AppSymbol color={palette.text} name="retry" size={15} />}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              const currentIds = orderedPicks.map((bite) => bite.dishId);
-              if (photoOrderedBites.length > 3) {
-                const step = Math.min(3, photoOrderedBites.length - 1);
-                setHeroOffset((prev) => (prev + step) % photoOrderedBites.length);
-              }
-              onRefreshPicks?.(currentIds);
+        {onRefreshPicks ? (
+          <PressableScale
+            testID="top-picks-refresh"
+            accessibilityRole="button"
+            accessibilityLabel="Refresh meal picks within 1 km"
+            accessibilityState={{ busy: refreshingAck }}
+            haptic
+            onPress={handleRefresh}
+            style={{
+              minHeight: 44,
+              minWidth: 44,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: palette.bgSoft,
+              borderRadius: radii.pill,
+              opacity: refreshingAck ? 0.65 : 1,
             }}
-            size="md"
-            style={{ flexShrink: 0 }}
-            testID="top-picks-swap"
-            variant="secondary"
-          />
+          >
+            <AppSymbol
+              name="retry"
+              size={20}
+              color={refreshingAck ? palette.textMuted : palette.orangeText}
+            />
+          </PressableScale>
         ) : null}
       </View>
 
-      {runners.length > 0 ? (
-        <View style={{ gap: spacing[1.5] }}>
-          {runners.map((bite, index) => {
-            const dish = dishById.get(bite.dishId);
-            const thumbPhoto = resolveBitePhoto(bite, dishById);
-            const why = explainDishForPalate(
-              dish ?? {
-                tasteVector: { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
-                tasteConfidence: 0,
-                rating: bite.rating,
-              },
-              profile,
-            );
-            return (
+      {/* Lead #1 recommendation (Option A hero photo + evidence-backed reason + optional sibling save button) */}
+      <View
+        onLayout={(e) => {
+          const { y, height } = e.nativeEvent.layout;
+          recordLayout(lead.dishId, y, height);
+        }}
+        style={{ paddingBottom: spacing[3], gap: spacing[2.5] }}
+      >
+        <View>
+          <PressableScale
+            testID={`top-picks-dish-${lead.dishId}`}
+            accessibilityRole="button"
+            accessibilityLabel={[
+              `Pick 1 of ${picks.length}`,
+              leadName,
+              lead.venueName,
+              leadPrice,
+              leadDistance,
+              leadOpen ? "Open" : undefined,
+              leadReason,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            accessibilityHint="Opens dish details"
+            onPress={() => onOpenBite(lead)}
+            style={{ gap: spacing[2.5] }}
+          >
+            <View
+              style={{
+                width: "100%",
+                aspectRatio: 16 / 10,
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
+                borderRadius: radii.lg,
+                backgroundColor: palette.bgSoft,
+              }}
+            >
+              {leadPhoto ? (
+                <AccessibleImage
+                  decorative
+                  source={{ uri: leadPhoto }}
+                  contentFit="cover"
+                  priority="high"
+                  transition={imgTransition}
+                  fallback={fallbackLarge}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : (
+                fallbackLarge
+              )}
+            </View>
+            {/* The text leaves room for the save button, which sits beside it at the bottom right. */}
+            <View style={{ gap: spacing[0.5], paddingRight: onToggleSave ? 44 + spacing[2] : 0 }}>
+              <AppText variant="h3" style={{ fontWeight: "800" }}>
+                {leadName}
+              </AppText>
+              <AppText variant="bodySmall" tone="secondary">
+                {lead.venueName}
+              </AppText>
               <View
-                key={bite.dishId}
                 style={{
-                  alignItems: "center",
-                  backgroundColor: palette.bgSoft,
-                  borderColor: palette.border,
-                  borderRadius: radii.md,
-                  borderWidth: 1,
                   flexDirection: "row",
-                  gap: spacing[2.5],
-                  padding: spacing[2],
+                  alignItems: "baseline",
+                  flexWrap: "wrap",
+                  columnGap: spacing[1.5],
                 }}
               >
-                <PressableScale
-                  onPress={() => onOpenBite(bite)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`#${index + 2} ${bite.dishName} at ${bite.venueName}`}
-                  style={{
-                    alignItems: "center",
-                    flex: 1,
-                    flexDirection: "row",
-                    gap: spacing[2.5],
-                    minWidth: 0,
-                  }}
-                >
-                  <View
-                    style={{
-                      alignItems: "center",
-                      backgroundColor: palette.orangeLight,
-                      borderRadius: radii.md,
-                      height: 56,
-                      justifyContent: "center",
-                      overflow: "hidden",
-                      width: 56,
-                    }}
-                  >
-                    {thumbPhoto ? (
-                      <AccessibleImage
-                        source={{ uri: thumbPhoto }}
-                        contentFit="cover"
-                        style={{ width: "100%", height: "100%" }}
-                        decorative
-                      />
-                    ) : (
-                      <AppSymbol name="noPhoto" size={20} color={palette.orangeText} />
-                    )}
-                  </View>
-                  <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-                    <AppText numberOfLines={1} variant="bodySmallBold">
-                      <AppText style={{ color: palette.orangeText }} variant="bodySmallBold">
-                        #{index + 2}{" "}
-                      </AppText>
-                      {bite.dishName}
+                <AppText variant="bodySmallBold" style={HOME_PRICE_STYLE}>
+                  {leadPrice}
+                </AppText>
+                {leadDistance ? (
+                  <>
+                    <AppText variant="bodySmall" tone="secondary" accessibilityElementsHidden>
+                      ·
                     </AppText>
-                    <AppText numberOfLines={1} tone="secondary" variant="micro">
-                      {bite.venueName}
-                      {bite.price > 0 ? ` · S$${bite.price.toFixed(2)}` : ""}
+                    <AppText variant="bodySmall" tone="secondary">
+                      {leadDistance}
+                    </AppText>
+                  </>
+                ) : null}
+                {leadOpen ? (
+                  <>
+                    <AppText variant="bodySmall" tone="secondary" accessibilityElementsHidden>
+                      ·
                     </AppText>
                     <AppText
-                      numberOfLines={1}
-                      style={{ color: palette.orangeText }}
-                      variant="micro"
+                      testID={`top-picks-open-${lead.dishId}`}
+                      variant="bodySmallBold"
+                      tone="secondary"
                     >
-                      {why.headline}
+                      Open
                     </AppText>
-                  </View>
-                </PressableScale>
-                <PressableScale
-                  onPress={() => onDirections(bite)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Directions to ${bite.dishName}`}
-                  hitSlop={4}
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
-                    borderRadius: radii.pill,
-                    borderWidth: 1,
-                    height: 44,
-                    justifyContent: "center",
-                    width: 44,
-                  }}
-                >
-                  <AppSymbol color={palette.orangeText} name="location" size={18} />
-                </PressableScale>
+                  </>
+                ) : null}
               </View>
-            );
-          })}
+              {leadReason ? (
+                <AppText
+                  variant="bodySmallBold"
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                  style={{ color: palette.orangeText }}
+                >
+                  {leadReason}
+                </AppText>
+              ) : null}
+            </View>
+          </PressableScale>
+          {onToggleSave ? (
+            <PressableScale
+              testID={`top-picks-save-${lead.dishId}`}
+              accessibilityRole="button"
+              accessibilityLabel={leadSaved ? `Remove ${leadName} from saved` : `Save ${leadName}`}
+              accessibilityState={{ selected: leadSaved }}
+              haptic
+              onPress={() => onToggleSave(lead, leadDish)}
+              style={{
+                position: "absolute",
+                right: 0,
+                bottom: 0,
+                minHeight: 44,
+                minWidth: 44,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: radii.pill,
+                backgroundColor: palette.bgSoft,
+              }}
+            >
+              <AppSymbol
+                name={leadSaved ? "saved" : "save"}
+                size={20}
+                color={leadSaved ? palette.orangeText : palette.textSecondary}
+              />
+            </PressableScale>
+          ) : null}
         </View>
-      ) : null}
+      </View>
+
+      {/* Compact rows #2 and #3 */}
+      {picks.slice(1).map((bite, offset) => {
+        const index = offset + 1;
+        const dish = dishById.get(bite.dishId);
+        const name = displayDishName(bite.dishName);
+        const photo =
+          sanitizeCatalogImageUrl(bite.photoUrl) ?? sanitizeCatalogImageUrl(dish?.imageUrl);
+        const price = formatDishPrice({ price: bite.price, priceRange: dish?.priceRange ?? "" });
+        const metres = bite.distanceMeters;
+        const distance =
+          metres !== undefined && Number.isFinite(metres) && metres >= 0
+            ? `Within ${Math.max(1, Math.ceil(metres))} m`
+            : undefined;
+        const isOpen = openStatusByVenueId?.get(bite.venueId) === "open";
+        const reason = reasonByDishId?.get(bite.dishId) ?? pickReason(dish, profile);
+
+        return (
+          <PressableScale
+            key={bite.dishId}
+            testID={`top-picks-dish-${bite.dishId}`}
+            accessibilityRole="button"
+            onLayout={(e) => {
+              const { y, height } = e.nativeEvent.layout;
+              recordLayout(bite.dishId, y, height);
+            }}
+            accessibilityLabel={[
+              `Pick ${index + 1} of ${picks.length}`,
+              name,
+              bite.venueName,
+              price,
+              distance,
+              isOpen ? "Open" : undefined,
+              reason,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            accessibilityHint="Opens dish details"
+            onPress={() => onOpenBite(bite)}
+            style={{
+              flexDirection: stack ? "column" : "row",
+              alignItems: stack ? "stretch" : "center",
+              minHeight: 56,
+              gap: spacing[2.5],
+              paddingVertical: spacing[2.5],
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderColor: palette.border,
+            }}
+          >
+            <View
+              style={{
+                width: stack ? "100%" : compactThumbSize,
+                height: stack ? compactThumbSize * 2 : compactThumbSize,
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
+                borderRadius: radii.md,
+                backgroundColor: palette.bgSoft,
+              }}
+            >
+              {photo ? (
+                <AccessibleImage
+                  decorative
+                  source={{ uri: photo }}
+                  contentFit="cover"
+                  priority="normal"
+                  transition={imgTransition}
+                  fallback={fallbackSmall}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : (
+                fallbackSmall
+              )}
+            </View>
+            <View style={{ flex: stack ? undefined : 1, minWidth: 0, gap: spacing[0.5] }}>
+              <AppText
+                variant="bodyBold"
+                numberOfLines={2}
+                ellipsizeMode="tail"
+                style={{ fontWeight: "800" }}
+              >
+                {name}
+              </AppText>
+              <AppText variant="bodySmall" tone="secondary" numberOfLines={1} ellipsizeMode="tail">
+                {bite.venueName}
+              </AppText>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "baseline",
+                  flexWrap: "wrap",
+                  columnGap: spacing[1.5],
+                }}
+              >
+                <AppText variant="bodySmallBold" style={HOME_PRICE_STYLE}>
+                  {price}
+                </AppText>
+                {distance ? (
+                  <>
+                    <AppText variant="bodySmall" tone="secondary" accessibilityElementsHidden>
+                      ·
+                    </AppText>
+                    <AppText variant="bodySmall" tone="secondary">
+                      {distance}
+                    </AppText>
+                  </>
+                ) : null}
+                {isOpen ? (
+                  <>
+                    <AppText variant="bodySmall" tone="secondary" accessibilityElementsHidden>
+                      ·
+                    </AppText>
+                    <AppText variant="bodySmallBold" tone="secondary">
+                      Open
+                    </AppText>
+                  </>
+                ) : null}
+              </View>
+              {reason ? (
+                <AppText
+                  variant="bodySmallBold"
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={{ color: palette.orangeText }}
+                >
+                  {reason}
+                </AppText>
+              ) : null}
+            </View>
+            {!stack ? (
+              <AppSymbol
+                name="chevronRight"
+                size={16}
+                color={palette.textMuted}
+                testID={`top-picks-chevron-${bite.dishId}`}
+              />
+            ) : null}
+          </PressableScale>
+        );
+      })}
     </View>
   );
 }

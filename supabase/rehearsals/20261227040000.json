@@ -1,0 +1,28 @@
+{
+  "version": "20261227040000",
+  "name": "20261227040000_home_rpcs_tail_latency_optimization",
+  "result": "pass",
+  "rehearsed_at": "2026-12-27T16:37:53Z",
+  "staging_ref": "hungry-staging-db:postgres (isolated BEGIN..ROLLBACK roundtrip, native btree_gist)",
+  "staging_aligned_prereqs": [
+    "btree_gist",
+    "public.dishes.food_category"
+  ],
+  "note": "Re-rehearsed natively on hungry-staging-db:postgres after installing trusted btree_gist extension and adding nullable public.dishes.food_category text permanently to align staging with prod. Zero btree_gist workaround used: real idx_venues_open_location_gist USING gist (operating_status, location) was created inside BEGIN..ROLLBACK alongside the uncommitted-to-staging Dec 24-27 DDL/RPC baseline (20261224140000, 20261224160000, 20261226010000, 20261226030000, 20261226040000 lines 1-359, 20261226070000, 20261227010000, and 20261227040000.down.sql). PRE/POST_DOWN hashes matched identically (top=9c102167eff9340c097f9885f55254f5, feat=c6c1c70d0c0066d130b1bcc065e4b6f7; UP top=e01909646af45b8fcfb1e954e1acd350, feat=9f0133f48d7149c47881766dc2e51307). Both UP and reapply smoke passed: top3[o_bf=36,o_lh=36,o_dv=36,o_sp=36,p_lu=36,p_sp=36(late=24)] feat[pf_none=144,pf_halal=144,pf_veg=144,pf_pf=144,of_none=144]. Counts identical (313,115 dishes, 41,248 venues, 456,962 dish_dietary_flags).",
+  "prod_schema_matched": true,
+  "git_sha": "5a8a1c4d5",
+  "up_sha256": "c77f5e2f4344035f433775635a1b4c0820b2e841e6d40f112169daedb88b136f",
+  "down_sha256": "c2edd4e07bffad5b4f0090bf38b8a6f335d3a7f52c5862247cfec2b0c70f3c9c",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/home_rpcs_tail_latency_optimization.sql"
+  ]
+}

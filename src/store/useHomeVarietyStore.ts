@@ -11,6 +11,10 @@ interface HomeVarietyState {
   avoidIds: readonly string[];
   /** Dishes Home has shown lately, newest first. Saved on this phone. */
   recentShownIds: readonly string[];
+  /** Confirmed meals eaten (dishId -> epoch ms) for recency cooldown. Saved on this phone. */
+  recentlyEatenByDishId: Readonly<Record<string, number>>;
+  /** Count of distinct slates where a dish appeared without being opened. Not saved. */
+  repeatedSkipCounts: Readonly<Record<string, number>>;
   /** When Home was last on screen (ms since epoch). Not saved. */
   lastSeenAt: number;
   /** Increments on each explicit refresh so Home switches into strict unseen-first rotation. */
@@ -23,7 +27,17 @@ interface HomeVarietyState {
   reshuffle: (justShownIds?: readonly string[]) => void;
   /** Remembers the dishes on screen, for the next visit. Does not change this visit. */
   recordShown: (dishIds: readonly string[]) => void;
+  /** Marks a meal as actually consumed (Try/VisitCheckIn confirm) for recency cooldown. */
+  recordMealEaten: (dishId: string, now?: number) => void;
+  /** Records a repeated-skip increment for soft demotion after 3+ skipped slates. */
+  recordRepeatedSkip: (dishId: string, count: number) => void;
+  /** Clears a dish's skip count once the user opens it. */
+  clearRepeatedSkip: (dishId: string) => void;
+  /** Clears recommendation history and temporary cooldowns on user request. */
+  clearHistory: () => void;
 }
+
+const RECENTLY_EATEN_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
  * Keeps Home's dishes from being the same every time: a seed that stays put during a visit and
@@ -35,6 +49,8 @@ export const useHomeVarietyStore = create<HomeVarietyState>()(
       seed: newVarietySeed(),
       avoidIds: [],
       recentShownIds: [],
+      recentlyEatenByDishId: {},
+      repeatedSkipCounts: {},
       lastSeenAt: Date.now(),
       refreshEpoch: 0,
       beginVisit: (now = Date.now()) => {
@@ -65,15 +81,69 @@ export const useHomeVarietyStore = create<HomeVarietyState>()(
         }
         set({ recentShownIds: next });
       },
+      recordMealEaten: (dishId, now = Date.now()) => {
+        if (!dishId) return;
+        set((state) => {
+          const pruned: Record<string, number> = {};
+          for (const [id, at] of Object.entries(state.recentlyEatenByDishId)) {
+            if (typeof at === "number" && now - at <= RECENTLY_EATEN_RETENTION_MS) {
+              pruned[id] = at;
+            }
+          }
+          pruned[dishId] = now;
+          return { recentlyEatenByDishId: pruned };
+        });
+      },
+      recordRepeatedSkip: (dishId, count) => {
+        if (!dishId || count <= 0) return;
+        set((state) => {
+          if ((state.repeatedSkipCounts[dishId] ?? 0) === count) return state;
+          return {
+            repeatedSkipCounts: {
+              ...state.repeatedSkipCounts,
+              [dishId]: count,
+            },
+          };
+        });
+      },
+      clearRepeatedSkip: (dishId) => {
+        if (!dishId) return;
+        set((state) => {
+          if (!(dishId in state.repeatedSkipCounts)) return state;
+          const next = { ...state.repeatedSkipCounts };
+          delete next[dishId];
+          return { repeatedSkipCounts: next };
+        });
+      },
+      clearHistory: () => {
+        set({
+          seed: newVarietySeed(),
+          avoidIds: [],
+          recentShownIds: [],
+          recentlyEatenByDishId: {},
+          repeatedSkipCounts: {},
+          refreshEpoch: 0,
+        });
+      },
     }),
     {
       name: "hungry-home-variety-v1",
       storage: hungryPersistStorage,
-      partialize: (state) => ({ recentShownIds: state.recentShownIds }),
+      partialize: (state) => ({
+        recentShownIds: state.recentShownIds,
+        recentlyEatenByDishId: state.recentlyEatenByDishId,
+      }),
       // A launch starts a visit: what was shown last time is what gets pushed back.
       merge: (persisted, current) => {
-        const recent = (persisted as Partial<HomeVarietyState> | undefined)?.recentShownIds ?? [];
-        return { ...current, recentShownIds: recent, avoidIds: recent };
+        const saved = persisted as Partial<HomeVarietyState> | undefined;
+        const recent = saved?.recentShownIds ?? [];
+        const eaten = saved?.recentlyEatenByDishId ?? {};
+        return {
+          ...current,
+          recentShownIds: recent,
+          avoidIds: recent,
+          recentlyEatenByDishId: eaten,
+        };
       },
     },
   ),

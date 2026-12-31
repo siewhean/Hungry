@@ -166,10 +166,10 @@ test("Search hides empty sections and controls the backend ignores", () => {
   const repository = readRepoFile("src/lib/services/supabase/supabaseRepository.ts");
 
   assert.doesNotMatch(home, /within 2km/);
-  // The paged catalog has no local suggestions or taste sliders, and maps only
-  // noodles/rice into a cuisine filter, so the landing offers just those chips.
+  // The paged catalog has no local suggestions or taste sliders, and the landing has no
+  // category chips: the food pictures under the field do that.
   assert.doesNotMatch(home, /suggestedDish|collections|TasteFilter|getSearchResultsAsync/);
-  assert.match(home, /const CATALOG_CATEGORIES: SearchCategory\[\] = \["noodles", "rice"\]/);
+  assert.doesNotMatch(home, /CATALOG_CATEGORIES|CATEGORY_OPTIONS/);
   const browseGrid = readRepoFile("src/features/search/browseGrid.ts");
   assert.match(
     browseGrid,

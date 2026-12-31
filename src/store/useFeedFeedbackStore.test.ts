@@ -67,6 +67,7 @@ test("muted food types and pinned popular dishes are kept on the device; this vi
     recentImpressions: { d1: { count: 1, lastSeenAt: 10 } },
     sessionIntents: [],
     snoozedDishIds: {},
+    snoozeScopeByDishId: {},
   });
 });
 
@@ -176,4 +177,25 @@ test("recordSearchIntent and snoozeDishForToday respect allowSearchHistory and e
   const many = Array.from({ length: 130 }, (_, idx) => `trim-${idx}`);
   useFeedFeedbackStore.getState().recordRailImpressions(many, 2_000_000);
   assert.equal(Object.keys(useFeedFeedbackStore.getState().recentImpressions).length, 120);
+});
+
+test("a dish put off for this meal comes back at the next Singapore meal time, one for today later", () => {
+  const store = useFeedFeedbackStore.getState();
+  useFeedFeedbackStore.setState({ snoozedDishIds: {}, snoozeScopeByDishId: {} });
+  const noon = Date.parse("2026-12-27T12:00:00+08:00");
+  store.snoozeDishForThisMeal("  ", noon);
+  store.snoozeDishForToday("today", noon);
+  store.snoozeDishForThisMeal("meal", noon);
+  const atNoon = useFeedFeedbackStore.getState();
+  assert.equal(atNoon.snoozedDishIds.meal, Date.parse("2026-12-27T17:00:00+08:00"));
+  assert.deepEqual(atNoon.snoozeScopeByDishId, { today: "today_24h", meal: "this_meal" });
+
+  const evening = Date.parse("2026-12-27T19:00:00+08:00");
+  store.snoozeDishForThisMeal("late", evening);
+  assert.deepEqual(Object.keys(useFeedFeedbackStore.getState().snoozedDishIds).sort(), [
+    "late",
+    "today",
+  ]);
+  store.snoozeDishForToday("more", evening);
+  assert.equal(useFeedFeedbackStore.getState().snoozeScopeByDishId.late, "this_meal");
 });

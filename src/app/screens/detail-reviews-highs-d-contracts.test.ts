@@ -60,7 +60,7 @@ test("H28: a failed stall read is an error with Retry, not 'Stall not found' or 
   );
   assert.match(
     service,
-    /async getStallHeader\(id, options\)\s*\{\s*if \(!options\?\.legacy\) return getStallHeaderViaRpc\(id\);[\s\S]{0,500}getCachedLegacyStallHeader\(id, error\)/,
+    /async getStallHeader\(id, options\)\s*\{\s*if \(!options\?\.legacy\) return getStallHeaderViaRpc\(id\);[\s\S]{0,700}getCachedLegacyStallHeader\(id, error\)/,
   );
   assert.match(
     service,

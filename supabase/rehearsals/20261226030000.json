@@ -1,0 +1,14 @@
+{
+  "version": "20261226030000",
+  "name": "20261226030000_featured_venue_candidates_index",
+  "result": "pass",
+  "rehearsed_at": "2026-12-26T06:29:59Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "73a55bdf8377f5482c905583e940071bf325c4187fa139fe409138292a51dfcb",
+  "down_sha256": "ceaf448a33ff37b4b9c68e2f5129c997e38d34a601b4cce059dbb5b927d30ca2",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/featured_venue_candidates_index.sql"]
+}

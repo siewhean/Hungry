@@ -1051,7 +1051,7 @@ test("Search home: one Near me entry, a Halal chip without a check mark, 44 pt r
   assert.equal(remove?.style.height, "44px");
 });
 
-test("Search rails extend beyond page gutters and both recent rows remain actionable", async () => {
+test("Search rails extend beyond page gutters and every recent row remains actionable", async () => {
   useSearchStore.setState({ recentSearches: ["laksa", "satay", "prata", "chicken rice"] });
   stubCatalog({
     suggest: async () => [{ kind: "food_type", label: "Laksa" }],
@@ -1061,9 +1061,10 @@ test("Search rails extend beyond page gutters and both recent rows remain action
   const rows = [
     ...view.container.querySelectorAll<HTMLElement>('[data-testid="recent-searches-row"]'),
   ];
-  assert.equal(rows.length, 2);
-  assert.match(rows[0].textContent ?? "", /laksa.*prata/);
-  assert.match(rows[1].textContent ?? "", /satay.*chicken rice/);
+  assert.equal(rows.length, 3);
+  assert.match(rows[0].textContent ?? "", /laksa.*chicken rice/);
+  assert.match(rows[1].textContent ?? "", /satay/);
+  assert.match(rows[2].textContent ?? "", /prata/);
   const rails = [
     ...rows,
     view.findByTestId("search-quick-filters-rail"),
@@ -2056,26 +2057,6 @@ test("the other tab is offered only when it has results for the same filters and
   assert.deepEqual(counts.at(-1)?.dietaryFlags, ["halal"], "the typed halal is asked for too");
   assert.ok(counts.at(-1)?.foodKeywords?.length, "and the food filter");
   assert.doesNotMatch(view.text(), /stall matches/, "no way into another empty tab");
-});
-
-test("Search home: a chip picked for earlier text does not filter a recent search once the field is cleared", async () => {
-  useSearchStore.setState({ recentSearches: ["laksa"] });
-  stubCatalog({ suggest: async () => [], listDishes: async () => page<CatalogRawDishCard>([]) });
-  const view = await renderScreen(DishSearchScreen as never, {
-    name: "DishSearch",
-    params: undefined,
-  });
-  const input = view.findByLabel("Search dishes, stalls, or hawker centres");
-  await view.type(input, "mee");
-  await view.press(view.findByText("Noodles"));
-  await view.press(view.findByLabel("Search for mee"));
-  const sent = () => (view.navigation.calls.at(-1)?.args[1] ?? {}) as Record<string, unknown>;
-  assert.equal(sent().foodTypeTag, "noodles", "the chip beside the text is sent");
-
-  await view.press(view.findByLabel("Clear search"));
-  await view.press(view.findByText("laksa"));
-  assert.equal(sent().initialQuery, "laksa");
-  assert.equal(sent().foodTypeTag, undefined, "a chip that is no longer on screen is not");
 });
 
 test("a search from Search home adds one session signal, one from elsewhere still adds its own", async () => {

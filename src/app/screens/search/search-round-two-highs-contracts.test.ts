@@ -98,9 +98,12 @@ test("H24: Search home suggests as you type and shows popular food types", () =>
     /grant execute on function public\.catalog_suggest\(text, integer\) to anon, authenticated;/,
   );
 
-  assert.match(read("src/lib/services/catalog/index.ts"), /callRawRpc\("catalog_suggest", args\)/);
+  assert.match(
+    read("src/lib/services/catalog/index.ts"),
+    /callRawRpc\("catalog_suggest", args, signal\)/,
+  );
   const home = read("src/app/screens/search/DishSearchScreen.tsx");
-  assert.match(home, /\.suggest\(trimmedSearchText\)/);
+  assert.match(home, /\.suggest\(trimmedSearchText, \{ signal: controller\.signal \}\)/);
   assert.match(home, /Popular dishes/);
   assert.match(
     home,

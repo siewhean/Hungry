@@ -1,10 +1,11 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PriceBasisTag } from "@/components/dish/PriceLabels";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { ChevronRight } from "@/components/ui/appSymbolIcons";
 
 import { PagedRailScrollView } from "@/components/discover/home/PagedRailScrollView";
+import { RailRingDividerCard } from "@/components/discover/home/RailRingDividerCard";
 import {
   AppSymbol,
   AppText,
@@ -14,6 +15,7 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { RAIL_PAGE_SIZE } from "@/features/discover/railPaging";
+import type { EndlessRailItem } from "@/features/discover/useEndlessDishRail";
 import { DiscoverFoodRailLoadingSkeleton } from "@/components/discover/home/DiscoverLoadingSkeletons";
 import { DiscoverBiteImage } from "@/components/discover/home/DiscoverImages";
 import { useDiscoverCardChrome } from "@/components/discover/home/homeCardChrome";
@@ -155,24 +157,24 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
           <AppText
             variant="bodyBold"
             numberOfLines={compact ? 2 : 1}
+            ellipsizeMode="tail"
             style={{
               color: palette.text,
-              // Two lines are held for every card, so prices line up along the rail, and the menu
-              // button keeps its corner.
-              ...(compact
-                ? {
-                    minHeight: typography.bodyBold.lineHeight * 2,
-                    paddingRight: onOptions ? spacing[8] : 0,
-                  }
-                : {}),
+              // Fixed lines keep every card in the rail the exact same height.
+              minHeight: typography.bodyBold.lineHeight * (compact ? 2 : 1),
+              ...(compact && onOptions ? { paddingRight: spacing[8] } : {}),
             }}
           >
             {bite.dishName}
           </AppText>
           <AppText
             variant={compact ? "bodySmall" : "micro"}
-            style={{ color: palette.textSecondary }}
+            style={{
+              color: palette.textSecondary,
+              minHeight: compact ? typography.bodySmall.lineHeight : typography.micro.lineHeight,
+            }}
             numberOfLines={1}
+            ellipsizeMode="tail"
           >
             {bite.venueName}
           </AppText>
@@ -187,7 +189,7 @@ const DiscoverBiteCard = memo(function DiscoverBiteCard({
               {reason}
             </AppText>
           ) : null}
-          <View style={chrome.biteCardPriceRow}>
+          <View style={[chrome.biteCardPriceRow, { alignItems: "center", minHeight: 22 }]}>
             {bite.price > 0 ? (
               <>
                 <AppText
@@ -243,6 +245,7 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   buttonId,
   canSeeAll,
   cards,
+  dividersByKey,
   getCardLabel,
   hasMore = false,
   infiniteLoop = false,
@@ -270,6 +273,11 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   canSeeAll: boolean;
   /** Every card the row can hold; it opens on `initialCount` and shows more as it is scrolled. */
   cards: Bite[];
+  /** Optional inline ring/continuation dividers keyed by the dish ID immediately after the divider. */
+  dividersByKey?: ReadonlyMap<
+    string,
+    Pick<Extract<EndlessRailItem<Bite>, { kind: "divider" }>, "label" | "dividerKind">
+  >;
   getCardLabel: (bite: Bite) => string;
   /** Cards shown before any scrolling (the row's first page). */
   initialCount?: number;
@@ -303,19 +311,24 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   // Decided once per set of cards, from the first page: a photo further along must not make the
   // whole rail change shape under the diner's finger.
   const layoutKey = resetKey ?? rail;
-  const compactRef = useRef<{ key: string; compact: boolean } | undefined>(undefined);
-  if (!isLoading && cards.length > 0 && compactRef.current?.key !== layoutKey) {
-    compactRef.current = {
-      key: layoutKey,
-      compact: !cards.slice(0, initialCount ?? RAIL_PAGE_SIZE).some(hasPhotoUrl),
-    };
+  const [compactState, setCompactState] = useState<{ key: string; compact: boolean } | undefined>(
+    undefined,
+  );
+  const nextCompact =
+    !isLoading && cards.length > 0 && compactState?.key !== layoutKey
+      ? !cards.slice(0, initialCount ?? RAIL_PAGE_SIZE).some(hasPhotoUrl)
+      : undefined;
+  if (nextCompact !== undefined) {
+    setCompactState({ key: layoutKey, compact: nextCompact });
   }
-  const compact = compactRef.current?.compact ?? false;
+  const compact = nextCompact ?? compactState?.compact ?? false;
   const cardWidth = biteCardWidth(layout.screenWidth);
   const imageHeight = compact ? 0 : Math.round(cardWidth * BITE_PHOTO_RATIO);
   const impressionSentRef = useRef(false);
   const cardsRef = useRef(cards);
-  cardsRef.current = cards;
+  useEffect(() => {
+    cardsRef.current = cards;
+  }, [cards]);
   const scrollStyle = useMemo(
     () => ({ marginLeft: -semanticSpacing.screenEdge, width: layout.screenWidth }),
     [layout.screenWidth, semanticSpacing.screenEdge],
@@ -361,7 +374,12 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
   );
   const titleRow = (
     <>
-      <AppText variant="h2" style={{ color: palette.text, flexShrink: 1 }}>
+      <AppText
+        variant="h2"
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        style={{ color: palette.text, flexShrink: 1 }}
+      >
         {title}
       </AppText>
       {titleBadge}
@@ -452,22 +470,39 @@ export const DiscoverBiteRail = memo(function DiscoverBiteRail({
                 )
               : undefined
           }
-          renderItem={(bite, index) => (
-            <DiscoverBiteCard
-              key={`${rail}-${bite.id}`}
-              bite={bite}
-              buttonId={buttonId}
-              cardWidth={cardWidth}
-              getCardLabel={getCardLabel}
-              imageHeight={imageHeight}
-              measureCatalogPaint={index < 3}
-              onOpen={handleOpenBite}
-              onOptions={onBiteOptions}
-              onPrefetch={onPrefetchBite}
-              reason={reasons?.get(bite.dishId)}
-              variant={variant}
-            />
-          )}
+          renderItem={(bite, index) => {
+            const divider = dividersByKey?.get(bite.dishId ?? bite.id);
+            const card = (
+              <DiscoverBiteCard
+                key={`${rail}-${bite.id}`}
+                bite={bite}
+                buttonId={buttonId}
+                cardWidth={cardWidth}
+                getCardLabel={getCardLabel}
+                imageHeight={imageHeight}
+                measureCatalogPaint={index < 3}
+                onOpen={handleOpenBite}
+                onOptions={onBiteOptions}
+                onPrefetch={onPrefetchBite}
+                reason={reasons?.get(bite.dishId)}
+                variant={variant}
+              />
+            );
+            if (!divider) return card;
+            return (
+              <View
+                key={`${rail}-wrap-${bite.id}`}
+                style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}
+              >
+                <RailRingDividerCard
+                  label={divider.label}
+                  kind={divider.dividerKind}
+                  height={imageHeight + (compact ? 96 : 64)}
+                />
+                {card}
+              </View>
+            );
+          }}
         />
       ) : null}
     </View>

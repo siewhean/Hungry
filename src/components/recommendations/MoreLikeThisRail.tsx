@@ -112,11 +112,15 @@ export function MoreLikeThisRail({
             <AppText variant="bodyBold" numberOfLines={1}>
               {heading}
             </AppText>
-            {detail ? (
-              <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                {detail}
-              </AppText>
-            ) : null}
+            <AppText
+              variant="bodySmall"
+              tone="secondary"
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{ minHeight: typography.bodySmall.lineHeight }}
+            >
+              {detail || " "}
+            </AppText>
           </View>
           <View style={chrome.biteCardPriceRow}>
             {price ? (
@@ -137,7 +141,7 @@ export function MoreLikeThisRail({
   return (
     <View style={{ gap: spacing[2] }} testID={testID}>
       <View style={{ gap: spacing[1] }}>
-        <AppText variant="h2" accessibilityRole="header" numberOfLines={2}>
+        <AppText variant="h2" accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
           {title}
         </AppText>
         {subtitle ? (
@@ -151,6 +155,8 @@ export function MoreLikeThisRail({
         initialCount={8}
         getItemKey={(item) => item.id}
         resetKey={title}
+        wrapAround
+        wrapDividerLabel="Start"
         style={{ marginHorizontal: -spacing[4] }}
         contentContainerStyle={{ gap: spacing[3], paddingHorizontal: spacing[4] }}
         {...railSnapProps(resolvedWidth, spacing[3])}

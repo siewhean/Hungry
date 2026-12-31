@@ -50,5 +50,6 @@ test("current location refreshes on every launch and foreground resume without a
   assert.match(source, /syncLocationPermission\(\{ clearManualOnGrant: true \}\)/);
   assert.match(source, /state\.refreshLocation\(\{ force: true \}\)/);
   assert.match(source, /AppState\.addEventListener\("change"/);
-  assert.match(source, /previousAppState === "background" && nextAppState === "active"/);
+  assert.match(source, /previousAppState === "background" \|\| previousAppState === "inactive"/);
+  assert.match(source, /isHomeRouteActive\(\)/);
 });

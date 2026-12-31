@@ -1,0 +1,23 @@
+{
+  "version": "20261226040000",
+  "name": "20261226040000_featured_top_picks_detail_speed",
+  "result": "pass",
+  "rehearsed_at": "2026-12-26T07:39:01Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "38f65a18acfb78a0a3d25cdd005fb8af6b5bd68f13a531d64f8e4655c640584c",
+  "down_sha256": "41aa99379502505b3bcc756182302275c61e91f8515186c3c863a8475f91002b",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/featured_top_picks_detail_speed.sql"
+  ]
+}
