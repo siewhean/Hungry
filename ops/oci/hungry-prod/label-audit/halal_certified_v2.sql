@@ -1,4 +1,6 @@
--- Hungry halal check, version 2 (prepared Dec 31 2026, NOT run). Uses the combined MUIS list of Dec 21 2026
+-- Hungry halal check, version 2 (prepared Dec 31 2026, NOT run; corrected after the 13:51 SGT trial: a dish
+-- already labelled "no" always stays "no", and tagged outlets of chains with 10 or more MUIS outlets keep
+-- their tag when their postal code isn't matched). Uses the combined MUIS list of Dec 21 2026
 -- (muis_data_20261221_union.sql, 4,372 places, in this folder; run psql from this folder or with -f so \ir finds it).
 -- Certified stall: a MUIS place at the same postal code with a strong name match (Dec 16 rules), or a known
 --   other spelling at the same postal code (KFC, Popeyes, Eighteen Chefs = E18HTEENCHEFS, West Coz = WESTCO'Z CAFE).
@@ -64,9 +66,26 @@ select p.venue_id from pairs p join alias a
   on (p.vn = a.vn or p.vn like a.vn || ' %') and (p.mn = a.mn or p.mn like a.mn || ' %');
 create index on certified (venue_id);
 
+-- chains that MUIS lists at 10 or more outlets. A Hungry outlet of such a chain that is tagged halal but
+-- not found on the MUIS list at its own postal code keeps its tag and is listed for a check, because the
+-- usual cause is a postal code that differs between the two lists (trial of Dec 31: McDonald's 10, Subway 11).
+-- This rule never adds a tag.
+create temp table chain on commit drop as
+select n as mn, count(*) as outlets from muis
+where n !~ '^(ready to eat corner|halal section|kiosk|canteen|staff canteen|cafeteria|western food|chicken rice|indian muslim food|nasi padang|malay food|indian food)$'
+group by n having count(*) >= 10;
+
+create temp table chain_kept on commit drop as
+select distinct v.id as venue_id, c.mn from vnorm v join chain c
+  on least(length(v.n), length(c.mn)) >= 5
+ and (v.n = c.mn or v.n like c.mn || ' %' or c.mn like v.n || ' %')
+where v.tagged and v.id not in (select venue_id from certified);
+
 create temp table unclear on commit drop as
 select distinct p.venue_id from pairs p join vnorm v on v.id = p.venue_id
-where v.tagged and p.sim >= 0.25 and p.venue_id not in (select venue_id from certified);
+where v.tagged and p.sim >= 0.25 and p.venue_id not in (select venue_id from certified)
+union
+select venue_id from chain_kept;
 create index on unclear (venue_id);
 
 create temp table stall on commit drop as
@@ -106,6 +125,7 @@ end;
 alter table dish add column want text;
 update dish set want = case
   when risk in ('pork', 'alcohol') then 'no'
+  when cur = 'no' then 'no'
   when risk = 'unclear' then 'not_confirmed'
   when risk = 'meat product, certified stall' then (case when cur = 'no' then 'no' else 'yes' end)
   when status = 'unclear' then cur
@@ -147,6 +167,8 @@ where s.status = 'not_certified' and s.tagged group by 1 order by 2 desc limit 3
 \echo == halal tag added: biggest names
 select v.name, count(*) as outlets from vnorm v join stall s on s.id = v.id
 where s.status = 'certified' and not s.tagged group by 1 order by 2 desc limit 30;
+\echo == chain outlets not on the MUIS list at their postal code: tag kept, please spot check
+select c.mn as muis_chain, count(*) as outlets from chain_kept c group by 1 order by 2 desc limit 40;
 \echo == known other spellings, outlets certified through them
 select a.vn as hungry_name, count(distinct p.venue_id) as outlets from pairs p join alias a
   on (p.vn = a.vn or p.vn like a.vn || ' %') and (p.mn = a.mn or p.mn like a.mn || ' %') group by 1 order by 1;
