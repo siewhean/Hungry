@@ -52,6 +52,11 @@ test("never promotes drinks, sides, treats, party items or unclassified names to
   for (const name of [
     "Golden Bubble Milk Tea",
     "Bubur Cha Cha",
+    "Mango Sticky Rice",
+    "Thai Mango-Sticky Rice",
+    "Sticky Rice with Fresh Mango",
+    "Durian Glutinous Rice",
+    "芒果糯米饭",
     "Black Glutinous Rice Porridge",
     "Kaya Toast Latte",
     "Mixed Floss Combo",
@@ -505,13 +510,15 @@ test("Phase C-Fix4: rejects multi-person sharing descriptions and accepts chicke
       `Expected single-serving description allowed: ${desc}`,
     );
   }
+  // Per 2026-12-29 audit: even manual/merchant/catalog_verified upstream labels cannot bypass
+  // an explicit multi-person sharing description ("For 2 portions.").
   assert.equal(
     isTopPickMeal(
       { dishName: "Chilled Seaweed Pasta", venueName: "Hotel" },
       { ...autoPasta, mealClassificationSource: "manual" },
       "lunch",
     ),
-    true,
+    false,
   );
   // Truncated SG mains & Chinese sweet & sour pork qualify
   for (const name of [
@@ -530,4 +537,204 @@ test("Phase C-Fix4: rejects multi-person sharing descriptions and accepts chicke
       `Expected SG main included for dinner: ${name}`,
     );
   }
+});
+
+test("structured sharing evidence vetoes a main even without a meal source", () => {
+  const dish = dishes.find((d) => d.id === "dish-laksa")!;
+  const bite = { dishName: dish.name, venueName: dish.venueName };
+  assert.equal(isTopPickMeal(bite, dish, "lunch"), true);
+  assert.equal(isTopPickMeal(bite, { ...dish, portionType: "sharing" }, "lunch"), false);
+  assert.equal(isTopPickMeal(bite, { ...dish, isSharingBundle: true }, "lunch"), false);
+});
+
+test("upstream manual/merchant/catalog_verified classifications cannot bypass drink or sharing vetoes", () => {
+  const baseDish = {
+    ...dishes[0]!,
+    isStandaloneMeal: true,
+    isSharingBundle: false,
+    mealSlots: ["lunch"] as ("breakfast" | "lunch" | "dinner" | "supper")[],
+    mealClassificationConfidence: 1,
+  };
+  for (const source of ["manual", "merchant", "catalog_verified", "auto_high_conf"] as const) {
+    assert.equal(
+      isTopPickMeal(
+        { dishName: "Mango Sticky Rice", venueName: "" },
+        { ...baseDish, name: "Mango Sticky Rice", mealClassificationSource: source },
+        "lunch",
+      ),
+      false,
+    );
+    assert.equal(
+      isTopPickMeal(
+        { dishName: "Bubble Tea", venueName: "KOI" },
+        { ...baseDish, name: "Bubble Tea", mealClassificationSource: source },
+        "lunch",
+      ),
+      false,
+      `Expected Bubble Tea rejected for ${source}`,
+    );
+    assert.equal(
+      isTopPickMeal(
+        { dishName: "Family Feast for 4", venueName: "KFC" },
+        {
+          ...baseDish,
+          name: "Family Feast for 4",
+          description: "Feeds 4 people with sides and drinks",
+          mealClassificationSource: source,
+        },
+        "lunch",
+      ),
+      false,
+      `Expected Family Feast for 4 rejected for ${source}`,
+    );
+    assert.equal(
+      isTopPickMeal(
+        { dishName: "Signature Set", venueName: "Stall" },
+        {
+          ...baseDish,
+          name: "Signature Set",
+          description: "Great sharing set, serves 4.",
+          mealClassificationSource: source,
+        },
+        "lunch",
+      ),
+      false,
+      `Expected sharing-description item rejected for ${source}`,
+    );
+    // Legitimate meal with drink accompaniment still passes.
+    assert.equal(
+      isTopPickMeal(
+        { dishName: "Fishball Noodle Set with Drink", venueName: "Hawker" },
+        { ...baseDish, name: "Fishball Noodle Set with Drink", mealClassificationSource: source },
+        "lunch",
+      ),
+      true,
+      `Expected Fishball Noodle Set with Drink accepted for ${source}`,
+    );
+  }
+});
+
+test("individual meal checks run before every source can admit a lunch", () => {
+  for (const source of [
+    "manual",
+    "merchant",
+    "catalog_verified",
+    "auto_high_conf",
+    "heuristic",
+  ] as const) {
+    function lunch(name: string, description = "Serves 1") {
+      return isTopPickMeal(
+        { dishName: name, venueName: "Stall" },
+        {
+          ...dishes[0]!,
+          name,
+          description,
+          mealSlots: ["lunch"],
+          isStandaloneMeal: true,
+          isSharingBundle: false,
+          mealClassificationSource: source,
+          mealClassificationConfidence: 1,
+        },
+        "lunch",
+      );
+    }
+    for (const name of [
+      "",
+      "Coffee",
+      "English Breakfast Tea",
+      "Kopi O",
+      "Teh C",
+      "Cappuccino",
+      "Orange Juice",
+      "Frozen Chicken Rice",
+      "Chilli Sauce",
+      "Iced Water",
+      "Extra Chicken",
+      "French Fries",
+      "French Fries with Iced Tea",
+      "Chicken Rice (Serves 2)",
+      "Chicken Rice 2 person set",
+      "Chicken Rice 2人份",
+      '12" Pizza',
+      "Pizza 12”",
+      "Iced Chocolate",
+      "Iced Cocoa",
+      "Chocolate Milk",
+      "Plain Fries",
+      "Chicken Rice 2-3人",
+      "Coffee Jelly",
+      "Extra Sambal",
+      "Fried Rice Set Dinner",
+    ]) {
+      assert.equal(lunch(name), false, source + ": " + name);
+    }
+    for (const desc of [
+      "Feeds 4 people",
+      "2 pax",
+      "适合两人享用",
+      "Good for 3-4",
+      "Serves two",
+      "For 2–3 pax",
+      "Serves <b>20</b> people",
+    ]) {
+      assert.equal(lunch("Chicken Rice", desc), false, source + ": " + desc);
+    }
+    for (const name of [
+      "Chicken Rice",
+      "Chicken Rice with Chilli Sauce",
+      "Bak Kut Teh",
+      "Soy Sauce Chicken Rice",
+      "Chicken Rice with Iced Tea",
+    ]) {
+      assert.equal(lunch(name), true, source + ": " + name);
+    }
+  }
+});
+
+test("individual mains retain their identity while drinks, shared sets and loaded fries stay out", () => {
+  for (const name of [
+    "Hamburger",
+    "Spicy Cheeseburger",
+    "Chicken Tenders Meal",
+    "BBQ Pulled Beef Bowl",
+  ]) {
+    assert.deepEqual(matches(name), ["lunch", "dinner"], name);
+  }
+  for (const name of ["Chicken Kebab Fries", "Group Meal Chicken Rice", "Stacker"]) {
+    assert.deepEqual(matches(name), [], name);
+  }
+  const bite = {
+    dishName: "Original Recipe Stacker",
+    venueName: "",
+    foodCategory: "Burgers/Wraps",
+  };
+  assert.equal(isTopPickMeal(bite, undefined, "lunch"), true);
+  assert.equal(isTopPickMeal({ ...bite, dishName: "Chef Special" }, undefined, "lunch"), false);
+  const meal = {
+    ...dishes[0]!,
+    mealSlots: ["lunch" as const],
+    isStandaloneMeal: true,
+    mealClassificationSource: "manual" as const,
+  };
+  for (const course of ["Drink", "Dessert", "Side"]) {
+    assert.equal(isTopPickMeal({ ...bite, course }, meal, "lunch"), false, course);
+  }
+  assert.equal(
+    isTopPickMeal({ ...bite, dishName: "Chicken Burger with Fries" }, meal, "lunch"),
+    true,
+  );
+});
+
+test("legacy breakfast labels cannot override structured course exclusions", () => {
+  const bite = { dishName: "Chwee Kueh (4 pcs)", venueName: "", course: "Side" };
+  const dish = {
+    ...dishes[0]!,
+    mealSlots: ["breakfast" as const],
+    isStandaloneMeal: true,
+    mealClassificationSource: "merchant" as const,
+  };
+  assert.equal(isTopPickMeal(bite, dish, "breakfast"), true);
+  assert.equal(isTopPickMeal(bite, { ...dish, courseType: "side" }, "breakfast"), false);
+  assert.equal(isTopPickMeal({ ...bite, course: "Drink" }, dish, "breakfast"), false);
+  assert.equal(isTopPickMeal(bite, undefined, "breakfast"), false);
 });

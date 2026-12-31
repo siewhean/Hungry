@@ -544,3 +544,249 @@ test("Gate 5: cold-profile budget-only, adventurous hidden-gem, and favourites c
   });
   assert.equal(favRes.selected[0]?.dish.id, mega.dish.id);
 });
+
+function rankControlled(
+  fixtures: ReturnType<typeof makeFixture>[],
+  profile: Partial<UserProfile> = {},
+  unknownHours: string[] = [],
+) {
+  return rankTopPicks({
+    bites: fixtures.map((f) => f.bite),
+    dishes: new Map(fixtures.map((f) => [f.dish.id, f.dish])),
+    venues: fixtures.map((f) => f.venue),
+    hours: new Map(
+      fixtures.map(({ venue }) => [venue.id, unknownHours.includes(venue.id) ? "unknown" : "open"]),
+    ),
+    gps: GPS,
+    slot: "lunch",
+    now: NOW,
+    profile: makeProfile(profile),
+    preferenceState: createInitialPreferenceStateV3(),
+    previousShownIds: [],
+    snoozed: {},
+  });
+}
+
+test("cold start uses a declared budget and confirmed opening status without guessing a budget", () => {
+  const near = makeFixture("near", "Chicken Rice", "One", 120, {
+    dish: { price: 9.9, rating: 4.55 },
+  });
+  const far = makeFixture("far", "Nasi Lemak", "Two", 800, {
+    dish: { price: 5.5, rating: 4.5 },
+  });
+  for (const pool of [
+    [near, far],
+    [far, near],
+  ]) {
+    assert.equal(rankControlled(pool).selected[0].dish.id, near.dish.id);
+    assert.equal(rankControlled(pool, { maxDishBudget: 10 }).selected[0].dish.id, far.dish.id);
+    const unconfirmed = rankControlled(pool, {}, [near.venue.id]);
+    assert.equal(unconfirmed.selected[0].dish.id, far.dish.id);
+    assert.equal(unconfirmed.selected.length, 2);
+  }
+});
+
+test("onboarding cuisine ids match whole words only", () => {
+  const malay = makeFixture("a", "Mee Rebus", "One", 300, {
+    dish: { cuisineTags: ["Malay food"] },
+  });
+  const malaysian = makeFixture("b", "Nasi Lemak", "Two", 150, {
+    dish: { cuisineTags: ["Malaysian"] },
+  });
+  const result = rankControlled([malaysian, malay], { onboardingCuisineIds: ["Malay"] });
+  assert.equal(result.selected[0].dish.id, malay.dish.id);
+  assert.equal(result.eligible[1].breakdown.cuisineBudgetScore, 0);
+});
+
+test("estimated flavour evidence contributes proportionally without claiming a verified taste match", () => {
+  const spicy = { ...NEUTRAL, spicy: 9 };
+  const variants = [0, 0.3, 0.9].map((confidence, i) =>
+    makeFixture(String(i), "Curry Rice", "One", 300, {
+      dish: { tasteConfidence: confidence, tasteVector: spicy },
+    }),
+  );
+  const result = rankControlled(variants, { tasteVector: spicy });
+  const scores = result.eligible.map((item) => item.breakdown.tasteVectorScore);
+  assert.deepEqual(scores, [1, 0.3, 0]);
+  assert.doesNotMatch(result.eligible[1].reason ?? "", /palate|taste|spicy/i);
+  assert.ok(
+    rankControlled(variants).eligible.every((item) => item.breakdown.tasteVectorScore === 0),
+  );
+});
+
+test("structured cooking and portion metadata survive scoring and sharing never fills a sparse slate", () => {
+  const sharing = makeFixture("a", "Chicken Rice", "One", 200, {
+    dish: { cookingMethod: "braised", portionType: "sharing" },
+  });
+  const structured = toPreferenceDishInput(sharing.dish, sharing.venue);
+  assert.equal(structured.cookingMethod, "braised");
+  assert.equal(structured.portionType, "sharing");
+  assert.equal(rankControlled([sharing]).selected.length, 0);
+});
+
+test("a single brand can offer variety before repeating the same dish, even when selection order changes", () => {
+  const pool = ["Chicken Rice", "Chicken Rice", "Fishball Noodles", "Egg Prata"].map((name, i) =>
+    makeFixture(String(i), name, "The Same Kitchen", 100 + i * 30),
+  );
+  for (const order of [pool, [...pool].reverse()]) {
+    const result = rankControlled(order);
+    assert.deepEqual(
+      result.selected.map((item) => item.dish.name),
+      ["Chicken Rice", "Fishball Noodles", "Egg Prata"],
+    );
+  }
+  assert.equal(rankControlled(pool.slice(0, 2)).selected.length, 2);
+});
+
+test("a quiz profile alone can reverse the lead on the exact same estimated menu", () => {
+  const gentle = { ...NEUTRAL, spicy: 1, rich: 2 };
+  const bold = { ...NEUTRAL, spicy: 9, rich: 8 };
+  const pool = [gentle, bold].map((tasteVector, index) =>
+    makeFixture(String(index), index === 0 ? "Rice Soup" : "Spicy Noodles", "One", 300, {
+      dish: { tasteConfidence: 0.35, tasteVector },
+    }),
+  );
+  for (const order of [pool, [...pool].reverse()]) {
+    for (const [i, tasteVector] of [gentle, bold].entries()) {
+      const result = rankControlled(order, { tasteVector });
+      assert.equal(result.selected[0].dish.id, pool[i].dish.id);
+      assert.equal(result.eligible.length, pool.length);
+    }
+  }
+});
+
+test("imageTieBreak (+0.025) breaks equal ties without overriding relevance and excludes AI/empty photos", () => {
+  const withPhoto = makeFixture("photo", "Chicken Rice", "Stall A", 300, {
+    dish: {
+      imageUrl: "https://cdn.example.com/chicken-rice.jpg",
+      mediaRightsStatus: "brand_official",
+    },
+  });
+  const noPhoto = makeFixture("nophoto", "Roasted Duck Rice", "Stall B", 300, {
+    dish: { imageUrl: "" },
+    bite: { photoUrl: "" },
+  });
+  const aiPhoto = makeFixture("aiphoto", "Char Siew Rice", "Stall C", 300, {
+    dish: {
+      imageUrl: "https://media.usehungry.com/catalog/dish-assets/abc/v1/detail.webp",
+      mediaRightsStatus: "ai_illustrative",
+    },
+    bite: {
+      photoUrl: "https://media.usehungry.com/catalog/dish-assets/abc/v1/detail.webp",
+    },
+  });
+
+  const tied = rankControlled([noPhoto, aiPhoto, withPhoto]);
+  assert.equal(tied.selected[0]?.dish.id, "d-photo");
+  const breakdownById = new Map(tied.eligible.map((item) => [item.dish.id, item.breakdown]));
+  assert.equal(breakdownById.get("d-photo")?.imageTieBreak, 0.025);
+  assert.equal(breakdownById.get("d-nophoto")?.imageTieBreak, 0);
+  assert.equal(breakdownById.get("d-aiphoto")?.imageTieBreak, 0);
+
+  // A meaningfully stronger taste match without a photo still beats a mismatched dish with a photo.
+  const spicyTaste = { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 8 };
+  const mildTaste = { sweet: 6, spicy: 1, sour: 2, salty: 4, rich: 2, aromatic: 4 };
+  const strongNoPhoto = makeFixture("strong-nophoto", "Mala Xiang Guo", "Stall D", 300, {
+    dish: { imageUrl: "", tasteVector: spicyTaste, tasteConfidence: 0.95 },
+    bite: { photoUrl: "" },
+  });
+  const weakWithPhoto = makeFixture("weak-photo", "Plain Porridge", "Stall E", 300, {
+    dish: {
+      imageUrl: "https://cdn.example.com/porridge.jpg",
+      mediaRightsStatus: "brand_official",
+      tasteVector: mildTaste,
+      tasteConfidence: 0.95,
+    },
+  });
+  const tasteWins = rankControlled([weakWithPhoto, strongNoPhoto], { tasteVector: spicyTaste });
+  assert.equal(tasteWins.selected[0]?.dish.id, "d-strong-nophoto");
+});
+
+test("assignDistinctSlateReasons avoids duplicate or axis-permuted reasons across 3 identical-profile picks", () => {
+  const sharedTaste = { sweet: 2, spicy: 8, sour: 3, salty: 7, rich: 8, aromatic: 8 };
+  const pool = [
+    makeFixture("r1", "Mala Xiang Guo", "Stall One", 220, {
+      dish: {
+        tasteVector: sharedTaste,
+        tasteTags: ["Spicy", "Rich"],
+        cookingMethod: "stir_fry",
+        price: 7.5,
+      },
+    }),
+    makeFixture("r2", "Curry Chicken Rice", "Stall Two", 380, {
+      dish: {
+        tasteVector: sharedTaste,
+        tasteTags: ["Spicy", "Rich"],
+        cookingMethod: "braised",
+        price: 5.5,
+      },
+    }),
+    makeFixture("r3", "Laksa", "Stall Three", 610, {
+      dish: {
+        tasteVector: sharedTaste,
+        tasteTags: ["Spicy", "Rich"],
+        cookingMethod: "soup",
+        price: 6.0,
+      },
+    }),
+  ];
+  const result = rankControlled(pool, { tasteVector: sharedTaste });
+  assert.equal(result.selected.length, 3);
+  const reasons = result.selected
+    .map((item) => result.reasonsByDishId.get(item.dish.id))
+    .filter((r): r is string => Boolean(r));
+  assert.equal(reasons.length, 3);
+  assert.equal(new Set(reasons.map((r) => r.trim().toLowerCase())).size, 3);
+});
+
+test("spicy and light users receive distinct Top 3 slates from an identical candidate pool with zero dietary violations", () => {
+  const spicyTaste = { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 8 };
+  const lightTaste = { sweet: 4, spicy: 1, sour: 2, salty: 4, rich: 2, aromatic: 5 };
+  const pool = [
+    makeFixture("s1", "Mala Xiang Guo", "Szechuan Wok", 250, {
+      dish: { tasteVector: spicyTaste, tasteTags: ["Spicy", "Rich"], cuisineTags: ["Chinese"] },
+    }),
+    makeFixture("s2", "Curry Chicken Rice", "Curry Pot", 310, {
+      dish: {
+        tasteVector: { sweet: 3, spicy: 8, sour: 2, salty: 7, rich: 8, aromatic: 7 },
+        tasteTags: ["Spicy"],
+        cuisineTags: ["Local"],
+      },
+    }),
+    makeFixture("s3", "Ayam Penyet", "Indo Grill", 420, {
+      dish: {
+        tasteVector: { sweet: 3, spicy: 9, sour: 3, salty: 6, rich: 7, aromatic: 8 },
+        tasteTags: ["Spicy"],
+        cuisineTags: ["Indonesian"],
+        dietaryFlags: ["halal"],
+      },
+    }),
+    makeFixture("l1", "Sliced Fish Soup", "Harbour Soup", 260, {
+      dish: { tasteVector: lightTaste, tasteTags: ["Light", "Savory"], cuisineTags: ["Teochew"] },
+    }),
+    makeFixture("l2", "Chicken Porridge", "Comfort Congee", 330, {
+      dish: {
+        tasteVector: { sweet: 4, spicy: 1, sour: 1, salty: 4, rich: 2, aromatic: 4 },
+        tasteTags: ["Light"],
+        cuisineTags: ["Cantonese"],
+      },
+    }),
+    makeFixture("l3", "Yong Tau Foo", "Clear Broth YTF", 410, {
+      dish: {
+        tasteVector: { sweet: 3, spicy: 1, sour: 2, salty: 4, rich: 2, aromatic: 5 },
+        tasteTags: ["Light"],
+        cuisineTags: ["Hakka"],
+      },
+    }),
+  ];
+
+  const spicyResult = rankControlled(pool, { tasteVector: spicyTaste });
+  const lightResult = rankControlled(pool, { tasteVector: lightTaste });
+
+  assert.deepEqual(spicyResult.selected.map((i) => i.dish.id).sort(), ["d-s1", "d-s2", "d-s3"]);
+  assert.deepEqual(lightResult.selected.map((i) => i.dish.id).sort(), ["d-l1", "d-l2", "d-l3"]);
+  const overlap = spicyResult.selected.filter((s) =>
+    lightResult.selected.some((l) => l.dish.id === s.dish.id),
+  );
+  assert.equal(overlap.length, 0);
+});

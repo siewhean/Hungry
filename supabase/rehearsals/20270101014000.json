@@ -1,0 +1,24 @@
+{
+  "version": "20270101014000",
+  "name": "20270101014000_top_picks_verified_dietary_claims",
+  "result": "pass",
+  "rehearsed_at": "2026-12-31T17:40:58Z",
+  "staging_ref": "hungry-staging-db:postgres (isolated BEGIN..ROLLBACK roundtrip)",
+  "note": "Rehearsed inside BEGIN..ROLLBACK on hungry-staging-db:postgres on top of the Dec 24-27 baseline chain. PRE/POST_DOWN prosrc SHA-256 matched identically (d14408da0f4b20d20ead5b96fa9bf92ce9849f1067266094a7419e274b485240) with IDX_CNT=0 after down; UP and REAPPLY prosrc SHA-256 matched identically (a1face6039c7b68941a35bd22162c5ed073795d65c78f51482a1d4b92dfd87f6). Both UP and reapply smoke checks passed. Row counts identical before and after (41,248 venues, 313,115 dishes, 456,962 dish_dietary_flags). Rolled back cleanly.",
+  "prod_schema_matched": true,
+  "git_sha": "2b431d380",
+  "up_sha256": "a8e9478f0c5f0f537c8f1b10bc52d8cbb3128980ec2e7bf648f2e9dbb62c5e40",
+  "down_sha256": "e18622a88503d1b890b8f71251f372aecd1d5e9b4f31c87fa13cd8808aee9357",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/top_picks_verified_dietary_claims.sql"
+  ]
+}

@@ -1,5 +1,5 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { HOME_PRICE_STYLE, railSnapProps } from "@/components/discover/home/homeLayout";
@@ -12,16 +12,19 @@ import {
   PressableScale,
   RailScrollView,
 } from "@/components/ui";
+import { RatingStar } from "@/components/ui/RatingStar";
 import { formatDishPrice } from "@/features/detail/dishPrice";
 import { displayDishName } from "@/features/discover/displayDishName";
 import {
+  getFeaturedHeroUrl,
   getVerifiedDishPhotoUrl,
+  remainingFeaturedPhotos,
   type StallSpotlightItem,
 } from "@/features/discover/stallSpotlight";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
+import type { HomePickTiming } from "@/lib/monitoring/homePickTiming";
 import { useHungryTheme } from "@/theme";
 import type { DishDetail, VenueSummary } from "@/types/domain";
-import { RatingStar } from "@/components/ui/RatingStar";
 
 const CARD_HEIGHT_RATIO = 1.23;
 const CARD_BORDER = 1;
@@ -55,10 +58,7 @@ export function StallSpotlightSkeleton({ cardWidth }: { cardWidth: number }) {
         shadows.card,
         {
           backgroundColor: palette.surface,
-          borderColor: palette.border,
           borderRadius: radii.xl,
-          borderWidth: CARD_BORDER,
-          overflow: "hidden",
           width: resolvedWidth,
           minHeight: Math.round(resolvedWidth * CARD_HEIGHT_RATIO),
         },
@@ -66,104 +66,114 @@ export function StallSpotlightSkeleton({ cardWidth }: { cardWidth: number }) {
     >
       <View
         style={{
-          height: heroHeight,
-          backgroundColor: palette.surfaceRaised,
-          justifyContent: "flex-end",
-          padding: spacing[4],
-          gap: spacing[2],
+          borderColor: palette.border,
+          borderRadius: radii.xl,
+          borderWidth: CARD_BORDER,
+          flex: 1,
+          overflow: "hidden",
         }}
       >
         <View
           style={{
-            width: Math.round(resolvedWidth * 0.28),
-            height: spacing[3],
-            borderRadius: radii.sm,
-            backgroundColor: palette.bgMuted,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing[2.5],
+            paddingHorizontal: spacing[3],
+            paddingVertical: spacing[3],
+            backgroundColor: palette.bgSoft,
+            borderBottomWidth: 1,
+            borderBottomColor: palette.border,
           }}
-        />
-        <View
-          style={{
-            width: Math.round(resolvedWidth * 0.62),
-            height: spacing[6],
-            borderRadius: radii.sm,
-            backgroundColor: palette.bgMuted,
-          }}
-        />
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
-          gap: tileGap,
-        }}
-      >
-        {Array.from({ length: visibleDishes }).map((_, idx) => (
-          <View key={idx} style={{ width: tileWidth, gap: spacing[1.5] }}>
+        >
+          <View
+            style={{
+              width: 46,
+              height: 46,
+              borderRadius: radii.md,
+              backgroundColor: palette.surfaceRaised,
+            }}
+          />
+          <View style={{ flex: 1, gap: spacing[1.5] }}>
             <View
               style={{
-                width: tileWidth,
-                height: tileWidth,
-                borderRadius: radii.md,
-                backgroundColor: palette.surfaceRaised,
-              }}
-            />
-            <View
-              style={{
-                width: Math.round(tileWidth * 0.5),
-                height: spacing[3],
+                width: "55%",
+                height: spacing[4],
                 borderRadius: radii.sm,
                 backgroundColor: palette.surfaceRaised,
               }}
             />
             <View
               style={{
-                width: Math.round(tileWidth * 0.85),
+                width: "75%",
                 height: spacing[3],
                 borderRadius: radii.sm,
                 backgroundColor: palette.surfaceRaised,
               }}
             />
           </View>
-        ))}
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing[2.5],
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
-          backgroundColor: palette.bgSoft,
-          borderTopWidth: 1,
-          borderTopColor: palette.border,
-        }}
-      >
+        </View>
         <View
           style={{
-            width: 46,
-            height: 46,
-            borderRadius: radii.md,
+            height: heroHeight,
             backgroundColor: palette.surfaceRaised,
+            justifyContent: "flex-end",
+            padding: spacing[4],
+            gap: spacing[2],
           }}
-        />
-        <View style={{ flex: 1, gap: spacing[1.5] }}>
+        >
           <View
             style={{
-              width: "55%",
-              height: spacing[4],
-              borderRadius: radii.sm,
-              backgroundColor: palette.surfaceRaised,
-            }}
-          />
-          <View
-            style={{
-              width: "75%",
+              width: Math.round(resolvedWidth * 0.28),
               height: spacing[3],
               borderRadius: radii.sm,
-              backgroundColor: palette.surfaceRaised,
+              backgroundColor: palette.bgMuted,
             }}
           />
+          <View
+            style={{
+              width: Math.round(resolvedWidth * 0.62),
+              height: spacing[6],
+              borderRadius: radii.sm,
+              backgroundColor: palette.bgMuted,
+            }}
+          />
+        </View>
+        <View
+          style={{
+            flexDirection: "row",
+            paddingHorizontal: spacing[3],
+            paddingVertical: spacing[3],
+            gap: tileGap,
+          }}
+        >
+          {Array.from({ length: visibleDishes }).map((_, idx) => (
+            <View key={idx} style={{ width: tileWidth, gap: spacing[1.5] }}>
+              <View
+                style={{
+                  width: tileWidth,
+                  height: tileWidth,
+                  borderRadius: radii.md,
+                  backgroundColor: palette.surfaceRaised,
+                }}
+              />
+              <View
+                style={{
+                  width: Math.round(tileWidth * 0.5),
+                  height: spacing[3],
+                  borderRadius: radii.sm,
+                  backgroundColor: palette.surfaceRaised,
+                }}
+              />
+              <View
+                style={{
+                  width: Math.round(tileWidth * 0.85),
+                  height: spacing[3],
+                  borderRadius: radii.sm,
+                  backgroundColor: palette.surfaceRaised,
+                }}
+              />
+            </View>
+          ))}
         </View>
       </View>
     </View>
@@ -171,6 +181,7 @@ export function StallSpotlightSkeleton({ cardWidth }: { cardWidth: number }) {
 }
 
 interface StallSpotlightCardProps {
+  timing?: HomePickTiming;
   item: StallSpotlightItem;
   onPhotoError: (url: string) => void;
   retryCountsByUrl?: Readonly<Record<string, number>>;
@@ -181,6 +192,7 @@ interface StallSpotlightCardProps {
 }
 
 export function StallSpotlightCard({
+  timing,
   item,
   onPhotoError,
   retryCountsByUrl,
@@ -201,13 +213,22 @@ export function StallSpotlightCard({
   const tileGap = spacing[2];
   const tileWidth = Math.floor((contentWidth - spacing[3] - spacing[4]) / visibleDishes - tileGap);
   const heroUrl = item.heroImageUrl;
+  const imageKey = heroUrl
+    ? JSON.stringify([heroUrl, retryCountsByUrl?.[heroUrl] ?? 0])
+    : undefined;
+  const imageFrame = useRef<View>(null);
+  const [displayed, setDisplayed] = useState<string>();
+  useLayoutEffect(() => {
+    if (timing && imageKey && imageKey === displayed && imageFrame.current)
+      return timing.displayed(imageFrame.current);
+  }, [timing, imageKey, displayed]);
   const heroName = item.isVenueCover ? item.venue.name : displayDishName(item.heroDish.name);
   const price = item.isVenueCover ? undefined : formatDishPrice(item.heroDish);
   const heroPrice = price === "Price not listed" ? undefined : price;
   const rating = item.rating && item.reviewCount > 0 ? item.rating.toFixed(1) : undefined;
   const venueLabel = [
     `View ${item.venue.name}`,
-    item.isVerifiedClosed ? "Closed now" : null,
+    item.isVerifiedClosed ? "Closed now" : item.isVerifiedOpen ? "Open now" : null,
     item.locationLabel,
     rating && `${rating} out of 5, ${item.reviewCount} reviews`,
   ]
@@ -238,6 +259,94 @@ export function StallSpotlightCard({
         }}
       >
         <PressableScale
+          testID={`stall-spotlight-header-${item.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={venueLabel}
+          onPressIn={() => onPrefetchVenue?.(item)}
+          onPress={() => onOpenVenue(item)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing[2.5],
+            paddingHorizontal: spacing[3],
+            paddingVertical: spacing[3],
+            backgroundColor: palette.bgSoft,
+            borderBottomWidth: 1,
+            borderBottomColor: palette.border,
+          }}
+        >
+          <StallLogoMark
+            logoUrl={item.venue.logoUrl}
+            name={item.venue.name}
+            size={46}
+            borderWidth={1.5}
+            style={{ borderRadius: radii.md }}
+          />
+          <View style={{ flex: 1, gap: spacing[0.5] }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                columnGap: spacing[2],
+              }}
+            >
+              <AppText variant="bodyBold" style={{ color: palette.text, maxWidth: "100%" }}>
+                {item.venue.name}
+              </AppText>
+              {rating ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
+                  <RatingStar size={12} />
+                  <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
+                    {rating}
+                  </AppText>
+                  <AppText variant="micro" tone="secondary">
+                    ({item.reviewCount})
+                  </AppText>
+                </View>
+              ) : null}
+              {item.isVerifiedClosed ? (
+                <View
+                  testID={`stall-spotlight-closed-${item.id}`}
+                  style={{
+                    backgroundColor: palette.bgMuted,
+                    borderRadius: radii.sm,
+                    paddingHorizontal: spacing[1.5],
+                    paddingVertical: spacing[0.5],
+                  }}
+                >
+                  <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
+                    Closed now
+                  </AppText>
+                </View>
+              ) : item.isVerifiedOpen ? (
+                <View
+                  testID={`stall-spotlight-open-${item.id}`}
+                  style={{
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderRadius: radii.sm,
+                    paddingHorizontal: spacing[1.5],
+                    paddingVertical: spacing[0.5],
+                  }}
+                >
+                  <AppText variant="micro" style={{ color: palette.orangeText, fontWeight: "700" }}>
+                    Open now
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
+            {item.locationLabel ? (
+              <AppText variant="micro" tone="secondary">
+                {item.locationLabel}
+              </AppText>
+            ) : null}
+          </View>
+          <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
+        </PressableScale>
+
+        <PressableScale
           testID={`stall-spotlight-hero-${item.id}`}
           accessibilityRole="button"
           accessibilityLabel={[`Open ${item.venue.name}`, !item.isVenueCover && heroName, heroPrice]
@@ -256,17 +365,25 @@ export function StallSpotlightCard({
           }}
         >
           {heroUrl ? (
-            <AccessibleImage
-              key={`${heroUrl}:${retryCountsByUrl?.[heroUrl] ?? 0}`}
-              source={{ uri: heroUrl }}
-              onError={() => onPhotoError(heroUrl)}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              priority="high"
-              transition={reduceMotion ? 0 : 150}
-              decorative
+            <View
+              ref={imageFrame}
+              collapsable={false}
               style={StyleSheet.absoluteFill}
-            />
+              pointerEvents="none"
+            >
+              <AccessibleImage
+                key={imageKey}
+                onDisplay={() => setDisplayed(imageKey)}
+                source={{ uri: heroUrl }}
+                onError={() => onPhotoError(heroUrl)}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                priority="high"
+                transition={reduceMotion ? 0 : 150}
+                decorative
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
           ) : null}
           {/* The gradient grows with the text, keeping the largest labels on the photo. */}
           <LinearGradient
@@ -429,78 +546,6 @@ export function StallSpotlightCard({
             />
           ) : null}
         </View>
-
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={venueLabel}
-          accessibilityHint="Opens stall details"
-          onPressIn={() => onPrefetchVenue?.(item)}
-          onPress={() => onOpenVenue(item)}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing[2.5],
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[3],
-            backgroundColor: palette.bgSoft,
-            borderTopWidth: 1,
-            borderTopColor: palette.border,
-          }}
-        >
-          <StallLogoMark
-            logoUrl={item.venue.logoUrl}
-            name={item.venue.name}
-            size={46}
-            borderWidth={1.5}
-            style={{ borderRadius: radii.md }}
-          />
-          <View style={{ flex: 1, gap: spacing[0.5] }}>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                columnGap: spacing[2],
-              }}
-            >
-              <AppText variant="bodyBold" style={{ color: palette.text, maxWidth: "100%" }}>
-                {item.venue.name}
-              </AppText>
-              {rating ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[1] }}>
-                  <RatingStar size={12} />
-                  <AppText variant="micro" style={{ color: palette.text, fontWeight: "700" }}>
-                    {rating}
-                  </AppText>
-                  <AppText variant="micro" tone="secondary">
-                    ({item.reviewCount})
-                  </AppText>
-                </View>
-              ) : null}
-              {item.isVerifiedClosed ? (
-                <View
-                  testID={`stall-spotlight-closed-${item.id}`}
-                  style={{
-                    backgroundColor: palette.bgMuted,
-                    borderRadius: radii.sm,
-                    paddingHorizontal: spacing[1.5],
-                    paddingVertical: spacing[0.5],
-                  }}
-                >
-                  <AppText variant="micro" tone="secondary" style={{ fontWeight: "700" }}>
-                    Closed now
-                  </AppText>
-                </View>
-              ) : null}
-            </View>
-            {item.locationLabel ? (
-              <AppText variant="micro" tone="secondary">
-                {item.locationLabel}
-              </AppText>
-            ) : null}
-          </View>
-          <AppSymbol name="chevronRight" size={16} color={palette.textMuted} />
-        </PressableScale>
       </View>
     </View>
   );
@@ -512,25 +557,27 @@ function remainingCard(
   item: StallSpotlightItem,
   failed: ReadonlySet<string>,
 ): StallSpotlightItem[] {
-  const stripDishes = item.stripDishes.filter((dish) => {
-    const url = getVerifiedDishPhotoUrl(dish);
-    return url && !failed.has(url);
-  });
-  const promote = !item.heroImageUrl || failed.has(item.heroImageUrl);
-  if (stripDishes.length < (promote ? 5 : 4)) return [];
-  if (!promote)
-    return [stripDishes.length === item.stripDishes.length ? item : { ...item, stripDishes }];
-  const heroDish = stripDishes.find((dish) => dish.heroEligible !== false);
+  const photos = remainingFeaturedPhotos(item, failed);
+  if (photos.length < 5) return [];
+  const heroDish = photos.find((dish) => getFeaturedHeroUrl(dish) !== null);
   if (!heroDish) return [];
+  const stripDishes = photos.filter((dish) => dish !== heroDish);
+  if (
+    !item.isVenueCover &&
+    heroDish === item.heroDish &&
+    item.heroImageUrl === getFeaturedHeroUrl(heroDish)
+  ) {
+    return [stripDishes.length === item.stripDishes.length ? item : { ...item, stripDishes }];
+  }
   return [
     {
       ...item,
       heroDish,
-      heroImageUrl: getVerifiedDishPhotoUrl(heroDish),
+      heroImageUrl: getFeaturedHeroUrl(heroDish),
       isVenueCover: false,
       kickerLabel:
         item.venue.cuisineTags?.[0]?.trim() || heroDish.foodTypeTag?.trim() || "Featured stall",
-      stripDishes: stripDishes.filter((dish) => dish !== heroDish),
+      stripDishes,
     },
   ];
 }
@@ -639,6 +686,7 @@ export function StallSpotlightSection({
  * prefetching so sibling cards never re-render when another card loads or errors.
  */
 export function FeaturedStallFeedItem({
+  timing,
   item,
   cardWidth,
   showSectionHeader = false,
@@ -651,6 +699,7 @@ export function FeaturedStallFeedItem({
 }: {
   item: StallSpotlightItem;
   cardWidth: number;
+  timing?: HomePickTiming;
   showSectionHeader?: boolean;
   distanceBanner?: string;
   isOffline?: boolean;
@@ -663,17 +712,30 @@ export function FeaturedStallFeedItem({
   const { width } = useWindowDimensions();
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [retryCountsByUrl, setRetryCountsByUrl] = useState<Record<string, number>>({});
-  const retryCountsRef = useRef<Record<string, number>>({});
+  const retriedOnline = useRef(new Set<string>());
+  const interrupted = useRef(new Set<string>());
+  // Restart interrupted requests on reconnect, without remounting successful images
+  // or spending the one online retry on an offline failure.
+  useEffect(() => {
+    if (isOffline || !interrupted.current.size) return;
+    const urls = [...interrupted.current];
+    interrupted.current.clear();
+    setRetryCountsByUrl((current) => {
+      const next = { ...current };
+      for (const url of urls) next[url] = (next[url] ?? 0) + 1;
+      return next;
+    });
+  }, [isOffline]);
   const reportedUnusableRef = useRef<Set<string>>(new Set());
 
   const onPhotoError = (url: string) => {
-    // Preserve validated images during offline periods rather than disqualifying them.
-    if (isOffline) return;
-    const retries = retryCountsRef.current[url] ?? 0;
-    if (retries < 1) {
-      const nextCount = retries + 1;
-      retryCountsRef.current = { ...retryCountsRef.current, [url]: nextCount };
-      setRetryCountsByUrl((current) => ({ ...current, [url]: nextCount }));
+    if (isOffline) {
+      interrupted.current.add(url);
+      return;
+    }
+    if (!retriedOnline.current.has(url)) {
+      retriedOnline.current.add(url);
+      setRetryCountsByUrl((current) => ({ ...current, [url]: (current[url] ?? 0) + 1 }));
       return;
     }
     setFailed((current) => (current.has(url) ? current : new Set(current).add(url)));
@@ -722,9 +784,14 @@ export function FeaturedStallFeedItem({
         </AppText>
       ) : null}
       {distanceBanner ? (
-        <Badge testID={`featured-ring-banner-${item.id}`} label={distanceBanner} />
+        <Badge
+          testID={`featured-ring-banner-${item.id}`}
+          label={distanceBanner}
+          style={{ alignSelf: "flex-start" }}
+        />
       ) : null}
       <StallSpotlightCard
+        timing={timing}
         item={resolved}
         onPhotoError={onPhotoError}
         retryCountsByUrl={retryCountsByUrl}

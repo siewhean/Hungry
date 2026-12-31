@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { hasVerifiedDietaryEvidence } from "@/features/discover/dietaryEvidence";
 import {
   canonicalFeaturedBrandKey,
   selectTopPhotoRichStalls,
+  spotlightBrandKey,
   STALL_SPOTLIGHT_MAX_DISHES,
   type StallSpotlightItem,
 } from "@/features/discover/stallSpotlight";
@@ -18,7 +20,6 @@ import type { Coordinate, DietaryFlag, UserProfile } from "@/types/domain";
 
 export const FEATURED_BATCH_SIZE = 10;
 export const FEATURED_RINGS_METERS = DISTANCE_RINGS_METERS;
-export const MAX_REQUESTS_PER_RING = 3;
 export const MAX_RECOVERY_FETCHES = 2;
 export const MAX_AUTO_CONTINUATIONS = 3;
 
@@ -46,12 +47,12 @@ type InfiniteState = {
   loadedBrands: string[];
   retiredVenueIds: string[];
   ringIndex: number;
-  ringRequestsUsed: number;
   recoveryFetchesUsed: number;
   fallbackCapped: boolean;
   lastRequestFailed: boolean;
   done: boolean;
   lastErrorAt?: number;
+  refillAfterExpiry?: boolean;
 };
 
 function normalizeBrandKey(name: string): string {
@@ -67,7 +68,6 @@ function emptyState(key: string): InfiniteState {
     loadedBrands: [],
     retiredVenueIds: [],
     ringIndex: 0,
-    ringRequestsUsed: 0,
     recoveryFetchesUsed: 0,
     fallbackCapped: false,
     lastRequestFailed: false,
@@ -86,13 +86,84 @@ function computeBannerLabel(
   );
 }
 
+// A replacement may come from a farther ring. Keep nearer cards first and
+// derive banners from the surviving neighbours, never from a removed first item.
+function groupByRing(entries: ReserveEntry[]): FeaturedBatch[] {
+  const groups: FeaturedBatch[] = [];
+  for (const { item, ringMeters } of entries.sort((a, b) => a.ringMeters - b.ringMeters)) {
+    const prior = groups.at(-1);
+    if (prior?.ringMeters === ringMeters) prior.items.push(item);
+    else
+      groups.push({
+        ringMeters,
+        bannerLabel: computeBannerLabel(prior?.ringMeters, ringMeters),
+        items: [item],
+      });
+  }
+  return groups;
+}
+
+// Expiry does not change the request key. Revalidate before rendering, including
+// cached reserve promotions and offline resumes. Rebuild only the affected cards.
+function revalidateFeatured(
+  state: InfiniteState,
+  flags: DietaryFlag[],
+  nowMs: number,
+): InfiniteState {
+  if (!flags.length) return state;
+  let changed = false;
+  const check = (item: StallSpotlightItem) => {
+    const dishes = [item.heroDish, ...item.stripDishes];
+    if (
+      dishes.every((dish) =>
+        hasVerifiedDietaryEvidence(dish, flags, { nowMs, strictProvenance: true }),
+      )
+    ) {
+      return item;
+    }
+    changed = true;
+    const [next] = selectTopPhotoRichStalls({
+      venues: [item.venue],
+      dishesByVenueId: { [item.venue.id]: dishes },
+      dietaryPreferences: flags,
+      now: new Date(nowMs),
+    });
+    return next && { ...next, locationLabel: item.locationLabel };
+  };
+
+  const reserveItems = state.reserveItems.flatMap((entry) => {
+    const item = check(entry.item);
+    return item ? [{ ...entry, item }] : [];
+  });
+  const survivors: ReserveEntry[] = [];
+  for (const batch of state.batches) {
+    for (const card of batch.items) {
+      const valid = check(card);
+      const replacement = valid ? undefined : reserveItems.shift();
+      const item = valid ?? replacement?.item;
+      if (!item) continue;
+      const ringMeters = replacement?.ringMeters ?? batch.ringMeters;
+      survivors.push({ item, ringMeters });
+    }
+  }
+  if (!changed) return state;
+  const batches = groupByRing(survivors);
+  const done = state.done || (state.fallbackCapped && reserveItems.length === 0);
+  return {
+    ...state,
+    batches,
+    reserveItems,
+    done,
+    refillAfterExpiry: batches.length === 0 && !done,
+  };
+}
+
 /**
  * Paginated, immutable-batch Featured Stalls loader for the interleaved Home feed.
  *
  * - Keeps eligible overflow past `batchSize` in `reserveItems` (deduping brands BEFORE truncating)
  *   so zero eligible stalls are lost across pages.
- * - Continues fetching within the current radius ring up to `MAX_REQUESTS_PER_RING` (with a
- *   monotonic progress guard) before stepping outward (`3 -> 6 -> 12 -> 25 km`).
+ * - Limits automatic continuations per action. Only a page without new outlet IDs steps outward (`3 -> 6 -> 12 -> 25 km`).
  * - Stops cleanly when a pre-migration 6-arg RPC fallback caps results at 5 km / 24 stalls.
  * - Guards against stale in-flight responses via `requestSeqRef` + `requestKey` and clears all
  *   reserves whenever location, dietary preferences, account, or refresh epoch changes.
@@ -111,6 +182,7 @@ export function useInfiniteFeaturedStalls({
   preferenceState,
   refreshEpoch = 0,
   batchSize = FEATURED_BATCH_SIZE,
+  nowMs,
 }: {
   enabled: boolean;
   /** Pauses new network fetches while preserving already-loaded Featured cards on screen. */
@@ -124,6 +196,8 @@ export function useInfiniteFeaturedStalls({
   preferenceState?: PreferenceStateV3;
   refreshEpoch?: number;
   batchSize?: number;
+  /** Home clock, refreshed on foreground and minute boundaries. */
+  nowMs: number;
 }) {
   const dietaryKey = [...dietaryPreferences].sort().join(",");
   const coordKey = gps
@@ -144,6 +218,7 @@ export function useInfiniteFeaturedStalls({
   const inputsRef = useRef({
     gps,
     dietaryKey,
+    nowMs,
     omitDistance,
     profile,
     preferenceState,
@@ -158,13 +233,14 @@ export function useInfiniteFeaturedStalls({
     inputsRef.current = {
       gps,
       dietaryKey,
+      nowMs,
       omitDistance,
       profile,
       preferenceState,
       batchSize,
       isOffline,
     };
-  }, [batchSize, dietaryKey, gps, isOffline, omitDistance, preferenceState, profile]);
+  }, [batchSize, dietaryKey, gps, isOffline, nowMs, omitDistance, preferenceState, profile]);
   useEffect(() => {
     activeKeyRef.current = requestKey;
     inFlight.current = null;
@@ -172,7 +248,7 @@ export function useInfiniteFeaturedStalls({
   }, [requestKey]);
 
   const fetchNextBatch = useCallback(
-    (isInitial: boolean, autoContinuations = 0, forceRetry = false) => {
+    function fetchBatch(isInitial: boolean, autoContinuations = 0, forceRetry = false) {
       const {
         gps: coord,
         dietaryKey: dKey,
@@ -190,7 +266,7 @@ export function useInfiniteFeaturedStalls({
       if (prior?.done) return;
 
       // Serve overflow from reserveItems before issuing another network request.
-      if (!isInitial && prior && prior.reserveItems.length >= limit) {
+      if (!isInitial && prior && prior.reserveItems.length > 0) {
         const take = prior.reserveItems.slice(0, limit);
         const rest = prior.reserveItems.slice(limit);
         const prevBatchRing =
@@ -204,6 +280,7 @@ export function useInfiniteFeaturedStalls({
             { ringMeters: firstRing, bannerLabel, items: take.map((r) => r.item) },
           ],
           reserveItems: rest,
+          refillAfterExpiry: false,
           done: prior.fallbackCapped && rest.length === 0 ? true : prior.done,
           lastRequestFailed: false,
         };
@@ -237,7 +314,7 @@ export function useInfiniteFeaturedStalls({
       const excludeVenueIds = prior?.loadedVenueIds ?? [];
       const requestedStallLimit = isInitial
         ? Math.min(Math.max(limit, 6), 10)
-        : Math.max(limit * 2, 12);
+        : Math.min(24, Math.max(limit * 2, 12));
 
       const seq = (requestSeqRef.current += 1);
       inFlight.current = { key: requestKey, seq };
@@ -282,16 +359,21 @@ export function useInfiniteFeaturedStalls({
           const seenBrands = new Set(base.loadedBrands);
           const rawVenues = result.venues;
           const rawNewVenues = rawVenues.filter((v) => !seenVenueIds.has(v.id));
-          const rawNewVenueIds = rawNewVenues.map((v) => v.id);
+          // Consume the server page even when every outlet failed the client evidence check.
+          // Use only mapped venues below when selecting displayable cards.
+          const pageIds = new Set(result.rawVenueIds);
+          for (const venue of rawNewVenues) pageIds.add(venue.id);
+          const rawNewVenueIds = [...pageIds].filter((id) => id && !seenVenueIds.has(id));
           const nextExcludeIds = [...base.loadedVenueIds, ...rawNewVenueIds];
-          const reportedRawCount = result.rawVenueCount ?? rawVenues.length;
 
           // Rank and dedupe brands BEFORE truncating to batchSize so overflow is kept in reserve.
           const allQualified = selectTopPhotoRichStalls({
             venues: rawNewVenues,
             dishesByVenueId: result.dishesByVenueId,
             dietaryPreferences: activeFlags,
+            now: new Date(inputsRef.current.nowMs),
             omitDistance: noDist,
+            userOrigin: coord,
             limit: Math.max(rawNewVenues.length, limit),
             profile: prof,
             preferenceState: pref,
@@ -301,7 +383,7 @@ export function useInfiniteFeaturedStalls({
           const freshUnique: StallSpotlightItem[] = [];
           const freshBrandKeys: string[] = [];
           for (const candidate of allQualified) {
-            const bk = normalizeBrandKey(candidate.venue.name);
+            const bk = spotlightBrandKey(candidate.venue);
             if (seenBrands.has(bk)) continue;
             seenBrands.add(bk);
             freshBrandKeys.push(bk);
@@ -315,16 +397,10 @@ export function useInfiniteFeaturedStalls({
           ];
 
           const fallbackCapped = Boolean(base.fallbackCapped || result.compatibilityFallbackCapped);
-          const nextRingRequestsUsed = base.ringRequestsUsed + 1;
-          const madeProgress = rawNewVenueIds.length > 0;
-          const ringExhausted =
-            rawVenues.length === 0 ||
-            !madeProgress ||
-            reportedRawCount < requestedStallLimit ||
-            nextRingRequestsUsed >= MAX_REQUESTS_PER_RING;
-
+          // The RPC limits candidates before deduplicating photos. A short page can
+          // still have unseen neighbours, so advance only when the cursor stalls.
+          const ringExhausted = rawNewVenueIds.length === 0;
           let nextRingIndex = base.ringIndex;
-          let finalRingRequestsUsed = nextRingRequestsUsed;
           let done = false;
           if (fallbackCapped) {
             // Pre-migration 6-arg RPC caps results at 5 km / 24 stalls; never loop across rings.
@@ -332,7 +408,6 @@ export function useInfiniteFeaturedStalls({
           } else if (ringExhausted) {
             if (base.ringIndex + 1 < FEATURED_RINGS_METERS.length) {
               nextRingIndex = base.ringIndex + 1;
-              finalRingRequestsUsed = 0;
             } else {
               done = true;
             }
@@ -374,11 +449,11 @@ export function useInfiniteFeaturedStalls({
           const next: InfiniteState = {
             ...base,
             batches: nextBatches,
+            refillAfterExpiry: false,
             reserveItems: nextReserve,
             loadedVenueIds: nextExcludeIds,
             loadedBrands: nextBrands,
             ringIndex: nextRingIndex,
-            ringRequestsUsed: finalRingRequestsUsed,
             fallbackCapped,
             lastRequestFailed: false,
             lastErrorAt: undefined,
@@ -390,7 +465,7 @@ export function useInfiniteFeaturedStalls({
           if (shouldContinue) {
             // Release inFlight slot for this seq before kicking off the bounded continuation.
             inFlight.current = null;
-            fetchNextBatch(isInitial, autoContinuations + 1, false);
+            fetchBatch(isInitial, autoContinuations + 1, false);
           }
         })
         .catch((error: unknown) => {
@@ -452,35 +527,18 @@ export function useInfiniteFeaturedStalls({
 
       let replaced = false;
       let nextReserve = latest.reserveItems;
-      const nextBatches: FeaturedBatch[] = [];
-
+      const survivors: ReserveEntry[] = [];
       for (const batch of latest.batches) {
-        const idx = batch.items.findIndex((it) => it.id === venueId);
-        if (idx === -1) {
-          nextBatches.push(batch);
-          continue;
-        }
-        replaced = true;
-        const items = [...batch.items];
-        if (nextReserve.length > 0) {
-          const [replacement, ...rest] = nextReserve;
-          nextReserve = rest;
-          items[idx] = replacement.item;
-          if (idx === 0 && replacement.ringMeters !== batch.ringMeters) {
-            const prevBatchRing =
-              nextBatches.length > 0 ? nextBatches[nextBatches.length - 1].ringMeters : undefined;
-            nextBatches.push({
-              ringMeters: replacement.ringMeters,
-              bannerLabel: computeBannerLabel(prevBatchRing, replacement.ringMeters),
-              items,
-            });
+        for (const item of batch.items) {
+          if (item.id !== venueId) {
+            survivors.push({ item, ringMeters: batch.ringMeters });
             continue;
           }
-        } else {
-          items.splice(idx, 1);
-        }
-        if (items.length > 0) {
-          nextBatches.push({ ...batch, items });
+          replaced = true;
+          if (nextReserve.length) {
+            survivors.push(nextReserve[0]);
+            nextReserve = nextReserve.slice(1);
+          }
         }
       }
 
@@ -511,7 +569,7 @@ export function useInfiniteFeaturedStalls({
 
       const next: InfiniteState = {
         ...latest,
-        batches: nextBatches,
+        batches: groupByRing(survivors),
         reserveItems: nextReserve,
         retiredVenueIds: [...latest.retiredVenueIds, venueId],
         recoveryFetchesUsed: nextRecoveryFetches,
@@ -526,7 +584,24 @@ export function useInfiniteFeaturedStalls({
     [fetchNextBatch, requestKey],
   );
 
-  const activeState = state && state.key === requestKey ? state : null;
+  const activeState = useMemo(() => {
+    if (!state || state.key !== requestKey) return null;
+    if (!dietaryKey) return state;
+    return revalidateFeatured(state, dietaryKey.split(",") as DietaryFlag[], nowMs);
+  }, [state, requestKey, dietaryKey, nowMs]);
+
+  useEffect(() => {
+    // Persist the filtered queue so subsequent swaps cannot consume an expired reserve.
+    if (!activeState || activeState === state || stateRef.current !== state) return;
+    stateRef.current = activeState;
+    setState(activeState);
+  }, [activeState, state]);
+
+  useEffect(() => {
+    if (!isOffline && activeState?.refillAfterExpiry && !activeState.lastRequestFailed)
+      fetchNextBatch(false);
+  }, [activeState, fetchNextBatch, isOffline]);
+
   const entries = useMemo<FeaturedFeedEntry[]>(() => {
     if (!activeState) return EMPTY_ENTRIES;
     const flat: FeaturedFeedEntry[] = [];

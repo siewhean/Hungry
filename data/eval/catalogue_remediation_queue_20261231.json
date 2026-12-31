@@ -1,0 +1,676 @@
+{
+  "generated_at": "2026-12-31T15:41:09.920Z",
+  "read_only_live": true,
+  "live_db_writes": 0,
+  "dietary_halal_beef_free": {
+    "total_candidates": 847,
+    "by_hub": {
+      "pioneer": {
+        "legacy_flag_candidates": 86,
+        "both_claims_verified": 44,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 10,
+        "missing_both_claims": 32
+      },
+      "jurong_point": {
+        "legacy_flag_candidates": 112,
+        "both_claims_verified": 76,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 35,
+        "missing_both_claims": 1
+      },
+      "tampines": {
+        "legacy_flag_candidates": 331,
+        "both_claims_verified": 147,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 68,
+        "missing_both_claims": 116
+      },
+      "orchard": {
+        "legacy_flag_candidates": 186,
+        "both_claims_verified": 101,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 41,
+        "missing_both_claims": 44
+      },
+      "ang_mo_kio": {
+        "legacy_flag_candidates": 132,
+        "both_claims_verified": 0,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 0,
+        "missing_both_claims": 132
+      }
+    },
+    "top_brands_missing_claims": [
+      {
+        "venue_name": "Subway",
+        "missing_dishes": 60,
+        "missing_halal_claim": 44,
+        "missing_beef_free_claim": 60,
+        "hubs": [
+          "jurong_point",
+          "orchard",
+          "pioneer",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Cold Cut Trio (Footlong)",
+          "Cold Cut Trio (6-inch)",
+          "Subway Melt™ (6-inch)"
+        ]
+      },
+      {
+        "venue_name": "Sukiya",
+        "missing_dishes": 47,
+        "missing_halal_claim": 28,
+        "missing_beef_free_claim": 47,
+        "hubs": [
+          "ang_mo_kio",
+          "jurong_point",
+          "orchard",
+          "pioneer",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "KIMCHI",
+          "GREEN VEGGIES",
+          "MINUTE MAID REFRESH ORANGE"
+        ]
+      },
+      {
+        "venue_name": "Jollibee",
+        "missing_dishes": 45,
+        "missing_halal_claim": 31,
+        "missing_beef_free_claim": 45,
+        "hubs": [
+          "ang_mo_kio",
+          "jurong_point",
+          "orchard"
+        ],
+        "sample_dishes": [
+          "Fun for One Meal C (D)",
+          "Perfect Pair Meal A (D)",
+          "OK Laksa Value Meal for 1"
+        ]
+      },
+      {
+        "venue_name": "McDonald's",
+        "missing_dishes": 45,
+        "missing_halal_claim": 30,
+        "missing_beef_free_claim": 45,
+        "hubs": [
+          "ang_mo_kio",
+          "orchard",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Egg McMuffin",
+          "Egg McMuffin®",
+          "Chicken McCrispy® Signature (2pc)"
+        ]
+      },
+      {
+        "venue_name": "KFC",
+        "missing_dishes": 40,
+        "missing_halal_claim": 17,
+        "missing_beef_free_claim": 40,
+        "hubs": [
+          "ang_mo_kio",
+          "jurong_point",
+          "orchard",
+          "pioneer",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Cheesy Tenders Twister Meal",
+          "Famous Bowl Meal",
+          "The Ultimate Smokey Zinger"
+        ]
+      },
+      {
+        "venue_name": "Kaffe & Toast - Our Tampines Hub",
+        "missing_dishes": 23,
+        "missing_halal_claim": 23,
+        "missing_beef_free_claim": 23,
+        "hubs": [
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Chwee Kueh",
+          "Green Curry Chicken Delight",
+          "Soft-Boiled Eggs"
+        ]
+      },
+      {
+        "venue_name": "Pizza Hut",
+        "missing_dishes": 23,
+        "missing_halal_claim": 22,
+        "missing_beef_free_claim": 23,
+        "hubs": [
+          "ang_mo_kio",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Hawaiian Pan Pizza",
+          "Curry Zazzle Baked Rice",
+          "Personal Pan Pizza"
+        ]
+      },
+      {
+        "venue_name": "Ayam Penyet President Century Square",
+        "missing_dishes": 22,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 22,
+        "hubs": [
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Rujak Mangga",
+          "Martabak Coconut Brown Sugar",
+          "Fried Catfish"
+        ]
+      },
+      {
+        "venue_name": "Domino's Pizza",
+        "missing_dishes": 19,
+        "missing_halal_claim": 19,
+        "missing_beef_free_claim": 19,
+        "hubs": [
+          "ang_mo_kio",
+          "orchard"
+        ],
+        "sample_dishes": [
+          "Classified Chicken Pizza (Regular 9\")",
+          "Cheese Volcano Alfredo Prawn",
+          "Cheese Volcano Classic Pepperoni"
+        ]
+      },
+      {
+        "venue_name": "Burger King",
+        "missing_dishes": 18,
+        "missing_halal_claim": 18,
+        "missing_beef_free_claim": 18,
+        "hubs": [
+          "orchard"
+        ],
+        "sample_dishes": [
+          "Cheeseburger",
+          "Mushroom Swiss Plant Based Whopper",
+          "Ultimate Chicken King Meal"
+        ]
+      },
+      {
+        "venue_name": "Texas Chicken",
+        "missing_dishes": 15,
+        "missing_halal_claim": 12,
+        "missing_beef_free_claim": 15,
+        "hubs": [
+          "pioneer",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "4pc Drumlets Meal",
+          "2 pc Chicken Meal",
+          "2pcs Chicken Meal"
+        ]
+      },
+      {
+        "venue_name": "Munchi Pancakes",
+        "missing_dishes": 13,
+        "missing_halal_claim": 6,
+        "missing_beef_free_claim": 13,
+        "hubs": [
+          "pioneer",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Homemade Hazelnut",
+          "Homemade Biscoff",
+          "Classic Mini Munchi (Box of 6 - Choose up to 2 flavours per box!)"
+        ]
+      },
+      {
+        "venue_name": "Pezzo",
+        "missing_dishes": 10,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 10,
+        "hubs": [
+          "jurong_point",
+          "pioneer"
+        ],
+        "sample_dishes": [
+          "Hawaiian Pizza",
+          "Spicy Italian Pizza",
+          "Garden Fresh Pizza"
+        ]
+      },
+      {
+        "venue_name": "Popeyes",
+        "missing_dishes": 9,
+        "missing_halal_claim": 4,
+        "missing_beef_free_claim": 9,
+        "hubs": [
+          "ang_mo_kio",
+          "orchard",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "3 pcs Handcrafted Tenders Combo",
+          "Popeyes Chicken Sandwich Combo",
+          "Mac & Cheese"
+        ]
+      },
+      {
+        "venue_name": "WOK HEY",
+        "missing_dishes": 9,
+        "missing_halal_claim": 9,
+        "missing_beef_free_claim": 9,
+        "hubs": [
+          "ang_mo_kio",
+          "orchard"
+        ],
+        "sample_dishes": [
+          "Healthier Wholegrain Fried Rice with Grilled Chicken",
+          "Shanghai Fried Rice with Grilled Chicken",
+          "Fresh Ramen (Dry Wok-Tossed) with Grilled Chicken"
+        ]
+      },
+      {
+        "venue_name": "4Fingers Crispy Chicken",
+        "missing_dishes": 8,
+        "missing_halal_claim": 8,
+        "missing_beef_free_claim": 8,
+        "hubs": [
+          "orchard",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Seafood & Chicken Combo",
+          "3 pcs Drumsticks Combo",
+          "Chicken Chop Rice Box"
+        ]
+      },
+      {
+        "venue_name": "Fish & Co.",
+        "missing_dishes": 8,
+        "missing_halal_claim": 4,
+        "missing_beef_free_claim": 8,
+        "hubs": [
+          "ang_mo_kio",
+          "jurong_point",
+          "tampines"
+        ],
+        "sample_dishes": [
+          "1-for-1 10″ Thin Crust Pizza",
+          "Mixed Bowl",
+          "Chicken Bowl"
+        ]
+      },
+      {
+        "venue_name": "Dough Culture Tampines Mall",
+        "missing_dishes": 7,
+        "missing_halal_claim": 0,
+        "missing_beef_free_claim": 7,
+        "hubs": [
+          "tampines"
+        ],
+        "sample_dishes": [
+          "SPRING ROLL (VEG)",
+          "SWEET POTATO BALL (5 PCS)",
+          "VEGE PORRIDGE"
+        ]
+      },
+      {
+        "venue_name": "PastaMania",
+        "missing_dishes": 6,
+        "missing_halal_claim": 6,
+        "missing_beef_free_claim": 6,
+        "hubs": [
+          "tampines"
+        ],
+        "sample_dishes": [
+          "Cheesy Crumble Chicken Baked Rice",
+          "Prawn Aglio Olio",
+          "Spicy Chicken Pasta"
+        ]
+      },
+      {
+        "venue_name": "Stuff'dmore",
+        "missing_dishes": 6,
+        "missing_halal_claim": 6,
+        "missing_beef_free_claim": 6,
+        "hubs": [
+          "ang_mo_kio"
+        ],
+        "sample_dishes": [
+          "Daily Bowl (Salmon)",
+          "Chicken Burrito",
+          "Chicken Kebab"
+        ]
+      },
+      {
+        "venue_name": "Paris Baguette",
+        "missing_dishes": 5,
+        "missing_halal_claim": 5,
+        "missing_beef_free_claim": 5,
+        "hubs": [
+          "ang_mo_kio"
+        ],
+        "sample_dishes": [
+          "Salmon Avocado Egg Toast",
+          "Spicy Seafood Aglio Olio",
+          "Creamy Carbonara"
+        ]
+      },
+      {
+        "venue_name": "A Poke Theory",
+        "missing_dishes": 4,
+        "missing_halal_claim": 4,
+        "missing_beef_free_claim": 4,
+        "hubs": [
+          "orchard"
+        ],
+        "sample_dishes": [
+          "Mentaiko Mayo Salmon Bowl [Mentaiko Madness]",
+          "Original Shoyu Salmon Bowl [O.G. Salmon]",
+          "Smoked Almonds"
+        ]
+      },
+      {
+        "venue_name": "Stuff'd",
+        "missing_dishes": 4,
+        "missing_halal_claim": 4,
+        "missing_beef_free_claim": 4,
+        "hubs": [
+          "orchard"
+        ],
+        "sample_dishes": [
+          "Daily Bowl (Salmon)",
+          "Chips with Nacho Cheese / Salsa",
+          "Chicken Burrito"
+        ]
+      },
+      {
+        "venue_name": "Swensen’s AMK Hub",
+        "missing_dishes": 4,
+        "missing_halal_claim": 4,
+        "missing_beef_free_claim": 4,
+        "hubs": [
+          "ang_mo_kio"
+        ],
+        "sample_dishes": [
+          "Curry Chicken Baked Rice",
+          "Spaghetti Carbonara",
+          "Chicken Baked Rice"
+        ]
+      },
+      {
+        "venue_name": "Swensen’s Plaza Singapura",
+        "missing_dishes": 4,
+        "missing_halal_claim": 4,
+        "missing_beef_free_claim": 4,
+        "hubs": [
+          "orchard"
+        ],
+        "sample_dishes": [
+          "Chicken Baked Rice",
+          "Fish & Chips",
+          "Spaghetti Carbonara"
+        ]
+      }
+    ]
+  },
+  "image_remediation": {
+    "hub_sample_total": 250,
+    "hub_by_status": {
+      "missing_url": 60,
+      "ok_official": 109,
+      "unapproved_external": 14,
+      "ai_illustrative": 18,
+      "ok_r2": 35,
+      "broken_4xx_5xx": 12,
+      "unapproved_r2": 2
+    },
+    "top_problem_stalls": [
+      {
+        "stall": "Pepper Lunch",
+        "total": 6,
+        "ok": 0,
+        "broken": 6,
+        "missing": 0,
+        "ai": 0,
+        "issues": 6
+      },
+      {
+        "stall": "Wingstop",
+        "total": 6,
+        "ok": 2,
+        "broken": 0,
+        "missing": 0,
+        "ai": 4,
+        "issues": 4
+      },
+      {
+        "stall": "651 Ayam Penyet",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "KNS Restaurant",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Nagore Bhai Biryani",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Pizza Hut",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "The Soup Spoon+ Jurong Point",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Greendot Jurong Point",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Putien",
+        "total": 3,
+        "ok": 0,
+        "broken": 1,
+        "missing": 0,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "Jinjja Kitchen Jurong Point",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Long John Silver's",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Crave Our Tampines Hub",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Papa Ayam Our Tampines Hub",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Pezzo",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "4Fingers Crispy Chicken",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 2,
+        "ai": 1,
+        "issues": 3
+      },
+      {
+        "stall": "NOW Pizza",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Sushi Express",
+        "total": 3,
+        "ok": 0,
+        "broken": 1,
+        "missing": 0,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "探鱼烤鱼 - TANYU 313@somerset",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Swensen’s AMK Hub",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Major 99 - Karaoke And Entertainment Center",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      }
+    ],
+    "named_dish_issues_count": 11,
+    "named_dish_issues_by_stall": [
+      {
+        "venue_name": "WOK HEY",
+        "status": "ai_illustrative",
+        "count": 5,
+        "sample_dishes": [
+          "Egg Fried Rice with Grilled Chicken"
+        ]
+      },
+      {
+        "venue_name": "Pezzo",
+        "status": "ai_illustrative",
+        "count": 1,
+        "sample_dishes": [
+          "Cheesy Cheese Pizza"
+        ]
+      },
+      {
+        "venue_name": "Swensen's",
+        "status": "missing_url",
+        "count": 1,
+        "sample_dishes": [
+          "Spaghetti Carbonara"
+        ]
+      },
+      {
+        "venue_name": "Swensen’s NEX",
+        "status": "missing_url",
+        "count": 1,
+        "sample_dishes": [
+          "Spaghetti Carbonara"
+        ]
+      },
+      {
+        "venue_name": "Swensen’s Northpoint City",
+        "status": "missing_url",
+        "count": 1,
+        "sample_dishes": [
+          "Spaghetti Carbonara"
+        ]
+      },
+      {
+        "venue_name": "Swensen’s Tampines Mall",
+        "status": "missing_url",
+        "count": 1,
+        "sample_dishes": [
+          "Spaghetti Carbonara"
+        ]
+      },
+      {
+        "venue_name": "WOK HEY",
+        "status": "missing_url",
+        "count": 1,
+        "sample_dishes": [
+          "Salted Egg Fried Rice"
+        ]
+      }
+    ]
+  }
+}

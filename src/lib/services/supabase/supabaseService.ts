@@ -4400,12 +4400,9 @@ export const supabaseService: HungryService = {
       if (!options?.legacy) return getStallHeaderViaRpc(id);
       const scope = catalogRequestScope();
       try {
-        // Fetch header and dietary tags in parallel instead of serially awaiting a second RTT.
-        const [venue, dietaryTags] = await Promise.all([
-          getLegacyStallHeaderViaRpc(id),
-          getVenueDietaryTags(id).catch(() => undefined),
-        ]);
+        const venue = await getLegacyStallHeaderViaRpc(id);
         if (!venue || venue.dietaryTags?.length) return venue;
+        const dietaryTags = await getVenueDietaryTags(id);
         return dietaryTags?.length ? { ...venue, dietaryTags } : venue;
       } catch (error) {
         requireCurrentCatalogScope(scope);

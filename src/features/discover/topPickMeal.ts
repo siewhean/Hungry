@@ -1,4 +1,4 @@
-import { classifyMealCourse } from "@/features/discover/dishCourse";
+import { classifyDishCourse, classifyMealCourse } from "@/features/discover/dishCourse";
 import {
   getCurrentMealSlot,
   mealSlotForSingaporeHour,
@@ -34,7 +34,7 @@ type MealBite = Pick<
 const NON_MEAL_TAG =
   /\b(?:sides?|snacks?|desserts?|drinks?|beverages?|bakery|extras?|add[ -]?ons?|appeti[sz]ers?|toppings?)\b/i;
 const SHARING =
-  /\b(?:bundles?|family|sharing|party|platters?|catering|trays?|buffet|celebration|birthday|feast\s+for|for\s+(?:two|three|four|five|six|[2-9]|\d{2,})|(?:[2-9]|\d{2,})\s*(?:pax|servings?))\b|\b(?:large|xl|x-?large|extra\s+large|jumbo|1[2-9]\s*(?:"|''|inch(?:es)?))\b.*\bpizza\b|\bpizza\b.*\b(?:large|xl|x-?large|extra\s+large|jumbo|1[2-9]\s*(?:"|''|inch(?:es)?))\b|套餐分享|多人|派对/i;
+  /\b(?:bundles?|family|sharing|party|group\s+(?:meal|set)|platters?|catering|trays?|buffet|celebration|birthday|feast\s+for|for\s+(?:two|three|four|five|six|[2-9]|\d{2,})|(?:[2-9]|\d{2,})\s*(?:pax|servings?))\b|\b(?:large|xl|x-?large|extra\s+large|jumbo|1[2-9]\s*(?:"|''|inch(?:es)?))\b.*\bpizza\b|\bpizza\b.*\b(?:large|xl|x-?large|extra\s+large|jumbo|1[2-9]\s*(?:"|''|inch(?:es)?))\b|套餐分享|多人|派对/i;
 const BARE_PLAIN_RICE =
   /^(?:(?:plain|white|steamed|fragrant|jasmine|brown|basmati|garlic|japanese|pearl|extra|add(?:itional)?)\s+){0,2}rice(?:\s*\([^)]*\))?$/i;
 const STANDALONE_SIDE_BASKET =
@@ -59,11 +59,11 @@ const BAKERY_DRINK_BRAND =
 const BAKERY_SAVORY_MEAL =
   /\b(?:laksa|chicken pie|mac (?:&|and|n) cheese|baked rice|porridge|congee|mee siam|nasi lemak)\b/i;
 
-// Obvious non-meal veto applied even to `auto_high_conf` items (never overrides `manual`).
+// A thali may list its components without explicitly naming a main.
 const THALI_MEAL = /\bsteam(?:ed)?\s+rice,\s*\d*\s*veg\b|\brasam\b.*\bappalam\b/i;
 
-const OBVIOUS_AUTO_NON_MEAL =
-  /\b(?:additional\s+rice|extra\s+rice|add[ -]?on\s+rice|milo\s+dinosaur|iced\s+(?:milo|kopi|teh|latte|matcha)|family\s+feast|feast\s+for)\b/i;
+const OBVIOUS_NON_MEAL =
+  /\b(?:frozen|uncooked|additional\s+rice|extra\s+rice|add[ -]?on\s+rice|milo\s+dinosaur|bubble\s+tea|milk\s+tea|boba|iced\s+(?:milo|kopi|teh|latte|matcha|coffee|tea)|cold\s+brew|smoothie|milkshake|family\s+feast|feast\s+for)\b|奶茶/i;
 const NAMED_MEAL: Record<MealSlot, RegExp> = {
   breakfast: /\bbreakfast\b|早餐/i,
   lunch: /\blunch\b|午餐/i,
@@ -78,20 +78,29 @@ const NOODLES =
 const RICE =
   /\b(?:(?:chicken|duck|pork|beef|fish|fried|claypot|curry|economic|mixed veg|sambar) rice|with\s+(?:steamed\s+|white\s+|fragrant\s+|garlic\s+|sticky\s+)?ric(?:e|\b)|steam(?:ed)?\s+rice,\s*\d*\s*veg\b|rice bowl|nasi (?:lemak|goreng|padang|briyani|biryani|biriyani|ayam|kandar)|(?:nasi\s+)?ikan\s+penyet|ayam (?:penyet|kukus|bakar|goreng|madu|masak|percik)|roti\s+john|biryani|briyani|biriyani|chahan|paella|risotto|teriyaki|unagi\s+don|katsu\s+don|karubi\s+don|hamburg\s+don|(?:gyu|buta|oyako)\s+don|tendon|chirashi|donburi|gyudon|oyakodon|katsudon|bibimbap|cai png)\b|\brasam\b.*\bappalam\b|鸡饭|鸭饭|炒饭|叉烧饭|烧肉饭|煲仔饭|杂菜饭|扒饭|盖饭|丼/i;
 const HAWKER =
-  /\b(?:bak kut teh|(?:fish|seafood|beef|mutton) soup|yong tau foo|murtabak|mala (?:hotpot|xiang guo|tang)|fish head curry)\b|肉骨茶|鱼汤|酿豆腐|麻辣香锅/i;
+  /\b(?:bak kut teh|(?:(?:sliced )?fish|fish sliced|seafood|beef|mutton|meatball) soup|yong tau foo|murtabak|mala (?:hotpot|xiang guo|tang)|fish head curry)\b|肉骨茶|鱼汤|鱼片汤|肉圆汤|酿豆腐|麻辣香锅/i;
+// A named sandwich may omit "burger" entirely. Require both a matching menu
+// category and a sandwich cue rather than accepting every item on the menu.
+const BURGER_CATEGORY = /\bburgers?\b/i;
+const SANDWICH_CUE = /\b(?:stacker|chicken king|angus|whopper)\b/i;
 const OTHER_MAINS =
-  /\b(?:burgers?|big mac|mcspicy|mcchicken|filet o fish|whopper|zinger|pasta|spaghetti|carbonara|lasagna|aglio\s+olio|bolognese|penne|fettuccine|rigatoni|ravioli|gnocchi|mac (?:&|and|n) cheese|chicken pie|meat pie|baked rice|pizza|steak|ribeye|sirloin|striploin|tenderloin|(?:fish|chicken|pork|beef|lamb)\s+(?:cutlet|chop|fillet|steak)|chicken\s+leg|sweet\s*(?:&|and)\s*sour\s+(?:pork|chicken|fish)|half\s+spring\s+chicken|chowder|daily\s+bowl|sushi\s+set|maki|kebab|quesadilla|tacos?|thali|set\s+meal|value\s+meal|(?:soup|burger|chicken|beef|fish|pork|egg|star)\s+(?:set|combo)|fillet\s+set|chicken chop|fish (?:and|&) chips|bento|burrito|poke bowl|grain bowl|(?:chicken|caesar|cobb|nicoise|salmon|tuna)\s+salad|hotpot)\b|汉堡|意大利面|牛排|咕噜肉|寿司盛り合せ/i;
+  /\b(?:(?:cheese|ham|veggie)?burgers?|(?:chicken |pulled (?:beef|pork) |salmon |teriyaki )bowl|(?:chicken )?tenders?(?: twister)?(?:\s*\(\d+\s*pcs?\s*meal\))?(?:\s*meal)?|big mac|mcspicy|mcchicken|filet o fish|whopper|zinger|pasta|spaghetti|carbonara|lasagna|aglio\s+olio|bolognese|penne|fettuccine|rigatoni|ravioli|gnocchi|mac (?:&|and|n) cheese|chicken pie|meat pie|baked rice|pizza|steak|ribeye|sirloin|striploin|tenderloin|(?:fish|chicken|pork|beef|lamb)\s+(?:cutlet|chop|fillet|steak)|(?:beef|pork|chicken|lamb|mutton|seafood|fish)\s+stew|chicken\s+leg|sweet\s*(?:&|and)\s*sour\s+(?:pork|chicken|fish)|half\s+spring\s+chicken|(?:clam|seafood)\s+chowder|daily\s+bowl|sushi\s+set|maki|kebab|quesadilla|tacos?|thali|set\s+meal|value\s+meal|(?:soup|burger|chicken|beef|fish|pork|egg|star)\s+(?:set|combo)|fillet\s+set|chicken chop|fish (?:and|&) chips|bento|burrito|poke bowl|grain bowl|(?:lobster|prawn|crab|chicken|egg|tuna)\s+(?:salad\s+)?roll|(?:chicken|caesar|cobb|nicoise|salmon|tuna)\s+salad|hotpot|crab meat & fish maw soup|fish maw bisque)\b|汉堡|意大利面|牛排|咕噜肉|寿司盛り合せ|鱼鳔羹|牛肉炖柿子/i;
 
+// Portion counts can occur in either field. A count of pieces alone says nothing about diners.
+const MULTI_DINER =
+  /\b(?:[2-9]|\d{2,})\s*(?:pax|persons?|people|portions?|servings?)\b|(?:[2-9]|\d{2,}|[二两兩三四五六七八九十])\s*人(?:份|餐|享用|套餐|$|[\s)）])/i;
+const LARGE_PIZZA = /(?:^|\D)(?:1[2-9]|[2-9]\d)\s*(?:"|”|″|′′|''|inch(?:es)?\b)/i;
 const DESC_SHARING =
-  /\b(?:for\s+(?:two|three|four|five|six|[2-9]|1[0-9])\s*(?:pax|persons?|people|portions?|servings?)|serves?\s+(?:[2-9]|1[0-9])\b|good\s+for\s+(?:[2-9]|1[0-9])\s*(?:pax|persons?|people|portions?|servings?|to\s+\d+|-\s*\d+)|sharing\s+(?:platter|portion|meal|set))\b/i;
+  /\b(?:good\s+for\s+(?:[2-9]|\d{2,})\s*(?:to|[-–—])\s*\d+|for\s+(?:two|three|four|five|six|[2-9]|\d{2,})(?:\s*(?:to|[-–—])\s*\d+)?\s*(?:pax|persons?|people|portions?|servings?)|(?:serves?|feeds?)\s+(?:two|three|four|five|six|[2-9]|\d{2,})\b|sharing\s+(?:platter|portion|meal|set))\b/i;
 
 function hasSharingDescription(description?: string): boolean {
   if (!description) return false;
   const plain = description
+    .normalize("NFKC")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return DESC_SHARING.test(plain);
+  return DESC_SHARING.test(plain) || MULTI_DINER.test(plain);
 }
 
 function isObviousNonMealName(normalizedName: string): boolean {
@@ -106,7 +115,7 @@ function isObviousNonMealName(normalizedName: string): boolean {
   if (ZICHAR_SHARING_SIZE.test(normalizedName) && !INDIVIDUAL_STAPLE_CUE.test(normalizedName)) {
     return true;
   }
-  if (OBVIOUS_AUTO_NON_MEAL.test(normalizedName)) return true;
+  if (OBVIOUS_NON_MEAL.test(normalizedName)) return true;
   if (STANDALONE_PASTE.test(normalizedName) && !WITH_CONDIMENT_PHRASE.test(normalizedName)) {
     return true;
   }
@@ -115,6 +124,11 @@ function isObviousNonMealName(normalizedName: string): boolean {
 
 function isStandaloneSauce(normalizedName: string): boolean {
   if (!/\bsauces?\b/i.test(normalizedName)) return false;
+  if (
+    /\bsoy sauce (?:chicken|duck|fish|pork|tofu)\b/i.test(normalizedName) &&
+    INDIVIDUAL_STAPLE_CUE.test(normalizedName)
+  )
+    return false;
   return !WITH_ACCOMPANIMENT.test(normalizedName);
 }
 
@@ -125,6 +139,7 @@ function failsStructuredHierarchy(dish: DishDetail | undefined): boolean {
     return true;
   }
   if (dish.courseType && dish.courseType !== "main") return true;
+  if (dish.portionType === "sharing" || dish.isSharingBundle) return true;
   if (dish.servingType && dish.servingType !== "individual") return true;
   if (dish.preparationState && dish.preparationState !== "ready_to_eat") return true;
   return false;
@@ -141,12 +156,71 @@ export function isTopPickMeal(
 
   const name = bite.dishName
     .normalize("NFKC")
+    .replace(/([a-z])(?:Popular|Best Seller|Chef'?s Pick|Must Try)\b/g, "$1")
     .replace(/[-_\s]+/g, " ")
     .trim();
   const venue = bite.venueName
     .normalize("NFKC")
     .replace(/[-_\s]+/g, " ")
     .trim();
+
+  // A bundled drink does not turn a main into a beverage. Keep sharing
+  // and packaged-food checks on the complete title.
+  const main = name.replace(
+    /\s+(?:with|\+|&)\s+(?:an?\s+)?(?:iced? |hot |milk |lemon )?(?:tea|coffee|kopi|teh|water)$/i,
+    "",
+  );
+  const title = main !== name && INDIVIDUAL_STAPLE_CUE.test(main) ? main : name;
+  // Classification sources decide meal periods only after common exclusions.
+  // Use the title alone for beverage detection so a drink brand can still sell a meal.
+  if (
+    !name ||
+    // A rice keyword or a positive catalogue label cannot turn a dessert into a main.
+    /\b(?:(?:mango|durian) (?:sweet )?(?:sticky|glutinous) rice|(?:sticky|glutinous) rice (?:with |w\/ ?)?(?:fresh )?(?:mango|durian)|khao nia[ow]+ ma muang|pulut mangga)\b|(?:芒果|榴莲|榴槤)糯米[饭飯]/i.test(
+      title,
+    ) ||
+    /^(?:(?:iced?|mineral|bottled|plain|sparkling) )?water$|^(?:plain |french |truffle |cheese )?fries$|^(?:extra|additional|add on) (?:chicken|pork|beef|fish|eggs?|tofu|noodles?)$/i.test(
+      name,
+    ) ||
+    SHARING.test(name) ||
+    PACKAGED_PRODUCT.test(name) ||
+    isObviousNonMealName(title) ||
+    hasSharingDescription(name) ||
+    hasSharingDescription(dish?.description) ||
+    (/\bpizza\b/i.test(name) && LARGE_PIZZA.test(name)) ||
+    /^(?:(?:(?:iced?|hot|cold) )?(?:cocoa|chocolate|(?:chocolate|strawberry|fresh|soy|soya|oat) milk)|coffee jelly|(?:add on|extra|additional) (?:sambal|gravy|chilli))$/i.test(
+      name,
+    ) ||
+    isStandaloneSauce(name) ||
+    /^(?:(?:hot|iced?|black|white|lemon|milk|green|english breakfast)\s+)*(?:coffee|tea)$/i.test(
+      name,
+    ) ||
+    classifyDishCourse({ dishName: title }) === "drink"
+  ) {
+    return false;
+  }
+
+  // Some legacy stalls file breakfast staples under bakery or sides.
+  // Only a positive breakfast classification may rescue these broad categories.
+  // Structured courseType exclusions were already applied above.
+  const breakfastStaple =
+    slot === "breakfast" && /\b(?:chwee kueh|chee cheong fun|toast)\b|水粿|肠粉|吐司/i.test(title);
+  if (
+    [bite.course, dish?.course].some(
+      (course) =>
+        course &&
+        NON_MEAL_TAG.test(course) &&
+        !(breakfastStaple && /^(?:dessert & bakery|sides?)$/i.test(course.trim())),
+    )
+  ) {
+    return false;
+  }
+  if (/\bfries$/i.test(title) && !/\b(?:with|and|set|meal|combo)\b|[+&]/i.test(title)) {
+    return false;
+  }
+
+  const namedSlot = Object.values(NAMED_MEAL).some((pattern) => pattern.test(name));
+  if (namedSlot && !NAMED_MEAL[slot].test(name)) return false;
 
   // Precedence: manual -> merchant -> catalog_verified -> auto_high_conf (strict valid confidence) -> regex fallback.
   const threshold = options?.autoConfidenceThreshold ?? AUTO_HIGH_CONF_THRESHOLD;
@@ -159,39 +233,23 @@ export function isTopPickMeal(
     (source === "manual" || source === "merchant" || source === "catalog_verified") &&
     dish?.isStandaloneMeal !== undefined
   ) {
-    if (!dish.isStandaloneMeal || dish.isSharingBundle) return false;
-    return Boolean(dish.mealSlots?.includes(slot));
+    return dish.isStandaloneMeal && Boolean(dish.mealSlots?.includes(slot));
   }
 
   if (source === "auto_high_conf" && validAutoConf && dish?.isStandaloneMeal !== undefined) {
-    if (!dish.isStandaloneMeal || dish.isSharingBundle) return false;
-    // Guard automated predictions against obvious packaged/grocery/beverage/add-on titles
-    // (e.g., "English Breakfast Tea Tin" at 0.93 confidence), sharing descriptions, and bakery snacks.
-    if (name && isObviousNonMealName(name)) return false;
-    if (hasSharingDescription(dish?.description)) return false;
+    if (!dish.isStandaloneMeal) return false;
     if (BAKERY_DRINK_BRAND.test(venue) && !BAKERY_SAVORY_MEAL.test(name) && !MORNING.test(name)) {
       return false;
     }
     return Boolean(dish.mealSlots?.includes(slot));
   }
 
-  if (
-    !name ||
-    isObviousNonMealName(name) ||
-    hasSharingDescription(dish?.description) ||
-    isStandaloneSauce(name) ||
-    NON_MEAL.test(name) ||
-    SWEET_BAKERY_ROLL.test(name)
-  ) {
+  if (NON_MEAL.test(name) || SWEET_BAKERY_ROLL.test(name)) {
     return false;
   }
   if (BAKERY_DRINK_BRAND.test(venue) && !BAKERY_SAVORY_MEAL.test(name) && !MORNING.test(name)) {
     return false;
   }
-  // Allow "Breakfast Tea with Toast Set" even though it mentions "breakfast" alongside "tea"
-  const namedSlot = Object.values(NAMED_MEAL).some((pattern) => pattern.test(name));
-  if (namedSlot && !NAMED_MEAL[slot].test(name)) return false;
-
   const tags = [
     bite.course,
     dish?.course,
@@ -211,5 +269,6 @@ export function isTopPickMeal(
   if (slot === "breakfast") return MORNING.test(name);
   if (NOODLES.test(name) || HAWKER.test(name)) return true;
   if (slot === "supper") return /\b(?:fried rice|nasi goreng|burgers?)\b|炒饭|汉堡/i.test(name);
-  return RICE.test(name) || OTHER_MAINS.test(name);
+  const burger = SANDWICH_CUE.test(name) && tags.some((tag) => tag && BURGER_CATEGORY.test(tag));
+  return burger || RICE.test(name) || OTHER_MAINS.test(name);
 }

@@ -12,7 +12,7 @@ test("search and browse read only the paged catalog (no legacy path or flag)", (
   assert.doesNotMatch(source, /browseIndex|getDataRepository|SearchResultsView/);
   assert.match(source, /RawCatalogBrowseGrid/);
   assert.match(source, /service\.listDishes\(\s*request,\s*ranksByTaste/);
-  assert.match(source, /service\.listVenues\(request, readOptions\)/);
+  assert.match(source, /service\.listVenues\(request\)/);
   assert.match(source, /export function SearchResultsScreen\(\)[\s\S]*RawCatalogBrowseGrid/);
   assert.match(
     source,

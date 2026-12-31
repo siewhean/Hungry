@@ -9,7 +9,20 @@ const north = (meters: number) => ({
   longitude: 103,
 });
 const gps = north(0);
-const dish = { ...dishes[0]!, venuePin: north(450) };
+const dish = {
+  ...dishes[0]!,
+  venuePin: north(450),
+  dietaryClaims: [
+    {
+      requirement: "pork_free" as const,
+      status: "verified" as const,
+      scope: "dish" as const,
+      sourceType: "merchant_declaration" as const,
+      sourceReference: "test-source",
+      verifiedAt: "1970-01-01T00:00:00Z",
+    },
+  ],
+};
 const venue = venues.find((v) => v.id === dish.venueId)!;
 const bite = searchResultToDiscoverBite({ dish, score: 1 }, 0);
 type Context = Parameters<typeof eligibleTopPicks>[1];
@@ -42,6 +55,7 @@ test("Top 3 keeps partial results, respects hard constraints and never duplicate
   );
   for (const patch of [
     { gps: undefined },
+    { dishes: new Map([[dish.id, { ...dish, dietaryClaims: [] }]]) },
     { slot: "breakfast" },
     { requirements: ["vegetarian"] },
     { maxPrice: dish.price - 1 },
@@ -130,4 +144,13 @@ test("uncertainty applies to grid-only building distances too, invalid coordinat
     );
     assert.equal(pickDistance(gps, { ...gps, latitude: latitude as number }, undefined), undefined);
   }
+});
+
+test("diagnostics report one first exclusion per rejected candidate", () => {
+  const reasons: string[] = [];
+  const onReject = (reason: string) => reasons.push(reason);
+  assert.equal(picks({ onReject }).length, 1);
+  picks({ onReject, gps: undefined });
+  picks({ onReject, requirements: ["vegetarian"], maxPrice: 0.01 });
+  assert.deepEqual(reasons, ["duplicate", "location", "location", "dietary", "dietary"]);
 });

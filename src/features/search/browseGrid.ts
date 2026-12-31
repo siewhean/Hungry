@@ -52,14 +52,20 @@ export const BROWSE_RADIUS_METERS = 3_000;
 export type BrowseSortId = "relevance" | "nearby" | "quality" | "price";
 
 export const BROWSE_SORT_OPTIONS: readonly { id: BrowseSortId; label: string }[] = [
-  { id: "relevance", label: "Best match" },
+  { id: "relevance", label: "Top results" },
   { id: "nearby", label: "Nearest" },
   { id: "quality", label: "Top rated" },
   { id: "price", label: "Price: low to high" },
 ];
 
-/** The label of the order the results are really in ("Best match" without text is "Nearest"). */
-export function effectiveSortLabel(sort: BrowseSortId, hasQuery: boolean, inPlace = false): string {
+/** The label of the order the results are really in ("Top results" without text or personalization falls back). */
+export function effectiveSortLabel(
+  sort: BrowseSortId,
+  hasQuery: boolean,
+  inPlace = false,
+  personalized = false,
+): string {
+  if (sort === "relevance" && (hasQuery || personalized)) return "Top results";
   const effective = effectiveSort(sort, hasQuery, inPlace);
   return BROWSE_SORT_OPTIONS.find((option) => option.id === effective)?.label ?? "Sort";
 }

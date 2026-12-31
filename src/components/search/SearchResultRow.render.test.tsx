@@ -73,3 +73,16 @@ test("a photo leads the row, and one that fails to load gives way to the stall's
   assert.match(view.text(), /KK/);
   assert.match(view.text(), /Laksa.*Katong Kitchen/s);
 });
+
+test('layout="list" always renders the compact horizontal row with logo/initials even when imageUrl is provided', async () => {
+  const uri = "https://example.com/stall-banner.jpg";
+  const view = await render(
+    <SearchResultRow {...base} imageUrl={uri} layout="list" onPress={() => {}} />,
+  );
+  assert.equal(
+    view.container.querySelector(`[data-uri="${uri}"]`),
+    null,
+    "list layout skips the full-width photo banner",
+  );
+  assert.match(view.text(), /KK/, "shows the initials tile in the compact row");
+});

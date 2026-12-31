@@ -137,6 +137,9 @@ export async function startOnboardedMockSession(
   page: Page,
   account: MockAccountPreset = "default",
 ) {
+  // Pin browser Date to Singapore lunchtime (12:30 SGT) so open-now default filtering
+  // on mock stalls stays deterministic when CI runs overnight.
+  await page.clock.setFixedTime(new Date("2026-12-31T04:30:00Z"));
   await gotoLauncher(page);
   await clickDevButton(page, authPresetLabel(account), "Session presets");
   await expect(page.getByText("Authenticated").first()).toBeVisible();

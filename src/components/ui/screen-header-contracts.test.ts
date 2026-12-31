@@ -193,7 +193,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /const DiscoverBiteCard = memo\(function DiscoverBiteCard/);
   assert.match(
     discover,
-    /Stalls \$\{discoverAreaPhrase\}[\s\S]*renderStallRail\(mergedAreaStallCards,/,
+    /Stalls \$\{discoverAreaPhrase\}[\s\S]*mergedAreaStallCards\.length \? \([\s\S]*renderStallRail\(mergedAreaStallCards/,
   );
   assert.match(
     discover,
@@ -290,9 +290,9 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /chipId === "halal"[\s\S]*dietaryFlags\.includes\("halal"\)/);
   assert.match(discover, /chipId === "spicy"[\s\S]*tasteVector\.spicy >= 6/);
   assert.match(discover, /chipId === "cheap"[\s\S]*HOME_CHEAP_PRICE_LIMIT/);
-  // Home is about food: people to follow are suggested on the Following feed, food rankings,
-  // followers and the taste palette.
-  assert.doesNotMatch(discover, /navigation\.navigate\("UserProfile"/);
+  // Follows are back (2026-11-08 connection plan): Home opens a person only from its
+  // "People you may know" rail, never from a dish or stall card.
+  assert.equal(discover.match(/navigation\.navigate\("UserProfile"/g)?.length ?? 0, 0);
   assert.match(
     discover,
     /const areaDishPool = areaDishes\.length \? areaDishes : allDiscoverDishes/,
@@ -366,7 +366,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /const isLateNightMakanVisible = isLateNightHour\(currentHour\)/);
   assert.match(
     discover,
-    /const hasLateNightBlock =[\s\S]{0,60}mealSlot !== "supper" &&\s*isLateNightMakanVisible &&\s*shouldRenderDiscoverRail\(lateNightCards\.length, MIN_DISCOVER_RAIL_ITEMS\)[\s\S]*title="Late night eats"[\s\S]*cards=\{lateNightEndlessCards\}/,
+    /if \(block\.railId === "lateNight"\) \{[\s\S]*title="Late night eats"[\s\S]*cards=\{lateNightEndlessCards\}/,
   );
   assert.match(
     discover,
@@ -504,7 +504,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.match(discover, /onSelect=\{toggleDiscoverChip\}/);
   assert.match(
     discover,
-    /<AppText\s+variant="h2"[^<]*style=\{\{ color: themeTints\.text, flexShrink: 1 \}\}\s*>\s*\{popularFoodTitle\}\s*<\/AppText>/,
+    /<AppText\s+variant="h2"\s+numberOfLines=\{1\}\s+ellipsizeMode="tail"\s+style=\{\{ color: themeTints\.text, flexShrink: 1 \}\}\s*>\s*\{popularFoodTitle\}\s*<\/AppText>/,
   );
   assert.doesNotMatch(discover, /<DecideForMeCard compact \/>/);
   assert.doesNotMatch(discover, /import \{ DecideForMeCard \}/);
@@ -571,7 +571,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
   assert.doesNotMatch(discover, /<NumericText\s+value="–"/);
   assert.match(
     discover,
-    /Stalls \$\{discoverAreaPhrase\}[\s\S]*<View style=\{\{ gap: discoverContentGap \}\}>[\s\S]*renderStallRail\(mergedAreaStallCards,/,
+    /Stalls \$\{discoverAreaPhrase\}[\s\S]*<View style=\{\{ gap: discoverContentGap \}\}>[\s\S]*renderStallRail\(mergedAreaStallCards/,
   );
   assert.match(discover, /import \{ useSafeAreaInsets \} from "react-native-safe-area-context"/);
   assert.match(discover, /const insets = useSafeAreaInsets\(\)/);
@@ -587,11 +587,11 @@ test("Discover V1 contract: browse cards open the image-feed browse mode", () =>
   const discover = readHomeSource();
   const navigationTypes = read("src/app/navigation/navigationTypes.ts");
   const searchResults = read("src/app/screens/search/SearchResultsScreen.tsx");
-  // The two big photo tiles are gone: trending is a row of dish cards like the others.
+  // The two big photo tiles are gone: trending dishes lead, and the full lists are two compact links.
   // Without a GPS fix or a pick the list drops distances from the default point (HOME-17).
   assert.match(
     discover,
-    /rail="trending"[\s\S]{0,200}?cards=\{showInitialDiscoverSkeleton \? \[\] : trendingListBites\}/,
+    /<DiscoverBiteRail[\s\S]*?rail="trending"[\s\S]*?cards=\{showInitialDiscoverSkeleton \? \[\] : trendingListBites\}/,
   );
   // The "All stalls" / "All dishes" buttons gave way to section headers with an arrow on the right.
   assert.doesNotMatch(discover, /Browse stalls and restaurants/);

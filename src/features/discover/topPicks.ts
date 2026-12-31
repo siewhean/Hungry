@@ -54,7 +54,20 @@ export function pickDistance(
   if (distance <= TOP_PICK_RADIUS) return Math.max(1, Math.ceil(distance));
 }
 
+export type PickRejection =
+  | "location"
+  | "identity"
+  | "duplicate"
+  | "hours"
+  | "sold_out"
+  | "snoozed"
+  | "dietary"
+  | "budget"
+  | "distance"
+  | "meal";
 interface PickContext {
+  /** Optional evaluation hook. Each rejected candidate contributes exactly once. */
+  onReject?: (reason: PickRejection) => void;
   gps?: Coordinate;
   cell?: Coordinate;
   venues: readonly VenueSummary[];
@@ -70,19 +83,45 @@ interface PickContext {
 // Filter before ranking. Only a venue from this feed can vouch for a grid distance.
 export function eligibleTopPicks(bites: readonly Bite[], ctx: PickContext): Bite[] {
   const gps = ctx.gps;
-  if (!gps) return [];
+  if (!gps) {
+    if (ctx.onReject) for (const _bite of bites) ctx.onReject("location");
+    return [];
+  }
   const venues = new Map(ctx.venues.map((v) => [v.id, v]));
   const seen = new Set<string>();
   const eligible: Bite[] = [];
   for (const bite of bites) {
     const dish = ctx.dishes.get(bite.dishId);
     const venue = venues.get(bite.venueId);
-    if (!dish || !venue || dish.venueId !== venue.id || seen.has(dish.id)) continue;
+    if (!dish || !venue || dish.id !== bite.dishId || dish.venueId !== venue.id) {
+      ctx.onReject?.("identity");
+      continue;
+    }
+    if (seen.has(dish.id)) {
+      ctx.onReject?.("duplicate");
+      continue;
+    }
     const status = ctx.hours.get(venue.id);
-    if (status === "closed" || (ctx.slot === "supper" && status !== "open")) continue;
-    if (isSoldOut(dish.availabilityFlags) || (ctx.snoozed[dish.id] ?? 0) > ctx.now) continue;
-    if (!hasVerifiedDietaryEvidence(dish, ctx.requirements)) continue;
-    if (ctx.maxPrice && !(dish.price > 0 && dish.price <= ctx.maxPrice)) continue;
+    if (status === "closed" || (ctx.slot === "supper" && status !== "open")) {
+      ctx.onReject?.("hours");
+      continue;
+    }
+    if (isSoldOut(dish.availabilityFlags)) {
+      ctx.onReject?.("sold_out");
+      continue;
+    }
+    if ((ctx.snoozed[dish.id] ?? 0) > ctx.now) {
+      ctx.onReject?.("snoozed");
+      continue;
+    }
+    if (!hasVerifiedDietaryEvidence(dish, ctx.requirements, { nowMs: ctx.now })) {
+      ctx.onReject?.("dietary");
+      continue;
+    }
+    if (ctx.maxPrice && !(dish.price > 0 && dish.price <= ctx.maxPrice)) {
+      ctx.onReject?.("budget");
+      continue;
+    }
     const distanceMeters = pickDistance(
       gps,
       dish.venuePin,
@@ -90,7 +129,14 @@ export function eligibleTopPicks(bites: readonly Bite[], ctx: PickContext): Bite
       venue.distanceMeters,
       dish.coordinateSource ?? venue.coordinateSource,
     );
-    if (distanceMeters == null || !isTopPickMeal(bite, dish, ctx.slot)) continue;
+    if (distanceMeters == null) {
+      ctx.onReject?.("distance");
+      continue;
+    }
+    if (!isTopPickMeal(bite, dish, ctx.slot)) {
+      ctx.onReject?.("meal");
+      continue;
+    }
     seen.add(dish.id);
     eligible.push({ ...bite, distanceMeters });
   }

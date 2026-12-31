@@ -19,7 +19,8 @@ import {
 import { similarityScore } from "@/lib/ai/similarityScore";
 import { isNeutralTasteVector } from "@/lib/ai/tasteEngine";
 import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
-import { tasteTrust } from "@/lib/ai/tasteTrust";
+import { tasteTrust, tasteWeight } from "@/lib/ai/tasteTrust";
+import { isHungryAiDishAssetUrl, sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
 import type { Bite } from "@/lib/services/types";
 import type { Coordinate, DishDetail, TasteKey, UserProfile, VenueSummary } from "@/types/domain";
 
@@ -38,6 +39,7 @@ export interface TopPickScoreBreakdown {
   qualityPrior: number;
   contextBonus: number;
   proximityTieBreak: number;
+  imageTieBreak?: number;
   recencyPenalty: number;
   noveltyAdjustment: number;
 }
@@ -68,7 +70,7 @@ export interface RankTopPicksInput {
   recentImpressionIds?: readonly string[];
   snoozed: Readonly<Record<string, number>>;
   limit?: number;
-  /** Default true; set false in offline evaluation to benchmark the previous Hungry ranker. */
+  /** Disable only for an offline ablation of contextual signals in this ranker. */
   enableContextualSignals?: boolean;
 }
 
@@ -98,6 +100,8 @@ export function toPreferenceDishInput(
     cuisineTags: dish.cuisineTags ?? venue?.cuisineTags,
     foodTypeTag: dish.foodTypeTag,
     course: dish.course,
+    cookingMethod: dish.cookingMethod,
+    portionType: dish.portionType,
     tasteVector: dish.tasteVector,
     tasteConfidence: dish.tasteConfidence,
   };
@@ -127,19 +131,23 @@ function preferredCuisineMatch(
   venue: VenueSummary,
   profile: UserProfile,
 ): number {
-  const likedCuisines = (profile.onboardingCuisineIds ?? [])
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
+  const normalize = (tag: string) =>
+    tag
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\s_,./&()-]+/g, " ")
+      .trim();
+  const likedCuisines = (profile.onboardingCuisineIds ?? []).map(normalize).filter(Boolean);
   if (likedCuisines.length === 0) return 0;
 
   const dishCuisines = new Set(
     [...(dish.cuisineTags ?? []), ...(venue.cuisineTags ?? []), dish.foodTypeTag ?? ""]
-      .map((c) => c.trim().toLowerCase())
+      .map(normalize)
       .filter(Boolean),
   );
   for (const preferred of likedCuisines) {
     for (const candidate of dishCuisines) {
-      if (candidate.includes(preferred) || preferred.includes(candidate)) {
+      if (` ${candidate} `.includes(` ${preferred} `)) {
         return 1;
       }
     }
@@ -155,7 +163,8 @@ function budgetComfortScore(dish: DishDetail, maxBudget?: number | null): number
 }
 
 function computeTasteVectorAlignment(dish: DishDetail, profile: UserProfile): number {
-  if (tasteTrust(dish) !== "verified" || !hasPersonalTasteVector(profile)) return 0;
+  const confidence = tasteWeight(dish);
+  if (!confidence || !hasPersonalTasteVector(profile)) return 0;
   // Center raw cosine/similarity (positive [0..10] vectors cluster in 0.5..0.95) so true
   // flavour matches separate decisively from lukewarm dishes.
   const sim = clamp01(similarityScore(profile.tasteVector, dish.tasteVector));
@@ -169,11 +178,23 @@ function computeTasteVectorAlignment(dish: DishDetail, profile: UserProfile): nu
     else if (userVal >= 7 && dishVal <= 2.5) clashPenalty += 0.14;
     else if (userVal >= 6.5 && dishVal >= 6.5) strongMatchBonus += 0.08;
   }
-  return clamp01(stretched + Math.min(0.2, strongMatchBonus) - Math.min(0.55, clashPenalty));
+  const direction = clamp01(
+    stretched + Math.min(0.2, strongMatchBonus) - Math.min(0.55, clashPenalty),
+  );
+  return confidence * direction;
 }
 
-function buildGroundedReason(params: {
+function hasVerifiedDishPhoto(bite: Bite, dish: DishDetail): boolean {
+  if (dish.mediaRightsStatus === "ai_illustrative") return false;
+  const clean = sanitizeCatalogImageUrl(dish.imageUrl || bite.photoUrl, {
+    rightsStatus: dish.mediaRightsStatus,
+  });
+  return Boolean(clean && !isHungryAiDishAssetUrl(clean));
+}
+
+function buildGroundedReasonCandidates(params: {
   dish: DishDetail;
+  bite: Bite;
   profile: UserProfile;
   preferenceState: PreferenceStateV3;
   v3PositiveReasons: readonly string[];
@@ -181,9 +202,10 @@ function buildGroundedReason(params: {
   slot?: MealSlot;
   cookingMethod?: string | null;
   withinLearnedSlotBudget?: boolean;
-}): string | undefined {
+}): string[] {
   const {
     dish,
+    bite,
     profile,
     preferenceState,
     v3PositiveReasons,
@@ -192,51 +214,107 @@ function buildGroundedReason(params: {
     cookingMethod,
     withinLearnedSlotBudget,
   } = params;
+  const candidates: string[] = [];
   const hasV3 = hasActivePreferenceSignals(preferenceState);
+  const foodType = dish.foodTypeTag?.trim();
+  const distanceMeters =
+    typeof bite.distanceMeters === "number" && Number.isFinite(bite.distanceMeters)
+      ? Math.max(1, Math.ceil(bite.distanceMeters))
+      : undefined;
+  const underBudget =
+    Boolean(profile.maxDishBudget) && dish.price > 0 && dish.price <= (profile.maxDishBudget ?? 0);
 
-  // Priority 1: Verified palate explanation or concrete V3 liked-feature match.
+  // 1. Verified palate headline (optionally grounded with real budget/distance context).
   if (tasteTrust(dish) === "verified" && hasPersonalTasteVector(profile)) {
     const explanation = explainDishForPalate(dish, profile);
     if (explanation.chips.length > 0 && explanation.headline) {
-      return explanation.headline;
+      if (underBudget && profile.maxDishBudget) {
+        candidates.push(`${explanation.headline} · under S$${profile.maxDishBudget}`);
+      } else if (distanceMeters !== undefined && distanceMeters <= 400) {
+        candidates.push(`${explanation.headline} · ${distanceMeters} m away`);
+      }
+      candidates.push(explanation.headline);
     }
   }
+
+  // 2. Concrete V3 preference match.
   if (hasV3 && v3PositiveReasons.length > 0) {
-    const concrete = v3PositiveReasons.find((line) => !line.toLowerCase().startsWith("gentle "));
-    if (concrete) return concrete;
+    for (const line of v3PositiveReasons) {
+      if (!line.toLowerCase().startsWith("gentle ")) candidates.push(line);
+    }
   }
 
-  // Priority 2: Learned cooking-method or per-slot budget match.
+  // 3. Learned cooking-method or slot budget match.
   if (cookingMethod && (preferenceState.weights[`cook:${cookingMethod}`] ?? 0) >= 0.45) {
-    return `Fits your preference for ${cookingMethod.replace(/_/g, " ")} dishes`;
+    candidates.push(`Fits your preference for ${cookingMethod.replace(/_/g, " ")} dishes`);
   }
   if (withinLearnedSlotBudget && slot) {
-    return `Within your usual ${slot} budget`;
+    candidates.push(`Within your usual ${slot} budget`);
   }
 
-  // Priority 3: Liked food family from user history.
-  const foodType = dish.foodTypeTag?.trim().toLowerCase();
-  if (foodHistory && foodType && foodHistory.likedFoodTypes.has(foodType)) {
-    return "Matches flavours you've enjoyed";
+  // 4. Liked food family from user history or onboarding cuisine.
+  if (foodHistory && foodType && foodHistory.likedFoodTypes.has(foodType.toLowerCase())) {
+    candidates.push(`Matches your taste for ${foodType.toLowerCase()}`);
   }
 
-  // Priority 4: Verified catalogue dietary compliance.
+  // 5. Verified budget or nearby distance.
+  if (underBudget) {
+    candidates.push(
+      profile.maxDishBudget ? `Under your S$${profile.maxDishBudget} budget` : "Within your budget",
+    );
+  }
+
+  // 6. Verified reviews.
+  if (dish.reviewCount > 0 && dish.rating > 0 && dish.rating <= 5) {
+    candidates.push(
+      `${dish.rating.toFixed(1)} from ${dish.reviewCount} ${dish.reviewCount === 1 ? "review" : "reviews"}`,
+    );
+  }
+
+  // 7. Verified catalogue dietary compliance.
   const needs = profile.dietaryPreferences;
   if (needs.length > 0 && needs.every((flag) => dish.dietaryFlags.includes(flag))) {
-    return "Matches catalogue dietary tags";
+    candidates.push("Matches catalogue dietary tags");
   }
 
-  // Priority 5: Budget comfort.
-  if (profile.maxDishBudget && dish.price > 0 && dish.price <= profile.maxDishBudget) {
-    return "Within your budget";
-  }
+  return Array.from(new Set(candidates));
+}
 
-  // Priority 6: Verified reviews.
-  if (dish.reviewCount > 0 && dish.rating > 0 && dish.rating <= 5) {
-    return `${dish.rating.toFixed(1)} from ${dish.reviewCount} ${dish.reviewCount === 1 ? "review" : "reviews"}`;
-  }
+function palateWordSignature(reason: string): string | null {
+  if (!reason.includes("&")) return null;
+  const base = reason.split("·")[0]?.trim().toLowerCase() ?? "";
+  const words = base
+    .split(/[^a-z]+/)
+    .filter((w) => w.length >= 3)
+    .sort();
+  return words.length >= 2 ? words.join("|") : null;
+}
 
-  return undefined;
+function assignDistinctSlateReasons(
+  picks: readonly RankedTopPick[],
+  candidatesByDishId: ReadonlyMap<string, readonly string[]>,
+): Map<string, string> {
+  const usedReasons = new Set<string>();
+  const usedPalateSignatures = new Set<string>();
+  const assigned = new Map<string, string>();
+
+  for (const pick of picks) {
+    const options = candidatesByDishId.get(pick.dish.id) ?? [];
+    let chosen: string | undefined;
+    for (const option of options) {
+      const norm = option.trim().toLowerCase();
+      const sig = palateWordSignature(option);
+      if (usedReasons.has(norm)) continue;
+      if (sig && usedPalateSignatures.has(sig)) continue;
+      chosen = option;
+      usedReasons.add(norm);
+      if (sig) usedPalateSignatures.add(sig);
+      break;
+    }
+    const finalReason = chosen ?? options[0];
+    if (finalReason) assigned.set(pick.dish.id, finalReason);
+  }
+  return assigned;
 }
 
 /**
@@ -256,6 +334,7 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
   const hasTaste = hasPersonalTasteVector(input.profile);
   const isColdStart =
     !hasV3 && !hasTaste && !(input.foodHistory && input.foodHistory.likedDishIds.size > 0);
+  const reasonCandidatesByDishId = new Map<string, string[]>();
   const recentImpressionSet = new Set(input.recentImpressionIds ?? []);
 
   // Stage 2: Strict eligibility + explicit preference suppression.
@@ -284,6 +363,7 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
     const venue = venueById.get(bite.venueId);
     if (!dish || !venue) continue;
 
+    if (dish.portionType === "sharing") continue;
     const v3Input = toPreferenceDishInput(dish, venue);
     if (
       hasV3 &&
@@ -321,11 +401,13 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
       typeof input.profile.maxDishBudget === "number" && input.profile.maxDishBudget > 0;
     const cuisineScore = preferredCuisineMatch(dish, venue, input.profile);
     const budgetScore = budgetComfortScore(dish, input.profile.maxDishBudget);
+    // With only a budget to go on, let headroom matter instead of reserving
+    // most of this signal for cuisine preferences the diner has never supplied.
     const cuisineBudgetScore =
       hasLikedCuisines && hasBudget
         ? clamp01(cuisineScore * 0.65 + Math.max(0, budgetScore) * 0.35)
         : hasBudget
-          ? Math.max(0, budgetScore) * 0.35
+          ? Math.max(0, budgetScore) * (isColdStart && useContextual ? 1 : 0.35)
           : hasLikedCuisines
             ? cuisineScore
             : 0;
@@ -354,6 +436,8 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
     }
 
     if (useContextual) {
+      // Prefer an open stall to otherwise comparable choices with unconfirmed hours.
+      if (input.hours.get(venue.id) === "open") contextBonus += 0.04;
       const portion = inferPortionType(v3Input);
       if (portion === "sharing") {
         contextBonus -= 0.4;
@@ -402,6 +486,8 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
 
     // Strictly bounded proximity tie-break (<= 0.025) so distance never overrides preference.
     const proximityTieBreak = clamp01(1 - Math.min(distanceMeters, 1000) / 1000) * 0.025;
+    // Strictly bounded image tie-break (<= 0.025) so verified photos win ties without overriding relevance.
+    const imageTieBreak = hasVerifiedDishPhoto(bite, dish) ? 0.025 : 0;
     // Penalise dishes whose own claimed dietary flags contradict their dish name (data-quality guard).
     const selfContradictionPenalty =
       dish.dietaryFlags.length > 0 &&
@@ -483,27 +569,29 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
       noveltyAdjustment -= 0.16;
     }
 
-    const total = isColdStart
-      ? qualityPrior * 0.68 +
-        cuisineBudgetScore * 0.18 +
-        contextBonus +
-        proximityTieBreak +
-        noveltyAdjustment -
-        recencyPenalty -
-        selfContradictionPenalty
-      : v3Normalized * (hasV3 ? 0.34 : 0) +
-        tasteVectorScore * (hasTaste ? 0.44 : 0) +
-        historyAffinityScore * 0.14 +
-        cuisineBudgetScore * 0.08 +
-        qualityPrior * (hasV3 && hasTaste ? 0.12 : 0.22) +
-        contextBonus +
-        proximityTieBreak +
-        noveltyAdjustment -
-        recencyPenalty -
-        selfContradictionPenalty;
+    const total =
+      (isColdStart
+        ? qualityPrior * 0.68 +
+          cuisineBudgetScore * 0.18 +
+          contextBonus +
+          proximityTieBreak +
+          noveltyAdjustment -
+          recencyPenalty -
+          selfContradictionPenalty
+        : v3Normalized * (hasV3 ? 0.34 : 0) +
+          tasteVectorScore * (hasTaste ? 0.44 : 0) +
+          historyAffinityScore * 0.14 +
+          cuisineBudgetScore * 0.08 +
+          qualityPrior * (hasV3 && hasTaste ? 0.12 : 0.22) +
+          contextBonus +
+          proximityTieBreak +
+          noveltyAdjustment -
+          recencyPenalty -
+          selfContradictionPenalty) + imageTieBreak;
 
-    const reason = buildGroundedReason({
+    const reasonCandidates = buildGroundedReasonCandidates({
       dish,
+      bite,
       profile: input.profile,
       preferenceState: input.preferenceState,
       v3PositiveReasons: v3Result.positiveReasons,
@@ -512,6 +600,8 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
       cookingMethod: cookMethod,
       withinLearnedSlotBudget,
     });
+    reasonCandidatesByDishId.set(dish.id, reasonCandidates);
+    const reason = reasonCandidates[0];
 
     eligible.push({
       bite,
@@ -526,6 +616,7 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
         qualityPrior,
         contextBonus,
         proximityTieBreak,
+        imageTieBreak,
         recencyPenalty,
         noveltyAdjustment,
       },
@@ -563,28 +654,25 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
 
   for (const allowRepeat of [false, true]) {
     const pool = eligible.filter((item) => shown.has(item.dish.id) === allowRepeat);
-    for (const strict of [true, false]) {
+    // Preserve dish diversity even when a small area has just one stall or brand.
+    // Only fill with another outlet's version of the same dish as a last resort.
+    for (const diversity of ["stall", "family", "dish", "any"] as const) {
       for (const item of pool) {
         if (selected.length >= limit) break;
         if (selectedIds.has(item.dish.id)) continue;
 
         const brand = canonicalVenueBrand(item.venue.name) || item.venue.id;
-        const family = getFoodFamilyKey(item.bite);
+        const family = getFoodFamilyKey(item.bite, item.dish);
         const canonical = canonicalDishKey(item.dish.name) || item.dish.id;
         const spicy = isHighSpicy(item.dish);
 
-        if (strict) {
-          if (
-            usedVenues.has(item.venue.id) ||
-            usedBrands.has(brand) ||
-            usedFamilies.has(family) ||
-            usedCanonical.has(canonical)
-          ) {
-            continue;
-          }
-          if (spicy && highSpicyCount >= 2 && hasNonSpicyStrongAlternative(pool)) {
-            continue;
-          }
+        if (diversity !== "any" && usedCanonical.has(canonical)) continue;
+        if (diversity === "stall" || diversity === "family") {
+          if (usedFamilies.has(family)) continue;
+          if (spicy && highSpicyCount >= 2 && hasNonSpicyStrongAlternative(pool)) continue;
+        }
+        if (diversity === "stall" && (usedVenues.has(item.venue.id) || usedBrands.has(brand))) {
+          continue;
         }
 
         selected.push(item);
@@ -600,9 +688,9 @@ export function rankTopPicks(input: RankTopPicksInput): RankTopPicksResult {
     if (selected.length >= limit) break;
   }
 
-  const reasonsByDishId = new Map<string, string>();
+  const reasonsByDishId = assignDistinctSlateReasons(selected, reasonCandidatesByDishId);
   for (const item of selected) {
-    if (item.reason) reasonsByDishId.set(item.dish.id, item.reason);
+    item.reason = reasonsByDishId.get(item.dish.id);
   }
 
   return {

@@ -277,7 +277,7 @@ test("the result count line is capped at 100 (search-M3)", () => {
 });
 
 test("the sort control names the order the results are really in (SEARCH-X8)", () => {
-  assert.equal(effectiveSortLabel("relevance", true), "Best match");
+  assert.equal(effectiveSortLabel("relevance", true), "Top results");
   assert.equal(effectiveSortLabel("relevance", false), "Nearest");
   assert.equal(effectiveSortLabel("relevance", false, true), "Top rated");
   assert.equal(effectiveSortLabel("price", false), "Price: low to high");

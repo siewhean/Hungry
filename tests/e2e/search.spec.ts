@@ -175,7 +175,7 @@ test.describe("search page walk", () => {
         });
         await test.step("17. The Stalls tab lists stalls for the same query", async () => {
           await page.getByLabel("Show stalls").filter({ visible: true }).first().click();
-          await expect(page.getByText(/stalls? for “laksa”/).first()).toBeVisible({
+          await expect(page.getByText(/stalls?(?: open now)? for “laksa”/).first()).toBeVisible({
             timeout: 15_000,
           });
         });
@@ -189,11 +189,11 @@ test.describe("search page walk", () => {
         await test.step("20. Back returns to the stall results with the query kept", async () => {
           await page.goBack();
           await expect(page.getByTestId("search-sticky-row")).toBeVisible({ timeout: 15_000 });
-          await expect(page.getByText(/stalls? for “laksa”/).first()).toBeVisible();
+          await expect(page.getByText(/stalls?(?: open now)? for “laksa”/).first()).toBeVisible();
         });
         await test.step("21. The Dishes tab brings the dish cards back", async () => {
           await page.getByLabel("Show dishes").filter({ visible: true }).first().click();
-          await expect(page.getByText(/dish(es)? for “laksa”/).first()).toBeVisible({
+          await expect(page.getByText(/dish(es)?(?: open now)? for “laksa”/).first()).toBeVisible({
             timeout: 15_000,
           });
         });
@@ -223,7 +223,7 @@ test.describe("search page walk", () => {
         await test.step("26. Back returns to the results with the query kept", async () => {
           await page.goBack();
           await expect(page.getByTestId("search-sticky-row")).toBeVisible({ timeout: 15_000 });
-          await expect(page.getByText(/dish(es)? for “laksa”/).first()).toBeVisible();
+          await expect(page.getByText(/dish(es)?(?: open now)? for “laksa”/).first()).toBeVisible();
         });
         await test.step("27. Back on the header returns to Search home", async () => {
           await page.getByRole("button", { name: "Go back" }).first().click();
@@ -236,7 +236,7 @@ test.describe("search page walk", () => {
         });
         await test.step("29. Tapping the recent search runs it again", async () => {
           await page.getByLabel("Search laksa again").filter({ visible: true }).click();
-          await expect(page.getByText(/dish(es)? for “laksa”/).first()).toBeVisible({
+          await expect(page.getByText(/dish(es)?(?: open now)? for “laksa”/).first()).toBeVisible({
             timeout: 15_000,
           });
         });

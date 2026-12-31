@@ -169,7 +169,7 @@ test("Search hides empty sections and controls the backend ignores", () => {
   // The paged catalog has no local suggestions or taste sliders, and the landing has no
   // category chips: the food pictures under the field do that.
   assert.doesNotMatch(home, /suggestedDish|collections|TasteFilter|getSearchResultsAsync/);
-  assert.doesNotMatch(home, /CATALOG_CATEGORIES|CATEGORY_OPTIONS/);
+  assert.match(home, /\{trimmedSearchText \? \([\s\S]*CATEGORY_OPTIONS/);
   const browseGrid = readRepoFile("src/features/search/browseGrid.ts");
   assert.match(
     browseGrid,

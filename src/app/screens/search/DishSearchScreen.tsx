@@ -3,7 +3,6 @@ import {
   Animated,
   Easing,
   Keyboard,
-  Platform,
   Pressable,
   TextInput,
   View,
@@ -18,6 +17,7 @@ import {
   AppSymbol,
   AppText,
   Chip,
+  ChipGroup,
   IconButton,
   Input,
   LoopingRow,
@@ -56,7 +56,6 @@ import {
   POPULAR_SUGGESTIONS_KEY,
   useSuggestionMemoryStore,
 } from "@/store/useSuggestionMemoryStore";
-import { isRequestAbortedError } from "@/lib/services/requestAborted";
 import {
   CATALOG_SUGGEST_MIN_CHARS,
   type CatalogRawDishCard,
@@ -73,9 +72,17 @@ import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
+import type { SearchCategory } from "@/types/domain";
 import { dishPrefillFrom } from "@/features/detail/dishPrefill";
 import { stallPrefillFrom } from "@/features/detail/stallPrefill";
 
+// The paged catalog request maps only these categories into a cuisine filter,
+// so other chips would do nothing.
+const CATALOG_CATEGORIES: SearchCategory[] = ["noodles", "rice"];
+const CATEGORY_OPTIONS = CATALOG_CATEGORIES.map((category) => ({
+  id: category,
+  label: category.replace(/\b\w/g, (char) => char.toUpperCase()),
+}));
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
 type BrowseMode = "dishes" | "stalls";
 type SearchHomeSource = "search_typed" | "search_recent" | "search_suggestion" | "search_featured";
@@ -85,7 +92,7 @@ const FEATURED_NEAR_RADIUS_METERS = 1_500;
 /** Below this many nearby dishes the "near" arm shows the island-wide list, like control. */
 const FEATURED_NEAR_MIN_ITEMS = 3;
 /** How long Search home waits for flags before showing the island-wide list outside the test. */
-const FEATURED_FLAG_WAIT_MS = 250;
+const FEATURED_FLAG_WAIT_MS = 1_500;
 
 const SUGGESTION_KIND_LABELS: Record<CatalogSuggestion["kind"], string> = {
   food_type: "Dish type",
@@ -114,19 +121,30 @@ export function DishSearchScreen() {
   const isFocused = useIsFocused();
   const [hasOpened, setHasOpened] = useState(isFocused);
   if (isFocused && !hasOpened) setHasOpened(true);
-  const { componentRadii, motion, palette, radii, shadows, spacing, semanticSpacing } =
-    useHungryTheme();
+  const {
+    componentRadii,
+    componentSizes,
+    motion,
+    palette,
+    radii,
+    shadows,
+    spacing,
+    semanticSpacing,
+  } = useHungryTheme();
   const chipInk = useChipInk();
+  const chipTouchInset = Math.max(0, (componentSizes.touchTarget - componentSizes.chip) / 2);
   const railContentStyle = { gap: spacing[2], paddingHorizontal: semanticSpacing.screenEdge };
   const reduceMotion = useReduceMotion();
   const recentSearches = useSearchStore((state) => state.recentSearches);
+  const recentRowCount = Math.min(3, recentSearches.length);
   const clearSearchHistory = useSearchStore((state) => state.clearSearchHistory);
   const removeRecentSearch = useSearchStore((state) => state.removeRecentSearch);
   const allowSearchHistory = useUIStore((state) => state.allowSearchHistory);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
-  // Query lives here and travels as route params, so nothing stale is persisted.
+  // Query and category live here and travel as route params, so nothing stale is persisted.
   const [searchText, setSearchText] = useState("");
   const searchInputRef = useRef<TextInput | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<SearchCategory | undefined>();
   // Search results own the paged catalog request; this landing screen stays
   // free of local recommendations so it never hydrates the whole catalog.
   const entryOpacity = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
@@ -173,12 +191,12 @@ export function DishSearchScreen() {
     suggestionResult.query === trimmedSearchText ? suggestionResult.items : (recalled?.items ?? []);
   const suggestionsLoading =
     showSuggestions && suggestionResult.query !== trimmedSearchText && !recalled?.complete;
-  const fullMatches = useTypeaheadMatches(trimmedSearchText, showSuggestions, undefined);
+  const fullMatches = useTypeaheadMatches(trimmedSearchText, showSuggestions, selectedCategory);
   // One or two letters are answered by the first-letter read (dishes and stalls whose name starts
   // with them, ranked by the diner's taste or by what is popular, meals first); three or more by
-  // the full searches above.
+  // the full searches above. The first-letter read has no chip filter, so a picked chip hides it.
   const firstLetterText = readsFirstLetter(trimmedSearchText);
-  const firstLetter = useFirstLetterMatches(trimmedSearchText, true);
+  const firstLetter = useFirstLetterMatches(trimmedSearchText, !selectedCategory);
   const showTypeahead = trimmedSearchText.length > 0;
   const matches = firstLetterText
     ? {
@@ -309,16 +327,14 @@ export function DishSearchScreen() {
     // A complete answer on the phone is what the server would say: no request.
     if (!showSuggestions || recalledComplete) return;
     let active = true;
-    const controller = new AbortController();
     const timer = setTimeout(() => {
       getCatalogRawService()
-        .suggest(trimmedSearchText, { signal: controller.signal })
+        .suggest(trimmedSearchText)
         .then((items) => {
           rememberSuggestions(trimmedSearchText, items);
           if (active) setSuggestionResult({ query: trimmedSearchText, items });
         })
         .catch((error) => {
-          if (isRequestAbortedError(error)) return;
           reportLoadError("suggestions", error);
           // Nothing to suggest, so the loading rows stop.
           if (active) setSuggestionResult({ query: trimmedSearchText, items: [] });
@@ -326,7 +342,6 @@ export function DishSearchScreen() {
     }, SUGGEST_DEBOUNCE_MS);
     return () => {
       active = false;
-      controller.abort();
       clearTimeout(timer);
     };
   }, [recalledComplete, rememberSuggestions, reportLoadError, showSuggestions, trimmedSearchText]);
@@ -345,6 +360,10 @@ export function DishSearchScreen() {
     }).start();
   }, [entryOpacity, motion.screenTransition, reduceMotion]);
 
+  // The chips show only beside typed text, so one picked for an earlier text no longer counts once
+  // the field is empty (a recent search, "See all dishes").
+  const activeCategory = trimmedSearchText ? selectedCategory : undefined;
+
   const openResults = (query: string, source: SearchHomeSource, browseMode?: BrowseMode) => {
     Keyboard.dismiss();
     // The results grid saves a submitted query as a recent search, once it commits it.
@@ -353,7 +372,7 @@ export function DishSearchScreen() {
       const resolved = resolveSearchQueryToIntent(trimmedQuery);
       useFeedFeedbackStore.getState().recordSearchIntent({
         query: trimmedQuery,
-        foodFamily: resolved?.foodFamily,
+        foodFamily: resolved?.foodFamily ?? activeCategory,
         cuisineTag: resolved?.cuisineTag,
         tasteVector: resolved?.tasteVector,
         weight: source === "search_suggestion" ? 0.9 : 0.75,
@@ -363,6 +382,7 @@ export function DishSearchScreen() {
     navigation.navigate("SearchResults", {
       browseMode,
       initialQuery: trimmedQuery || undefined,
+      foodTypeTag: activeCategory,
       source,
     });
   };
@@ -400,6 +420,7 @@ export function DishSearchScreen() {
   const prefetchResultsFor = (text: string, mode: BrowseMode = "dishes") =>
     prefetchOpeningResults({
       text,
+      category: activeCategory,
       coordinate: pressInCoordinate,
       mode,
     });
@@ -511,32 +532,12 @@ export function DishSearchScreen() {
               movingPlaceholderPhrases={DISH_SEARCH_PLACEHOLDER_PHRASES}
               accessibilityLabel="Search dishes, stalls, or hawker centres"
               returnKeyType="search"
-              multiline
-              // A web textarea starts two lines tall; the phone's field starts with one.
-              {...(Platform.OS === "web" ? { rows: 1 } : null)}
-              scrollEnabled={false}
-              // Auto-expands vertically for long queries so text never leaks outside the rounded box.
-              fieldStyle={[
-                shadows.card,
-                { minHeight: 48, overflow: "hidden", paddingVertical: spacing[1] },
-              ]}
+              // The same box as Home's search bar: 48 high, the same border, radius and shadow.
+              fieldStyle={[shadows.card, { height: 48, minHeight: 48 }]}
               // A web <input> will not shrink below its default width unless told to; at 320 it pushed the page 21pt sideways.
-              style={{
-                minHeight: 36,
-                minWidth: 0,
-                paddingVertical: spacing[1],
-                textAlignVertical: "center",
-              }}
+              style={{ minHeight: 48, minWidth: 0, paddingVertical: 0 }}
               value={searchText}
-              onChangeText={(next) => {
-                if (next.includes("\n")) {
-                  const cleaned = next.replace(/\n+/g, " ");
-                  setSearchText(cleaned);
-                  openResults(cleaned, "search_typed");
-                  return;
-                }
-                setSearchText(next);
-              }}
+              onChangeText={setSearchText}
               onSubmitEditing={() => openResults(searchText, "search_typed")}
             />
           </View>
@@ -559,6 +560,7 @@ export function DishSearchScreen() {
             horizontal
             testID="search-quick-filters-rail"
             showsHorizontalScrollIndicator={false}
+            style={{ marginVertical: -chipTouchInset }}
             contentContainerStyle={railContentStyle}
           >
             <Chip
@@ -709,7 +711,19 @@ export function DishSearchScreen() {
             ) : null}
           </View>
         ) : null}
-        {trimmedSearchText ? null : (
+        {trimmedSearchText ? (
+          <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
+            <ChipGroup
+              options={CATEGORY_OPTIONS}
+              selectedIds={selectedCategory ? [selectedCategory] : []}
+              onSelect={(category) => {
+                const next = selectedCategory === category ? undefined : category;
+                setSelectedCategory(next);
+                trackAnalyticsEvent("category_chip_tapped", { category, selected: Boolean(next) });
+              }}
+            />
+          </View>
+        ) : (
           <View style={{ paddingHorizontal: semanticSpacing.screenEdge }}>
             <PressableScale
               accessibilityRole="button"
@@ -787,38 +801,41 @@ export function DishSearchScreen() {
                 </AppText>
               </Pressable>
             </View>
-            {/* Up to 3 rows: rows 1 and 3 move left, row 2 moves right. */}
-            {[0, 1, 2]
-              .map((row) => recentSearches.filter((_, index) => index % 3 === row))
-              .filter((queries) => queries.length > 0)
-              .map((queries, row) => (
-                <LoopingRow
-                  key={row}
-                  direction={row === 1 ? "right" : "left"}
-                  gap={spacing[2]}
-                  horizontalPadding={semanticSpacing.screenEdge}
-                  reduceMotion={reduceMotion}
-                  testID="recent-searches-row"
-                >
-                  {queries.map((query) => (
-                    <Chip
-                      key={query}
-                      label={query}
-                      accessibilityLabel={`Search ${query} again`}
-                      leftIcon={<AppSymbol name="recent" color={palette.textMuted} size={14} />}
-                      onPress={() => {
-                        setSearchText(query);
-                        openResults(query, "search_recent");
-                      }}
-                      onPressIn={() => prefetchResultsFor(query)}
-                      onRemove={{
-                        accessibilityLabel: `Remove ${query} from recent searches`,
-                        onPress: () => removeRecentSearch(query),
-                      }}
-                    />
-                  ))}
-                </LoopingRow>
-              ))}
+            {/* Opposite directions stagger up to 3 rows of chips with tight spacing and swipe control. */}
+            <View style={{ gap: 0 }}>
+              {[0, 1, 2]
+                .map((row) => recentSearches.filter((_, index) => index % recentRowCount === row))
+                .filter((queries) => queries.length > 0)
+                .map((queries, row) => (
+                  <LoopingRow
+                    key={row}
+                    direction={row % 2 === 1 ? "right" : "left"}
+                    gap={spacing[1.5]}
+                    horizontalPadding={semanticSpacing.screenEdge}
+                    reduceMotion={reduceMotion}
+                    style={{ marginVertical: -spacing[0.5] }}
+                    testID="recent-searches-row"
+                  >
+                    {queries.map((query) => (
+                      <Chip
+                        key={query}
+                        label={query}
+                        accessibilityLabel={`Search ${query} again`}
+                        leftIcon={<AppSymbol name="recent" color={palette.textMuted} size={14} />}
+                        onPress={() => {
+                          setSearchText(query);
+                          openResults(query, "search_recent");
+                        }}
+                        onPressIn={() => prefetchResultsFor(query)}
+                        onRemove={{
+                          accessibilityLabel: `Remove ${query} from recent searches`,
+                          onPress: () => removeRecentSearch(query),
+                        }}
+                      />
+                    ))}
+                  </LoopingRow>
+                ))}
+            </View>
           </View>
         ) : null}
         {!trimmedSearchText && popularFoodTypes.length > 0 ? (

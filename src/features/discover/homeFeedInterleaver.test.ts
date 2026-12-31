@@ -149,10 +149,9 @@ test("sparse Featured counts (0, 1, 2, 5) produce zero gaps or duplicate IDs", (
   assert.ok(loadingBlocks.some((b) => b.kind === "featured_skeleton"));
 });
 
-test("Mall mode leads with the mall's own stalls, then Top 3, food styles, For You and Featured", () => {
+test("Mall mode interleaves Featured Stalls around For You, What's Here, and More Near", () => {
   const blocks = buildInterleavedMallFeed({
     hasTopPicksSection: true,
-    hasFoodStyles: true,
     hasForYou: true,
     hasDietaryNearby: false,
     hasWhatsHere: true,
@@ -165,11 +164,10 @@ test("Mall mode leads with the mall's own stalls, then Top 3, food styles, For Y
   assert.deepEqual(
     blocks.map((b) => b.id),
     [
-      "mall:whats_here",
       "slot:top_picks",
-      "slot:food_styles",
       "mall:for_you",
       "featured:spot-1",
+      "mall:whats_here",
       "featured:spot-2",
       "featured:spot-3",
       "mall:around",
@@ -208,4 +206,10 @@ test("selectHomeEngagementCard returns at most one highest-priority card", () =>
     "welcome_back",
   );
   assert.equal(selectHomeEngagementCard({ ...base, hasDiscoverContent: false }), null);
+});
+
+test("Nearby and the meal rail coexist when Top 3 has no visible picks", () => {
+  const blocks = buildInterleavedHomeFeed(baseInput({ topPicksVisible: false, hasNearYou: true }));
+  assert.equal(blocks.filter((b) => b.id === "rail:nearYou").length, 1);
+  assert.equal(blocks.filter((b) => b.id === "rail:mealFallback").length, 1);
 });
