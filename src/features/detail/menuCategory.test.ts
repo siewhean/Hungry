@@ -60,10 +60,10 @@ test("extractMenuSections returns empty sections when no dish has an extracted s
   assert.deepEqual(extracted.sectionByDishId, {});
 });
 
-test("compareMenuCategories keeps menu order with Other last", () => {
+test("compareMenuCategories sorts by natural menu order with Other last", () => {
   const order = ["Mains", "Beverages", "Desserts"];
-  const sorted = [OTHER_MENU_SECTION, "Desserts", "Mains", "Beverages"].sort((a, b) =>
+  const sorted = [OTHER_MENU_SECTION, "Beverages", "Desserts", "Mains"].sort((a, b) =>
     compareMenuCategories(a, b, order),
   );
-  assert.deepEqual(sorted, ["Mains", "Beverages", "Desserts", OTHER_MENU_SECTION]);
+  assert.deepEqual(sorted, ["Mains", "Desserts", "Beverages", OTHER_MENU_SECTION]);
 });

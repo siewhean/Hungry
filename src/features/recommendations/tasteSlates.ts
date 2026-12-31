@@ -233,8 +233,8 @@ export function useWorthTheTrip(
   nearbyVenueIds: readonly string[],
   dietaryFlags: DietaryFlag[] = [],
 ): DishDetail[] {
-  const key = worthTheTripKey(palate, point, nearbyVenueIds, dietaryFlags);
-  return useSlate(
+  const key = worthTheTripKey(palate, point, [], dietaryFlags);
+  const rawItems = useSlate(
     key,
     () =>
       palate && point
@@ -242,12 +242,17 @@ export function useWorthTheTrip(
             optionalSlates(getHungryService().recommendations),
             palate,
             point,
-            new Set(nearbyVenueIds),
+            new Set(),
             dietaryFlags,
           )
         : Promise.resolve([]),
     "DiscoverHome",
   );
+  return useMemo(() => {
+    if (nearbyVenueIds.length === 0 || rawItems.length === 0) return rawItems;
+    const nearby = new Set(nearbyVenueIds);
+    return rawItems.filter((item) => !nearby.has(item.venueId));
+  }, [nearbyVenueIds, rawItems]);
 }
 
 /**

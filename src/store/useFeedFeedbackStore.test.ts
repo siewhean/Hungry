@@ -67,6 +67,7 @@ test("muted food types and pinned popular dishes are kept on the device; this vi
     recentImpressions: { d1: { count: 1, lastSeenAt: 10 } },
     sessionIntents: [],
     snoozedDishIds: {},
+    snoozeScopeByDishId: {},
   });
 });
 

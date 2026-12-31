@@ -1,0 +1,23 @@
+{
+  "version": "20261226050000",
+  "name": "20261226050000_catalog_search_and_suggest_speed",
+  "result": "pass",
+  "rehearsed_at": "2026-12-26T07:40:45Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "f3ff73adddbe2a36aed89ce2581ae307446be0b748a751b3264ffd3eea792ee8",
+  "down_sha256": "67677923936aa9da2a8e0e013d4e3f632b687bd9fa8ca325a3a45bbe61bd3864",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/catalog_search_and_suggest_speed.sql"
+  ]
+}

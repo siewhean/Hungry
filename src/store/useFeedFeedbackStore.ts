@@ -9,6 +9,7 @@ import {
   type SessionAction,
   type SessionActionKind,
 } from "@/features/discover/personalFeedback";
+import { nextSingaporeMealBoundaryMs } from "@/features/discover/mealTime";
 import { SESSION_INTENT_MAX_AGE_MS, type SessionIntentSignal } from "@/lib/ai/searchIntentVector";
 import { useUIStore } from "./useUIStore";
 import { hungryPersistStorage } from "./persistStorage";
@@ -36,8 +37,10 @@ type FeedFeedbackState = {
   recentImpressions: Record<string, DishImpressionRecord>;
   /** Short-term search/click intent signals (24h half-life, gated on allowSearchHistory). */
   sessionIntents: SessionIntentSignal[];
-  /** Dishes snoozed with "Not today" (dishId -> expiry timestamp). */
+  /** Dishes snoozed with "Not today" or "Not feeling this meal" (dishId -> expiry timestamp). */
   snoozedDishIds: Record<string, number>;
+  /** Tracks whether a dish snooze expires at the next SGT meal boundary or after 24h. */
+  snoozeScopeByDishId: Record<string, "this_meal" | "today_24h">;
   recordSessionAction: (dishId: string, kind: SessionActionKind, now?: number) => void;
   recordRailImpressions: (dishIds: readonly string[], now?: number) => void;
   recordSearchIntent: (
@@ -45,6 +48,7 @@ type FeedFeedbackState = {
   ) => void;
   clearSessionIntents: () => void;
   snoozeDishForToday: (dishId: string, now?: number) => void;
+  snoozeDishForThisMeal: (dishId: string, now?: number) => void;
   muteFoodType: (foodType: string, now?: number) => void;
   /** Pins a popular dish to Home (at the end), or unpins it when it is already pinned. */
   toggleFavouriteFoodStyle: (id: string) => void;
@@ -64,6 +68,7 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
       recentImpressions: {},
       sessionIntents: [],
       snoozedDishIds: {},
+      snoozeScopeByDishId: {},
       recordSessionAction: (dishId, kind, now = Date.now()) =>
         set((state) => ({
           sessionActions: [...state.sessionActions, { dishId, kind, at: now }].slice(
@@ -126,11 +131,33 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
         if (!trimmed) return;
         set((state) => {
           const active: Record<string, number> = {};
+          const scopes: Record<string, "this_meal" | "today_24h"> = {};
           for (const [id, until] of Object.entries(state.snoozedDishIds)) {
-            if (until > now) active[id] = until;
+            if (until > now) {
+              active[id] = until;
+              if (state.snoozeScopeByDishId[id]) scopes[id] = state.snoozeScopeByDishId[id];
+            }
           }
           active[trimmed] = now + SNOOZE_DISH_MS;
-          return { snoozedDishIds: active };
+          scopes[trimmed] = "today_24h";
+          return { snoozedDishIds: active, snoozeScopeByDishId: scopes };
+        });
+      },
+      snoozeDishForThisMeal: (dishId, now = Date.now()) => {
+        const trimmed = dishId.trim();
+        if (!trimmed) return;
+        set((state) => {
+          const active: Record<string, number> = {};
+          const scopes: Record<string, "this_meal" | "today_24h"> = {};
+          for (const [id, until] of Object.entries(state.snoozedDishIds)) {
+            if (until > now) {
+              active[id] = until;
+              if (state.snoozeScopeByDishId[id]) scopes[id] = state.snoozeScopeByDishId[id];
+            }
+          }
+          active[trimmed] = nextSingaporeMealBoundaryMs(now);
+          scopes[trimmed] = "this_meal";
+          return { snoozedDishIds: active, snoozeScopeByDishId: scopes };
         });
       },
       muteFoodType: (foodType, now = Date.now()) => {
@@ -160,6 +187,7 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
           recentImpressions: {},
           sessionIntents: [],
           snoozedDishIds: {},
+          snoozeScopeByDishId: {},
         }),
     }),
     {
@@ -171,6 +199,7 @@ export const useFeedFeedbackStore = create<FeedFeedbackState>()(
         recentImpressions: state.recentImpressions,
         sessionIntents: state.sessionIntents,
         snoozedDishIds: state.snoozedDishIds,
+        snoozeScopeByDishId: state.snoozeScopeByDishId,
       }),
     },
   ),

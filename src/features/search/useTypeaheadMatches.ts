@@ -21,7 +21,7 @@ export const TYPEAHEAD_STALL_LIMIT = 2;
  * Longer than the suggestion debounce: this is two page requests, not one, so they wait for a
  * real pause in the typing instead of going out between letters.
  */
-export const TYPEAHEAD_DEBOUNCE_MS = 450;
+export const TYPEAHEAD_DEBOUNCE_MS = 220;
 /**
  * The two page reads start at three letters. Suggestions already answer from two; a two-letter
  * search matches most of the catalogue and costs the most to rank, for three rows nobody reads.

@@ -358,12 +358,17 @@ test("Home left open from lunch to dinner names dinner when it is looked at agai
         for (const listener of [...(listeners.get(next ? "focus" : "blur") ?? [])]) listener({});
       });
     };
+    // The picks card, which names the meal, needs a fresh GPS fix.
+    const freshFix = () =>
+      m.useLocationStore.setState({ gpsBadgeState: "live", lastLocationFixAt: Date.now() });
+    freshFix();
     const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen), { navigation });
     await view.settle();
     assert.match(view.text(), /lunch/i);
     assert.doesNotMatch(view.text(), /dinner/i);
     await setFocused(false);
     mock.timers.setTime(Date.parse("2026-12-27T19:00:00+08:00"));
+    await act(async () => freshFix());
     await setFocused(true);
     await view.settle();
     assert.match(view.text(), /dinner/i);
@@ -399,7 +404,7 @@ test("after a move the last area's food directories are gone at once", async () 
   assert.doesNotMatch(view.text(), /Old Area Market/);
 });
 
-test("an area with no stalls says so, also after Try again on the offline page", async () => {
+test("an area with no stalls says so, also after Try again on a failed page", async () => {
   fake.rpc.get_discovery_feed_by_location = () => ({
     data: null,
     error: { message: "network request failed" },
@@ -408,14 +413,15 @@ test("an area with no stalls says so, also after Try again on the offline page",
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   await new Promise((resolve) => setTimeout(resolve, 350));
   await view.settle();
-  assert.ok(view.findByTestId("home-offline-root"));
+  assert.match(view.text(), /Couldn't load Discover/);
+  assert.doesNotMatch(view.text(), /No stalls found here/, "a failed read is not an empty area");
 
   serveFeed([]);
   serveCatalog([]);
-  await view.press(view.findByTestId("home-offline-retry"));
+  await view.press(view.findByText("Try again"));
   await new Promise((resolve) => setTimeout(resolve, 350));
   await view.settle();
-  assert.ok(!view.findByTestId("home-offline-root"), "the page does not wait for ever");
+  assert.doesNotMatch(view.text(), /Couldn't load Discover/, "the page does not wait for ever");
   assert.match(view.text(), /No stalls found here/);
   await view.press(view.findByLabel("Choose an area"));
   assert.deepEqual(view.navigation.calls.at(-1)?.args, [

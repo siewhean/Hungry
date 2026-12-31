@@ -1,0 +1,23 @@
+{
+  "version": "20261227010000",
+  "name": "20261227010000_meal_hierarchy_dietary_claims_schema",
+  "result": "pass",
+  "rehearsed_at": "2026-12-26T18:55:41Z",
+  "staging_ref": "hungry-staging-db:hungry_rehearsal_20261227c",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "df03562e1151e24cc3fa044f0097aef24445ad29270e03da3ee2a7503c076757",
+  "down_sha256": "0c88ae390a97d4c33099da4d5efa6b251233947864a9bbad483900ae6fa1a2fa",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/meal_hierarchy_dietary_claims_schema.sql"
+  ]
+}

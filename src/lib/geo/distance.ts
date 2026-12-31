@@ -7,6 +7,10 @@ function toRadians(degrees: number) {
 }
 
 export function calculateDistanceMeters(from: Coordinate, to: Coordinate) {
+  return Math.round(unroundedDistanceMeters(from, to));
+}
+
+export function unroundedDistanceMeters(from: Coordinate, to: Coordinate) {
   const lat1 = toRadians(from.latitude);
   const lat2 = toRadians(to.latitude);
   const deltaLat = toRadians(to.latitude - from.latitude);
@@ -18,7 +22,7 @@ export function calculateDistanceMeters(from: Coordinate, to: Coordinate) {
   const c =
     2 *
     Math.atan2(Math.sqrt(Math.min(1, Math.max(0, a))), Math.sqrt(1 - Math.min(1, Math.max(0, a))));
-  return Math.round(Math.max(0, EARTH_RADIUS_METERS * c));
+  return Math.max(0, EARTH_RADIUS_METERS * c);
 }
 
 export function getDistanceMetersFromCoordinates(

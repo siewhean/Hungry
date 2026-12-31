@@ -16,7 +16,11 @@ test("signup and profile edit use the shared handle claim and inline error handl
 });
 
 test("launch sections use published places and supplemental search renders dedicated rows", () => {
-  assert.match(readRepoFile("src/app/screens/discover/DiscoverHomeScreen.tsx"), /listPlaces/);
+  assert.match(
+    readRepoFile("src/app/screens/discover/DiscoverHomeScreen.tsx"),
+    /useEndlessPlacesRail\(/,
+  );
+  assert.match(readRepoFile("src/features/discover/useEndlessPlacesRail.ts"), /listPlaces/);
   assert.match(
     readRepoFile("src/features/review/ZoneFirstReviewDishes.tsx"),
     /listLaunchZonePlaces|listPopularNearby/,

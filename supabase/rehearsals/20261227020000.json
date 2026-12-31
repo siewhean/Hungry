@@ -1,0 +1,23 @@
+{
+  "version": "20261227020000",
+  "name": "20261227020000_home_rpcs_evidence_projection",
+  "result": "pass",
+  "rehearsed_at": "2026-12-26T18:56:01Z",
+  "staging_ref": "hungry-staging-db:hungry_rehearsal_20261227c",
+  "prod_schema_matched": true,
+  "git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "up_sha256": "cdb23455dac233238da914625e5ccfa2d75e5d146232f961fcd1064c4738ff1e",
+  "down_sha256": "089f72567920aabb62f9c2b689ca7686685c4bbc5f283ced96d27ea5fc09ea60",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/home_rpcs_evidence_projection.sql"
+  ]
+}

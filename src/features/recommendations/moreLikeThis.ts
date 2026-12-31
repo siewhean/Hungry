@@ -148,7 +148,6 @@ function useSlatePicks(
       active = false;
     };
     // `key` holds everything `load` reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return items;
 }

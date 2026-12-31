@@ -10,6 +10,7 @@ import type { ActivityUpdate } from "@/features/home/activity";
 import type { StallPost } from "@/types/domain";
 import { useActivityStore } from "@/store/useActivityStore";
 import { usePublishedPostStore } from "@/store/usePublishedPostStore";
+import { useHomeVarietyStore } from "@/store/useHomeVarietyStore";
 import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useSocialStore } from "@/store/useSocialStore";
@@ -290,7 +291,15 @@ test("manual signOut clears account-scoped optimistic caches", () => {
     hasCompletedOnboarding: true,
   });
 
+  useHomeVarietyStore.setState({
+    recentShownIds: ["dish-1"],
+    recentlyEatenByDishId: { "dish-1": Date.now() },
+    repeatedSkipCounts: { "dish-1": 2 },
+  });
   useSessionStore.getState().signOut();
+  assert.deepEqual(useHomeVarietyStore.getState().recentShownIds, []);
+  assert.deepEqual(useHomeVarietyStore.getState().recentlyEatenByDishId, {});
+  assert.deepEqual(useHomeVarietyStore.getState().repeatedSkipCounts, {});
 
   assert.deepEqual(useSocialStore.getState().interactions, {});
   assert.deepEqual(useSocialStore.getState().followedUserIds, {});

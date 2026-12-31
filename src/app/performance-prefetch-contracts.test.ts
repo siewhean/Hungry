@@ -173,13 +173,14 @@ test("prefetch layer warms images, data, and route modules without blocking navi
   assert.match(discover, /useDeferredValue\(activeDiscoverChipIds\)/);
   assert.match(discover, /renderLeftIcon=\{\(chip, isActive\) =>/);
   assert.match(discover, /const pressInFoodStyle = [\s\S]{0,900}prefetchOpeningResults\(\{/);
-  assert.match(discover, /slice\(0, 4\)\.forEach\(prefetchFoodStyle\)/);
+  // A food style is warmed when it is pressed, not for every diner who opens Home.
+  assert.doesNotMatch(discover, /forEach\(prefetchFoodStyle\)/);
   assert.doesNotMatch(
     discover,
     /const prefetchFoodStyle = useCallback\([\s\S]{0,400}(prefetchOpeningResults|preloadRoute)\(/,
     "idle work never searches",
   );
-  assert.match(discover, /scheduleIdleWork\([\s\S]*preloadRoute\(navigation, "FoodStyles"\)/);
+  assert.match(discover, /onPressIn=\{\(\) => preloadRoute\(navigation, "FoodStyles"\)\}/);
   assert.match(discover, /<PopularFoodStyleItem/);
   assert.doesNotMatch(discover, /preloadRoute\(navigation, "SearchResults"/);
   assert.match(discover, /scheduleIdleWork\([\s\S]*recordTasteInteraction[\s\S]*popular_right_now/);

@@ -619,6 +619,18 @@ export function createResilientCatalogReadService(
     peekFirstLetter(request) {
       return primary.peekFirstLetter(request);
     },
+    peekDishes(request) {
+      return primary.peekDishes({
+        ...request,
+        releaseId: normalizeCatalogReleaseId(request.releaseId),
+      });
+    },
+    peekVenues(request) {
+      return primary.peekVenues({
+        ...request,
+        releaseId: normalizeCatalogReleaseId(request.releaseId),
+      });
+    },
     // Place search is best effort too: an unavailable live catalog finds no places.
     async listPlaces(request) {
       return primary

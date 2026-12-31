@@ -158,6 +158,7 @@ export const Input = forwardRef<TextInput, InputProps>(
                 color: palette.text,
                 flex: 1,
                 minHeight: componentSizes.inputMinHeight,
+                minWidth: 0,
                 paddingVertical: spacing[3],
               },
               // The field's own rounded border already shows focus; drop the browser's square outline.
@@ -205,6 +206,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderWidth: 1,
     flexDirection: "row",
+    overflow: "hidden",
   },
   iconWrap: {
     alignItems: "center",

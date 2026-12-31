@@ -13,6 +13,6 @@ test("menu sections come strictly from extracted section:<Name> flags, never gue
 
   const result = extractMenuSections(dishes);
   assert.equal(result.hasSections, true);
-  assert.deepEqual(result.sections, ["Burgers", "Coffee & Tea", "Sides", "Other"]);
+  assert.deepEqual(result.sections, ["Burgers", "Sides", "Coffee & Tea", "Other"]);
   assert.equal(result.sectionByDishId["4"], "Other");
 });

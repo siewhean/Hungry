@@ -27,9 +27,13 @@ import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useDetailPaint } from "@/features/detail/useDetailPaint";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
-  recordHighIntentAction,
-  useImplicitSignalCollector,
-} from "@/hooks/useImplicitSignalCollector";
+  recordDishDirectionsSignal,
+  recordDishExplicitRejectSignal,
+  recordDishMealConfirmedSignal,
+  recordDishReviewSignal,
+  recordDishSaveSignal,
+} from "@/features/discover/topPicksFeedback";
+import { useImplicitSignalCollector } from "@/hooks/useImplicitSignalCollector";
 import { catalogReadOutcome } from "@/lib/services/catalogReads";
 import { TASTE_DIMENSIONS } from "@/constants/taste";
 import { createClientReviewId } from "@/features/review/reviewDraft";
@@ -71,6 +75,9 @@ import { explainDishForPalate } from "@/lib/ai/tasteExplanation";
 import { tasteTrust } from "@/lib/ai/tasteTrust";
 import { dishReason } from "@/features/detail/dishReason";
 import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { topPickMealSlot } from "@/features/discover/topPickMeal";
 import * as Haptics from "@/lib/haptics";
 import { openTrustedMapsUrl } from "@/lib/security/safeLinking";
 import { useVisitCheckInStore } from "@/store/useVisitCheckInStore";
@@ -227,7 +234,10 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const { headerLayout, imageDisplayed, report: reportPaint } = useDetailPaint("dish", dishId);
   const discovery = getHungryService().discovery;
   const [listStallMenuPage] = useState(() => discovery.listStallMenuPage?.bind(discovery));
-  const cachedDish = readsLocalData ? repository.getDishById(dishId) : undefined;
+  const cachedDish = useMemo(
+    () => (readsLocalData ? repository.getDishById(dishId) : undefined),
+    [dishId, readsLocalData, repository],
+  );
   const [hydratedDish, setHydratedDish] = useState<DishDetail | undefined>();
   const [hasLoadedDishDetail, setHasLoadedDishDetail] = useState(Boolean(cachedDish));
   const [dishLoadFailed, setDishLoadFailed] = useState(false);
@@ -410,13 +420,15 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   const [activePromotions, setActivePromotions] = useState<MerchantPromotion[]>([]);
   useEffect(() => {
     let active = true;
-    if (!dish?.venueId || !dish?.id) {
+    const promoVenueId = dish?.venueId ?? readVenueId;
+    const promoDishId = dish?.id ?? dishId;
+    if (!promoVenueId || !promoDishId) {
       setActivePromotions([]);
       return undefined;
     }
     const listPromos = getHungryService().discovery?.listActivePromotionsForTarget;
     if (!listPromos) return undefined;
-    void listPromos({ venueId: dish.venueId, dishId: dish.id })
+    void listPromos({ venueId: promoVenueId, dishId: promoDishId })
       .then((promos: MerchantPromotion[]) => {
         if (active) setActivePromotions(promos);
       })
@@ -426,7 +438,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     return () => {
       active = false;
     };
-  }, [dish?.id, dish?.venueId]);
+  }, [dish?.id, dish?.venueId, dishId, readVenueId]);
   const venueDishes = fetchedVenueDishes ?? cachedVenueDishes;
   const moreFromStall = useMemo(
     () => (dish ? getMoreFromStall(dish, venueDishes) : []),
@@ -623,8 +635,8 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
   }, [isAuthenticated, loadStallInteractions, profile.id]);
 
   useEffect(() => {
-    if (!dish?.id || !discovery.getDishDisplayFacts) return;
-    const currentDishId = dish.id;
+    const currentDishId = dish?.id ?? dishId;
+    if (!currentDishId || !discovery.getDishDisplayFacts) return;
     let active = true;
     void discovery
       .getDishDisplayFacts(currentDishId)
@@ -637,11 +649,11 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
     return () => {
       active = false;
     };
-  }, [discovery, dish?.id, factsRefreshKey]);
+  }, [discovery, dish?.id, dishId, factsRefreshKey]);
 
   // Diner taste ratings sit on top of the catalog estimate. The read is for signed-in diners;
   // a failure keeps the estimate and is reported once.
-  const tasteDishId = dish?.id;
+  const tasteDishId = dish?.id ?? dishId;
   useEffect(() => {
     let active = true;
     setDinerTaste(undefined);
@@ -1053,7 +1065,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       return;
     }
     if (result.status === "saved") {
-      recordHighIntentAction({ dishId: dish.id, action: "save", surface: "dish_detail" });
+      recordDishSaveSignal(dish, venue ?? undefined);
       void getHungryService().discovery.recordMerchantActionEvent({
         eventType: "save",
         venueId: dish.venueId,
@@ -1149,6 +1161,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
         });
         return;
       }
+      recordDishMealConfirmedSignal(dish, venue ?? undefined);
       confirmHaptic();
       playMilestoneSound("tried");
       openReviewComposer();
@@ -1210,30 +1223,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       setQuickRating({ dishId: dish.id, userId: profile.id, reviewId, rating });
       // A rated dish is a tried dish, as after a full review.
       useProfileStore.getState().addReviewedDish(dish.id);
-      if (rating >= 4 || rating <= 2) {
-        const v3Input: PreferenceDishInput = {
-          id: dish.id,
-          name: dish.name,
-          description: dish.description,
-          venueId: dish.venueId,
-          venueName: dish.venueName,
-          buildingName: venue?.buildingName ?? building?.name,
-          price: dish.price,
-          priceRange: dish.priceRange,
-          distanceMeters: dish.distanceMeters,
-          rating: dish.rating,
-          reviewCount: dish.reviewCount,
-          tasteTags: dish.tasteTags,
-          cuisineTags: dish.cuisineTags,
-          foodTypeTag: dish.foodTypeTag,
-          tasteVector: dish.tasteVector,
-          tasteConfidence: dish.tasteConfidence,
-        };
-        recordPrefFeedbackV3(v3Input, {
-          action: rating >= 4 ? "like" : "dislike",
-          ...(rating <= 2 ? { reason: "general" } : {}),
-        });
-      }
+      recordDishReviewSignal(dish, rating, venue ?? undefined);
       refreshDish();
       setReviewsReloadKey((key) => key + 1);
     } catch (error) {
@@ -1358,6 +1348,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       return;
     }
     // The one moment of marking a dish tried: a soft thud and, with Sounds on, a short pluck.
+    if (dish) recordDishMealConfirmedSignal(dish, venue ?? undefined);
     confirmHaptic();
     playMilestoneSound("tried");
     const message = stallMarkFailed
@@ -1397,6 +1388,7 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
       venueName,
       tags: dish.tasteTags,
     });
+    recordDishDirectionsSignal(dish, venue);
     void openTrustedMapsUrl(`https://www.google.com/maps/search/?api=1&query=${query}`);
   };
 
@@ -2224,13 +2216,43 @@ export function DishDetailScreenV2({ navigation, route }: Props) {
                         dish={v3Input}
                         onClose={() => setDislikeSheetOpen(false)}
                         onSelectFeedback={(fb) => {
-                          recordPrefFeedbackV3(v3Input, fb);
+                          const currentSlot = topPickMealSlot(
+                            new Date(),
+                            useOnboardingAnswersStore.getState().mealTimes ?? {},
+                          );
+                          if (fb.action === "snooze") {
+                            useFeedFeedbackStore.getState().snoozeDishForToday(dish.id);
+                          } else if (fb.reason === "not_hungry_for_this") {
+                            // Scoped until next SGT meal boundary (never a permanent dislike).
+                            useFeedFeedbackStore.getState().snoozeDishForThisMeal(dish.id);
+                            recordDishExplicitRejectSignal(
+                              dish,
+                              "not_hungry_for_this",
+                              undefined,
+                              venue ?? undefined,
+                              currentSlot,
+                            );
+                          } else if (fb.action === "dislike") {
+                            recordDishExplicitRejectSignal(
+                              dish,
+                              fb.reason ?? "general",
+                              fb.avoidTokens,
+                              venue ?? undefined,
+                              currentSlot,
+                            );
+                          } else {
+                            recordPrefFeedbackV3(v3Input, fb);
+                          }
                           setDislikeSheetOpen(false);
                           showToast({
                             message:
                               fb.action === "snooze"
-                                ? "Snoozed for 24 hours."
-                                : "Updated your preferences — we'll avoid similar dishes.",
+                                ? "Got it — snoozed for 24 hours."
+                                : fb.reason === "not_hungry_for_this"
+                                  ? "Got it — hidden until the next meal."
+                                  : fb.reason === "already_eaten_recently"
+                                    ? "Marked as eaten recently — we'll rest it for a few days."
+                                    : "Updated your preferences.",
                             tone: "info",
                           });
                         }}

@@ -127,7 +127,7 @@ test("a catalogue dish becomes a rail card with its price, rating and photo", ()
   assert.equal(bare.price, 0);
 });
 
-test("a failed page says so and is read again only when asked", async () => {
+test("a failed page says so, waits before it reads again, and is read at once when asked", async () => {
   const service = getCatalogRawService();
   const original = service.listDishes;
   const cursors: (string | undefined)[] = [];
@@ -151,7 +151,7 @@ test("a failed page says so and is read again only when asked", async () => {
     rail().loadMore();
     await settle();
     assert.equal(rail().hasFailed, true);
-    assert.equal(rail().hasMore, false);
+    assert.equal(rail().hasMore, true, "the row has not ended");
     rail().loadMore();
     await settle();
     assert.equal(cursors.length, 2, "no retry loop");

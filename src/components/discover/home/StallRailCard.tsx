@@ -127,8 +127,10 @@ export function StallRailCard({
   onPressIn,
   onOptions,
 }: StallRailCardProps) {
-  const { colorScheme, componentRadii, palette, shadows, spacing } = useHungryTheme();
+  const { colorScheme, componentRadii, palette, shadows, spacing, typography } = useHungryTheme();
   const resolvedImageHeight = imageHeight ?? width;
+  const microLine = typography.micro.lineHeight;
+  const footerMinHeight = typography.bodySmall.lineHeight + microLine * 3 + spacing[2] * 2 + 4;
   return (
     <PressableScale
       accessibilityRole="button"
@@ -203,7 +205,15 @@ export function StallRailCard({
           <StallLogoMark borderWidth={3} logoUrl={logoUrl} name={name} size={72} />
         )}
       </View>
-      <View style={{ gap: 1, paddingHorizontal: spacing[3], paddingVertical: spacing[2] }}>
+      <View
+        style={{
+          gap: 1,
+          minHeight: footerMinHeight,
+          justifyContent: "flex-start",
+          paddingHorizontal: spacing[3],
+          paddingVertical: spacing[2],
+        }}
+      >
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[2] }}>
           <AppText
             variant="bodySmall"

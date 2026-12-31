@@ -37,6 +37,8 @@ test("the typeahead asks for exactly the results page's first page", () => {
     ["laksa", undefined],
     ["  chicken   rice ", undefined],
     ["halal laksa under $5", undefined],
+    ["laksa in jurong west", undefined],
+    ["chicken rice #01-12", undefined],
     ["mee pok", "Noodles"],
     ["prata", "Halal"],
     ["laksa near bedok", undefined],

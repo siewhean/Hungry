@@ -267,12 +267,17 @@ test("a failed dietary read remains pending even after closures are verified", a
   fake.tables.dietary_flags = () => ({ data: [] });
   const first = (await service.listDiscoveryFeedByLocation({ deferEnrichment: true }))!;
   assert.deepEqual(first.results[0]?.dish.dietaryFlags, ["halal"]);
+  fake.tables.dishes = () => ({ error: { code: "PT503", message: "Service unavailable" } });
   const pending = await service.enrichDiscoveryFeed!(first);
   assert.equal(pending.needsEnrichment, true);
+  assert.equal(pending.availabilityCheckedIds, undefined);
   assert.deepEqual(pending.results[0]?.dish.dietaryFlags, []);
 
   fake.tables.dish_dietary_flags = () => ({ data: [] });
+  fake.tables.dishes = () => ({ data: [{ id: DISH_ID, availability_flags: ["sold_out"] }] });
   const verified = await service.enrichDiscoveryFeed!(first);
+  assert.deepEqual(verified.availabilityCheckedIds, [DISH_ID]);
+  assert.deepEqual(verified.results[0]?.dish.availabilityFlags, ["sold_out"]);
   assert.equal(verified.needsEnrichment, false);
   assert.deepEqual(verified.results[0]?.dish.dietaryFlags, []);
 

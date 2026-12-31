@@ -47,6 +47,8 @@ import {
   getVenuesByIdsViaRpc,
   listBuildingsViaRpc,
   listDiscoveryFeedByLocationViaRpc,
+  listFeaturedStallsNearbyViaRpc,
+  listTopPicksNearbyViaRpc,
   listDishesByVenueViaRpc,
   listDishesByVenuePageViaRpc,
   listDishesForVenuesViaBatch,
@@ -4398,9 +4400,12 @@ export const supabaseService: HungryService = {
       if (!options?.legacy) return getStallHeaderViaRpc(id);
       const scope = catalogRequestScope();
       try {
-        const venue = await getLegacyStallHeaderViaRpc(id);
+        // Fetch header and dietary tags in parallel instead of serially awaiting a second RTT.
+        const [venue, dietaryTags] = await Promise.all([
+          getLegacyStallHeaderViaRpc(id),
+          getVenueDietaryTags(id).catch(() => undefined),
+        ]);
         if (!venue || venue.dietaryTags?.length) return venue;
-        const dietaryTags = await getVenueDietaryTags(id);
         return dietaryTags?.length ? { ...venue, dietaryTags } : venue;
       } catch (error) {
         requireCurrentCatalogScope(scope);
@@ -4684,6 +4689,8 @@ export const supabaseService: HungryService = {
     listDishesForVenues: (venueIds, options) =>
       listDishesForVenuesViaBatch(venueIds, undefined, options?.limit),
     listDiscoveryFeedByLocation: listDiscoveryFeedByLocationViaRpc,
+    listTopPicksNearby: listTopPicksNearbyViaRpc,
+    listFeaturedStallsNearby: listFeaturedStallsNearbyViaRpc,
     enrichDiscoveryFeed: enrichDiscoveryFeedViaRpc,
 
     async searchVenuesByLocation(request) {

@@ -1,0 +1,24 @@
+{
+  "version": "20261227030000",
+  "name": "20261227030000_top_picks_supper_hours_priority",
+  "result": "pass",
+  "rehearsed_at": "2026-12-27T14:29:59Z",
+  "staging_ref": "hungry-staging-db:postgres (isolated BEGIN..ROLLBACK roundtrip)",
+  "note": "Executed full up -> smoke -> down -> schema/data roundtrip verification -> reapply -> smoke inside an isolated BEGIN..ROLLBACK transaction on hungry-staging-db:postgres (313,117 dishes, 41,250 venues, 456,963 dietary flags). PRE/POST_DOWN counts and pg_proc signature hash (ed4b63c9dd879baa507fda993715a1f5) matched identically; smoke passed both runs (lunch=36, supper=36, late_or_24h=25, supper_beef_free=1).",
+  "prod_schema_matched": true,
+  "git_sha": "c9d9782ab072475585974ae45d4631a239ce4101",
+  "up_sha256": "2d9c2f61b1355ecc27e60eb6836c2b811d8d4557980ec6da0ce027f2babefc53",
+  "down_sha256": "63b4bcc0d76ab29d5fbf8ec3882011e2c52943f8d58f95146ac767145d811d25",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/top_picks_supper_hours_priority.sql"
+  ]
+}

@@ -143,6 +143,34 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
         </View>
       </View>
 
+      <View>
+        <AppText variant="bodySmallBold">Why not this dish?</AppText>
+        <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
+          {(
+            [
+              { reason: "too_expensive", label: "Too expensive" },
+              { reason: "too_far", label: "Too far" },
+              { reason: "not_hungry_for_this", label: "Not feeling this meal" },
+              { reason: "already_eaten_recently", label: "Already eaten recently" },
+              { reason: "cuisine", label: "Don't like this cuisine" },
+              { reason: "dietary", label: "Dietary restriction" },
+            ] as const
+          ).map((opt) => (
+            <Chip
+              key={opt.reason}
+              testID={`dislike-reason-${opt.reason}`}
+              label={opt.label}
+              onPress={() =>
+                onSelectFeedback({
+                  action: "dislike",
+                  reason: opt.reason,
+                })
+              }
+            />
+          ))}
+        </View>
+      </View>
+
       <View style={{ gap: spacing[2] }}>
         <Button
           label={familyLabel ? `Not ${familyLabel} dishes in general` : "Not this style of dish"}
@@ -159,7 +187,7 @@ export function DishDislikeSheet({ dish, onSelectFeedback, onClose }: DishDislik
           testID="dislike-snooze"
         />
         <Button
-          label="Hide this dish"
+          label="Something else (hide this dish)"
           size="sm"
           variant="ghost"
           onPress={() => onSelectFeedback({ action: "dislike", reason: "general" })}

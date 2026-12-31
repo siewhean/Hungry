@@ -130,6 +130,26 @@ export function mealSlotForSingaporeHour(hour: number): MealSlot {
   return "supper";
 }
 
+const SGT_OFFSET_MS = 8 * 60 * 60 * 1000;
+const SGT_MEAL_BOUNDARY_HOURS = [0, 5, 11, 17, 22, 24] as const;
+
+/**
+ * Exact UTC epoch ms of the next Singapore meal boundary (00:00, 05:00, 11:00, 17:00, or 22:00 SGT).
+ */
+export function nextSingaporeMealBoundaryMs(nowMs = Date.now()): number {
+  const sgtMs = nowMs + SGT_OFFSET_MS;
+  const sgtDate = new Date(sgtMs);
+  const startOfSgtDayUtcMs =
+    Date.UTC(sgtDate.getUTCFullYear(), sgtDate.getUTCMonth(), sgtDate.getUTCDate()) - SGT_OFFSET_MS;
+  const sgtHour = sgtDate.getUTCHours();
+  for (const h of SGT_MEAL_BOUNDARY_HOURS) {
+    if (h > sgtHour) {
+      return startOfSgtDayUtcMs + h * 60 * 60 * 1000;
+    }
+  }
+  return startOfSgtDayUtcMs + 24 * 60 * 60 * 1000;
+}
+
 function parseClockMinutes(clock: string | undefined): number | null {
   if (!clock) return null;
   const match = /^(\d{1,2}):(\d{2})$/.exec(clock.trim());

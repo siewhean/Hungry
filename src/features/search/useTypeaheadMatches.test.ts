@@ -16,7 +16,7 @@ test("readsTypeaheadPages enforces minimum trimmed query length and exported bou
   assert.equal(TYPEAHEAD_MIN_CHARS, 3);
   assert.equal(TYPEAHEAD_DISH_LIMIT, 3);
   assert.equal(TYPEAHEAD_STALL_LIMIT, 2);
-  assert.ok(TYPEAHEAD_DEBOUNCE_MS >= 300);
+  assert.ok(TYPEAHEAD_DEBOUNCE_MS >= 200);
 
   assert.equal(readsTypeaheadPages(""), false);
   assert.equal(readsTypeaheadPages("  la  "), false);
