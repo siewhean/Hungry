@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { dishNameMatchesQuery, similarDishQuery } from "@/features/detail/similarDishes";
+import { optionalSlates } from "@/features/recommendations/optionalSlates";
 import { tasteTrust } from "@/lib/ai/tasteTrust";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -147,7 +148,6 @@ function useSlatePicks(
       active = false;
     };
     // `key` holds everything `load` reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return items;
 }
@@ -180,7 +180,7 @@ export function useMoreLikeThis(
     () =>
       dish
         ? loadMoreLikeThisCandidates(
-            getHungryService().recommendations,
+            optionalSlates(getHungryService().recommendations),
             dish,
             point,
             options.dietaryFlags,
@@ -209,7 +209,12 @@ export function useSimilarStalls(
     key,
     () =>
       leadDish
-        ? loadSimilarStalls(getHungryService().recommendations, leadDish, point, dietaryFlags)
+        ? loadSimilarStalls(
+            optionalSlates(getHungryService().recommendations),
+            leadDish,
+            point,
+            dietaryFlags,
+          )
         : Promise.resolve([]),
     "StallDetail",
   );

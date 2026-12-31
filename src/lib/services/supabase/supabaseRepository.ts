@@ -23,6 +23,9 @@ import type {
   DataRepository,
   DiscoveryLocationFeed,
   DiscoveryLocationFeedRequest,
+  FeaturedStallsNearbyRequest,
+  FeaturedStallsNearbyResult,
+  TopPicksNearbyRequest,
   SavedDishCard,
   SearchResult,
   StallHeaderRead,
@@ -573,7 +576,7 @@ function mapDiscoveryFeedDish(
       live_crowd: row.live_crowd,
       taste_tags: row.cuisine_tags,
       must_order: true,
-      availability_flags: [],
+      availability_flags: row.top_dish_availability_flags,
     },
     venue,
     // Discover's Halal and Dietary Needs chips read these flags on the stall's top dish.
@@ -1411,13 +1414,35 @@ export async function listDiscoveryFeedByLocationViaRpc(
   );
 }
 
+// The discovery RPC ranks sold-out rows last but can still return one.
+// Check just the returned IDs in parallel with the other enrichment reads.
+async function loadFeedAvailability(ids: string[]) {
+  const result = new Map<string, string[]>();
+  const client = getSupabaseClient();
+  if (!ids.length) return result;
+  if (!client) return undefined;
+  const { data, error, status } = await client
+    .from("dishes")
+    .select("id,availability_flags")
+    .in("id", ids);
+  requireEnrichmentAccess(error, status);
+  if (error || !Array.isArray(data)) return undefined;
+  for (const row of data as unknown as Row[]) {
+    if (Array.isArray(row.availability_flags)) {
+      result.set(toString(row.id), toStringArray(row.availability_flags));
+    }
+  }
+  return result;
+}
+
 export async function enrichDiscoveryFeedViaRpc(
   feed: DiscoveryLocationFeed,
 ): Promise<DiscoveryLocationFeed> {
   if (!feed.needsEnrichment) return feed;
   const scope = catalogRequestScope();
   const dishIds = [...new Set(feed.results.map(({ dish }) => dish.id))];
-  const [flags, tastes, closures] = await Promise.all([
+  const [availability, flags, tastes, closures] = await Promise.all([
+    loadFeedAvailability(dishIds),
     loadDishDietaryFlagsByDishId(dishIds),
     loadDishTasteByDishId(dishIds),
     getVenueClosuresViaRpc(
@@ -1428,6 +1453,7 @@ export async function enrichDiscoveryFeedViaRpc(
   requireCurrentCatalogScope(scope);
   return {
     ...feed,
+    availabilityCheckedIds: availability ? [...availability.keys()] : undefined,
     needsEnrichment: !closures || !flags,
     venues: closures
       ? feed.venues.map((venue) => ({ ...venue, closedUntil: closures.get(venue.id) }))
@@ -1440,11 +1466,338 @@ export async function enrichDiscoveryFeedViaRpc(
         dish: {
           ...dish,
           dietaryFlags,
+          availabilityFlags: availability?.get(dish.id) ?? dish.availabilityFlags,
           ...(taste?.tasteVector ? taste : {}),
         },
       };
     }),
   };
+}
+
+export async function listTopPicksNearbyViaRpc(
+  request: TopPicksNearbyRequest,
+): Promise<DiscoveryLocationFeed> {
+  const scope = catalogRequestScope();
+  return shareInFlight(
+    getSupabaseClient(),
+    `top_picks_v1:${scope}:${JSON.stringify(request)}`,
+    async () => {
+      const rows = await strictCatalogRows(
+        "home",
+        "get_top_picks_nearby_v1",
+        {
+          p_lat: request.lat,
+          p_lng: request.lng,
+          p_radius_meters: request.radiusMeters ?? 1000,
+          p_meal_slot: request.mealSlot,
+          p_dietary_flags: request.dietaryFlags ?? [],
+          p_max_price: request.maxPrice ?? null,
+          p_exclude_dish_ids: request.excludeDishIds ?? [],
+          p_per_stall_limit: request.perStallLimit ?? 3,
+          p_limit: request.limit ?? 36,
+        },
+        (rows) => {
+          if (
+            rows.some(
+              (row) =>
+                !toString(row.dish_id).trim() ||
+                !toString(row.venue_id).trim() ||
+                !toString(row.venue_name).trim(),
+            )
+          ) {
+            throw new CatalogReadError(
+              "The nearby meal picks response is missing dish or venue information.",
+              "contract",
+            );
+          }
+        },
+      );
+      requireCurrentCatalogScope(scope);
+
+      const venueById = new Map<string, VenueSummary>();
+      const results: SearchResult[] = [];
+      const checkedIds: string[] = [];
+
+      for (const row of rows) {
+        const venueId = toString(row.venue_id);
+        const dishId = toString(row.dish_id);
+        const venueName = repairCatalogueText(toString(row.venue_name));
+        const buildingName = repairCatalogueText(toString(row.building_name)) || undefined;
+        const lat = toNumber(row.venue_latitude, NaN);
+        const lng = toNumber(row.venue_longitude, NaN);
+        const coordSource = row.coordinate_source;
+        // Dedicated rows must carry their own pin and explicit availability.
+        // Never substitute a grid-centred distance for a missing RPC pin.
+        if (
+          !Number.isFinite(lat) ||
+          !Number.isFinite(lng) ||
+          Math.abs(lat) > 90 ||
+          Math.abs(lng) > 180 ||
+          (!lat && !lng) ||
+          (coordSource !== "venue" && coordSource !== "building") ||
+          !toString(row.dish_name).trim() ||
+          !Array.isArray(row.availability_flags) ||
+          !row.availability_flags.every((flag: unknown) => typeof flag === "string")
+        )
+          continue;
+        const buildingId = toString(row.building_id);
+        const operatingHours = toString(row.operating_hours);
+
+        if (!venueById.has(venueId)) {
+          venueById.set(venueId, {
+            id: venueId,
+            buildingId,
+            name: venueName,
+            unitNumber: "",
+            floor: "",
+            isOpen: Boolean(row.is_open),
+            topDishId: dishId,
+            operatingHours,
+            deliveryLinks: [],
+            planningArea: toString(row.planning_area) || undefined,
+            logoUrl: toString(row.venue_logo_url) || undefined,
+            buildingName,
+            latitude: lat,
+            longitude: lng,
+            coordinateSource: coordSource,
+            distanceMeters: Math.max(0, toNumber(row.distance_meters)),
+          });
+        }
+
+        const price = toNumber(row.price);
+        const imageUrl = toString(row.image_url);
+        const rawVector =
+          row.taste_vector && typeof row.taste_vector === "object"
+            ? (row.taste_vector as Record<string, unknown>)
+            : null;
+        const clampTaste = (v: unknown) => Math.max(0, Math.min(10, toNumber(v, 5)));
+        const tasteVector = rawVector
+          ? {
+              sweet: clampTaste(rawVector.sweet),
+              spicy: clampTaste(rawVector.spicy),
+              sour: clampTaste(rawVector.sour),
+              salty: clampTaste(rawVector.salty),
+              rich: clampTaste(rawVector.rich),
+              aromatic: clampTaste(rawVector.aromatic),
+            }
+          : { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 };
+        const tasteConfidence =
+          row.taste_confidence == null || row.taste_confidence === ""
+            ? undefined
+            : toNumber(row.taste_confidence);
+        const rawMealSlots = toStringArray(row.meal_slots).filter(
+          (slot): slot is "breakfast" | "lunch" | "dinner" | "supper" =>
+            slot === "breakfast" || slot === "lunch" || slot === "dinner" || slot === "supper",
+        );
+        const rawSource = toString(row.meal_classification_source) || undefined;
+        const mealClassificationSource =
+          rawSource === "manual" ||
+          rawSource === "catalog_verified" ||
+          rawSource === "auto_high_conf" ||
+          rawSource === "heuristic"
+            ? rawSource
+            : undefined;
+        const mealClassificationConfidence =
+          row.meal_classification_confidence == null || row.meal_classification_confidence === ""
+            ? undefined
+            : toNumber(row.meal_classification_confidence);
+
+        const dish: DishDetail = {
+          id: dishId,
+          venueId,
+          buildingId,
+          name: repairCatalogueText(toString(row.dish_name)),
+          venueName,
+          unitNumber: "",
+          floor: "",
+          imageUrl,
+          gallery: imageUrl ? [imageUrl] : [],
+          distanceMeters: Math.max(0, toNumber(row.distance_meters)),
+          rating: toNumber(row.rating),
+          reviewCount: toNumber(row.review_count),
+          price,
+          priceRange: toString(row.price_range) || (price > 0 ? `$${price.toFixed(2)}` : ""),
+          foodTypeTag: toString(row.food_type) || undefined,
+          course: toString(row.course) || undefined,
+          foodCategory: toString(row.food_category) || undefined,
+          mealSlots: rawMealSlots.length > 0 ? rawMealSlots : undefined,
+          isStandaloneMeal:
+            typeof row.is_standalone_meal === "boolean" ? row.is_standalone_meal : undefined,
+          isSharingBundle:
+            typeof row.is_sharing_bundle === "boolean" ? row.is_sharing_bundle : undefined,
+          mealClassificationSource,
+          mealClassificationConfidence,
+          venuePin: { latitude: lat, longitude: lng },
+          coordinateSource: coordSource,
+          tasteTags: [],
+          tasteVector,
+          tasteConfidence,
+          dietaryFlags: toStringArray(row.dietary_flags) as DietaryFlag[],
+          mustOrder: false,
+          availabilityFlags: toStringArray(row.availability_flags),
+          reviews: [],
+        };
+
+        checkedIds.push(dishId);
+        results.push({ dish, score: toNumber(row.rating) });
+      }
+
+      const venues = Array.from(venueById.values());
+      const closures =
+        venues.length > 0
+          ? await getVenueClosuresViaRpc(
+              venues.map((venue) => venue.id),
+              { forDiscover: true },
+            )
+          : undefined;
+      requireCurrentCatalogScope(scope);
+
+      return {
+        availabilityCheckedIds: closures || !rows.length ? checkedIds : undefined,
+        venues: closures
+          ? venues.map((venue) => ({ ...venue, closedUntil: closures.get(venue.id) }))
+          : venues,
+        results,
+        needsEnrichment: rows.length > 0 && (!closures || !checkedIds.length),
+      };
+    },
+  );
+}
+
+export async function listFeaturedStallsNearbyViaRpc(
+  request: FeaturedStallsNearbyRequest,
+): Promise<FeaturedStallsNearbyResult | undefined> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured()) return undefined;
+  const scope = catalogRequestScope();
+  return shareInFlight(
+    client,
+    `featured_stalls_v1:${scope}:${JSON.stringify(request)}`,
+    async () => {
+      const rows = await rpcRows("get_featured_stalls_nearby_v1", {
+        p_lat: request.lat,
+        p_lng: request.lng,
+        p_radius_meters: request.radiusMeters ?? 3000,
+        p_dietary_flags: request.dietaryFlags ?? [],
+        p_stall_limit: request.stallLimit ?? 12,
+        p_dishes_per_stall: request.dishesPerStall ?? 12,
+      });
+      requireCurrentCatalogScope(scope);
+      if (!rows) return undefined;
+
+      const venueById = new Map<string, VenueSummary>();
+      const dishesByVenueId: Record<string, DishDetail[]> = {};
+
+      for (const row of rows) {
+        const venueId = toString(row.venue_id).trim();
+        const dishId = toString(row.dish_id).trim();
+        const venueName = repairCatalogueText(toString(row.venue_name));
+        if (!venueId || !dishId || !venueName) continue;
+
+        const lat =
+          row.venue_latitude == null || row.venue_latitude === ""
+            ? undefined
+            : toNumber(row.venue_latitude);
+        const lng =
+          row.venue_longitude == null || row.venue_longitude === ""
+            ? undefined
+            : toNumber(row.venue_longitude);
+        const googleRating =
+          row.google_rating == null || row.google_rating === ""
+            ? undefined
+            : toNumber(row.google_rating);
+        const googleReviewCount =
+          row.google_review_count == null || row.google_review_count === ""
+            ? undefined
+            : toNumber(row.google_review_count);
+
+        if (!venueById.has(venueId)) {
+          venueById.set(venueId, {
+            id: venueId,
+            buildingId: toString(row.building_id),
+            name: venueName,
+            unitNumber: toString(row.unit_number),
+            floor: toString(row.floor),
+            isOpen: typeof row.is_open === "boolean" ? row.is_open : true,
+            topDishId: dishId,
+            operatingHours: toString(row.operating_hours),
+            deliveryLinks: [],
+            planningArea: toString(row.planning_area) || undefined,
+            buildingName: repairCatalogueText(toString(row.building_name)) || undefined,
+            address: repairCatalogueText(toString(row.address)) || undefined,
+            logoUrl: toString(row.venue_logo_url) || undefined,
+            imageUrl: toString(row.venue_cover_url) || undefined,
+            mediaRightsStatus: toString(row.venue_cover_rights_status) || undefined,
+            cuisineTags: toStringArray(row.cuisine_tags),
+            googleRating,
+            googleReviewCount,
+            latitude: lat,
+            longitude: lng,
+            distanceMeters: Math.max(0, toNumber(row.distance_meters)),
+          });
+        }
+
+        const rawVector =
+          row.taste_vector && typeof row.taste_vector === "object"
+            ? (row.taste_vector as Record<string, unknown>)
+            : null;
+        const clampTaste = (v: unknown) => Math.max(0, Math.min(10, toNumber(v, 5)));
+        const price = toNumber(row.price);
+        const imageUrl = toString(row.image_url);
+        const qualityScore =
+          row.image_quality_score == null || row.image_quality_score === ""
+            ? undefined
+            : toNumber(row.image_quality_score);
+
+        const dish: DishDetail = {
+          id: dishId,
+          venueId,
+          buildingId: toString(row.building_id),
+          name: repairCatalogueText(toString(row.dish_name)),
+          venueName,
+          unitNumber: toString(row.unit_number),
+          floor: toString(row.floor),
+          imageUrl,
+          gallery: imageUrl ? [imageUrl] : [],
+          distanceMeters: Math.max(0, toNumber(row.distance_meters)),
+          rating: toNumber(row.rating),
+          reviewCount: toNumber(row.review_count),
+          price,
+          priceRange: toString(row.price_range) || (price > 0 ? `$${price.toFixed(2)}` : ""),
+          foodTypeTag: toString(row.food_type) || undefined,
+          tasteTags: [],
+          tasteVector: rawVector
+            ? {
+                sweet: clampTaste(rawVector.sweet),
+                spicy: clampTaste(rawVector.spicy),
+                sour: clampTaste(rawVector.sour),
+                salty: clampTaste(rawVector.salty),
+                rich: clampTaste(rawVector.rich),
+                aromatic: clampTaste(rawVector.aromatic),
+              }
+            : { sweet: 5, spicy: 5, sour: 5, salty: 5, rich: 5, aromatic: 5 },
+          tasteConfidence:
+            row.taste_confidence == null || row.taste_confidence === ""
+              ? undefined
+              : toNumber(row.taste_confidence),
+          dietaryFlags: toStringArray(row.dietary_flags) as DietaryFlag[],
+          mustOrder: Boolean(row.must_order),
+          availabilityFlags: [],
+          reviews: [],
+          mediaRightsStatus: toString(row.media_rights_status) || undefined,
+          imageQualityScore: qualityScore,
+          heroEligible: typeof row.hero_eligible === "boolean" ? row.hero_eligible : undefined,
+          imagePerceptualHash: toString(row.perceptual_hash) || undefined,
+        };
+        (dishesByVenueId[venueId] ??= []).push(dish);
+      }
+
+      return {
+        venues: Array.from(venueById.values()),
+        dishesByVenueId,
+      };
+    },
+  );
 }
 
 export async function searchVenuesByLocationViaRpc(
@@ -2651,7 +3004,7 @@ export async function listDishesForVenuesViaBatch(
     const dishesResult = await client
       .from("dishes")
       .select(
-        "*,dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url),dish_dietary_flags(dietary_flags(slug))",
+        "*,dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url,image_quality_score,hero_eligible,perceptual_hash),dish_dietary_flags(dietary_flags(slug))",
       )
       .in("venue_id", ids)
       .limit(limit);
@@ -2670,11 +3023,26 @@ export async function listDishesForVenuesViaBatch(
     for (const row of dishRows) {
       const venueId = toString(row.venue_id);
       if (!venueId) continue;
+      const imageRows = toRowArray(row.dish_images)
+        .filter((img) => Boolean(catalogDisplayImageUrl(img, "url")))
+        .sort((a, b) => toNumber(a.sort_order) - toNumber(b.sort_order));
       const dish = mapDish(
         row,
         venueLookup.get(venueId),
         presentationByDishId.get(toString(row.id)),
       );
+      const displayed =
+        imageRows.find((image) => catalogDisplayImageUrl(image, "url") === dish.imageUrl) ?? row;
+      dish.mediaRightsStatus = toString(displayed.media_rights_status) || undefined;
+      if (displayed.image_quality_score != null && displayed.image_quality_score !== "") {
+        dish.imageQualityScore = toNumber(displayed.image_quality_score);
+      }
+      if (typeof displayed.hero_eligible === "boolean") {
+        dish.heroEligible = displayed.hero_eligible;
+      }
+      if (toString(displayed.perceptual_hash)) {
+        dish.imagePerceptualHash = toString(displayed.perceptual_hash);
+      }
       dish.dietaryFlags = Array.from(
         new Set(
           toRowArray(row.dish_dietary_flags)

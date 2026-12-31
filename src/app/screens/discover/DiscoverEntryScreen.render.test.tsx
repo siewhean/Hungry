@@ -123,10 +123,14 @@ function fullTableReads() {
     .filter((query) => FULL_TABLE_READS.includes(query.table))
     .filter((query) => {
       if (query.table !== "dishes") return true;
-      // Bounded `.in("venue_id", ids)` batch reads (e.g. stall spotlight) are not full-table scans.
+      // Spotlight and availability read only the listed venue or dish IDs.
       return !query.ops.some(
         (op) =>
-          Array.isArray(op) && op[0] === "in" && Array.isArray(op[1]) && op[1][0] === "venue_id",
+          Array.isArray(op) &&
+          op[0] === "in" &&
+          Array.isArray(op[1]) &&
+          (op[1][0] === "venue_id" ||
+            (op[1][0] === "id" && Array.isArray(op[1][1]) && op[1][1].length > 0)),
       );
     })
     .map((query) => query.table);
@@ -199,6 +203,43 @@ afterEach(async () => {
   m.experiments.clearExperimentOverrides();
   m.experiments.resetExperimentSession();
   m.provider.setMockServiceProvider();
+});
+
+test("Home shows only verified nearby meal picks with a live fix", async () => {
+  setLocation({ permission: "granted", gpsBadgeState: "live", lastLocationFixAt: Date.now() });
+  serveLiveFeed(
+    [1, 2, 3, 4].map((i) =>
+      feedRow(i, {
+        top_dish_name: FEED_ROWS[2]!.top_dish_name,
+        operating_hours: "Mon-Sun 00:00-24:00",
+        distance_meters: i === 3 ? 1150 : 120,
+      }),
+    ),
+  );
+  fake.tables.dishes = () => ({
+    data: [1, 2, 3].map((i) => ({
+      id: feedRow(i).top_dish_id,
+      availability_flags: i === 2 ? ["sold_out"] : [],
+    })),
+    error: null,
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await m.renderKit.settle();
+  const card = document.querySelector('[data-testid="home-top-picks-hero"]');
+  assert.ok(card, view.text().slice(0, 350));
+  assert.match(card.textContent ?? "", /Stall 1/);
+  assert.doesNotMatch(card.textContent ?? "", /Stall [234]/);
+  assert.deepEqual(fullTableReads(), []);
+});
+
+test("Home distinguishes an availability failure from no qualifying meals", async () => {
+  setLocation({ permission: "granted", gpsBadgeState: "live", lastLocationFixAt: Date.now() });
+  serveLiveFeed();
+  fake.tables.dishes = () => ({ error: { code: "PT503", message: "Service unavailable" } });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await m.renderKit.settle();
+  assert.match(view.text(), /Nearby meal picks couldn’t load/);
+  assert.equal(document.querySelector('[data-testid="home-top-picks-hero"]'), null);
 });
 
 test("Supabase builds show the redesigned Home from the live feed, with no full-table reads", async () => {

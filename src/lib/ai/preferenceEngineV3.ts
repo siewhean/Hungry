@@ -1,13 +1,25 @@
 import { getFoodFamilyKey, classifyDishCourse } from "@/features/discover/dishCourse";
-import type { DishSummary, TasteKey, TasteVector } from "@/types/domain";
+import type {
+  CookingMethod,
+  DishSummary,
+  PortionType,
+  TasteKey,
+  TasteVector,
+} from "@/types/domain";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type PreferenceAction = "love" | "like" | "dislike" | "snooze";
+export type PreferenceAction = "love" | "like" | "save" | "dislike" | "snooze";
 
 export type DislikeReason =
+  | "too_expensive"
+  | "too_far"
+  | "not_hungry_for_this"
+  | "already_eaten_recently"
   | "ingredient"
+  | "cuisine"
   | "dish_style"
+  | "dietary"
   | "too_spicy"
   | "too_sweet"
   | "too_rich"
@@ -37,12 +49,20 @@ export interface DislikedDishRecord {
   foodFamily?: string;
 }
 
+export interface SlotCooldownRecord {
+  slot: string;
+  until: number;
+  dishName?: string;
+}
+
 export interface PenaltyLedger {
   dislikedDishIds: Record<string, DislikedDishRecord>;
   avoidedTokens: Record<string, AvoidedTokenRecord>;
   penalizedFamilies: Record<string, PenalizedFamilyRecord>;
   axisPenalties: Partial<Record<AxisPenaltyKey, number>>;
   snoozedDishIds: Record<string, number>;
+  slotCooldowns?: Record<string, SlotCooldownRecord>;
+  eatenCooldowns?: Record<string, number>;
 }
 
 export interface PreferenceFeedbackEvent {
@@ -51,6 +71,7 @@ export interface PreferenceFeedbackEvent {
   action: PreferenceAction;
   reason?: DislikeReason;
   avoidTokens?: string[];
+  slot?: string;
   at: number;
 }
 
@@ -62,6 +83,10 @@ export interface PreferenceStateV3 {
   lovedDishIds: string[];
   history: PreferenceFeedbackEvent[];
   updateCount: number;
+  slotBudgetCeilings?: Record<string, number>;
+  preferredMaxDistanceMeters?: number;
+  dietaryAvoidNotes?: string[];
+  previousSnapshot?: Omit<PreferenceStateV3, "previousSnapshot">;
 }
 
 export interface PreferenceDishInput extends Pick<
@@ -84,6 +109,8 @@ export interface PreferenceDishInput extends Pick<
   foodTypeTag?: string;
   cuisineTags?: string[];
   course?: string;
+  cookingMethod?: CookingMethod;
+  portionType?: PortionType;
 }
 
 export type MatchVerdict =
@@ -346,12 +373,71 @@ export function createInitialPreferenceStateV3(): PreferenceStateV3 {
       penalizedFamilies: {},
       axisPenalties: {},
       snoozedDishIds: {},
+      slotCooldowns: {},
+      eatenCooldowns: {},
     },
     likedDishIds: [],
     lovedDishIds: [],
     history: [],
     updateCount: 0,
+    slotBudgetCeilings: {},
+    dietaryAvoidNotes: [],
   };
+}
+
+export function extractCookingMethod(
+  dish: Pick<PreferenceDishInput, "name" | "description" | "cookingMethod" | "tasteTags">,
+): CookingMethod | null {
+  if (dish.cookingMethod) return dish.cookingMethod;
+  const text =
+    `${dish.name} ${dish.description ?? ""} ${(dish.tasteTags ?? []).join(" ")}`.toLowerCase();
+  if (
+    /\b(soup|broth|congee|porridge|bak\s*kut\s*teh|soto|laksa|ban\s*mian|ramen|pho)\b/.test(text)
+  ) {
+    return "soup";
+  }
+  if (/\b(steam|steamed|hainanese|chwee\s*kueh|chee\s*cheong\s*fun|dim\s*sum)\b/.test(text)) {
+    return "steamed";
+  }
+  if (/\b(grill|grilled|bbq|charcoal|satay|yakitori|bakar)\b/.test(text)) {
+    return "grilled";
+  }
+  if (/\b(roast|roasted|char\s*siu|sio\s*bak|duck)\b/.test(text)) {
+    return "roasted";
+  }
+  if (/\b(braised|lor\s*mee|lu\s*rou|stewed|rendang)\b/.test(text)) {
+    return "braised";
+  }
+  if (/\b(fried|crispy|cutlet|tempura|katsu|karaage|goreng|penyet|nugget|fries)\b/.test(text)) {
+    return "fried";
+  }
+  if (/\b(stir[- ]?fry|wok|hor\s*fun|char\s*kway\s*teow|hokkien\s*mee|aglio)\b/.test(text)) {
+    return "stir_fry";
+  }
+  return null;
+}
+
+export function inferPortionType(
+  dish: Pick<PreferenceDishInput, "name" | "price" | "portionType" | "course">,
+): PortionType {
+  if (dish.portionType) return dish.portionType;
+  const name = dish.name.toLowerCase();
+  if (
+    /\b(bundle|family|sharing|party|platter|catering|tray|buffet|bucket|for\s+(?:two|three|four|[2-9]))\b/.test(
+      name,
+    ) ||
+    (dish.price >= 28 && /\b(combo|bundle|set|box|bucket|pot)\b/.test(name))
+  ) {
+    return "sharing";
+  }
+  if (
+    /\b(porridge|congee|toast|half[- ]?boiled|chee\s*cheong\s*fun|chwee\s*kueh|idli|thosai|dim\s*sum|bao|pau|side\s*salad)\b/.test(
+      name,
+    )
+  ) {
+    return "light";
+  }
+  return "regular";
 }
 
 function encodeAxisSplines(axis: TasteKey, rawVal: number): Record<string, number> {
@@ -530,7 +616,11 @@ export function extractPreferenceFeatures(dish: PreferenceDishInput): ExtractedP
     features[`tag:${tag}`] = 0.55 * tagScale;
   }
 
-  // 6. Price tier
+  // 6. Cooking method & price tier
+  const cookMethod = extractCookingMethod(dish);
+  if (cookMethod) {
+    features[`cook:${cookMethod}`] = 0.85;
+  }
   if (dish.price > 0) {
     const bucket = dish.price <= 6 ? "budget" : dish.price <= 14 ? "mid" : "treat";
     features[`price:${bucket}`] = 0.25;
@@ -587,6 +677,34 @@ function normalizeTokenKey(raw: string): string {
   return trimmed.replace(/\s+/g, "_");
 }
 
+const SLOT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
+function makeSnapshot(state: PreferenceStateV3): Omit<PreferenceStateV3, "previousSnapshot"> {
+  const { previousSnapshot: _omit, ...rest } = state;
+  return JSON.parse(JSON.stringify(rest)) as Omit<PreferenceStateV3, "previousSnapshot">;
+}
+
+export function undoLastFeedback(state: PreferenceStateV3): PreferenceStateV3 {
+  if (!state.previousSnapshot) return state;
+  return {
+    ...state.previousSnapshot,
+  };
+}
+
+export function clearTemporaryCooldowns(state: PreferenceStateV3): PreferenceStateV3 {
+  return {
+    ...state,
+    penalties: {
+      ...state.penalties,
+      snoozedDishIds: {},
+      slotCooldowns: {},
+      eatenCooldowns: {},
+    },
+    slotBudgetCeilings: {},
+    preferredMaxDistanceMeters: undefined,
+  };
+}
+
 export function applyPreferenceFeedback(
   state: PreferenceStateV3,
   dish: PreferenceDishInput,
@@ -594,10 +712,12 @@ export function applyPreferenceFeedback(
     action: PreferenceAction;
     reason?: DislikeReason;
     avoidTokens?: string[];
+    slot?: string;
     now?: number;
   },
 ): PreferenceStateV3 {
   const now = feedback.now ?? Date.now();
+  const snapshot = makeSnapshot(state);
   const nextWeights = { ...state.weights };
   const nextPrecisions = { ...state.precisions };
   const nextPenalties: PenaltyLedger = {
@@ -606,7 +726,12 @@ export function applyPreferenceFeedback(
     penalizedFamilies: { ...state.penalties.penalizedFamilies },
     axisPenalties: { ...state.penalties.axisPenalties },
     snoozedDishIds: { ...state.penalties.snoozedDishIds },
+    slotCooldowns: { ...(state.penalties.slotCooldowns ?? {}) },
+    eatenCooldowns: { ...(state.penalties.eatenCooldowns ?? {}) },
   };
+  const nextSlotBudgets = { ...(state.slotBudgetCeilings ?? {}) };
+  let nextMaxDist = state.preferredMaxDistanceMeters;
+  const nextDietaryNotes = [...(state.dietaryAvoidNotes ?? [])];
 
   const event: PreferenceFeedbackEvent = {
     dishId: dish.id,
@@ -614,6 +739,7 @@ export function applyPreferenceFeedback(
     action: feedback.action,
     ...(feedback.reason ? { reason: feedback.reason } : {}),
     ...(feedback.avoidTokens?.length ? { avoidTokens: feedback.avoidTokens } : {}),
+    ...(feedback.slot ? { slot: feedback.slot } : {}),
     at: now,
   };
 
@@ -623,20 +749,24 @@ export function applyPreferenceFeedback(
       ...state,
       penalties: nextPenalties,
       history: [...state.history, event],
+      previousSnapshot: snapshot,
     };
   }
 
   const { features, tokens, foodFamily } = extractPreferenceFeatures(dish);
   const rawProb = sigmoid(rawLogit(nextWeights, features));
 
-  if (feedback.action === "love" || feedback.action === "like") {
-    delete nextPenalties.dislikedDishIds[dish.id];
-    delete nextPenalties.snoozedDishIds[dish.id];
+  if (feedback.action === "love" || feedback.action === "like" || feedback.action === "save") {
+    if (feedback.action !== "save") {
+      delete nextPenalties.dislikedDishIds[dish.id];
+      delete nextPenalties.snoozedDishIds[dish.id];
+      delete nextPenalties.slotCooldowns?.[dish.id];
+    }
     if (feedback.action === "love" && foodFamily && nextPenalties.penalizedFamilies[foodFamily]) {
       delete nextPenalties.penalizedFamilies[foodFamily];
     }
 
-    const obsWeight = feedback.action === "love" ? 2.2 : 1.0;
+    const obsWeight = feedback.action === "love" ? 2.2 : feedback.action === "save" ? 0.45 : 1.0;
     applyBayesianStep(nextWeights, nextPrecisions, features, rawProb, 1, obsWeight);
 
     return {
@@ -644,20 +774,88 @@ export function applyPreferenceFeedback(
       weights: nextWeights,
       precisions: nextPrecisions,
       penalties: nextPenalties,
-      likedDishIds: state.likedDishIds.includes(dish.id)
-        ? state.likedDishIds
-        : [...state.likedDishIds, dish.id],
+      likedDishIds:
+        feedback.action === "save" || state.likedDishIds.includes(dish.id)
+          ? state.likedDishIds
+          : [...state.likedDishIds, dish.id],
       lovedDishIds:
         feedback.action === "love" && !state.lovedDishIds.includes(dish.id)
           ? [...state.lovedDishIds, dish.id]
           : state.lovedDishIds,
       history: [...state.history, event],
       updateCount: state.updateCount + 1,
+      previousSnapshot: snapshot,
     };
   }
 
   // feedback.action === "dislike"
   const reason: DislikeReason = feedback.reason ?? "general";
+
+  // Temporary / contextual rejections — NEVER permanently blacklist the dish or cuisine!
+  if (reason === "too_expensive") {
+    const slotKey = feedback.slot ?? "all";
+    if (dish.price > 0) {
+      const cap = Math.max(4, Number((dish.price * 0.85).toFixed(2)));
+      nextSlotBudgets[slotKey] =
+        typeof nextSlotBudgets[slotKey] === "number"
+          ? Math.min(nextSlotBudgets[slotKey], cap)
+          : cap;
+    }
+    nextPenalties.snoozedDishIds[dish.id] = now + SNOOZE_MS;
+    return {
+      ...state,
+      penalties: nextPenalties,
+      slotBudgetCeilings: nextSlotBudgets,
+      history: [...state.history, event],
+      updateCount: state.updateCount + 1,
+      previousSnapshot: snapshot,
+    };
+  }
+
+  if (reason === "too_far") {
+    if (dish.distanceMeters > 0) {
+      const cap = Math.max(250, Math.round(dish.distanceMeters * 0.8));
+      nextMaxDist = typeof nextMaxDist === "number" ? Math.min(nextMaxDist, cap) : cap;
+    }
+    nextPenalties.snoozedDishIds[dish.id] = now + SNOOZE_MS;
+    return {
+      ...state,
+      penalties: nextPenalties,
+      preferredMaxDistanceMeters: nextMaxDist,
+      history: [...state.history, event],
+      updateCount: state.updateCount + 1,
+      previousSnapshot: snapshot,
+    };
+  }
+
+  if (reason === "not_hungry_for_this") {
+    const slotKey = feedback.slot ?? "current";
+    nextPenalties.slotCooldowns![dish.id] = {
+      slot: slotKey,
+      until: now + SLOT_COOLDOWN_MS,
+      dishName: dish.name,
+    };
+    return {
+      ...state,
+      penalties: nextPenalties,
+      history: [...state.history, event],
+      updateCount: state.updateCount + 1,
+      previousSnapshot: snapshot,
+    };
+  }
+
+  if (reason === "already_eaten_recently") {
+    nextPenalties.eatenCooldowns![dish.id] = now;
+    return {
+      ...state,
+      penalties: nextPenalties,
+      history: [...state.history, event],
+      updateCount: state.updateCount + 1,
+      previousSnapshot: snapshot,
+    };
+  }
+
+  // Permanent / explicit rejections
   nextPenalties.dislikedDishIds[dish.id] = {
     reason,
     at: now,
@@ -668,7 +866,6 @@ export function applyPreferenceFeedback(
 
   if (reason === "ingredient") {
     const explicit = (feedback.avoidTokens ?? []).map(normalizeTokenKey).filter(Boolean);
-    // If no explicit tokens were passed, scope to non-generic dish tokens (skip plain "noodles"/"rice"/"chicken" unless only those exist)
     const specific = tokens.filter(
       (t) => !["noodles", "rice", "western", "soup_broth", "dry_tossed"].includes(t),
     );
@@ -689,7 +886,7 @@ export function applyPreferenceFeedback(
       scopedFeatures[`tok:${tok}`] = features[`tok:${tok}`] ?? 0.9;
     }
     applyBayesianStep(nextWeights, nextPrecisions, scopedFeatures, rawProb, 0, 1.6);
-  } else if (reason === "dish_style") {
+  } else if (reason === "dish_style" || reason === "cuisine") {
     if (foodFamily) {
       nextPenalties.penalizedFamilies[foodFamily] = {
         strength: clamp(
@@ -708,6 +905,11 @@ export function applyPreferenceFeedback(
       }
     }
     applyBayesianStep(nextWeights, nextPrecisions, scopedFeatures, rawProb, 0, 1.5);
+  } else if (reason === "dietary") {
+    if (!nextDietaryNotes.includes(dish.name)) {
+      nextDietaryNotes.push(dish.name);
+    }
+    applyBayesianStep(nextWeights, nextPrecisions, features, rawProb, 0, 1.6);
   } else if (reason in AXIS_PENALTY_TO_AXIS) {
     const axisPenaltyKey = reason as AxisPenaltyKey;
     const axis = AXIS_PENALTY_TO_AXIS[axisPenaltyKey];
@@ -716,7 +918,6 @@ export function applyPreferenceFeedback(
       1.0,
       2.0,
     );
-    // Scoped ONLY to the high band of that axis — preserves mild/moderate dishes on the same axis!
     const highKey = `axis:${axis}:high`;
     applyBayesianStep(
       nextWeights,
@@ -727,8 +928,6 @@ export function applyPreferenceFeedback(
       1.8,
     );
   } else {
-    // General dislike ("Hide this dish"): mild negative update AND soft-penalize its specific
-    // food family (when known) so similar dishes are also hidden from recommendations.
     if (foodFamily && foodFamily in FAMILY_LABELS) {
       nextPenalties.penalizedFamilies[foodFamily] = {
         strength: clamp(
@@ -748,10 +947,14 @@ export function applyPreferenceFeedback(
     weights: nextWeights,
     precisions: nextPrecisions,
     penalties: nextPenalties,
+    slotBudgetCeilings: nextSlotBudgets,
+    preferredMaxDistanceMeters: nextMaxDist,
+    dietaryAvoidNotes: nextDietaryNotes,
     likedDishIds: state.likedDishIds.filter((id) => id !== dish.id),
     lovedDishIds: state.lovedDishIds.filter((id) => id !== dish.id),
     history: [...state.history, event],
     updateCount: state.updateCount + 1,
+    previousSnapshot: snapshot,
   };
 }
 
@@ -1130,7 +1333,10 @@ export function rankDishesV3<T extends PreferenceDishInput>(
   return picked;
 }
 
-export function summarizePreferenceStateV3(state: PreferenceStateV3): {
+export function summarizePreferenceStateV3(
+  state: PreferenceStateV3,
+  now = Date.now(),
+): {
   topLikes: { feature: string; weight: number }[];
   topDislikes: { feature: string; weight: number }[];
   avoidedIngredients: string[];
@@ -1140,6 +1346,8 @@ export function summarizePreferenceStateV3(state: PreferenceStateV3): {
   axisCeilings: string[];
   axisCeilingEntries: { key: AxisPenaltyKey; label: string }[];
   dislikedDishEntries: { id: string; label: string }[];
+  temporaryCooldownEntries: { id: string; label: string; kind: "snooze" | "slot" | "eaten" }[];
+  slotBudgetEntries: { slot: string; maxPrice: number }[];
 } {
   const entries = Object.entries(state.weights)
     .filter(([k]) => k !== "bias" && !k.startsWith("price:"))
@@ -1173,6 +1381,29 @@ export function summarizePreferenceStateV3(state: PreferenceStateV3): {
     label: rec.dishName?.trim() || id,
   }));
 
+  const temporaryCooldownEntries: {
+    id: string;
+    label: string;
+    kind: "snooze" | "slot" | "eaten";
+  }[] = [];
+  for (const [id, until] of Object.entries(state.penalties.snoozedDishIds)) {
+    if (typeof until === "number" && until > now) {
+      temporaryCooldownEntries.push({ id, label: id, kind: "snooze" });
+    }
+  }
+  for (const [id, rec] of Object.entries(state.penalties.slotCooldowns ?? {})) {
+    if (rec.until > now) {
+      temporaryCooldownEntries.push({
+        id,
+        label: rec.dishName?.trim() || id,
+        kind: "slot",
+      });
+    }
+  }
+  const slotBudgetEntries = Object.entries(state.slotBudgetCeilings ?? {})
+    .filter(([, maxPrice]) => typeof maxPrice === "number" && maxPrice > 0)
+    .map(([slot, maxPrice]) => ({ slot, maxPrice }));
+
   return {
     topLikes,
     topDislikes,
@@ -1183,6 +1414,8 @@ export function summarizePreferenceStateV3(state: PreferenceStateV3): {
     axisCeilings: axisCeilingEntries.map((a) => a.label),
     axisCeilingEntries,
     dislikedDishEntries,
+    temporaryCooldownEntries,
+    slotBudgetEntries,
   };
 }
 
@@ -1192,6 +1425,8 @@ export function hasActivePreferenceSignals(state: PreferenceStateV3): boolean {
   if (Object.keys(state.penalties.avoidedTokens).length > 0) return true;
   if (Object.keys(state.penalties.penalizedFamilies).length > 0) return true;
   if (Object.keys(state.penalties.axisPenalties).length > 0) return true;
+  if (Object.keys(state.penalties.slotCooldowns ?? {}).length > 0) return true;
+  if (Object.keys(state.slotBudgetCeilings ?? {}).length > 0) return true;
   return false;
 }
 
@@ -1303,12 +1538,22 @@ export function isDishSuppressedByPreferenceV3(
   state: PreferenceStateV3,
   dish: PreferenceDishInput,
   now = Date.now(),
+  slot?: string,
 ): boolean {
   if (!hasActivePreferenceSignals(state)) return false;
   if (state.penalties.dislikedDishIds[dish.id]) return true;
 
   const snoozeUntil = state.penalties.snoozedDishIds[dish.id];
   if (typeof snoozeUntil === "number" && snoozeUntil > now) return true;
+
+  const slotCooldown = state.penalties.slotCooldowns?.[dish.id];
+  if (
+    slotCooldown &&
+    slotCooldown.until > now &&
+    (!slot || slotCooldown.slot === "current" || slotCooldown.slot === slot)
+  ) {
+    return true;
+  }
 
   const dishCanon = canonicalDishKey(dish.name);
   if (dishCanon.length > 0) {

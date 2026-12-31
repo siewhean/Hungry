@@ -593,7 +593,35 @@ export interface DiscoveryLocationFeedRequest {
   deferEnrichment?: boolean;
 }
 
+export interface TopPicksNearbyRequest {
+  lat: number;
+  lng: number;
+  radiusMeters?: number;
+  mealSlot: "breakfast" | "lunch" | "dinner" | "supper";
+  dietaryFlags?: DietaryFlag[];
+  maxPrice?: number;
+  excludeDishIds?: string[];
+  perStallLimit?: number;
+  limit?: number;
+}
+
+export interface FeaturedStallsNearbyRequest {
+  lat: number;
+  lng: number;
+  radiusMeters?: number;
+  dietaryFlags?: DietaryFlag[];
+  stallLimit?: number;
+  dishesPerStall?: number;
+}
+
+export interface FeaturedStallsNearbyResult {
+  venues: VenueSummary[];
+  dishesByVenueId: Record<string, DishDetail[]>;
+}
+
 export interface DiscoveryLocationFeed {
+  /** Only these feed rows returned current menu availability. */
+  availabilityCheckedIds?: string[];
   venues: VenueSummary[];
   results: SearchResult[];
   /** True when the live read failed and these rows come from the local cache. */
@@ -1304,6 +1332,10 @@ export interface HungryService {
     listDiscoveryFeedByLocation(
       request: DiscoveryLocationFeedRequest,
     ): Promise<DiscoveryLocationFeed | undefined>;
+    listTopPicksNearby?(request: TopPicksNearbyRequest): Promise<DiscoveryLocationFeed | undefined>;
+    listFeaturedStallsNearby?(
+      request: FeaturedStallsNearbyRequest,
+    ): Promise<FeaturedStallsNearbyResult | undefined>;
     enrichDiscoveryFeed?(feed: DiscoveryLocationFeed): Promise<DiscoveryLocationFeed>;
     searchVenuesByLocation(
       request: VenueLocationSearchRequest,

@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
 import { AppText, Avatar, Button, Card, EmptyState } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
+import { summarizePreferenceStateV3 } from "@/lib/ai/preferenceEngineV3";
 import { reportError } from "@/lib/monitoring/reportError";
 import { unblockUserForSession, unhidePostForSession } from "@/lib/security/communitySafety";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { BlockedUserEntry, HiddenPostEntry } from "@/lib/services/types";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { useProfileStore } from "@/store/useProfileStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { ProfileScreenShell } from "./ProfileScreenShell";
@@ -24,6 +27,13 @@ export const BLOCKED_AND_HIDDEN_TITLE = showHiddenPosts ? "Blocked and hidden" :
 export function BlockedAndHiddenScreen() {
   const { palette, spacing } = useHungryTheme();
   const showToast = useUIStore((state) => state.showToast);
+  const profileId = useProfileStore((state) => state.profile.id);
+  const prefStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profileId));
+  const clearDishDislike = usePreferenceV3Store((state) => state.clearDishDislike);
+  const hiddenDishes = useMemo(
+    () => summarizePreferenceStateV3(prefStateV3).dislikedDishEntries,
+    [prefStateV3],
+  );
   const [blocked, setBlocked] = useState<BlockedUserEntry[]>([]);
   const [hidden, setHidden] = useState<HiddenPostEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -186,6 +196,41 @@ export function BlockedAndHiddenScreen() {
               )}
             </View>
           ) : null}
+
+          <View style={{ gap: spacing[3] }} testID="hidden-dishes-section">
+            <AppText variant="h3" accessibilityRole="header">
+              Hidden dishes
+            </AppText>
+            {hiddenDishes.length ? (
+              hiddenDishes.map((entry) => (
+                <Card key={entry.id} style={{ padding: spacing[3] }}>
+                  <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <AppText variant="bodyBold" numberOfLines={1}>
+                        {entry.label}
+                      </AppText>
+                    </View>
+                    <Button
+                      label="Restore"
+                      variant="secondary"
+                      size="sm"
+                      fullWidth={false}
+                      accessibilityLabel={`Restore ${entry.label}`}
+                      onPress={() => {
+                        clearDishDislike(entry.id);
+                        showToast({
+                          message: `${entry.label} restored to recommendations.`,
+                          tone: "info",
+                        });
+                      }}
+                    />
+                  </View>
+                </Card>
+              ))
+            ) : (
+              <AppText tone="secondary">You haven&apos;t hidden any dishes.</AppText>
+            )}
+          </View>
         </View>
       )}
     </ProfileScreenShell>

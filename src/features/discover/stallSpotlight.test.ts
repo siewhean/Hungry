@@ -28,6 +28,7 @@ function makeVenue(id: string, name: string, overrides: Partial<VenueSummary> = 
     buildingName: "Jurong West Hawker Centre",
     distanceMeters: 250,
     cuisineTags: ["Local"],
+    mediaRightsStatus: "brand_official",
     ...overrides,
   };
 }
@@ -60,6 +61,7 @@ function makeDish(
     reviews: [],
     unitNumber: "#01-01",
     floor: "L1",
+    mediaRightsStatus: "brand_official",
     ...overrides,
   };
 }
@@ -221,4 +223,292 @@ test("address and unit display once, with no dish ratings substituted for venue 
     assert.equal(item?.rating, undefined);
     assert.equal(item?.reviewCount, 0);
   }
+});
+
+test("excludes ai_illustrative, placeholder, rejected, and unverified photos from Featured", () => {
+  const venue = makeVenue("ai-stall", "AI Stall", {
+    imageUrl: "https://cdn.example.com/ai-cover.jpg",
+    mediaRightsStatus: "ai_illustrative",
+  });
+  const aiDishes = [1, 2, 3, 4, 5, 6].map((i) =>
+    makeDish("ai-stall", i, `https://cdn.example.com/ai-${i}.jpg`, {
+      mediaRightsStatus: "ai_illustrative",
+    }),
+  );
+  assert.deepEqual(
+    selectTopPhotoRichStalls({ venues: [venue], dishesByVenueId: { "ai-stall": aiDishes } }),
+    [],
+  );
+
+  // Genuine verified dishes qualify, while an ai_illustrative venue cover is ignored.
+  const genuine = [1, 2, 3, 4, 5].map((i) =>
+    makeDish("ai-stall", i, `https://cdn.example.com/real-${i}.jpg`, {
+      mediaRightsStatus: "brand_official",
+    }),
+  );
+  const [card] = selectTopPhotoRichStalls({
+    venues: [venue],
+    dishesByVenueId: { "ai-stall": [...genuine, aiDishes[0]!] },
+  });
+  assert.ok(card);
+  assert.equal(card.isVenueCover, false);
+  assert.equal(card.photoDishCount, 5);
+  assert.ok(card.heroImageUrl?.includes("/real-"));
+});
+
+test("deduplicates perceptually near-duplicate dHashes across distinct URLs", () => {
+  const venue = makeVenue("phash", "Wrap Stall");
+  const dishes = [
+    // Hamming distance 3 (near-duplicate) -> should collapse to 1 photo
+    makeDish("phash", 1, "https://cdn.example.com/wrap-ham.jpg", {
+      imagePerceptualHash: "0000001807270f07",
+      mediaRightsStatus: "brand_official",
+    }),
+    makeDish("phash", 2, "https://cdn.example.com/wrap-sausage.jpg", {
+      imagePerceptualHash: "0000001c072f0707",
+      mediaRightsStatus: "brand_official",
+    }),
+    // Distinct hashes -> each counts separately (total 4 unique, below 5!)
+    makeDish("phash", 3, "https://cdn.example.com/distinct-1.jpg", {
+      imagePerceptualHash: "ffff0000ffff0000",
+      mediaRightsStatus: "brand_official",
+    }),
+    makeDish("phash", 4, "https://cdn.example.com/distinct-2.jpg", {
+      imagePerceptualHash: "0f0f0f0ff0f0f0f0",
+      mediaRightsStatus: "brand_official",
+    }),
+    makeDish("phash", 5, "https://cdn.example.com/distinct-3.jpg", {
+      imagePerceptualHash: "a5a55a5aa5a55a5a",
+      mediaRightsStatus: "brand_official",
+    }),
+  ];
+  assert.deepEqual(
+    selectTopPhotoRichStalls({ venues: [venue], dishesByVenueId: { phash: dishes } }),
+    [],
+  );
+
+  // Adding one more genuinely distinct hash reaches 5 and qualifies!
+  dishes.push(
+    makeDish("phash", 6, "https://cdn.example.com/distinct-4.jpg", {
+      imagePerceptualHash: "123456789abcdef0",
+      mediaRightsStatus: "brand_official",
+    }),
+  );
+  const [card] = selectTopPhotoRichStalls({ venues: [venue], dishesByVenueId: { phash: dishes } });
+  assert.ok(card);
+  assert.equal(card.photoDishCount, 5);
+});
+
+test("demotes non-heroEligible and low-quality photos behind sharp hero-eligible ones", () => {
+  const venue = makeVenue("qual", "Quality Stall", { imageUrl: undefined });
+  const dishes = [
+    makeDish("qual", 1, "https://cdn.example.com/q1.jpg", {
+      mustOrder: true,
+      heroEligible: false,
+      imageQualityScore: 38,
+    }),
+    makeDish("qual", 2, "https://cdn.example.com/q2.jpg", {
+      mustOrder: false,
+      heroEligible: true,
+      imageQualityScore: 95,
+    }),
+    makeDish("qual", 3, "https://cdn.example.com/q3.jpg", {
+      mustOrder: false,
+      heroEligible: true,
+      imageQualityScore: 80,
+    }),
+    makeDish("qual", 4, "https://cdn.example.com/q4.jpg", {
+      mustOrder: false,
+      heroEligible: true,
+      imageQualityScore: 76,
+    }),
+    makeDish("qual", 5, "https://cdn.example.com/q5.jpg", {
+      mustOrder: false,
+      heroEligible: true,
+      imageQualityScore: 72,
+    }),
+  ];
+  const [card] = selectTopPhotoRichStalls({ venues: [venue], dishesByVenueId: { qual: dishes } });
+  assert.ok(card);
+  assert.equal(card.heroDish.id, "qual-d2");
+});
+
+test("dietary contradiction guard blocks contradictory dishes from Featured photo count", () => {
+  const venue = makeVenue("contra", "Contra Stall");
+  const dishes = [
+    makeDish("contra", 1, "https://cdn.example.com/c1.jpg", {
+      name: "Crispy Pork Belly Rice",
+      dietaryFlags: ["halal"],
+    }),
+    ...menu("contra", 4).map((d, i) => ({
+      ...d,
+      id: `contra-ok-${i}`,
+      imageUrl: `https://cdn.example.com/ok-${i}.jpg`,
+      dietaryFlags: ["halal"] as DishDetail["dietaryFlags"],
+    })),
+  ];
+  assert.deepEqual(
+    selectTopPhotoRichStalls({
+      venues: [venue],
+      dishesByVenueId: { contra: dishes },
+      dietaryPreferences: ["halal"],
+    }),
+    [],
+  );
+});
+
+test("personalisation and rotation ranking reorder qualifying stalls without relaxing the 5-photo bar", () => {
+  const spicyVenue = makeVenue("spicy-v", "Spice Stall", {
+    googleRating: 4.5,
+    googleReviewCount: 50,
+  });
+  const mildVenue = makeVenue("mild-v", "Mild Broth Stall", {
+    googleRating: 4.5,
+    googleReviewCount: 50,
+  });
+  const underFive = makeVenue("short-v", "Short Stall", {
+    googleRating: 5.0,
+    googleReviewCount: 500,
+  });
+  const spicyDishes = menu("spicy-v", 5).map((d) => ({
+    ...d,
+    tasteVector: { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 9 },
+    tasteConfidence: 0.9,
+  }));
+  const mildDishes = menu("mild-v", 5).map((d) => ({
+    ...d,
+    tasteVector: { sweet: 3, spicy: 0, sour: 1, salty: 5, rich: 3, aromatic: 7 },
+    tasteConfidence: 0.9,
+  }));
+  const shortDishes = menu("short-v", 4).map((d) => ({
+    ...d,
+    tasteVector: { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 9 },
+    tasteConfidence: 0.9,
+  }));
+  const profile = {
+    id: "u1",
+    displayName: "Spice Fan",
+    email: "s@example.com",
+    profileVisibility: "public" as const,
+    dietaryPreferences: [],
+    tasteVector: { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 9 },
+    favouriteDishIds: [],
+    reviewedDishIds: [],
+    stats: {
+      dishesReviewed: 0,
+      stallsVisited: 0,
+      favouritesCount: 0,
+      followersCount: 0,
+      followingCount: 0,
+    },
+  };
+  const baseRanked = selectTopPhotoRichStalls({
+    venues: [mildVenue, spicyVenue, underFive],
+    dishesByVenueId: { "mild-v": mildDishes, "spicy-v": spicyDishes, "short-v": shortDishes },
+    profile,
+  });
+  assert.deepEqual(
+    baseRanked.map((c) => c.id),
+    ["spicy-v", "mild-v"],
+  );
+
+  // Rotating away from recently shown spicy-v promotes mild-v without admitting short-v.
+  const rotated = selectTopPhotoRichStalls({
+    venues: [mildVenue, spicyVenue, underFive],
+    dishesByVenueId: { "mild-v": mildDishes, "spicy-v": spicyDishes, "short-v": shortDishes },
+    profile,
+    recentlyShownVenueIds: ["spicy-v"],
+  });
+  assert.deepEqual(
+    rotated.map((c) => c.id),
+    ["mild-v", "spicy-v"],
+  );
+});
+
+test("live Featured requires known primary-photo rights and rejects strip-only heroes", () => {
+  const venue = makeVenue("verified", "Verified", {
+    imageUrl: "https://cdn.example.com/cover.jpg",
+    mediaRightsStatus: undefined,
+  });
+  const photos = menu(venue.id, 5);
+  const select = (items: DishDetail[]) =>
+    selectTopPhotoRichStalls({
+      venues: [venue],
+      dishesByVenueId: { [venue.id]: items },
+    });
+  assert.equal(select(photos).length, 1);
+  assert.deepEqual(select(photos.slice(0, 4)), []);
+  assert.deepEqual(select(photos.map((d) => ({ ...d, heroEligible: false }))), []);
+  for (const patch of [
+    { mediaRightsStatus: undefined },
+    { mediaRightsStatus: " " },
+    { imageUrl: "" },
+  ]) {
+    assert.deepEqual(select([{ ...photos[0]!, ...patch }, ...photos.slice(1)]), []);
+  }
+});
+
+test("perceptual diversity promotes visually distinct dHash and food family into visible strip tiles", () => {
+  const venue = makeVenue("div", "Variety Stall", {
+    operatingHours: "10:00 - 21:00",
+  });
+  const dishes: DishDetail[] = [
+    makeDish("div", 1, "https://cdn.example.com/div-hero.jpg", {
+      foodTypeTag: "chicken rice",
+      imageQualityScore: 95,
+      imagePerceptualHash: "0000000000000000",
+    }),
+    makeDish("div", 2, "https://cdn.example.com/div-similar.jpg", {
+      foodTypeTag: "chicken rice",
+      imageQualityScore: 90,
+      imagePerceptualHash: "000000000000ffff",
+    }),
+    makeDish("div", 3, "https://cdn.example.com/div-laksa.jpg", {
+      foodTypeTag: "laksa",
+      imageQualityScore: 85,
+      imagePerceptualHash: "ffffffff00000000",
+    }),
+    makeDish("div", 4, "https://cdn.example.com/div-satay.jpg", {
+      foodTypeTag: "satay",
+      imageQualityScore: 82,
+      imagePerceptualHash: "0f0f0f0f0f0f0f0f",
+    }),
+    makeDish("div", 5, "https://cdn.example.com/div-rojak.jpg", {
+      foodTypeTag: "rojak",
+      imageQualityScore: 80,
+      imagePerceptualHash: "f0f0f0f0f0f0f0f0",
+    }),
+  ];
+  const [card] = selectTopPhotoRichStalls({
+    venues: [venue],
+    dishesByVenueId: { div: dishes },
+    now: new Date("2026-12-25T12:00:00+08:00"),
+  });
+  assert.ok(card);
+  assert.equal(card.heroDish.id, "div-d1");
+  assert.notEqual(card.stripDishes[0]?.id, "div-d2");
+  assert.deepEqual(
+    card.stripDishes.slice(0, 3).map((d) => d.foodTypeTag),
+    ["laksa", "satay", "rojak"],
+  );
+  assert.equal(card.isVerifiedClosed, false);
+});
+
+test("isVerifiedClosed is true only when verified operating hours prove the stall is closed", () => {
+  const closedVenue = makeVenue("closed-v", "Early Bird Stall", {
+    operatingHours: "07:00 - 14:00",
+  });
+  const unknownVenue = makeVenue("unknown-v", "Mystery Hours Stall", {
+    operatingHours: "",
+  });
+  const [closedCard, unknownCard] = selectTopPhotoRichStalls({
+    venues: [closedVenue, unknownVenue],
+    dishesByVenueId: {
+      "closed-v": menu("closed-v", 6),
+      "unknown-v": menu("unknown-v", 5),
+    },
+    now: new Date("2026-12-25T20:00:00+08:00"),
+  });
+  assert.equal(closedCard?.isVerifiedClosed, true);
+  assert.equal(unknownCard?.isVerifiedClosed, false);
 });

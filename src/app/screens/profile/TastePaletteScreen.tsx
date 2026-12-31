@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Alert, Pressable, Switch, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
@@ -107,6 +107,14 @@ export function TastePaletteScreen({ navigation }: Props) {
   const foodHistory = useProfileStore((state) => state.foodHistory);
   const profileId = useProfileStore((state) => state.profile.id);
   const prefStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profileId));
+  const learningEnabled = usePreferenceV3Store(
+    (state) => state.learningEnabledByOwner[profileId ?? "guest"] ?? state.learningEnabled,
+  );
+  const setLearningEnabled = usePreferenceV3Store((state) => state.setLearningEnabled);
+  const undoLastFeedback = usePreferenceV3Store((state) => state.undoLastFeedback);
+  const clearRecommendationHistory = usePreferenceV3Store(
+    (state) => state.clearRecommendationHistory,
+  );
   const clearDishDislike = usePreferenceV3Store((state) => state.clearDishDislike);
   const removeAvoidToken = usePreferenceV3Store((state) => state.removeAvoidToken);
   const removeAvoidFamily = usePreferenceV3Store((state) => state.removeAvoidFamily);
@@ -480,6 +488,89 @@ export function TastePaletteScreen({ navigation }: Props) {
           }
         />
       ) : null}
+
+      <View style={cardStyle} testID="taste-palette-controls">
+        <AppText variant="bodyBold">Recommendation controls</AppText>
+        <View
+          style={{
+            alignItems: "center",
+            flexDirection: "row",
+            gap: spacing[3],
+            justifyContent: "space-between",
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="bodySmallBold">Learn from my activity</AppText>
+            <AppText variant="micro" tone="secondary">
+              Use saves, reviews, and meal confirmations to refine recommendations.
+            </AppText>
+          </View>
+          <Switch
+            testID="taste-palette-learning-toggle"
+            accessibilityLabel="Learn from my activity"
+            value={learningEnabled}
+            onValueChange={(val) => {
+              void Haptics.selectionAsync();
+              setLearningEnabled(val);
+            }}
+            trackColor={{ false: colors.border, true: colors.orange }}
+          />
+        </View>
+        {v3Summary.slotBudgetEntries.length > 0 ? (
+          <View style={{ gap: spacing[1] }}>
+            <AppText variant="micro" tone="secondary">
+              Learned meal budgets:{" "}
+              {v3Summary.slotBudgetEntries
+                .map((b) => `${b.slot} ≤ S$${b.maxPrice.toFixed(2)}`)
+                .join(" · ")}
+            </AppText>
+          </View>
+        ) : null}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
+          {prefStateV3.previousSnapshot ? (
+            <Button
+              testID="taste-palette-undo-feedback"
+              label="Undo last feedback"
+              size="sm"
+              variant="secondary"
+              fullWidth={false}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                undoLastFeedback();
+              }}
+            />
+          ) : null}
+          <Button
+            testID="taste-palette-manage-hidden"
+            label="Manage hidden dishes"
+            size="sm"
+            variant="secondary"
+            fullWidth={false}
+            onPress={() => navigation.navigate("BlockedAndHidden")}
+          />
+          <Button
+            testID="taste-palette-reset-history"
+            label="Reset recommendation history"
+            size="sm"
+            variant="ghost"
+            fullWidth={false}
+            onPress={() => {
+              Alert.alert(
+                "Reset recommendation history?",
+                "Clears temporary snoozes, recently eaten cooldowns, and learned history.",
+                [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Reset",
+                    style: "destructive",
+                    onPress: () => clearRecommendationHistory(),
+                  },
+                ],
+              );
+            }}
+          />
+        </View>
+      </View>
 
       <Button label="Retake the taste quiz" variant="secondary" onPress={retakeQuiz} />
     </ProfileScreenShell>

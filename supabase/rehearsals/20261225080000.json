@@ -1,0 +1,14 @@
+{
+  "version": "20261225080000",
+  "name": "20261225080000_top_picks_set_based_covering_indexes",
+  "result": "pass",
+  "rehearsed_at": "2026-12-25T09:02:44Z",
+  "staging_ref": "postgres",
+  "prod_schema_matched": true,
+  "git_sha": "895cb50273a1435a5fa1444d8823399eaa8bfbfb",
+  "up_sha256": "2bab6f98662f77ffcac14bdeea99e7d051e62547c4902b5788defe109f9f0631",
+  "down_sha256": "f0b93381fe3e7e6a64eb0c5b263300091f6aebb46a8bb9a6e3c988bac083669c",
+  "steps": { "backup": true, "up": true, "down": true, "schema_roundtrip": true, "data_roundtrip": true, "reapply": true },
+  "rows_lost": [],
+  "smokes": ["supabase/smoke/home_catalog_evidence.sql"]
+}

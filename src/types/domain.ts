@@ -173,12 +173,16 @@ export interface VenueSummary {
   planningArea?: string;
   imageUrl?: string;
   logoUrl?: string;
+  /** Rights status for venue cover imageUrl (used to exclude ai_illustrative from Featured). */
+  mediaRightsStatus?: string;
   buildingName?: string;
   address?: string;
   postalCode?: string;
   /** The stall's own map pin (a merchant-set pin, or the stored venue coordinate). */
   latitude?: number;
   longitude?: number;
+  /** Whether the coordinates belong to the stall itself or its enclosing building centroid. */
+  coordinateSource?: "venue" | "building";
   /** Metres from the search point; set only on stalls read from the discovery feed. */
   distanceMeters?: number;
   /** The stall's catalogue building type (e.g., "hawker_centre", "mall"). */
@@ -390,6 +394,22 @@ export type PriceBasis = "counter" | "menu" | "delivery";
 /** Halal status of one dish. Shown on the dish page only (owner rule, 2026-11-14). */
 export type HalalStatus = "yes" | "no" | "unknown";
 
+export type CookingMethod =
+  | "fried"
+  | "grilled"
+  | "steamed"
+  | "soup"
+  | "stir_fry"
+  | "braised"
+  | "baked"
+  | "raw"
+  | "roasted"
+  | "mixed";
+
+export type PortionType = "light" | "regular" | "sharing";
+
+export type DietaryEvidenceLevel = "certified" | "verified" | "declared" | "inferred" | "unknown";
+
 export interface DishDetail extends DishSummary {
   gallery: string[];
   description?: string;
@@ -403,6 +423,24 @@ export interface DishDetail extends DishSummary {
   isMerchantDraft?: boolean;
   /** Dish page read only: halal yes / no / not confirmed. Never shown on cards. */
   halalStatus?: HalalStatus;
+  /** Structured DB meal classification metadata (authoritative over client regex). */
+  mealSlots?: ("breakfast" | "lunch" | "dinner" | "supper")[];
+  isStandaloneMeal?: boolean;
+  isSharingBundle?: boolean;
+  mealClassificationSource?: "manual" | "catalog_verified" | "auto_high_conf" | "heuristic";
+  mealClassificationConfidence?: number;
+  coordinateSource?: "venue" | "building";
+  /** Optional Featured media quality & rights metadata (from Phase 5 RPC / batch reads). */
+  mediaRightsStatus?: string;
+  imageQualityScore?: number;
+  heroEligible?: boolean;
+  imagePerceptualHash?: string;
+  /** Optional Step 11 ingredient, cooking, portion & dietary evidence fields. */
+  ingredients?: string[];
+  allergens?: string[];
+  cookingMethod?: CookingMethod;
+  portionType?: PortionType;
+  dietaryEvidenceLevel?: DietaryEvidenceLevel;
 }
 
 export interface BlogPost {

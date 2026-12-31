@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 
+import { optionalSlates } from "@/features/recommendations/optionalSlates";
 import { countNegativeTasteSignals, hasTrustedTasteProfile } from "@/lib/ai/tasteEngine";
 import { canShowTastePercent, tasteTrust } from "@/lib/ai/tasteTrust";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -202,7 +203,6 @@ function useSlate(
       if (timer) clearTimeout(timer);
     };
     // `key` holds everything `load` reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return items;
 }
@@ -220,7 +220,7 @@ export function useWorthTheTrip(
     () =>
       palate && point
         ? loadWorthTheTrip(
-            getHungryService().recommendations,
+            optionalSlates(getHungryService().recommendations),
             palate,
             point,
             new Set(nearbyVenueIds),
@@ -247,7 +247,13 @@ export function useTasteSearch(
     key,
     () =>
       palate && point
-        ? loadTasteSearch(getHungryService().recommendations, palate, trimmed, point, dietaryFlags)
+        ? loadTasteSearch(
+            optionalSlates(getHungryService().recommendations),
+            palate,
+            trimmed,
+            point,
+            dietaryFlags,
+          )
         : Promise.resolve([]),
     "SearchResults",
     TASTE_SEARCH_DEBOUNCE_MS,
