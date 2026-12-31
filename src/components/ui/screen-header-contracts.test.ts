@@ -434,6 +434,7 @@ test("Discover V1 contract: situation intents live in their matching sections", 
     /contentContainerStyle=\{\{\s*paddingHorizontal: semanticSpacing\.screenEdge,\s*paddingBottom: spacing\[4\] \+ tabBarOverlap,\s*\}\}/,
   );
   assert.match(discover, /paddingTop: spacing\[1\]/);
+  assert.match(discover, /ItemSeparatorComponent=\{feedItemSeparator\}/);
   assert.match(discover, /Dishes/);
   assert.match(discover, /export const FOOD_STYLE_BOWL_SIZE = 72/);
   assert.match(discover, /export const FOOD_STYLE_ITEM_WIDTH = 88/);

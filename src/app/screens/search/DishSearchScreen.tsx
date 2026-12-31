@@ -809,7 +809,6 @@ export function DishSearchScreen() {
                 .map((queries, row) => (
                   <LoopingRow
                     key={row}
-                    alwaysLoop
                     direction={row % 2 === 1 ? "right" : "left"}
                     gap={spacing[1.5]}
                     horizontalPadding={semanticSpacing.screenEdge}

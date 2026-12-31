@@ -4264,6 +4264,7 @@ export function DiscoverHomeScreen({
               dietaryFlags={endlessDietaryFilter.dietaryFlags}
               resetKey={railResetScope}
               canSeeAll={canOpenDiscoverCollection}
+              gapBelow={discoverSectionGap}
               isVisible={isFocused}
               layout={discoverRailLayout}
               getCardLabel={getBiteLabel}
@@ -5106,7 +5107,11 @@ export function DiscoverHomeScreen({
     </View>
   );
 
-  const feedItemSeparator = () => <View style={{ height: discoverSectionGap }} />;
+  // A cuisine row brings its own space, because it can turn out to have nothing to show.
+  const feedItemSeparator = ({ leadingItem }: { leadingItem?: HomeListRow }) =>
+    leadingItem?.kind === "dish_rail" && leadingItem.railId.startsWith("cuisine:") ? null : (
+      <View style={{ height: discoverSectionGap }} />
+    );
 
   const listFooter = (
     <View style={{ gap: discoverSectionGap, marginTop: discoverSectionGap }}>

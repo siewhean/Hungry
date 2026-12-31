@@ -37,14 +37,14 @@ function useOptionalIsFocused(): boolean {
 
 /**
  * A row of chips that drifts sideways by itself and responds 1:1 to horizontal swipes with
- * Apple-style momentum decay and seamless wrap-around. With reduced motion it is a plain
- * scrolling row.
+ * Apple-style momentum decay and seamless wrap-around, with enough copies to cover the viewport
+ * throughout a full cycle. Chips that all fit on the screen stay still and show once, so one
+ * recent search is never listed five times. With reduced motion it is a plain scrolling row.
  */
 export function LoopingRow({
   children,
   gap,
   direction = "left",
-  alwaysLoop = false,
   horizontalPadding = 0,
   reduceMotion = false,
   style,
@@ -53,8 +53,6 @@ export function LoopingRow({
   children: ReactNode;
   gap: number;
   direction?: "left" | "right";
-  /** Loop continuously even when one copy of the row is narrower than the viewport. */
-  alwaysLoop?: boolean;
   horizontalPadding?: number;
   reduceMotion?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -73,13 +71,11 @@ export function LoopingRow({
   const shouldLoopSv = useSharedValue(false);
   const viewportWidthSv = useSharedValue(0);
 
-  const shouldLoop =
-    (alwaysLoop ? contentWidth > 0 : contentWidth > viewportWidth) &&
-    viewportWidth > 0 &&
-    !reduceMotion;
+  const overflows = viewportWidth > 0 && contentWidth + horizontalPadding * 2 > viewportWidth;
+  const shouldLoop = overflows && !reduceMotion;
   const cycleWidth = contentWidth + gap;
   const additionalCopies =
-    shouldLoop && cycleWidth > 0 ? Math.max(1, Math.ceil(viewportWidth / cycleWidth) + 1) : 0;
+    shouldLoop && cycleWidth > 0 ? Math.max(2, Math.ceil(viewportWidth / cycleWidth) + 1) : 0;
 
   useEffect(() => {
     driftDir.value = initialDir;

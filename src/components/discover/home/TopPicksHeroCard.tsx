@@ -106,20 +106,19 @@ function PickPhoto({
   const [index, setIndex] = useState(0);
   const photo = exhausted ? undefined : media[index];
   const lead = rank === 1;
-  const size = lead ? spacing[24] + spacing[3] : spacing[16];
+  const size = spacing[16];
   return (
     <View
       testID={lead ? "top-picks-lead-photo" : "top-picks-photo-" + rank}
       style={{
         width: stacked ? "100%" : size,
-        height: stacked ? spacing[24] + spacing[12] : size,
+        ...(lead
+          ? { aspectRatio: 16 / 10 }
+          : { height: stacked ? spacing[24] + spacing[12] : size }),
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
         borderRadius: lead ? radii.lg : radii.md,
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: palette.border,
-        padding: 2,
         backgroundColor: palette.bgSoft,
       }}
     >
@@ -128,7 +127,7 @@ function PickPhoto({
           key={photo.uri}
           decorative
           source={{ uri: photo.uri }}
-          contentFit="contain"
+          contentFit="cover"
           priority={lead ? "high" : "normal"}
           transition={transition}
           onError={() => {
@@ -171,9 +170,8 @@ export function TopPicksHeroCard({
   const { componentCornerCurve, palette, radii, spacing } = useHungryTheme();
   const profile = useProfileStore((state) => state.profile);
   const reduceMotion = useReduceMotion();
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
   const stack = fontScale > 1.35;
-  const stackLead = stack || width < 375 || fontScale > 1.1;
   const picks = (
     openStatusByVenueId
       ? bites.filter((bite) => openStatusByVenueId.get(bite.venueId) !== "closed")
@@ -353,7 +351,7 @@ export function TopPicksHeroCard({
         }}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText variant="h2" accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+          <AppText variant="h2" accessibilityRole="header" numberOfLines={2} ellipsizeMode="tail">
             {title} for {mealLabel.toLowerCase()}
           </AppText>
           <AppText variant="bodySmall" tone="secondary" numberOfLines={1} ellipsizeMode="tail">
@@ -396,7 +394,7 @@ export function TopPicksHeroCard({
           }}
           style={{ paddingBottom: spacing[3], gap: spacing[2.5] }}
         >
-          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing[2] }}>
+          <View>
             <PressableScale
               testID={`top-picks-dish-${lead.dishId}`}
               accessibilityRole="button"
@@ -414,13 +412,7 @@ export function TopPicksHeroCard({
                 .join(", ")}
               accessibilityHint="Opens dish details"
               onPress={() => onOpenBite(lead)}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                gap: spacing[2.5],
-                flexDirection: stackLead ? "column" : "row",
-                alignItems: stackLead ? "stretch" : "center",
-              }}
+              style={{ gap: spacing[2.5] }}
             >
               {leadMedia.length ? (
                 <PickPhoto
@@ -429,11 +421,12 @@ export function TopPicksHeroCard({
                   onExhausted={() => markFailed(1, leadKey)}
                   media={leadMedia}
                   rank={1}
-                  stacked={stackLead}
+                  stacked
                   transition={imgTransition}
                 />
               ) : null}
-              <View style={{ flex: stackLead ? undefined : 1, minWidth: 0, gap: spacing[0.5] }}>
+              {/* The text leaves room for the save button, which sits beside it at the bottom right. */}
+              <View style={{ gap: spacing[0.5], paddingRight: onToggleSave ? 44 + spacing[2] : 0 }}>
                 {leadIllustration ? (
                   <AppText variant="bodySmall" tone="secondary">
                     Illustration
@@ -504,7 +497,9 @@ export function TopPicksHeroCard({
                 haptic
                 onPress={() => onToggleSave(lead, leadDish)}
                 style={{
-                  alignSelf: "flex-end",
+                  position: "absolute",
+                  right: 0,
+                  bottom: 0,
                   minHeight: 44,
                   minWidth: 44,
                   alignItems: "center",
