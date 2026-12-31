@@ -1570,6 +1570,7 @@ async function readHomeEvidence(
   if (!client) return undefined;
   const evidenceByDish = new Map<string, Row>();
   const ids = Array.from(new Set(rows.map((row) => toString(row.dish_id).trim()).filter(Boolean)));
+  // n-plus-one-ok: bounded 60-id .in() batch to stay within PostgREST URL length limits
   for (let start = 0; start < ids.length; start += 60) {
     const result = await client
       .from("dishes")
